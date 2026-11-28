@@ -34,6 +34,12 @@ UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backu
 ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 DRY_RUN=0
+APT_CAPTURE=""
+key_tmp=""
+# The temporary files (apt-get's captured output, the downloaded key): removed however the script
+# ends, also when `set -e` or a signal ends it in the middle of a step.
+cleanup() { rm -f "$APT_CAPTURE" "$key_tmp"; }
+trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
@@ -69,23 +75,22 @@ run() {
 # itself (DPkg::Lock::Timeout); for the lock of its package lists this tries again every ten
 # seconds, for at most ten minutes.
 apt_get() {
-  local tries=0 output status
+  local tries=0 status
+  APT_CAPTURE=$(mktemp)
   while :; do
     status=0
     # What apt-get prints appears as it comes (the Docker install takes minutes, and a prompt of
-    # dpkg must not wait unseen): tee sends it to this function's standard output through
-    # descriptor 3 and into `output`, which is searched for the lock below. pipefail, inside the
-    # command substitution only, makes the status that of apt-get, not tee's.
-    {
-      output=$(
-        set -o pipefail
-        apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1 | tee /dev/fd/3
-      ) || status=$?
-    } 3>&1
+    # dpkg must not wait unseen); tee also keeps it in a file, which is searched for the lock
+    # below. tee's standard output is this script's own descriptor, not a file opened again
+    # (/dev/stdout or /dev/fd/1 would truncate a log this script writes to, and fail on a
+    # socket), and the script's `pipefail` makes the status that of apt-get, not tee's.
+    apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1 | tee "$APT_CAPTURE" || status=$?
     if [ "$status" -eq 0 ]; then
+      rm -f "$APT_CAPTURE"
       return 0
     fi
-    if ! grep -q 'Could not get lock' <<<"$output" || [ "$tries" -ge 60 ]; then
+    if ! grep -q 'Could not get lock' "$APT_CAPTURE" || [ "$tries" -ge 60 ]; then
+      rm -f "$APT_CAPTURE"
       return "$status"
     fi
     tries=$((tries + 1))
@@ -196,7 +201,6 @@ else
   else
     install -m 0755 -d /etc/apt/keyrings
     key_tmp=$(mktemp)
-    trap 'rm -f "$key_tmp"' EXIT
     curl -fsSL "$DOCKER_DEB_URL/gpg" -o "$key_tmp"
     [ "$(key_fingerprint "$key_tmp")" = "$DOCKER_KEY_FINGERPRINT" ] ||
       die "the key downloaded from $DOCKER_DEB_URL/gpg has an unexpected fingerprint; nothing was installed"

@@ -76,7 +76,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         _line(
             ctx,
             "NOT STARTED",
-            f"{owed} put the state in place but was cut off before it started the stack. "
+            f"{owed} put the state in place but did not start the stack. "
             "`sudo ./cave update --recover` starts it (the boot does too)"
             + (
                 "."

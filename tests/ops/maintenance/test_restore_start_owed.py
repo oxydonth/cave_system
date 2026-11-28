@@ -113,7 +113,7 @@ def test_a_restore_cut_before_its_start_is_started_by_the_boot(
         run_cave("restore", str(archive))
     server.stack.before.clear()
     assert server.stack.running is None
-    assert "put the state in place but was cut off" in " ".join(
+    assert "put the state in place but did not start the stack" in " ".join(
         field(run_cave("status").out, "NOT STARTED")
     )
 
@@ -484,7 +484,7 @@ def test_an_undo_takes_back_a_restore_cut_off_before_it_started_the_stack(
     assert server.stack.running == OLD
     assert not marker(server).exists()
     assert f"The restore of {archive} had put the state in place" in result.out
-    assert "before it started the stack; it was undone" in result.out
+    assert "did not start the stack; it was undone" in result.out
     assert "stopped half-way" not in result.out
     assert field(run_cave("status").out, "NOT STARTED") == []
 
@@ -534,17 +534,11 @@ def test_an_undo_run_again_over_an_undo_that_put_the_state_back_keeps_the_half_w
     assert "The restore that stopped half-way was undone" in result.out
 
 
-# Found while reading this state (not fixed: messages only). The marker of a restore whose start is
-# owed says `start_owed`. An `--undo` of it moves entries one by one but writes nothing to the
-# marker before it has finished; cut off in the middle, the marker still says "the state is
-# complete, only the start is owed", and the boot starts the stack on a state that is part
-# restored, part from before. With a restore that stopped half-way the marker says so and the boot
-# does not start anything.
-@pytest.mark.xfail(
-    strict=True,
-    reason="an --undo cut off while it puts the state back leaves `start_owed`: the boot then "
-    "starts the stack on a half-undone state",
-)
+# The marker of a restore whose start is owed says `start_owed` ("the state is complete"). The
+# undo takes that out of the marker before it changes anything (`was_complete` keeps its message
+# true): cut off while it moves entries, the marker is the one of a restore that stopped half-way,
+# and the boot does not start the stack on a state that is part restored, part from before.
+# tests/ops/maintenance/test_undo_cut_points.py has the table of every point of the undo.
 def test_an_undo_of_an_owed_start_cut_while_putting_back_is_not_started_by_the_boot(
     server,
     run_cave,

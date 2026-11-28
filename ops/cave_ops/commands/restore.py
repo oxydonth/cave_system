@@ -381,6 +381,7 @@ def _restore(
             }
         else:
             series = {**earlier, "archive": str(archive.path)}
+            series.pop("was_complete", None)  # this attempt, not the one before, stopped half-way
             if switch is not None and not series.get("superseded_update"):
                 series["superseded_update"] = asdict(switch)
         _write_marker(marker, series)
@@ -792,9 +793,20 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                     f"the stack could not be stopped ({down.output.strip()[-300:]}); nothing was "
                     "undone. Run `sudo ./cave restore --undo` again."
                 )
-        # A restore whose state is complete and whose start is owed (not an undo run again over
-        # an undo that had already put the state back): what the message says it was.
-        complete_state = bool(series.get("start_owed")) and not series.get("undone")
+        # A restore whose state is complete and whose start is owed: what the message says it was
+        # (also when this is the undo run again after a cut, which finds `was_complete`).
+        complete_state = (bool(series.get("start_owed")) and not series.get("undone")) or bool(
+            series.get("was_complete")
+        )
+        if series.get("start_owed") and not series.get("undone"):
+            # `start_owed` says "the state is complete, only the start is owed": the boot would
+            # start the stack on whatever a cut leaves while the undo moves entries. From the
+            # first removal on, the marker is the one of a restore that stopped half-way, which
+            # the boot refuses and `status` shows; `was_complete` keeps the message true.
+            # (Not `undone` first: `complete_undo` would carry it straight back to `start_owed`.)
+            del series["start_owed"]
+            series["was_complete"] = True
+            _write_marker(marker, series)
         # From here on the undo changes the state: what stopped the stack before no longer
         # decides; the undo's start, its --no-start, or its marker does.
         clear_stopped(ctx.paths, ctx.wall())
@@ -829,8 +841,8 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         _server.remove(ops / "restore-staging")
         if complete_state:
             message = (
-                f"The restore of {series['archive']} had put the state in place but was cut off "
-                f"before it started the stack; it was undone: {data} holds the state from before."
+                f"The restore of {series['archive']} had put the state in place but did not start "
+                f"the stack; it was undone: {data} holds the state from before."
             )
         else:
             message = (

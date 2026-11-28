@@ -94,15 +94,29 @@ def test_a_receiver_that_fails_changes_neither_the_exit_status_nor_the_outcome(
         receiver.mode = mode
     server.release(NEW)
     server.stack.unhealthy.add(NEW)
+    # The promise is that each send waits at most `alert.TIMEOUT`, not how long a whole update
+    # takes (which a busy machine decides): the time of every send is measured, with a margin
+    # for a busy machine that is far below what a send without a timeout would take (the hanging
+    # receiver answers after a minute).
+    durations = []
+    real_send = alert.send
 
-    started = time.monotonic()
+    def timed(*args, **kwargs):
+        started = time.monotonic()
+        try:
+            return real_send(*args, **kwargs)
+        finally:
+            durations.append(time.monotonic() - started)
+
+    monkeypatch.setattr(alert, "send", timed)
+
     result = run_cave("update")
-    took = time.monotonic() - started
 
     assert result.code == 2
     assert server.stack.running == OLD
     assert "The alert to CAVE_ALERT_URL could not be sent" in result.err
-    assert took < 10, "the update waited for the receiver"
+    assert durations, "no alert was sent"
+    assert max(durations) < alert.TIMEOUT + 5, "a send waited for the receiver"
     receiver.release.set()
     for thread in threading.enumerate():
         if thread.name == "cave-alert":

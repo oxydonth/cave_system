@@ -347,7 +347,7 @@ the result.
 | `sudo ./cave update --timeout SECONDS` | How long a started release may take to become healthy (default 900). |
 | `sudo ./cave backup` | Writes a backup now. |
 | `sudo ./cave restore ARCHIVE [--data DIR] [--no-start] [--force]` | Puts back a backup; see [Restoring](#restoring-a-backup). |
-| `sudo ./cave restore --undo [--data DIR] [--no-start]` | Puts back the state from before a restore that stopped half-way or was cut off before it started the stack; see [A restore that cannot finish](#a-restore-that-cannot-finish). |
+| `sudo ./cave restore --undo [--data DIR] [--no-start]` | Puts back the state from before a restore that stopped half-way, or that put its state in place but did not start the stack; see [A restore that cannot finish](#a-restore-that-cannot-finish). |
 
 `update` exits with 0 (installed, or nothing to do), 1 (not updated, the previous release runs as
 before), 2 (the release failed and was rolled back; the previous release runs, healthy) or 3 (the
@@ -632,18 +632,28 @@ stays, and the message says so.
 
 **A restore or `--undo` is finished only once the stack is started.** When the state is in
 place, the marker stays (as "start owed") until `up` was issued; if the command is cut off in
-between, or `up` fails, `status` shows `NOT STARTED: … put the state in place but was cut off
-before it started the stack`, and `sudo ./cave update --recover` (which the boot runs) starts the
-stack and says so. If you do not want that restore after all, `sudo ./cave restore --undo` also
-works in this state: it puts the state from before the restore and the `.env` from before back,
-starts the stack, and says that the restore had put its state in place and was cut off before it
-started the stack (not that it stopped half-way). Once an `--undo` is itself cut off at its start,
-`status` offers only the recovery, which starts the stack on the state the undo had put back. With `--no-start` the marker goes at once, since the state is complete, and
-`status` shows `NOT STARTED: … finished with --no-start` while the stack is not running; nothing
-refuses because of it, the boot does not start what you kept stopped, `cave watch` does not report
-it, and `sudo -u cave ./cave up` starts it (which also ends the note, whatever happens after). The only case in which the boot leaves the stack stopped
-without you having asked for it is a state that is still half restored: starting that would
-start Home Assistant unconfigured, so `status` names the ways out above instead.
+between, or `up` fails, `status` shows `NOT STARTED: … put the state in place but did not start the
+stack`, and `sudo ./cave update --recover` (which the boot runs) starts the stack and says so.
+If you do not want that restore after all, `sudo ./cave restore --undo` also works in this state:
+it puts the state from before the restore and the `.env` from before back, starts the stack, and
+says that the restore had put its state in place but did not start the stack (not that it stopped
+half-way).
+
+Once that `--undo` has begun to change the state, its marker is the one of a restore that stopped
+half-way: if it is cut off then, `status` shows `INTERRUPTED`, the boot does not start the stack
+(the state may be part restored, part from before), and update and backup wait; run
+`sudo ./cave restore --undo` again, which finishes it and still says that the restore had put its
+state in place. If it is cut off before it changed anything, the start is still owed as before.
+After an `--undo` that had put the state from before back and was cut off before it started the
+stack, `status` offers only the recovery, which starts the stack on that state.
+
+With `--no-start` the marker goes at once, since the state is complete, and `status` shows
+`NOT STARTED: … finished with --no-start` while the stack is not running; nothing refuses because
+of it, the boot does not start what you kept stopped, `cave watch` does not report it, and
+`sudo -u cave ./cave up` starts it (which also ends the note, whatever happens after). The only
+case in which the boot leaves the stack stopped without you having asked for it is a state that
+is still half restored: starting that would start Home Assistant unconfigured, so `status` names
+the ways out above instead.
 
 A restore run while a start is still owed is a new restore, not a repeat: the state in place is
 complete, so it becomes this restore's state from before, in a `before-restore-*` directory of
