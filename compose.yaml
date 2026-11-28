@@ -55,7 +55,7 @@ services:
     logging: *logging
 
   mosquitto:
-    image: eclipse-mosquitto:2.0.23@sha256:c33ca2d1b3d00bd5fd96a168558c489ed8ef1e4c9ae36a06031b77edf8499035
+    image: eclipse-mosquitto:2.0.23
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Europe/Berlin}
