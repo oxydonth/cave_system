@@ -2,7 +2,7 @@
 
 This splits the [concept](concept.md) into work packages. Each is implemented by a coding agent on its own branch, reviewed by a second agent, and merged only after that review.
 
-Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 is scheduled: it proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
+Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work packages 18 and 20 are scheduled: 18 proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proves the system on ARM64, which is what a Raspberry Pi is. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
 
 ## How a work package is delivered
 
@@ -67,8 +67,9 @@ flowchart LR
 | 17 | Server rehearsal | 8, 11, 16 | Opus 5.5, high | Opus 5.5, high | Runs the operations commands for real, as root, on a throw-away machine |
 | 18 | A home with FRITZ! thermostats only | 10, 11, 12, 17 | Opus 5.5, high | Opus 5.5, high | Tests across the simulator, the controller, first-run setup and the dashboard, and the owner's first day with real devices depends on the guides being right |
 | 19 | FRITZ! room sensor and window contact | 18 | Opus 5.5, high | Opus 5.5, high | The fake FRITZ!Box has to show what a real one shows for two more devices. Later |
+| 20 | The system on ARM64 | 16, 17 | Opus 5.5, high | Opus 5.5, high | Pipeline structure again, on a second kind of runner whose limits have to be found out first |
 
-Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work package 18 runs alone.
+Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases.
 
 ### Shared files
 
@@ -521,6 +522,40 @@ A new variable and the fallback channel change contracts: concept sections 4.2 a
 - The pipeline is green, with the device matrix and the end-to-end job, and so is the server rehearsal, which runs because `tools/` changes.
 
 **Paths:** `tools/bootstrap.py`, `tools/render_dashboard.py`, `ops/cave_ops/commands/bootstrap.py`, `sim/cave_sim/` (the fake FRITZ!Box, and the runtime and control API for its new state), `sim/demo/`, `tests/devices/` or a new directory for the home's tests, `tests/sim/`, `tests/demo/`, `tests/e2e/`, `tests/bootstrap/`, `tests/ops/test_bootstrap.py`, `tests/packages/`, `tests/tools/`, `tests/docs/`. Shared: `README.md`, `docs/hardware.md`, `docs/install.md`, `docs/pairing.md`, `docs/dashboard-and-notifications.md`, `docs/hardware-acceptance.md`, `docs/phone-and-remote.md` (only what it says about `bootstrap` and FRITZ!Box Tools), `sim/README.md`, and `Makefile` and `pyproject.toml` only if a new test directory needs an entry. A defect this home shows in the controller or the notification package is fixed in the same pull request when the fix is small, with a test; otherwise it becomes an issue and a strict expected failure.
+
+---
+
+## WP20 — The system on ARM64
+
+**Goal.** What the guides promise for a Raspberry Pi is shown on ARM64 before the owner installs on one: the images exist and start, first-run setup and the demo work, and the provisioning finds its packages.
+
+**Background.** `docs/hardware.md` calls a Raspberry Pi 4 or 5 that the owner already has "fine to start on", and says that all images the system uses exist for x86-64 and ARM64. Nothing has ever run on ARM64: every job of the pipeline and the server rehearsal run on `ubuntu-24.04`, which is x86-64. What can differ by processor: an image without an ARM64 build (Dependabot moves the image versions every week), the simulator image that is built here from `sim/Dockerfile` with the packages in `uv.lock`, the browser of the dashboard check, how long Home Assistant takes to start, and the packages `scripts/provision-host.sh` installs from Docker's repository for the processor `dpkg` reports. What cannot differ is the Python and YAML of this repository, which is the same on both.
+
+**Where it runs.** On GitHub's ARM64 runner, `ubuntu-24.04-arm`, a standard runner and as such free of charge for a public repository (GitHub's reference for its hosted runners, read on 28 November 2026). It has Docker, Compose and Buildx. It has no KVM (`actions/runner-images` issue 14062, closed as not planned on 20 August 2026), so the server rehearsal stays on x86-64 and is not part of this package; emulating an ARM64 machine on an x86-64 runner is not asked for either, it would take hours. A first step of the run still records what the runner offers, `/dev/kvm` included, so that a change shows.
+
+**Deliverables**
+
+- The checks that need containers, on ARM64: the stack check, the simulator check, first-run setup, the dashboard in a browser and the scenarios on the demo, which is what the job in `e2e.yml` runs, unchanged in what it asserts. The same steps run on both processors from one definition, through an input of `e2e.yml` that names the runner; they are not copied.
+- Every container the run starts is asserted to run an image of the runner's own processor, by a step that fails the run otherwise. A line in the log is not enough: Docker can pull an image built for another processor with only a warning, and may even run it emulated.
+- Failures of the test machine are kept apart from failures of the system. The job installs the whole development group (`make setup`), Home Assistant included; a development-only package without an ARM64 build says nothing about an owner's server. Such a case, and any check that cannot run on ARM64, is named in one list with its reason, the summary reports it, and the checks that do not need it still run. None is skipped silently.
+- When it runs, written into the workflow as explicit paths, as `server-rehearsal.yml` does:
+  - on demand and once a week;
+  - on every push to `main`, so that each release has an ARM64 result;
+  - on a pull request that changes what can differ by processor or what the run itself is: `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile` and its ignore file, `uv.lock`, `pyproject.toml`, `.github/workflows/e2e.yml`, the new workflow, `.github/actions/**` and `tests/e2e/**`. That includes Dependabot's weekly pull requests for image versions, which is when an image without an ARM64 build would arrive. A pull request that changes only this repository's Python or YAML elsewhere does not start it: the x86-64 run decides that, and the push to `main` runs ARM64 afterwards.
+  - A newer commit of a pull request cancels the run of the one before; every other run completes.
+  - It is not part of `ci-ok`, as the server rehearsal is not: when it ran on a pull request, it has to be green before the merge, and `CLAUDE.md` says so. Only the `pull_request` event, never `pull_request_target`, and no secrets.
+- The provisioning on ARM64, as far as it can be shown without a server: that every package `scripts/provision-host.sh` would install exists for Debian 13 on ARM64 in the repositories it sets up, and that its dry run on the ARM64 runner names the ARM64 repository. The script's check of the operating system is not switched off.
+- What the run measures and the guide then says: how long Home Assistant takes to become healthy on the ARM64 runner next to the x86-64 one, with the note that a runner is not a Raspberry Pi. If a start period or timeout in `compose.yaml` or the `cave` command turns out to be too short there, that is a finding: fixed in the same pull request when the fix is a number, with the measurement in the pull request; otherwise an issue.
+- The guides say what is now proven and what is not: `docs/hardware.md` (the sentence about the images), `docs/install.md`, `docs/operations.md` (next to where the server rehearsal is described: what the ARM64 run proves, how to start it, how long it takes) and section 6 of `docs/hardware-acceptance.md`: per point, whether ARM64 is covered by a run or stays for the owner's Raspberry Pi. Raspberry Pi OS itself, its boot, an SD card, the Pi's speed and everything the server rehearsal shows only on x86-64 stay for the owner's server.
+
+**Acceptance**
+
+- A run on the pull request is green on ARM64, with the assertion of the containers' processor in its log.
+- It fails when it should, shown twice, with the failed runs linked: an image pinned to the digest of its x86-64 build alone, which the processor assertion (or the pull) refuses; and one assertion of the end-to-end check broken on purpose.
+- The ordinary pipeline is unchanged in what it checks and in its billed minutes on a pull request that does not start the ARM64 run; the pull request shows the job data of a run before and after.
+- The pull request has a table: each check, whether it ran on ARM64, and the time it took on each processor.
+
+**Paths:** `.github/workflows/` (a new workflow, and `e2e.yml` only for what lets one definition run on both runners), `.github/actions/`, `tests/e2e/` (only where a script or test assumes x86-64), `compose.yaml` and `ops/` (only a start period or timeout that a measurement shows to be too short), `scripts/provision-host.sh` (only a defect found), `CLAUDE.md`, the "Shared files" section of this document, `docs/hardware.md`, `docs/install.md`, `docs/operations.md`, `docs/hardware-acceptance.md` (section 6).
 
 ---
 
