@@ -123,11 +123,13 @@ jobs:
             exit 1
           fi
           base=$(sed -n 's/^  to install: //p' /tmp/plan.txt)
-          docker_packages=$(sed -n 's/^  would run: apt-get install -y //p' /tmp/plan.txt)
+          # The plan's last installation is Docker's; the one before it, the base packages'.
+          docker_packages=$(sed -n 's/^  would run: apt-get install -y //p' /tmp/plan.txt | tail -n 1)
           echo "base packages: ${base}"
           echo "Docker's packages: ${docker_packages}"
           test -n "${base}"
           test -n "${docker_packages}"
+          test "${docker_packages}" != "${base}"
           sed -n '/^  would write \/etc\/apt\/sources.list.d\/docker.sources:$/,/^    Signed-By: /p' /tmp/plan.txt |
             tail -n +2 | sed 's/^    //' > /tmp/docker.sources
           cat /tmp/docker.sources
