@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import select
 import stat
 import subprocess
+import time
 
 import pytest
 
@@ -149,3 +151,45 @@ def test_apt_get_does_not_try_again_after_another_failure(repo_root, tmp_path):
 
     assert done.returncode == 100
     assert calls == 1
+
+
+def test_apt_get_shows_its_output_while_it_runs(repo_root, tmp_path):
+    """The Docker install takes minutes, and a dpkg prompt must not wait unseen: what apt-get has
+    printed reaches the terminal before it ends, not after."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    go = tmp_path / "go"
+    stub = bin_dir / "apt-get"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'echo "first line"\n'
+        'echo "a warning" >&2\n'
+        f'i=0; while [ ! -e "{go}" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done\n'
+        'echo "last line"\n'
+    )
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    text = (repo_root / "scripts/provision-host.sh").read_text()
+    function = text[text.index("apt_get() {") :]
+    function = function[: function.index("\n}\n") + 3]
+    process = subprocess.Popen(
+        ["bash", "-c", function + "apt_get install x\n"],
+        stdout=subprocess.PIPE,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+    )
+    assert process.stdout is not None
+    fd = process.stdout.fileno()
+    seen = b""
+    try:
+        # apt-get has not ended (it waits for `go`); its first lines must be here within seconds.
+        deadline = time.monotonic() + 5
+        while b"a warning\n" not in seen and time.monotonic() < deadline:
+            if select.select([fd], [], [], 0.2)[0]:
+                seen += os.read(fd, 4096)
+        assert seen == b"first line\na warning\n"
+        assert process.poll() is None
+    finally:
+        go.write_text("")
+        rest = process.stdout.read()
+        process.wait(timeout=30)
+    assert rest == b"last line\n"
+    assert process.returncode == 0

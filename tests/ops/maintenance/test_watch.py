@@ -669,3 +669,27 @@ def test_a_stack_that_runs_unhealthy_over_a_stale_record_is_an_incident(
     every_five_minutes(watch, 0, 20)
 
     assert headlines(receiver) == ["the stack is not healthy"]
+
+
+def test_nothing_is_said_while_a_command_holds_the_lock_also_when_the_memory_cannot_be_written(
+    server, receiver, watch, ctx, monkeypatch
+):
+    """A command at work (an update that has stopped the stack) is no incident, whatever the
+    memory says: with a full disk the watch alerts a stopped stack at every run, but never one
+    that a command holds the lock for. It still says that it cannot write its memory (exit 1)."""
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(alert, "write_atomic", full)
+    server.stack.running = None
+
+    with Lock(ctx.paths.lock_file, "update"):
+        results = [watch(minute, code=1) for minute in range(0, 31, 5)]
+
+    assert receiver.received == []
+    assert "`cave update`" in results[-1].out
+    assert "cannot remember what it has alerted" in results[-1].err
+    # Once the command has finished, the same stopped stack is alerted, at once and at every run.
+    watch(35, code=1)
+    assert headlines(receiver) == ["the stack is stopped"]

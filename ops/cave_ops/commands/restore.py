@@ -792,6 +792,9 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                     f"the stack could not be stopped ({down.output.strip()[-300:]}); nothing was "
                     "undone. Run `sudo ./cave restore --undo` again."
                 )
+        # A restore whose state is complete and whose start is owed (not an undo run again over
+        # an undo that had already put the state back): what the message says it was.
+        complete_state = bool(series.get("start_owed")) and not series.get("undone")
         # From here on the undo changes the state: what stopped the stack before no longer
         # decides; the undo's start, its --no-start, or its marker does.
         clear_stopped(ctx.paths, ctx.wall())
@@ -824,9 +827,15 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         complete_undo(ctx)
         _server.remove(aside)
         _server.remove(ops / "restore-staging")
-        message = (
-            f"The restore that stopped half-way was undone: {data} holds the state from before."
-        )
+        if complete_state:
+            message = (
+                f"The restore of {series['archive']} had put the state in place but was cut off "
+                f"before it started the stack; it was undone: {data} holds the state from before."
+            )
+        else:
+            message = (
+                f"The restore that stopped half-way was undone: {data} holds the state from before."
+            )
         if isinstance(superseded, dict):
             # That state is the one the interrupted update left: finish the update's way back,
             # which puts its snapshot and the release from before it back together.

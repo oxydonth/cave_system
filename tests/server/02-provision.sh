@@ -102,6 +102,8 @@ step "run the provisioning script again, from the checkout" \
 check "the second run installs the units and names the next steps" \
   contains '^  \./cave init, edit \.env, \./cave check, \./cave up, \./cave bootstrap$' \
   vm 'cat provision-2.log'
+check "the second run points to the restore for a new server, which stops before init" \
+  contains '^docs/operations\.md, "Onto a new server"\.$' vm 'cat provision-2.log'
 check "the three timers are listed with their next run" \
   equals "cave-backup.timer cave-update.timer cave-watch.timer" timers_with_a_next_run
 check "the timers and the recovery at boot are enabled" \

@@ -72,8 +72,16 @@ apt_get() {
   local tries=0 output status
   while :; do
     status=0
-    output=$(apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1) || status=$?
-    printf '%s\n' "$output"
+    # What apt-get prints appears as it comes (the Docker install takes minutes, and a prompt of
+    # dpkg must not wait unseen): tee sends it to this function's standard output through
+    # descriptor 3 and into `output`, which is searched for the lock below. pipefail, inside the
+    # command substitution only, makes the status that of apt-get, not tee's.
+    {
+      output=$(
+        set -o pipefail
+        apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1 | tee /dev/fd/3
+      ) || status=$?
+    } 3>&1
     if [ "$status" -eq 0 ]; then
       return 0
     fi
@@ -317,6 +325,8 @@ Done. Next, in this order (docs/install.md, "Get the code, and install the timer
   2. run $APP_DIR/scripts/provision-host.sh again: it installs the nightly update and backup
   3. then, as $SERVICE_USER in $APP_DIR: ./cave init, edit .env, ./cave check, ./cave up,
      ./cave bootstrap
+     (to restore a backup onto this server instead, stop before ./cave init:
+     docs/operations.md, "Onto a new server")
 EOF
 else
   cat <<EOF
@@ -324,5 +334,8 @@ else
 Done. Next, as $SERVICE_USER in $APP_DIR (docs/install.md, "Create the configuration" and after):
 
   ./cave init, edit .env, ./cave check, ./cave up, ./cave bootstrap
+
+To restore a backup onto this server instead, stop before ./cave init, which the restore replaces:
+docs/operations.md, "Onto a new server".
 EOF
 fi

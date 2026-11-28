@@ -184,10 +184,12 @@ check "the killed restore had replaced .env" \
 check "cave status says the restore was cut off before it started the stack" \
   contains '^NOT STARTED: +the restore of .* put the state in place but was cut off before it started the stack' \
   cave status
+check "cave status offers the undo next to the recovery" \
+  contains '`sudo \./cave restore --undo` puts the state from before the restore back instead' cave status
 step "sudo ./cave restore --undo" \
   vm 'set -o pipefail; cd /opt/cave && sudo ./cave restore --undo 2>&1 | tee ~/undo-2.log'
 check "the undo puts the state from before back and the stack is healthy" \
-  contains '^The restore that stopped half-way was undone: /var/lib/cave holds the state from before\. The stack is healthy\.$' \
+  contains '^The restore of .* had put the state in place but was cut off before it started the stack; it was undone: /var/lib/cave holds the state from before\. The stack is healthy\.$' \
   log undo-2.log
 check "the .env from before is back" equals 1 env_has "# written before the restore that is killed"
 check "the .env put back is the service user's, mode 600" \
