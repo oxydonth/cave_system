@@ -26,6 +26,7 @@ async def test_the_box_restarting_and_each_thermostat_brought_in_line(home: Frit
 
     home.sim.home.configure_fritzbox(down=True)
     await home.advance(2 * MIN)
+    calls = {room.id: len(home.controller_calls(room.thermostat)) for room in ROOMS}
 
     for room in ROOMS:
         assert home.state(room.thermostat).state == "unavailable"
@@ -36,6 +37,8 @@ async def test_the_box_restarting_and_each_thermostat_brought_in_line(home: Frit
         assert any(room.thermostat in message for message in messages), messages
     await home.advance(10 * MIN)  # 08:00 passes while the box is down
     assert home.sent_everywhere() == NOTHING
+    # Nor does the controller try: an unavailable thermostat is skipped (concept section 5.4).
+    assert {room.id: len(home.controller_calls(room.thermostat)) for room in ROOMS} == calls
     assert home.state(f"sensor.cave_{LIVING.id}_reason").state == "comfort"  # wanted, unsent
 
     home.sim.home.configure_fritzbox(down=False)

@@ -1,4 +1,4 @@
-"""The notification package (homeassistant/packages/cave_notifications.yaml) on the FRITZ!-only home.
+"""The notification package (homeassistant/packages/cave_notifications.yaml) on a FRITZ! home.
 
 The package finds batteries and silent devices by the entities Home Assistant has, not by a list:
 here those are the entities the real FRITZ!SmartHome integration makes for a FRITZ!Smart Thermo

@@ -23,6 +23,7 @@ from typing import Any, Final
 
 import yaml
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant, State
 from homeassistant.setup import async_setup_component
 
@@ -123,6 +124,7 @@ class FritzHome(Rig):
         raw["fritzbox"] = {**raw.get("fritzbox", {}), **(fritzbox or {})}
         self._sim = await self._factory(parse_home(raw))
         self._record_sent()
+        self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._on_service_call)
         self.hass.states.async_set(PRESENCE, "home")
         assert await async_setup_component(
             self.hass,
