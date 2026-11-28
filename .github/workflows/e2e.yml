@@ -30,10 +30,21 @@ name: End-to-end
 #    the screenshots are printed into the job log as base64 instead (tests/e2e/print-screenshots.sh
 #    says how to get them back).
 #
-# Called from ci.yml; its job counts towards `ci-ok` through the one calling job.
+# Every container that runs, and every image pulled or built, is asserted to be built for the
+# runner's own processor (tests/e2e/check-processor.sh), once while the home's stack runs and once
+# while the demo runs.
+#
+# Called from ci.yml on x86-64, where its job counts towards `ci-ok` through the one calling job,
+# and from arm64.yml on ARM64 (work package 20), with the same steps: the input `runner` is the
+# only difference.
 
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: The runner label, ubuntu-24.04 (x86-64) or ubuntu-24.04-arm (ARM64)
+        type: string
+        default: ubuntu-24.04
 
 permissions:
   contents: read
@@ -41,7 +52,7 @@ permissions:
 jobs:
   e2e:
     name: stack, sim, e2e
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,6 +142,9 @@ jobs:
       - name: Start the stack and wait until it is healthy
         run: ./cave up --timeout 420
 
+      - name: Every container and image is built for this runner's processor (home)
+        run: tests/e2e/check-processor.sh
+
       - name: First-run setup, checked through Home Assistant's API, and run again
         env:
           CAVE_E2E: home
@@ -164,6 +178,9 @@ jobs:
             grep -qxF "${line}" "${DEMO_DATA}/demo.env"
           done < "${RUNNER_TEMP}/demo-secrets"
           tests/e2e/mask-secrets.sh "${DEMO_DATA}/demo.env" "${DEMO_DATA}/homeassistant/.cave/token"
+
+      - name: Every container and image is built for this runner's processor (demo)
+        run: tests/e2e/check-processor.sh
 
       # --- the heating dashboard in a browser
       - name: Wait for the browser
