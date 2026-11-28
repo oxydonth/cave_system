@@ -2,7 +2,7 @@
 
 This splits the [concept](concept.md) into work packages. Each is implemented by a coding agent on its own branch, reviewed by a second agent, and merged only after that review.
 
-Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 is scheduled: it proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
+Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work packages 18 and 20 are scheduled: 18 proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proves the system on ARM64, which is what a Raspberry Pi is. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
 
 ## How a work package is delivered
 
@@ -67,8 +67,9 @@ flowchart LR
 | 17 | Server rehearsal | 8, 11, 16 | Opus 5.5, high | Opus 5.5, high | Runs the operations commands for real, as root, on a throw-away machine |
 | 18 | A home with FRITZ! thermostats only | 10, 11, 12, 17 | Opus 5.5, high | Opus 5.5, high | Tests across the simulator, the controller, first-run setup and the dashboard, and the owner's first day with real devices depends on the guides being right |
 | 19 | FRITZ! room sensor and window contact | 18 | Opus 5.5, high | Opus 5.5, high | The fake FRITZ!Box has to show what a real one shows for two more devices. Later |
+| 20 | The system on ARM64 | 16, 17 | Opus 5.5, high | Opus 5.5, high | Pipeline structure again, on a second kind of runner whose limits have to be found out first |
 
-Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work package 18 runs alone.
+Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel: 20 changes workflows and what the guides say about the server's processor, 18 changes neither. Both may touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64, and whichever merges second rebases.
 
 ### Shared files
 
@@ -521,6 +522,34 @@ A new variable and the fallback channel change contracts: concept sections 4.2 a
 - The pipeline is green, with the device matrix and the end-to-end job, and so is the server rehearsal, which runs because `tools/` changes.
 
 **Paths:** `tools/bootstrap.py`, `tools/render_dashboard.py`, `ops/cave_ops/commands/bootstrap.py`, `sim/cave_sim/` (the fake FRITZ!Box, and the runtime and control API for its new state), `sim/demo/`, `tests/devices/` or a new directory for the home's tests, `tests/sim/`, `tests/demo/`, `tests/e2e/`, `tests/bootstrap/`, `tests/ops/test_bootstrap.py`, `tests/packages/`, `tests/tools/`, `tests/docs/`. Shared: `README.md`, `docs/hardware.md`, `docs/install.md`, `docs/pairing.md`, `docs/dashboard-and-notifications.md`, `docs/hardware-acceptance.md`, `docs/phone-and-remote.md` (only what it says about `bootstrap` and FRITZ!Box Tools), `sim/README.md`, and `Makefile` and `pyproject.toml` only if a new test directory needs an entry. A defect this home shows in the controller or the notification package is fixed in the same pull request when the fix is small, with a test; otherwise it becomes an issue and a strict expected failure.
+
+---
+
+## WP20 — The system on ARM64
+
+**Goal.** What the guides promise for a Raspberry Pi is shown on ARM64 before the owner installs on one: the images exist and start, first-run setup and the demo work, and the provisioning finds its packages.
+
+**Background.** A Raspberry Pi is the cheapest server the hardware guide recommends, and `docs/hardware.md` says that all images the system uses exist for x86-64 and ARM64. Nothing has ever run on ARM64: every job of the pipeline and the server rehearsal run on `ubuntu-24.04`, which is x86-64. What can differ: an image tag without an ARM64 build (the versions move every week through Dependabot), the simulator image that is built here, the browser of the dashboard check, how long Home Assistant takes to start, and the packages `scripts/provision-host.sh` installs from Docker's repository for the processor `dpkg` reports. GitHub offers ARM64 runners (`ubuntu-24.04-arm`) free of charge to public repositories.
+
+**Where it runs.** On GitHub's ARM64 runner. Before anything else is built, a first step finds out and records what that runner offers: Docker, and whether it has KVM. With KVM, the server rehearsal can run there too, in a Debian 13 ARM64 virtual machine, and the last deliverable applies. Without it, the rehearsal stays on x86-64, and this package says so; emulating an ARM64 machine on an x86-64 runner is not asked for, it would take hours.
+
+**Deliverables**
+
+- The checks that need containers, on ARM64: the stack check, the simulator check, first-run setup, the dashboard in a browser and the scenarios on the demo, which is what the job in `e2e.yml` runs, unchanged in what it asserts. The same steps run on both processors from one definition, for example through an input of `e2e.yml` that names the runner; they are not copied. A check that cannot run on ARM64 is named in one list with the reason, and the summary reports it; none is skipped silently.
+- When it runs: on demand, once a week, on a push to `main` and on a pull request that changes what decides whether the system runs on ARM64: the Compose files, the simulator's image, and the workflow itself. That includes Dependabot's weekly pull requests for image versions, which is when an image without an ARM64 build would arrive. It is not part of `ci-ok`, as the server rehearsal is not: when it ran on a pull request, it has to be green before the merge, and `CLAUDE.md` says so. Only the `pull_request` event, never `pull_request_target`, and no secrets.
+- The provisioning on ARM64, as far as it can be shown without a server: that every package `scripts/provision-host.sh` would install exists for Debian 13 on ARM64 in the repositories it sets up, and that its dry run names the ARM64 repository. The script's check of the operating system is not switched off.
+- What the run measures and the guide then says: how long Home Assistant takes to become healthy on the ARM64 runner next to the x86-64 one, with the note that a runner is not a Raspberry Pi. If a start period or timeout in `compose.yaml` or the `cave` command turns out to be too short there, that is a finding: fixed in the same pull request when the fix is a number, with the measurement in the pull request; otherwise an issue.
+- The guides say what is now proven and what is not: `docs/hardware.md` (the sentence about the images), `docs/install.md`, `docs/operations.md` (where the server rehearsal is described) and section 6 of `docs/hardware-acceptance.md`: per point, whether ARM64 is covered by a run or stays for the owner's Raspberry Pi. Raspberry Pi OS itself, its boot, an SD card and the Pi's speed stay for the owner's server.
+- Only if the ARM64 runner has KVM: the server rehearsal on ARM64 too, from the same scripts, with Debian's ARM64 cloud image and its published checksum, on demand and once a week. If that needs more than changes of the image, the checksum and the machine's start, it is not built here: the pull request says what it would take and an issue records it.
+
+**Acceptance**
+
+- A run on the pull request is green on ARM64, and its log shows that the containers ran ARM64 images (the architecture each reports, not the runner's alone).
+- It fails when it should: shown once with an image tag that has no ARM64 build, or with the nearest thing that can be produced, and the pull request links the failed run.
+- The ordinary pipeline is unchanged in what it checks and in its billed minutes on a pull request that does not start the ARM64 run; the pull request shows the job data of a run before and after.
+- The pull request has a table: each check, whether it ran on ARM64, and the time it took on each processor.
+
+**Paths:** `.github/workflows/` (a new workflow, and `e2e.yml` only for what lets one definition run on both runners), `.github/actions/`, `tests/e2e/` and `tests/server/` (only where a script or test assumes x86-64), `compose.yaml` and `ops/` (only a start period or timeout that a measurement shows to be too short), `scripts/provision-host.sh` (only a defect found), `CLAUDE.md`, the "Shared files" section of this document, `docs/hardware.md`, `docs/install.md`, `docs/operations.md`, `docs/hardware-acceptance.md` (section 6).
 
 ---
 
