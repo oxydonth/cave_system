@@ -161,7 +161,8 @@ jobs:
           for pkg in ${docker_packages}; do
             grep -qE "^Inst ${pkg} \(.* \[(arm64|all)\]\)" /tmp/simulate.txt
           done
-          if grep '^Inst ' /tmp/simulate.txt | grep -vE '\[(arm64|all)\]\)$'; then
+          # A line may end in " []": apt configures that package later, for an order of dependencies.
+          if grep '^Inst ' /tmp/simulate.txt | grep -vE '\[(arm64|all)\]\)( \[\])?$'; then
             echo "::error::a package of another processor"
             exit 1
           fi

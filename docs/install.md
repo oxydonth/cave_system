@@ -194,7 +194,10 @@ a changed checkout takes effect only that way. "Healthy" means every container o
 runs and passes its Docker health check; Home Assistant's check also needs its log to say that it
 finished starting, so `./cave up` does not report healthy while Home Assistant is still starting.
 The first start of a Raspberry Pi takes several minutes. Home Assistant is then at
-`http://<server>:8123`.
+`http://<server>:8123`. On ARM64 the images, the stack, first-run setup and the demo are tested for
+every release (operations.md, [The ARM64 run](operations.md#the-arm64-run)), on GitHub's ARM64
+machine rather than on a Pi; if `./cave up` gives up while Home Assistant is still starting on a
+Pi, run it again with `--timeout 900` and report how long it took.
 
 Without a coordinator the stack starts without Zigbee2MQTT. Once you have one, set
 `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` and `COMPOSE_PROFILES=zigbee` in `.env`, run
