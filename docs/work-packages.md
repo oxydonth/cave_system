@@ -2,7 +2,7 @@
 
 This splits the [concept](concept.md) into work packages. Each is implemented by a coding agent on its own branch, reviewed by a second agent, and merged only after that review.
 
-Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work packages 16 and 17 are scheduled: 16 makes the pipeline cheaper to run, 17 rehearses the operations commands on a real Linux machine. Work packages 13 to 15 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
+Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 is scheduled: it proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
 
 ## How a work package is delivered
 
@@ -65,8 +65,10 @@ flowchart LR
 | 15 | Home Assistant upgrade | all others | Sonnet 5.5, high | Opus 5.5, high | Mechanical, proven by the whole pipeline. Later |
 | 16 | Pipeline diet | 9 | Opus 5.5, high | Opus 5.5, high | Pipeline structure, where a mistake lets a broken change through |
 | 17 | Server rehearsal | 8, 11, 16 | Opus 5.5, high | Opus 5.5, high | Runs the operations commands for real, as root, on a throw-away machine |
+| 18 | A home with FRITZ! thermostats only | 10, 11, 12, 17 | Opus 5.5, high | Opus 5.5, high | Tests across the simulator, the controller, first-run setup and the dashboard, and the owner's first day with real devices depends on the guides being right |
+| 19 | FRITZ! room sensor and window contact | 18 | Opus 5.5, high | Opus 5.5, high | The fake FRITZ!Box has to show what a real one shows for two more devices. Later |
 
-Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged.
+Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work package 18 runs alone.
 
 ### Shared files
 
@@ -476,13 +478,48 @@ A new variable and the fallback channel change contracts: concept sections 4.2 a
 
 ---
 
+## WP18 — A home with FRITZ! thermostats only
+
+**Goal.** An owner who has a FRITZ!Box and FRITZ! thermostats, and nothing else, gets from the install to heated rooms on a path that the pipeline has run and that the guides describe without a detour through Zigbee.
+
+**Background.** On 28 November 2026 the owner bought three FRITZ!Smart Thermo 302 for a FRITZ!Box 6660 Cable: no coordinator, no room sensor, no window contact. Zigbee2MQTT runs only with the `zigbee` profile, so such a home starts today, and a room may consist of one thermostat. But everything about FRITZ! was built and tested as one room among Zigbee rooms: the demo home's FRITZ! room has a Zigbee room sensor, the device tests run one room at a time, and the guides are written for a Zigbee home in which a FRITZ! thermostat is the exception. And one step of the first-run setup has never run against anything: with a FRITZ!Box in `.env`, `bootstrap` sets up FRITZ!SmartHome and then FRITZ!Box Tools, which this system uses for presence only. The fake FRITZ!Box has no TR-064, so the demo leaves FRITZ!Box Tools out; on a real box a failure of its setup ends `bootstrap` before the rooms' schedules and the helper switches are created and before the integrations that onboarding added are removed.
+
+**Deliverables**
+
+- **The home in the tests.** A home of three rooms, each with one FRITZ!Smart Thermo 302 and nothing else, on one fake FRITZ!Box, with Home Assistant's real FRITZ!SmartHome integration and no Zigbee device at all. Its `heating.yaml` is the example for such a home in the pairing guide; the document check keeps the two the same. Against it:
+  - the home starts, every room reaches its target and reports no problem, and the commands the box received are asserted exactly, so that a start sends no more than it must;
+  - the schedule, away and coming home, boost, a room switched off and on again, the home mode `off` and back, and a dial turned at one thermostat, which changes that room and no other;
+  - the box restarting, which makes every thermostat unavailable for some minutes, as a FRITZ!OS update does: what the rooms say meanwhile, and that afterwards each thermostat is brought in line with the fewest commands;
+  - each room shows its thermostat's own reading as its temperature, and neither the room nor its problem sensor says that a sensor or a window contact is missing;
+  - with the notification package on the same home: nothing needs attention while all is well, and a low battery and a thermostat that stays unavailable are reported, with the entities the real integration creates for a thermostat.
+- **The home in the end-to-end job**, as cheaply as it can be had: first-run setup creates the schedules of rooms that have a FRITZ! thermostat and nothing else, and the dashboard that `apply` generates for them shows no error card and no row for a reading the room does not have, in the browser check. One such room added to the demo home is enough if it shows that; a second stack is not asked for. The pull request says what was chosen and what the job takes before and after.
+- **First-run setup when FRITZ!Box Tools cannot be set up.** Heating does not need FRITZ!Box Tools. When its setup fails, for whatever reason (TR-064 switched off in the box, the user lacking the permission, a flow that differs from what `bootstrap` expects, an entry that does not load), `bootstrap` does everything else, says at the end that presence from the FRITZ!Box is not set up, why, where the guide says what to change in the box, and that the next run tries again, and exits with status 0. The flow it began is not left open in Home Assistant. A failure of FRITZ!SmartHome stays an error, because the thermostats depend on it, and its message names what to check in the box (the address, the user, the Smart Home permission) besides Home Assistant's own error. Say whether the suite already shows, against Home Assistant's own flows at the pinned version, that the two forms `bootstrap` sends are the ones the flows' first steps accept, and add that if it does not. A fake TR-064 is not part of this package: presence stays on the hardware acceptance checklist.
+- **The guides, for this owner.** Each says what is true for a home without Zigbee, where a reader looks for it:
+  - `README.md` and `docs/hardware.md`: what to buy for a home with FRITZ! thermostats only, what such a home does without (regulation on a room sensor, humidity warnings, the window pause from a contact), and what each of these would take later; for a FRITZ! room sensor and window contact that is work package 19, and the guide claims nothing about them that is not sourced;
+  - `docs/install.md`: which steps such an owner skips, and that the FRITZ!Box user comes before `bootstrap`;
+  - `docs/pairing.md`: the order of the steps for such a home; the example `heating.yaml` of three rooms; the sentence about starting a registration from the box's own pages, which is hedged today: the owner's FRITZ!Box 6660 Cable shows the button "FRITZ!Smart-Home-Gerät anmelden" under Smart Home, Geräte und Gruppen (seen on 28 November 2026; say only what was seen, the buttons stay the documented way); what the room's temperature is without a room sensor, and the box's own correction for a thermostat that measures next to the radiator (an offset in the thermostat's profile; AVM's knowledge base article 3422, "Am FRITZ!-Heizkörperregler gemessene Temperatur anpassen", whose labels are to be read at the source), with what the controller makes of a changed measurement (concept section 5.5) shown by a test or by the rule it follows from;
+  - `docs/dashboard-and-notifications.md`: what such a home is and is not notified about;
+  - `docs/hardware-acceptance.md`: the list for such a home, in the order of the first day: which points apply, which do not, and what the owner writes down.
+- `sim/README.md` and the tests that pin the demo home's entity IDs, if the demo home changes.
+
+**Acceptance**
+
+- Each test of the first deliverable fails when the rule it stands for is broken; the pull request lists the breakages tried.
+- A test in which the setup of FRITZ!Box Tools fails: the schedules and helper switches exist afterwards, the output names what is missing, the exit status is 0, no flow is left open, and a second run tries again. Without the change the same test fails.
+- The screenshots of the browser check show the card of a room that has a FRITZ! thermostat and nothing else.
+- The pipeline is green, with the device matrix and the end-to-end job, and so is the server rehearsal, which runs because `tools/` changes.
+
+**Paths:** `tools/bootstrap.py`, `ops/cave_ops/commands/bootstrap.py` (only if the outcome has to be passed on), `sim/demo/`, `tests/devices/`, `tests/demo/`, `tests/e2e/`, `tests/bootstrap/`, `tests/ops/test_bootstrap.py`, `tests/packages/`, `tests/docs/`. Shared: `README.md`, `docs/hardware.md`, `docs/install.md`, `docs/pairing.md`, `docs/dashboard-and-notifications.md`, `docs/hardware-acceptance.md`, `docs/phone-and-remote.md` (only what it says about `bootstrap` and FRITZ!Box Tools), `sim/README.md`. A defect this home shows in the controller, the dashboard generator or the notification package is fixed in the same pull request when the fix is small, with a test; otherwise it becomes an issue and a strict expected failure.
+
+---
+
 ## Later work packages
 
 These are defined so that they can be started without another round of planning. None is scheduled: each waits for something outside this repository.
 
 ### WP13 — Room-sensor regulation for FRITZ! thermostats
 
-**Waits for:** the decision to buy FRITZ! thermostats. A FRITZ!Smart Thermo 302 has no input for an external temperature, so its room is regulated on the sensor next to the radiator.
+**Waits for:** a room that has a FRITZ! thermostat and a room sensor the FRITZ!Box cannot use, which is a Zigbee one. The owner bought FRITZ! thermostats on 28 November 2026, without room sensors. A FRITZ!Smart Thermo 302 has no input for an external temperature that Home Assistant could feed, so its room is regulated on the sensor next to the radiator. With a FRITZ! room sensor the box corrects that itself: AVM's knowledge base article 3422 ("Am FRITZ!-Heizkörperregler gemessene Temperatur anpassen") describes an automatic offset from an external temperature sensor and names the FRITZ!Smart Control 440 for it. So in a home with FRITZ! devices only this package is not needed; see work package 19.
 
 **Goal.** A room whose thermostats accept no external temperature still reaches its target on the room sensor (concept section 11, "Later additions").
 
@@ -503,3 +540,11 @@ These are defined so that they can be started without another round of planning.
 **Goal.** The system runs on the current Home Assistant, and the upgrade is shown to work end to end, including the self-update with its rollback.
 
 **Outline.** The version moves in the three places `make versions` checks, in one pull request; `paho-mqtt` and `pyfritzhome` follow Home Assistant's own requirements; the whole pipeline, including the device tests, the end-to-end job and the browser check, decides. Whatever the upgrade breaks is fixed in the same pull request, and the frontend's element names used by the browser check are read again from the new frontend.
+
+### WP19 — FRITZ! room sensor and window contact
+
+**Waits for:** the owner's decision to add a room sensor or window contacts to a home without Zigbee.
+
+**Goal.** A home with FRITZ! devices only can have what a Zigbee home has: the room's temperature and humidity from a sensor away from the radiator, and the window pause from a contact.
+
+**Outline.** What is known on 28 November 2026, to be read again at the source when the package starts: the FRITZ!Box can regulate a thermostat on a FRITZ!Smart Control 440 by itself (AVM's knowledge base article 3422); Home Assistant's FRITZ!SmartHome integration has a humidity sensor for the 440 (core pull request 54597); its documentation says that event-based devices such as window and door contacts and buttons, with the FRITZ!Smart Control 350 and 440 as its examples, "cannot be controlled or used via this integration, but their sensors can still be integrated", and core issue 142506 reports two devices for one 350. So the package starts by finding out, from the integration and `pyfritzhome` at the pinned versions, what Home Assistant shows for each, and how late: the integration polls the box every 30 seconds. The fake FRITZ!Box then gains the 440, and the 350 if its state reaches Home Assistant. The device tests cover a room whose `temperature_sensor` and `humidity_sensor` come from a 440, including when such a sensor counts as stale (concept section 5.4), and a window pause from a 350 with the polling delay. The guides say what to buy and how to set the box. If the 350's state does not reach Home Assistant, the package says so, the guide names a Zigbee contact as the way to a window pause, and the thermostat's own window detection stays the answer for a home without Zigbee.
