@@ -323,7 +323,7 @@ package for Debian 13 on ARM64.
 | 6.5 A real power cut | Stays for your Raspberry Pi; on an SD card it matters most. |
 | 6.6 The alert and the watch | Stays for your Raspberry Pi. |
 | 6.7 The disk over many releases | Stays for your Raspberry Pi. The ARM64 run shows that every image of a release exists for ARM64, so the update's pull finds them. |
-| 6.8 What Docker lists, and what it refuses to remove | Partly: the ARM64 run lists every image with its processor on Docker of the ARM64 runner, which is not the Docker `provision-host.sh` installs; the rest stays for your Raspberry Pi. |
+| 6.8 What Docker lists, and what it refuses to remove | Stays for your Raspberry Pi. The ARM64 run asks Docker for each image's processor, but neither lists images with their digests nor tries to remove one, and its Docker is the runner's, not the one `provision-host.sh` installs. |
 | The lock's holder after a reboot | Stays for your Raspberry Pi. |
 
 What stays is below, for your server.

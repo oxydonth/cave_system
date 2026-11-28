@@ -787,10 +787,21 @@ says what that leaves for a Raspberry Pi.
 
 **A red ARM64 run on `main`.** The release follows `ci-ok` alone, so a release is made even when
 its commit's ARM64 run failed, and a Raspberry Pi's nightly update would try to install it. The
-update protects itself as on every server: an image without an ARM64 build fails the pull before
-anything is touched, and a release that does not become healthy is rolled back and not tried
-again ([How an update works](#how-an-update-works)); either way a notification says so. To see it
-before the night, look at the runs on `main`:
+update protects itself as on every server ([How an update works](#how-an-update-works)), in one
+of three ways, each with a notification:
+
+* An image whose tag has no ARM64 build at all fails the pull ("no matching manifest"): nothing
+  is changed, and the next night tries again.
+* An image that Docker pulls although it is built for x86-64 only (a tag or digest of that one
+  build; Docker warns that the platform does not match and pulls it anyway) does not run on the
+  Pi. If it is Home Assistant's, the configuration check that runs in the new image before
+  anything is touched cannot run: nothing is changed, and the next night tries again.
+* If it is the broker's or Zigbee2MQTT's, nothing runs in it before the switch, so the update
+  stops the stack and starts the new release, whose container does not start (`exec format
+  error`); the stack does not become healthy, the update rolls back to the release before, and
+  that release is marked failed and not tried again.
+
+To see it before the night, look at the runs on `main`:
 
 ```sh
 gh run list --repo oxydonth/cave_system --workflow arm64.yml --branch main --limit 5

@@ -4,9 +4,11 @@ name: ARM64
 # ARM64 run"). On GitHub's ARM64 runner, ubuntu-24.04-arm:
 #
 # - runner: what the runner offers (the processor, Docker, /dev/kvm), and the provisioning:
-#   scripts/provision-host.sh's dry run on the runner names Docker's ARM64 repository, and the
-#   script runs for real in a Debian 13 container for ARM64, so that every package it installs is
-#   shown to exist there.
+#   scripts/provision-host.sh's dry run on the runner names Docker's ARM64 repository; in a
+#   Debian 13 container for ARM64 the script's dry run takes the system for Debian 13, the base
+#   packages it names are installed, and apt resolves the installation of Docker's packages from
+#   Docker's repository as the plan writes it (a simulation: Docker pulls in systemd, which does
+#   not run in a container).
 # - e2e: the job of e2e.yml, which the ordinary pipeline runs on x86-64, with the same steps on
 #   this runner: the stack check, the simulator check, first-run setup, the dashboard in a browser
 #   and the scenarios on the demo, each container and image asserted to be built for ARM64.
