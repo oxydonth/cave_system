@@ -227,12 +227,13 @@ afterwards each thermostat that differs from its room's target gets one command.
 between depends on how the restarting box fails a request, which is not confirmed without a real
 box ([sim/README.md](../sim/README.md#known-differences-from-the-real-devices)):
 
-- If it does not answer at all (the connection refused or timing out), Home Assistant sets the
+- If it refuses the connection, or does not accept it in time, Home Assistant sets the
   FRITZ!SmartHome integration up again by itself, with a delay that grows up to ten minutes, so
   the thermostats can stay unavailable for up to ten minutes after the box is back.
-- If it answers with an error, or with a page Home Assistant cannot read, Home Assistant gives the
-  integration up (its state is then `setup_error`) and does not try again: the thermostats stay
-  unavailable until it is reloaded. The heating goes on by itself after that.
+- If it accepts the connection and then answers with an error, with a page Home Assistant cannot
+  read, or not at all, Home Assistant gives the integration up (its state is then `setup_error`)
+  and does not try again: the thermostats stay unavailable until it is reloaded. The heating goes
+  on by itself after that.
 
 Also not confirmed: how long a restart takes, and what the box reports for the thermostats right
 after.

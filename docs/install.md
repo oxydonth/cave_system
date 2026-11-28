@@ -204,9 +204,16 @@ English; the German interface names them differently, and that is not checked he
 other step, so that a box that refuses costs nothing else. It never removes either integration,
 because you may have added one yourself, and on every run it looks again at what exists. If Home
 Assistant has discovered the box by itself (a "Discovered" card under **Settings**, **Devices &
-services**, which usually appears before the first `bootstrap`), the bootstrap removes that card
-once the integration is set up from `.env`, and says so: setting the card up as well would add the
-box a second time.
+services**, which usually appears before the first `bootstrap`), the bootstrap removes the box's
+cards once both integrations are set up from `.env`, and says so: setting a card up as well would
+add the box a second time. It recognises the box's FRITZ!Box Tools card by its address, which it
+compares with `CAVE_FRITZ_HOST` after resolving both (a name such as `fritz.box`, an address or a
+URL), and the FRITZ!SmartHome card by the device ID that card shares with it. Another FRITZ!
+device that Home Assistant discovered, such as a second FRITZ!Box or a repeater, keeps its card,
+and the bootstrap says so in a note on every run: set it up yourself if you want it in Home
+Assistant, or ignore it there. A card it cannot tell (when `CAVE_FRITZ_HOST` does not resolve, or
+FRITZ!Box Tools is left out or not set up) is left alone with the same note; if it is your box,
+dismiss it.
 
 When FRITZ!Box Tools cannot be set up, `./cave bootstrap` exits 0, and its last line is
 

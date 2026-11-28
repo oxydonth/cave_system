@@ -51,6 +51,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import socket
 import sys
 import tempfile
 import time
@@ -996,30 +997,77 @@ class Bootstrap:
                 "are not set up"
             )
             return
-        if await self.ensure_smarthome(token, settings.fritz):
-            await self.dismiss_discovered(ws, token, "fritzbox", "FRITZ!SmartHome")
+        smarthome = await self.ensure_smarthome(token, settings.fritz)
+        tools = False
         if not settings.fritz_tools:
             self.out.unchanged("FRITZ!Box Tools is left out by request (it needs TR-064)")
-            return
-        if await self.ensure_fritz_tools(token, settings.fritz):
-            await self.dismiss_discovered(ws, token, "fritz", "FRITZ!Box Tools")
+        else:
+            tools = await self.ensure_fritz_tools(token, settings.fritz)
+        # Only once everything asked for is set up: a FRITZ!SmartHome discovery is told apart
+        # by a FRITZ!Box Tools discovery of the same box, which must still be there for it.
+        if smarthome and (tools or not settings.fritz_tools):
+            await self.dismiss_discovered(ws, token, set_up={"fritzbox": smarthome, "fritz": tools})
 
-    async def dismiss_discovered(self, ws: WebSocket, token: str, domain: str, title: str) -> None:
-        """Remove what Home Assistant discovered of ``domain`` and offers to set up.
+    async def dismiss_discovered(
+        self, ws: WebSocket, token: str, *, set_up: Mapping[str, bool]
+    ) -> None:
+        """Remove Home Assistant's own discovery of the box in .env, and only of that box.
 
         Home Assistant runs on the host network and finds a FRITZ!Box by SSDP by itself, often
         before the first bootstrap, and shows it under Settings, Devices & services as
         "Discovered". The flow the bootstrap starts sets no unique ID (fritzbox/config_flow.py
         and fritz/config_flow.py, async_step_user), so Home Assistant does not end that discovery
         when the entry is made, and setting it up as well would make a second entry for the same
-        box. Once the integration is set up and loaded from .env, the discovery is removed. It
-        is not ignored: after its next start Home Assistant matches the box against the entry by
-        its address and does not offer it again (the ssdp steps' check of the current entries).
+        box. It is removed, not ignored: after its next start Home Assistant matches the box
+        against the entry by its address and does not offer it again.
+
+        Which discovery is this box: both integrations listen for every FRITZ! device that
+        answers the same SSDP search, so another FRITZ!Box or a repeater can be discovered too.
+        A FRITZ!Box Tools discovery carries the device's address (``configuration_url``,
+        fritz/config_flow.py, async_step_ssdp); it is this box when that address and
+        ``CAVE_FRITZ_HOST`` resolve to the same address, as that flow itself decides
+        (async_check_configured_entry, gethostbyname on both). A FRITZ!SmartHome discovery
+        carries no address, only the device's UPnP UDN as its unique ID, which both flows set;
+        it is this box when a FRITZ!Box Tools discovery of this box has the same one. Anything
+        else is left alone, with a note that is not a change.
         """
-        flows = await ws.call("config_entries/flow/progress")
+        flows = [
+            flow
+            for flow in await ws.call("config_entries/flow/progress")
+            if flow.get("handler") in set_up
+            and (flow.get("context") or {}).get("source") in DISCOVERY_SOURCES
+        ]
+        if not flows:
+            return
+        configured = await self.resolve(self.settings.fritz_tools_host)
+        box_ids: set[str] = set()
         for flow in flows:
             context = flow.get("context") or {}
-            if flow.get("handler") != domain or context.get("source") not in DISCOVERY_SOURCES:
+            if flow.get("handler") != "fritz" or configured is None:
+                continue
+            host = urlsplit(str(context.get("configuration_url") or "")).hostname
+            if host and await self.resolve(host) == configured and context.get("unique_id"):
+                box_ids.add(str(context["unique_id"]))
+        titles = {"fritz": "FRITZ!Box Tools", "fritzbox": "FRITZ!SmartHome"}
+        for flow in flows:
+            context = flow.get("context") or {}
+            domain = str(flow["handler"])
+            title = titles[domain]
+            name = (context.get("title_placeholders") or {}).get("name") or domain
+            if not set_up[domain]:
+                continue  # without a working entry the card may be the way to set it up
+            if context.get("unique_id") not in box_ids:
+                why = (
+                    f"CAVE_FRITZ_HOST={self.settings.fritz_host} could not be resolved"
+                    if configured is None
+                    else "it is not the box in .env, or the bootstrap cannot tell"
+                )
+                self.out.say(
+                    f"  note:    Home Assistant also offers a discovered FRITZ! device for {title} "
+                    f"({name}); {why}, so it is left alone. If it is this box, dismiss it under "
+                    "Settings, Devices & services; if it is another device, set it up or ignore "
+                    "it there"
+                )
                 continue
             reply = await self.api.request(
                 "DELETE", f"/api/config/config_entries/flow/{flow['flow_id']}", token=token
@@ -1030,11 +1078,19 @@ class Bootstrap:
                     f"({reply.status}); dismiss it under Settings, Devices & services"
                 )
                 continue
-            name = (context.get("title_placeholders") or {}).get("name") or domain
             self.out.changed(
-                f"removed Home Assistant's own discovery of {title} ({name}): {title} is set up "
-                "from .env, and setting the discovered one up too would add the box twice"
+                f"removed Home Assistant's own discovery of {title} ({name}), the box in .env: "
+                f"{title} is set up from .env, and setting the discovery up too would add the box "
+                "twice"
             )
+
+    @staticmethod
+    async def resolve(host: str) -> str | None:
+        """``host``'s address, or None when it cannot be resolved."""
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, resolve_address, host)
+        except OSError:
+            return None
 
     async def ensure_entry(
         self, token: str, domain: str, title: str, form: Mapping[str, Any]
@@ -1310,6 +1366,11 @@ class Bootstrap:
                 await self.ensure_fritz(ws, session.access_token)
         finally:
             await self.close_session(session)
+
+
+def resolve_address(host: str) -> str:
+    """An IPv4 address for ``host``, as fritz/config_flow.py compares hosts (gethostbyname)."""
+    return socket.gethostbyname(host)
 
 
 def _user_name(value: str | None) -> str | None:

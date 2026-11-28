@@ -29,6 +29,7 @@ calls replaced, Home Assistant's own config flows real.
 from __future__ import annotations
 
 import asyncio
+import socket
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -140,6 +141,23 @@ def test_cave_bootstrap_knows_every_exit_status_of_the_tool() -> None:
     assert cave_bootstrap.FRITZ_GUIDE == FRITZ_GUIDE
     assert EXIT_SMARTHOME not in PRESENCE_MISSING
     assert not {0, 1, 2} & set(PRESENCE_MISSING)
+
+
+def test_cave_gives_the_tool_the_time_its_own_limits_add_up_to() -> None:
+    """cave bootstrap and cave demo stop the tool after --timeout plus RUN_MARGIN; the margin is
+    made of the tool's own limits, so that the tool never outlasts it and leaves a flow open."""
+    import tools.bootstrap as tool
+
+    assert tool.Settings.onboarding_wait == cave_bootstrap.ONBOARDING_WAIT
+    assert cave_bootstrap.REQUEST_TIMEOUT == tool.REQUEST_TIMEOUT
+    assert cave_bootstrap.FLOW_STEP_TIMEOUT == tool.FLOW_STEP_TIMEOUT
+    assert cave_bootstrap.ENTRY_TIMEOUT == tool.ENTRY_TIMEOUT
+    assert (
+        tool.Settings.onboarding_wait
+        + tool.REQUEST_TIMEOUT
+        + 2 * tool.FLOW_STEP_TIMEOUT
+        + 3 * tool.ENTRY_TIMEOUT
+    ) <= cave_bootstrap.RUN_MARGIN
 
 
 # -------------------------------------------------------------------- FRITZ!Box Tools fails
@@ -351,12 +369,23 @@ async def test_a_flow_step_that_does_not_answer_in_time_is_a_failure_of_that_int
 
 
 # ------------------------------------------- Home Assistant's own discovery of the FRITZ!Box
-DISCOVERED_UDN = "uuid:12345678-1234-1234-1234-123456789abc"
+BOX_UDN = "uuid:12345678-1234-1234-1234-123456789abc"
+REPEATER_UDN = "uuid:87654321-4321-4321-4321-cba987654321"
+REPEATER_HOST = "192.168.178.2"
+# What the owner's network resolves; anything else does not resolve.
+NAMES = {"fritz.box": TOOLS_HOST}
 
 
-async def discover(home: Home, domain: str) -> str:
-    """What Home Assistant does by itself on the host network: an SSDP discovery of the box,
-    shown as a "Discovered" card until someone sets it up or dismisses it."""
+async def discover(
+    home: Home,
+    domain: str,
+    *,
+    host: str = TOOLS_HOST,
+    udn: str = BOX_UDN,
+    name: str = "FRITZ!Box 6660 Cable",
+) -> str:
+    """What Home Assistant does by itself on the host network: an SSDP discovery of a FRITZ!
+    device, shown as a "Discovered" card until someone sets it up or dismisses it."""
     from homeassistant.helpers.service_info.ssdp import (
         ATTR_UPNP_FRIENDLY_NAME,
         ATTR_UPNP_MODEL_NAME,
@@ -369,12 +398,12 @@ async def discover(home: Home, domain: str) -> str:
         context={"source": "ssdp"},
         data=SsdpServiceInfo(
             ssdp_usn="mock_usn",
-            ssdp_st="mock_st",
-            ssdp_location=f"http://{TOOLS_HOST}:49000/tr64desc.xml",
+            ssdp_st="urn:schemas-upnp-org:device:fritzbox:1",
+            ssdp_location=f"http://{host}:49000/tr64desc.xml",
             upnp={
-                ATTR_UPNP_FRIENDLY_NAME: "FRITZ!Box 6660 Cable",
-                ATTR_UPNP_MODEL_NAME: "FRITZ!Box 6660 Cable",
-                ATTR_UPNP_UDN: DISCOVERED_UDN,
+                ATTR_UPNP_FRIENDLY_NAME: name,
+                ATTR_UPNP_MODEL_NAME: name,
+                ATTR_UPNP_UDN: udn,
             },
         ),
     )
@@ -383,30 +412,126 @@ async def discover(home: Home, domain: str) -> str:
     return str(result["flow_id"])
 
 
-@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def discover_box(home: Home) -> set[str]:
+    """Both integrations' discovery of the box at 192.168.178.1, as one SSDP answer gives."""
+    return {await discover(home, "fritz"), await discover(home, "fritzbox")}
+
+
+async def discover_repeater(home: Home) -> set[str]:
+    """Both integrations' discovery of another FRITZ! device on the network."""
+    return {
+        await discover(home, domain, host=REPEATER_HOST, udn=REPEATER_UDN, name="FRITZ!Repeater")
+        for domain in ("fritz", "fritzbox")
+    }
+
+
+def in_progress(home: Home) -> set[str]:
+    return {str(flow["flow_id"]) for flow in home.hass.config_entries.flow.async_progress()}
+
+
+@pytest.fixture
+def names(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Name resolution as on the owner's network, for the tool and for Home Assistant's flows
+    alike (both use socket.gethostbyname); an address resolves to itself."""
+    original = socket.gethostbyname
+
+    def gethostbyname(host: str) -> str:
+        if host in NAMES:
+            return NAMES[host]
+        if host.replace(".", "").isdigit():
+            return original(host)
+        raise socket.gaierror(f"cannot resolve {host}")
+
+    monkeypatch.setattr(socket, "gethostbyname", gethostbyname)
+    return NAMES
+
+
+@pytest.mark.parametrize("host", ["192.168.178.1", "fritz.box", "http://fritz.box"])
 async def test_home_assistants_own_discovery_of_the_box_is_removed_once_it_is_set_up(
-    home: Home, fritz_box: Any, domain: str
+    home: Home, fritz_box: Any, names: dict[str, str], host: str
 ) -> None:
     """The flow the bootstrap starts sets no unique ID, so Home Assistant leaves its discovery in
-    progress next to the new entry, and setting that up too would add the box a second time."""
+    progress next to the new entry, and setting that up too would add the box a second time. The
+    discovery is the box in .env when its address and CAVE_FRITZ_HOST resolve to the same
+    address, however .env names the box."""
     hass = home.hass
-    flow_id = await discover(home, domain)
-    assert [f["flow_id"] for f in hass.config_entries.flow.async_progress()] == [flow_id]
+    assert len(await discover_box(home)) == 2
+
+    run = await home.run(**{**FRITZ, "fritz_host": host})
+
+    assert run.ok, run.output
+    for domain in ("fritz", "fritzbox"):
+        (entry,) = hass.config_entries.async_entries(domain)
+        assert entry.state is ConfigEntryState.LOADED
+    assert in_progress(home) == set()
+    assert run.output.count("removed Home Assistant's own discovery of") == 2
+    assert "6660 Cable), the box in .env" in run.output  # the card's name
+    again = await home.run(**{**FRITZ, "fritz_host": host})
+    assert again.ok, again.output
+    assert "nothing to change" in again.last_line
+
+
+async def test_another_fritz_devices_discovery_stays_on_every_run(
+    home: Home, fritz_box: Any, names: dict[str, str]
+) -> None:
+    """Both integrations listen for every FRITZ! device that answers the same SSDP search. Only
+    the box in .env is removed; another device's cards stay, with a note that is no change, so
+    that a second run still has nothing to change."""
+    await discover_box(home)
+    repeater = await discover_repeater(home)
 
     run = await home.run(**FRITZ)
 
     assert run.ok, run.output
-    (entry,) = hass.config_entries.async_entries(domain)
-    assert entry.state is ConfigEntryState.LOADED
-    assert hass.config_entries.flow.async_progress() == []
-    assert "removed Home Assistant's own discovery of" in run.output
-    assert "6660 Cable)" in run.output  # the card's name
-    # The other integration had no discovery, and nothing of it is reported.
-    assert run.output.count("removed Home Assistant's own discovery") == 1
+    assert in_progress(home) == repeater
+    assert run.output.count("removed Home Assistant's own discovery of") == 2
+    assert "FRITZ!Repeater" not in "".join(
+        line for line in run.output.splitlines() if "changed:" in line
+    )
+    assert run.output.count("note:    Home Assistant also offers a discovered FRITZ! device") == 2
     again = await home.run(**FRITZ)
     assert again.ok, again.output
+    assert "changed:" not in again.output
     assert "nothing to change" in again.last_line
-    assert hass.config_entries.async_entries(domain) == [entry]
+    assert in_progress(home) == repeater
+
+
+async def test_a_name_that_does_not_resolve_leaves_every_discovery_alone(
+    home: Home, fritz_box: Any, names: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the tool cannot resolve CAVE_FRITZ_HOST it cannot tell the box: nothing is removed,
+    the run does not fail, and it says why."""
+    import tools.bootstrap
+
+    def unresolvable(host: str) -> str:
+        raise socket.gaierror(f"cannot resolve {host}")
+
+    flows = await discover_box(home)
+    monkeypatch.setattr(tools.bootstrap, "resolve_address", unresolvable)
+
+    run = await home.run(**{**FRITZ, "fritz_host": "fritz.box"})
+
+    assert run.ok, run.output
+    assert in_progress(home) == flows
+    assert "CAVE_FRITZ_HOST=fritz.box could not be resolved" in run.output
+    assert "removed Home Assistant's own discovery" not in run.output
+
+
+async def test_a_smarthome_discovery_without_a_tools_discovery_cannot_be_told_and_stays(
+    home: Home, fritz_box: Any
+) -> None:
+    """A FRITZ!SmartHome discovery carries no address; it is told by the FRITZ!Box Tools
+    discovery of the same box. Without that, it is left alone, also with FRITZ!Box Tools left
+    out."""
+    flow_id = await discover(home, "fritzbox")
+
+    for changes in ({}, {"fritz_tools": False}):
+        run = await home.run(**FRITZ, **changes)
+        assert run.ok, run.output
+        assert in_progress(home) == {flow_id}
+        assert "removed Home Assistant's own discovery" not in run.output
+        if not changes:
+            assert "the bootstrap cannot tell" in run.output
 
 
 @pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
@@ -414,7 +539,7 @@ async def test_a_discovery_is_left_alone_while_the_integration_is_not_set_up(
     home: Home, fritz_box: Any, domain: str
 ) -> None:
     """Without a working entry the discovered card may be the owner's way to set it up by hand."""
-    flow_id = await discover(home, domain)
+    flows = await discover_box(home)
     if domain == "fritz":
         break_tools(fritz_box, "unreachable")
     else:
@@ -423,7 +548,7 @@ async def test_a_discovery_is_left_alone_while_the_integration_is_not_set_up(
     run = await home.run(**FRITZ)
 
     assert not run.ok
-    assert [f["flow_id"] for f in home.hass.config_entries.flow.async_progress()] == [flow_id]
+    assert in_progress(home) == flows
     assert "removed Home Assistant's own discovery" not in run.output
 
 

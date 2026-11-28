@@ -331,22 +331,12 @@ def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> Non
 
     last_lines = re.findall(r"^``(.+)``$", section, re.M)
     assert len(last_lines) == 2
-    source = (ROOT / "ops" / "cave_ops" / "commands" / "bootstrap.py").read_text(encoding="utf-8")
     presence, smarthome = last_lines
-    rendered_presence = (
-        "Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because "
-        "<reason>. Heating works without it. What to change in the box: "
-        f"{command.FRITZ_GUIDE}. The next `./cave bootstrap` looks again."
-    )
-    assert presence == rendered_presence
-    assert "FRITZ!Box Tools is missing, because " in source
-    rendered_smarthome = (
-        "cave: FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, "
-        f"and what to check in the FRITZ!Box, is above and in {command.FRITZ_GUIDE}. Everything "
-        "else is set up. Running `./cave bootstrap` again tries again."
-    )
-    assert smarthome == rendered_smarthome
-    assert "so Home Assistant has no FRITZ! thermostats; why, and" in source
+    # As the command renders them; `cave`'s errors carry the prefix of ops/cave_ops/cli.py.
+    assert presence == command.presence_missing("<reason>", "./cave bootstrap")
+    cli = (ROOT / "ops" / "cave_ops" / "cli.py").read_text(encoding="utf-8")
+    assert 'ctx.warn(f"cave: {error}")' in cli
+    assert smarthome == "cave: " + command.smarthome_missing("./cave bootstrap")
     # The line above it, as the tool's closing line renders it.
     stream = io.StringIO()
     out = tool.Output([], stream)

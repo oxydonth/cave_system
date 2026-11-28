@@ -50,8 +50,19 @@ REQUIRED = (
     "CAVE_MQTT_PASSWORD",
 )
 FRITZ = ("CAVE_FRITZ_HOST", "CAVE_FRITZ_USER", "CAVE_FRITZ_PASSWORD")
-# Beyond the tool's own wait for Home Assistant: the container's start and the config flows.
-RUN_MARGIN = 300.0
+# What the tool may take beyond its own wait for Home Assistant (--timeout), in seconds, from its
+# own limits (tools/bootstrap.py; tests/bootstrap keeps them equal): the one-off container's
+# start, the wait for onboarding's integrations, the MQTT flow's step, two FRITZ! flow steps, and
+# three waits for an entry to load (MQTT, FRITZ!SmartHome, FRITZ!Box Tools). If cave stopped the
+# tool earlier, a FRITZ! flow could be left open in Home Assistant.
+CONTAINER_START = 120.0
+ONBOARDING_WAIT = 60.0
+REQUEST_TIMEOUT = 60.0
+FLOW_STEP_TIMEOUT = 150.0
+ENTRY_TIMEOUT = 90.0
+RUN_MARGIN = (
+    CONTAINER_START + ONBOARDING_WAIT + REQUEST_TIMEOUT + 2 * FLOW_STEP_TIMEOUT + 3 * ENTRY_TIMEOUT
+)
 
 # The tool's exit statuses (tools/bootstrap.py; tests/bootstrap keeps the two tables equal).
 PRESENCE_MISSING: dict[int, str] = {
@@ -205,15 +216,25 @@ def set_up_home_assistant(
         return 1
     ctx.say(f"Script token: {ctx.paths.token}. Home Assistant: {ctx.ha_url}")
     if code == SMARTHOME_FAILED:
-        raise CaveError(
-            "FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, and "
-            f"what to check in the FRITZ!Box, is above and in {FRITZ_GUIDE}. Everything else is "
-            f"set up. Running `{again}` again tries again."
-        )
+        raise CaveError(smarthome_missing(again))
     if code in PRESENCE_MISSING:
-        ctx.say(
-            f"Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because "
-            f"{PRESENCE_MISSING[code]}. Heating works without it. What to change in the box: "
-            f"{FRITZ_GUIDE}. The next `{again}` looks again."
-        )
+        ctx.say(presence_missing(PRESENCE_MISSING[code], again))
     return 0
+
+
+def presence_missing(reason: str, again: str) -> str:
+    """The last line after a run without FRITZ!Box Tools (docs/install.md quotes it)."""
+    return (
+        f"Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because "
+        f"{reason}. Heating works without it. What to change in the box: "
+        f"{FRITZ_GUIDE}. The next `{again}` looks again."
+    )
+
+
+def smarthome_missing(again: str) -> str:
+    """The error after a run without FRITZ!SmartHome (docs/install.md quotes it)."""
+    return (
+        "FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, and "
+        f"what to check in the FRITZ!Box, is above and in {FRITZ_GUIDE}. Everything else is "
+        f"set up. Running `{again}` again tries again."
+    )
