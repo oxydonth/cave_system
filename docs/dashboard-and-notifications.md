@@ -15,7 +15,7 @@ The dashboard has two views.
 | Section | Cards |
 |---|---|
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied, and, if `presence` is set in the file, the entities that say who is home |
-| Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them |
+| Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
 
 The comfort, eco and away temperatures are changed here, on the cards, and not in `heating.yaml`
 (concept section 5.1).
@@ -55,6 +55,12 @@ on a phone. So:
   says "Open" or "Closed".
 - The schedule keeps the name of its helper, and the history graphs and "Who is home" show
   Home Assistant's names.
+
+**A room without window contacts**, such as one with a FRITZ! thermostat and nothing else, has a
+window pause that can never start: it is started only by a contact. Its card leaves out the
+window pause row and the badge in its heading, so the card shows nothing the room does not have;
+`binary_sensor.cave_<room>_window_open` exists all the same, and stays off. The card's temperature
+is then the thermostat's own reading, and its history graph has the room thermostat only.
 
 ### Generating it
 
@@ -218,6 +224,18 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one.
+
+**A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
+thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
+has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so
+it plays no part unless you enable it); **Device unavailable**, for a thermostat the FRITZ!Box has
+lost for an hour, which also turns its room's problem sensor on and so gives **Heating problem**
+after ten minutes; and **Heating problem** for anything else the controller reports. It never gets
+**Window left open** (no room has a contact, so no window pause starts) nor **High humidity** (no
+room has a humidity sensor). The thermostat's own window detection notifies nothing. A restart of
+the FRITZ!Box makes every thermostat unavailable for its length plus up to ten minutes; that is
+**Heating problem** for every room if it lasts ten minutes, and **Device unavailable** only after
+an hour. The tests in `tests/fritz_home/test_notifications.py` run the package on such a home.
 
 **Changing the limits.** Under **Settings, Devices & services, Helpers** there is one helper per
 number, named `Notify: ...`, with the default in its name. Type a number to change it; leave it

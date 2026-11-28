@@ -59,19 +59,20 @@ demo's containers even then.
 Open `http://<this machine>:8123` and log in as `owner` (the demo's `CAVE_HA_OWNER_USER`); the
 password is `CAVE_HA_OWNER_PASSWORD` in the demo's `demo.env`.
 
-The demo home has three rooms (`sim/README.md` lists every device and entity):
+The demo home has four rooms (`sim/README.md` lists every device and entity):
 
 | Room | Thermostats | Sensors |
 |---|---|---|
 | Wohnzimmer (`living_room`) | Sonoff TRV-ZBT and TRVZB, fed with the room temperature | room sensor, window contact |
 | Schlafzimmer (`bedroom`) | Bosch BTH-RA, fed with the room temperature | room sensor, window contact |
 | Bad (`bathroom`) | FRITZ!Smart Thermo 302, through the FRITZ!Box | room sensor |
+| Flur (`hall`) | FRITZ!Smart Thermo 302, through the FRITZ!Box | none, and no schedule: a room as a home with FRITZ! thermostats only has it |
 
 Each room is a `climate.cave_<room>` thermostat in Home Assistant, with its reason
-(`sensor.cave_<room>_reason`), its problem sensor and its schedule under Settings → Devices &
-services → Helpers (`schedule.living_room_heating`, `schedule.bedroom_heating`,
+(`sensor.cave_<room>_reason`), its problem sensor and, but for the hall, its schedule under
+Settings → Devices & services → Helpers (`schedule.living_room_heating`, `schedule.bedroom_heating`,
 `schedule.bathroom_heating`). The heating dashboard, **Heizung** in the sidebar
-(`/cave-heating`), shows the three rooms with their targets, reasons and history, and a
+(`/cave-heating`), shows the four rooms with their targets, reasons and history, and a
 maintenance view with batteries and problems; it is generated for the demo home when the demo
 starts. The demo's commands are `./cave demo` and `./cave demo down` only: the home's commands,
 such as `./cave apply`, work on the home's state and never on the demo's.

@@ -12,6 +12,27 @@ Buy in three steps. Do not equip every radiator on the first day.
 | 2. A trial | One or two Sonoff TRV Gen2 thermostats, one Sonoff SNZB-02P room sensor and one SNZB-04P window contact, all for the same room | The Gen2 went on sale on 20 August 2026 and early reports mention connection drop-outs. Check on your own valves that it fits, how loud it is, and that it stays connected for a week or two. |
 | 3. The rest | The remaining thermostats, one room sensor per room, one window contact per window you open | Only after the trial went well. If it did not, use the TRVZB or a FRITZ!Smart Thermo 302 for the rest (see the table below). |
 
+## A home with FRITZ! thermostats only
+
+You can run the heating with FRITZ!Smart Thermo 302 and nothing else: no coordinator, no Zigbee
+sensor, no contact. Zigbee2MQTT then never starts. Buy:
+
+| Item | How many |
+|---|---|
+| FRITZ!Smart Thermo 302 | One per radiator. Check the box and the valves first (the table and "Will it fit your valve?" below) |
+| A FRITZ!Box with a DECT base | The one you have, if it has one: see the FRITZ!Smart Thermo 302 row below for what to check |
+| The server | One, as for every home ([below](#the-server)) |
+
+What such a home does without, and what each would take later:
+
+| Without | What it means | What it would take |
+|---|---|---|
+| Regulation on a room sensor | Each room shows, and each thermostat regulates on, the thermostat's own reading next to the radiator, which reads higher than the middle of the room while the radiator is hot. The FRITZ!Box's own offset corrects a steady difference ([pairing.md](pairing.md#the-rooms-temperature-without-a-room-sensor)) | A FRITZ!Smart Thermo 302 accepts no room temperature from Home Assistant, so a Zigbee room sensor would show the room's temperature on the dashboard but not change the regulation (that is the later [work package 13](work-packages.md#wp13--room-sensor-regulation-for-fritz-thermostats)). A FRITZ! room sensor is [work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact); nothing about it is tested or claimed here |
+| Humidity warnings | No room has a humidity reading, so the prompt to air a room never comes ([dashboard-and-notifications.md](dashboard-and-notifications.md#what-notifies-and-when)) | A Zigbee SNZB-02P per room, with the coordinator; or a FRITZ! sensor (work package 19) |
+| The window pause from a contact | The heating's window pause never starts. The thermostat's own window detection closes its valve when the temperature falls fast, and stays on ([pairing.md](pairing.md#the-window-pause-without-a-window-contact)) | A Zigbee SNZB-04P per window, with the coordinator; or a FRITZ! contact (work package 19) |
+
+Adding Zigbee later is the coordinator, then the sensors: the rest of this guide, unchanged.
+
 ## How many of each
 
 | Item | How many |

@@ -1,6 +1,6 @@
-# The description of a home with three FRITZ!Smart Thermo 302 and nothing else: no Zigbee, no room
-# sensor, no window contact. It is the example of docs/pairing.md ("A home with FRITZ! thermostats
-# only"), and the tests in tests/fritz_home run against it; tests/docs keeps the two the same.
+# The whole cave/heating.yaml of a home with three FRITZ!Smart Thermo 302 and nothing else: no
+# Zigbee, no room sensor, no window contact. Use your rooms' names and your thermostats' and
+# phone's entity IDs, then run ./cave apply.
 version: 1
 
 # Someone is home while this phone is in the FRITZ!Box's Wi-Fi (FRITZ!Box Tools' tracker; see

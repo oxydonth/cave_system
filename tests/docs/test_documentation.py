@@ -283,6 +283,33 @@ def test_paths_of_the_repository_exist(path: Path) -> None:
     assert not problems, "\n" + "\n".join(problems)
 
 
+# --- examples that tests run against
+
+FRITZ_HOME_EXAMPLE = ROOT / "tests" / "fritz_home" / "heating.yaml"
+
+
+def yaml_blocks(text: str) -> list[str]:
+    """The contents of the ```yaml blocks of a Markdown text, each ending with a newline."""
+    return [match.group(1) for match in re.finditer(r"^```yaml\n(.*?)^```$", text, re.M | re.S)]
+
+
+def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run() -> None:
+    """docs/pairing.md shows the heating.yaml of a home with FRITZ! thermostats only; the tests of
+    tests/fritz_home run against tests/fritz_home/heating.yaml. This is the one test that keeps the
+    two the same (tests outside tests/docs read no Markdown, see CLAUDE.md)."""
+    guide = (ROOT / "docs" / "pairing.md").read_text(encoding="utf-8")
+    example = FRITZ_HOME_EXAMPLE.read_text(encoding="utf-8")
+
+    assert example in yaml_blocks(guide), (
+        "docs/pairing.md has no yaml block equal to tests/fritz_home/heating.yaml"
+    )
+
+
+def test_yaml_blocks_are_found_whole() -> None:
+    text = "x\n```yaml\na: 1\nb: 2\n```\n\n```sh\nls\n```\n```yaml\nc: 3\n```\n"
+    assert yaml_blocks(text) == ["a: 1\nb: 2\n", "c: 3\n"]
+
+
 # --- the checkers, on documents that are wrong
 
 DOCUMENT = """\
