@@ -59,6 +59,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: The images the runner brought, which the processor check leaves out
+        # GitHub's runner images come with images of their own, some for another processor (on
+        # ARM64 in November 2026: Dependabot's, for x86-64). The check is about this job's images.
+        run: docker image ls --quiet --no-trunc | sort -u > "${RUNNER_TEMP}/images-before"
+
       # pytest and aiohttp for tests/e2e. The version equals UV_VERSION in ci.yml; a reusable
       # workflow does not see that file's env.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -143,7 +148,7 @@ jobs:
         run: ./cave up --timeout 420
 
       - name: Every container and image is built for this runner's processor (home)
-        run: tests/e2e/check-processor.sh
+        run: tests/e2e/check-processor.sh "${RUNNER_TEMP}/images-before"
 
       - name: First-run setup, checked through Home Assistant's API, and run again
         env:
@@ -180,7 +185,7 @@ jobs:
           tests/e2e/mask-secrets.sh "${DEMO_DATA}/demo.env" "${DEMO_DATA}/homeassistant/.cave/token"
 
       - name: Every container and image is built for this runner's processor (demo)
-        run: tests/e2e/check-processor.sh
+        run: tests/e2e/check-processor.sh "${RUNNER_TEMP}/images-before"
 
       # --- the heating dashboard in a browser
       - name: Wait for the browser

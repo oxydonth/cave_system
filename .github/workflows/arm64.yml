@@ -101,39 +101,69 @@ jobs:
           grep -qx '    Architectures: arm64' "${RUNNER_TEMP}/plan.txt"
           grep -qx '    URIs: https://download.docker.com/linux/debian' "${RUNNER_TEMP}/plan.txt"
 
-      - name: The provisioning installs every package on Debian 13 for ARM64
+      - name: Every package the provisioning installs exists for Debian 13 on ARM64
         if: ${{ !cancelled() }}
-        # The script for real, as root, in a throw-away Debian 13 container: its check of the
-        # operating system passes because the system is Debian 13, and every package comes from the
-        # repositories the script uses (Debian's, and Docker's for the processor dpkg reports).
-        # The container has no systemd, so the script skips the units, as it says; the server
-        # rehearsal covers them on x86-64.
+        # In a throw-away Debian 13 container, where the script's check of the operating system
+        # passes because the system is Debian 13. The script's own dry run there names the packages
+        # and Docker's repository; the base packages are installed from Debian's repository (the
+        # key is fetched with them), Docker's repository is written exactly as the plan says, with
+        # Docker's key checked against the script's fingerprint, and apt resolves the installation
+        # of Docker's packages from it for arm64. The real run stops short of a server here: Docker
+        # pulls in systemd, which does not run in a container; the server rehearsal runs the
+        # script for real on x86-64.
         run: |
-          docker run --rm --volume "${GITHUB_WORKSPACE}:/repo:ro" --env DEBIAN_FRONTEND=noninteractive \
-            "${DEBIAN_IMAGE}" bash -euo pipefail -c '
-            test "$(uname -m)" = aarch64
-            test "$(dpkg --print-architecture)" = arm64
-            # What every Debian container does: packages do not start services, here Docker in
-            # the container. Nothing else of the system is changed.
-            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
-            chmod 0755 /usr/sbin/policy-rc.d
-            /repo/scripts/provision-host.sh | tee /tmp/provision.txt
-            grep -qx "Architectures: arm64" /etc/apt/sources.list.d/docker.sources
-            for pkg in ca-certificates curl git gnupg openssh-client python3 \
-              docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; do
-              format="\${Package} \${Version} \${Architecture} \${db:Status-Status}\n"
-              dpkg-query --show --showformat "${format}" "${pkg}" |
-                tee -a /tmp/packages.txt
-            done
-            # Every package is installed, and none is for another processor than arm64 or "all".
-            if grep -vE " (arm64|all) installed$" /tmp/packages.txt; then
-              echo "::error::a package is not installed, or not for arm64"
-              exit 1
-            fi
-            test "$(wc -l < /tmp/packages.txt)" = 11
-            docker compose version
-            id cave
-          '
+          docker run --rm --interactive --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            --env DEBIAN_FRONTEND=noninteractive "${DEBIAN_IMAGE}" bash -euo pipefail -s <<'SCRIPT'
+          test "$(uname -m)" = aarch64
+          test "$(dpkg --print-architecture)" = arm64
+          /repo/scripts/provision-host.sh --dry-run | tee /tmp/plan.txt
+          grep -qx 'Host: debian 13 (trixie)' /tmp/plan.txt
+          if grep -q '^Note: this is not Debian 13' /tmp/plan.txt; then
+            echo "::error::the script does not take this container for Debian 13"
+            exit 1
+          fi
+          base=$(sed -n 's/^  to install: //p' /tmp/plan.txt)
+          docker_packages=$(sed -n 's/^  would run: apt-get install -y //p' /tmp/plan.txt)
+          echo "base packages: ${base}"
+          echo "Docker's packages: ${docker_packages}"
+          test -n "${base}"
+          test -n "${docker_packages}"
+          sed -n '/^  would write \/etc\/apt\/sources.list.d\/docker.sources:$/,/^    Signed-By: /p' /tmp/plan.txt |
+            tail -n +2 | sed 's/^    //' > /tmp/docker.sources
+          cat /tmp/docker.sources
+          grep -qx 'Architectures: arm64' /tmp/docker.sources
+
+          # The base packages, from Debian's repository for arm64.
+          apt-get update -q
+          apt-get install -y -q ${base} > /tmp/base.txt
+          for pkg in ${base}; do
+            format='${Package} ${Architecture} ${db:Status-Status}\n'
+            dpkg-query --show --showformat "${format}" "${pkg}" | grep -E " (arm64|all) installed$"
+          done
+
+          # Docker's repository, as the script would set it up.
+          fingerprint=$(sed -n 's/^DOCKER_KEY_FINGERPRINT=//p' /repo/scripts/provision-host.sh)
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+          gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc > /tmp/key.txt
+          test "$(awk -F: '/^fpr:/ { print $10; exit }' /tmp/key.txt)" = "${fingerprint}"
+          cp /tmp/docker.sources /etc/apt/sources.list.d/docker.sources
+          apt-get update -q
+          for pkg in ${docker_packages}; do
+            apt-cache madison "${pkg}" > /tmp/madison.txt
+            head -n 1 /tmp/madison.txt
+            grep -q ' https://download.docker.com/linux/debian trixie/stable arm64 Packages$' /tmp/madison.txt
+          done
+          # The installation resolves, every package for arm64 or "all".
+          apt-get install --simulate -y ${docker_packages} | tee /tmp/simulate.txt | grep '^Inst '
+          for pkg in ${docker_packages}; do
+            grep -qE "^Inst ${pkg} \(.* \[(arm64|all)\]\)" /tmp/simulate.txt
+          done
+          if grep '^Inst ' /tmp/simulate.txt | grep -vE '\[(arm64|all)\]\)$'; then
+            echo "::error::a package of another processor"
+            exit 1
+          fi
+          SCRIPT
 
   e2e:
     name: e2e
@@ -181,6 +211,7 @@ jobs:
             # shellcheck disable=SC2016  # $job is jq's variable, not the shell's
             gh api --paginate "repos/${REPO}/actions/runs/${RUN}/attempts/${ATTEMPT}/jobs" --jq '
               .jobs[] | select(.name != "arm64") | .name as $job | .steps[]
+              | select(.conclusion == "success" or .conclusion == "failure")
               | select(.started_at != null and .completed_at != null)
               | "| \($job) | \(.name) | \((.completed_at | fromdate) - (.started_at | fromdate)) |"'
           } | tee -a "${GITHUB_STEP_SUMMARY}"

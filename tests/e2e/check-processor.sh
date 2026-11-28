@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Fails unless every container that runs, and every image on the machine, is built for the
-# processor of the machine itself. The e2e job runs it while each stack runs and once more at the
-# end, on x86-64 and on ARM64 (work package 20). Usage, from anywhere:
+# Fails unless every container that runs, and every image the job pulled or built, is built for
+# the processor of the machine itself. The e2e job runs it while each stack runs, on x86-64 and on
+# ARM64 (work package 20). Usage, from anywhere:
 #
-#   tests/e2e/check-processor.sh
+#   tests/e2e/check-processor.sh [IMAGES_BEFORE]
+#
+# IMAGES_BEFORE is a file with the IDs of the images the machine had before the job began
+# (`docker image ls --quiet --no-trunc`). They are listed but not checked: GitHub's runner images
+# bring images of their own, among them some for another processor than the runner's.
 #
 # A line in the log is not enough: Docker pulls an image of another processor with only a
 # warning, and runs it emulated if the machine has an emulator registered. So two things are
@@ -12,6 +16,8 @@
 # asked too, because a one-off container (`docker compose run`, `docker run --rm`) is gone by now,
 # while its image is still there.
 set -euo pipefail
+
+before=${1:-/dev/null}
 
 machine=$(uname -m)
 case "${machine}" in
@@ -52,9 +58,15 @@ if [ -z "${images}" ]; then
   echo "::error::there is no image on the machine; this check would pass without looking"
   exit 1
 fi
+checked=0
 for id in ${images}; do
   built_for=$(docker image inspect --format '{{.Architecture}}' "${id}")
   names=$(docker image inspect --format '{{join .RepoTags ", "}}{{if not .RepoTags}}{{join .RepoDigests ", "}}{{end}}' "${id}")
+  if grep -qxF "${id}" "${before}"; then
+    printf 'image %-80s built for %-7s (the runner had it before the job: not checked)\n' "${names:-${id}}" "${built_for}"
+    continue
+  fi
+  checked=$((checked + 1))
   printf 'image %-80s built for %s\n' "${names:-${id}}" "${built_for}"
   if [ "${built_for}" != "${expected}" ]; then
     echo "::error::image ${names:-${id}} is built for ${built_for}, not ${expected}"
@@ -62,7 +74,11 @@ for id in ${images}; do
   fi
 done
 
+if [ "${checked}" -eq 0 ]; then
+  echo "::error::no image of this job is on the machine; this check would pass without looking"
+  exit 1
+fi
 if [ "${failed}" -ne 0 ]; then
   exit 1
 fi
-echo "Every running container and every image is ${expected}."
+echo "Every running container and every image of this job is ${expected}."
