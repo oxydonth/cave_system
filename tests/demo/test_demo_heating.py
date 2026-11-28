@@ -33,7 +33,15 @@ def test_the_file_is_valid_and_covers_both_device_families() -> None:
         "climate.wohnzimmer_heizung_tuer",  # TRVZB
         "climate.schlafzimmer_heizung",  # BTH-RA
         "climate.bad_heizung",  # FRITZ!Smart Thermo 302
+        "climate.flur_heizung",  # FRITZ!Smart Thermo 302, a room with nothing else
     }
+    (hall,) = (room for room in config.rooms if room.id == "hall")
+    assert (hall.temperature_sensor, hall.humidity_sensor, hall.windows, hall.schedule) == (
+        None,
+        None,
+        (),
+        None,
+    )
     assert config.presence == (PRESENCE_SWITCH[0],)
 
 

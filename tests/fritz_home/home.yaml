@@ -1,0 +1,30 @@
+# The simulated home behind tests/fritz_home: three rooms, each with one FRITZ!Smart Thermo 302 on
+# one fake FRITZ!Box, and nothing else. The device names give the entity IDs heating.yaml names.
+outdoor_temperature: 5.0
+fritzbox:
+  report_delay: 0
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    temperature: 19.0
+    humidity: 50
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Wohnzimmer Heizung
+        ain: "13979 0000011"
+  - id: bedroom
+    name: Schlafzimmer
+    temperature: 18.0
+    humidity: 50
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Schlafzimmer Heizung
+        ain: "13979 0000012"
+  - id: bathroom
+    name: Bad
+    temperature: 20.0
+    humidity: 60
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Bad Heizung
+        ain: "13979 0000013"

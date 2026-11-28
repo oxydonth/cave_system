@@ -1,0 +1,372 @@
+"""The two FRITZ! integrations in ``tools/bootstrap.py``: every state an entry can be in.
+
+Heating needs FRITZ!SmartHome; FRITZ!Box Tools gives presence only. So a failure of FRITZ!Box
+Tools is a warning (exit status 3 to 7, which ``cave bootstrap`` turns into 0 with a last line that
+says why), and a failure of FRITZ!SmartHome an error (exit status 8). Neither costs the steps that
+do not depend on it: the schedules exist and onboarding's integrations are gone all the same.
+
+For each integration, each state is run twice, because the second run is where an earlier fix
+went wrong (an entry that exists was taken for set up):
+
+| State of the entry | First run | Second run |
+|---|---|---|
+| absent, the flow fails | warning or error, no flow left open | the flow is tried again |
+| absent, created and loads | set up | unchanged |
+| absent, created and does not load | warning or error | the same, no second entry |
+| exists and loaded | unchanged | unchanged |
+| exists and not loaded | waited for, then warning or error | the same; nothing removed |
+| exists and not loaded, loads while waited for | set up | unchanged |
+| exists and disabled | warning or error at once | the same |
+
+The FRITZ!Box behind the flows is the ``fritz_box`` fixture (``conftest.py``): the client libraries'
+calls replaced, Home Assistant's own config flows real.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import requests
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from cave_ops.commands import bootstrap as cave_bootstrap
+from tools.bootstrap import (
+    EXIT_SMARTHOME,
+    FRITZ_GUIDE,
+    PRESENCE_FLOW,
+    PRESENCE_MISSING,
+    PRESENCE_NOT_LOADED,
+    PRESENCE_REFUSED,
+    PRESENCE_UNREACHABLE,
+    PRESENCE_UPNP,
+    Login,
+)
+
+Home = Any  # tests/bootstrap/conftest.py: Home
+FRITZ_PASSWORD = "fritz-pass-for-tests"
+FRITZ = {"fritz_host": "192.168.178.1", "fritz": Login("cave", FRITZ_PASSWORD), "entry_timeout": 1}
+TOOLS_HOST = "192.168.178.1"
+SMARTHOME_URL = "http://192.168.178.1"
+
+
+# ------------------------------------------------------------------------------------- helpers
+def schedules(home: Home) -> list[str]:
+    registry = er.async_get(home.hass)
+    return sorted(e.entity_id for e in registry.entities.values() if e.domain == "schedule")
+
+
+def assert_everything_else_done(home: Home) -> None:
+    """What does not depend on the FRITZ!Box: schedules, onboarding's integrations, no flow."""
+    hass = home.hass
+    assert schedules(home) == ["schedule.bad_heizplan", "schedule.living_room_heating"]
+    for domain in ("radio_browser", "google_translate", "shopping_list"):
+        assert hass.config_entries.async_entries(domain) == []
+    assert len(hass.config_entries.async_entries("mqtt")) == 1
+    assert hass.config_entries.flow.async_progress() == []
+    assert home.token_file.is_file()
+
+
+def tools_flows(fritz_box: Any) -> int:
+    """How often FRITZ!Box Tools' flow tried to connect to the box."""
+    return int(fritz_box.tools.call_count)
+
+
+def smarthome_flows(fritz_box: Any) -> int:
+    return int(fritz_box.smarthome.call_count)
+
+
+@contextmanager
+def setup_fails(domain: str) -> Iterator[None]:
+    """The integration's entries do not load: its set-up returns False (state setup_error)."""
+    with patch(
+        f"homeassistant.components.{domain}.async_setup_entry", AsyncMock(return_value=False)
+    ):
+        yield
+
+
+def existing(home: Home, domain: str, state: ConfigEntryState, **kwargs: Any) -> MockConfigEntry:
+    """An entry the owner made earlier, in ``state``."""
+    data = (
+        {"host": SMARTHOME_URL, "username": "cave", "password": FRITZ_PASSWORD, "verify_ssl": False}
+        if domain == "fritzbox"
+        else {"host": TOOLS_HOST, "username": "cave", "password": FRITZ_PASSWORD}
+    )
+    entry = MockConfigEntry(domain=domain, title="by hand", data=data, state=state, **kwargs)
+    entry.add_to_hass(home.hass)
+    return entry
+
+
+def assert_presence_warning(run: Any, status: int) -> None:
+    assert run.code == status, run.output
+    assert "warning: FRITZ!Box Tools is not set up" in run.output
+    assert PRESENCE_MISSING[status] in run.last_line
+    assert "presence from the FRITZ!Box is not set up" in run.last_line
+    assert FRITZ_GUIDE in run.last_line
+    assert "looks again" in run.last_line
+    assert "nothing to change" not in run.output
+    assert FRITZ_PASSWORD not in run.output
+
+
+def assert_smarthome_error(run: Any) -> None:
+    assert run.code == EXIT_SMARTHOME, run.output
+    assert run.last_line.startswith("bootstrap failed: everything else is done")
+    assert "FRITZ!SmartHome is not set up" in run.last_line
+    assert "tries again" in run.last_line
+    # What to check in the box, besides Home Assistant's own words.
+    assert "CAVE_FRITZ_HOST=192.168.178.1" in run.output
+    assert "CAVE_FRITZ_USER" in run.output
+    assert "permission Smart Home" in run.output
+    assert "nothing to change" not in run.output
+    assert FRITZ_PASSWORD not in run.output
+
+
+# ------------------------------------------------------------------------ the tables agree
+def test_cave_bootstrap_knows_every_exit_status_of_the_tool() -> None:
+    assert cave_bootstrap.PRESENCE_MISSING == PRESENCE_MISSING
+    assert cave_bootstrap.SMARTHOME_FAILED == EXIT_SMARTHOME
+    assert cave_bootstrap.FRITZ_GUIDE == FRITZ_GUIDE
+    assert EXIT_SMARTHOME not in PRESENCE_MISSING
+    assert not {0, 1, 2} & set(PRESENCE_MISSING)
+
+
+# -------------------------------------------------------------------- FRITZ!Box Tools fails
+TOOLS_FAILURES = {
+    # FritzConnection itself fails: no TR-064 description (access for apps off, another address).
+    "unreachable": PRESENCE_UNREACHABLE,
+    # The first call that needs the login fails outside the flow's try: Home Assistant answers 500.
+    "refused": PRESENCE_REFUSED,
+    "upnp": PRESENCE_UPNP,
+    "flow": PRESENCE_FLOW,
+}
+
+
+def break_tools(fritz_box: Any, how: str) -> None:
+    from homeassistant.components.fritz import config_flow, const
+
+    if how == "unreachable":
+        fritz_box.tools.side_effect = config_flow.FritzConnectionException("no tr64desc.xml")
+    elif how == "refused":
+        auth_error = const.FRITZ_AUTH_EXCEPTIONS[0]
+        fritz_box.tools.return_value.call_action.side_effect = auth_error("401 Unauthorized")
+    elif how == "upnp":
+        fritz_box.tools.return_value.services = {"X_AVM-DE_UPnP1": object()}
+        fritz_box.tools.return_value.call_action.side_effect = lambda service, action: {
+            "NewModelName": "FRITZ!Box 6660 Cable",
+            "NewEnable": False,
+        }
+    else:  # a form the bootstrap does not answer: the box needs its username confirmed, say
+        fritz_box.tools.side_effect = RuntimeError("something new")
+
+
+def mend_tools(fritz_box: Any) -> None:
+    fritz_box.tools.side_effect = None
+    fritz_box.tools.return_value.services = {}
+    fritz_box.tools.return_value.call_action.side_effect = lambda service, action: {
+        "NewModelName": "FRITZ!Box 6660 Cable",
+        "NewEnable": True,
+    }
+
+
+@pytest.mark.parametrize("how", list(TOOLS_FAILURES))
+async def test_a_failing_fritz_box_tools_costs_nothing_else_and_the_next_run_looks_again(
+    home: Home, fritz_box: Any, how: str
+) -> None:
+    break_tools(fritz_box, how)
+
+    run = await home.run(**FRITZ)
+
+    assert_presence_warning(run, TOOLS_FAILURES[how])
+    assert_everything_else_done(home)
+    assert home.hass.config_entries.async_entries("fritz") == []
+    (smarthome,) = home.hass.config_entries.async_entries("fritzbox")
+    assert smarthome.state is ConfigEntryState.LOADED
+    # A second run changes nothing else, but tries FRITZ!Box Tools again.
+    tried = tools_flows(fritz_box)
+    again = await home.run(**FRITZ)
+    assert_presence_warning(again, TOOLS_FAILURES[how])
+    assert "changed:" not in again.output
+    assert tools_flows(fritz_box) > tried
+    assert home.hass.config_entries.flow.async_progress() == []
+    # Once the box is put right, the next run sets it up.
+    mend_tools(fritz_box)
+    fixed = await home.run(**FRITZ)
+    assert fixed.ok, fixed.output
+    (tools,) = home.hass.config_entries.async_entries("fritz")
+    assert tools.state is ConfigEntryState.LOADED
+
+
+async def test_fritz_box_tools_created_but_not_loaded_is_a_warning_on_every_run(
+    home: Home, fritz_box: Any
+) -> None:
+    with setup_fails("fritz"):
+        run = await home.run(**FRITZ)
+        assert_presence_warning(run, PRESENCE_NOT_LOADED)
+        assert "setup_error" in run.output
+        assert_everything_else_done(home)
+        (entry,) = home.hass.config_entries.async_entries("fritz")
+
+        again = await home.run(**FRITZ)
+
+    assert_presence_warning(again, PRESENCE_NOT_LOADED)
+    assert "changed:" not in again.output
+    assert home.hass.config_entries.async_entries("fritz") == [entry]  # neither removed nor doubled
+
+
+@pytest.mark.parametrize(
+    "state",
+    [ConfigEntryState.SETUP_ERROR, ConfigEntryState.SETUP_RETRY, ConfigEntryState.NOT_LOADED],
+)
+async def test_an_existing_fritz_box_tools_entry_that_is_not_loaded_is_reported_and_kept(
+    home: Home, fritz_box: Any, state: ConfigEntryState
+) -> None:
+    entry = existing(home, "fritz", state)
+
+    for _ in range(2):
+        run = await home.run(**FRITZ)
+        assert_presence_warning(run, PRESENCE_NOT_LOADED)
+        assert state.value in run.output
+        assert home.hass.config_entries.async_entries("fritz") == [entry]
+    assert tools_flows(fritz_box) == 0  # an entry exists: no second one is made
+    assert_everything_else_done(home)
+
+
+async def test_an_existing_entry_that_loads_while_it_is_waited_for_is_set_up(
+    home: Home, fritz_box: Any
+) -> None:
+    entry = existing(home, "fritz", ConfigEntryState.SETUP_IN_PROGRESS)
+    hass = home.hass
+    hass.loop.call_later(0.3, entry.mock_state, hass, ConfigEntryState.LOADED)
+
+    run = await home.run(**{**FRITZ, "entry_timeout": 10})
+
+    assert run.ok, run.output
+    assert "FRITZ!Box Tools is set up (loaded)" in run.output
+    again = await home.run(**FRITZ)
+    assert again.ok, again.output
+    assert "nothing to change" in again.last_line
+
+
+async def test_a_disabled_fritz_box_tools_entry_is_reported_without_waiting(
+    home: Home, fritz_box: Any
+) -> None:
+    existing(home, "fritz", ConfigEntryState.NOT_LOADED, disabled_by=ConfigEntryDisabler.USER)
+
+    run = await home.run(**{**FRITZ, "entry_timeout": 60})
+
+    assert_presence_warning(run, PRESENCE_NOT_LOADED)
+    assert "disabled in Home Assistant" in run.output
+
+
+async def test_an_existing_loaded_fritz_box_tools_entry_is_left_alone(
+    home: Home, fritz_box: Any
+) -> None:
+    entry = existing(home, "fritz", ConfigEntryState.LOADED)
+
+    run = await home.run(**FRITZ)
+
+    assert run.ok, run.output
+    assert home.hass.config_entries.async_entries("fritz") == [entry]
+    assert tools_flows(fritz_box) == 0
+    assert "FRITZ!Box Tools is set up (loaded)" in run.output
+
+
+# --------------------------------------------------------------------- FRITZ!SmartHome fails
+def break_smarthome(fritz_box: Any, how: str) -> str:
+    """Make FRITZ!SmartHome's flow fail; return the cause the output names."""
+    from homeassistant.components.fritzbox import config_flow
+
+    box = fritz_box.smarthome.return_value
+    if how == "login":
+        box.login.side_effect = config_flow.LoginError("cave")
+        return "refused the user CAVE_FRITZ_USER or its password"
+    if how == "permission":  # logged in, but the box answers its Smart Home API with 403
+        box.get_device_elements.side_effect = requests.HTTPError("403 Forbidden")
+        return "not to its Smart Home devices"
+    box.login.side_effect = requests.ConnectionError("no route to host")
+    return "cannot reach the FRITZ!Box at CAVE_FRITZ_HOST"
+
+
+@pytest.mark.parametrize("how", ["login", "permission", "unreachable"])
+async def test_a_failing_fritz_smarthome_is_an_error_that_costs_nothing_else(
+    home: Home, fritz_box: Any, how: str
+) -> None:
+    cause = break_smarthome(fritz_box, how)
+
+    run = await home.run(**FRITZ)
+
+    assert_smarthome_error(run)
+    assert cause in run.output
+    assert_everything_else_done(home)
+    assert home.hass.config_entries.async_entries("fritzbox") == []
+    # FRITZ!Box Tools does not depend on it and is set up all the same.
+    (tools,) = home.hass.config_entries.async_entries("fritz")
+    assert tools.state is ConfigEntryState.LOADED
+    # The second run tries again, and changes nothing else.
+    tried = smarthome_flows(fritz_box)
+    again = await home.run(**FRITZ)
+    assert_smarthome_error(again)
+    assert "changed:" not in again.output
+    assert smarthome_flows(fritz_box) > tried
+
+
+async def test_both_failing_is_the_smarthome_error_and_names_presence_too(
+    home: Home, fritz_box: Any
+) -> None:
+    break_smarthome(fritz_box, "login")
+    break_tools(fritz_box, "unreachable")
+
+    run = await home.run(**FRITZ)
+
+    assert_smarthome_error(run)
+    assert PRESENCE_MISSING[PRESENCE_UNREACHABLE] in run.last_line
+    assert_everything_else_done(home)
+
+
+async def test_fritz_smarthome_created_but_not_loaded_is_an_error_on_every_run(
+    home: Home, fritz_box: Any
+) -> None:
+    with setup_fails("fritzbox"):
+        run = await home.run(**FRITZ)
+        assert_smarthome_error(run)
+        assert "its entry exists, but it is setup_error" in run.output
+        assert_everything_else_done(home)
+        (entry,) = home.hass.config_entries.async_entries("fritzbox")
+
+        again = await home.run(**FRITZ)
+
+    assert_smarthome_error(again)
+    assert "changed:" not in again.output
+    assert home.hass.config_entries.async_entries("fritzbox") == [entry]
+
+
+@pytest.mark.parametrize("state", [ConfigEntryState.SETUP_ERROR, ConfigEntryState.SETUP_RETRY])
+async def test_an_existing_fritz_smarthome_entry_that_is_not_loaded_is_an_error_and_kept(
+    home: Home, fritz_box: Any, state: ConfigEntryState
+) -> None:
+    entry = existing(home, "fritzbox", state)
+
+    for _ in range(2):
+        run = await home.run(**FRITZ)
+        assert_smarthome_error(run)
+        assert home.hass.config_entries.async_entries("fritzbox") == [entry]
+    assert smarthome_flows(fritz_box) == 0
+    assert_everything_else_done(home)
+
+
+async def test_an_existing_loaded_fritz_smarthome_entry_is_left_alone(
+    home: Home, fritz_box: Any
+) -> None:
+    entry = existing(home, "fritzbox", ConfigEntryState.LOADED)
+
+    run = await home.run(**FRITZ)
+
+    assert run.ok, run.output
+    assert home.hass.config_entries.async_entries("fritzbox") == [entry]
+    assert smarthome_flows(fritz_box) == 0
+    assert "FRITZ!SmartHome is set up (loaded)" in run.output

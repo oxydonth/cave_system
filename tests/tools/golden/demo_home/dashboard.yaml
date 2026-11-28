@@ -127,9 +127,6 @@ views:
       icon: mdi:radiator
       badges:
       - type: entity
-        entity: binary_sensor.cave_bathroom_window_open
-        show_state: true
-      - type: entity
         entity: binary_sensor.cave_bathroom_problem
         show_state: true
     - type: thermostat
@@ -143,9 +140,6 @@ views:
       show_header_toggle: false
       entities:
       - entity: sensor.cave_bathroom_reason
-        name:
-          type: entity
-      - entity: binary_sensor.cave_bathroom_window_open
         name:
           type: entity
       - entity: number.cave_bathroom_comfort_temperature

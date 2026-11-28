@@ -30,7 +30,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_integration,
 )
 
-from tools.bootstrap import Output, Settings, bootstrap
+from tools.bootstrap import EXIT_FAILED, Output, Settings, run_bootstrap
 
 OWNER_PASSWORD = "owner-pass-for-tests"
 MQTT_PASSWORD = "mqtt-pass-for-tests"
@@ -60,9 +60,19 @@ rooms:
 class Run:
     """The outcome of one run of the tool."""
 
-    ok: bool
+    code: int
+    """The exit status ``main`` would return."""
     output: str
     error: str = ""
+    """The reason of a failed run (exit status 1)."""
+
+    @property
+    def ok(self) -> bool:
+        return self.code == 0
+
+    @property
+    def last_line(self) -> str:
+        return self.output.rstrip("\n").rsplit("\n", 1)[-1]
 
 
 @dataclass
@@ -81,12 +91,12 @@ class Home:
         settings = replace(self.settings, **changes)
         stream = io.StringIO()
         out = Output(settings.secrets, stream)
-        try:
-            await bootstrap(settings, out)
-        except Exception as error:
-            out.say(f"bootstrap failed: {error}")
-            return Run(False, stream.getvalue(), str(error))
-        return Run(True, stream.getvalue())
+        code = await run_bootstrap(settings, out)
+        output = stream.getvalue()
+        error = ""
+        if code == EXIT_FAILED:
+            error = output.rsplit("bootstrap failed: ", 1)[-1].strip()
+        return Run(code, output, error)
 
     @property
     def token_file(self) -> Path:

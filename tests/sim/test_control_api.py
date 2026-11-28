@@ -9,6 +9,7 @@ from aiohttp import ClientSession, web
 
 from cave_sim import control_api
 from cave_sim.clock import ManualClock
+from cave_sim.fritz.box import Session
 from cave_sim.home import load_home
 from cave_sim.mqtt import InMemoryBroker
 from cave_sim.runtime import SimulatedHome
@@ -56,7 +57,7 @@ async def test_health_and_state(api: Api) -> None:
     assert await api.get("/api/health") == (200, {"status": "ok"})
     status, state = await api.get("/api/state")
     assert status == 200
-    assert set(state["rooms"]) == {"living_room", "bedroom", "bathroom"}
+    assert set(state["rooms"]) == {"living_room", "bedroom", "bathroom", "hall"}
     assert state["devices"]["bad_heizung"]["family"] == "fritz"
     assert state["devices"]["wohnzimmer_heizung_fenster"]["model"] == "TRV-ZBT"
 
@@ -128,6 +129,26 @@ async def test_change_the_fritz_behaviour(api: Api) -> None:
     _, device = await api.post("/api/devices/bad_heizung/fritz-lock", {"device_lock": True})
     assert device["state"]["lock"] is False
     assert device["state"]["device_lock"] is True
+
+
+async def test_take_the_fritz_box_down_and_up_again(api: Api) -> None:
+    box = api.home.fritzbox
+    box.sessions["0123456789abcdef"] = Session("cave", box.clock.now())
+
+    status, answer = await api.post("/api/fritzbox", {"down": True})
+
+    assert (status, answer["down"]) == (200, True)
+    assert box.down
+    assert box.sessions == {}
+    _, state = await api.get("/api/state")
+    assert state["fritzbox"]["down"] is True
+    _, answer = await api.post("/api/fritzbox", {"report_delay": 5})
+    assert answer["down"] is True  # an omitted field stays
+    _, answer = await api.post("/api/fritzbox", {"down": False})
+    assert answer["down"] is False
+    assert not box.down
+    status, _ = await api.post("/api/fritzbox", {"down": "yes"})
+    assert status == 400
 
 
 async def test_battery_and_sonoff_behaviour(api: Api) -> None:

@@ -2,11 +2,21 @@
 
 Both accept their parameters in the query string (as ``pyfritzhome`` sends them) and in a form body
 (as the FRITZ! documentation shows for the login).
+
+While the box is down (``FakeFritzBox.set_down``) every request is answered with nothing: the
+connection is closed before a response, which ``requests`` (and so ``pyfritzhome``) raises as
+``requests.exceptions.ConnectionError`` (``requests/adapters.py``, ``HTTPAdapter.send``, which
+turns urllib3's ``ProtocolError`` into it). A box that is restarting refuses the connection or does
+not answer at all; ``requests`` raises the same exception for both (``ConnectionError``, and
+``ConnectTimeout``, a subclass of it), so Home Assistant's ``fritzbox`` integration takes the same
+path for each (``coordinator.py``, ``_async_update_data``, which catches ``ConnectionError``).
 """
+
+from collections.abc import Callable
 
 from aiohttp import web
 
-from cave_sim.fritz.box import FakeFritzBox, Response
+from cave_sim.fritz.box import BoxDown, FakeFritzBox, Response
 
 
 async def _params(request: web.Request) -> dict[str, str]:
@@ -25,14 +35,27 @@ def _to_http(response: Response) -> web.Response:
     )
 
 
+async def _answer(
+    request: web.Request, handle: Callable[[dict[str, str]], Response]
+) -> web.Response:
+    try:
+        return _to_http(handle(await _params(request)))
+    except BoxDown:
+        # No answer: the connection is closed under the client. What aiohttp then tries to
+        # write goes nowhere.
+        if request.transport is not None:
+            request.transport.abort()
+        return web.Response(status=503)
+
+
 def create_app(box: FakeFritzBox) -> web.Application:
     """The aiohttp application serving ``box``."""
 
     async def login(request: web.Request) -> web.Response:
-        return _to_http(box.login(await _params(request)))
+        return await _answer(request, box.login)
 
     async def homeautoswitch(request: web.Request) -> web.Response:
-        return _to_http(box.homeautoswitch(await _params(request)))
+        return await _answer(request, box.homeautoswitch)
 
     app = web.Application()
     app.router.add_route("*", "/login_sid.lua", login)

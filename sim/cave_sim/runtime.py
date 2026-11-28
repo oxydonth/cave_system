@@ -268,8 +268,13 @@ class SimulatedHome:
         txbusy_while_pending: bool | None = None,
         window_target: WindowTarget | None = None,
         locked_command: LockedCommand | None = None,
+        down: bool | None = None,
     ) -> None:
-        """Change the fake FRITZ!Box's behaviour; ``None`` leaves a setting as it is."""
+        """Change the fake FRITZ!Box's behaviour; ``None`` leaves a setting as it is.
+
+        ``down`` takes the box down, as while it restarts: it answers no request, and when it is
+        brought up again every session is gone (``FakeFritzBox.set_down``).
+        """
         box = self.fritzbox
         if window_target is not None:
             if window_target not in get_args(WindowTarget.__value__):
@@ -289,6 +294,8 @@ class SimulatedHome:
             box.holiday_active = holiday
         if txbusy_while_pending is not None:
             box.txbusy_while_pending = txbusy_while_pending
+        if down is not None:
+            box.set_down(down)
 
     def set_fritz_lock(
         self, device_id: str, *, lock: bool | None = None, device_lock: bool | None = None
@@ -354,6 +361,7 @@ class SimulatedHome:
                 "txbusy_while_pending": self.fritzbox.txbusy_while_pending,
                 "window_target": self.fritzbox.window_target,
                 "locked_command": self.fritzbox.locked_command,
+                "down": self.fritzbox.down,
             },
             "zigbee2mqtt": {
                 "passive_timeout_minutes": self.zigbee.passive_timeout / 60,

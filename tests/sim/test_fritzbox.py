@@ -6,9 +6,11 @@ from typing import Any
 
 import pytest
 from aiohttp import web
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pyfritzhome import Fritzhome, LoginError
+from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError
 
 from cave_sim.clock import ManualClock
@@ -390,3 +392,124 @@ async def test_a_lock_set_after_the_last_poll(
         await call
     await hass.async_block_till_done()
     assert sim.home.fritzbox.thermostats[AIN].device_tsoll == 40
+
+
+# ------------------------------------------------------------- the box restarting (it is down)
+async def test_a_box_that_is_down_answers_no_request(fritz: Box) -> None:
+    """pyfritzhome gets requests' ConnectionError, as from a box that is restarting: the class
+    Home Assistant's fritzbox coordinator catches to reload its entry (coordinator.py,
+    _async_update_data), and the one its set-up turns into ConfigEntryNotReady (async_setup)."""
+    client = fritz.client()
+    await fritz.run(client.login)
+    requests_before = len(fritz.box.requests)
+
+    fritz.box.set_down(True)
+
+    with pytest.raises(RequestsConnectionError):
+        await fritz.run(client.update_devices)
+    with pytest.raises(RequestsConnectionError):
+        await fritz.run(client.set_target_temperature, AIN, 22.5)
+    with pytest.raises(RequestsConnectionError):
+        await fritz.run(fritz.client().login)
+    assert len(fritz.box.requests) == requests_before  # nothing reached the box
+    assert fritz.thermostat.set_commands == 0
+    assert fritz.thermostat.device_tsoll == 40
+
+
+async def test_a_box_that_was_down_has_forgotten_every_session(fritz: Box) -> None:
+    client = fritz.client()
+    await fritz.run(client.login)
+    fritz.box.set_down(True)
+    fritz.box.set_down(False)
+
+    # The session from before is gone: the box answers 403, as to any unknown session.
+    with pytest.raises(HTTPError) as error:
+        await fritz.run(client.update_devices)
+    assert error.value.response.status_code == 403
+    # A new login works, and the thermostat kept its setpoint and kept regulating.
+    await fritz.run(client.login)
+    await fritz.run(client.update_devices)
+    assert client.get_device_by_ain(AIN).target_temperature == 20.0
+    await fritz.run(client.set_target_temperature, AIN, 21.0)
+    assert fritz.thermostat.device_tsoll == 42
+
+
+async def test_a_session_is_lost_even_when_the_client_saw_nothing_of_the_restart(
+    fritz: Box,
+) -> None:
+    client = fritz.client()
+    await fritz.run(client.login)
+    sid = client._sid
+
+    fritz.box.set_down(True)
+    fritz.box.set_down(False)
+
+    assert sid not in fritz.box.sessions
+    with pytest.raises(HTTPError):
+        await fritz.run(client.get_device_elements)
+
+
+async def test_taking_a_box_down_that_is_down_keeps_it_down(fritz: Box) -> None:
+    fritz.box.set_down(True)
+    fritz.box.set_down(True)
+    with pytest.raises(RequestsConnectionError):
+        await fritz.run(fritz.client().login)
+    fritz.box.set_down(False)
+    fritz.box.set_down(False)
+    await fritz.run(fritz.client().login)
+
+
+async def test_home_assistant_while_the_box_is_down_and_after(
+    hass: HomeAssistant, simulated_home: Any, freezer: Any
+) -> None:
+    """What Home Assistant 2026.10.4's fritzbox integration does with a box that restarts.
+
+    coordinator.py, _async_update_data: a ConnectionError of the poll schedules a reload of the
+    entry "to ensure proper re-login". The reload unloads the entry, which leaves every entity
+    unavailable (entity.py, async_remove: an entity whose registry entry stays is written as
+    unavailable), and sets it up again: async_setup logs in, and a ConnectionError there is
+    ConfigEntryNotReady, so the entry waits in setup_retry and Home Assistant tries again with a
+    growing delay (config_entries.py, async_setup). Once the box answers, the new login works and
+    the entities come back with what the box reports.
+    """
+    sim = await simulated_home(DEMO_BATHROOM)
+    entry = sim.fritz_entry
+    assert entry is not None
+
+    sim.home.configure_fritzbox(down=True)
+    await async_advance(hass, freezer, 60, step=10)
+
+    assert hass.states.get("climate.bad_heizung").state == "unavailable"
+    assert hass.states.get("sensor.bad_heizung_battery").state == "unavailable"
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    await async_advance(hass, freezer, 600, step=30)
+    assert entry.state is ConfigEntryState.SETUP_RETRY  # still down: still retrying
+
+    sim.home.configure_fritzbox(down=False)
+    await async_advance(hass, freezer, 300, step=30)
+
+    assert entry.state is ConfigEntryState.LOADED
+    state = hass.states.get("climate.bad_heizung")
+    assert (state.state, state.attributes["temperature"]) == ("heat", 20.0)
+    assert sim.home.fritzbox.thermostats[AIN].set_commands == 0  # Home Assistant sent nothing
+
+
+async def test_home_assistant_after_a_restart_it_did_not_see(
+    hass: HomeAssistant, simulated_home: Any, freezer: Any
+) -> None:
+    """Down and up between two polls: the next poll meets a box without the session (403, an
+    HTTPError), which the coordinator answers with the same reload, and the login works."""
+    sim = await simulated_home(DEMO_BATHROOM)
+    entry = sim.fritz_entry
+    assert entry is not None
+
+    sim.home.configure_fritzbox(down=True)
+    sim.home.configure_fritzbox(down=False)
+    await async_advance(hass, freezer, 60, step=10)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("climate.bad_heizung").state == "heat"
+    # The new login polls again: a dial turned now reaches Home Assistant.
+    sim.home.turn_dial("bad_heizung", 22.0)
+    await async_advance(hass, freezer, 60, step=10)
+    assert hass.states.get("climate.bad_heizung").attributes["temperature"] == 22.0
