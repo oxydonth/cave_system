@@ -202,20 +202,40 @@ English; the German interface names them differently, and that is not checked he
 
 `./cave bootstrap` sets up FRITZ!SmartHome first and FRITZ!Box Tools after it, both after every
 other step, so that a box that refuses costs nothing else. It never removes either integration,
-because you may have added one yourself, and on every run it looks again at what exists. What its
-last line tells you, and what to change:
+because you may have added one yourself, and on every run it looks again at what exists. If Home
+Assistant has discovered the box by itself (a "Discovered" card under **Settings**, **Devices &
+services**, which usually appears before the first `bootstrap`), the bootstrap removes that card
+once the integration is set up from `.env`, and says so: setting the card up as well would add the
+box a second time.
 
-| The last line says | Exit status | What to change |
-|---|---|---|
-| `FRITZ!SmartHome is not set up`: the FRITZ!Box refused the user CAVE_FRITZ_USER or its password | 1 | The user name and password in `.env` against the user in the box |
-| `FRITZ!SmartHome is not set up`: the FRITZ!Box let the user in, but not to its Smart Home devices | 1 | The user's permission **Smart Home** |
-| `FRITZ!SmartHome is not set up`: Home Assistant cannot reach the FRITZ!Box at CAVE_FRITZ_HOST | 1 | The address in `CAVE_FRITZ_HOST` |
-| `FRITZ!SmartHome is not set up`: its entry exists, but it is ... not loaded (with Home Assistant's state of it) | 1 | Home Assistant's own message, under **Settings**, **Devices & services**, FRITZ!SmartHome |
-| `Presence from the FRITZ!Box is not set up`: Home Assistant cannot reach the FRITZ!Box's TR-064 interface | 0 | **Permit access for apps** (step 2), and the address |
-| `Presence from the FRITZ!Box is not set up`: the FRITZ!Box refused the user CAVE_FRITZ_USER for FRITZ!Box Tools | 0 | The password, and the user's permission **FRITZ!Box Settings** |
-| `Presence from the FRITZ!Box is not set up`: the FRITZ!Box does not transmit status information over UPnP | 0 | **Transmit status information over UPnP** (step 2) |
-| `Presence from the FRITZ!Box is not set up`: its setup in Home Assistant ended in a way the bootstrap does not know | 0 | Home Assistant's own words, which the line before names; then add FRITZ!Box Tools under **Settings**, **Devices & services** to see the form |
-| `Presence from the FRITZ!Box is not set up`: its entry exists, but Home Assistant does not load it | 0 | Home Assistant's own message on the integration's page |
+When FRITZ!Box Tools cannot be set up, `./cave bootstrap` exits 0, and its last line is
+
+``Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because <reason>. Heating works without it. What to change in the box: docs/install.md, "The FRITZ!Box user". The next `./cave bootstrap` looks again.``
+
+| `<reason>` | What to change |
+|---|---|
+| `Home Assistant cannot reach the FRITZ!Box's TR-064 interface (access for apps switched off in the box, or not the box's address)` | **Permit access for apps** (step 2), and the address. The line above it says whether Home Assistant answered at all: a box that does not answer is this case too |
+| `the FRITZ!Box refused the user CAVE_FRITZ_USER for FRITZ!Box Tools (its password, or a missing permission FRITZ!Box Settings)` | The password, and the user's permission **FRITZ!Box Settings** |
+| `the FRITZ!Box does not transmit status information over UPnP` | **Transmit status information over UPnP** (step 2) |
+| `its setup in Home Assistant ended in a way the bootstrap does not know` | Home Assistant's own words, in the line above; then add FRITZ!Box Tools under **Settings**, **Devices & services** to see the form |
+| `its entry exists, but Home Assistant does not load it` | Home Assistant's own message on the integration's page |
+| `the FRITZ!Box that Home Assistant discovered is ignored there` | Someone clicked "Ignore" on the discovered box. Show the ignored integrations on the integrations page (its filter), stop ignoring FRITZ!Box Tools, and run `./cave bootstrap` again (the labels are not checked here) |
+
+When FRITZ!SmartHome cannot be set up, `./cave bootstrap` exits 1. Its last line is
+
+``cave: FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, and what to check in the FRITZ!Box, is above and in docs/install.md, "The FRITZ!Box user". Everything else is set up. Running `./cave bootstrap` again tries again.``
+
+and the reason is in the line above it, which starts
+`bootstrap failed: everything else is done (...), but FRITZ!SmartHome is not set up: <reason>`:
+
+| `<reason>` | What to change |
+|---|---|
+| `the FRITZ!Box refused the user CAVE_FRITZ_USER or its password` | The user name and password in `.env` against the user in the box |
+| `the FRITZ!Box let the user in, but not to its Smart Home devices` | The user's permission **Smart Home** |
+| `Home Assistant cannot reach the FRITZ!Box at CAVE_FRITZ_HOST` | The address in `CAVE_FRITZ_HOST` |
+| `the FRITZ!Box at CAVE_FRITZ_HOST did not answer Home Assistant in time` | The address, and whether the box is up |
+| `its entry exists, but` ... `not loaded` (with Home Assistant's state of it) | Home Assistant's own message, under **Settings**, **Devices & services**, FRITZ!SmartHome |
+| `Home Assistant discovered the FRITZ!Box and someone chose to ignore it` ... | As for FRITZ!Box Tools above: stop ignoring FRITZ!SmartHome, then run `./cave bootstrap` again |
 
 Which of these a real FRITZ!Box gives for which mistake is read in Home Assistant's code
 (the `config_flow.py` of its `fritzbox` and `fritz` integrations), not confirmed

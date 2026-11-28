@@ -149,6 +149,11 @@ async def test_take_the_fritz_box_down_and_up_again(api: Api) -> None:
     assert not box.down
     status, _ = await api.post("/api/fritzbox", {"down": "yes"})
     assert status == 400
+    _, answer = await api.post("/api/fritzbox", {"down_reply": "error"})
+    assert answer["down_reply"] == "error"
+    assert box.down_reply == "error"
+    status, _ = await api.post("/api/fritzbox", {"down_reply": "maybe"})
+    assert status == 400
 
 
 async def test_battery_and_sonoff_behaviour(api: Api) -> None:

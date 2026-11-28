@@ -13,7 +13,7 @@ checks that the script token can be read by the user running ``./cave``, has mod
 accepted by Home Assistant.
 
 The tool's output reaches the terminal directly; this command sees only its exit status, which
-says how the run ended (``tools/bootstrap.py``, module docstring). Statuses 3 to 7 mean that
+says how the run ended (``tools/bootstrap.py``, module docstring). Statuses 3 to 7, and 9, mean that
 everything is set up except presence from the FRITZ!Box (FRITZ!Box Tools), each for one reason in
 ``PRESENCE_MISSING``: heating does not need it, so the command still exits 0, and its last line says
 why. Status 8 means that everything is set up except FRITZ!SmartHome, which the FRITZ! thermostats
@@ -62,6 +62,7 @@ PRESENCE_MISSING: dict[int, str] = {
     5: "the FRITZ!Box does not transmit status information over UPnP",
     6: "its setup in Home Assistant ended in a way the bootstrap does not know",
     7: "its entry exists, but Home Assistant does not load it",
+    9: "the FRITZ!Box that Home Assistant discovered is ignored there",
 }
 SMARTHOME_FAILED = 8
 FRITZ_GUIDE = 'docs/install.md, "The FRITZ!Box user"'

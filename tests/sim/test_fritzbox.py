@@ -513,3 +513,54 @@ async def test_home_assistant_after_a_restart_it_did_not_see(
     sim.home.turn_dial("bad_heizung", 22.0)
     await async_advance(hass, freezer, 60, step=10)
     assert hass.states.get("climate.bad_heizung").attributes["temperature"] == 22.0
+
+
+async def test_a_box_that_is_down_can_answer_with_an_error_instead(fritz: Box) -> None:
+    """down_reply "error": every request gets HTTP 503, which pyfritzhome raises as HTTPError,
+    the login included; the sessions are lost all the same."""
+    client = fritz.client()
+    await fritz.run(client.login)
+    fritz.box.down_reply = "error"
+    fritz.box.set_down(True)
+
+    with pytest.raises(HTTPError) as error:
+        await fritz.run(client.update_devices)
+    assert error.value.response.status_code == 503
+    with pytest.raises(HTTPError):
+        await fritz.run(fritz.client().login)
+    assert fritz.thermostat.set_commands == 0
+
+    fritz.box.set_down(False)
+    with pytest.raises(HTTPError) as error:
+        await fritz.run(client.update_devices)
+    assert error.value.response.status_code == 403
+    await fritz.run(client.login)
+    await fritz.run(client.update_devices)
+
+
+async def test_home_assistant_gives_up_on_a_box_that_answers_with_errors(
+    hass: HomeAssistant, simulated_home: Any, freezer: Any
+) -> None:
+    """An HTTPError during the set-up is caught neither by fritzbox/coordinator.py's async_setup
+    (it turns only ConnectionError into ConfigEntryNotReady, and LoginError into
+    ConfigEntryAuthFailed) nor by anything else of the integration, so config_entries.py sets the
+    entry to setup_error and does not try again. The thermostats stay unavailable after the box
+    is back, until the integration is reloaded."""
+    sim = await simulated_home(DEMO_BATHROOM)
+    entry = sim.fritz_entry
+    assert entry is not None
+
+    sim.home.configure_fritzbox(down=True, down_reply="error")
+    await async_advance(hass, freezer, 60, step=10)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert hass.states.get("climate.bad_heizung").state == "unavailable"
+
+    sim.home.configure_fritzbox(down=False)
+    await async_advance(hass, freezer, 30 * 60, step=60)
+    assert entry.state is ConfigEntryState.SETUP_ERROR  # no retry, however long
+    assert hass.states.get("climate.bad_heizung").state == "unavailable"
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("climate.bad_heizung").state == "heat"

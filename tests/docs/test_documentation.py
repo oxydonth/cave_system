@@ -17,6 +17,7 @@ documents that are wrong.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import shlex
 from collections.abc import Iterator
@@ -303,6 +304,58 @@ def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run() -> None:
     assert example in yaml_blocks(guide), (
         "docs/pairing.md has no yaml block equal to tests/fritz_home/heating.yaml"
     )
+
+
+def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> None:
+    """docs/install.md, "The FRITZ!Box user", quotes the last lines of `./cave bootstrap` and the
+    reasons that fill them in. Each quoted reason is one the tool or `cave` writes (the
+    FRITZ!SmartHome reasons that carry Home Assistant's words are quoted up to them), and each
+    quoted last line is the one the command prints, with <reason> for the reason."""
+    from cave_ops.commands import bootstrap as command
+    from tools import bootstrap as tool
+
+    guide = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
+    section = guide.split("### The FRITZ!Box user", 1)[1].split("\n## ", 1)[0]
+    reasons = [r for r in re.findall(r"^\| `([^`]+)`", section, re.M) if r != "<reason>"]
+    written = [
+        *command.PRESENCE_MISSING.values(),
+        *tool.SMARTHOME_CAUSES.values(),
+        "its entry exists, but",  # followed by Home Assistant's state of the entry
+        tool.IGNORED_PROBLEM,
+    ]
+    assert len(reasons) == len(command.PRESENCE_MISSING) + len(tool.SMARTHOME_CAUSES) + 2
+    for reason in reasons:
+        assert any(text.startswith(reason) for text in written), reason
+    assert set(command.PRESENCE_MISSING.values()) <= set(reasons)
+    assert set(tool.SMARTHOME_CAUSES.values()) <= set(reasons)
+
+    last_lines = re.findall(r"^``(.+)``$", section, re.M)
+    assert len(last_lines) == 2
+    source = (ROOT / "ops" / "cave_ops" / "commands" / "bootstrap.py").read_text(encoding="utf-8")
+    presence, smarthome = last_lines
+    rendered_presence = (
+        "Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because "
+        "<reason>. Heating works without it. What to change in the box: "
+        f"{command.FRITZ_GUIDE}. The next `./cave bootstrap` looks again."
+    )
+    assert presence == rendered_presence
+    assert "FRITZ!Box Tools is missing, because " in source
+    rendered_smarthome = (
+        "cave: FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, "
+        f"and what to check in the FRITZ!Box, is above and in {command.FRITZ_GUIDE}. Everything "
+        "else is set up. Running `./cave bootstrap` again tries again."
+    )
+    assert smarthome == rendered_smarthome
+    assert "so Home Assistant has no FRITZ! thermostats; why, and" in source
+    # The line above it, as the tool's closing line renders it.
+    stream = io.StringIO()
+    out = tool.Output([], stream)
+    out.smarthome_problem = "<reason>"
+    assert tool.finish(out) == tool.EXIT_SMARTHOME
+    closing = stream.getvalue().replace("(no change)", "(...)")
+    quoted = re.search(r"which starts\n`([^`]+)`", section)
+    assert quoted is not None
+    assert closing.startswith(quoted.group(1))
 
 
 def test_yaml_blocks_are_found_whole() -> None:

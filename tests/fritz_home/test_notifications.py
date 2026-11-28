@@ -8,30 +8,12 @@ The package is loaded as ``tests/packages`` loads it.
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import Any
-
 from tests.devices.rig import MIN, SEC
-from tests.fritz_home.rig import BATHROOM, BEDROOM, FritzHome
-from tests.packages.helpers import load_package
-
-
-def attention(home: FritzHome, what: str) -> dict[str, str]:
-    entries: Any = home.state(f"sensor.cave_attention_{what}").attributes.get("entries") or {}
-    return dict(entries)
-
-
-async def started(home: FritzHome) -> Any:
-    await home.start_home()
-    # The package's time pattern fires at second 0 of a minute; stay clear of it (check_clock).
-    home.freezer.tick(timedelta(seconds=30))
-    shown = await load_package(home.hass)
-    await home.settle()
-    return shown
+from tests.fritz_home.rig import BATHROOM, BEDROOM, FritzHome, attention, with_package
 
 
 async def test_nothing_needs_attention_while_all_is_well(home: FritzHome) -> None:
-    shown = await started(home)
+    shown = await with_package(home)
     await home.advance(2 * 60 * MIN)
 
     for what in ("battery", "unavailable", "windows", "humidity", "problems"):
@@ -40,7 +22,7 @@ async def test_nothing_needs_attention_while_all_is_well(home: FritzHome) -> Non
 
 
 async def test_a_low_battery_of_a_fritz_thermostat_is_reported(home: FritzHome) -> None:
-    shown = await started(home)
+    shown = await with_package(home)
     # The percentage is what the package reads. The integration's low-battery flag exists, but
     # Home Assistant registers it disabled (fritzbox/binary_sensor.py, battery_low,
     # entity_registry_enabled_default=False), so it has no state unless the owner enables it.
@@ -63,7 +45,7 @@ async def test_a_low_battery_of_a_fritz_thermostat_is_reported(home: FritzHome) 
 
 
 async def test_a_thermostat_that_stays_unavailable_is_reported(home: FritzHome) -> None:
-    shown = await started(home)
+    shown = await with_package(home)
 
     await home.device(lambda: home.sim.home.set_online(BEDROOM.device, False))
     await home.advance(30 * SEC)

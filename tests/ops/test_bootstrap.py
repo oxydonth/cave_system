@@ -313,11 +313,12 @@ def token_writer(ctx, fake_ha):
     return write
 
 
-@pytest.mark.parametrize("status", [3, 4, 5, 6, 7])
+@pytest.mark.parametrize("status", [3, 4, 5, 6, 7, 9])
 def test_presence_missing_ends_with_status_0_and_a_last_line_that_says_why(
     initialised, run_cave, fake_runner, stack_healthy, ctx, fake_ha, status
 ):
-    # tools/bootstrap.py: 3 to 7 mean everything is set up except FRITZ!Box Tools, one per reason.
+    # tools/bootstrap.py: 3 to 7 and 9 mean everything is set up except FRITZ!Box Tools, one per
+    # reason.
     from cave_ops.commands.bootstrap import PRESENCE_MISSING
 
     fake_runner.on(list(TOOL), rc=status, side_effect=token_writer(ctx, fake_ha))
@@ -362,7 +363,7 @@ def test_a_failed_fritz_smarthome_is_an_error_after_the_checks_of_everything_els
     assert "Script token:" in result.out
 
 
-@pytest.mark.parametrize("status", [1, 2, 9, 125])
+@pytest.mark.parametrize("status", [1, 2, 10, 125])
 def test_any_other_status_is_a_failure_that_says_a_rerun_continues(
     initialised, run_cave, fake_runner, stack_healthy, ctx, fake_ha, status
 ):

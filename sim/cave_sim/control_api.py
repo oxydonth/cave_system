@@ -215,6 +215,7 @@ def create_app(home: SimulatedHome) -> web.Application:
             "window_target",
             "locked_command",
             "down",
+            "down_reply",
         }
         if unknown:
             raise BadRequest(f"unknown fields {sorted(unknown)}")
@@ -226,6 +227,7 @@ def create_app(home: SimulatedHome) -> web.Application:
             window_target=_field(data, "window_target", str, required=False),
             locked_command=_field(data, "locked_command", str, required=False),
             down=_optional_flag(data, "down"),
+            down_reply=_field(data, "down_reply", str, required=False),
         )
         return _json(home.state()["fritzbox"])
 

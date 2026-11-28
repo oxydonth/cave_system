@@ -233,9 +233,13 @@ lost for an hour, which also turns its room's problem sensor on and so gives **H
 after ten minutes; and **Heating problem** for anything else the controller reports. It never gets
 **Window left open** (no room has a contact, so no window pause starts) nor **High humidity** (no
 room has a humidity sensor). The thermostat's own window detection notifies nothing. A restart of
-the FRITZ!Box makes every thermostat unavailable for its length plus up to ten minutes; that is
-**Heating problem** for every room if it lasts ten minutes, and **Device unavailable** only after
-an hour. The tests in `tests/fritz_home/test_notifications.py` run the package on such a home.
+the FRITZ!Box makes every thermostat unavailable for its length, and longer: if the box does not
+answer at all while it restarts, Home Assistant connects again by itself within up to ten minutes
+after it is back; if it answers with errors, Home Assistant gives FRITZ!SmartHome up until it is
+reloaded (which of the two a real box does is not confirmed; [point 1.8 of the hardware
+acceptance](hardware-acceptance.md#18-the-fritzbox-restarting) says how to reload it). Either way
+that is **Heating problem** for every room after ten minutes, and **Device unavailable** for every
+thermostat after an hour; both end by themselves once the thermostats are back. The tests in `tests/fritz_home/test_notifications.py` run the package on such a home.
 
 **Changing the limits.** Under **Settings, Devices & services, Helpers** there is one helper per
 number, named `Notify: ...`, with the default in its name. Type a number to change it; leave it

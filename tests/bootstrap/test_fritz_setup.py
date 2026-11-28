@@ -1,9 +1,10 @@
 """The two FRITZ! integrations in ``tools/bootstrap.py``: every state an entry can be in.
 
 Heating needs FRITZ!SmartHome; FRITZ!Box Tools gives presence only. So a failure of FRITZ!Box
-Tools is a warning (exit status 3 to 7, which ``cave bootstrap`` turns into 0 with a last line that
-says why), and a failure of FRITZ!SmartHome an error (exit status 8). Neither costs the steps that
-do not depend on it: the schedules exist and onboarding's integrations are gone all the same.
+Tools is a warning (exit status 3 to 7 or 9, which ``cave bootstrap`` turns into 0 with a last
+line that says why), and a failure of FRITZ!SmartHome an error (exit status 8). Neither costs the
+steps that do not depend on it: the schedules exist and onboarding's integrations are gone all
+the same.
 
 For each integration, each state is run twice, because the second run is where an earlier fix
 went wrong (an entry that exists was taken for set up):
@@ -17,6 +18,9 @@ went wrong (an entry that exists was taken for set up):
 | exists and not loaded | waited for, then warning or error | the same; nothing removed |
 | exists and not loaded, loads while waited for | set up | unchanged |
 | exists and disabled | warning or error at once | the same |
+| discovered by Home Assistant and ignored | warning or error at once, no flow | the same |
+| absent, a flow step too slow | warning or error, no flow left open | the same, tried again |
+| absent, discovered by Home Assistant | set up once, the discovery removed | unchanged |
 
 The FRITZ!Box behind the flows is the ``fritz_box`` fixture (``conftest.py``): the client libraries'
 calls replaced, Home Assistant's own config flows real.
@@ -24,10 +28,12 @@ calls replaced, Home Assistant's own config flows real.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import requests
@@ -40,6 +46,7 @@ from tools.bootstrap import (
     EXIT_SMARTHOME,
     FRITZ_GUIDE,
     PRESENCE_FLOW,
+    PRESENCE_IGNORED,
     PRESENCE_MISSING,
     PRESENCE_NOT_LOADED,
     PRESENCE_REFUSED,
@@ -160,7 +167,7 @@ def break_tools(fritz_box: Any, how: str) -> None:
             "NewModelName": "FRITZ!Box 6660 Cable",
             "NewEnable": False,
         }
-    else:  # a form the bootstrap does not answer: the box needs its username confirmed, say
+    else:  # an error the flow does not expect: Home Assistant shows the form error "unknown"
         fritz_box.tools.side_effect = RuntimeError("something new")
 
 
@@ -252,15 +259,172 @@ async def test_an_existing_entry_that_loads_while_it_is_waited_for_is_set_up(
     assert "nothing to change" in again.last_line
 
 
-async def test_a_disabled_fritz_box_tools_entry_is_reported_without_waiting(
-    home: Home, fritz_box: Any
+@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def test_a_disabled_entry_is_reported_without_waiting(
+    home: Home, fritz_box: Any, domain: str
 ) -> None:
-    existing(home, "fritz", ConfigEntryState.NOT_LOADED, disabled_by=ConfigEntryDisabler.USER)
+    existing(home, domain, ConfigEntryState.NOT_LOADED, disabled_by=ConfigEntryDisabler.USER)
 
+    started = time.monotonic()
     run = await home.run(**{**FRITZ, "entry_timeout": 60})
 
-    assert_presence_warning(run, PRESENCE_NOT_LOADED)
+    assert time.monotonic() - started < 30
+    if domain == "fritz":
+        assert_presence_warning(run, PRESENCE_NOT_LOADED)
+    else:
+        assert_smarthome_error(run)
     assert "disabled in Home Assistant" in run.output
+
+
+@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def test_a_discovery_that_was_ignored_is_reported_at_once_and_left_alone(
+    home: Home, fritz_box: Any, domain: str
+) -> None:
+    """ "Ignore" on Home Assistant's discovered FRITZ!Box leaves an entry with the source ignore,
+    which the integrations page shows only among the ignored ones. It is reported at once, with
+    what to do there, and no flow is started over it."""
+    ignored = MockConfigEntry(domain=domain, title="Ignored", source="ignore", unique_id="udn-1")
+    ignored.add_to_hass(home.hass)
+
+    for _ in range(2):
+        started = time.monotonic()
+        run = await home.run(**{**FRITZ, "entry_timeout": 60})
+        assert time.monotonic() - started < 30
+        if domain == "fritz":
+            assert_presence_warning(run, PRESENCE_IGNORED)
+        else:
+            assert_smarthome_error(run)
+        assert "chose to ignore it" in run.output
+        assert "stop ignoring this one" in run.output
+        assert "does not load" not in run.output
+        assert home.hass.config_entries.async_entries(domain) == [ignored]
+        assert_everything_else_done(home)
+    flows = tools_flows(fritz_box) if domain == "fritz" else smarthome_flows(fritz_box)
+    assert flows == 0
+
+
+# ------------------------------------------------------------ a flow step that does not answer
+def hang(seconds: float) -> Any:
+    def wait(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(seconds)
+        return MagicMock()
+
+    return wait
+
+
+@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def test_a_flow_step_that_does_not_answer_in_time_is_a_failure_of_that_integration(
+    home: Home, fritz_box: Any, domain: str
+) -> None:
+    """FRITZ!Box Tools' flow waits up to 60 s for an address that drops packets. A step that
+    outlasts the tool's patience is that integration's failure, not the bootstrap's: the flow is
+    removed, everything else is done, FRITZ!Box Tools is a warning, FRITZ!SmartHome an error."""
+    if domain == "fritz":
+        fritz_box.tools.side_effect = hang(1.5)
+    else:
+        fritz_box.smarthome.return_value.login.side_effect = hang(1.5)
+
+    run = await home.run(**{**FRITZ, "flow_step_timeout": 0.3})
+
+    if domain == "fritz":
+        assert_presence_warning(run, PRESENCE_UNREACHABLE)
+    else:
+        assert_smarthome_error(run)
+        assert "did not answer Home Assistant in time" in run.output
+    assert "did not answer within 0.3 s" in run.output
+    assert "cannot reach Home Assistant" not in run.output
+    assert_everything_else_done(home)
+    assert home.hass.config_entries.async_entries(domain) == []
+    await asyncio.sleep(1.5)  # the step Home Assistant was still waiting for ends
+    await home.hass.async_block_till_done()
+    assert home.hass.config_entries.flow.async_progress() == []
+    assert home.hass.config_entries.async_entries(domain) == []
+    # The second run tries again, with the same outcome while the box stays silent.
+    tried = tools_flows(fritz_box) + smarthome_flows(fritz_box)
+    again = await home.run(**{**FRITZ, "flow_step_timeout": 0.3})
+    assert again.code == run.code
+    assert "changed:" not in again.output
+    assert tools_flows(fritz_box) + smarthome_flows(fritz_box) > tried
+    await asyncio.sleep(1.5)
+    await home.hass.async_block_till_done()
+    assert home.hass.config_entries.flow.async_progress() == []
+
+
+# ------------------------------------------- Home Assistant's own discovery of the FRITZ!Box
+DISCOVERED_UDN = "uuid:12345678-1234-1234-1234-123456789abc"
+
+
+async def discover(home: Home, domain: str) -> str:
+    """What Home Assistant does by itself on the host network: an SSDP discovery of the box,
+    shown as a "Discovered" card until someone sets it up or dismisses it."""
+    from homeassistant.helpers.service_info.ssdp import (
+        ATTR_UPNP_FRIENDLY_NAME,
+        ATTR_UPNP_MODEL_NAME,
+        ATTR_UPNP_UDN,
+        SsdpServiceInfo,
+    )
+
+    result = await home.hass.config_entries.flow.async_init(
+        domain,
+        context={"source": "ssdp"},
+        data=SsdpServiceInfo(
+            ssdp_usn="mock_usn",
+            ssdp_st="mock_st",
+            ssdp_location=f"http://{TOOLS_HOST}:49000/tr64desc.xml",
+            upnp={
+                ATTR_UPNP_FRIENDLY_NAME: "FRITZ!Box 6660 Cable",
+                ATTR_UPNP_MODEL_NAME: "FRITZ!Box 6660 Cable",
+                ATTR_UPNP_UDN: DISCOVERED_UDN,
+            },
+        ),
+    )
+    assert result["type"] == "form", result
+    assert result["step_id"] == "confirm"
+    return str(result["flow_id"])
+
+
+@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def test_home_assistants_own_discovery_of_the_box_is_removed_once_it_is_set_up(
+    home: Home, fritz_box: Any, domain: str
+) -> None:
+    """The flow the bootstrap starts sets no unique ID, so Home Assistant leaves its discovery in
+    progress next to the new entry, and setting that up too would add the box a second time."""
+    hass = home.hass
+    flow_id = await discover(home, domain)
+    assert [f["flow_id"] for f in hass.config_entries.flow.async_progress()] == [flow_id]
+
+    run = await home.run(**FRITZ)
+
+    assert run.ok, run.output
+    (entry,) = hass.config_entries.async_entries(domain)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.config_entries.flow.async_progress() == []
+    assert "removed Home Assistant's own discovery of" in run.output
+    assert "6660 Cable)" in run.output  # the card's name
+    # The other integration had no discovery, and nothing of it is reported.
+    assert run.output.count("removed Home Assistant's own discovery") == 1
+    again = await home.run(**FRITZ)
+    assert again.ok, again.output
+    assert "nothing to change" in again.last_line
+    assert hass.config_entries.async_entries(domain) == [entry]
+
+
+@pytest.mark.parametrize("domain", ["fritz", "fritzbox"])
+async def test_a_discovery_is_left_alone_while_the_integration_is_not_set_up(
+    home: Home, fritz_box: Any, domain: str
+) -> None:
+    """Without a working entry the discovered card may be the owner's way to set it up by hand."""
+    flow_id = await discover(home, domain)
+    if domain == "fritz":
+        break_tools(fritz_box, "unreachable")
+    else:
+        break_smarthome(fritz_box, "login")
+
+    run = await home.run(**FRITZ)
+
+    assert not run.ok
+    assert [f["flow_id"] for f in home.hass.config_entries.flow.async_progress()] == [flow_id]
+    assert "removed Home Assistant's own discovery" not in run.output
 
 
 async def test_an_existing_loaded_fritz_box_tools_entry_is_left_alone(

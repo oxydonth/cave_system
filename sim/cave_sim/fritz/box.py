@@ -19,10 +19,12 @@ automatisch bei summeractive==1 oder holidayactive==1 aktiviert"). What a real b
 as configured. The thermostat's own window detection can be triggered; whether a real box shows the
 target unchanged or as OFF meanwhile is open (concept section 12), so that is configurable too.
 
-The box can be down, as while it restarts after a FRITZ!OS update: every request then fails without
-an answer (``BoxDown``; the HTTP side closes the connection, which ``requests`` raises as
-``requests.exceptions.ConnectionError``), and when it is up again it has forgotten every session.
-The thermostats go on regulating meanwhile, on the setpoint they have.
+The box can be down, as while it restarts after a FRITZ!OS update: every request then fails
+(``BoxDown``), and when it is up again it has forgotten every session. How a request fails is not
+confirmed for a real box, so ``down_reply`` chooses: ``none`` (the HTTP side closes the connection,
+which ``requests`` raises as ``requests.exceptions.ConnectionError``) or ``error`` (HTTP 503, which
+``pyfritzhome`` raises as ``requests.exceptions.HTTPError``). The thermostats go on regulating
+meanwhile, on the setpoint they have.
 """
 
 import hashlib
@@ -50,6 +52,9 @@ HKR_MIN: Final = 16
 HKR_MAX: Final = 56
 # Assumption: "frost protection" of a thermostat set to OFF.
 FROST_PROTECTION: Final = 5.0
+
+
+DOWN_REPLIES: Final = ("none", "error")
 
 
 class BoxDown(Exception):
@@ -168,6 +173,7 @@ class FakeFritzBox:
         # default, because pyfritzhome then polls with real sleeps (wait_device_txbusy).
         self.txbusy_while_pending = False
         self.down = False
+        self.down_reply = "none"  # how a request fails while down: DOWN_REPLIES
         self.thermostats: dict[str, FritzThermostat] = {}
         self.sessions: dict[str, Session] = {}
         # The most recent requests, for tests and the control API.

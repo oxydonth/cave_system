@@ -222,22 +222,33 @@ what this point checks.
 Not one of the points of concept section 12, but of the same kind. A FRITZ!OS update restarts the box, and with it the DECT base. The fake FRITZ!Box can be down, and
 the tests show what Home Assistant and the heating then do (`tests/fritz_home/test_restart.py`):
 the thermostats are unavailable while the box is down, each room whose only thermostat that is is
-unavailable and its problem sensor names the thermostat, nothing is sent, and afterwards each
-thermostat that differs from its room's target gets one command. Home Assistant sets the
-FRITZ!SmartHome integration up again with a delay that grows up to ten minutes while the box is
-away ([sim/README.md](../sim/README.md#known-differences-from-the-real-devices)), so the thermostats
-can stay unavailable for that long after the box is back. Not confirmed without a real box: how
-long a restart takes, whether the box answers nothing or refuses meanwhile, and what it reports
-for the thermostats right after.
+unavailable and its problem sensor names the thermostat, the controller sends them nothing, and
+afterwards each thermostat that differs from its room's target gets one command. What happens in
+between depends on how the restarting box fails a request, which is not confirmed without a real
+box ([sim/README.md](../sim/README.md#known-differences-from-the-real-devices)):
+
+- If it does not answer at all (the connection refused or timing out), Home Assistant sets the
+  FRITZ!SmartHome integration up again by itself, with a delay that grows up to ten minutes, so
+  the thermostats can stay unavailable for up to ten minutes after the box is back.
+- If it answers with an error, or with a page Home Assistant cannot read, Home Assistant gives the
+  integration up (its state is then `setup_error`) and does not try again: the thermostats stay
+  unavailable until it is reloaded. The heating goes on by itself after that.
+
+Also not confirmed: how long a restart takes, and what the box reports for the thermostats right
+after.
 
 - **Observe.** At the next FRITZ!OS update (or restart the box from its interface on purpose), note
   when it went, when it was back, and in the **History** of a FRITZ! thermostat `climate.<name>`
   when it was unavailable. Afterwards the rooms are at their targets, and the thermostats' displays
   show the same targets.
-- **Result:** box away ______ min, thermostats unavailable ______ min; afterwards at their targets yes / no.
-- **Do with it.** Thermostats at their targets: nothing. A thermostat that does not come back, or comes
-  back with another target that the controller does not correct within its 20 minutes, is a defect
-  to report as an issue, with the times.
+- **Result:** box away ______ min, thermostats unavailable ______ min; afterwards at their targets
+  yes / no; FRITZ!SmartHome's state if they did not come back: `setup_retry` / `setup_error` / ______ .
+- **Do with it.** Thermostats at their targets: nothing. If they are still unavailable ten minutes
+  after the box is back, look at FRITZ!SmartHome's state under **Settings**, **Devices &
+  services** and write it down, then reload FRITZ!SmartHome: under **Settings**, **Devices & services**, open FRITZ!SmartHome and reload its entry from the entry's menu, or restart Home Assistant with `sudo -u cave ./cave restart homeassistant` (the menu's labels are not checked here). Each room is brought in line by itself
+  once its thermostat is back. Report a state other than `setup_retry` as an issue, with the times;
+  so is a thermostat that comes back with another target that the controller does not correct
+  within its 20 minutes.
 
 ## 2. Radio range
 

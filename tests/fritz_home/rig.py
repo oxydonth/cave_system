@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -234,3 +235,22 @@ class FritzHome(Rig):
         state = self.hass.states.get(entity_id)
         assert state is not None, f"{entity_id} does not exist"
         return state
+
+
+def attention(home: FritzHome, what: str) -> dict[str, str]:
+    """The ``entries`` of the notification package's ``sensor.cave_attention_<what>``."""
+    entries: Any = home.state(f"sensor.cave_attention_{what}").attributes.get("entries") or {}
+    return dict(entries)
+
+
+async def with_package(home: FritzHome) -> Any:
+    """The home started at 10:00 with the notification package loaded as ``tests/packages``
+    loads it; returns its ``Shown``."""
+    from tests.packages.helpers import load_package
+
+    await home.start_home()
+    # The package's time pattern fires at second 0 of a minute; stay clear of it (check_clock).
+    home.freezer.tick(timedelta(seconds=30))
+    shown = await load_package(home.hass)
+    await home.settle()
+    return shown
