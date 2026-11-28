@@ -1,0 +1,223 @@
+name: ARM64
+
+# The system on ARM64, the processor of a Raspberry Pi (work package 20; docs/operations.md, "The
+# ARM64 run"). On GitHub's ARM64 runner, ubuntu-24.04-arm:
+#
+# - runner: what the runner offers (the processor, Docker, /dev/kvm), and the provisioning:
+#   scripts/provision-host.sh's dry run on the runner names Docker's ARM64 repository; in a
+#   Debian 13 container for ARM64 the script's dry run takes the system for Debian 13, the base
+#   packages it names are installed, and apt resolves the installation of Docker's packages from
+#   Docker's repository as the plan writes it (a simulation: Docker pulls in systemd, which does
+#   not run in a container).
+# - e2e: the job of e2e.yml, which the ordinary pipeline runs on x86-64, with the same steps on
+#   this runner: the stack check, the simulator check, first-run setup, the dashboard in a browser
+#   and the scenarios on the demo, each container and image asserted to be built for ARM64.
+# - summary: one check for the whole run, with what it does not cover and why, and how long the
+#   parts took.
+#
+# Not part of `ci-ok`, as the server rehearsal is not, and the release does not wait for it. When
+# it ran on a pull request, it has to be green before the merge (CLAUDE.md). Only the
+# pull_request event, never pull_request_target, and no secrets.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Tuesdays, 04:41 UTC; the server rehearsal has Monday.
+    - cron: "41 4 * * 2"
+  # Every push to main, so that each release has an ARM64 result.
+  push:
+    branches: [main]
+  # What can differ by processor, and what this run is. A pull request that changes only this
+  # repository's Python or YAML elsewhere does not start it: that is the same on both processors,
+  # the x86-64 pipeline decides it, and the push to main runs this afterwards.
+  pull_request:
+    paths:
+      - "compose.yaml"
+      - "compose.sim.yaml"
+      - "sim/Dockerfile"
+      - "sim/Dockerfile.dockerignore"
+      - "uv.lock"
+      - "pyproject.toml"
+      - "scripts/provision-host.sh"
+      - ".github/workflows/e2e.yml"
+      - ".github/workflows/arm64.yml"
+      - ".github/actions/**"
+      - "tests/e2e/**"
+
+# A newer commit of a pull request cancels the run of the one before; every other run completes.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request'
+    && format('arm64-pr-{0}', github.event.pull_request.number)
+    || format('arm64-{0}-{1}', github.ref, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    name: runner and provisioning
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      # Debian 13 for the provisioning, the index digest the registry gives for the tag debian:13.
+      DEBIAN_IMAGE: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: What the runner offers
+        # Recorded on every run, so that a change of the runner shows: KVM in particular, whose
+        # absence keeps the server rehearsal on x86-64 (actions/runner-images issue 14062).
+        run: |
+          {
+            echo "### The runner"
+            echo
+            echo '```'
+            echo "machine:        $(uname -m), dpkg: $(dpkg --print-architecture)"
+            echo "system:         $(. /etc/os-release && echo "${PRETTY_NAME}"), kernel $(uname -r)"
+            echo "processors:     $(nproc), memory: $(free -h | awk '/^Mem:/ { print $2 }')"
+            echo "disk free:      $(df -h --output=avail / | tail -n 1 | tr -d ' ')"
+            if [ -e /dev/kvm ]; then
+              echo "/dev/kvm:       present ($(stat -c '%A %U:%G' /dev/kvm))"
+            else
+              echo "/dev/kvm:       absent"
+            fi
+            echo "docker:         $(docker version --format '{{.Server.Version}} ({{.Server.Arch}})')"
+            echo "compose:        $(docker compose version --short)"
+            echo "buildx:         $(docker buildx version)"
+            echo "storage driver: $(docker info --format '{{.Driver}}')"
+            emulators=$(find /proc/sys/fs/binfmt_misc -maxdepth 1 -name 'qemu-*' -printf '%f ' 2> /dev/null || true)
+            echo "emulators:      ${emulators:-none registered}"
+            echo '```'
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          test "$(uname -m)" = aarch64
+
+      - name: The provisioning's dry run names Docker's ARM64 repository
+        if: ${{ !cancelled() }}
+        run: |
+          ./scripts/provision-host.sh --dry-run | tee "${RUNNER_TEMP}/plan.txt"
+          grep -q 'Dry run finished: nothing was changed.' "${RUNNER_TEMP}/plan.txt"
+          grep -qx '    Architectures: arm64' "${RUNNER_TEMP}/plan.txt"
+          grep -qx '    URIs: https://download.docker.com/linux/debian' "${RUNNER_TEMP}/plan.txt"
+
+      - name: Every package the provisioning installs exists for Debian 13 on ARM64
+        if: ${{ !cancelled() }}
+        # In a throw-away Debian 13 container, where the script's check of the operating system
+        # passes because the system is Debian 13. The script's own dry run there names the packages
+        # and Docker's repository; the base packages are installed from Debian's repository (the
+        # key is fetched with them), Docker's repository is written exactly as the plan says, with
+        # Docker's key checked against the script's fingerprint, and apt resolves the installation
+        # of Docker's packages from it for arm64. The real run stops short of a server here: Docker
+        # pulls in systemd, which does not run in a container; the server rehearsal runs the
+        # script for real on x86-64.
+        run: |
+          docker run --rm --interactive --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            --env DEBIAN_FRONTEND=noninteractive "${DEBIAN_IMAGE}" bash -euo pipefail -s <<'SCRIPT'
+          test "$(uname -m)" = aarch64
+          test "$(dpkg --print-architecture)" = arm64
+          /repo/scripts/provision-host.sh --dry-run | tee /tmp/plan.txt
+          grep -qx 'Host: debian 13 (trixie)' /tmp/plan.txt
+          if grep -q '^Note: this is not Debian 13' /tmp/plan.txt; then
+            echo "::error::the script does not take this container for Debian 13"
+            exit 1
+          fi
+          base=$(sed -n 's/^  to install: //p' /tmp/plan.txt)
+          # The plan's last installation is Docker's; the one before it, the base packages'.
+          docker_packages=$(sed -n 's/^  would run: apt-get install -y //p' /tmp/plan.txt | tail -n 1)
+          echo "base packages: ${base}"
+          echo "Docker's packages: ${docker_packages}"
+          test -n "${base}"
+          test -n "${docker_packages}"
+          test "${docker_packages}" != "${base}"
+          sed -n '/^  would write \/etc\/apt\/sources.list.d\/docker.sources:$/,/^    Signed-By: /p' /tmp/plan.txt |
+            tail -n +2 | sed 's/^    //' > /tmp/docker.sources
+          cat /tmp/docker.sources
+          grep -qx 'Architectures: arm64' /tmp/docker.sources
+
+          # The base packages, from Debian's repository for arm64.
+          apt-get update -q
+          apt-get install -y -q ${base} > /tmp/base.txt
+          for pkg in ${base}; do
+            format='${Package} ${Architecture} ${db:Status-Status}\n'
+            dpkg-query --show --showformat "${format}" "${pkg}" | grep -E " (arm64|all) installed$"
+          done
+
+          # Docker's repository, as the script would set it up.
+          fingerprint=$(sed -n 's/^DOCKER_KEY_FINGERPRINT=//p' /repo/scripts/provision-host.sh)
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+          gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc > /tmp/key.txt
+          test "$(awk -F: '/^fpr:/ { print $10; exit }' /tmp/key.txt)" = "${fingerprint}"
+          cp /tmp/docker.sources /etc/apt/sources.list.d/docker.sources
+          apt-get update -q
+          for pkg in ${docker_packages}; do
+            apt-cache madison "${pkg}" > /tmp/madison.txt
+            head -n 1 /tmp/madison.txt
+            grep -q ' https://download.docker.com/linux/debian trixie/stable arm64 Packages$' /tmp/madison.txt
+          done
+          # The installation resolves, every package for arm64 or "all".
+          apt-get install --simulate -y ${docker_packages} | tee /tmp/simulate.txt | grep '^Inst '
+          for pkg in ${docker_packages}; do
+            grep -qE "^Inst ${pkg} \(.* \[(arm64|all)\]\)" /tmp/simulate.txt
+          done
+          # A line may end in " []": apt configures that package later, for an order of dependencies.
+          if grep '^Inst ' /tmp/simulate.txt | grep -vE '\[(arm64|all)\]\)( \[\])?$'; then
+            echo "::error::a package of another processor"
+            exit 1
+          fi
+          SCRIPT
+
+  e2e:
+    name: e2e
+    uses: ./.github/workflows/e2e.yml
+    with:
+      runner: ubuntu-24.04-arm
+
+  summary:
+    name: arm64
+    # The one check of this workflow: it passes when both jobs succeeded.
+    if: always()
+    needs: [runner, e2e]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      # The job data of this run, for the times below.
+      actions: read
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.run_id }}
+      ATTEMPT: ${{ github.run_attempt }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Results, what this run does not cover, and the times
+        run: |
+          {
+            echo "### The system on ARM64"
+            echo
+            jq -r 'to_entries[] | "- \(.key): \(.value.result)"' <<< "${NEEDS}"
+            echo
+            # Every check of the pipeline that this run does not make on ARM64, with the reason.
+            # Nothing is left out without being named here.
+            echo "Not run on ARM64:"
+            echo
+            echo "- lint, test (Python 3.14 and 3.11), the device matrix, hassfest: the Python and YAML of this"
+            echo "  repository are the same on both processors; the x86-64 pipeline decides them."
+            echo "- the server rehearsal: the ARM64 runner has no KVM (actions/runner-images issue 14062), so it"
+            echo "  stays on x86-64."
+            echo
+            echo "Times, from this run's job data (a runner is not a Raspberry Pi):"
+            echo
+            echo "| Job | Step | Seconds |"
+            echo "|---|---|---|"
+            # shellcheck disable=SC2016  # $job is jq's variable, not the shell's
+            gh api --paginate "repos/${REPO}/actions/runs/${RUN}/attempts/${ATTEMPT}/jobs" --jq '
+              .jobs[] | select(.name != "arm64") | .name as $job | .steps[]
+              | select(.conclusion == "success" or .conclusion == "failure")
+              | select(.started_at != null and .completed_at != null)
+              | "| \($job) | \(.name) | \((.completed_at | fromdate) - (.started_at | fromdate)) |"'
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          jq -e 'all(.[]; .result == "success")' <<< "${NEEDS}" > /dev/null

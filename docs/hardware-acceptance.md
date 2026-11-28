@@ -307,6 +307,25 @@ again after a release that changes [operations.md](operations.md). Run each comm
 | 6.8 What Docker lists, and what it refuses to remove | The rehearsal | `watch`: `docker image ls --digests` prints one line per repository and tag with the `sha256:` digest last; `docker image rm` of the image of a stopped container is refused ("conflict … is using its referenced image") and the image stays; `update-broken`: an image pulled by its digest only is listed with the tag `<none>` and its digest, and the clean-up read the real listing and removed exactly that image and the failed release's. |
 | The lock's holder after a reboot | The rehearsal | `down-up`: a lock held under a name written before its process started is not named, one written after it is (Linux's `/proc`); `power-cut`: `status` names the running update. |
 
+On a Raspberry Pi, ARM64 adds a question to each point: is it shown on ARM64 too? The
+[ARM64 run](operations.md#the-arm64-run) runs on GitHub's ARM64 runner, which has no KVM, so the
+rehearsal, and with it every point of this section, runs on x86-64 only. What the ARM64 run shows
+is what these points stand on: the images exist for ARM64 and run natively, the stack becomes
+healthy, first-run setup, the dashboard and the demo work, and `provision-host.sh` finds every
+package for Debian 13 on ARM64.
+
+| Point | On ARM64 |
+|---|---|
+| 6.1 Git as the service user, started by root | Stays for your Raspberry Pi. Git and the `cave` command are the same on both processors; only the rehearsal runs them as root and as the service user. |
+| 6.2 Files that belong to root and to the containers | Stays for your Raspberry Pi. The ARM64 run starts the containers, but as the runner's user, not under the rehearsal's owners. |
+| 6.3 The timers and the boot | Stays for your Raspberry Pi: no systemd timers or boot on the ARM64 runner, and Raspberry Pi OS boots differently from Debian's cloud image. |
+| 6.4 Docker creating a missing bind-mount source | Stays for your Raspberry Pi, as 6.2. |
+| 6.5 A real power cut | Stays for your Raspberry Pi; on an SD card it matters most. |
+| 6.6 The alert and the watch | Stays for your Raspberry Pi. |
+| 6.7 The disk over many releases | Stays for your Raspberry Pi. The ARM64 run shows that every image of a release exists for ARM64, so the update's pull finds them. |
+| 6.8 What Docker lists, and what it refuses to remove | Stays for your Raspberry Pi. The ARM64 run asks Docker for each image's processor, but neither lists images with their digests nor tries to remove one, and its Docker is the runner's, not the one `provision-host.sh` installs. |
+| The lock's holder after a reboot | Stays for your Raspberry Pi. |
+
 What stays is below, for your server.
 
 ### 6.1 Git as the service user, started by root

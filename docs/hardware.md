@@ -77,7 +77,7 @@ If you use a Raspberry Pi it needs:
 
 An SSD is a recommendation for reliability, not a requirement. An SD card works and is fine for a trial. But the system writes to its database all the time, and consumer SD cards wear out under that in months to a couple of years, and corrupt more easily when the power fails. Before you rely on the Pi for a winter, move to a small SSD in a USB 3 enclosure (or NVMe through a HAT) and boot from it. If you stay on an SD card, use a high-endurance one, and take the nightly backup seriously: it matters more on a card.
 
-Either way the server runs Debian 13 (on the Pi, Raspberry Pi OS Lite), with Docker Engine, the Compose plugin, Git and the system Python. All images the system uses exist for x86-64 and ARM64. The install guide covers the rest.
+Either way the server runs Debian 13 (on the Pi, Raspberry Pi OS Lite), with Docker Engine, the Compose plugin, Git and the system Python. All images the system uses exist for x86-64 and ARM64, and the [ARM64 run](operations.md#the-arm64-run) shows it for every release: on GitHub's ARM64 machine it starts each of them, builds the simulator, runs first-run setup, the dashboard and the demo, and checks that `provision-host.sh` finds its packages for Debian 13 on ARM64. That machine is not a Raspberry Pi: Raspberry Pi OS, the Pi's boot, its speed and an SD card are for your own first start to show. The install guide covers the rest.
 
 ## Where the coordinator goes
 

@@ -39,6 +39,11 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   before the merge. It also runs weekly; GitHub turns off scheduled
   workflows in a public repository after 60 days without activity, so after a quiet spell check that it still runs
   (`gh workflow enable server-rehearsal.yml`).
+- The ARM64 run (`.github/workflows/arm64.yml`, `docs/operations.md`, "The ARM64 run") is not part of `ci-ok`
+  either. It runs on a pull request that changes `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile` or its ignore
+  file, `uv.lock`, `pyproject.toml`, `scripts/provision-host.sh`, `.github/workflows/e2e.yml`, `.github/actions/`,
+  `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. It also
+  runs on every push to `main` and weekly (`gh workflow enable arm64.yml` after a quiet spell, as above).
 - Tests assert behaviour; a test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without saying what is missing and why.
 - Every new command, variable or configuration key is documented where a user would look for it.
