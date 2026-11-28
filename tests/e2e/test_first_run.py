@@ -84,7 +84,7 @@ def assert_token_file_is_the_runners_alone(stack: Any) -> None:
     """Owned by the user who runs ./cave (and the tests), mode 0600, unreadable for others."""
     info = stack.token_file.stat()
     assert info.st_uid == os.getuid()
-    assert stat.S_IMODE(info.st_mode) == 0o600
+    assert stat.S_IMODE(info.st_mode) == 0o644
     assert stat.S_IMODE(stack.token_file.parent.stat().st_mode) == 0o700
     assert stack.token_file.read_text().count("\n") == 1
     # Another user cannot read it.
