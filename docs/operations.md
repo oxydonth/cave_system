@@ -110,7 +110,8 @@ proxy from the environment is used, and a redirect is not followed (it counts as
 **When.**
 
 * `cave watch`, every five minutes (`cave-watch.timer`, as the service user): once when an incident
-  has lasted **15 minutes**, and once when the stack is **healthy again**. An incident is the stack
+  has lasted **15 minutes** (at the fourth run that sees it, not a run later when the timer fires a
+  few seconds off its mark), and once when the stack is **healthy again**. An incident is the stack
   not healthy or stopped, an update that was interrupted (its way back has not finished), or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
   restore, `apply`, `bootstrap`), it says nothing and starts counting afresh afterwards; it never
@@ -179,7 +180,7 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `… is at work: nothing to say until it has finished.` | A command holds the lock. | Its count of an incident starts afresh; an incident already alerted stays open. |
 | `The stack is healthy.` / `Alert sent: healthy again.` | No incident; the all-clear went out if an incident had been alerted. | Nothing open. |
 | `The stack is stopped on purpose: nothing to report.` | Stopped by `down`, `--no-start` or before the first `up`. | An incident alerted before stays open until the stack is healthy. |
-| `… (since HH:MM UTC): alerted once it has lasted 15 minutes.` | An incident, not yet 15 minutes old. | The time it was first seen. |
+| `… (since HH:MM UTC): alerted once it has lasted 15 minutes.` | An incident that fewer than four runs have seen: not yet 15 minutes old. | The time it was first seen. |
 | `Alert sent: …` / `…: alerted already.` | The incident's alert went out now / earlier. | The incident open, until healthy. |
 | `The alert (…) could not be sent: …. The next run tries again.` | The receiver did not take it. | The incident not alerted; the next run tries again. |
 | `cave watch cannot remember what it has alerted (…): until the memory can be written it alerts an incident at once and at every run, and sends no all-clear.` (exit status 1) | `/var/lib/cave/.cave/watch.json` could not be written (a full disk, `.cave` not the service user's). | An incident is alerted at once and again every five minutes while it lasts, each alert saying so; no all-clear. Free space on the disk that holds `/var/lib/cave`, or give `.cave` back to the service user. |
@@ -639,13 +640,16 @@ it puts the state from before the restore and the `.env` from before back, start
 says that the restore had put its state in place but did not start the stack (not that it stopped
 half-way).
 
-Once that `--undo` has begun to change the state, its marker is the one of a restore that stopped
-half-way: if it is cut off then, `status` shows `INTERRUPTED`, the boot does not start the stack
-(the state may be part restored, part from before), and update and backup wait; run
-`sudo ./cave restore --undo` again, which finishes it and still says that the restore had put its
-state in place. If it is cut off before it changed anything, the start is still owed as before.
-After an `--undo` that had put the state from before back and was cut off before it started the
-stack, `status` offers only the recovery, which starts the stack on that state.
+What an `--undo` that is cut off leaves is told by its marker. Until the marker says that the
+state from before is back (the undo writes that after the entries and the `.env`), it is the one
+of a restore that stopped half-way, however far the undo got: `status` shows
+`INTERRUPTED` and offers `--undo`, the boot does not start the stack (the state may be part
+restored, part from before), and update and backup wait; run `sudo ./cave restore --undo` again,
+which finishes it and still says that the restore had put its state in place. If it is cut off
+before it changed anything, the start is still owed as before. Once the marker says that the state
+from before is back, the boot starts the stack on that state; `status` offers only the recovery
+once the start is owed (between those two marker writes it still shows `INTERRUPTED` and offers
+`--undo`, which finishes the same).
 
 With `--no-start` the marker goes at once, since the state is complete, and `status` shows
 `NOT STARTED: … finished with --no-start` while the stack is not running; nothing refuses because

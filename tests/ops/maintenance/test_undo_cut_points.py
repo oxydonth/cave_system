@@ -1,4 +1,5 @@
-"""``restore --undo`` cut off at every point, for every kind of marker it can find.
+"""``restore --undo`` cut off at every point where its marker changes, and at the first changes of
+the state, for every kind of marker it can find.
 
 The undo is cut off (a power cut, a dropped SSH session) at one of ``POINTS``; the marker it found
 was one of ``KINDS``. What the marker then says decides what the boot's ``update --recover``,
@@ -7,12 +8,17 @@ above all, the boot must never start the stack on a state that is part restored 
 before (the marker of a restore whose start is owed said "complete, only the start is owed" while
 the undo was still moving entries).
 
-The states, by marker (``CLASSES``): ``owed`` (the restore's state is complete, only its start is
+The states, by marker (``classify``): ``owed`` (the restore's state is complete, only its start is
 owed: nothing of the undo has happened), ``half`` (as a restore that stopped half-way: the state
 may be mixed; the boot refuses), ``undone`` (the state from before is back, the marker says so, the
 start is not owed yet) and ``undone_owed`` (the state from before is back, only the start is owed).
 The state directory holds a file that is in the state from before and not in the archive
 (``MARK``), so that "from before" and "restored" can be told apart.
+
+Not covered here: ``--undo --no-start`` (the ``no_start`` branch of ``complete_undo``, which
+writes the record of a stack stopped on purpose), a cut between ``up`` and the removal of the
+marker (the boot issues ``up`` once more, harmlessly), and the restore that superseded an update
+beyond the two points of the superseded-update test at the end of this file.
 """
 
 from __future__ import annotations
@@ -36,7 +42,8 @@ still the one from before); it stopped after it had replaced `.env`, before it o
 
 POINTS = (
     "at-down",  # after the marker was read, while the stack is stopped, before anything is written
-    "after-the-marker-write",  # first thing the undo changes (the stopped-on-purpose record)
+    # right after the first marker write (a half-way marker is not written to: at the first change)
+    "after-the-marker-write",
     "during-the-removals",  # after the first entry the restore moved in was removed
     "during-the-moves-back",  # after the first entry from before was moved back
     "before-the-env",  # all entries back, `.env` not yet
@@ -111,7 +118,20 @@ def _cut_the_undo(server, run_cave, monkeypatch, killed, point):
     if point == "at-down":
         server.stack.before["down"] = die
     elif point == "after-the-marker-write":
-        monkeypatch.setattr(restore, "clear_stopped", die)
+        if _the_marker(server).get("start_owed"):
+            # The undo's first write takes `start_owed` out: cut right after it returned.
+            real_write = restore._write_marker
+
+            def write_then_die(path, series):
+                real_write(path, series)
+                if "undone" not in series:
+                    raise killed
+
+            monkeypatch.setattr(restore, "_write_marker", write_then_die)
+        else:
+            # A half-way marker is not written to before the undo changes the state: the cut is
+            # at the first change, the end of the record of a stack stopped on purpose.
+            monkeypatch.setattr(restore, "clear_stopped", die)
     elif point == "during-the-removals":
 
         def remove(path):
@@ -271,6 +291,13 @@ def test_a_new_restore_cut_off_after_a_cut_undo_is_not_started_by_the_boot(
     assert server.stack.running is None
     assert marker(server).exists()
     assert "`sudo ./cave restore --undo`" in " ".join(field(run_cave("status").out, "INTERRUPTED"))
+
+    # What the field is dropped for: the undo of this new restore, which stopped half-way, says so
+    # and not that a restore had put its state in place.
+    result = run_cave("restore", "--undo")
+    assert result.code == 0, result.err
+    assert "The restore that stopped half-way was undone" in result.out
+    assert "had put the state in place" not in result.out
 
 
 def test_the_watch_reports_a_cut_undo_of_an_owed_start_as_a_restore_that_stopped_half_way(

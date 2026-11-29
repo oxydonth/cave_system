@@ -325,3 +325,31 @@ def test_apt_get_works_when_standard_output_is_a_socket(repo_root, tmp_path, tmp
             got += chunk
     assert got == b"before\napt-get -o DPkg::Lock::Timeout=600 update\nafter\n"
     assert list(tmp_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("fail_times", "message", "status", "expected"),
+    [
+        (0, LOCK, 100, 0),  # apt-get succeeds: success, not tee's failure
+        (5, OTHER, 42, 42),  # its own status, not tee's 1
+        (5, LOCK, 100, 100),  # a held lock cannot be seen: no retry, no blind waiting
+    ],
+)
+def test_apt_get_keeps_its_own_status_when_its_output_cannot_be_captured(
+    repo_root, tmp_path, tmp_dir, fail_times, message, status, expected
+):
+    """`tee` cannot write the capture file (a full or read-only temporary directory): with
+    `pipefail` alone its failure would hide apt-get's status. It is said, not retried."""
+    done, calls = _run_apt_get(
+        repo_root,
+        tmp_path,
+        fail_times,
+        message,
+        status,
+        after='sleep() { :; }\nmktemp() { echo "/nonexistent-directory/capture"; }\n',
+    )
+
+    assert done.returncode == expected, done.stdout + done.stderr
+    assert calls == 1
+    assert "the output of apt-get could not be captured" in done.stderr
+    assert "the package lock is held" not in done.stdout

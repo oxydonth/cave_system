@@ -693,3 +693,68 @@ def test_nothing_is_said_while_a_command_holds_the_lock_also_when_the_memory_can
     # Once the command has finished, the same stopped stack is alerted, at once and at every run.
     watch(35, code=1)
     assert headlines(receiver) == ["the stack is stopped"]
+
+
+# --------------------------------------------------- the timer's noise: 15 minutes, not 20
+JITTERS = [0.5, 20.0, 30.0]  # the timer's AccuracySec is 30 s
+SIGNS = [(a, b, c, d) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1) for d in (-1, 1)]
+
+
+def _run_at(clock, run_cave, base, moment):
+    clock.now = max(clock.now, base + moment)
+    return run_cave("watch")
+
+
+@pytest.mark.parametrize("jitter", JITTERS)
+@pytest.mark.parametrize("signs", SIGNS)
+def test_an_incident_is_alerted_at_the_fourth_run_whatever_the_timer_s_noise(
+    server, run_cave, receiver, clock, jitter, signs
+):
+    """Runs on a five-minute grid, each fired up to AccuracySec early or late: the alert comes at
+    the fourth run that sees the incident (15 minutes), says 15 minutes, never at the third, and
+    only once. With the threshold exactly at 900 s, the fourth run missed it half of the time and
+    the alert came at 20 minutes (found by the server rehearsal)."""
+    server.stack.running = None
+    base = clock.now + 100.0
+    moments = [300.0 * index + sign * jitter for index, sign in enumerate(signs)]
+
+    for moment in moments[:3]:
+        _run_at(clock, run_cave, base, moment)
+    assert receiver.received == [], "alerted before the fourth run"
+
+    _run_at(clock, run_cave, base, moments[3])
+    assert headlines(receiver) == ["the stack is stopped"]
+    assert "This has lasted 15 minutes, since" in receiver.received[0].body
+
+    for extra in (1, 2, 3):
+        _run_at(clock, run_cave, base, 900.0 + 300.0 * extra)
+    assert headlines(receiver) == ["the stack is stopped"], "more than one alert for the incident"
+
+
+def test_a_run_that_was_skipped_or_late_does_not_alert_early_or_forget_the_incident(
+    server, run_cave, receiver, clock
+):
+    """A skipped run (a gap of ten minutes is still one watch) does not stop the count; a run
+    later than GAP starts it afresh, and the alert then comes 15 minutes after that run."""
+    server.stack.running = None
+    base = clock.now + 100.0
+
+    _run_at(clock, run_cave, base, 0.0)
+    _run_at(clock, run_cave, base, 600.0)  # the run at 300 s was skipped
+    assert receiver.received == []
+    _run_at(clock, run_cave, base, 900.0)
+    assert headlines(receiver) == ["the stack is stopped"]
+
+    # A new incident, then a gap longer than GAP between two runs: the count starts afresh.
+    server.stack.start(OLD)
+    _run_at(clock, run_cave, base, 1200.0)  # healthy again: the all-clear
+    server.stack.running = None
+    later = 1500.0
+    _run_at(clock, run_cave, base, later)
+    _run_at(clock, run_cave, base, later + 700.0)  # more than GAP after the last: afresh
+    for moment in (300.0, 600.0):
+        _run_at(clock, run_cave, base, later + 700.0 + moment)
+    assert headlines(receiver) == ["the stack is stopped", "healthy again"]
+    _run_at(clock, run_cave, base, later + 700.0 + 900.0)
+    assert headlines(receiver) == ["the stack is stopped", "healthy again", "the stack is stopped"]
+    assert "This has lasted 15 minutes, since" in receiver.received[-1].body
