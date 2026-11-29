@@ -1,4 +1,5 @@
-# The demo home: three rooms that between them use every simulated model and both device families.
+# The demo home: four rooms that between them use every simulated model and both device families.
+# The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
 # cave_sim.testing.DEMO_HOME. The device names fix the entity IDs Home Assistant creates; they are
 # listed in sim/README.md and are what sim/demo/heating.yaml refers to. Change them only together.
@@ -48,3 +49,11 @@ rooms:
       - model: SNZB-02P
         name: Bad
         ieee: "0x00158d0000000301"
+  - id: hall
+    name: Flur
+    temperature: 18.5
+    humidity: 50
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Flur Heizung
+        ain: "13979 0000002"

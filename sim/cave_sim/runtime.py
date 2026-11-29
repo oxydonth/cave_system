@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Any, Final, Literal, get_args
 
 from cave_sim.clock import Clock, PeriodicTask
-from cave_sim.fritz.box import HKR_OFF, HKR_ON, FakeFritzBox, FritzThermostat, temperature_to_hkr
+from cave_sim.fritz.box import (
+    DOWN_REPLIES,
+    HKR_OFF,
+    HKR_ON,
+    FakeFritzBox,
+    FritzThermostat,
+    temperature_to_hkr,
+)
 from cave_sim.home import HomeSpec, LockedCommand, WindowTarget
 from cave_sim.mqtt import MqttTransport
 from cave_sim.room import Room
@@ -268,8 +275,15 @@ class SimulatedHome:
         txbusy_while_pending: bool | None = None,
         window_target: WindowTarget | None = None,
         locked_command: LockedCommand | None = None,
+        down: bool | None = None,
+        down_reply: str | None = None,
     ) -> None:
-        """Change the fake FRITZ!Box's behaviour; ``None`` leaves a setting as it is."""
+        """Change the fake FRITZ!Box's behaviour; ``None`` leaves a setting as it is.
+
+        ``down`` takes the box down, as while it restarts: every request fails, and when it is
+        brought up again every session is gone (``FakeFritzBox.set_down``). ``down_reply`` is how
+        a request fails meanwhile: ``none`` (no answer) or ``error`` (HTTP 503).
+        """
         box = self.fritzbox
         if window_target is not None:
             if window_target not in get_args(WindowTarget.__value__):
@@ -289,6 +303,12 @@ class SimulatedHome:
             box.holiday_active = holiday
         if txbusy_while_pending is not None:
             box.txbusy_while_pending = txbusy_while_pending
+        if down_reply is not None:
+            if down_reply not in DOWN_REPLIES:
+                raise ControlError("down_reply must be 'none' or 'error'")
+            box.down_reply = down_reply
+        if down is not None:
+            box.set_down(down)
 
     def set_fritz_lock(
         self, device_id: str, *, lock: bool | None = None, device_lock: bool | None = None
@@ -354,6 +374,8 @@ class SimulatedHome:
                 "txbusy_while_pending": self.fritzbox.txbusy_while_pending,
                 "window_target": self.fritzbox.window_target,
                 "locked_command": self.fritzbox.locked_command,
+                "down": self.fritzbox.down,
+                "down_reply": self.fritzbox.down_reply,
             },
             "zigbee2mqtt": {
                 "passive_timeout_minutes": self.zigbee.passive_timeout / 60,

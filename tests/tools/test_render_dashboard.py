@@ -118,20 +118,45 @@ def test_no_rooms_gives_a_dashboard_that_says_so() -> None:
 
 
 def test_a_room_with_nothing_optional_has_only_what_it_always_has() -> None:
-    """Without sensors, windows or a schedule, the room shows its own entities only."""
+    """Without sensors, windows or a schedule, the room shows its own entities only.
+
+    Its window pause exists, but without a contact nothing can start it: neither its row nor its
+    badge is shown, as on the card of a room with a FRITZ! thermostat and nothing else.
+    """
     dashboard = yaml.safe_load(render_file(GOLDEN / "one_room" / "heating.yaml"))
 
     heading, thermostat, rows, history = dashboard["views"][0]["sections"][1]["cards"]
     assert heading["heading"] == "Office"
+    assert heading["badges"] == [
+        {"type": "entity", "entity": "binary_sensor.cave_office_problem", "show_state": True}
+    ]
     assert thermostat["entity"] == "climate.cave_office"
     assert rows["entities"] == [
         {"entity": "sensor.cave_office_reason", "name": OWN_NAME},
-        {"entity": "binary_sensor.cave_office_window_open", "name": OWN_NAME},
         {"entity": "number.cave_office_comfort_temperature", "name": OWN_NAME},
         {"entity": "number.cave_office_eco_temperature", "name": OWN_NAME},
         {"entity": "button.cave_office_resume_schedule", "name": OWN_NAME},
     ]
     assert history["entities"] == ["climate.cave_office"]
+
+
+def test_the_window_pause_is_shown_exactly_for_the_rooms_with_contacts() -> None:
+    """A room with a contact shows the pause as a row and a badge; the one without shows neither."""
+    data = yaml.safe_load((GOLDEN / "all_optional" / "heating.yaml").read_text())
+    (room,) = data["rooms"][:1]
+    bare = {"id": "hall", "name": "Flur", "trvs": room["trvs"]}
+    dashboard = build_dashboard(parse_home({**data, "rooms": [room, bare]}))
+
+    ids = {room["name"]: room["id"], "Flur": "hall"}
+    shown = {}
+    for section in dashboard["views"][0]["sections"][1:]:
+        heading, _, rows, _ = section["cards"]
+        pause = f"binary_sensor.cave_{ids[heading['heading']]}_window_open"
+        in_rows = any(isinstance(r, dict) and r.get("entity") == pause for r in rows["entities"])
+        in_badges = any(badge["entity"] == pause for badge in heading["badges"])
+        shown[heading["heading"]] = (in_rows, in_badges)
+    assert shown == {room["name"]: (True, True), "Flur": (False, False)}
+    assert room.get("windows")
 
 
 def test_every_optional_key_reaches_the_dashboard() -> None:

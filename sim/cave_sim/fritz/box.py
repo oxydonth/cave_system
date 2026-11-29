@@ -18,6 +18,13 @@ automatisch bei summeractive==1 oder holidayactive==1 aktiviert"). What a real b
 ``sethkrtsoll`` is not documented: the fake refuses it with HTTP 400 or accepts it without effect,
 as configured. The thermostat's own window detection can be triggered; whether a real box shows the
 target unchanged or as OFF meanwhile is open (concept section 12), so that is configurable too.
+
+The box can be down, as while it restarts after a FRITZ!OS update: every request then fails
+(``BoxDown``), and when it is up again it has forgotten every session. How a request fails is not
+confirmed for a real box, so ``down_reply`` chooses: ``none`` (the HTTP side closes the connection,
+which ``requests`` raises as ``requests.exceptions.ConnectionError``) or ``error`` (HTTP 503, which
+``pyfritzhome`` raises as ``requests.exceptions.HTTPError``). The thermostats go on regulating
+meanwhile, on the setpoint they have.
 """
 
 import hashlib
@@ -45,6 +52,13 @@ HKR_MIN: Final = 16
 HKR_MAX: Final = 56
 # Assumption: "frost protection" of a thermostat set to OFF.
 FROST_PROTECTION: Final = 5.0
+
+
+DOWN_REPLIES: Final = ("none", "error")
+
+
+class BoxDown(Exception):
+    """The box is down: the request gets no answer at all."""
 
 
 @dataclass(frozen=True)
@@ -158,6 +172,8 @@ class FakeFritzBox:
         # Assumption: the box marks a thermostat busy while a setpoint waits for the device. Off by
         # default, because pyfritzhome then polls with real sleeps (wait_device_txbusy).
         self.txbusy_while_pending = False
+        self.down = False
+        self.down_reply = "none"  # how a request fails while down: DOWN_REPLIES
         self.thermostats: dict[str, FritzThermostat] = {}
         self.sessions: dict[str, Session] = {}
         # The most recent requests, for tests and the control API.
@@ -213,6 +229,18 @@ class FakeFritzBox:
         thermostat.tsoll = value
         thermostat.regulate(self.clock.now())
 
+    def set_down(self, down: bool) -> None:
+        """Take the box down (it answers nothing) or bring it up again without its sessions.
+
+        A restart loses the sessions, whether a client notices the box was gone or not: they
+        are dropped when it goes down, and a new login challenge is made when it comes up.
+        """
+        if down and not self.down:
+            self.sessions.clear()
+        if not down and self.down:
+            self._challenge = self._new_challenge()
+        self.down = down
+
     # --- login ------------------------------------------------------------------------------
 
     def _new_challenge(self) -> str:
@@ -234,7 +262,9 @@ class FakeFritzBox:
         return hmac.compare_digest(response, pbkdf2_response(self._challenge, self.password))
 
     def login(self, params: dict[str, str]) -> Response:
-        """``login_sid.lua``: log in, check a session, or log out."""
+        """``login_sid.lua``: log in, check a session, or log out. Raises ``BoxDown``."""
+        if self.down:
+            raise BoxDown
         self.requests.append(("login_sid.lua", dict(params)))
         sid = params.get("sid")
         if "logout" in params or "security:command/logout" in params:
@@ -273,7 +303,9 @@ class FakeFritzBox:
     # --- home automation commands -----------------------------------------------------------
 
     def homeautoswitch(self, params: dict[str, str]) -> Response:
-        """``webservices/homeautoswitch.lua``."""
+        """``webservices/homeautoswitch.lua``. Raises ``BoxDown``."""
+        if self.down:
+            raise BoxDown
         self.requests.append(("homeautoswitch.lua", dict(params)))
         if self._valid_session(params.get("sid")) is None:
             return Response(403, "403 Forbidden")

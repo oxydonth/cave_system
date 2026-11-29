@@ -302,3 +302,76 @@ def test_a_second_run_runs_the_tool_again_and_leaves_the_state_as_it_was(
     assert after.pop(".cave/lock")[0] == before.pop(".cave/lock")[0]
     assert after == before
     assert len(fake_runner.matching(*TOOL)) == 2
+
+
+# ------------------------------------------------- what the tool's exit status tells the command
+def token_writer(ctx, fake_ha):
+    def write(call):
+        ctx.paths.token.write_text(fake_ha.token + "\n", encoding="utf-8")
+        ctx.paths.token.chmod(0o600)
+
+    return write
+
+
+@pytest.mark.parametrize("status", [3, 4, 5, 6, 7, 9])
+def test_presence_missing_ends_with_status_0_and_a_last_line_that_says_why(
+    initialised, run_cave, fake_runner, stack_healthy, ctx, fake_ha, status
+):
+    # tools/bootstrap.py: 3 to 7 and 9 mean everything is set up except FRITZ!Box Tools, one per
+    # reason.
+    from cave_ops.commands.bootstrap import PRESENCE_MISSING
+
+    fake_runner.on(list(TOOL), rc=status, side_effect=token_writer(ctx, fake_ha))
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 0, result.err
+    last = result.out.rstrip("\n").rsplit("\n", 1)[-1]
+    assert last.startswith("Presence from the FRITZ!Box is not set up")
+    assert PRESENCE_MISSING[status] in last
+    assert 'docs/install.md, "The FRITZ!Box user"' in last
+    assert "The next `./cave bootstrap` looks again." in last
+    assert "nothing to change" not in result.out
+    # The checks afterwards were made: the token, with Home Assistant, and the health.
+    assert ("GET", "/api/config", None) in fake_ha.requests
+    assert "Stack healthy." in result.out
+
+
+def test_presence_missing_with_a_missing_token_is_still_a_failure(
+    initialised, run_cave, fake_runner, stack_healthy
+):
+    fake_runner.on(list(TOOL), rc=3)
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 1
+    assert "did not leave the script token" in result.err
+
+
+def test_a_failed_fritz_smarthome_is_an_error_after_the_checks_of_everything_else(
+    initialised, run_cave, fake_runner, stack_healthy, ctx, fake_ha
+):
+    fake_runner.on(list(TOOL), rc=8, side_effect=token_writer(ctx, fake_ha))
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 1
+    assert "FRITZ!SmartHome is not set up" in result.err
+    assert 'docs/install.md, "The FRITZ!Box user"' in result.err
+    assert "Everything else is set up" in result.err
+    assert ("GET", "/api/config", None) in fake_ha.requests  # the token was checked all the same
+    assert "Script token:" in result.out
+
+
+@pytest.mark.parametrize("status", [1, 2, 10, 125])
+def test_any_other_status_is_a_failure_that_says_a_rerun_continues(
+    initialised, run_cave, fake_runner, stack_healthy, ctx, fake_ha, status
+):
+    fake_runner.on(list(TOOL), rc=status, side_effect=token_writer(ctx, fake_ha))
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 1
+    assert f"exit status {status}" in result.err
+    assert "again continues where it stopped" in result.err
+    assert ("GET", "/api/config", None) not in fake_ha.requests

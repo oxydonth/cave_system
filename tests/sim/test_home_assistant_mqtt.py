@@ -387,6 +387,10 @@ DEMO_ENTITIES = (
     "binary_sensor.bad_heizung_button_lock_via_ui",
     "binary_sensor.bad_heizung_button_lock_on_device",
     "binary_sensor.bad_heizung_open_window_detected",
+    "climate.flur_heizung",
+    "sensor.flur_heizung_temperature",
+    "sensor.flur_heizung_battery",
+    "binary_sensor.flur_heizung_open_window_detected",
 )
 
 

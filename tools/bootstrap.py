@@ -20,23 +20,42 @@ nothing and a run that was interrupted is completed by the next one:
    Assistant (its file was lost) and create a new one. The file is ``/config/.cave/token``, mode
    0600, owned by the owner of its directory, which ``cave init`` created as the user who runs
    ``./cave``; so that user, and only that user, can read it on the host.
-6. MQTT, and with FRITZ!Box credentials FRITZ!SmartHome and FRITZ!Box Tools, through their config
-   flows, answering a menu where a flow opens with one. An MQTT entry whose broker login differs
-   from ``.env`` is reconfigured.
+6. MQTT through its config flow, answering a menu where a flow opens with one. An MQTT entry whose
+   broker login differs from ``.env`` is reconfigured.
 7. A schedule helper with a default timetable for every room of the applied ``heating.yaml`` that
    names one, with exactly the entity ID the room names.
+8. With FRITZ!Box credentials: FRITZ!SmartHome, then FRITZ!Box Tools, through their config flows.
+   They come last, so that a box that refuses costs none of the steps above, and a failure of one
+   does not keep the other from being tried. An entry that exists is looked at on every run: one
+   that is not loaded is waited for as a new one is. No entry is ever removed, because the owner
+   may have made it.
 
 Secrets are never printed: every line goes through ``Output``, which masks them, and errors from
 requests that carried a secret never include the response body.
+
+The exit status tells ``cave bootstrap`` (``ops/cave_ops/commands/bootstrap.py``, which sees only
+the status, not these lines) how the run ended:
+
+* 0: everything is set up.
+* 1: a step failed; the steps after it were not done. The last line says which and why.
+* 2: the settings on standard input could not be read.
+* 3 to 7, and 9: everything is set up except presence from the FRITZ!Box: FRITZ!Box Tools is not,
+  for the reason ``PRESENCE_MISSING`` gives for the status. Heating does not need it, so
+  ``cave bootstrap`` says why in its own last line and exits 0.
+* 8: everything is set up except FRITZ!SmartHome, which the FRITZ! thermostats need: an error.
+  FRITZ!Box Tools may be missing too; the lines before say so.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import socket
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -73,7 +92,56 @@ SWITCH_ICON = "mdi:home-account"
 
 POLL_INTERVAL = 2.0  # seconds between two looks at a condition that is being waited for
 REQUEST_TIMEOUT = 60.0  # seconds for one request; a config flow may contact a device
-ENTRY_TIMEOUT = 90.0  # seconds for a new config entry to be set up
+# Seconds for one step of a FRITZ! config flow, which contacts the box: FRITZ!Box Tools' flow
+# waits up to 60 s for an address that drops packets (fritz/config_flow.py, fritz_tools_init,
+# FritzConnection(timeout=60.0)), and its first call that needs the login comes after that.
+FLOW_STEP_TIMEOUT = 150.0
+# Seconds that all name resolution of one run may take together (the discoveries' addresses and
+# CAVE_FRITZ_HOST). A name not resolved by then counts as one that does not resolve.
+RESOLVE_BUDGET = 10.0
+# The sources of a config flow that Home Assistant started by itself for a device it found.
+DISCOVERY_SOURCES = ("ssdp", "zeroconf", "dhcp", "discovery")
+ENTRY_TIMEOUT = 90.0  # seconds for a config entry to be loaded, a new one or one that exists
+
+# The exit statuses (see the module's docstring). `cave bootstrap` has the same table of reasons
+# (ops/cave_ops/commands/bootstrap.py); tests/bootstrap keeps the two equal.
+EXIT_DONE = 0
+EXIT_FAILED = 1
+EXIT_SETTINGS = 2
+PRESENCE_UNREACHABLE = 3
+PRESENCE_REFUSED = 4
+PRESENCE_UPNP = 5
+PRESENCE_FLOW = 6
+PRESENCE_NOT_LOADED = 7
+EXIT_SMARTHOME = 8
+PRESENCE_IGNORED = 9
+PRESENCE_MISSING: dict[int, str] = {
+    PRESENCE_UNREACHABLE: "Home Assistant cannot reach the FRITZ!Box's TR-064 interface "
+    "(access for apps switched off in the box, or not the box's address)",
+    PRESENCE_REFUSED: "the FRITZ!Box refused the user CAVE_FRITZ_USER for FRITZ!Box Tools "
+    "(its password, or a missing permission FRITZ!Box Settings)",
+    PRESENCE_UPNP: "the FRITZ!Box does not transmit status information over UPnP",
+    PRESENCE_FLOW: "its setup in Home Assistant ended in a way the bootstrap does not know",
+    PRESENCE_NOT_LOADED: "its entry exists, but Home Assistant does not load it",
+    PRESENCE_IGNORED: "the FRITZ!Box that Home Assistant discovered is ignored there",
+}
+# What ensure_entry returns as the reason for an integration whose discovery was ignored.
+IGNORED = "ignored"
+IGNORED_PROBLEM = (
+    "Home Assistant discovered the FRITZ!Box and someone chose to ignore it, which leaves an "
+    "entry without an integration; the bootstrap does not override that. Under Settings, "
+    "Devices & services, show the ignored integrations (the page's filter) and stop ignoring "
+    "this one, then run ./cave bootstrap again"
+)
+# What FRITZ!SmartHome's config flow reports, in the owner's words.
+SMARTHOME_CAUSES: dict[str, str] = {
+    "invalid_auth": "the FRITZ!Box refused the user CAVE_FRITZ_USER or its password",
+    "not_supported": "the FRITZ!Box let the user in, but not to its Smart Home devices",
+    "no_devices_found": "Home Assistant cannot reach the FRITZ!Box at CAVE_FRITZ_HOST",
+    "timeout": "the FRITZ!Box at CAVE_FRITZ_HOST did not answer Home Assistant in time",
+}
+# Where the guide says what to change in the box.
+FRITZ_GUIDE = 'docs/install.md, "The FRITZ!Box user"'
 
 
 class BootstrapError(Exception):
@@ -111,6 +179,12 @@ class Settings:
     the demo's stand-in for presence."""
     onboarding_wait: float = 60.0
     """How long to wait for the integrations onboarding sets up by itself to appear."""
+    entry_timeout: float = ENTRY_TIMEOUT
+    """How long to wait for a config entry of MQTT or a FRITZ! integration to be loaded."""
+    flow_step_timeout: float = FLOW_STEP_TIMEOUT
+    """How long one step of a config flow may take."""
+    resolve_budget: float = RESOLVE_BUDGET
+    """How long all name resolution of a run may take together."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Settings:
@@ -132,8 +206,9 @@ class Settings:
             optional["url"] = str(data["url"]).rstrip("/")
         if data.get("timeout") is not None:
             optional["timeout"] = float(data["timeout"])
-        if data.get("onboarding_wait") is not None:
-            optional["onboarding_wait"] = float(data["onboarding_wait"])
+        for key in ("onboarding_wait", "entry_timeout", "flow_step_timeout", "resolve_budget"):
+            if data.get(key) is not None:
+                optional[key] = float(data[key])
         if "fritz_tools" in data:
             optional["fritz_tools"] = bool(data["fritz_tools"])
         switches = data.get("switches") or []
@@ -183,6 +258,10 @@ class Output:
         self._secrets = sorted((s for s in secrets if s), key=len, reverse=True)
         self._stream = stream if stream is not None else sys.stdout
         self.changes: list[str] = []
+        self.presence_missing: int | None = None
+        """The status of ``PRESENCE_MISSING`` when FRITZ!Box Tools is not set up."""
+        self.smarthome_problem: str | None = None
+        """Why FRITZ!SmartHome is not set up, when it is not."""
 
     def mask(self, text: str) -> str:
         for secret in self._secrets:
@@ -198,6 +277,12 @@ class Output:
 
     def unchanged(self, message: str) -> None:
         self.say(f"  ok:      {message}")
+
+    def warn(self, message: str) -> None:
+        self.say(f"  warning: {message}")
+
+    def error(self, message: str) -> None:
+        self.say(f"  error:   {message}")
 
 
 # ------------------------------------------------------------------------ Home Assistant's APIs
@@ -227,7 +312,9 @@ class Api:
         token: str | None = None,
         payload: Any = None,
         form: Mapping[str, str] | None = None,
+        limit: float = REQUEST_TIMEOUT,
     ) -> Reply:
+        """``limit`` is the seconds the request may take."""
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             async with self.session.request(
@@ -236,7 +323,7 @@ class Api:
                 json=payload,
                 data=form,
                 headers=headers,
-                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                timeout=aiohttp.ClientTimeout(total=limit),
             ) as response:
                 raw = await response.text()
                 status = response.status
@@ -267,6 +354,25 @@ class Api:
             detail = "" if secret else f": {reply.message()}"
             raise BootstrapError(f"{what}: Home Assistant answered {reply.status}{detail}")
         return reply.body
+
+
+class FlowError(BootstrapError):
+    """A config flow that did not create an entry: what Home Assistant said, by kind."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        errors: Mapping[str, str] | None = None,
+        abort: str | None = None,
+        status: int | None = None,
+        timed_out: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.errors = dict(errors or {})
+        self.abort = abort
+        self.status = status
+        self.timed_out = timed_out
 
 
 class TokenRejected(BootstrapError):
@@ -380,6 +486,7 @@ class Bootstrap:
         self.api = Api(session, settings.url)
         self.session = session
         self.out = out
+        self.resolve_deadline: float | None = None
         self.client_id = f"{settings.url}/"
         self.redirect_uri = f"{settings.url}/?auth_callback=1"
 
@@ -728,9 +835,10 @@ class Bootstrap:
     ) -> dict[str, Any]:
         """Drive a config flow: answer each form by its step, choose in each menu.
 
-        A form that comes back with errors, an abort not listed in ``success`` and any other
-        result stop the flow (it is removed again) and raise an error naming the step and the
-        error keys, never the values, because Home Assistant may echo a password there.
+        A form that comes back with errors, an abort not listed in ``success``, an answer other
+        than 200 and any other result stop the flow (it is removed again, so none is left open)
+        and raise ``FlowError`` naming the step and the error keys, never the values, because
+        Home Assistant may echo a password there.
         """
         start: dict[str, Any] = {"handler": handler, "show_advanced_options": False}
         if entry_id is not None:
@@ -752,34 +860,52 @@ class Bootstrap:
                     if result.get("reason") in success:
                         return dict(result)
                     flow_id = None  # an aborted flow is gone already
-                    raise BootstrapError(
-                        f"{handler}: Home Assistant aborted: {result.get('reason')}"
+                    raise FlowError(
+                        f"{handler}: Home Assistant aborted: {result.get('reason')}",
+                        abort=str(result.get("reason")),
                     )
                 if kind == "menu":
                     choice = (menus or {}).get(str(step))
                     if choice is None or choice not in result.get("menu_options", []):
-                        raise BootstrapError(
+                        raise FlowError(
                             f"{handler}: unexpected menu {step!r} with the options "
                             f"{list(result.get('menu_options', []))}"
                         )
                     answer: Mapping[str, Any] = {"next_step_id": choice}
                 elif kind == "form":
                     if result.get("errors"):
-                        raise BootstrapError(f"{handler}: step {step!r} failed: {result['errors']}")
+                        raise FlowError(
+                            f"{handler}: step {step!r} failed: {result['errors']}",
+                            errors=dict(result["errors"]),
+                        )
                     if step not in forms:
-                        raise BootstrapError(f"{handler}: unexpected step {step!r}")
+                        raise FlowError(f"{handler}: unexpected step {step!r}")
                     answer = forms[str(step)]
                 else:
-                    raise BootstrapError(f"{handler}: unexpected {kind!r} at step {step!r}")
-                result = await self.api.expect(
-                    "POST",
-                    f"/api/config/config_entries/flow/{flow_id}",
-                    f"{handler} at step {step!r}",
-                    token=token,
-                    payload=dict(answer),
-                    secret=True,
-                )
-            raise BootstrapError(f"{handler}: the flow did not finish")
+                    raise FlowError(f"{handler}: unexpected {kind!r} at step {step!r}")
+                try:
+                    reply = await self.api.request(
+                        "POST",
+                        f"/api/config/config_entries/flow/{flow_id}",
+                        token=token,
+                        payload=dict(answer),
+                        limit=self.settings.flow_step_timeout,
+                    )
+                except BootstrapError as error:
+                    # Home Assistant did not answer the step in time: its flow is still waiting
+                    # for the device. It is removed below like any other flow that failed.
+                    raise FlowError(
+                        f"{handler} at step {step!r}: Home Assistant did not answer within "
+                        f"{self.settings.flow_step_timeout:g} s",
+                        timed_out=True,
+                    ) from error
+                if reply.status != 200:  # the body is left out: it may echo the answer
+                    raise FlowError(
+                        f"{handler} at step {step!r}: Home Assistant answered {reply.status}",
+                        status=reply.status,
+                    )
+                result = reply.body
+            raise FlowError(f"{handler}: the flow did not finish")
         except BootstrapError:
             if flow_id is not None:
                 await self.api.request(
@@ -787,14 +913,40 @@ class Bootstrap:
                 )
             raise
 
-    async def wait_loaded(self, token: str, domain: str) -> None:
-        async def loaded() -> bool:
-            states = [entry.get("state") for entry in await self.entries(token, domain)]
-            if states and all(state == "loaded" for state in states):
-                return True
-            raise BootstrapError(f"{domain} is {', '.join(map(str, states)) or 'missing'}")
+    async def why_not_loaded(self, token: str, domain: str) -> str | None:
+        """Wait for the entries of ``domain`` to be loaded; ``None`` once they are, else why not.
 
-        await wait_for(loaded, f"Home Assistant to set up {domain}", ENTRY_TIMEOUT)
+        A new entry and one that exists are waited for alike, up to ``entry_timeout``. Entries
+        disabled in Home Assistant are not waited for: someone switched them off on purpose. Once
+        the enabled entries are loaded, a disabled one beside them does not count.
+        """
+        deadline = time.monotonic() + self.settings.entry_timeout
+        while True:
+            entries = await self.entries(token, domain)
+            entries = [entry for entry in entries if entry.get("source") != "ignore"]
+            enabled = [entry for entry in entries if not entry.get("disabled_by")]
+            if enabled and all(entry.get("state") == "loaded" for entry in enabled):
+                return None
+            if entries and not enabled:
+                return "it is disabled in Home Assistant (Settings, Devices & services)"
+            if time.monotonic() >= deadline:
+                if not entries:
+                    return "it is missing"
+                states = [
+                    str(entry.get("state"))
+                    + (f" ({entry['reason']})" if entry.get("reason") else "")
+                    for entry in enabled
+                ]
+                return (
+                    f"it is {', '.join(states)} after {self.settings.entry_timeout:.0f} s, "
+                    "not loaded"
+                )
+            await asyncio.sleep(POLL_INTERVAL)
+
+    async def wait_loaded(self, token: str, domain: str) -> None:
+        why = await self.why_not_loaded(token, domain)
+        if why is not None:
+            raise BootstrapError(f"Home Assistant did not set up {domain}: {why}")
 
     def stored_entry_data(self, entry_id: str) -> dict[str, Any] | None:
         """An entry's data from Home Assistant's storage (no API has it); ``None`` if unknown."""
@@ -841,7 +993,11 @@ class Bootstrap:
             return
         self.out.unchanged(f"MQTT is set up ({entry.get('state')})")
 
-    async def ensure_fritz(self, token: str) -> None:
+    async def ensure_fritz(self, ws: WebSocket, token: str) -> None:
+        """FRITZ!SmartHome, then FRITZ!Box Tools; neither failure stops the bootstrap.
+
+        What failed is recorded in ``self.out`` and decides the exit status (``finish``).
+        """
         settings = self.settings
         if settings.fritz is None:
             self.out.unchanged(
@@ -849,38 +1005,220 @@ class Bootstrap:
                 "are not set up"
             )
             return
-        login = settings.fritz
-        integrations = (
-            (
-                "fritzbox",
-                "FRITZ!SmartHome",
-                {
-                    "url": settings.fritz_url,
-                    "username": login.username,
-                    "password": login.password,
-                },
-            ),
-            (
-                "fritz",
-                "FRITZ!Box Tools",
-                {
-                    "host": settings.fritz_tools_host,
-                    "username": login.username,
-                    "password": login.password,
-                },
-            ),
+        smarthome = await self.ensure_smarthome(token, settings.fritz)
+        tools = False
+        if not settings.fritz_tools:
+            self.out.unchanged("FRITZ!Box Tools is left out by request (it needs TR-064)")
+        else:
+            tools = await self.ensure_fritz_tools(token, settings.fritz)
+        # Only once everything asked for is set up: a FRITZ!SmartHome discovery is told apart
+        # by a FRITZ!Box Tools discovery of the same box, which must still be there for it.
+        if smarthome and (tools or not settings.fritz_tools):
+            await self.dismiss_discovered(ws, token, set_up={"fritzbox": smarthome, "fritz": tools})
+
+    async def dismiss_discovered(
+        self, ws: WebSocket, token: str, *, set_up: Mapping[str, bool]
+    ) -> None:
+        """Remove Home Assistant's own discovery of the box in .env, and only of that box.
+
+        Home Assistant runs on the host network and finds a FRITZ!Box by SSDP by itself, often
+        before the first bootstrap, and shows it under Settings, Devices & services as
+        "Discovered". The flow the bootstrap starts sets no unique ID (fritzbox/config_flow.py
+        and fritz/config_flow.py, async_step_user), so Home Assistant does not end that discovery
+        when the entry is made, and setting it up as well would make a second entry for the same
+        box. It is removed, not ignored: after its next start Home Assistant matches the box
+        against the entry by its address and does not offer it again.
+
+        Which discovery is this box: both integrations listen for every FRITZ! device that
+        answers the same SSDP search, so another FRITZ!Box or a repeater can be discovered too.
+        A FRITZ!Box Tools discovery carries the device's address (``configuration_url``,
+        fritz/config_flow.py, async_step_ssdp); it is this box when that address and
+        ``CAVE_FRITZ_HOST`` resolve to the same address, as that flow itself decides
+        (async_check_configured_entry, gethostbyname on both). A FRITZ!SmartHome discovery
+        carries no address, only the device's UPnP UDN as its unique ID, which both flows set;
+        it is this box when a FRITZ!Box Tools discovery of this box has the same one. Anything
+        else is left alone, with a note that is not a change.
+        """
+        flows = [
+            flow
+            for flow in await ws.call("config_entries/flow/progress")
+            if flow.get("handler") in set_up
+            and (flow.get("context") or {}).get("source") in DISCOVERY_SOURCES
+        ]
+        if not flows:
+            return
+        configured = await self.resolve(self.settings.fritz_tools_host)
+        box_ids: set[str] = set()
+        for flow in flows:
+            context = flow.get("context") or {}
+            if flow.get("handler") != "fritz" or configured is None:
+                continue
+            try:
+                host = urlsplit(str(context.get("configuration_url") or "")).hostname
+            except ValueError:  # not a URL (an unclosed IPv6 bracket, say): cannot be told
+                continue
+            if host and await self.resolve(host) == configured and context.get("unique_id"):
+                box_ids.add(str(context["unique_id"]))
+        titles = {"fritz": "FRITZ!Box Tools", "fritzbox": "FRITZ!SmartHome"}
+        for flow in flows:
+            context = flow.get("context") or {}
+            domain = str(flow["handler"])
+            title = titles[domain]
+            name = (context.get("title_placeholders") or {}).get("name") or domain
+            if not set_up[domain]:
+                continue  # without a working entry the card may be the way to set it up
+            if context.get("unique_id") not in box_ids:
+                why = (
+                    f"CAVE_FRITZ_HOST={self.settings.fritz_host} could not be resolved"
+                    if configured is None
+                    else "it is not the box in .env, or the bootstrap cannot tell"
+                )
+                self.out.say(
+                    f"  note:    Home Assistant also offers a discovered FRITZ! device for {title} "
+                    f"({name}); {why}, so it is left alone. If it is this box, dismiss it under "
+                    "Settings, Devices & services; if it is another device, set it up or ignore "
+                    "it there"
+                )
+                continue
+            reply = await self.api.request(
+                "DELETE", f"/api/config/config_entries/flow/{flow['flow_id']}", token=token
+            )
+            if reply.status != 200:
+                self.out.say(
+                    f"  note:    could not remove Home Assistant's discovery of {title} "
+                    f"({reply.status}); dismiss it under Settings, Devices & services"
+                )
+                continue
+            self.out.changed(
+                f"removed Home Assistant's own discovery of {title} ({name}), the box in .env: "
+                f"{title} is set up from .env, and setting the discovery up too would add the box "
+                "twice"
+            )
+
+    async def resolve(self, host: str) -> str | None:
+        """``host``'s address, or None when it cannot be resolved within the run's budget.
+
+        The lookup runs in a daemon thread rather than the event loop's executor: a resolver that
+        hangs must neither hold the run nor, at its end, the executor's shutdown.
+        """
+        if self.resolve_deadline is None:
+            self.resolve_deadline = time.monotonic() + self.settings.resolve_budget
+        remaining = self.resolve_deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        loop = asyncio.get_running_loop()
+        answer: asyncio.Future[str | None] = loop.create_future()
+
+        def deliver(value: str | None) -> None:
+            if not answer.done():
+                answer.set_result(value)
+
+        def look_up() -> None:
+            try:
+                value: str | None = resolve_address(host)
+            except OSError:
+                value = None
+            # RuntimeError: the run is over and its loop closed.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(deliver, value)
+
+        threading.Thread(target=look_up, name=f"resolve {host}", daemon=True).start()
+        try:
+            return await asyncio.wait_for(answer, remaining)
+        except TimeoutError:
+            return None
+
+    async def ensure_entry(
+        self, token: str, domain: str, title: str, form: Mapping[str, Any]
+    ) -> tuple[FlowError | None, str | None]:
+        """Set up ``domain`` unless an entry exists; then wait until it is loaded.
+
+        Returns the flow's failure, or why the entry is not loaded; both ``None`` when it is.
+        """
+        listed = await self.entries(token, domain)
+        existing = [entry for entry in listed if entry.get("source") != "ignore"]
+        if not existing and len(listed) > len(existing):
+            # Someone clicked "Ignore" on the box that Home Assistant discovered: that is an
+            # entry without an integration, which the integrations page shows only among the
+            # ignored ones. It was a decision, so it is not overridden here.
+            return None, IGNORED
+        if not existing:
+            try:
+                await self.run_flow(token, domain, {"user": form}, success=("already_configured",))
+            except FlowError as error:
+                return error, None
+            self.out.changed(f"set up {title} for {self.settings.fritz_url}")
+        why = await self.why_not_loaded(token, domain)
+        if why is None and existing:
+            self.out.unchanged(f"{title} is set up (loaded)")
+        return None, why
+
+    async def ensure_smarthome(self, token: str, login: Login) -> bool:
+        """FRITZ!SmartHome; True when it is set up and loaded."""
+        form = {
+            "url": self.settings.fritz_url,
+            "username": login.username,
+            "password": login.password,
+        }
+        failed, why = await self.ensure_entry(token, "fritzbox", "FRITZ!SmartHome", form)
+        if failed is None and why is None:
+            return True
+        if failed is not None:
+            # fritzbox/config_flow.py, async_step_user and _try_connect: LoginError is the form
+            # error invalid_auth, an HTTPError of the box the abort not_supported, an OSError
+            # (no connection) the abort no_devices_found.
+            key = "timeout" if failed.timed_out else str(failed.errors.get("base") or failed.abort)
+            cause = SMARTHOME_CAUSES.get(key, "its setup in Home Assistant failed")
+            problem = f"{cause} (Home Assistant: {failed})"
+        elif why == IGNORED:
+            problem = IGNORED_PROBLEM
+        else:
+            problem = f"its entry exists, but {why}"
+        self.out.smarthome_problem = problem
+        self.out.error(
+            f"FRITZ!SmartHome is not set up: {problem}. The FRITZ! thermostats need it. Check in "
+            f"the FRITZ!Box: its address (CAVE_FRITZ_HOST={self.settings.fritz_host}), the user "
+            "CAVE_FRITZ_USER and its password, and that the user has the permission Smart Home; "
+            f"see {FRITZ_GUIDE}. The next run tries again."
         )
-        for domain, title, form in integrations:
-            if domain == "fritz" and not settings.fritz_tools:
-                self.out.unchanged(f"{title} is left out by request (it needs TR-064)")
-                continue
-            existing = await self.entries(token, domain)
-            if existing:
-                self.out.unchanged(f"{title} is set up ({existing[0].get('state')})")
-                continue
-            await self.run_flow(token, domain, {"user": form}, success=("already_configured",))
-            self.out.changed(f"set up {title} for {settings.fritz_url}")
-            await self.wait_loaded(token, domain)
+        return False
+
+    async def ensure_fritz_tools(self, token: str, login: Login) -> bool:
+        """FRITZ!Box Tools; True when it is set up and loaded."""
+        form = {
+            "host": self.settings.fritz_tools_host,
+            "username": login.username,
+            "password": login.password,
+        }
+        failed, why = await self.ensure_entry(token, "fritz", "FRITZ!Box Tools", form)
+        if failed is None and why is None:
+            return True
+        if failed is not None:
+            base = failed.errors.get("base")
+            if base == "cannot_connect" or failed.timed_out:
+                # A step that does not end in time is FritzConnection waiting for an address
+                # that does not answer (fritz/config_flow.py, timeout=60.0).
+                status = PRESENCE_UNREACHABLE
+            elif base == "invalid_auth" or failed.status == 500:
+                # fritz/config_flow.py, fritz_tools_init: the first call that needs the login
+                # (DeviceInfo:1 GetInfo) is outside its try, so a refused login reaches the API as
+                # an error of Home Assistant itself (500), not as invalid_auth.
+                status = PRESENCE_REFUSED
+            elif base == "upnp_not_configured":
+                status = PRESENCE_UPNP
+            else:
+                status = PRESENCE_FLOW
+            detail = f"Home Assistant: {failed}"
+        elif why == IGNORED:
+            status, detail = PRESENCE_IGNORED, IGNORED_PROBLEM
+        else:
+            status, detail = PRESENCE_NOT_LOADED, str(why)
+        self.out.presence_missing = status
+        self.out.warn(
+            "FRITZ!Box Tools is not set up, so there is no presence from the FRITZ!Box: "
+            f"{PRESENCE_MISSING[status]} ({detail}). Heating works without it."
+        )
+        return False
 
     # --- 7. schedule helpers
     def rooms_with_schedules(self) -> list[tuple[str, str, str]]:
@@ -1058,12 +1396,17 @@ class Bootstrap:
                 onboarded_now = await self.finish_onboarding(done, session.access_token)
                 await self.ensure_token(ws, stored)
                 await self.ensure_mqtt(session.access_token)
-                await self.ensure_fritz(session.access_token)
                 await self.ensure_schedules(ws, session.access_token)
                 await self.ensure_switches(ws, session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
+                await self.ensure_fritz(ws, session.access_token)
         finally:
             await self.close_session(session)
+
+
+def resolve_address(host: str) -> str:
+    """An IPv4 address for ``host``, as fritz/config_flow.py compares hosts (gethostbyname)."""
+    return socket.gethostbyname(host)
 
 
 def _user_name(value: str | None) -> str | None:
@@ -1106,6 +1449,52 @@ async def bootstrap(settings: Settings, out: Output) -> None:
         await Bootstrap(settings, session, out).run()
 
 
+def finish(out: Output, failure: BootstrapError | None = None) -> int:
+    """Print the closing line of a run and return its exit status (see the module docstring).
+
+    A run that left something out never ends with "nothing to change": its last line says what
+    is missing, why, where the guide says what to change, and that the next run looks again.
+    """
+    if failure is not None:
+        out.say(f"bootstrap failed: {failure}")
+        return EXIT_FAILED
+    changes = f"{len(out.changes)} change(s)" if out.changes else "no change"
+    presence = ""
+    if out.presence_missing is not None:
+        presence = (
+            "; presence from the FRITZ!Box is not set up either: "
+            f"{PRESENCE_MISSING[out.presence_missing]}"
+        )
+    if out.smarthome_problem is not None:
+        out.say(
+            f"bootstrap failed: everything else is done ({changes}), but FRITZ!SmartHome is not "
+            f"set up: {out.smarthome_problem}{presence}. What to check in the FRITZ!Box: "
+            f"{FRITZ_GUIDE}. The next `./cave bootstrap` tries again."
+        )
+        return EXIT_SMARTHOME
+    if out.presence_missing is not None:
+        out.say(
+            f"bootstrap: done, {changes}, but presence from the FRITZ!Box is not set up: "
+            f"{PRESENCE_MISSING[out.presence_missing]}. What to change in the FRITZ!Box: "
+            f"{FRITZ_GUIDE}. The next `./cave bootstrap` looks again."
+        )
+        return out.presence_missing
+    if out.changes:
+        out.say(f"bootstrap: done, {changes}")
+    else:
+        out.say("bootstrap: done, nothing to change")
+    return EXIT_DONE
+
+
+async def run_bootstrap(settings: Settings, out: Output) -> int:
+    """One run with its closing line; returns the exit status."""
+    try:
+        await bootstrap(settings, out)
+    except BootstrapError as error:
+        return finish(out, error)
+    return finish(out)
+
+
 def main(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
     stdin = stdin if stdin is not None else sys.stdin
     try:
@@ -1115,18 +1504,8 @@ def main(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
         settings = Settings.from_json(raw)
     except (ValueError, BootstrapError) as error:
         print(f"bootstrap: cannot read the settings: {error}", file=stdout or sys.stdout)
-        return 2
-    out = Output(settings.secrets, stdout)
-    try:
-        asyncio.run(bootstrap(settings, out))
-    except BootstrapError as error:
-        out.say(f"bootstrap failed: {error}")
-        return 1
-    if out.changes:
-        out.say(f"bootstrap: done, {len(out.changes)} change(s)")
-    else:
-        out.say("bootstrap: done, nothing to change")
-    return 0
+        return EXIT_SETTINGS
+    return asyncio.run(run_bootstrap(settings, Output(settings.secrets, stdout)))
 
 
 if __name__ == "__main__":

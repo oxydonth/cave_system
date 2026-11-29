@@ -67,6 +67,14 @@ rooms:
     humidity_sensor: sensor.bad_humidity
     schedule: schedule.bathroom_heating
 
+  # A FRITZ!Smart Thermo 302 and nothing else: no room sensor, no window contact, no schedule. The
+  # room shows the thermostat's own reading, has no window pause, and is at comfort while someone
+  # is home. Its card on the dashboard is the one a home with FRITZ! thermostats only has.
+  - id: hall
+    name: Flur
+    trvs:
+      - entity: climate.flur_heizung
+
 timing:
   debounce: 1
   # A dial turned within this time after a start, or after a thermostat returns, is put back.

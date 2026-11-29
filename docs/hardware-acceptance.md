@@ -13,6 +13,28 @@ answer, write the answer in the line below it, and do what the point says with i
 take a few minutes of watching and some a few hours of waiting; the longest, the timetable, takes
 a day.
 
+## A home with FRITZ! thermostats only: the first day
+
+If your home has FRITZ!Smart Thermo 302 and nothing else (no coordinator, no Zigbee sensor or
+contact), this is the list, in the order of the day the thermostats arrive. The points that need a
+Zigbee device do not apply; the room is described with
+[the example for such a home](pairing.md#a-home-with-fritz-thermostats-only).
+
+| Order | Point | For you | Write down |
+|---|---|---|---|
+| 1 | [Before you start](#before-you-start) | Yes, with one FRITZ! room as the trial room. Check also that `./cave bootstrap` ended without "FRITZ!SmartHome is not set up"; a line saying that presence is not set up is fine for now, point 4 is about it | The `device-check` output |
+| 2 | [1.1 When the FRITZ!Box reports a new setpoint](#11-when-the-fritzbox-reports-a-new-setpoint) | Yes | Report time, valve time |
+| 3 | [1.2 Its own window detection](#12-what-the-fritzbox-reports-during-its-own-window-detection) | Yes, and it matters more: in your rooms it is the only window pause | Unchanged or off; whether it flaps |
+| 4 | [4. Presence through the FRITZ!Box](#4-presence-through-the-fritzbox) | Yes, if you want the setback while nobody is home | How long leaving and returning take |
+| 5 | [1.6 The server's absence](#16-the-servers-absence) | Yes | What the thermostats did |
+| 6 | [1.3 A neutral FRITZ!Box timetable](#13-a-neutral-fritzbox-timetable) | Yes, over the first day and night | Neutral, or the time it changed |
+| 7 | [1.8 The FRITZ!Box restarting](#18-the-fritzbox-restarting) | Yes, at the next FRITZ!OS update, or when you restart the box anyway | How long the thermostats were unavailable |
+| 8 | [6. The server](#6-the-server) | Yes, as for any home | As there |
+| — | 1.4, 1.5 (Sonoff), 1.7 (a room sensor), 2 (Zigbee range), 3 (the coordinator), 5 (recording Zigbee devices) | No: you have none of these | — |
+
+What such a home does without (a room sensor, humidity warnings, a window pause from a contact) is in
+[hardware.md](hardware.md#a-home-with-fritz-thermostats-only); none of it is a point to check.
+
 ## Before you start
 
 - [ ] The trial room is paired, described in `cave/heating.yaml`, applied, and its schedule exists
@@ -77,8 +99,15 @@ box may then show the target unchanged, or as OFF. The simulator plays both.
 - **Do with it.** Unchanged: nothing. Shown as `off`: the controller takes it for a mode changed by
   hand and puts the thermostat back to heat, which is a command to the thermostat every time the
   detection fires, up to 20 an hour before it holds back. If the room's problem sensor then comes on
-  or the thermostat keeps flapping, switch the thermostat's own window detection off in its
-  profile in the FRITZ!Box (the room's window contact does the job anyway), and report the behaviour as an issue.
+  or the thermostat keeps flapping, report the behaviour as an issue, and then it depends on the room:
+  - **A room with a window contact:** switch the thermostat's own window detection off in its
+    profile in the FRITZ!Box. The room's window contact pauses the heating anyway.
+  - **A room without a window contact** (a home with FRITZ! thermostats only): the thermostat's own
+    detection is that room's only window pause, so switching it off means that nothing stops the
+    heating while you air. Leave it on unless the flapping is worse than that; if it has to go,
+    [pairing.md](pairing.md#the-window-pause-without-a-window-contact) says what is left. Do not
+    list `binary_sensor.<name>_open_window_detected` under `windows:` instead; the same section
+    says why.
 
 ### 1.3 A neutral FRITZ!Box timetable
 
@@ -187,6 +216,40 @@ what this point checks.
 - **Do with it.** A gap between messages longer than three hours means the sensor reports less often
   than assumed: raise `sensor_stale` in the `timing:` block above that gap, and report it on the
   issue. The room showing the thermostats' reading while `Last seen` moved is a defect to report.
+
+### 1.8 The FRITZ!Box restarting
+
+Not one of the points of concept section 12, but of the same kind. A FRITZ!OS update restarts the box, and with it the DECT base. The fake FRITZ!Box can be down, and
+the tests show what Home Assistant and the heating then do (`tests/fritz_home/test_restart.py`):
+the thermostats are unavailable while the box is down, each room whose only thermostat that is is
+unavailable and its problem sensor names the thermostat, the controller sends them nothing, and
+afterwards each thermostat that differs from its room's target gets one command. What happens in
+between depends on how the restarting box fails a request, which is not confirmed without a real
+box ([sim/README.md](../sim/README.md#known-differences-from-the-real-devices)):
+
+- If it refuses the connection, or does not accept it in time, Home Assistant sets the
+  FRITZ!SmartHome integration up again by itself, with a delay that grows up to ten minutes, so
+  the thermostats can stay unavailable for up to ten minutes after the box is back.
+- If it accepts the connection and then answers with an error, with a page Home Assistant cannot
+  read, or not at all, Home Assistant gives the integration up (its state is then `setup_error`)
+  and does not try again: the thermostats stay unavailable until it is reloaded. The heating goes
+  on by itself after that.
+
+Also not confirmed: how long a restart takes, and what the box reports for the thermostats right
+after.
+
+- **Observe.** At the next FRITZ!OS update (or restart the box from its interface on purpose), note
+  when it went, when it was back, and in the **History** of a FRITZ! thermostat `climate.<name>`
+  when it was unavailable. Afterwards the rooms are at their targets, and the thermostats' displays
+  show the same targets.
+- **Result:** box away ______ min, thermostats unavailable ______ min; afterwards at their targets
+  yes / no; FRITZ!SmartHome's state if they did not come back: `setup_retry` / `setup_error` / ______ .
+- **Do with it.** Thermostats at their targets: nothing. If they are still unavailable ten minutes
+  after the box is back, look at FRITZ!SmartHome's state under **Settings**, **Devices &
+  services** and write it down, then reload FRITZ!SmartHome: under **Settings**, **Devices & services**, open FRITZ!SmartHome and reload its entry from the entry's menu, or restart Home Assistant with `sudo -u cave ./cave restart homeassistant` (the menu's labels are not checked here). Each room is brought in line by itself
+  once its thermostat is back. Report a state other than `setup_retry` as an issue, with the times;
+  so is a thermostat that comes back with another target that the controller does not correct
+  within its 20 minutes.
 
 ## 2. Radio range
 
