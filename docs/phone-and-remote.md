@@ -50,7 +50,7 @@ Do this before `./cave bootstrap`, because the integration's setup needs it.
 1. In the FRITZ!Box interface go to **Home Network**, **Network**, **Network settings**, then **Access Settings in the Home Network**, and switch on both **Permit access for apps** (TR-064) and **Transmit status information over UPnP**.
 2. Create a separate user for Home Assistant: **System**, **FRITZ!Box Users**, **Users**, **Add User**. Give it both the **FRITZ!Box Settings** permission (FRITZ!Box Tools needs it) and the **Smart Home** permission (the FRITZ!SmartHome integration needs it; without it a FRITZ!Smart Thermo never appears). The two integrations share one login, the one in `.env` (`CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD`).
 
-If you gave the credentials in `.env`, `./cave bootstrap` adds the integration. If you ran it before doing the steps above, or gave no credentials, add FRITZ!Box Tools yourself under **Settings**, **Devices & services**, **Add integration**.
+If you gave the credentials in `.env`, `./cave bootstrap` adds the integration. If the box refuses it, the bootstrap still sets up everything else and exits 0, and its last line says that presence from the FRITZ!Box is not set up and why; [install.md](install.md#the-fritzbox-user) says what to change for each reason. Then run `./cave bootstrap` again: it looks at FRITZ!Box Tools on every run. If you gave no credentials, add FRITZ!Box Tools yourself under **Settings**, **Devices & services**, **Add integration**.
 
 ### 3.2 Keep the phone's Wi-Fi address fixed
 

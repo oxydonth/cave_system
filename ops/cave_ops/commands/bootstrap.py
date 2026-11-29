@@ -11,6 +11,13 @@ The settings, passwords included, go to the tool as JSON on its standard input: 
 arguments or environment options, which a process listing would show. Afterwards this command
 checks that the script token can be read by the user running ``./cave``, has mode 0600, and is
 accepted by Home Assistant.
+
+The tool's output reaches the terminal directly; this command sees only its exit status, which
+says how the run ended (``tools/bootstrap.py``, module docstring). Statuses 3 to 7, and 9, mean that
+everything is set up except presence from the FRITZ!Box (FRITZ!Box Tools), each for one reason in
+``PRESENCE_MISSING``: heating does not need it, so the command still exits 0, and its last line says
+why. Status 8 means that everything is set up except FRITZ!SmartHome, which the FRITZ! thermostats
+need: the checks afterwards are made all the same, and the command exits 1.
 """
 
 from __future__ import annotations
@@ -43,8 +50,50 @@ REQUIRED = (
     "CAVE_MQTT_PASSWORD",
 )
 FRITZ = ("CAVE_FRITZ_HOST", "CAVE_FRITZ_USER", "CAVE_FRITZ_PASSWORD")
-# Beyond the tool's own wait for Home Assistant: the container's start and the config flows.
-RUN_MARGIN = 300.0
+# How long cave lets the tool run: twice --timeout, because the tool waits up to --timeout for
+# Home Assistant to answer and again up to --timeout for it to finish starting, plus RUN_MARGIN.
+# RUN_MARGIN is the worst path through the tool's config flows and waits, in seconds, from the
+# tool's own limits (tools/bootstrap.py; tests/bootstrap keeps the copies equal), so that cave never
+# stops the tool in the middle of a flow, which would leave the flow open in Home Assistant:
+# - the one-off container's start (CONTAINER_START);
+# - the wait for onboarding's integrations (ONBOARDING_WAIT);
+# - three config flows, each its start request, its steps of up to FLOW_STEP_TIMEOUT each (MQTT
+#   two, a menu and the broker; FRITZ!SmartHome and FRITZ!Box Tools one each), and the request
+#   that removes it when it fails;
+# - three waits for an entry to load (MQTT, FRITZ!SmartHome, FRITZ!Box Tools);
+# - the name resolution for Home Assistant's discoveries, which has one budget for the whole run.
+# Not counted: the requests that only read or write Home Assistant's state (logins, the token,
+# the schedules, listing entries and flows), each bounded by REQUEST_TIMEOUT. Once Home Assistant
+# runs they take milliseconds, and none of them is inside a flow, so a run stopped there leaves
+# nothing open; adding each at its limit would make the margin hours long.
+CONTAINER_START = 120.0
+ONBOARDING_WAIT = 60.0
+REQUEST_TIMEOUT = 60.0
+FLOW_STEP_TIMEOUT = 150.0
+ENTRY_TIMEOUT = 90.0
+RESOLVE_BUDGET = 10.0
+FLOW_STEPS = {"mqtt": 2, "fritzbox": 1, "fritz": 1}
+RUN_MARGIN = (
+    CONTAINER_START
+    + ONBOARDING_WAIT
+    + sum(2 * REQUEST_TIMEOUT + steps * FLOW_STEP_TIMEOUT for steps in FLOW_STEPS.values())
+    + len(FLOW_STEPS) * ENTRY_TIMEOUT
+    + RESOLVE_BUDGET
+)
+
+# The tool's exit statuses (tools/bootstrap.py; tests/bootstrap keeps the two tables equal).
+PRESENCE_MISSING: dict[int, str] = {
+    3: "Home Assistant cannot reach the FRITZ!Box's TR-064 interface "
+    "(access for apps switched off in the box, or not the box's address)",
+    4: "the FRITZ!Box refused the user CAVE_FRITZ_USER for FRITZ!Box Tools "
+    "(its password, or a missing permission FRITZ!Box Settings)",
+    5: "the FRITZ!Box does not transmit status information over UPnP",
+    6: "its setup in Home Assistant ended in a way the bootstrap does not know",
+    7: "its entry exists, but Home Assistant does not load it",
+    9: "the FRITZ!Box that Home Assistant discovered is ignored there",
+}
+SMARTHOME_FAILED = 8
+FRITZ_GUIDE = 'docs/install.md, "The FRITZ!Box user"'
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -168,11 +217,12 @@ def set_up_home_assistant(
         [TOOL],
         capture=False,
         input_text=json.dumps(settings),
-        timeout=timeout + RUN_MARGIN,
+        timeout=2 * timeout + RUN_MARGIN,
     )
-    if not result.ok:
+    code = result.returncode
+    if code not in (0, SMARTHOME_FAILED, *PRESENCE_MISSING):
         raise CaveError(
-            f"the first-run setup failed (exit status {result.returncode}); "
+            f"the first-run setup failed (exit status {code}); "
             f"its messages are above. Running `{again}` again continues where it stopped."
         )
 
@@ -182,4 +232,26 @@ def set_up_home_assistant(
     if not health.healthy:
         return 1
     ctx.say(f"Script token: {ctx.paths.token}. Home Assistant: {ctx.ha_url}")
+    if code == SMARTHOME_FAILED:
+        raise CaveError(smarthome_missing(again))
+    if code in PRESENCE_MISSING:
+        ctx.say(presence_missing(PRESENCE_MISSING[code], again))
     return 0
+
+
+def presence_missing(reason: str, again: str) -> str:
+    """The last line after a run without FRITZ!Box Tools (docs/install.md quotes it)."""
+    return (
+        f"Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because "
+        f"{reason}. Heating works without it. What to change in the box: "
+        f"{FRITZ_GUIDE}. The next `{again}` looks again."
+    )
+
+
+def smarthome_missing(again: str) -> str:
+    """The error after a run without FRITZ!SmartHome (docs/install.md quotes it)."""
+    return (
+        "FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, and "
+        f"what to check in the FRITZ!Box, is above and in {FRITZ_GUIDE}. Everything else is "
+        f"set up. Running `{again}` again tries again."
+    )

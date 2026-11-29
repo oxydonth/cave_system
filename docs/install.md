@@ -18,6 +18,17 @@ the rooms is the next guide, [pairing.md](pairing.md).
 | The FRITZ!Box | Its login, to give the server a fixed address and, if you use FRITZ! thermostats or presence, to create a user. |
 | A Zigbee coordinator | The SLZB-06MG24 or another. It is not needed to install: without it the system starts without Zigbee2MQTT. |
 
+**A home with FRITZ! thermostats only** (no coordinator, no Zigbee sensor or contact) follows this
+guide with three differences:
+
+* In [step 6](#6-fill-in-env) leave `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` and
+  `COMPOSE_PROFILES` empty: Zigbee2MQTT then never starts, and its web page, its token
+  (`CAVE_Z2M_FRONTEND_TOKEN`, generated anyway) and the USB passage below do not concern you.
+* `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER` and `CAVE_FRITZ_PASSWORD` are not optional for you: the
+  thermostats come into Home Assistant only through the FRITZ!Box.
+* Create [the FRITZ!Box user](#the-fritzbox-user) **before** [step 8](#8-first-run-setup):
+  `./cave bootstrap` sets up both FRITZ! integrations with that login.
+
 ## 1. Put the operating system on the machine
 
 The server runs Debian 13, which on a Raspberry Pi is Raspberry Pi OS Lite 64-bit. No desktop.
@@ -160,7 +171,7 @@ leave alone.
 | `CAVE_DATA`, `TZ` | Leave. `TZ` is `Europe/Berlin`. |
 | `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. |
 | `CAVE_HA_OWNER_NAME`, `CAVE_HA_OWNER_USER`, `CAVE_HA_OWNER_PASSWORD` | Change the name and user name if you like; the password is generated. This is the account you log in with. |
-| `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address (`fritz.box`), and a user you created for Home Assistant. Do [part 3.1 of the phone guide](phone-and-remote.md#31-prepare-the-fritzbox) first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
+| `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address (`fritz.box`), and a user you created for Home Assistant: [the FRITZ!Box user](#the-fritzbox-user), below, says how. Do it first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
 | `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` | The coordinator, once you have one: `tcp://<address>:6638` for a network coordinator, and the driver `ember` (the default, for the SLZB-06MG24) or `zstack`. The coordinator itself has to be set up first, following its maker's manual, to serve Zigbee over Ethernet on that port; that is not verified here. |
 | `COMPOSE_PROFILES` | `zigbee` once the coordinator is connected and its address is in; empty before. |
 | `CAVE_AUTO_UPDATE` | `1`: the nightly timer installs new releases. `0`: manual only. |
@@ -168,6 +179,81 @@ leave alone.
 | `CAVE_ALERT_URL` | Optional, empty by default: then nothing leaves the server. Set it to a topic of an [ntfy](https://ntfy.sh) server, `http://<ntfy server>/<topic>`, and the server posts a short alert there when the stack has been down for 15 minutes (and when it is back), or an update, backup or restore needs you, also while Home Assistant is down. An ntfy server on the home network keeps everything local; a public one (ntfy.sh) receives the server's name and the stack's state, and anyone who knows the topic can read them. A token goes into the URL, `http://:<token>@<ntfy server>/<topic>`; write the value in single quotes if it contains `#` or `$`. [operations.md](operations.md#alerts-without-home-assistant) says what is sent and when. |
 
 `.env.example` lists every variable with its documentation.
+
+### The FRITZ!Box user
+
+Home Assistant reaches the FRITZ!Box with one login, the one in `.env`, for two integrations:
+**FRITZ!SmartHome**, through which the FRITZ! thermostats come in, and **FRITZ!Box Tools**, which
+tells the heating whose phone is at home. Heating needs only the first. Do this before
+`./cave bootstrap`, in the FRITZ!Box's web interface (usually `http://fritz.box`). The steps are
+those of Home Assistant's documentation for the two integrations
+([FRITZ!SmartHome](https://www.home-assistant.io/integrations/fritzbox/),
+[FRITZ!Box Tools](https://www.home-assistant.io/integrations/fritz/)), which gives the menu names in
+English; the German interface names them differently, and that is not checked here.
+
+1. Create a user for Home Assistant: **System**, **FRITZ!Box Users**, **Users**, **Add User**.
+   Give it the permission **Smart Home** (FRITZ!SmartHome needs it) and **FRITZ!Box Settings**
+   (FRITZ!Box Tools needs it). Put its name and password into `CAVE_FRITZ_USER` and
+   `CAVE_FRITZ_PASSWORD`, and the box's address into `CAVE_FRITZ_HOST` (`fritz.box`, an address
+   such as `192.168.178.1`, or a URL).
+2. For FRITZ!Box Tools only: **Home Network**, **Network**, **Network settings**, **Access Settings
+   in the Home Network**, switch on **Permit access for apps** (TR-064) and **Transmit status
+   information over UPnP**.
+
+`./cave bootstrap` sets up FRITZ!SmartHome first and FRITZ!Box Tools after it, both after every
+other step, so that a box that refuses costs nothing else. It never removes either integration,
+because you may have added one yourself, and on every run it looks again at what exists. If Home
+Assistant has discovered the box by itself (a "Discovered" card under **Settings**, **Devices &
+services**, which usually appears before the first `bootstrap`), the bootstrap removes the box's
+cards once both integrations are set up from `.env`, and says so: setting a card up as well would
+add the box a second time. It recognises the box's FRITZ!Box Tools card by its address, which it
+compares with `CAVE_FRITZ_HOST` after resolving both (a name such as `fritz.box`, an address or a
+URL), and the FRITZ!SmartHome card by the device ID that card shares with it. Another FRITZ!
+device that Home Assistant discovered, such as a second FRITZ!Box or a repeater, keeps its card,
+and the bootstrap says so in a note on every run: set it up yourself if you want it in Home
+Assistant, or ignore it there. A card it cannot tell (when `CAVE_FRITZ_HOST` does not resolve, or
+there is no FRITZ!Box Tools card of the box to tell a FRITZ!SmartHome card by) is left alone with
+the same note; if it is your box, dismiss it. The cards are looked at only in a run in which
+FRITZ!SmartHome, and FRITZ!Box Tools unless you left it out, are set up; in any other run they
+stay, without a note. With FRITZ!Box Tools left out, its card stays without a note (it is yours to
+set up or dismiss), and the box's FRITZ!SmartHome card is still recognised by it and removed.
+
+When FRITZ!Box Tools cannot be set up, `./cave bootstrap` exits 0, and its last line is
+
+``Presence from the FRITZ!Box is not set up: FRITZ!Box Tools is missing, because <reason>. Heating works without it. What to change in the box: docs/install.md, "The FRITZ!Box user". The next `./cave bootstrap` looks again.``
+
+| `<reason>` | What to change |
+|---|---|
+| `Home Assistant cannot reach the FRITZ!Box's TR-064 interface (access for apps switched off in the box, or not the box's address)` | **Permit access for apps** (step 2), and the address. The line above it says whether Home Assistant answered at all: a box that does not answer is this case too |
+| `the FRITZ!Box refused the user CAVE_FRITZ_USER for FRITZ!Box Tools (its password, or a missing permission FRITZ!Box Settings)` | The password, and the user's permission **FRITZ!Box Settings** |
+| `the FRITZ!Box does not transmit status information over UPnP` | **Transmit status information over UPnP** (step 2) |
+| `its setup in Home Assistant ended in a way the bootstrap does not know` | Home Assistant's own words, in the line above; then add FRITZ!Box Tools under **Settings**, **Devices & services** to see the form |
+| `its entry exists, but Home Assistant does not load it` | Home Assistant's own message on the integration's page |
+| `the FRITZ!Box that Home Assistant discovered is ignored there` | Someone clicked "Ignore" on the discovered box. Show the ignored integrations on the integrations page (its filter), stop ignoring FRITZ!Box Tools, and run `./cave bootstrap` again (the labels are not checked here) |
+
+When FRITZ!SmartHome cannot be set up, `./cave bootstrap` exits 1. Its last line is
+
+``cave: FRITZ!SmartHome is not set up, so Home Assistant has no FRITZ! thermostats; why, and what to check in the FRITZ!Box, is above and in docs/install.md, "The FRITZ!Box user". Everything else is set up. Running `./cave bootstrap` again tries again.``
+
+and the reason is in the line above it, which starts
+`bootstrap failed: everything else is done (...), but FRITZ!SmartHome is not set up: <reason>`:
+
+| `<reason>` | What to change |
+|---|---|
+| `the FRITZ!Box refused the user CAVE_FRITZ_USER or its password` | The user name and password in `.env` against the user in the box |
+| `the FRITZ!Box let the user in, but not to its Smart Home devices` | The user's permission **Smart Home** |
+| `Home Assistant cannot reach the FRITZ!Box at CAVE_FRITZ_HOST` | The address in `CAVE_FRITZ_HOST` |
+| `the FRITZ!Box at CAVE_FRITZ_HOST did not answer Home Assistant in time` | The address, and whether the box is up |
+| `its entry exists, but` ... `not loaded` (with Home Assistant's state of it) | Home Assistant's own message, under **Settings**, **Devices & services**, FRITZ!SmartHome |
+| `Home Assistant discovered the FRITZ!Box and someone chose to ignore it` ... | As for FRITZ!Box Tools above: stop ignoring FRITZ!SmartHome, then run `./cave bootstrap` again |
+
+Which of these a real FRITZ!Box gives for which mistake is read in Home Assistant's code
+(the `config_flow.py` of its `fritzbox` and `fritz` integrations), not confirmed
+without a real box: a wrong password for FRITZ!Box Tools, for instance, reaches Home Assistant as
+an error of its own, which the bootstrap reads as a refused login. In every case everything else is
+set up (the rooms' schedules, the script token, MQTT), and `./cave bootstrap` run again after the
+change looks again. Without presence the heating treats the home as always occupied; with
+FRITZ!SmartHome missing there are no thermostats, which is why that one is an error.
 
 A **USB** coordinator also has to be passed into the Zigbee2MQTT container. Create
 `compose.override.yaml` next to `compose.yaml` (Compose merges it automatically; it is not tracked):
@@ -223,7 +309,9 @@ without a browser:
   later changes in the UI are kept, and a time zone that differs from `TZ` is pointed out;
 * the MQTT integration, connected to the broker with `CAVE_MQTT_USER` and `CAVE_MQTT_PASSWORD`;
 * FRITZ!SmartHome and FRITZ!Box Tools, if `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER` and
-  `CAVE_FRITZ_PASSWORD` are set (the host as `fritz.box`, an address, or a URL);
+  `CAVE_FRITZ_PASSWORD` are set (the host as `fritz.box`, an address, or a URL), last, after
+  everything else: [the FRITZ!Box user](#the-fritzbox-user) says what its last line means when the
+  box refuses one of them;
 * a schedule helper for every room in the applied `cave/heating.yaml` that names one, with a default
   week (Monday to Friday 06:00-08:00 and 17:00-22:00, Saturday and Sunday 08:00-22:00; on means
   comfort), which you edit in the UI under Settings, Devices & services, Helpers. It never touches a

@@ -79,10 +79,14 @@ its room.
 
 ### The demo home and its entity IDs
 
-`sim/demo/home.yaml` has three rooms that together use every simulated model and both device
-families. The names follow the example of concept section 5.1 and fix the entity IDs below, which
+`sim/demo/home.yaml` has four rooms that together use every simulated model and both device
+families. The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee
+has; its card on the demo's dashboard is the one the browser check shows for such a room. The names
+follow the example of concept section 5.1 and fix the entity IDs below, which
 `sim/demo/heating.yaml` (WP6) and the device tests (WP7) refer to. Change names only together with
-those files. A test (`tests/sim/test_home_assistant_mqtt.py`) asserts the main ones.
+those files. Tests assert the main ones (`tests/sim/test_home_assistant_mqtt.py`), the rooms
+(`tests/sim/test_room_and_home.py`, `tests/sim/test_control_api.py`) and that `heating.yaml` names
+only entities the simulators produce (`tests/demo/`).
 
 | Room (`id`) | Device (control-API ID) | Model | Entity IDs the heating logic uses |
 |---|---|---|---|
@@ -95,6 +99,7 @@ those files. A test (`tests/sim/test_home_assistant_mqtt.py`) asserts the main o
 | | Schlafzimmer Fenster (`schlafzimmer_fenster`) | SNZB-04P | `binary_sensor.schlafzimmer_fenster_contact`, `sensor.schlafzimmer_fenster_battery`, `binary_sensor.schlafzimmer_fenster_battery_low` |
 | Bad (`bathroom`) | Bad Heizung (`bad_heizung`), AIN `13979 0000001` | FRITZ!Smart Thermo 302 | `climate.bad_heizung`, `sensor.bad_heizung_temperature`, `sensor.bad_heizung_battery`, `binary_sensor.bad_heizung_summer_mode`, `binary_sensor.bad_heizung_holiday_mode`, `binary_sensor.bad_heizung_button_lock_via_ui`, `binary_sensor.bad_heizung_button_lock_on_device`, `binary_sensor.bad_heizung_open_window_detected` |
 | | Bad (`bad`) | SNZB-02P | `sensor.bad_temperature`, `sensor.bad_humidity`, `sensor.bad_battery` |
+| Flur (`hall`) | Flur Heizung (`flur_heizung`), AIN `13979 0000002` | FRITZ!Smart Thermo 302 | `climate.flur_heizung`, `sensor.flur_heizung_temperature`, `sensor.flur_heizung_battery`, `binary_sensor.flur_heizung_open_window_detected`, and the other binary sensors `bad_heizung` has |
 
 Settings entries for `heating.yaml` (concept sections 5.1 and 5.6), with the option names the
 devices show:
@@ -157,6 +162,10 @@ runs the pinned image in the pipeline to check that nothing else in that file ch
 | `/login_sid.lua` (GET or POST) | `version=2`; `username` and `response`; `sid`; `logout` or `security:command/logout` | Session login with the PBKDF2 challenge-response (offered with or without `version=2`; there is no MD5 login), session check, logout. Sessions last 20 minutes and are extended by use. |
 | `/webservices/homeautoswitch.lua` (GET or POST) | `sid`, `switchcmd`, `ain`, `param`, `endtimestamp` | `getdevicelistinfos`, `getdeviceinfos`, `gettemplatelistinfos`, `gettriggerlistinfos`, `getswitchlist`, `getswitchpresent`, `getswitchname`, `gettemperature`, `gethkrtsoll`, `gethkrkomfort`, `gethkrabsenk`, `sethkrtsoll`, `sethkrboost`, `sethkrwindowopen`. Without a valid session: 403. Unknown command, AIN or value: 400. |
 
+While the box is down (`"down": true` in `POST /api/fritzbox`), both paths close the connection
+without an answer, or answer HTTP 503 with `"down_reply": "error"`, and the box receives nothing. When it is up again, every session it had is gone,
+so the next request with an old `sid` is answered 403. See "The box restarting" below.
+
 ### Control API (port 8481)
 
 Requests and responses are JSON. Unknown room or device: 404; invalid request: 400 with
@@ -179,7 +188,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/rooms/{id}/temperature` | `{"temperature": 21.0}` | Set a room's temperature |
 | `POST /api/rooms/{id}/humidity` | `{"humidity": 70}` | Set a room's humidity |
 | `POST /api/outdoor` | `{"temperature": -5}` | Set the outdoor temperature |
-| `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore"}` | Change the FRITZ!Box's behaviour; omitted fields stay |
+| `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none"}` | Change the FRITZ!Box's behaviour; omitted fields stay. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
 | `POST /api/zigbee2mqtt` | `{"passive_timeout_minutes": 5}` | Zigbee2MQTT's `availability.passive.timeout`, in minutes, counted from each device's last message; answers with the Zigbee2MQTT part of `/api/state`, `device_options` included |
 
 ### What the control API returns
@@ -191,7 +200,8 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
   "time": 1767225600.0,
   "outdoor_temperature": 5.0,
   "fritzbox": {"report_delay": 0.0, "summer": false, "holiday": false, "txbusy_while_pending": false,
-               "window_target": "unchanged", "locked_command": "refuse"},
+               "window_target": "unchanged", "locked_command": "refuse", "down": false,
+               "down_reply": "none"},
   "zigbee2mqtt": {"passive_timeout_minutes": 1500.0,
                   "device_options": {"homeassistant": {"last_seen": {"enabled_by_default": true}}}},
   "rooms": {"bedroom": {"name": "Schlafzimmer", "temperature": 18.0, "humidity": 55.0, "open_windows": 0,
@@ -282,7 +292,7 @@ Control functions of `SimulatedHome` (the control API calls the same ones):
 `set_outdoor_temperature(t)`, `set_silent(device_id, silent)`, `set_online(device_id, online)`,
 `configure_zigbee2mqtt(passive_timeout_minutes=)`, `turn_dial(device_id, target | "off" | "on")`,
 `set_device_mode(device_id, mode)`, `set_battery(device_id, level, low=None)`,
-`configure_fritzbox(report_delay=, summer=, holiday=, txbusy_while_pending=, window_target=, locked_command=)`,
+`configure_fritzbox(report_delay=, summer=, holiday=, txbusy_while_pending=, window_target=, locked_command=, down=, down_reply=)`,
 `detect_open_window(device_id, minutes)`, `set_fritz_lock(device_id, lock=, device_lock=)`,
 `set_returns_on_feed(device_id, returns)`;
 state: `device_state(device_id)`, `state()`, and the objects in `home.rooms`, `home.devices`,
@@ -410,6 +420,30 @@ FRITZ!Smart Thermo 302 and the FRITZ!Box:
   and reports `windowopenactiv`. Whether a real box shows the target unchanged or as OFF (253)
   meanwhile is open (concept section 12): `window_target` chooses; with `off` Home Assistant
   shows the thermostat as off.
+- **The box restarting**, as after a FRITZ!OS update: with `down` every request fails, in one of
+  two ways (`down_reply`), because how a real box fails while it restarts is not confirmed. `none`
+  (the default): the HTTP side closes each connection before a response, which `requests` 2.34.2
+  raises as `requests.exceptions.ConnectionError` (`requests/adapters.py`, `HTTPAdapter.send`), as
+  it does for a refused connection and, as `ConnectTimeout`, a subclass, for one that is not
+  accepted in time. `error`: HTTP 503, which `pyfritzhome`'s `_request` (`raise_for_status`) raises
+  as `requests.exceptions.HTTPError`. Not played: a connection that is accepted and never answered
+  (`ReadTimeout`, which is not a `ConnectionError`) and a page that is not XML during the login
+  (`ElementTree.ParseError`); for Home Assistant both take the path of `error` below. When it is up
+  again, the box has forgotten every session. What Home Assistant 2026.10.4's `fritzbox` integration then does, read in
+  its source: a poll that fails with `ConnectionError` or `HTTPError` (the 403 of a lost session)
+  schedules a reload of the entry "to ensure proper re-login" (`coordinator.py`,
+  `_async_update_data`); the unload writes every entity as unavailable (`helpers/entity.py`,
+  `async_remove`), and the set-up logs in again (`coordinator.py`, `async_setup`). There only a
+  `ConnectionError` is `ConfigEntryNotReady`: the entry waits in `setup_retry`, and Home Assistant
+  tries again after a delay that doubles from 5 seconds up to 10 minutes (`config_entries.py`,
+  `async_setup`, `SETUP_RETRY_MAX_WAIT`), so the thermostats can stay unavailable for up to ten
+  more minutes once the box is back. Any other exception during the login (`HTTPError`,
+  `ReadTimeout`, a parse error) is caught by nothing of the integration: Home Assistant logs
+  "Error setting up entry", sets `setup_error` and does not try again, and the thermostats stay
+  unavailable until the entry is reloaded. The thermostats keep
+  regulating on their setpoints meanwhile; what a real box reports right after its restart, the
+  values it had or something else, is not confirmed. `tests/sim/test_fritzbox.py` drives the down
+  state with `pyfritzhome` itself and with Home Assistant.
 - `BlockTime` is always 0 (a real box blocks logins after failures; pyfritzhome would sleep).
   `txbusy` is 0 unless `txbusy_while_pending` is set, because pyfritzhome waits with real sleeps
   while it is 1. The timetable is neutral: no next change (`endperiod` 0, `tchange` 255).

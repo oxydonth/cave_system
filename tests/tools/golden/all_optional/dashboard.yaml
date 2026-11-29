@@ -138,9 +138,6 @@ views:
       icon: mdi:radiator
       badges:
       - type: entity
-        entity: binary_sensor.cave_kids_window_open
-        show_state: true
-      - type: entity
         entity: binary_sensor.cave_kids_problem
         show_state: true
     - type: thermostat
@@ -154,9 +151,6 @@ views:
       show_header_toggle: false
       entities:
       - entity: sensor.cave_kids_reason
-        name:
-          type: entity
-      - entity: binary_sensor.cave_kids_window_open
         name:
           type: entity
       - entity: number.cave_kids_comfort_temperature

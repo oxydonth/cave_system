@@ -59,7 +59,10 @@ def test_the_demo_home_uses_every_model_and_both_families() -> None:
     models = {device.model for _, device in home.devices()}
     assert models == {*MODELS, FRITZ_THERMO_302}
     assert {device.family for _, device in home.devices()} == {"zigbee", "fritz"}
-    assert len(home.rooms) == 3
+    assert len(home.rooms) == 4
+    # One room has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
+    hall = next(room for room in home.rooms if room.room_id == "hall")
+    assert [device.model for device in hall.devices] == [FRITZ_THERMO_302]
 
 
 @pytest.mark.parametrize(

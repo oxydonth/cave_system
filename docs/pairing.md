@@ -19,6 +19,21 @@ listed in [concept section 12](concept.md#12-risks-and-open-points) and checked 
 6. [Check each thermostat](#6-check-each-thermostat) with `cave device-check`.
 7. [Place the sensors](#7-place-the-room-sensors-so-they-read-right).
 
+**A home with FRITZ! thermostats only** (no coordinator, no Zigbee device) does steps 1, 3, 4, 5
+and 6, and skips 2 and 7:
+
+1. [Choose the names](#1-choose-the-names): `<Room> Heizung`, one per room, given in the FRITZ!Box.
+2. [Register each thermostat](#3-register-a-fritz-thermostat) with the FRITZ!Box, name it, and
+   [give it a timetable that changes nothing](#give-it-a-timetable-that-changes-nothing). Its own
+   window detection stays on.
+3. [Find](#4-find-the-entity-ids) each `climate.<name>`.
+4. Describe the rooms with [the example for such a home](#a-home-with-fritz-thermostats-only),
+   apply it, and run `./cave bootstrap` once more for the rooms' schedules.
+5. [Check each thermostat](#6-check-each-thermostat).
+
+Then read [what such a room's temperature is](#the-rooms-temperature-without-a-room-sensor) and
+[what its window pause is](#the-window-pause-without-a-window-contact).
+
 ## 1. Choose the names
 
 Home Assistant builds the entity IDs from the device's name: lower case, spaces as underscores. A
@@ -120,9 +135,8 @@ thermostat up as soon as the box knows it. That login needs the Smart Home permi
 1. Put the batteries in the thermostat.
 2. On the thermostat press **MENU**: it starts the registration ("Anmeldung starten"). Then, within
    the time the thermostat allows, press the **Connect** button on the FRITZ!Box, or hold its **DECT**
-   button for 6 seconds. (The box's own pages, **Smart Home**, **Devices and Groups** (Geräte und
-   Gruppen), may be able to start a registration too, but AVM's quick guide describes only the buttons,
-   and the labels differ between FRITZ!OS versions: use the buttons.)
+   button for 6 seconds. (The box's own pages may be able to start a registration too, see below,
+   but AVM's quick guide describes only the buttons: use the buttons.)
 3. A symbol on the thermostat's display tells you that it worked; only then mount it on the radiator,
    and let it adapt the valve stroke (it shows a temperature when it has). If the display says the
    registration failed, AVM's "Alternatives Anmelden" is: hold **MENU** for 2 seconds, press the key
@@ -134,6 +148,10 @@ thermostat up as soon as the box knows it. That login needs the Smart Home permi
    [the first step of this guide](#1-choose-the-names). The name decides the entity IDs, so give it
    before Home Assistant has settled on another one; Home Assistant polls the box every 30 seconds, so
    the thermostat shows up there shortly.
+
+A FRITZ!Box 6660 Cable was seen (on 28 November 2026) to show a button **FRITZ!Smart-Home-Gerät
+anmelden** under **Smart Home**, **Geräte und Gruppen**. What happens after pressing it was not
+seen; the buttons above are what AVM's quick guide describes, and stay the way to do it.
 
 ### Give it a timetable that changes nothing
 
@@ -156,8 +174,9 @@ profile under **Smart Home**, **Devices and Groups**:
    `blocked`. Test reports and forum posts say that the box ships with a heating-off period of about
    1 June to 31 August, with the key lock; AVM's manual for the 302 does not mention it. If you see
    such a period, delete it, and use the home mode `off` in the dashboard for the summer instead.
-4. The thermostat's own window detection (Fenster-auf-Erkennung) may stay on in a room without a window
-   contact.
+4. Leave the thermostat's own window detection (Fenster-auf-Erkennung) on in a room without a
+   window contact: it is the only thing there that stops the heating while you air the room (see
+   [the window pause without a window contact](#the-window-pause-without-a-window-contact)).
 
 What a timetable has to look like to stay neutral is **not confirmed without a real box** (concept
 section 12), and neither is the "Heizung aus" period. [hardware-acceptance.md](hardware-acceptance.md#13-a-neutral-fritzbox-timetable)
@@ -241,6 +260,114 @@ own readings; without window contacts it has no window pause. The complete list 
 timing values and the validator are in [the integration's README](../custom_components/cave_heating/README.md).
 **Temperatures are set in the dashboard, not in this file**: the values in the file are only the
 first ones.
+
+### A home with FRITZ! thermostats only
+
+A home with a FRITZ!Smart Thermo 302 in each room and nothing else needs no home-wide change
+except `presence`, and per room only the thermostat and the schedule. This is the whole file for
+three such rooms; the tests of this repository run against exactly this file
+(`tests/fritz_home/heating.yaml`):
+
+```yaml
+# The whole cave/heating.yaml of a home with three FRITZ!Smart Thermo 302 and nothing else: no
+# Zigbee, no room sensor, no window contact. Use your rooms' names and your thermostats' and
+# phone's entity IDs, then run ./cave apply.
+version: 1
+
+# Someone is home while this phone is in the FRITZ!Box's Wi-Fi (FRITZ!Box Tools' tracker; see
+# docs/phone-and-remote.md). Without presence the home is always occupied.
+presence:
+  - device_tracker.phone
+away_delay: "00:30:00"
+away_temperature: 16.0
+
+defaults:
+  comfort_temperature: 21.0
+  eco_temperature: 17.5
+  boost_temperature: 25.0
+  boost_duration: "00:30:00"
+  override_max: "06:00:00"
+
+# One FRITZ!Smart Thermo 302 per room, named in the FRITZ!Box "<Room> Heizung". Each room shows
+# its thermostat's own reading and has no window pause: the thermostat's own window detection,
+# which stays on, closes its valve when a window is opened.
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    schedule: schedule.living_room_heating
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    schedule: schedule.bedroom_heating
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    schedule: schedule.bathroom_heating
+```
+
+Replace the rooms and entity IDs with yours ([step 4](#4-find-the-entity-ids)), and
+`device_tracker.phone` with your phone's tracker from FRITZ!Box Tools
+([phone-and-remote.md](phone-and-remote.md#33-enable-the-phones-tracker)); without one, delete the
+two `presence` lines and the home counts as always occupied. With two radiators in a room, list
+both thermostats under its `trvs`. Then `./cave apply`, and `./cave bootstrap` for the schedules.
+
+Each room then does what any room does (concept section 5.3): its schedule, away, boost, a dial
+turned at its thermostat, switched off on the dashboard. What it does differently:
+
+#### The room's temperature without a room sensor
+
+The room shows its thermostat's own reading, which is taken next to the radiator, and the
+thermostat regulates on that reading too (a FRITZ!Smart Thermo 302 has no input for another
+temperature that Home Assistant could feed). So the room can feel cooler than the number says
+while the radiator is hot. With two thermostats in a room it shows the average of their readings.
+
+The FRITZ!Box has its own correction for this: an offset in the thermostat's profile. AVM's
+knowledge base article 3422 describes it. The current article on fritz.com could not be read here
+(it is built by script); what follows is from the copy the Internet Archive kept on
+18 January 2025 of its version for the FRITZ!DECT 301, which lists the FRITZ!DECT 302 among the
+products it is for ([archived copy](https://web.archive.org/web/20250118051141/https://avm.de/service/wissensdatenbank/dok/FRITZ-DECT-301/3422_Am-FRITZ-DECT-Heizkorperregler-gemessene-Temperatur-anpassen/)):
+in the box's interface click **Smart Home**, then **Geräteverwaltung** or **Geräte und Gruppen**,
+then the edit button of the thermostat, and set under **Temperaturabweichung (Offset)** the
+temperature the room really has, with minus and plus; save with **OK** or **Übernehmen**. The
+article says to do this only after the room has been heated steadily to its temperatures for
+about two days, and that the difference is not constant over a day. Labels on a current FRITZ!OS
+may differ: not confirmed without a real box.
+
+What the heating makes of it: a changed measurement is not a change made on the thermostat. Only a
+changed target counts as one (concept section 5.5), so an offset you set changes the room's
+temperature on the dashboard and nothing else: no command, no override. A test shows it
+(`test_each_room_shows_its_thermostats_own_reading_and_misses_nothing` in
+`tests/fritz_home/test_home.py`). The same article describes an automatic offset from an external
+FRITZ! temperature sensor; such a sensor is
+[work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact), and nothing about it
+is tested here.
+
+#### The window pause without a window contact
+
+The heating's window pause starts only from a window contact (`windows:`), so a room without one
+has none: `binary_sensor.cave_<room>_window_open` stays off, and the dashboard leaves it out of
+the room's card. What stops the heating while you air the room is the thermostat's own window
+detection: it notices the temperature falling fast and closes its valve for a while. **Leave it
+switched on** in the thermostat's profile in the FRITZ!Box; in such a home it is all there is.
+What the box reports meanwhile, and what to do if the thermostat then keeps flapping, is
+[point 1.2 of the hardware acceptance](hardware-acceptance.md#12-what-the-fritzbox-reports-during-its-own-window-detection).
+
+**Do not put the integration's "Open window detected" sensor**
+(`binary_sensor.<name>_open_window_detected`) **under `windows:`.** It would work as a contact:
+after the open delay the heating switches the thermostat off, although it has closed its valve
+already, and when the thermostat's own window mode ends, the pause ends two minutes later with
+another command to heat. That is two commands more per airing, each taking minutes over the
+FRITZ!Box, and the room heats again later than the thermostat alone would; a test shows exactly
+this (`tests/fritz_home/test_window_detection_as_contact.py`).
+
+If the detection has to go (point 1.2 tells you when), nothing pauses that room's heating while a
+window is open. Switch the room off on the dashboard for a long airing, or add a window contact:
+a Zigbee one needs the coordinator ([hardware.md](hardware.md#a-home-with-fritz-thermostats-only)),
+a FRITZ! one is work package 19.
 
 ### The `settings` entries, per model
 

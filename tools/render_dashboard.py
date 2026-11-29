@@ -275,10 +275,20 @@ def window_rows(windows: Sequence[str]) -> list[Card]:
 
 
 def _room_section(room: Room) -> dict[str, Any]:
+    """A room's card.
+
+    The window pause (``binary_sensor.cave_<room>_window_open``) exists for every room, but only a
+    window contact starts it (concept section 5.3). A room without contacts, such as one with a
+    FRITZ! thermostat and nothing else, has a pause that can never change: its row and its badge
+    are left out, so that the card shows nothing the room does not have. A FRITZ! thermostat's
+    own window detection is not this pause; the thermostat closes its valve by itself.
+    """
     prefix = f"cave_{room.id}"
-    rows: list[Card | str] = [
-        _own_name(f"sensor.{prefix}_reason"),
-        _own_name(f"binary_sensor.{prefix}_window_open"),
+    window_pause = f"binary_sensor.{prefix}_window_open"
+    rows: list[Card | str] = [_own_name(f"sensor.{prefix}_reason")]
+    if room.windows:
+        rows.append(_own_name(window_pause))
+    rows += [
         _own_name(f"number.{prefix}_comfort_temperature"),
         _own_name(f"number.{prefix}_eco_temperature"),
         _own_name(f"button.{prefix}_resume_schedule"),
@@ -298,7 +308,7 @@ def _room_section(room: Room) -> dict[str, Any]:
                 "heading": room.name,
                 "icon": "mdi:radiator",
                 "badges": [
-                    _entity_badge(f"binary_sensor.{prefix}_window_open"),
+                    *([_entity_badge(window_pause)] if room.windows else []),
                     _entity_badge(f"binary_sensor.{prefix}_problem"),
                 ],
             },

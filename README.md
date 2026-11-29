@@ -24,6 +24,13 @@ from home. No vendor cloud is involved. The reasons for each decision are in the
 
 What to buy, how many, in what order and for roughly how much is in [hardware.md](docs/hardware.md).
 
+**A home with FRITZ! thermostats only** needs the server, a FRITZ!Box with DECT and one
+FRITZ!Smart Thermo 302 per radiator: no coordinator, no Zigbee device. It heats on schedules, sets
+back while nobody is home and has the boost, but does without regulation on a room sensor, humidity
+warnings and the window pause from a contact; the thermostat's own window detection closes its valve
+instead. [hardware.md](docs/hardware.md#a-home-with-fritz-thermostats-only) says what each of these
+would take later, and each guide says what it means for such a home.
+
 ## From nothing to a heated flat
 
 Do these in order, once. Each guide is written to be read from its top and acted on.
@@ -43,8 +50,9 @@ device, and how to check a real one](docs/devices.md).
 
 ## The demo
 
-`./cave demo` starts the whole system with simulated devices (three rooms with Zigbee and FRITZ!
-thermostats, room sensors and window contacts, timings in seconds), and says where to open it. It needs only Docker and a checkout of this repository, not
+`./cave demo` starts the whole system with simulated devices (four rooms with Zigbee and FRITZ!
+thermostats, room sensors and window contacts, one of them a room with a FRITZ! thermostat and
+nothing else; timings in seconds), and says where to open it. It needs only Docker and a checkout of this repository, not
 a server and not hardware. [docs/demo.md](docs/demo.md) says what to look at and how to open a
 window, turn a dial or take a thermostat offline from the command line.
 

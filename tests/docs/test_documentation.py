@@ -17,6 +17,7 @@ documents that are wrong.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import shlex
 from collections.abc import Iterator
@@ -281,6 +282,75 @@ def test_cave_commands_and_options_exist(path: Path) -> None:
 def test_paths_of_the_repository_exist(path: Path) -> None:
     problems = missing_paths(path, path.read_text(encoding="utf-8"))
     assert not problems, "\n" + "\n".join(problems)
+
+
+# --- examples that tests run against
+
+FRITZ_HOME_EXAMPLE = ROOT / "tests" / "fritz_home" / "heating.yaml"
+
+
+def yaml_blocks(text: str) -> list[str]:
+    """The contents of the ```yaml blocks of a Markdown text, each ending with a newline."""
+    return [match.group(1) for match in re.finditer(r"^```yaml\n(.*?)^```$", text, re.M | re.S)]
+
+
+def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run() -> None:
+    """docs/pairing.md shows the heating.yaml of a home with FRITZ! thermostats only; the tests of
+    tests/fritz_home run against tests/fritz_home/heating.yaml. This is the one test that keeps the
+    two the same (tests outside tests/docs read no Markdown, see CLAUDE.md)."""
+    guide = (ROOT / "docs" / "pairing.md").read_text(encoding="utf-8")
+    example = FRITZ_HOME_EXAMPLE.read_text(encoding="utf-8")
+
+    assert example in yaml_blocks(guide), (
+        "docs/pairing.md has no yaml block equal to tests/fritz_home/heating.yaml"
+    )
+
+
+def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> None:
+    """docs/install.md, "The FRITZ!Box user", quotes the last lines of `./cave bootstrap` and the
+    reasons that fill them in. Each quoted reason is one the tool or `cave` writes (the
+    FRITZ!SmartHome reasons that carry Home Assistant's words are quoted up to them), and each
+    quoted last line is the one the command prints, with <reason> for the reason."""
+    from cave_ops.commands import bootstrap as command
+    from tools import bootstrap as tool
+
+    guide = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
+    section = guide.split("### The FRITZ!Box user", 1)[1].split("\n## ", 1)[0]
+    reasons = [r for r in re.findall(r"^\| `([^`]+)`", section, re.M) if r != "<reason>"]
+    written = [
+        *command.PRESENCE_MISSING.values(),
+        *tool.SMARTHOME_CAUSES.values(),
+        "its entry exists, but",  # followed by Home Assistant's state of the entry
+        tool.IGNORED_PROBLEM,
+    ]
+    assert len(reasons) == len(command.PRESENCE_MISSING) + len(tool.SMARTHOME_CAUSES) + 2
+    for reason in reasons:
+        assert any(text.startswith(reason) for text in written), reason
+    assert set(command.PRESENCE_MISSING.values()) <= set(reasons)
+    assert set(tool.SMARTHOME_CAUSES.values()) <= set(reasons)
+
+    last_lines = re.findall(r"^``(.+)``$", section, re.M)
+    assert len(last_lines) == 2
+    presence, smarthome = last_lines
+    # As the command renders them; `cave`'s errors carry the prefix of ops/cave_ops/cli.py.
+    assert presence == command.presence_missing("<reason>", "./cave bootstrap")
+    cli = (ROOT / "ops" / "cave_ops" / "cli.py").read_text(encoding="utf-8")
+    assert 'ctx.warn(f"cave: {error}")' in cli
+    assert smarthome == "cave: " + command.smarthome_missing("./cave bootstrap")
+    # The line above it, as the tool's closing line renders it.
+    stream = io.StringIO()
+    out = tool.Output([], stream)
+    out.smarthome_problem = "<reason>"
+    assert tool.finish(out) == tool.EXIT_SMARTHOME
+    closing = stream.getvalue().replace("(no change)", "(...)")
+    quoted = re.search(r"which starts\n`([^`]+)`", section)
+    assert quoted is not None
+    assert closing.startswith(quoted.group(1))
+
+
+def test_yaml_blocks_are_found_whole() -> None:
+    text = "x\n```yaml\na: 1\nb: 2\n```\n\n```sh\nls\n```\n```yaml\nc: 3\n```\n"
+    assert yaml_blocks(text) == ["a: 1\nb: 2\n", "c: 3\n"]
 
 
 # --- the checkers, on documents that are wrong
