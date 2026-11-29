@@ -89,7 +89,13 @@ def test_an_undo_puts_back_the_env_as_the_checkouts_owner(
 ):
     """The consequence named with the finding above: a restore that has replaced .env and is
     then undone puts the copy back as .env. Run as root, that .env must be the checkout owner's,
-    or every `sudo -u cave ./cave` fails afterwards."""
+    or every `sudo -u cave ./cave` fails afterwards.
+
+    With the current code the copy is already the owner's: the restore gives it to the checkout's
+    owner when it makes it, and `os.replace` keeps the file's owner. The owner change in the undo
+    therefore matters only for a copy left by an earlier version, which was root's. The fake
+    `lchown` below records owners by path, not by file, so this test still needs the undo's own
+    call to pass."""
     assert run_cave("backup").code == 0
     [archive] = archives(backups)
     env = server.root / ".env"
@@ -211,3 +217,55 @@ def test_a_vanished_reader_is_replaced_by_dev_null(tmp_path):
         stream.flush()
     finally:
         stream.close()
+
+
+class _FailsOnce:
+    """A real pipe's write end whose next write fails with ``error``, then works again."""
+
+    def __init__(self, stream, error):
+        self.stream = stream
+        self.error = error
+
+    def write(self, text):
+        if self.error is not None:
+            error, self.error = self.error, None
+            raise error
+        return self.stream.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+@pytest.mark.parametrize("code", [errno.EAGAIN, errno.ENOSPC, errno.EIO])
+def test_any_other_failed_write_drops_that_line_and_keeps_the_stream(code):
+    """Only a vanished reader sends the stream to /dev/null: a full pipe or disk costs one line."""
+    from cave_ops.context import write_line
+
+    read_end, write_end = os.pipe()
+    stream = os.fdopen(write_end, "w")
+    try:
+        wrapped = _FailsOnce(stream, OSError(code, os.strerror(code)))
+        write_line(wrapped, "lost")
+        assert not os.path.samestat(os.fstat(stream.fileno()), os.stat(os.devnull))
+        write_line(wrapped, "kept")
+        assert os.read(read_end, 100) == b"kept\n"
+    finally:
+        stream.close()
+        os.close(read_end)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionResetError(errno.ECONNRESET, "reset"), ValueError("I/O operation on closed file")],
+)
+def test_a_reset_or_closed_stream_is_also_sent_to_dev_null(error):
+    from cave_ops.context import write_line
+
+    read_end, write_end = os.pipe()
+    stream = os.fdopen(write_end, "w")
+    try:
+        write_line(_FailsOnce(stream, error), "first")
+        assert os.path.samestat(os.fstat(stream.fileno()), os.stat(os.devnull))
+    finally:
+        stream.close()
+        os.close(read_end)

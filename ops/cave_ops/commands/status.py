@@ -76,8 +76,14 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         _line(
             ctx,
             "NOT STARTED",
-            f"{owed} put the state in place but was cut off before it started the stack. "
-            "`sudo ./cave update --recover` starts it (the boot does too).",
+            f"{owed} put the state in place but did not start the stack. "
+            "`sudo ./cave update --recover` starts it (the boot does too)"
+            + (
+                "."
+                if _server.restore_start_owed_after_undo(ctx)
+                else "; `sudo ./cave restore --undo` puts the state from before the restore "
+                "back instead."
+            ),
         )
     deliberately = stopped(ctx.paths)
     # The record says what was meant; only a stack of which nothing runs is stopped. Over running

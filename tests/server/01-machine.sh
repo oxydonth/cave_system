@@ -28,9 +28,6 @@ df -h /
 EOF
 }
 
-# Debian's daily apt runs would hold the package lock while the provisioning script needs it;
-# on a real server they run at 06:00 and 18:00, here they could fire right after the first boot.
-# Stopped for the rehearsal only (docs/operations.md, "What the rehearsal does not cover").
 # Debian's daily apt runs stay on, as on an owner's server: apt-daily.timer is persistent and has
 # a random delay of up to twelve hours, so it may hold the package lock right after this first
 # boot. The owner whose `apt-get` says "Could not get lock" waits and runs it again (install.md);

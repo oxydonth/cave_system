@@ -113,7 +113,7 @@ def test_a_restore_cut_before_its_start_is_started_by_the_boot(
         run_cave("restore", str(archive))
     server.stack.before.clear()
     assert server.stack.running is None
-    assert "put the state in place but was cut off" in " ".join(
+    assert "put the state in place but did not start the stack" in " ".join(
         field(run_cave("status").out, "NOT STARTED")
     )
 
@@ -456,3 +456,104 @@ def test_no_room_to_unpack_after_an_owed_start_changes_nothing_and_says_so(
     assert "Nothing was changed." in result.err
     assert "half restored" not in result.err
     assert json.loads(marker(server).read_text()) == owed
+
+
+# ------------------------------------------- `--undo` of a restore that was cut off at its start
+def test_an_undo_takes_back_a_restore_cut_off_before_it_started_the_stack(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    killed,
+):
+    """What status offers next to `update --recover`, and what the undo says it did: the restore
+    had put the state in place, so it did not stop half-way."""
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    before = _state(server)
+    env_before = (server.root / ".env").read_bytes()
+    _start_owed(server, run_cave, archive, killed)
+    said = " ".join(field(run_cave("status").out, "NOT STARTED"))
+    assert "`sudo ./cave update --recover` starts it" in said
+    assert "`sudo ./cave restore --undo` puts the state from before the restore back" in said
+
+    result = run_cave("restore", "--undo")
+
+    assert result.code == 0, result.err
+    assert _state(server) == before
+    assert (server.root / ".env").read_bytes() == env_before
+    assert server.stack.running == OLD
+    assert not marker(server).exists()
+    assert f"The restore of {archive} had put the state in place" in result.out
+    assert "did not start the stack; it was undone" in result.out
+    assert "stopped half-way" not in result.out
+    assert field(run_cave("status").out, "NOT STARTED") == []
+
+
+def test_status_offers_no_undo_for_an_undo_cut_off_before_it_started_the_stack(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    monkeypatch,
+    killed,
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _cut_while_moving_in(server, run_cave, archive, monkeypatch, killed)
+    cut_at_start(server, killed)
+    with pytest.raises(killed):
+        run_cave("restore", "--undo")
+    server.stack.before.clear()
+
+    said = " ".join(field(run_cave("status").out, "NOT STARTED"))
+
+    assert "the undo of the restore of" in said
+    assert "`sudo ./cave update --recover` starts it" in said
+    assert "--undo" not in said.split("the undo of the restore of", 1)[1]
+
+
+def test_an_undo_run_again_over_an_undo_that_put_the_state_back_keeps_the_half_way_message(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    monkeypatch,
+    killed,
+):
+    """The restore stopped half-way; its undo was cut off at its start; run again, the undo still
+    speaks of a restore that stopped half-way, not of one that had put its state in place."""
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _cut_while_moving_in(server, run_cave, archive, monkeypatch, killed)
+    cut_at_start(server, killed)
+    with pytest.raises(killed):
+        run_cave("restore", "--undo")
+    server.stack.before.clear()
+
+    result = run_cave("restore", "--undo")
+
+    assert result.code == 0, result.err
+    assert "The restore that stopped half-way was undone" in result.out
+
+
+# The marker of a restore whose start is owed says `start_owed` ("the state is complete"). The
+# undo takes that out of the marker before it changes anything (`was_complete` keeps its message
+# true): cut off while it moves entries, the marker is the one of a restore that stopped half-way,
+# and the boot does not start the stack on a state that is part restored, part from before.
+# tests/ops/maintenance/test_undo_cut_points.py has the table of every point of the undo.
+def test_an_undo_of_an_owed_start_cut_while_putting_back_is_not_started_by_the_boot(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    monkeypatch,
+    killed,
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _start_owed(server, run_cave, archive, killed)
+    _cut_at_rename(monkeypatch, killed, 2)
+    with pytest.raises(killed):
+        run_cave("restore", "--undo")
+    monkeypatch.undo()
+
+    run_cave("update", "--recover")  # what the next boot does
+
+    assert server.stack.running is None

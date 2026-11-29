@@ -45,11 +45,19 @@ def write_line(stream: TextIO, message: str) -> None:
     stop an update or a restore half-way, least of all on its way back. The stream is then pointed
     at /dev/null, so that neither later lines, nor the programs a command starts with this output,
     nor Python's final flush at exit fail on it again.
+
+    That holds only where the reader is gone: ``BrokenPipeError``, ``ConnectionResetError`` or a
+    closed stream (``ValueError``). Any other ``OSError`` (``EAGAIN`` on a full non-blocking pipe,
+    ``ENOSPC`` on a full disk) is passed over: the stream stays and the command goes on. The line
+    is lost, or comes out late with the next one, because Python's buffered writer usually keeps
+    the bytes it could not write (a very long line may leave a part without its newline).
     """
     try:
         print(message, file=stream, flush=True)
-    except (OSError, ValueError):
+    except (BrokenPipeError, ConnectionResetError, ValueError):
         _silence(stream)
+    except OSError:
+        pass
 
 
 def _silence(stream: TextIO) -> None:
