@@ -50,18 +50,35 @@ REQUIRED = (
     "CAVE_MQTT_PASSWORD",
 )
 FRITZ = ("CAVE_FRITZ_HOST", "CAVE_FRITZ_USER", "CAVE_FRITZ_PASSWORD")
-# What the tool may take beyond its own wait for Home Assistant (--timeout), in seconds, from its
-# own limits (tools/bootstrap.py; tests/bootstrap keeps them equal): the one-off container's
-# start, the wait for onboarding's integrations, the MQTT flow's step, two FRITZ! flow steps, and
-# three waits for an entry to load (MQTT, FRITZ!SmartHome, FRITZ!Box Tools). If cave stopped the
-# tool earlier, a FRITZ! flow could be left open in Home Assistant.
+# How long cave lets the tool run: twice --timeout, because the tool waits up to --timeout for
+# Home Assistant to answer and again up to --timeout for it to finish starting, plus RUN_MARGIN.
+# RUN_MARGIN is the worst path through the tool's config flows and waits, in seconds, from the
+# tool's own limits (tools/bootstrap.py; tests/bootstrap keeps the copies equal), so that cave never
+# stops the tool in the middle of a flow, which would leave the flow open in Home Assistant:
+# - the one-off container's start (CONTAINER_START);
+# - the wait for onboarding's integrations (ONBOARDING_WAIT);
+# - three config flows, each its start request, its steps of up to FLOW_STEP_TIMEOUT each (MQTT
+#   two, a menu and the broker; FRITZ!SmartHome and FRITZ!Box Tools one each), and the request
+#   that removes it when it fails;
+# - three waits for an entry to load (MQTT, FRITZ!SmartHome, FRITZ!Box Tools);
+# - the name resolution for Home Assistant's discoveries, which has one budget for the whole run.
+# Not counted: the requests that only read or write Home Assistant's state (logins, the token,
+# the schedules, listing entries and flows), each bounded by REQUEST_TIMEOUT. Once Home Assistant
+# runs they take milliseconds, and none of them is inside a flow, so a run stopped there leaves
+# nothing open; adding each at its limit would make the margin hours long.
 CONTAINER_START = 120.0
 ONBOARDING_WAIT = 60.0
 REQUEST_TIMEOUT = 60.0
 FLOW_STEP_TIMEOUT = 150.0
 ENTRY_TIMEOUT = 90.0
+RESOLVE_BUDGET = 10.0
+FLOW_STEPS = {"mqtt": 2, "fritzbox": 1, "fritz": 1}
 RUN_MARGIN = (
-    CONTAINER_START + ONBOARDING_WAIT + REQUEST_TIMEOUT + 2 * FLOW_STEP_TIMEOUT + 3 * ENTRY_TIMEOUT
+    CONTAINER_START
+    + ONBOARDING_WAIT
+    + sum(2 * REQUEST_TIMEOUT + steps * FLOW_STEP_TIMEOUT for steps in FLOW_STEPS.values())
+    + len(FLOW_STEPS) * ENTRY_TIMEOUT
+    + RESOLVE_BUDGET
 )
 
 # The tool's exit statuses (tools/bootstrap.py; tests/bootstrap keeps the two tables equal).
@@ -200,7 +217,7 @@ def set_up_home_assistant(
         [TOOL],
         capture=False,
         input_text=json.dumps(settings),
-        timeout=timeout + RUN_MARGIN,
+        timeout=2 * timeout + RUN_MARGIN,
     )
     code = result.returncode
     if code not in (0, SMARTHOME_FAILED, *PRESENCE_MISSING):

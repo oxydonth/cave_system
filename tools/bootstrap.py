@@ -49,11 +49,13 @@ the status, not these lines) how the run ended:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import socket
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -94,6 +96,9 @@ REQUEST_TIMEOUT = 60.0  # seconds for one request; a config flow may contact a d
 # waits up to 60 s for an address that drops packets (fritz/config_flow.py, fritz_tools_init,
 # FritzConnection(timeout=60.0)), and its first call that needs the login comes after that.
 FLOW_STEP_TIMEOUT = 150.0
+# Seconds that all name resolution of one run may take together (the discoveries' addresses and
+# CAVE_FRITZ_HOST). A name not resolved by then counts as one that does not resolve.
+RESOLVE_BUDGET = 10.0
 # The sources of a config flow that Home Assistant started by itself for a device it found.
 DISCOVERY_SOURCES = ("ssdp", "zeroconf", "dhcp", "discovery")
 ENTRY_TIMEOUT = 90.0  # seconds for a config entry to be loaded, a new one or one that exists
@@ -178,6 +183,8 @@ class Settings:
     """How long to wait for a config entry of MQTT or a FRITZ! integration to be loaded."""
     flow_step_timeout: float = FLOW_STEP_TIMEOUT
     """How long one step of a config flow may take."""
+    resolve_budget: float = RESOLVE_BUDGET
+    """How long all name resolution of a run may take together."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Settings:
@@ -199,7 +206,7 @@ class Settings:
             optional["url"] = str(data["url"]).rstrip("/")
         if data.get("timeout") is not None:
             optional["timeout"] = float(data["timeout"])
-        for key in ("onboarding_wait", "entry_timeout", "flow_step_timeout"):
+        for key in ("onboarding_wait", "entry_timeout", "flow_step_timeout", "resolve_budget"):
             if data.get(key) is not None:
                 optional[key] = float(data[key])
         if "fritz_tools" in data:
@@ -479,6 +486,7 @@ class Bootstrap:
         self.api = Api(session, settings.url)
         self.session = session
         self.out = out
+        self.resolve_deadline: float | None = None
         self.client_id = f"{settings.url}/"
         self.redirect_uri = f"{settings.url}/?auth_callback=1"
 
@@ -1045,7 +1053,10 @@ class Bootstrap:
             context = flow.get("context") or {}
             if flow.get("handler") != "fritz" or configured is None:
                 continue
-            host = urlsplit(str(context.get("configuration_url") or "")).hostname
+            try:
+                host = urlsplit(str(context.get("configuration_url") or "")).hostname
+            except ValueError:  # not a URL (an unclosed IPv6 bracket, say): cannot be told
+                continue
             if host and await self.resolve(host) == configured and context.get("unique_id"):
                 box_ids.add(str(context["unique_id"]))
         titles = {"fritz": "FRITZ!Box Tools", "fritzbox": "FRITZ!SmartHome"}
@@ -1084,12 +1095,37 @@ class Bootstrap:
                 "twice"
             )
 
-    @staticmethod
-    async def resolve(host: str) -> str | None:
-        """``host``'s address, or None when it cannot be resolved."""
+    async def resolve(self, host: str) -> str | None:
+        """``host``'s address, or None when it cannot be resolved within the run's budget.
+
+        The lookup runs in a daemon thread rather than the event loop's executor: a resolver that
+        hangs must neither hold the run nor, at its end, the executor's shutdown.
+        """
+        if self.resolve_deadline is None:
+            self.resolve_deadline = time.monotonic() + self.settings.resolve_budget
+        remaining = self.resolve_deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        loop = asyncio.get_running_loop()
+        answer: asyncio.Future[str | None] = loop.create_future()
+
+        def deliver(value: str | None) -> None:
+            if not answer.done():
+                answer.set_result(value)
+
+        def look_up() -> None:
+            try:
+                value: str | None = resolve_address(host)
+            except OSError:
+                value = None
+            # RuntimeError: the run is over and its loop closed.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(deliver, value)
+
+        threading.Thread(target=look_up, name=f"resolve {host}", daemon=True).start()
         try:
-            return await asyncio.get_running_loop().run_in_executor(None, resolve_address, host)
-        except OSError:
+            return await asyncio.wait_for(answer, remaining)
+        except TimeoutError:
             return None
 
     async def ensure_entry(

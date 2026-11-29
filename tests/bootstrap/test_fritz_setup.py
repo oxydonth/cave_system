@@ -144,20 +144,24 @@ def test_cave_bootstrap_knows_every_exit_status_of_the_tool() -> None:
 
 
 def test_cave_gives_the_tool_the_time_its_own_limits_add_up_to() -> None:
-    """cave bootstrap and cave demo stop the tool after --timeout plus RUN_MARGIN; the margin is
-    made of the tool's own limits, so that the tool never outlasts it and leaves a flow open."""
+    """cave bootstrap and cave demo stop the tool after twice --timeout plus RUN_MARGIN. The margin
+    is the worst path through the tool's flows and waits, from the tool's own limits, so that the
+    tool never outlasts it in the middle of a flow and leaves it open."""
     import tools.bootstrap as tool
 
     assert tool.Settings.onboarding_wait == cave_bootstrap.ONBOARDING_WAIT
     assert cave_bootstrap.REQUEST_TIMEOUT == tool.REQUEST_TIMEOUT
     assert cave_bootstrap.FLOW_STEP_TIMEOUT == tool.FLOW_STEP_TIMEOUT
     assert cave_bootstrap.ENTRY_TIMEOUT == tool.ENTRY_TIMEOUT
-    assert (
-        tool.Settings.onboarding_wait
-        + tool.REQUEST_TIMEOUT
-        + 2 * tool.FLOW_STEP_TIMEOUT
-        + 3 * tool.ENTRY_TIMEOUT
-    ) <= cave_bootstrap.RUN_MARGIN
+    assert cave_bootstrap.RESOLVE_BUDGET == tool.RESOLVE_BUDGET
+    # Every flow: its start, its steps, and the request that removes it when it fails. MQTT can
+    # open with a menu (tests/bootstrap/test_bootstrap_tool.py), so it has two steps.
+    flows = sum(
+        tool.REQUEST_TIMEOUT + steps * tool.FLOW_STEP_TIMEOUT + tool.REQUEST_TIMEOUT
+        for steps in (2, 1, 1)  # MQTT, FRITZ!SmartHome, FRITZ!Box Tools
+    )
+    worst = tool.Settings.onboarding_wait + flows + 3 * tool.ENTRY_TIMEOUT + tool.RESOLVE_BUDGET
+    assert worst + cave_bootstrap.CONTAINER_START == cave_bootstrap.RUN_MARGIN == 1420.0
 
 
 # -------------------------------------------------------------------- FRITZ!Box Tools fails
@@ -550,6 +554,70 @@ async def test_a_discovery_is_left_alone_while_the_integration_is_not_set_up(
     assert not run.ok
     assert in_progress(home) == flows
     assert "removed Home Assistant's own discovery" not in run.output
+    # No discovery is looked at in such a run: no note either.
+    assert "Home Assistant also offers a discovered FRITZ! device" not in run.output
+
+
+async def test_with_fritz_box_tools_left_out_its_card_stays_and_smarthomes_goes(
+    home: Home, fritz_box: Any
+) -> None:
+    """FRITZ!Box Tools left out: its card is not this setup's business and stays without a note;
+    the FRITZ!SmartHome card of the same box is still told by it and removed."""
+    await discover_box(home)
+    (tools_card,) = [
+        flow["flow_id"]
+        for flow in home.hass.config_entries.flow.async_progress()
+        if flow["handler"] == "fritz"
+    ]
+
+    run = await home.run(**FRITZ, fritz_tools=False)
+
+    assert run.ok, run.output
+    assert in_progress(home) == {tools_card}
+    assert run.output.count("removed Home Assistant's own discovery of FRITZ!SmartHome") == 1
+    assert "Home Assistant also offers a discovered FRITZ! device" not in run.output
+
+
+async def test_a_discovery_whose_address_is_not_a_url_cannot_be_told_and_stays(
+    home: Home, fritz_box: Any
+) -> None:
+    """A configuration_url that urlsplit refuses (an unclosed IPv6 bracket) is a card that cannot
+    be told: it stays with the note, and so does the FRITZ!SmartHome card it would have told."""
+    flows = await discover_box(home)
+    for flow in home.hass.config_entries.flow._progress.values():
+        if flow.handler == "fritz":
+            flow.context["configuration_url"] = "http://[::1"
+
+    run = await home.run(**FRITZ)
+
+    assert run.ok, run.output
+    assert in_progress(home) == flows
+    assert run.output.count("note:    Home Assistant also offers a discovered FRITZ! device") == 2
+    assert "Traceback" not in run.output
+
+
+async def test_a_resolver_that_hangs_is_given_up_like_a_name_that_does_not_resolve(
+    home: Home, fritz_box: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Name resolution has one budget for the run; a lookup that does not end in time counts as a
+    name that does not resolve, and does not hold the run."""
+    import tools.bootstrap
+
+    def hanging(host: str) -> str:
+        time.sleep(4)
+        return TOOLS_HOST
+
+    flows = await discover_box(home)
+    monkeypatch.setattr(tools.bootstrap, "resolve_address", hanging)
+
+    started = time.monotonic()
+    run = await home.run(**FRITZ, resolve_budget=0.3)
+
+    assert time.monotonic() - started < 3.5  # far less than the lookup's 4 s
+    assert run.ok, run.output
+    assert in_progress(home) == flows
+    assert "could not be resolved" in run.output
+    await asyncio.sleep(4)  # the lookup's thread ends; the test library checks for threads
 
 
 async def test_an_existing_loaded_fritz_box_tools_entry_is_left_alone(

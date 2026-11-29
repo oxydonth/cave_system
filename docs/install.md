@@ -212,8 +212,11 @@ URL), and the FRITZ!SmartHome card by the device ID that card shares with it. An
 device that Home Assistant discovered, such as a second FRITZ!Box or a repeater, keeps its card,
 and the bootstrap says so in a note on every run: set it up yourself if you want it in Home
 Assistant, or ignore it there. A card it cannot tell (when `CAVE_FRITZ_HOST` does not resolve, or
-FRITZ!Box Tools is left out or not set up) is left alone with the same note; if it is your box,
-dismiss it.
+there is no FRITZ!Box Tools card of the box to tell a FRITZ!SmartHome card by) is left alone with
+the same note; if it is your box, dismiss it. The cards are looked at only in a run in which
+FRITZ!SmartHome, and FRITZ!Box Tools unless you left it out, are set up; in any other run they
+stay, without a note. With FRITZ!Box Tools left out, its card stays without a note (it is yours to
+set up or dismiss), and the box's FRITZ!SmartHome card is still recognised by it and removed.
 
 When FRITZ!Box Tools cannot be set up, `./cave bootstrap` exits 0, and its last line is
 
