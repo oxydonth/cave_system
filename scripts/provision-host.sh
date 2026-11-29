@@ -34,6 +34,12 @@ UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backu
 ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 DRY_RUN=0
+APT_CAPTURE=""
+key_tmp=""
+# The temporary files (apt-get's captured output, the downloaded key): removed however the script
+# ends, also when `set -e` or a signal ends it in the middle of a step.
+cleanup() { rm -f "$APT_CAPTURE" "$key_tmp"; }
+trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
@@ -69,15 +75,33 @@ run() {
 # itself (DPkg::Lock::Timeout); for the lock of its package lists this tries again every ten
 # seconds, for at most ten minutes.
 apt_get() {
-  local tries=0 output status
+  local tries=0 status
+  local -a pipe
+  APT_CAPTURE=$(mktemp)
   while :; do
-    status=0
-    output=$(apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1) || status=$?
-    printf '%s\n' "$output"
+    # What apt-get prints appears as it comes (the Docker install takes minutes, and a prompt of
+    # dpkg must not wait unseen); tee also keeps it in a file, which is searched for the lock
+    # below. tee's standard output is this script's own descriptor, not a file opened again
+    # (/dev/stdout or /dev/fd/1 would truncate a log this script writes to, and fail on a
+    # socket). The status is apt-get's own (PIPESTATUS: with `pipefail` alone it would be tee's
+    # whenever tee fails, which is the rightmost); a failing pipeline is read in the `||`.
+    pipe=(0 0)
+    apt-get -o DPkg::Lock::Timeout=600 "$@" 2>&1 | tee "$APT_CAPTURE" || pipe=("${PIPESTATUS[@]}")
+    status=${pipe[0]}
+    if [ "${pipe[1]}" -ne 0 ]; then
+      # The output could not be kept (an unwritable or full temporary directory, a terminal that
+      # went away): a held lock cannot be told from another failure, so there is no retry, and
+      # apt-get's own status is returned, success included.
+      printf 'provision-host: the output of apt-get could not be captured; not trying again\n' >&2
+      rm -f "$APT_CAPTURE"
+      return "$status"
+    fi
     if [ "$status" -eq 0 ]; then
+      rm -f "$APT_CAPTURE"
       return 0
     fi
-    if ! grep -q 'Could not get lock' <<<"$output" || [ "$tries" -ge 60 ]; then
+    if ! grep -q 'Could not get lock' "$APT_CAPTURE" || [ "$tries" -ge 60 ]; then
+      rm -f "$APT_CAPTURE"
       return "$status"
     fi
     tries=$((tries + 1))
@@ -188,7 +212,6 @@ else
   else
     install -m 0755 -d /etc/apt/keyrings
     key_tmp=$(mktemp)
-    trap 'rm -f "$key_tmp"' EXIT
     curl -fsSL "$DOCKER_DEB_URL/gpg" -o "$key_tmp"
     [ "$(key_fingerprint "$key_tmp")" = "$DOCKER_KEY_FINGERPRINT" ] ||
       die "the key downloaded from $DOCKER_DEB_URL/gpg has an unexpected fingerprint; nothing was installed"
@@ -317,6 +340,8 @@ Done. Next, in this order (docs/install.md, "Get the code, and install the timer
   2. run $APP_DIR/scripts/provision-host.sh again: it installs the nightly update and backup
   3. then, as $SERVICE_USER in $APP_DIR: ./cave init, edit .env, ./cave check, ./cave up,
      ./cave bootstrap
+     (to restore a backup onto this server instead, stop before ./cave init:
+     docs/operations.md, "Onto a new server")
 EOF
 else
   cat <<EOF
@@ -324,5 +349,8 @@ else
 Done. Next, as $SERVICE_USER in $APP_DIR (docs/install.md, "Create the configuration" and after):
 
   ./cave init, edit .env, ./cave check, ./cave up, ./cave bootstrap
+
+To restore a backup onto this server instead, stop before ./cave init, which the restore replaces:
+docs/operations.md, "Onto a new server".
 EOF
 fi

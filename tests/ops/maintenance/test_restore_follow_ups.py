@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from cave_ops.commands import restore
+from cave_ops.runner import Result
 
 from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
 
@@ -392,6 +393,35 @@ def test_a_restore_that_cannot_unpack_leaves_a_stack_stopped_on_purpose_stopped(
     assert server.stack.running is None
     assert "it had been stopped on purpose before the restore" in result.err
     assert "`./cave down` stopped it" in " ".join(_field(run_cave("status").out, "NOT STARTED"))
+
+
+def test_a_restore_that_cannot_unpack_starts_the_stack_when_docker_cannot_say_what_runs(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    monkeypatch,
+):
+    """ "Docker could not be asked" is not "nothing runs": the record of a stop on purpose is then
+    not believed, and the stack is started again, like one that was running (the restore stopped
+    it with `down`, which worked, so it cannot know)."""
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    assert run_cave("down").code == 0
+    handle = server.stack.handle
+
+    def ps_fails(args, cwd, env):
+        if "ps" in args:
+            return Result(args, 1, "", "Cannot connect to the Docker daemon. Is it running?\n")
+        return handle(args, cwd, env)
+
+    monkeypatch.setattr(server.stack, "handle", ps_fails)
+    monkeypatch.setattr(restore._server, "extract", _disk_full)
+
+    result = run_cave("restore", str(archive))
+
+    assert result.code == 1
+    assert server.stack.running == OLD
+    assert "stopped on purpose" not in result.err
 
 
 def test_an_up_whose_compose_fails_leaves_the_record_of_down(server, run_cave):

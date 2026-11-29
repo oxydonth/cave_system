@@ -12,7 +12,8 @@ nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
    half-way, or the stack not healthy or stopped. A stack that is stopped on purpose is none:
    after ``cave down``, after a restore or ``--undo`` with ``--no-start``, and before the first
    ``cave up`` (``records.py``).
-3. Alerts once when an incident has lasted ``ALERT_AFTER`` (15 minutes), and once when the stack
+3. Alerts once when an incident has lasted ``ALERT_AFTER`` (15 minutes; at the fourth run that
+   sees it, whatever the timer's noise: see ``TOLERANCE``), and once when the stack
    is healthy again. What it has alerted is remembered in ``CAVE_DATA/.cave/watch.json``
    (``alert.Memory``), which the service user may write and which no snapshot or backup
    contains. An alert that could not be delivered is tried again at the next run.
@@ -52,6 +53,17 @@ INTERVAL = 5 * 60
 """How often ``cave-watch.timer`` runs it."""
 ALERT_AFTER = 15 * 60
 """How long an incident lasts before it is alerted."""
+TOLERANCE = INTERVAL // 2
+"""How much short of ``ALERT_AFTER`` an incident may be and still be alerted.
+
+The runs fall on a five-minute grid (``OnCalendar=*:0/5``, fired anywhere within ``AccuracySec``,
+30 s), so that the fourth run that sees an incident finds it ``ALERT_AFTER`` old plus or minus the
+noise of the timer and of the process's start: with the threshold exactly there, half of the
+incidents were alerted at the fifth run, 20 minutes in, where 15 are promised. Any threshold
+between the third run (two intervals) and the fourth (three, minus noise) alerts at the fourth;
+half an interval before ``ALERT_AFTER`` is the one furthest from both. A third run that was late by
+more than the tolerance (a skipped or delayed timer, short of ``GAP``) alerts early, by at most
+this much, which the text of the alert does not claim to be exact about (see ``_minutes``)."""
 GAP = 2 * INTERVAL + 60
 """Two runs further apart than this did not watch the time in between."""
 COMMAND = "watch"
@@ -112,6 +124,17 @@ def assess(ctx: Context) -> Finding:
     )
 
 
+def _minutes(lasted: float) -> int:
+    """The minutes an alert says an incident has lasted: to the nearest run, at least
+    ``ALERT_AFTER``.
+
+    The runs are an interval apart, each fired within the timer's accuracy of its mark, and the
+    first run that saw an incident is not when it began (that was up to an interval earlier): to
+    the minute, an observed 14:30 or 15:40 says nothing more than "the fourth run". Never "14
+    minutes" for an alert that is promised after 15, never "16" for noise."""
+    return max(ALERT_AFTER, round(lasted / INTERVAL) * INTERVAL) // 60
+
+
 def _clock(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).strftime("%H:%M UTC")
 
@@ -168,14 +191,14 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         ctx.say(f"{finding.headline[:1].upper()}{finding.headline[1:]}: alerted already.")
         return _save(ctx, memory)
     lasted = now - memory.since
-    if lasted < ALERT_AFTER:
+    if lasted < ALERT_AFTER - TOLERANCE:
         ctx.say(
             f"{finding.headline[:1].upper()}{finding.headline[1:]} (since "
             f"{_clock(memory.since)}): alerted once it has lasted {ALERT_AFTER // 60} minutes."
         )
         return _save(ctx, memory)
     happened = (
-        f"{finding.happened} This has lasted {int(lasted // 60)} minutes, since "
+        f"{finding.happened} This has lasted {_minutes(lasted)} minutes, since "
         f"{_clock(memory.since)}."
     )
     return _alert(ctx, memory, finding, finding.headline, happened, False)

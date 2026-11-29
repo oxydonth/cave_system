@@ -224,6 +224,13 @@ def restore_start_owed(ctx: Context) -> str | None:
     return f"{what} {series.get('archive', 'an archive')}"
 
 
+def restore_start_owed_after_undo(ctx: Context) -> bool:
+    """Whether the start that is owed (``restore_start_owed``) is that of an ``--undo``, which has
+    nothing left to undo, and not that of a restore, which ``--undo`` can still take back."""
+    series = _restore_marker(ctx)
+    return bool(series and series.get("start_owed") and series.get("undone"))
+
+
 def give_to_checkout_owner(ctx: Context, path: Path) -> None:
     """Make ``path`` the checkout owner's, so that Git running as that user can write there."""
     if is_root():
