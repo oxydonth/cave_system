@@ -2,7 +2,7 @@
 
 This splits the [concept](concept.md) into work packages. Each is implemented by a coding agent on its own branch, reviewed by a second agent, and merged only after that review.
 
-Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work packages 18 and 20 are scheduled: 18 proves and documents a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proves the system on ARM64, which is what a Raspberry Pi is. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
+Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 proved and documented a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proved the system on ARM64, which is what a Raspberry Pi is. Work packages 21 and 22 add the garage door (concept section 13); they are planned and start when the owner says so. Work packages 13 to 15 and 19 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
 
 ## How a work package is delivered
 
@@ -68,8 +68,10 @@ flowchart LR
 | 18 | A home with FRITZ! thermostats only | 10, 11, 12, 17 | Opus 5.5, high | Opus 5.5, high | Tests across the simulator, the controller, first-run setup and the dashboard, and the owner's first day with real devices depends on the guides being right |
 | 19 | FRITZ! room sensor and window contact | 18 | Opus 5.5, high | Opus 5.5, high | The fake FRITZ!Box has to show what a real one shows for two more devices. Later |
 | 20 | The system on ARM64 | 16, 17 | Opus 5.5, high | Opus 5.5, high | Pipeline structure again, on a second kind of runner whose limits have to be found out first |
+| 21 | A simulated Shelly and garage door | 3, 6, 18, 20 | Opus 5.5, high | Opus 5.5, high | Protocol fidelity decides what the tests are worth, as for work package 3. Planned |
+| 22 | The garage door | 21 | Opus 5.5, extra-high | Fable 5.2, high | It moves a door: every rule is a safety rule. Planned |
 
-Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases.
+Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21 and 22 run one after the other: 22 builds on the simulated device and starts once 21 is merged.
 
 ### Shared files
 
@@ -556,6 +558,66 @@ A new variable and the fallback channel change contracts: concept sections 4.2 a
 - The pull request has a table: each check, whether it ran on ARM64, and the time it took on each processor.
 
 **Paths:** `.github/workflows/` (a new workflow, and `e2e.yml` only for what lets one definition run on both runners), `.github/actions/`, `tests/e2e/` (only where a script or test assumes x86-64), `compose.yaml` and `ops/` (only a start period or timeout that a measurement shows to be too short), `scripts/provision-host.sh` (only a defect found), `CLAUDE.md`, the "Shared files" section of this document, `docs/hardware.md`, `docs/install.md`, `docs/operations.md`, `docs/hardware-acceptance.md` (section 6).
+
+---
+
+## WP21 — A simulated Shelly and garage door
+
+**Goal.** Home Assistant's real Shelly integration talks to a simulated Shelly 1 Gen4 that has a garage door behind it, so that everything work package 22 builds is tested before it reaches the real door (concept sections 8 and 13, requirements R3 and R7).
+
+**Background.** The owner's garage door opener, a Hörmann SupraMatic E of series 2, is to be driven by a Shelly 1 Gen4 wired to its push-button terminals, with a wired reed contact on the Shelly's input (concept section 13.1). Nothing of this is in the repository. Home Assistant's Shelly integration at the pinned version requires `aioshelly==13.34.1`, which the development environment does not install: the test library brings Home Assistant without the requirements of its integrations, which is why `paho-mqtt` and `pyfritzhome` are pinned by hand and checked by `make versions`. The integration also depends on other integrations of Home Assistant, Bluetooth among them. No real Shelly 1 Gen4 has been seen: what it reports is known from Shelly's documentation and from the client library only.
+
+**Deliverables**
+
+- `aioshelly` in the `dev` group at exactly the version Home Assistant requires, checked by `make versions` as the other two client libraries are.
+- **The simulated Shelly**, in `sim/`. It answers what `aioshelly` at the pinned version asks of a device of this generation and what the Shelly integration needs to set up a Shelly 1 Gen4 and to keep it: the device's description, its configuration, its status, the changes it pushes, and the command that switches the relay. With and without a device password, because the guide will tell the owner to set one. Transcribed from Shelly's API documentation and from `aioshelly`'s source, each cited in `sim/README.md` as for the other simulators, with the known differences listed. Which values are from documentation and which are assumed is stated, and `docs/hardware-acceptance.md` gets a point for recording the real device's answers, so that the simulator can be corrected from them.
+- **The settings that matter for a door**, each settable in the home's description and through the control API, because work package 22 has to show what happens with each wrong one: whether the input is detached from the relay, what the relay does when power returns (off, on, as before), and after how long it switches off by itself.
+- **The door model** behind it: with each impulse (the relay closing; a relay that stays closed is one impulse) the next step of open, stop, close, stop; a travel time; the contact, closed only while the door is completely closed; a door that is locked and does not move; an impulse from the remote, sent through the control API, which the Shelly does not see. The opener's sequence is taken from Hörmann's manual for the series, cited; what the manual does not settle is configurable and listed as open.
+- **What can happen to the device**, through the control API: it loses the Wi-Fi and returns; it loses power and returns, with what its setting then does to the relay and so to the door; the contact's wire breaks.
+- **The home's description** gains an optional garage door, and the demo home has one. `cave demo` sets the Shelly integration up against the simulated device through a setting that only the demo passes, as it does for its presence switch. `.env` and a real home's first-run setup do not change: on a real home the owner adds the device in Home Assistant's UI, which work package 22's guide describes.
+- **Tests.**
+  - In `tests/sim/`: the real `aioshelly` client against the simulated device, as `tests/sim/test_fritzbox.py` drives the real `pyfritzhome`.
+  - Device tests through Home Assistant's real Shelly integration, in-process: which entities appear for the relay and for the input (their IDs are recorded, because work package 22's guide and validator rely on them), an impulse seen as on and then off, a change of the contact reaching Home Assistant and how (pushed or asked for, and within what time), unavailable and back, the device password. The device is in the device matrix with its own capabilities. Replacing the integration's client by a mock is not a device test: the point is the real client against the simulated device. If the integration cannot be set up in-process as it is, the pull request says what stood in the way and how it was solved.
+  - End to end: the demo's first run sets the device up, and an impulse sent through Home Assistant moves the simulated door and the contact follows. The pull request says what the job takes before and after.
+- `sim/README.md`, `docs/devices.md`, `docs/demo.md`.
+
+**Acceptance**
+
+- Each behaviour of the simulated device and of the door model has a test that fails when the behaviour is broken; the pull request lists the breakages tried.
+- The device matrix shows the Shelly without a finding, or with findings that are named, each with an issue.
+- The pipeline is green, with the end-to-end job and the ARM64 run, which starts because the simulator's image and `uv.lock` change.
+
+**Paths:** `sim/`, `compose.sim.yaml`, `tests/sim/`, `tests/devices/`, `tests/demo/`, `tests/e2e/`, `tools/bootstrap.py` and `ops/cave_ops/commands/demo.py` (only the demo's setting, with their tests), `ops/cave_ops/versioncheck.py` with its tests, `pyproject.toml`, `uv.lock`. Shared: `sim/README.md`, `docs/devices.md`, `docs/demo.md`, `docs/hardware-acceptance.md` (the one new point).
+
+---
+
+## WP22 — The garage door
+
+**Goal.** The owner sees the garage door in the dashboard and the app, opens and closes it from there, and it opens by itself when they arrive by car, under the rules of concept section 13 and nothing else (requirement R10).
+
+**Background.** This is the first thing in the system that moves something a person or a car can stand under, and the first that acts on a phone's whereabouts. Every rule of concept section 13.3 is therefore a safety rule: a test for each, the impulses counted exactly in every test as the thermostats' commands are, and no rule left to a setting of the device alone.
+
+**Deliverables**
+
+- **The logic**, as a custom integration of its own, `cave_garage`, next to `cave_heating` under `custom_components/` (not part of `cave_heating`, which stays about heating): the cover entity, the switch for arrival opening, the problem sensor, and rules G1 to G8 and the arrival rule of concept section 13.4. Unit tests with simulated time, one or more for every rule and for every clause of the arrival rule.
+- **Its configuration** (concept section 13.5): optional, versioned, validated completely by `./cave apply` with each error named by its field; an applied copy as for `heating.yaml`; and `cave update` checks the applied copy against a new release before it stops anything, as it does for `heating.yaml`. A home that configures no garage door has nothing of it. The pull request writes the file, its keys, the entity IDs and the services into concept section 13.5, and `CLAUDE.md` and the top of this document then name that subsection among the contract sections.
+- **In the stack:** the integration mounted and enabled as `cave_heating` is (`compose.yaml`, `homeassistant/configuration.yaml`), checked by hassfest and mypy.
+- **The card** on the dashboard, generated by `apply`: the door's state, opening and closing each behind a confirmation, the switch for arrival opening, the problem sensor. No card without a configured door.
+- **The notifications** of G8, through `script.cave_notify`, in the notification package or the integration, whichever keeps each testable; the pull request says where and why.
+- **Device tests** with the integration on top of Home Assistant's real Shelly integration and the simulated device of work package 21: every rule again, and what only the device can show: each wrong setting of the Shelly (G7), the device unreachable and back, power lost and back, the remote used behind the system's back, the locked door, the broken contact wire.
+- **End to end** on the demo: opening and closing through Home Assistant; the arrival rule opens once and not twice; Home Assistant restarted with the door closed and with it open, and the simulated device received no impulse (G6); the browser check shows the card.
+- **The guide**, a document of its own in `docs/` for the garage door, in the order the owner works: check the Wi-Fi in the garage; set the Shelly up on the table before it touches the opener (Wi-Fi, firmware, cloud off, password, input detached, relay off when power returns, off by itself after a second) and try each setting there; pull the opener's plug and wire it; mount the contact, with what a steel door means for it; add the device in Home Assistant; describe the door and apply; do the checklist; set up the phone for the arrival rule with both documented arrival entities and what each depends on; only then switch arrival opening on. Every statement about the opener and the Shelly has its source in Hörmann's or Shelly's documentation, or is marked as not confirmed without the hardware. What the opener's manual says about operating the door out of sight is quoted with its source, next to G3.
+- `README.md`, `docs/install.md` (that the garage door is optional and where its guide is), `docs/dashboard-and-notifications.md`, `docs/operations.md` (that an update, a rollback and a restore send no impulse, and that the backup contains the door's configuration), and a new section of `docs/hardware-acceptance.md` for the real door: the Shelly's settings tried on the table, the voltage at the opener's terminal, power cut and return with the door closed, the contact's two states, the time Home Assistant needs to see a change, each rule once on the real door, and the arrival rule tried with arrival opening on while someone stands at the door.
+
+**Acceptance**
+
+- For every rule G1 to G8 and every clause of the arrival rule, a test that fails when the rule is broken; the pull request has the table of rules, tests and breakages tried.
+- Every test asserts the exact number of impulses the simulated device received.
+- A home without a configured garage door has no entity, card or notification of it, shown by a test.
+- G6 is shown in-process and end to end for a restart. For an update, a rollback and a restore the pull request says by what they do to Home Assistant why the restart tests cover them, or adds what is missing.
+- The pipeline is green with the device matrix, the end-to-end job, the server rehearsal and the ARM64 run, which start because `compose.yaml` changes.
+
+**Paths:** the new integration `cave_garage` under `custom_components/`, `compose.yaml`, `homeassistant/configuration.yaml`, `homeassistant/packages/`, `tools/render_dashboard.py`, `ops/cave_ops/commands/apply.py` and what `update` uses to check an applied copy, `sim/demo/`, `tests/` (a directory for the integration with its own `conftest.py`, `tests/devices/`, `tests/packages/`, `tests/tools/`, `tests/ops/`, `tests/demo/`, `tests/e2e/`, `tests/docs/`), the new guide for the garage door in `docs/`. Shared: `docs/concept.md` (section 13.5, and what else of section 13 the build shows to be wrong, each named in the pull request), `CLAUDE.md`, the top of this document, `README.md`, `docs/install.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `docs/hardware-acceptance.md`, `.github/workflows/ci.yml` and `Makefile` only where hassfest, mypy or the tests have to be told about the second integration.
 
 ---
 

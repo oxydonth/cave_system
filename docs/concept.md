@@ -5,13 +5,13 @@
 | Status | Proposed, third revision after review. Becomes binding when this pull request is merged. |
 | Date | 2026-11-15 |
 | Owner | Max Bielka |
-| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. |
+| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). |
 
 How the build is split up is in [work-packages.md](work-packages.md).
 
 ## 1. What we are building
 
-A home automation system for a flat in Germany that runs entirely on a small server at home. Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home. Home Assistant provides the device support, the web UI and the phone apps. This repository provides everything around it: the deployment, the heating logic, the dashboard, simulated devices for testing, and the pipeline that ships tested changes to the server.
+A home automation system for a flat in Germany that runs entirely on a small server at home. Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home. The garage door is the second thing it operates (section 13). Home Assistant provides the device support, the web UI and the phone apps. This repository provides everything around it: the deployment, the heating logic, the dashboard, simulated devices for testing, and the pipeline that ships tested changes to the server.
 
 Requirements, referenced by ID in the work packages:
 
@@ -26,6 +26,7 @@ Requirements, referenced by ID in the work packages:
 | R7 | **Tested before it reaches home.** Every change runs in CI against the simulated devices. |
 | R8 | **Safe self-update.** The server pulls released versions on its own and rolls back if the new version is unhealthy. |
 | R9 | **Fails gently.** If the server is down, radiators keep their last setpoint and their built-in frost protection. A radiator that was off at that moment, because of an open window or a room switched off, stays off with frost protection only. |
+| R10 | **The garage door, safely.** The door is shown, opened and closed from the dashboard and the phone app, and opens by itself when the owner arrives by car. The system never closes it by itself, opens it by itself only under the arrival rule, and sends one impulse per command (section 13). |
 
 Out of scope for now: underfloor heating, boiler or heat-pump integration, a custom phone app, voice control, and community add-ons installed through HACS. Section 11 says how each could be added later.
 
@@ -47,7 +48,7 @@ Pinned versions at the time of writing: Home Assistant 2026.10.4 (the newest rel
 
 ## 3. Hardware
 
-Prices are German street prices from mid-November 2026 unless marked. Sources are listed in section 13.
+Prices are German street prices from mid-November 2026 unless marked. Sources are listed in section 14.
 
 ### 3.1 Recommended products
 
@@ -63,6 +64,9 @@ These are the products the system must connect to (R3). The last column says how
 | **Sonoff SNZB-04P** | Window and door contact | €10–12 | Zigbee → Zigbee2MQTT | Simulator model `SNZB-04P` |
 | **SMLIGHT SLZB-06MG24** (Ethernet/PoE) | Zigbee coordinator | €40–45 | TCP → Zigbee2MQTT | Not simulated; Zigbee2MQTT itself is replaced by the simulator |
 | **FRITZ!Box** (already owned) | Router, presence, VPN, DECT base | — | "FRITZ!Box Tools" and "FRITZ!SmartHome" integrations | Smart-home API faked; presence replaced by a test entity |
+| **Shelly 1 Gen4** | Presses the garage door opener's push-button input with its relay; its input reads the door contact | €16–20 (the owner's research, 29 November 2026) | Wi-Fi → "Shelly" integration, on the home network | Simulated Shelly (work package 21) |
+| **Wired reed contact** (for example an MC-38) | Says whether the garage door is closed | €2–6 | Wired to the Shelly's input | The door model behind the simulated Shelly |
+| **Hörmann SupraMatic E, series 2** (already owned) | Garage door opener | — | Its terminals for an external push-button; it has no interface of its own | The door model behind the simulated Shelly |
 
 Why these:
 
@@ -398,6 +402,7 @@ The pairing guide gives the exact entries per model. A FRITZ! dial turned all th
 
 - **Home Assistant frontend** on port 8123: its own overview dashboards, device pages, history and settings.
 - **Heating dashboard** at `/cave-heating`, generated from the applied `heating.yaml` by `./cave apply`, so it cannot drift from the room configuration. One card per room with target, preset, resume button, temperature and humidity history, window state and the reason; a header with home mode, away temperature and who is home; a maintenance view with the battery levels of all battery-powered devices, unavailable devices and each room's problem sensor. It uses built-in cards only, so there is no third-party frontend code.
+- **The garage door's card**, generated by `./cave apply` when a garage door is configured (section 13): its state, opening and closing, the switch for arrival opening and the door's problem sensor.
 - **Schedules** are edited under Settings → Devices & services → Helpers, on a weekly calendar.
 - **Zigbee2MQTT's own web UI** on port 8080 is used for pairing and firmware updates.
 - **Notifications** for a low battery, a device that has gone silent, a window left open, high humidity (a prompt to air the room), a room's problem sensor, and the result of each self-update and backup. All go through one script, `script.cave_notify` (fields `title` and `message`), which always creates a persistent notification in the UI and also calls the notify action whose full name (for example `notify.mobile_app_pixel_8`) is stored in the helper `input_text.cave_notify_service`; an empty helper means no phone. The helper has no `initial` value, so what the user enters survives restarts and updates.
@@ -418,6 +423,7 @@ No hardware is needed to develop or test, and the same simulators power a demo m
 
 - A **Zigbee2MQTT stand-in** that publishes, over MQTT, the same discovery and state messages Zigbee2MQTT publishes for the TRV-ZBT, TRVZB, BTH-RA, SNZB-02P and SNZB-04P, including the settings entities of section 5.6, and reacts to the same commands. Models are described as data, so a further model is mostly a new description.
 - A **fake FRITZ!Box** that implements the session login and the smart-home HTTP API used by Home Assistant's integration, with FRITZ!Smart Thermo 302 devices. Whether a new setpoint is reported at once or only after a delay is configurable, because which of the two a real FRITZ!Box does is not yet confirmed.
+- A **simulated Shelly 1 Gen4** that answers Home Assistant's Shelly integration as the device does, with a model of the garage door behind it: the opener's sequence of open, stop, close, stop, the travel time, the contact, a door that is locked, and the remote that the Shelly does not see (work package 21).
 - A simple **room model**, so temperatures move when a valve opens or a window is opened, and a small **control API** for tests and demos: open a window, change a temperature, turn a dial, take a device offline.
 - A **demo home** used by the simulators, the demo configuration and the end-to-end tests, with timings set to seconds.
 
@@ -468,6 +474,7 @@ flowchart LR
 - Secrets are generated on the server and never committed: `.env` and the state directory are outside version control. On the development machine a hook scans commits and pushes for secrets.
 - Supply chain: pinned image versions, Actions pinned to commit hashes, workflow tokens with the minimum permissions. The server reads the public repository over HTTPS and holds no key for it; it installs only release tags whose commit is on `main`.
 - No vendor cloud is involved. Device data stays in the home.
+- Whoever can log in to Home Assistant can open the garage door. Home Assistant is reachable on the home network and through the VPN only. The Shelly's own web page gets a password, and its cloud connection stays off (section 13).
 
 ## 11. Operations and extension points
 
@@ -498,9 +505,57 @@ flowchart LR
 | A rollback after Home Assistant has migrated its database | The snapshot taken with the stack stopped is restored together with the previous release. |
 | Zigbee range in concrete buildings | Network-attached coordinator placed centrally; relay plugs; FRITZ! thermostats as the alternative. |
 | First-run setup relies on Home Assistant's onboarding and config-flow endpoints, which are not a formal public API | Exercised by the end-to-end test on every upgrade. |
+| Not confirmed without the hardware, for the garage door: the opener's terminals and what its 24 V output delivers; what a Shelly 1 Gen4 reports and does when power returns; how quickly Home Assistant sees the contact; whether the Wi-Fi reaches the garage | The guide gives each statement with its source; the hardware acceptance checklist has the checks on the real door; arrival opening is off until the owner has done them (section 13.4). |
 | GitHub Actions minutes | Free on GitHub's runners since the repository is public (23 November 2026); until then the free plan's 2,000 minutes of a private repository applied. The pipeline is kept short and superseded runs on pull requests are cancelled, which buys time now rather than money. |
 
-## 13. Sources
+## 13. Garage door
+
+Added on 30 November 2026 by the owner's decision. Work packages 21 and 22 build it; until they are merged, nothing of this section exists.
+
+### 13.1 Hardware and path
+
+The opener is a Hörmann SupraMatic E of series 2. It has a radio remote and terminals for an external push-button, and no interface of its own. A Shelly 1 Gen4 is wired to it as that push-button: its relay, which is potential-free, closes the opener's impulse input for a second. A wired reed contact on the Shelly's own input says whether the door is closed. The Shelly is powered from the opener's 24 V output, joins the home Wi-Fi, and Home Assistant's Shelly integration reaches it on the home network. Shelly's cloud is not used. The remote and the wall button keep working, also while the server is down (R9).
+
+Which terminals, which polarity and which settings of the Shelly is the owner's research of 29 November 2026 (the impulse between the opener's terminals 20 and 21, 24 V DC at terminal 5 against 20) and is not confirmed here. The guide of work package 22 gives each with its source in Hörmann's and Shelly's documentation, and the hardware acceptance checklist has the checks on the real door.
+
+### 13.2 What the system can know
+
+There is one contact, so the system knows two states: closed, and not closed. Not closed means open, stopped on the way, or moving. With each impulse the opener takes the next step of open, stop, close, stop. An impulse to a closed door opens it. What an impulse does to a door that is not closed depends on what the door did last, and the system knows that only if it sent the last impulse itself: the remote and the wall button are invisible to it.
+
+### 13.3 Rules
+
+| ID | Rule |
+|---|---|
+| G1 | **One impulse per command.** No second impulse while the door can still be moving from the last one the system sent (the travel time, a configured value), whoever asks for it. No command is repeated by the system. |
+| G2 | **The contact decides.** Opening is offered for a closed door only, closing for a door that is not closed only. After the travel time the contact says whether the command worked. If it did not (the door is locked by its bar, or it was moving and the impulse stopped it), the system says so in a notification and sends nothing further. |
+| G3 | **Never closes by itself.** No automation, timer or away rule of this system closes the door. Closing is always the command of a person. |
+| G4 | **Opens by itself only on arrival.** The one case in which the system sends an impulse without a person's command is the arrival rule of 13.4. |
+| G5 | **No state, no impulse.** While the contact's state is not known (the Shelly cannot be reached, the state is unknown, or Home Assistant has started and has no report yet), the system sends no impulse at all. |
+| G6 | **A start sends nothing.** A start or restart of Home Assistant, of the stack or of the Shelly, an update, a rollback and a restore send no impulse, and nothing that was asked for before is carried out afterwards. |
+| G7 | **The Shelly's settings are a precondition, and their absence is noticed.** The Shelly's input is detached from its relay, the relay is off when power returns, and the relay switches off by itself after one second. The system does not rely on them silently: a relay that is on without the system's command, or on for longer than a few seconds, raises the garage door's problem sensor, and while that stands the arrival rule does not open. |
+| G8 | **It says what it did.** Through `script.cave_notify` (section 6): the door was opened by the arrival rule; a command did not work; the door has not been closed for longer than a configured time (10 minutes unless configured); the Shelly has not been reachable for longer than a configured time; the problem sensor. |
+
+### 13.4 The arrival rule
+
+The door opens by itself when all of this holds at the same moment:
+
+- Arrival opening is switched on. It is a switch on the dashboard, off after the install and kept across restarts. The owner switches it on after the hardware acceptance checklist for the door.
+- The arrival entity named in the configuration has changed to home (or on) after the running system saw it away for at least a configured time (10 minutes unless configured). A state restored at a start, a change from unknown or unavailable, and a short drop do not count.
+- Every condition entity named in the configuration is on, for example the phone app's sensor that says the phone is connected to the car.
+- The contact says closed (G5).
+- The rule has not opened the door within a configured time before.
+
+Then the system sends one impulse (G1) and a notification, always. If the contact still says closed a few seconds later, a second notification says so (G2).
+
+Which entity the arrival is, is the owner's choice. Two are documented: the phone app's connection to the home Wi-Fi, which works with the internet unplugged and reaches as far as the Wi-Fi does; and the phone's zone from its location, which opens earlier but reaches the server only while the phone is connected to the VPN (section 7).
+
+### 13.5 Configuration and entities
+
+The garage door is optional. A home without one configures nothing, and then nothing of it exists: no entity, no card, no notification. `./cave apply` validates the garage door's configuration as it validates `heating.yaml`: completely, with each error named by its field, and nothing is changed while it is invalid. It then generates the door's card and reloads.
+
+Expected are a cover entity of the device class garage, a switch for arrival opening, and a problem sensor. Work package 22 decides the file, its keys, the entity IDs and the services, and writes them here. From then on this subsection is a contract like sections 5.1 and 5.2.
+
+## 14. Sources
 
 Thermostats and tests
 - [heise: the ten best radiator thermostats, 7 Nov 2026](https://www.heise.de/bestenlisten/testsieger/top-10-das-beste-heizkoerperthermostat-im-test-testsieger-heizt-ohne-cloud/1e43f3r)
