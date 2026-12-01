@@ -323,6 +323,13 @@ without a browser:
 * and it removes the integrations Home Assistant's onboarding adds by itself (Radio Browser, Google
   Translate text-to-speech, Shopping list): this system keeps nothing that reaches the internet
   when used. Only the entries onboarding created; the same integration added by you later stays.
+* and it removes the example areas its onboarding creates (Living Room, Kitchen, Bedroom) while
+  they are unused, so that only the rooms' own areas remain (the heating places each room in an
+  area named like the room). An example area stays when you changed it (its name or icon, or gave
+  it a floor, alias, picture, label, or temperature or humidity sensor), or when Home Assistant's
+  search finds something that uses it: a device or entity in it, or an automation or script aimed
+  at it. A dashboard card that names the area does not count, because the search does not look at
+  dashboards. An example area you empty later goes at the next run.
 
 It takes the one lock that `apply`, `update`, `backup` and `restore` also take. If it says that another
 command holds the lock (the nightly backup or update is running), wait for it and run it again; if it
@@ -340,7 +347,10 @@ Assistant, put the same into `.env`, or a token renewal stops with a message say
 `CAVE_HA_OWNER_USER` and `CAVE_HA_OWNER_PASSWORD` in `.env` to that account's name, user name and
 password first: the bootstrap logs in with them, and stops with a message naming the user name
 when Home Assistant refuses the login. It then also removes the Radio Browser, Google Translate and
-Shopping list entries your onboarding created.
+Shopping list entries your onboarding created. Its unused example areas go only if the browser was
+set to English: onboarding names them in the browser's language (Wohnzimmer, Küche, Schlafzimmer in
+German), and the bootstrap knows only the English names its own onboarding uses. Delete an unused
+one yourself under **Settings**, **Areas, labels & zones**.
 
 ## 9. Log in and look around
 
