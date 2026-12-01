@@ -5,19 +5,19 @@
 | Status | Proposed, third revision after review. Becomes binding when this pull request is merged. |
 | Date | 2026-11-15 |
 | Owner | Max Bielka |
-| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). |
+| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). The Midea PortaSplit air conditioner is part of the system: it cools by room temperature, on a schedule, and not while nobody is home (1 December 2026). |
 
 How the build is split up is in [work-packages.md](work-packages.md).
 
 ## 1. What we are building
 
-A home automation system for a flat in Germany that runs entirely on a small server at home. Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home. The garage door is the second thing it operates (section 13). Home Assistant provides the device support, the web UI and the phone apps. This repository provides everything around it: the deployment, the heating logic, the dashboard, simulated devices for testing, and the pipeline that ships tested changes to the server.
+A home automation system for a flat in Germany that runs entirely on a small server at home. Heating comes first: every radiator is controlled per room, on a schedule, with pauses while a window is open and a setback while nobody is home. The garage door is the second thing it operates (section 13), and a portable air conditioner that cools a room in summer the third (section 14). Home Assistant provides the device support, the web UI and the phone apps. This repository provides everything around it: the deployment, the heating logic, the dashboard, simulated devices for testing, and the pipeline that ships tested changes to the server.
 
 Requirements, referenced by ID in the work packages:
 
 | ID | Requirement |
 |---|---|
-| R1 | **Local.** Every control path works with the internet unplugged. The internet is used only to fetch updates and, optionally, for phone push notifications. |
+| R1 | **Local.** Every control path works with the internet unplugged. The internet is used only to fetch updates, optionally for phone push notifications, and once when the air conditioner is added, to fetch its local key from Midea's cloud (section 14.1). |
 | R2 | **Heating first.** Per-room radiator control with schedules, window-open pause, away setback and boost. Thermostats that accept an external temperature (Sonoff, Bosch) regulate on the room sensor instead of the sensor next to the hot radiator; FRITZ! thermostats regulate on their own sensor. |
 | R3 | **Connects to every recommended product** in section 3. Each has a simulated counterpart, device integration tests exercise each one through Home Assistant, and the same checks can be run against the real device. |
 | R4 | **Web UI.** Home Assistant's frontend plus a heating dashboard generated from the room configuration. |
@@ -27,6 +27,7 @@ Requirements, referenced by ID in the work packages:
 | R8 | **Safe self-update.** The server pulls released versions on its own and rolls back if the new version is unhealthy. |
 | R9 | **Fails gently.** If the server is down, radiators keep their last setpoint and their built-in frost protection. A radiator that was off at that moment, because of an open window or a room switched off, stays off with frost protection only. |
 | R10 | **The garage door, safely.** The door is shown, opened and closed from the dashboard and the phone app, and opens by itself when the owner arrives by car. The system never closes it by itself, opens it by itself only under the arrival rule, sends one impulse per command, and stops when the door does not do what was asked (section 13). |
+| R11 | **Cooling, never against the heating.** A portable air conditioner cools a room by its temperature, on a schedule, and not while nobody is home. The system never cools a room whose radiators the heating may be heating, uses the unit for cooling and nothing else, protects its compressor with minimum run and off times, and gives way to a change made at the unit until that change ends (section 14). |
 
 Out of scope for now: underfloor heating, boiler or heat-pump integration, a custom phone app, voice control, and community add-ons installed through HACS. Section 11 says how each could be added later.
 
@@ -48,7 +49,7 @@ Pinned versions at the time of writing: Home Assistant 2026.10.4 (the newest rel
 
 ## 3. Hardware
 
-Prices are German street prices from mid-November 2026 unless marked. Sources are listed in section 14.
+Prices are German street prices from mid-November 2026 unless marked. Sources are listed in section 15.
 
 ### 3.1 Recommended products
 
@@ -67,6 +68,7 @@ These are the products the system must connect to (R3). The last column says how
 | **Shelly 1 Gen4** | Presses the garage door opener's push-button input with its relay; its input reads the door contact | €16–20 (the owner's research, 29 November 2026) | Wi-Fi → "Shelly" integration, on the home network | Simulated Shelly (work package 21) |
 | **Wired reed contact** (for example an MC-38) | Says whether the garage door is closed | €2–6 | Wired to the Shelly's input | The door model behind the simulated Shelly |
 | **Hörmann SupraMatic E, series 2** (already owned) | Garage door opener | — | Its terminals for an external push-button; it has no interface of its own | The door model behind the simulated Shelly |
+| **Midea PortaSplit** (already owned) | Portable split air conditioner that cools one room in summer | — | Wi-Fi → Home Assistant's own "Midea" integration, on the home network (port 6444/TCP) | Simulated PortaSplit (work package 24) |
 
 Why these:
 
@@ -403,6 +405,7 @@ The pairing guide gives the exact entries per model. A FRITZ! dial turned all th
 - **Home Assistant frontend** on port 8123: its own overview dashboards, device pages, history and settings.
 - **Heating dashboard** at `/cave-heating`, generated from the applied `heating.yaml` by `./cave apply`, so it cannot drift from the room configuration. One card per room with target, preset, resume button, temperature and humidity history, window state and the reason; a header with home mode, away temperature and who is home; a maintenance view with the battery levels of all battery-powered devices, unavailable devices and each room's problem sensor. It uses built-in cards only, so there is no third-party frontend code.
 - **The garage door's card**, generated by `./cave apply` when a garage door is configured (section 13): its state, opening, closing where section 13 allows it, the switch for arrival opening and the door's problem sensor.
+- **The cooling card**, generated by `./cave apply` for each cooled room when one is configured (section 14): the room's temperature, the cooling target, whether the unit cools and why, the resume button and the problem sensor.
 - **Schedules** are edited under Settings → Devices & services → Helpers, on a weekly calendar.
 - **Zigbee2MQTT's own web UI** on port 8080 is used for pairing and firmware updates.
 - **Notifications** for a low battery, a device that has gone silent, a window left open, high humidity (a prompt to air the room), a room's problem sensor, and the result of each self-update and backup. All go through one script, `script.cave_notify` (fields `title` and `message`), which always creates a persistent notification in the UI and also calls the notify action whose full name (for example `notify.mobile_app_pixel_8`) is stored in the helper `input_text.cave_notify_service`; an empty helper means no phone. The helper has no `initial` value, so what the user enters survives restarts and updates.
@@ -424,6 +427,7 @@ No hardware is needed to develop or test, and the same simulators power a demo m
 - A **Zigbee2MQTT stand-in** that publishes, over MQTT, the same discovery and state messages Zigbee2MQTT publishes for the TRV-ZBT, TRVZB, BTH-RA, SNZB-02P and SNZB-04P, including the settings entities of section 5.6, and reacts to the same commands. Models are described as data, so a further model is mostly a new description.
 - A **fake FRITZ!Box** that implements the session login and the smart-home HTTP API used by Home Assistant's integration, with FRITZ!Smart Thermo 302 devices. Whether a new setpoint is reported at once or only after a delay is configurable, because which of the two a real FRITZ!Box does is not yet confirmed.
 - A **simulated Shelly 1 Gen4** that answers Home Assistant's Shelly integration as the device does, with a model of the garage door behind it: the opener's sequence of open, stop, close, stop, the travel time, the contact and the ways it can be wrong, a door that is locked, and the remote that the Shelly does not see (work package 21).
+- A **simulated Midea PortaSplit** that answers Home Assistant's Midea integration on the local network as the unit does: discovery, the encrypted connection with its token and key, the air conditioner's messages and the changes it pushes, with a model of the unit behind it: its own regulation, the compressor's protection delay, the remote that the system sees only as a report, and the ways it can be wrong (work package 24).
 - A simple **room model**, so temperatures move when a valve opens or a window is opened, and a small **control API** for tests and demos: open a window, change a temperature, turn a dial, take a device offline.
 - A **demo home** used by the simulators, the demo configuration and the end-to-end tests, with timings set to seconds.
 
@@ -475,6 +479,7 @@ flowchart LR
 - Supply chain: pinned image versions, Actions pinned to commit hashes, workflow tokens with the minimum permissions. The server reads the public repository over HTTPS and holds no key for it; it installs only release tags whose commit is on `main`.
 - No vendor cloud is involved. Device data stays in the home.
 - Whoever can log in to Home Assistant can open the garage door. Home Assistant is reachable on the home network and through the VPN only. The Shelly's own web page gets a password, and its cloud connection stays off (section 13).
+- The air conditioner's local token and key are stored in Home Assistant's state and therefore in every backup: whoever has them and reaches the unit on the network controls it. They are never printed, and Home Assistant's diagnostics leave them out. The unit itself keeps the connection to Midea's cloud that its Wi-Fi module was built for, unless the owner decides otherwise (sections 14.1 and 14.6).
 
 ## 11. Operations and extension points
 
@@ -506,6 +511,9 @@ flowchart LR
 | Zigbee range in concrete buildings | Network-attached coordinator placed centrally; relay plugs; FRITZ! thermostats as the alternative. |
 | First-run setup relies on Home Assistant's onboarding and config-flow endpoints, which are not a formal public API | Exercised by the end-to-end test on every upgrade. |
 | Not confirmed without the hardware, for the garage door: the opener's terminals and what its 24 V output delivers; what a Shelly 1 Gen4 reports and does when power returns; how quickly Home Assistant sees the contact; whether the Wi-Fi reaches the garage; whether the door has a light barrier; whether the phone reports the car connection in time | The guide gives each statement with its source; the hardware acceptance checklist has the checks on the real door; arrival opening is off until the owner has done them, and the door counts as having no light barrier until checked (sections 13.3 and 13.4). |
+| Midea stops issuing the token and key that a PortaSplit needs for local control | A unit that is set up keeps working: the token and key do not expire and are in every backup. Only adding the unit again, after a factory reset or on a new account, would need the cloud. The way without any cloud is an ESPHome board in place of the unit's Wi-Fi module (section 14.1). |
+| Home Assistant's Midea integration is young (since 2026.8) and has open issues for the PortaSplit | The simulated PortaSplit, device tests at the pinned version, one command at a time (C10), the hardware acceptance checklist, and the next Home Assistant upgrade. If the real unit fails with it, Midea Smart AC is the fallback, with the work its installation needs (section 14.1). |
+| Not confirmed without the unit, for cooling: what it does when power returns; what it reports when its water tank is full or its compressor protection holds a start; the temperature step it accepts; how quickly a change at the remote reaches Home Assistant; how its own temperature reading compares with the room | The simulated unit makes each configurable; the checklist of work package 26 has the checks on the real unit (section 14.2). |
 | GitHub Actions minutes | Free on GitHub's runners since the repository is public (23 November 2026); until then the free plan's 2,000 minutes of a private repository applied. The pipeline is kept short and superseded runs on pull requests are cancelled, which buys time now rather than money. |
 
 ## 13. Garage door
@@ -564,7 +572,7 @@ The garage door is optional. A home without one configures nothing, and then not
 
 Expected are a cover entity of the device class garage, a switch for arrival opening, a problem sensor, and the means for a person to clear a problem. Work package 22 decides the file, its keys, the entity IDs and the services, and writes them here. From then on this subsection is a contract like sections 5.1 and 5.2.
 
-## 14. Sources
+## 15. Sources
 
 Thermostats and tests
 - [heise: the ten best radiator thermostats, 7 Nov 2026](https://www.heise.de/bestenlisten/testsieger/top-10-das-beste-heizkoerperthermostat-im-test-testsieger-heizt-ohne-cloud/1e43f3r)
