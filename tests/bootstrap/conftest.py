@@ -132,6 +132,7 @@ async def home(
         "person",
         "file_upload",
         "network",
+        "search",  # loaded by the frontend at home; the bootstrap asks it what uses an area
     ):
         assert await async_setup_component(hass, domain, {})
     for domain in ONBOARDING_ENTRIES:  # stand-ins, so that their entries can be removed

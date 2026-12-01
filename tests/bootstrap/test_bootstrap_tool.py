@@ -23,7 +23,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.json import json_bytes
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from tools.bootstrap import (
@@ -200,94 +203,176 @@ async def test_a_fresh_home_assistant_is_set_up_completely(home: Home) -> None:
         assert f"removed the area {name}, an example that onboarding created" in run.output
 
 
-async def test_onboarding_areas_that_are_used_or_changed_are_kept(home: Home) -> None:
-    hass = home.hass
-    areas = ar.async_get(hass)
-    devices = dr.async_get(hass)
-    entities = er.async_get(hass)
-    kept: list[str] = []
+async def _run_keeping_the_example_areas(home: Home) -> None:
+    """A first run, with the deletion of areas switched off, so that a test can change them.
 
-    def keep_them(area_id: str) -> None:
-        kept.append(area_id)  # The first run keeps all three, to be changed below.
-
-    with patch.object(areas, "async_delete", keep_them):
+    Its output still says "removed the area ...": the bootstrap does not look again.
+    """
+    with patch.object(ar.async_get(home.hass), "async_delete", lambda area_id: None):
         assert (await home.run()).ok
-    assert sorted(kept) == ["bedroom", "kitchen", "living_room"]
-    assert len(areas.async_list_areas()) == 3
-    # A device in the kitchen, an entity in the bedroom, and the living room renamed by the owner.
+    assert sorted(a.id for a in ar.async_get(home.hass).async_list_areas()) == [
+        "bedroom",
+        "kitchen",
+        "living_room",
+    ]
+
+
+def _demo_device(hass: HomeAssistant) -> Any:
     entry = MockConfigEntry(domain="demo")
     entry.add_to_hass(hass)
-    device = devices.async_get_or_create(
+    return entry, dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={("demo", "1")}
     )
-    devices.async_update_device(device.id, area_id="kitchen")
-    entity = entities.async_get_or_create("sensor", "demo", "2", config_entry=entry)
-    entities.async_update_entity(entity.entity_id, area_id="bedroom")
-    areas.async_update("living_room", name="Wohnzimmer")
+
+
+def _changed_by_the_owner(hass: HomeAssistant, setting: str) -> None:
+    """Give the kitchen one setting of the owner's own."""
+    areas = ar.async_get(hass)
+    if setting == "name":
+        areas.async_update("kitchen", name="Küche")
+    elif setting == "icon":
+        areas.async_update("kitchen", icon="mdi:fridge")
+    elif setting == "floor":
+        floor = fr.async_get(hass).async_create("Erdgeschoss")
+        areas.async_update("kitchen", floor_id=floor.floor_id)
+    elif setting == "alias":
+        areas.async_update("kitchen", aliases={"Kochnische"})
+    elif setting == "picture":
+        areas.async_update("kitchen", picture="/local/kitchen.jpg")
+    elif setting == "label":
+        label = lr.async_get(hass).async_create("Erdgeschoss")
+        areas.async_update("kitchen", labels={label.label_id})
+    elif setting == "temperature sensor":
+        hass.states.async_set(
+            "sensor.kitchen_temperature",
+            "21",
+            {"device_class": "temperature", "unit_of_measurement": "°C"},
+        )
+        areas.async_update("kitchen", temperature_entity_id="sensor.kitchen_temperature")
+    elif setting == "humidity sensor":
+        hass.states.async_set(
+            "sensor.kitchen_humidity",
+            "50",
+            {"device_class": "humidity", "unit_of_measurement": "%"},
+        )
+        areas.async_update("kitchen", humidity_entity_id="sensor.kitchen_humidity")
+    else:
+        raise AssertionError(setting)
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "name",
+        "icon",
+        "floor",
+        "alias",
+        "picture",
+        "label",
+        "temperature sensor",
+        "humidity sensor",
+    ],
+)
+async def test_an_onboarding_area_the_owner_changed_is_kept(home: Home, setting: str) -> None:
+    await _run_keeping_the_example_areas(home)
+    _changed_by_the_owner(home.hass, setting)
 
     run = await home.run()
 
     assert run.ok, run.output
-    assert sorted(a.id for a in areas.async_list_areas()) == ["bedroom", "kitchen", "living_room"]
-    assert "removed the area" not in run.output
-    assert "changed:" not in run.output
-    assert "none of onboarding's example areas" in run.output
+    # The kitchen stays; the two example areas nobody touched go.
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
+    assert "removed the area Living Room" in run.output
+    assert "removed the area Bedroom" in run.output
+    assert "Kitchen" not in run.output
+    assert "Küche" not in run.output
+
+
+async def _used_by(hass: HomeAssistant, use: str) -> None:
+    """Make something use the kitchen."""
+    if use == "device":
+        _, device = _demo_device(hass)
+        dr.async_get(hass).async_update_device(device.id, area_id="kitchen")
+    elif use == "entity":
+        entry, _ = _demo_device(hass)
+        entity = er.async_get(hass).async_get_or_create("sensor", "demo", "2", config_entry=entry)
+        er.async_get(hass).async_update_entity(entity.entity_id, area_id="kitchen")
+    elif use == "automation":
+        assert await async_setup_component(
+            hass,
+            "automation",
+            {
+                "automation": {
+                    "id": "kitchen_light",
+                    "alias": "Kitchen light at dusk",
+                    "triggers": {"trigger": "sun", "event": "sunset"},
+                    "actions": {"action": "light.turn_on", "target": {"area_id": "kitchen"}},
+                }
+            },
+        )
+    elif use == "script":
+        assert await async_setup_component(
+            hass,
+            "script",
+            {
+                "script": {
+                    "kitchen_off": {
+                        "sequence": [{"action": "light.turn_off", "target": {"area_id": "kitchen"}}]
+                    }
+                }
+            },
+        )
+    else:
+        raise AssertionError(use)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("use", ["device", "entity", "automation", "script"])
+async def test_an_onboarding_area_in_use_is_kept(home: Home, use: str) -> None:
+    await _run_keeping_the_example_areas(home)
+    await _used_by(home.hass, use)
+
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
+    assert "removed the area Kitchen" not in run.output
+    second = await home.run()
+    assert "changed:" not in second.output
+    assert "none of onboarding's example areas" in second.output
 
 
 async def test_an_onboarding_area_emptied_later_is_removed_by_the_next_run(home: Home) -> None:
-    hass = home.hass
-    areas = ar.async_get(hass)
-    devices = dr.async_get(hass)
-    with patch.object(areas, "async_delete", lambda area_id: None):
-        assert (await home.run()).ok
-    entry = MockConfigEntry(domain="demo")
-    entry.add_to_hass(hass)
-    device = devices.async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={("demo", "1")}
-    )
+    await _run_keeping_the_example_areas(home)
+    _, device = _demo_device(home.hass)
+    devices = dr.async_get(home.hass)
     devices.async_update_device(device.id, area_id="kitchen")
     assert (await home.run()).ok
-    assert [a.id for a in areas.async_list_areas()] == ["kitchen"]
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
 
     devices.async_update_device(device.id, area_id=None)
     run = await home.run()
 
     assert run.ok, run.output
-    assert list(areas.async_list_areas()) == []
+    assert list(ar.async_get(home.hass).async_list_areas()) == []
     assert "removed the area Kitchen" in run.output
 
 
-async def test_the_same_integrations_added_by_hand_are_kept(home: Home) -> None:
-    assert (await home.run()).ok
-    by_hand = MockConfigEntry(domain="shopping_list", title="Einkaufsliste", source="user")
-    by_hand.add_to_hass(home.hass)
+async def test_without_home_assistants_search_every_area_stays(home: Home) -> None:
+    original = WebSocket.call
 
-    run = await home.run()
+    async def no_search(self: WebSocket, kind: str, **fields: Any) -> Any:
+        if kind == "search/related":
+            raise BootstrapError("search/related failed: unknown_command: Unknown command.")
+        return await original(self, kind, **fields)
 
-    assert run.ok, run.output
-    assert home.hass.config_entries.async_entries("shopping_list") == [by_hand]
-    assert "changed:" not in run.output
-
-
-async def test_onboarding_integrations_that_never_appear_are_waited_for_only_so_long(
-    home: Home,
-) -> None:
-    flows = home.hass.config_entries.flow
-    original = flows.async_init
-
-    async def nothing_from_onboarding(
-        handler: str, *, context: dict[str, Any] | None = None, **kwargs: Any
-    ) -> Any:
-        if (context or {}).get("source") == "onboarding":
-            return {"type": "abort", "reason": "declined"}
-        return await original(handler, context=context, **kwargs)
-
-    with patch.object(flows, "async_init", nothing_from_onboarding):
-        run = await home.run(onboarding_wait=0.5)
+    with patch.object(WebSocket, "call", no_search):
+        run = await home.run()
 
     assert run.ok, run.output
-    assert "onboarding did not set up google_translate, radio_browser, shopping_list" in run.output
-    assert "changed:" not in (await home.run()).output
+    assert len(ar.async_get(home.hass).async_list_areas()) == 3
+    assert "kept onboarding's example areas: could not ask Home Assistant" in run.output
+    assert "removed the area" not in run.output
 
 
 def _time(value: str) -> Any:

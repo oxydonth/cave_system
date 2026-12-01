@@ -795,15 +795,15 @@ class Bootstrap:
     async def remove_onboarding_areas(self, ws: WebSocket) -> None:
         """Remove the example areas that onboarding's user step creates, while they are unused.
 
-        An area is removed only while it is exactly as onboarding made it (its area ID, its
-        English name and its icon, no floor, alias or picture) and no device and no entity is
-        in it. An area with something in it stays, also when it is onboarding's: a room named
-        like it (``suggested_area``) or a device the owner placed there uses it.
+        An area is removed only while it is exactly as onboarding made it: its area ID, its name
+        in ``ONBOARDING_LANGUAGE`` and its icon, and none of the settings the owner can give an
+        area (floor, alias, picture, label, temperature or humidity sensor). And only while
+        Home Assistant's search (``search/related``, which the frontend loads) finds nothing
+        related to it: no device, no entity, no automation and no script. So a room named like
+        it (``suggested_area``) or anything the owner placed there or aimed at it keeps it.
+        Dashboards are not searched. If the search cannot be asked, every area stays.
         """
         areas = await ws.call("config/area_registry/list")
-        devices = await ws.call("config/device_registry/list")
-        entities = await ws.call("config/entity_registry/list")
-        used = {item.get("area_id") for item in [*devices, *entities]}
         untouched = [
             area
             for area in areas
@@ -811,8 +811,22 @@ class Bootstrap:
             and area.get("floor_id") is None
             and not area.get("aliases")
             and area.get("picture") is None
+            and not area.get("labels")
+            and area.get("temperature_entity_id") is None
+            and area.get("humidity_entity_id") is None
         ]
-        unused = [area for area in untouched if area["area_id"] not in used]
+        unused = []
+        for area in untouched:
+            try:
+                related = await ws.call("search/related", item_type="area", item_id=area["area_id"])
+            except BootstrapError as error:
+                self.out.say(
+                    f"  note:    kept onboarding's example areas: could not ask Home Assistant "
+                    f"what uses them ({error})"
+                )
+                return
+            if not any(related.values()):
+                unused.append(area)
         if not unused:
             names = ", ".join(name for name, _ in ONBOARDING_AREAS.values())
             self.out.unchanged(f"none of onboarding's example areas ({names}) is left unused")
