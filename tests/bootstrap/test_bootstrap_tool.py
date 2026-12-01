@@ -20,8 +20,13 @@ import aiohttp
 import pytest
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.json import json_bytes
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from tools.bootstrap import (
@@ -105,6 +110,7 @@ async def snapshot(home: Home) -> dict[str, Any]:
         ),
         "flows": hass.config_entries.flow.async_progress(),
         "schedules": timetables,
+        "areas": sorted((a.id, a.name, a.icon) for a in ar.async_get(hass).async_list_areas()),
         "token_file": (token_file.read_text(), info.st_mode, info.st_uid, info.st_mtime_ns),
     }
 
@@ -190,6 +196,11 @@ async def test_a_fresh_home_assistant_is_set_up_completely(home: Home) -> None:
     for domain in ("radio_browser", "google_translate", "shopping_list"):
         assert hass.config_entries.async_entries(domain) == []
         assert f"removed {domain} (" in run.output
+    # So are the example areas onboarding created (Living Room, Kitchen, Bedroom): nothing is in
+    # them, and each room has an area of its own.
+    assert list(ar.async_get(hass).async_list_areas()) == []
+    for name in ("Living Room", "Kitchen", "Bedroom"):
+        assert f"removed the area {name}, an example that onboarding created" in run.output
 
 
 async def test_the_same_integrations_added_by_hand_are_kept(home: Home) -> None:
@@ -223,6 +234,178 @@ async def test_onboarding_integrations_that_never_appear_are_waited_for_only_so_
     assert run.ok, run.output
     assert "onboarding did not set up google_translate, radio_browser, shopping_list" in run.output
     assert "changed:" not in (await home.run()).output
+
+
+async def _run_keeping_the_example_areas(home: Home) -> None:
+    """A first run, with the deletion of areas switched off, so that a test can change them.
+
+    Its output still says "removed the area ...": the bootstrap does not look again.
+    """
+    with patch.object(ar.async_get(home.hass), "async_delete", lambda area_id: None):
+        assert (await home.run()).ok
+    assert sorted(a.id for a in ar.async_get(home.hass).async_list_areas()) == [
+        "bedroom",
+        "kitchen",
+        "living_room",
+    ]
+
+
+def _demo_device(hass: HomeAssistant) -> Any:
+    entry = MockConfigEntry(domain="demo")
+    entry.add_to_hass(hass)
+    return entry, dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("demo", "1")}
+    )
+
+
+def _changed_by_the_owner(hass: HomeAssistant, setting: str) -> None:
+    """Give the kitchen one setting of the owner's own."""
+    areas = ar.async_get(hass)
+    if setting == "name":
+        areas.async_update("kitchen", name="Küche")
+    elif setting == "icon":
+        areas.async_update("kitchen", icon="mdi:fridge")
+    elif setting == "floor":
+        floor = fr.async_get(hass).async_create("Erdgeschoss")
+        areas.async_update("kitchen", floor_id=floor.floor_id)
+    elif setting == "alias":
+        areas.async_update("kitchen", aliases={"Kochnische"})
+    elif setting == "picture":
+        areas.async_update("kitchen", picture="/local/kitchen.jpg")
+    elif setting == "label":
+        label = lr.async_get(hass).async_create("Erdgeschoss")
+        areas.async_update("kitchen", labels={label.label_id})
+    elif setting == "temperature sensor":
+        hass.states.async_set(
+            "sensor.kitchen_temperature",
+            "21",
+            {"device_class": "temperature", "unit_of_measurement": "°C"},
+        )
+        areas.async_update("kitchen", temperature_entity_id="sensor.kitchen_temperature")
+    elif setting == "humidity sensor":
+        hass.states.async_set(
+            "sensor.kitchen_humidity",
+            "50",
+            {"device_class": "humidity", "unit_of_measurement": "%"},
+        )
+        areas.async_update("kitchen", humidity_entity_id="sensor.kitchen_humidity")
+    else:
+        raise AssertionError(setting)
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "name",
+        "icon",
+        "floor",
+        "alias",
+        "picture",
+        "label",
+        "temperature sensor",
+        "humidity sensor",
+    ],
+)
+async def test_an_onboarding_area_the_owner_changed_is_kept(home: Home, setting: str) -> None:
+    await _run_keeping_the_example_areas(home)
+    _changed_by_the_owner(home.hass, setting)
+
+    run = await home.run()
+
+    assert run.ok, run.output
+    # The kitchen stays; the two example areas nobody touched go.
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
+    assert "removed the area Living Room" in run.output
+    assert "removed the area Bedroom" in run.output
+    assert "Kitchen" not in run.output
+    assert "Küche" not in run.output
+
+
+async def _used_by(hass: HomeAssistant, use: str) -> None:
+    """Make something use the kitchen."""
+    if use == "device":
+        _, device = _demo_device(hass)
+        dr.async_get(hass).async_update_device(device.id, area_id="kitchen")
+    elif use == "entity":
+        entry, _ = _demo_device(hass)
+        entity = er.async_get(hass).async_get_or_create("sensor", "demo", "2", config_entry=entry)
+        er.async_get(hass).async_update_entity(entity.entity_id, area_id="kitchen")
+    elif use == "automation":
+        assert await async_setup_component(
+            hass,
+            "automation",
+            {
+                "automation": {
+                    "id": "kitchen_light",
+                    "alias": "Kitchen light at dusk",
+                    "triggers": {"trigger": "sun", "event": "sunset"},
+                    "actions": {"action": "light.turn_on", "target": {"area_id": "kitchen"}},
+                }
+            },
+        )
+    elif use == "script":
+        assert await async_setup_component(
+            hass,
+            "script",
+            {
+                "script": {
+                    "kitchen_off": {
+                        "sequence": [{"action": "light.turn_off", "target": {"area_id": "kitchen"}}]
+                    }
+                }
+            },
+        )
+    else:
+        raise AssertionError(use)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("use", ["device", "entity", "automation", "script"])
+async def test_an_onboarding_area_in_use_is_kept(home: Home, use: str) -> None:
+    await _run_keeping_the_example_areas(home)
+    await _used_by(home.hass, use)
+
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
+    assert "removed the area Kitchen" not in run.output
+    second = await home.run()
+    assert "changed:" not in second.output
+    assert "none of onboarding's example areas" in second.output
+
+
+async def test_an_onboarding_area_emptied_later_is_removed_by_the_next_run(home: Home) -> None:
+    await _run_keeping_the_example_areas(home)
+    _, device = _demo_device(home.hass)
+    devices = dr.async_get(home.hass)
+    devices.async_update_device(device.id, area_id="kitchen")
+    assert (await home.run()).ok
+    assert [a.id for a in ar.async_get(home.hass).async_list_areas()] == ["kitchen"]
+
+    devices.async_update_device(device.id, area_id=None)
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert list(ar.async_get(home.hass).async_list_areas()) == []
+    assert "removed the area Kitchen" in run.output
+
+
+async def test_without_home_assistants_search_every_area_stays(home: Home) -> None:
+    original = WebSocket.call
+
+    async def no_search(self: WebSocket, kind: str, **fields: Any) -> Any:
+        if kind == "search/related":
+            raise BootstrapError("search/related failed: unknown_command: Unknown command.")
+        return await original(self, kind, **fields)
+
+    with patch.object(WebSocket, "call", no_search):
+        run = await home.run()
+
+    assert run.ok, run.output
+    assert len(ar.async_get(home.hass).async_list_areas()) == 3
+    assert "kept onboarding's example areas: could not ask Home Assistant" in run.output
+    assert "removed the area" not in run.output
 
 
 def _time(value: str) -> Any:

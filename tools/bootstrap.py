@@ -75,6 +75,15 @@ ONBOARDING_LANGUAGE = "en"
 # What onboarding's core_config step sets up by itself, besides `met` (which declines without a
 # home location): radio_browser and google_translate reach the internet when used.
 ONBOARDING_INTEGRATIONS = ("radio_browser", "google_translate", "shopping_list")
+# The example areas that onboarding's user step creates (components/onboarding/const.py,
+# DEFAULT_AREAS): area ID, then the name in ONBOARDING_LANGUAGE (the onboarding component's
+# strings.json) and the icon. The heating places each room in an area named like the room, so
+# these would stand beside the rooms' areas.
+ONBOARDING_AREAS = {
+    "living_room": ("Living Room", "mdi:sofa"),
+    "kitchen": ("Kitchen", "mdi:stove"),
+    "bedroom": ("Bedroom", "mdi:bed"),
+}
 # Home Assistant's own settings that configuration.yaml leaves to the UI (concept section 4.2).
 UNIT_SYSTEM = "metric"
 COUNTRY = "DE"
@@ -783,6 +792,54 @@ class Bootstrap:
                 "itself; this system keeps only what it uses"
             )
 
+    async def remove_onboarding_areas(self, ws: WebSocket) -> None:
+        """Remove the example areas that onboarding's user step creates, while they are unused.
+
+        An area is removed only while it is exactly as onboarding made it: its area ID, its name
+        in ``ONBOARDING_LANGUAGE`` and its icon, and none of the settings the owner can give an
+        area (floor, alias, picture, label, temperature or humidity sensor). And only while
+        Home Assistant's search (``search/related``, which the frontend loads) finds nothing
+        related to it: no device, no entity, no automation and no script. So a room named like
+        it (``suggested_area``) or anything the owner placed there or aimed at it keeps it.
+        Dashboards are not searched. If the search cannot be asked, every area stays.
+        """
+        areas = await ws.call("config/area_registry/list")
+        untouched = [
+            area
+            for area in areas
+            if (area.get("name"), area.get("icon")) == ONBOARDING_AREAS.get(area.get("area_id"))
+            # The search below reports an area's floor and labels as related as well; they are
+            # checked here too, so that "as onboarding made it" does not depend on the search.
+            and area.get("floor_id") is None
+            and not area.get("aliases")
+            and area.get("picture") is None
+            and not area.get("labels")
+            and area.get("temperature_entity_id") is None
+            and area.get("humidity_entity_id") is None
+        ]
+        unused = []
+        for area in untouched:
+            try:
+                related = await ws.call("search/related", item_type="area", item_id=area["area_id"])
+            except BootstrapError as error:
+                self.out.say(
+                    f"  note:    kept onboarding's example areas: could not ask Home Assistant "
+                    f"what uses them ({error})"
+                )
+                return
+            if not any(related.values()):
+                unused.append(area)
+        if not unused:
+            names = ", ".join(name for name, _ in ONBOARDING_AREAS.values())
+            self.out.unchanged(f"none of onboarding's example areas ({names}) is left unused")
+            return
+        for area in unused:
+            await ws.call("config/area_registry/delete", area_id=area["area_id"])
+            self.out.changed(
+                f"removed the area {area['name']}, an example that onboarding created by itself "
+                "and nothing is in; each room has an area of its own"
+            )
+
     # --- 5. the script token
     async def ensure_token(self, ws: WebSocket, stored: StoredToken) -> None:
         path = self.settings.token_file
@@ -1399,6 +1456,7 @@ class Bootstrap:
                 await self.ensure_schedules(ws, session.access_token)
                 await self.ensure_switches(ws, session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
+                await self.remove_onboarding_areas(ws)
                 await self.ensure_fritz(ws, session.access_token)
         finally:
             await self.close_session(session)
