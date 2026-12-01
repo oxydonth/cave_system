@@ -350,7 +350,7 @@ when Home Assistant refuses the login. It then also removes the Radio Browser, G
 Shopping list entries your onboarding created. Its unused example areas go only if the browser was
 set to English: onboarding names them in the browser's language (Wohnzimmer, Küche, Schlafzimmer in
 German), and the bootstrap knows only the English names its own onboarding uses. Delete an unused
-one yourself under **Settings**, **Areas**.
+one yourself under **Settings**, **Areas, labels & zones**.
 
 ## 9. Log in and look around
 

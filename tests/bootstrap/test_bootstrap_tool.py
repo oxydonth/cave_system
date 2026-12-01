@@ -203,6 +203,39 @@ async def test_a_fresh_home_assistant_is_set_up_completely(home: Home) -> None:
         assert f"removed the area {name}, an example that onboarding created" in run.output
 
 
+async def test_the_same_integrations_added_by_hand_are_kept(home: Home) -> None:
+    assert (await home.run()).ok
+    by_hand = MockConfigEntry(domain="shopping_list", title="Einkaufsliste", source="user")
+    by_hand.add_to_hass(home.hass)
+
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert home.hass.config_entries.async_entries("shopping_list") == [by_hand]
+    assert "changed:" not in run.output
+
+
+async def test_onboarding_integrations_that_never_appear_are_waited_for_only_so_long(
+    home: Home,
+) -> None:
+    flows = home.hass.config_entries.flow
+    original = flows.async_init
+
+    async def nothing_from_onboarding(
+        handler: str, *, context: dict[str, Any] | None = None, **kwargs: Any
+    ) -> Any:
+        if (context or {}).get("source") == "onboarding":
+            return {"type": "abort", "reason": "declined"}
+        return await original(handler, context=context, **kwargs)
+
+    with patch.object(flows, "async_init", nothing_from_onboarding):
+        run = await home.run(onboarding_wait=0.5)
+
+    assert run.ok, run.output
+    assert "onboarding did not set up google_translate, radio_browser, shopping_list" in run.output
+    assert "changed:" not in (await home.run()).output
+
+
 async def _run_keeping_the_example_areas(home: Home) -> None:
     """A first run, with the deletion of areas switched off, so that a test can change them.
 

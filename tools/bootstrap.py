@@ -808,6 +808,8 @@ class Bootstrap:
             area
             for area in areas
             if (area.get("name"), area.get("icon")) == ONBOARDING_AREAS.get(area.get("area_id"))
+            # The search below reports an area's floor and labels as related as well; they are
+            # checked here too, so that "as onboarding made it" does not depend on the search.
             and area.get("floor_id") is None
             and not area.get("aliases")
             and area.get("picture") is None
