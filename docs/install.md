@@ -323,6 +323,10 @@ without a browser:
 * and it removes the integrations Home Assistant's onboarding adds by itself (Radio Browser, Google
   Translate text-to-speech, Shopping list): this system keeps nothing that reaches the internet
   when used. Only the entries onboarding created; the same integration added by you later stays.
+* and it removes the example areas onboarding creates (Living Room, Kitchen, Bedroom) while nothing
+  is in them, so that only the rooms' own areas remain (the heating places each room in an area
+  named like the room). An example area that you renamed, gave an icon, picture, alias or floor of
+  its own, or put a device or entity into stays; one you empty later goes at the next run.
 
 It takes the one lock that `apply`, `update`, `backup` and `restore` also take. If it says that another
 command holds the lock (the nightly backup or update is running), wait for it and run it again; if it
@@ -340,7 +344,7 @@ Assistant, put the same into `.env`, or a token renewal stops with a message say
 `CAVE_HA_OWNER_USER` and `CAVE_HA_OWNER_PASSWORD` in `.env` to that account's name, user name and
 password first: the bootstrap logs in with them, and stops with a message naming the user name
 when Home Assistant refuses the login. It then also removes the Radio Browser, Google Translate and
-Shopping list entries your onboarding created.
+Shopping list entries your onboarding created, and its example areas that are still unused.
 
 ## 9. Log in and look around
 

@@ -20,6 +20,8 @@ import aiohttp
 import pytest
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -105,6 +107,7 @@ async def snapshot(home: Home) -> dict[str, Any]:
         ),
         "flows": hass.config_entries.flow.async_progress(),
         "schedules": timetables,
+        "areas": sorted((a.id, a.name, a.icon) for a in ar.async_get(hass).async_list_areas()),
         "token_file": (token_file.read_text(), info.st_mode, info.st_uid, info.st_mtime_ns),
     }
 
@@ -190,6 +193,68 @@ async def test_a_fresh_home_assistant_is_set_up_completely(home: Home) -> None:
     for domain in ("radio_browser", "google_translate", "shopping_list"):
         assert hass.config_entries.async_entries(domain) == []
         assert f"removed {domain} (" in run.output
+    # So are the example areas onboarding created (Living Room, Kitchen, Bedroom): nothing is in
+    # them, and each room has an area of its own.
+    assert list(ar.async_get(hass).async_list_areas()) == []
+    for name in ("Living Room", "Kitchen", "Bedroom"):
+        assert f"removed the area {name}, an example that onboarding created" in run.output
+
+
+async def test_onboarding_areas_that_are_used_or_changed_are_kept(home: Home) -> None:
+    hass = home.hass
+    areas = ar.async_get(hass)
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    kept: list[str] = []
+
+    def keep_them(area_id: str) -> None:
+        kept.append(area_id)  # The first run keeps all three, to be changed below.
+
+    with patch.object(areas, "async_delete", keep_them):
+        assert (await home.run()).ok
+    assert sorted(kept) == ["bedroom", "kitchen", "living_room"]
+    assert len(areas.async_list_areas()) == 3
+    # A device in the kitchen, an entity in the bedroom, and the living room renamed by the owner.
+    entry = MockConfigEntry(domain="demo")
+    entry.add_to_hass(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("demo", "1")}
+    )
+    devices.async_update_device(device.id, area_id="kitchen")
+    entity = entities.async_get_or_create("sensor", "demo", "2", config_entry=entry)
+    entities.async_update_entity(entity.entity_id, area_id="bedroom")
+    areas.async_update("living_room", name="Wohnzimmer")
+
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert sorted(a.id for a in areas.async_list_areas()) == ["bedroom", "kitchen", "living_room"]
+    assert "removed the area" not in run.output
+    assert "changed:" not in run.output
+    assert "none of onboarding's example areas" in run.output
+
+
+async def test_an_onboarding_area_emptied_later_is_removed_by_the_next_run(home: Home) -> None:
+    hass = home.hass
+    areas = ar.async_get(hass)
+    devices = dr.async_get(hass)
+    with patch.object(areas, "async_delete", lambda area_id: None):
+        assert (await home.run()).ok
+    entry = MockConfigEntry(domain="demo")
+    entry.add_to_hass(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("demo", "1")}
+    )
+    devices.async_update_device(device.id, area_id="kitchen")
+    assert (await home.run()).ok
+    assert [a.id for a in areas.async_list_areas()] == ["kitchen"]
+
+    devices.async_update_device(device.id, area_id=None)
+    run = await home.run()
+
+    assert run.ok, run.output
+    assert list(areas.async_list_areas()) == []
+    assert "removed the area Kitchen" in run.output
 
 
 async def test_the_same_integrations_added_by_hand_are_kept(home: Home) -> None:
