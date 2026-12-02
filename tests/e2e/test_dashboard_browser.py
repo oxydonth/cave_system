@@ -41,8 +41,10 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     assert not report.problems, "the heating dashboard has problems:\n" + "\n".join(report.problems)
     names = sorted(path.name for path in report.screenshots)
     assert names == [
+        "desktop-costs.png",
         "desktop-maintenance.png",
         "desktop-rooms.png",
+        "phone-costs.png",
         "phone-maintenance.png",
         "phone-rooms.png",
     ]
