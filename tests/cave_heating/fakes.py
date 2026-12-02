@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockModule,
     MockPlatform,
     async_fire_time_changed_exact,

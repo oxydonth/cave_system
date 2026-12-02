@@ -132,11 +132,11 @@ jobs:
     # whose action.yml uses the untagged :latest image: a new Home Assistant release could
     # then turn this job red with no change here. The Home Assistant version appears in
     # three places that move together, in one pull request: `homeassistant` in uv.lock
-    # (through pytest-homeassistant-custom-component), the tag of this image, and the image
+    # (through pytest-homeassistant), the tag of this image, and the image
     # tag in compose.yaml. `make versions` (job lint) enforces it. The digest is the registry's
     # Docker-Content-Digest for the tag.
     env:
-      HASSFEST_IMAGE: ghcr.io/home-assistant/hassfest:2026.10.4@sha256:e5828f7e305518506d8b4e8346411357d68358531b761bd118fe6a1631feff44
+      HASSFEST_IMAGE: ghcr.io/home-assistant/hassfest:2026.11.3@sha256:d5269221a05a4b744f2bf88d22af9449f8c490bbc54c9097a9c53cd9cfc76bfe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

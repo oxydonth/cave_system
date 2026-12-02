@@ -24,7 +24,7 @@ import homeassistant.components.mqtt.config_flow  # noqa: F401 - imported for pa
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     MockModule,
     mock_integration,

@@ -31,7 +31,7 @@ from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
-from pytest_homeassistant_custom_component.common import async_fire_time_changed_exact
+from pytest_homeassistant.common import async_fire_time_changed_exact
 
 from cave_sim.home import parse_home
 from cave_sim.mqtt import topic_matches

@@ -3,7 +3,7 @@ name = "cave-system"
 version = "0.0.0"
 description = "Local-first home automation for a flat in Germany, heating first."
 readme = "README.md"
-# Home Assistant 2026.10.4 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
+# Home Assistant 2026.11.3 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
 requires-python = ">=3.14.2"
 dependencies = []
 
@@ -13,8 +13,10 @@ dev = [
     "pytest-cov",
     # Runs the tests in parallel (`make test`). Pinned by the test library below, like pytest.
     "pytest-xdist",
-    # Pins Home Assistant 2026.10.4. Bump together with the image tag in compose.yaml.
-    "pytest-homeassistant-custom-component==0.13.375",
+    # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
+    # same number (this one 2026.11.3). Bump together with the image tag in compose.yaml and the
+    # hassfest image in ci.yml.
+    "pytest-homeassistant==2026.11.3",
     "ruff",
     "mypy",
     "types-PyYAML",
@@ -26,7 +28,7 @@ dev = [
     "actionlint-py",
     # The client libraries of Home Assistant's MQTT and FRITZ!SmartHome integrations, pinned to
     # exactly the versions their manifests ask for (homeassistant/components/mqtt/manifest.json and
-    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.10.4). The test library
+    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.11.3). The test library
     # does not install integration requirements; it happens to require paho-mqtt itself, but not
     # pyfritzhome. The simulator tests drive both real clients, and `make versions` checks the pins.
     # Bump together with Home Assistant; Dependabot ignores them.
@@ -145,6 +147,6 @@ module = ["paho.*"]
 implicit_reexport = true
 
 [[tool.mypy.overrides]]
-module = ["pytest_homeassistant_custom_component.*"]
+module = ["pytest_homeassistant.*"]
 ignore_missing_imports = true
 follow_untyped_imports = true

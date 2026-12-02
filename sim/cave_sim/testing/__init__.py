@@ -43,7 +43,7 @@ from aiohttp import web
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockMqttReasonCode,
     async_fire_mqtt_message,
     async_fire_time_changed,

@@ -40,7 +40,7 @@ import pytest
 import requests
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from cave_ops.commands import bootstrap as cave_bootstrap
 from tools.bootstrap import (
