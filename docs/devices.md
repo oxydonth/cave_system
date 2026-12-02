@@ -13,7 +13,9 @@ paired (requirement R3).
 
 `tests/devices/` runs Home Assistant in-process with its real MQTT integration, fed by the
 Zigbee2MQTT stand-in, and its real FRITZ!SmartHome integration, talking HTTP to the fake
-FRITZ!Box; `cave_heating` is set up from an applied `heating.yaml` exactly as on the server. There
+FRITZ!Box; `cave_heating` is set up from an applied `heating.yaml` exactly as on the server. The
+garage door's Shelly runs through the real Shelly integration in the same way
+([below](#shelly-1-gen4-garage-door)). There
 are no stand-in entities: what a device receives is read where it arrives, as MQTT messages on
 `zigbee2mqtt/<name>/set...` and as `sethkrtsoll` requests at the FRITZ!Box, and every test counts
 the commands, because these devices run on two AA cells. Time is simulated, so the suite runs in
@@ -144,6 +146,43 @@ It starts the window pause after a minute open and ends it two minutes after clo
 airing sends nothing. A contact that falls silent while open keeps reading open until Zigbee2MQTT
 declares it unavailable (25 hours by default), then the pause lasts 30 minutes more and ends with
 the problem sensor on.
+
+### Shelly 1 Gen4 (garage door)
+
+The garage door's Shelly (concept section 13) runs through Home Assistant's real Shelly
+integration and its client `aioshelly`, which talk to the simulated device over HTTP and its RPC
+WebSocket as to a device on the network; Bluetooth and zeroconf, which the integration depends on,
+are the test library's mocks. The tests are `tests/devices/test_garage_door.py`, with the door
+model behind the device; the heating's capabilities are `n/a` for it, and its own rows say:
+
+- **Entities.** `switch.garage` for the relay and `binary_sensor.garage_input_0` for the reed
+  contact on its input (device class `power`, `on` while the door is closed), named after the
+  device's name; the full list of what the integration creates is pinned too. Work package 22's
+  validator and work package 23's guide rely on these IDs.
+- **No sensor for a button input.** With the input's type `button` the integration creates no
+  binary sensor, only `event.garage_input` for the pushes, so the door's state cannot be read;
+  changing the type in the device's own page reloads the entry, and the sensor comes and goes.
+- **An impulse.** Switching the relay on through Home Assistant is seen on, then off when the
+  device's automatic switch-off ends it after a second; the door gets exactly one impulse.
+- **The contact.** A change reaches Home Assistant when it happens: the device pushes it, the
+  integration does not have to poll (it polls only every 60 s). In the tests it arrives without
+  any simulated time passing; how long a real device takes is on the hardware acceptance list.
+- **Unavailable and back,** for a lost Wi-Fi and for lost power: the entities go unavailable at
+  once, a command meanwhile is not sent, and the integration connects again at its next try
+  (every 60 s), showing what happened meanwhile.
+- **A command as the connection drops,** carried out or not: Home Assistant reports an error
+  either way, connects again and shows what the device did.
+- **The device password.** The device is set up with its password; when the password changes on
+  the device, the next command is refused and Home Assistant asks for the password again.
+
+None of the Shelly's settings that rule G7 asks for (the input's type and inversion, detached,
+the state at power-on, the automatic switch-off) has an entity in Home Assistant; the simulated
+device has each of them, settable in the demo home's description and through the control API
+([sim/README.md](../sim/README.md#simulated-shelly-1-gen4-port-8482-with-a-garage-door)). What
+the simulated Shelly takes from Shelly's documentation and what it assumes is listed in
+[sim/README.md](../sim/README.md#known-differences-from-the-real-devices); a recording of the real
+device replaces its answers ([hardware-acceptance.md](hardware-acceptance.md#recording-the-shelly-1-gen4-of-the-garage-door)).
+`cave device-check` is for thermostats; a real Shelly is checked by the guide of work package 23.
 
 ## Checking a real thermostat: `cave device-check`
 

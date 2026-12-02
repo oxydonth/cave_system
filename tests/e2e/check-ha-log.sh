@@ -25,22 +25,40 @@ if [ "${lines}" -lt 10 ]; then
   exit 1
 fi
 
-# One known error of aiohttp, the web server of Home Assistant, is taken out first, with its whole
-# traceback and nothing else: a large message to a browser that has just closed its connection
-# fails in a task of aiohttp's own whose exception nobody retrieves, and asyncio reports it as
-# "Task exception was never retrieved" (aio-libs/aiohttp issue 14060, open, in aiohttp 3.14.5 of
-# Home Assistant 2026.11.3). The browser is gone, so nothing is lost. The dashboard check closes
-# its pages while Home Assistant still sends; it showed on the ARM64 runner, in one run of two
-# (work package 20). A block is removed only if it is exactly that: the message line, then one
-# traceback, not chained to another, whose every frame is in aiohttp and one of them in its
-# WebSocket writer, and whose last line is that exception. Anything else is still an error.
-# tests/e2e/test_check_ha_log.py tries it. Plain POSIX awk only (index, substr, no regular
-# expression across lines, no /dev/stderr): the runner's awk is mawk, a Mac's is BSD awk.
+# Two known errors are taken out first, each with its whole traceback and nothing else.
+#
+# 1. One of aiohttp, the web server of Home Assistant: a large message to a browser that has just
+# closed its connection fails in a task of aiohttp's own whose exception nobody retrieves, and
+# asyncio reports it as "Task exception was never retrieved" (aio-libs/aiohttp issue 14060, open,
+# in aiohttp 3.14.5 of Home Assistant 2026.11.3). The browser is gone, so nothing is lost. The
+# dashboard check closes its pages while Home Assistant still sends; it showed on the ARM64
+# runner, in one run of two (work package 20). Removed only if it is exactly that: the message
+# line, then one traceback, not chained to another, whose every frame is in aiohttp and one of
+# them in its WebSocket writer, and whose last line is that exception.
+#
+# 2. One of Home Assistant's Bluetooth integration (habluetooth 7.1.2), which the Shelly
+# integration depends on and so sets up wherever a Shelly is (the demo's garage door; work
+# package 21): in a container without the capabilities NET_ADMIN and NET_RAW it cannot reach
+# BlueZ's management interface and says so as an error, with a PermissionError. Bluetooth still
+# sets up; only its automatic recovery of a failed adapter is off. The system uses no Bluetooth
+# (rule G7 of concept section 13.3 has the Shelly's own Bluetooth switched off). The owner decided
+# on 2 December 2026 to accept this error on the server too: the Home Assistant container gets no
+# extra rights (no NET_ADMIN, no NET_RAW). That also settles the conflict with
+# homeassistant/configuration.yaml, which leaves bluetooth, usb and stream out of default_config
+# on purpose: the Shelly integration loads them all the same (bluetooth as its dependency, which
+# needs usb; stream through its camera platform), and that is accepted with the error. No check
+# on the server reads the log for errors; this one runs in the pipeline. Removed only if it is
+# exactly that: the message line, then one traceback, not chained, whose every frame is in
+# habluetooth and one of them in its BlueZ channel, and whose last line is that PermissionError.
+#
+# Anything else is still an error. tests/e2e/test_check_ha_log.py tries both. Plain POSIX awk
+# only (index, substr, no regular expression across lines, no /dev/stderr): the runner's awk is
+# mawk, a Mac's is BSD awk.
 awk '
   function flush() {
     if (!inblock) return
-    if (last == exception && tracebacks == 1 && chained == 0 && foreign == 0 && writer > 0) {
-      known++
+    if (last == exception[kind] && tracebacks == 1 && chained == 0 && foreign == 0 && marked > 0) {
+      known[kind]++
     } else {
       printf "%s", block
     }
@@ -50,24 +68,29 @@ awk '
   function ends_with(text, tail) {
     return length(text) >= length(tail) && substr(text, length(text) - length(tail) + 1) == tail
   }
+  function start(which) {
+    inblock = 1
+    kind = which
+    block = $0 "\n"
+    last = ""
+    tracebacks = 0
+    chained = 0
+    foreign = 0
+    marked = 0
+  }
   BEGIN {
-    message = "[homeassistant] Error doing job: Task exception was never retrieved (task: None)"
-    exception = "aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport"
-    known = 0
+    message[1] = "[homeassistant] Error doing job: Task exception was never retrieved (task: None)"
+    exception[1] = "aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport"
+    message[2] = "[habluetooth.manager] Missing required permissions for Bluetooth management. Automatic adapter recovery is unavailable. Add NET_ADMIN and NET_RAW capabilities to the container to enable it"
+    exception[2] = "PermissionError: Missing NET_ADMIN/NET_RAW capabilities for Bluetooth management"
+    known[1] = 0
+    known[2] = 0
     inblock = 0
   }
   /^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) / {
     flush()
-    if (index($0, " ERROR (") > 0 && ends_with($0, message)) {
-      inblock = 1
-      block = $0 "\n"
-      last = ""
-      tracebacks = 0
-      chained = 0
-      foreign = 0
-      writer = 0
-      next
-    }
+    if (index($0, " ERROR (") > 0 && ends_with($0, message[1])) { start(1); next }
+    if (index($0, " ERROR (") > 0 && ends_with($0, message[2])) { start(2); next }
   }
   inblock {
     block = block $0 "\n"
@@ -76,15 +99,22 @@ awk '
     if (index($0, "During handling of the above exception") > 0) chained++
     if (index($0, "The above exception was the direct cause") > 0) chained++
     if (substr($0, 1, 8) == "  File \"") {
-      if (index($0, "/site-packages/aiohttp/") == 0) foreign++
-      if (index($0, "/site-packages/aiohttp/_websocket/writer.py\"") > 0) writer++
+      if (kind == 1) {
+        if (index($0, "/site-packages/aiohttp/") == 0) foreign++
+        if (index($0, "/site-packages/aiohttp/_websocket/writer.py\"") > 0) marked++
+      } else {
+        # habluetooth is compiled: its frames name its sources as src/habluetooth/...
+        if (index($0, "\"src/habluetooth/") == 0 && index($0, "/site-packages/habluetooth/") == 0) foreign++
+        if (index($0, "habluetooth/channels/bluez.py\"") > 0) marked++
+      }
     }
     next
   }
   { print }
   END {
     flush()
-    if (known > 0) print "known aiohttp error (aio-libs/aiohttp issue 14060), not counted: " known | "cat 1>&2"
+    if (known[1] > 0) print "known aiohttp error (aio-libs/aiohttp issue 14060), not counted: " known[1] | "cat 1>&2"
+    if (known[2] > 0) print "known Bluetooth error without NET_ADMIN/NET_RAW, not counted: " known[2] | "cat 1>&2"
   }
 ' "${work}/ha.log" > "${work}/ha.filtered"
 mv "${work}/ha.filtered" "${work}/ha.log"

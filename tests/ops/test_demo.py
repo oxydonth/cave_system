@@ -192,6 +192,8 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
     assert settings["switches"] == [
         {"entity_id": "input_boolean.demo_someone_home", "name": "Demo: someone is home"}
     ]
+    # The simulated Shelly of the garage door, at the port compose.sim.yaml publishes.
+    assert settings["shelly"] == {"host": "127.0.0.1", "port": 8482}
     assert settings["owner_password"] == env["CAVE_HA_OWNER_PASSWORD"]
     # The secrets travel on standard input only.
     for secret in (env["CAVE_HA_OWNER_PASSWORD"], env["CAVE_FRITZ_PASSWORD"]):

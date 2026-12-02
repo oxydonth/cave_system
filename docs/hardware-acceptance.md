@@ -345,6 +345,42 @@ the change (`CLAUDE.md` has the delivery rules). Read the recording before you c
 a real device's messages. There is no recorder for the FRITZ!Box: what a real box reports is noted by hand in
 [devices.md](devices.md) and `sim/README.md` under the known differences.
 
+### Recording the Shelly 1 Gen4 of the garage door
+
+No real Shelly 1 Gen4 has been seen: the simulated one answers what Shelly's documentation
+describes, and assumes the rest (its firmware, its application name, the prefix of its ID, its
+list of methods, its settings as it comes; [sim/README.md](../sim/README.md#known-differences-from-the-real-devices)).
+Record the real device's answers once it is on the Wi-Fi with its password, **before it is wired
+to the opener**: recording only reads, but nothing should be able to reach a Shelly that drives a
+door while you work on it. From a development checkout in the same network:
+
+```sh
+export CAVE_SHELLY_PASSWORD='<the password you gave the Shelly>'
+cd sim && uv run python -m cave_sim.shelly.record --host <the Shelly's address> \
+    --password-env CAVE_SHELLY_PASSWORD
+make check
+```
+
+- [ ] The recording replaced `sim/cave_sim/shelly/fixtures/S4SW-001X16EU.json`, with a `source`
+  that starts `recorded:` and names the firmware.
+- [ ] Read the file before you commit it; nothing of your home may be left. The recorder replaces:
+  the Shelly's MAC address in every spelling, its ID and its name by the placeholders `@MAC@`,
+  `@ID@` and `@NAME@`; the names you gave its input, its switch and any script by `null`; the
+  names of your Wi-Fi networks (the station's, the second station's, the Shelly's own access
+  point's); the router's BSSID (its MAC address, which public Wi-Fi databases map to a street
+  address); the Shelly's addresses (IPv4, IPv6, Ethernet, a static address with its netmask,
+  gateway and name server); latitude and longitude (the time zone stays); the time server; the
+  MQTT server, user, client ID and topic prefix; the outbound WebSocket server; the UDP addresses
+  for debugging and RPC; the link of a backup; and the free-form `ui_data`. Everything else is
+  recorded as the device answers. Look for anything you would not want public all the same,
+  above all in fields of components the simulator does not know.
+- [ ] `make check` passes, the device tests (`tests/devices/test_garage_door.py`) included. A test
+  that fails now names something the simulator assumed and the device does differently: correct
+  the simulator (`sim/cave_sim/shelly/device.py`) and its list of assumptions in `sim/README.md`,
+  and open a pull request with the recording.
+- Result: firmware ______ ; application name ______ ; components the documentation did not list
+  ______ .
+
 ## 6. The server
 
 The update, backup, restore and watch are tested with real files and real Git, but with Docker

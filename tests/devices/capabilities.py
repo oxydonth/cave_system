@@ -15,11 +15,11 @@ It imports nothing from Home Assistant, so the matrix script can use it on its o
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 # Column order of the matrix, with the names shown in its header.
-DEVICES: Final[dict[str, str]] = {
+HEATING_DEVICES: Final[dict[str, str]] = {
     "TRV-ZBT": "Sonoff TRV Gen2 (TRV-ZBT)",
     "TRVZB": "Sonoff TRVZB",
     "BTH-RA": "Bosch Thermostat II (BTH-RA)",
@@ -27,6 +27,10 @@ DEVICES: Final[dict[str, str]] = {
     "SNZB-02P": "Sonoff SNZB-02P",
     "SNZB-04P": "Sonoff SNZB-04P",
 }
+SHELLY: Final = "SHELLY-1G4"
+DEVICES: Final[dict[str, str]] = {**HEATING_DEVICES, SHELLY: "Shelly 1 Gen4 (garage door)"}
+NOT_HEATING: Final = "the garage door's relay and contact, not a heating device"
+NOT_THE_GARAGE: Final = "a heating device; the garage door's Shelly has rows of its own"
 THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA", "FRITZ-302")
 ZIGBEE_THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA")
 SONOFF: Final = ("TRV-ZBT", "TRVZB")
@@ -203,7 +207,12 @@ CAPABILITIES: Final[dict[str, Capability]] = {
         _LATE_REPORT,
     ),
     # --- every device -----------------------------------------------------------------------
-    "battery_level": Capability("The battery level is available", "Every device", tuple(DEVICES)),
+    "battery_level": Capability(
+        "The battery level is available",
+        "Every device",
+        tuple(HEATING_DEVICES),
+        {SHELLY: "mains powered (from the opener's 24 V), it has no battery"},
+    ),
     # --- model-specific ---------------------------------------------------------------------
     "feed_reaches_external_input": _only(
         "The room temperature reaches the external input",
@@ -345,6 +354,50 @@ CAPABILITIES: Final[dict[str, Capability]] = {
         _ROOMS,
     ),
 }
+# Every row above is about heating; the Shelly is explained away in each.
+CAPABILITIES.update(
+    {
+        name: replace(entry, not_applicable={**entry.not_applicable, SHELLY: NOT_HEATING})
+        for name, entry in CAPABILITIES.items()
+        if SHELLY not in entry.applies and SHELLY not in entry.not_applicable
+    }
+)
+
+
+def _garage(title: str, **extra: Any) -> Capability:
+    return Capability(
+        title, "Garage door", (SHELLY,), dict.fromkeys(HEATING_DEVICES, NOT_THE_GARAGE), **extra
+    )
+
+
+# The Shelly 1 Gen4 through Home Assistant's real Shelly integration (work package 21).
+CAPABILITIES.update(
+    {
+        "shelly_entities": _garage(
+            "Entities for the relay and the input, with the entity IDs work package 22 relies on"
+        ),
+        "shelly_no_sensor_for_a_button_input": _garage(
+            "No binary sensor for an input of type button, also when the setting changes"
+        ),
+        "shelly_impulse_on_then_off": _garage(
+            "An impulse through Home Assistant is seen on, then off; the door gets one impulse"
+        ),
+        "shelly_contact_reaches_home_assistant": _garage(
+            "A change of the contact reaches Home Assistant when it happens (pushed, not polled)"
+        ),
+        "shelly_unavailable_and_back": _garage(
+            "Unavailable while the device cannot be reached, and back",
+            variants={SHELLY: ("wifi", "power")},
+        ),
+        "shelly_command_as_connection_drops": _garage(
+            "A command as the connection drops fails in Home Assistant, carried out or not",
+            variants={SHELLY: ("executed", "not-executed")},
+        ),
+        "shelly_device_password": _garage(
+            "Set up with the device password; a password set later makes Home Assistant ask again"
+        ),
+    }
+)
 
 
 def devices(capability: str) -> list[Any]:

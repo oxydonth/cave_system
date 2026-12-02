@@ -17,7 +17,7 @@ updates the concept in the same pull request.
 | `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools` (the ones that exist); `ops/` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none) |
 | `make test-py311` | `tests/ops` on Python 3.11 without Home Assistant, in parallel the same way (needs network once, for uv to fetch Python 3.11) |
-| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome` and `aiohasupervisor` match Home Assistant |
+| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `aiohasupervisor` and `aioshelly`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant |
 
 The pipeline's `lint` and `test` jobs run what `make check` runs, plus the provision-host dry run, hassfest and the
 device matrix; these, the tests that need Docker and the job `e2e` (the stack, the simulator image, the end-to-end tests) run only in the pipeline. The `cave` command (`ops/`, see `ops/README.md`) is standard library only and runs on Python 3.11; run it here with `uv run python cave ...`. Run any tool by hand with `uv run <tool>`.

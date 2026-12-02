@@ -3,8 +3,9 @@
 #
 #   docker compose -f compose.yaml -f compose.sim.yaml up -d
 #
-# Home Assistant runs on the host network and reaches the fake FRITZ!Box at http://127.0.0.1:8480
-# and the control API at http://127.0.0.1:8481 (concept section 4.1); the simulator reaches the
+# Home Assistant runs on the host network and reaches the fake FRITZ!Box at http://127.0.0.1:8480,
+# the control API at http://127.0.0.1:8481 and the simulated Shelly of the garage door at
+# 127.0.0.1:8482 (concept section 4.1); the simulator reaches the
 # broker over the Compose network as "mosquitto". The variables come from .env (concept section
 # 4.2): the broker login, and the FRITZ! login the fake box accepts, which bootstrap uses too.
 # The simulator's own variables are documented in sim/README.md.
@@ -25,6 +26,7 @@ services:
     ports:
       - "127.0.0.1:8480:8480"
       - "127.0.0.1:8481:8481"
+      - "127.0.0.1:8482:8482"
     depends_on:
       mosquitto:
         condition: service_healthy

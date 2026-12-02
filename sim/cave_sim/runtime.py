@@ -8,7 +8,7 @@ the simulators are steered.
 import dataclasses
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Final, Literal, get_args
+from typing import Any, Final, Literal, cast, get_args
 
 from cave_sim.clock import Clock, PeriodicTask
 from cave_sim.fritz.box import (
@@ -22,6 +22,8 @@ from cave_sim.fritz.box import (
 from cave_sim.home import HomeSpec, LockedCommand, WindowTarget
 from cave_sim.mqtt import MqttTransport
 from cave_sim.room import Room
+from cave_sim.shelly.device import DROP_MODES, DropMode, ShellyOne, ShellySettings
+from cave_sim.shelly.door import ContactFault, GarageDoor
 from cave_sim.zigbee import fixtures
 from cave_sim.zigbee.bridge import Zigbee2Mqtt
 from cave_sim.zigbee.devices import (
@@ -107,6 +109,27 @@ class SimulatedHome:
                     )
                     self.zigbee.add(device)
                 self.devices[device_spec.device_id] = device
+        self.garage_door: GarageDoor | None = None
+        self.shelly: ShellyOne | None = None
+        self.shelly_powered_by_opener = False
+        if (garage := spec.garage_door) is not None:
+            self.garage_door = GarageDoor(
+                clock,
+                travel_time=garage.travel_time,
+                locked=garage.locked,
+                contact_fault=garage.contact,
+                position=1.0 if garage.open else 0.0,
+                opens_after_power_cut=garage.opens_after_power_cut,
+            )
+            self.shelly = ShellyOne(
+                clock,
+                self.garage_door,
+                mac=garage.mac_address,
+                name=garage.name,
+                password=garage.password,
+                settings=garage.shelly,
+            )
+            self.shelly_powered_by_opener = garage.shelly_powered_by_opener
         self._ticker = PeriodicTask(clock, step_seconds, self.step)
 
     # --- running ----------------------------------------------------------------------------
@@ -324,6 +347,98 @@ class SimulatedHome:
         """Whether a Sonoff goes back to the external sensor by itself when values arrive again."""
         self._typed(device_id, SonoffTrv, "a Sonoff thermostat").returns_on_feed = returns
 
+    # --- the garage door --------------------------------------------------------------------
+
+    def _garage(self) -> tuple[GarageDoor, ShellyOne]:
+        if self.garage_door is None or self.shelly is None:
+            raise UnknownTarget("this home has no garage door")
+        return self.garage_door, self.shelly
+
+    def garage_remote(self) -> None:
+        """An impulse from the opener's remote (or its wall button): the Shelly does not see it."""
+        door, _ = self._garage()
+        door.impulse("remote")
+
+    def configure_garage_door(
+        self,
+        *,
+        locked: bool | None = None,
+        contact: ContactFault | None = None,
+        travel_time: float | None = None,
+        opens_after_power_cut: bool | None = None,
+    ) -> None:
+        """Lock the door, break or repair its contact, change its travel time."""
+        door, _ = self._garage()
+        try:
+            if travel_time is not None:
+                door.set_travel_time(travel_time)
+            if contact is not None:
+                door.set_contact_fault(contact)
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+        if locked is not None:
+            door.set_locked(locked)
+        if opens_after_power_cut is not None:
+            door.opens_after_power_cut = opens_after_power_cut
+
+    def set_opener_power(self, on: bool) -> None:
+        """Cut the opener's mains, or bring it back; the Shelly's too if the opener powers it.
+
+        When power returns, the opener is on before the Shelly sets its relay, so a relay that
+        ``initial_state`` switches on is an impulse the opener carries out.
+        """
+        door, shelly = self._garage()
+        if on:
+            door.set_power(True)
+            if self.shelly_powered_by_opener:
+                shelly.set_power(True)
+        else:
+            if self.shelly_powered_by_opener:
+                shelly.set_power(False)
+            door.set_power(False)
+
+    def configure_shelly(self, settings: ShellySettings) -> None:
+        """Change the Shelly's settings, as the owner does in its web page."""
+        _, shelly = self._garage()
+        try:
+            shelly.configure(settings)
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def set_shelly_wifi(self, connected: bool) -> None:
+        """The Shelly loses its Wi-Fi, or has it again."""
+        self._garage()[1].set_wifi(connected)
+
+    def set_shelly_power(self, on: bool) -> None:
+        """The Shelly alone loses its power, or has it again."""
+        self._garage()[1].set_power(on)
+
+    def drop_next_shelly_command(self, mode: str | None) -> None:
+        """Let the Shelly's next relay command meet a connection that drops.
+
+        ``executed`` (carried out, the answer lost), ``not_executed`` or ``None`` (disarmed).
+        """
+        shelly = self._garage()[1]
+        if mode is not None and mode not in DROP_MODES:
+            raise ControlError(f"mode must be one of {', '.join(DROP_MODES)}, or null")
+        shelly.drop_next_command(cast(DropMode | None, mode))
+
+    def set_shelly_password(self, password: str | None) -> None:
+        """Set or remove the Shelly's device password."""
+        try:
+            self._garage()[1].set_password(password)
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def garage_state(self) -> dict[str, Any]:
+        """The door and the Shelly, as the control API shows them."""
+        door, shelly = self._garage()
+        return {
+            "door": door.snapshot(),
+            "shelly": shelly.snapshot(),
+            "shelly_powered_by_opener": self.shelly_powered_by_opener,
+        }
+
     # --- state ------------------------------------------------------------------------------
 
     def device_state(self, device_id: str) -> dict[str, Any]:
@@ -396,4 +511,5 @@ class SimulatedHome:
                 for room in self.rooms.values()
             },
             "devices": {device_id: self.device_state(device_id) for device_id in self.devices},
+            "garage_door": self.garage_state() if self.garage_door is not None else None,
         }

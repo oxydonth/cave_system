@@ -164,3 +164,51 @@ def test_an_error_after_the_known_one_still_fails(run: Run) -> None:
     assert result.returncode == 1, result.stdout
     assert boom in result.stdout
     assert "not counted: 1" in result.stderr
+
+
+# Home Assistant's Bluetooth integration in a container without NET_ADMIN and NET_RAW, as the
+# demo logged it once the Shelly integration set Bluetooth up (run 46910152926, the artifact
+# e2e-logs), with the colours removed.
+BLUETOOTH = """2026-12-02 16:09:15.448+01:00 ERROR (MainThread) [habluetooth.manager] Missing \
+required permissions for Bluetooth management. Automatic adapter recovery is unavailable. Add \
+NET_ADMIN and NET_RAW capabilities to the container to enable it
+Traceback (most recent call last):
+  File "src/habluetooth/manager.py", line 460, in habluetooth.manager.BluetoothManager.async_setup
+  File "src/habluetooth/channels/bluez.py", line 750, in setup
+PermissionError: Missing NET_ADMIN/NET_RAW capabilities for Bluetooth management"""
+
+
+def test_the_known_bluetooth_error_is_left_out(run: Run) -> None:
+    result = run(f"{BEFORE}\n{BLUETOOTH}\n{AFTER}\n{KNOWN}")
+    assert result.returncode == 0, result.stdout
+    assert "known Bluetooth error without NET_ADMIN/NET_RAW, not counted: 1" in result.stderr
+    assert "aiohttp issue 14060), not counted: 1" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "log",
+    [
+        pytest.param(
+            BLUETOOTH.replace("PermissionError: Missing", "OSError: Missing"),
+            id="other-exception",
+        ),
+        pytest.param(
+            BLUETOOTH.replace(
+                "Traceback (most recent call last):\n",
+                "Traceback (most recent call last):\n"
+                '  File "/config/custom_components/cave_heating/__init__.py", line 3, in setup\n',
+            ),
+            id="frame-of-this-system",
+        ),
+        pytest.param(
+            BLUETOOTH.replace("src/habluetooth/channels/bluez.py", "src/habluetooth/scanner.py"),
+            id="not-the-bluez-channel",
+        ),
+        pytest.param(f"{BLUETOOTH}\n{OWN_FRAME}", id="second-traceback"),
+    ],
+)
+def test_anything_else_about_bluetooth_still_fails(run: Run, log: str) -> None:
+    result = run(f"{BEFORE}\n{log}\n{AFTER}")
+    assert result.returncode == 1, result.stdout
+    assert "not on the allow-list" in result.stdout
+    assert "Bluetooth error" not in result.stderr
