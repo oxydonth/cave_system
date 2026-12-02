@@ -122,8 +122,9 @@ systemd-tmpfiles --create /etc/tmpfiles.d/cave-battery.conf
 ```
 
 That sets it now. At boot the line may run before the laptop's driver has loaded and is then
-skipped; the setting is kept by the laptop itself across restarts, which is what was seen on the
-tested machine (`cat` the file after a restart: `1`).
+skipped. On the tested machine the file read `1` after a restart, but whether the laptop kept the
+setting or the line set it was not established: `cat` the file after a restart, and if it reads
+`0`, run the `systemd-tmpfiles` line again.
 
 Then restart with `reboot`, and check that Wi-Fi came up by itself (`ip -4 addr`) and that
 `iw dev wlp2s0 get power_save` says `off`. The settings were made on a Lenovo IdeaPad
