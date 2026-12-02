@@ -1,7 +1,7 @@
 """A real Home Assistant, in-process and reachable over HTTP, for ``tools/bootstrap.py``.
 
 The tool talks to Home Assistant only through its HTTP and WebSocket APIs. These fixtures start
-the parts of Home Assistant 2026.10.4 that it uses (onboarding, auth, the config API, the schedule
+the parts of Home Assistant 2026.11.3 that it uses (onboarding, auth, the config API, the schedule
 helper) behind a real aiohttp server on 127.0.0.1, so the tool runs exactly as it does in the
 container, against the code that implements those endpoints. Only what would leave the machine
 is replaced: the MQTT broker check, the FRITZ!Box and the integrations' set-up of their entries.

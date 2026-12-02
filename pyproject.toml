@@ -34,6 +34,11 @@ dev = [
     # Bump together with Home Assistant; Dependabot ignores them.
     "paho-mqtt==2.1.0",
     "pyfritzhome==0.6.21",
+    # The client library of Home Assistant's Supervisor integration (hassio), pinned the same way
+    # (homeassistant/components/hassio/manifest.json). The MQTT integration's config flow imports
+    # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not
+    # found". pytest-homeassistant-custom-component used to bring it; pytest-homeassistant does not.
+    "aiohasupervisor==0.8.1",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },

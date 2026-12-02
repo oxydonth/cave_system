@@ -70,7 +70,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   `hass` fixture has a `conftest.py` like `tests/cave_heating/conftest.py`, with its import of
   `custom_components.cave_heating` and the autouse `enable_custom_integrations` fixture. Keep both, or the loader
   reports "Integration not found".
-- The Home Assistant version appears in `uv.lock` (through `pytest-homeassistant-custom-component`), in the hassfest
+- The Home Assistant version appears in `uv.lock` (through `pytest-homeassistant`, whose version is Home Assistant's), in the hassfest
   image tag in `ci.yml` and in the image tag in `compose.yaml`. They are bumped together by hand, in one pull
   request; Dependabot ignores them and `make versions` enforces it. See the comment at `HASSFEST_IMAGE` in `ci.yml`.
 - Linters skip `.venv`, `.claude` and the root `data/`, anchored to the repository root so that nested directories

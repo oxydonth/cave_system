@@ -6,7 +6,7 @@ What it implements, and where it comes from:
   later (FRITZ! "HTTP_Session-ID_EN.pdf", 2021, as linked from
   fritz.com/en/pages/interfaces). A session is valid for 20 minutes and is extended by every use.
 * The commands of ``webservices/homeautoswitch.lua`` that ``pyfritzhome`` 0.6.21 and Home
-  Assistant 2026.10.4's ``fritzbox`` integration send, with the XML of ``getdevicelistinfos`` for a
+  Assistant 2026.11.3's ``fritzbox`` integration send, with the XML of ``getdevicelistinfos`` for a
   radiator thermostat (FRITZ! "AHA-HTTP-Interface.pdf", 05.08.25, sections 3 and 3.2; HTTP status
   codes from its section 4).
 

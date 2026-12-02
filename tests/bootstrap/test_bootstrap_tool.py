@@ -1,4 +1,4 @@
-"""``tools/bootstrap.py`` against a real, in-process Home Assistant 2026.10.4.
+"""``tools/bootstrap.py`` against a real, in-process Home Assistant 2026.11.3.
 
 The acceptance criterion is idempotence: a second run changes nothing and does not fail, and a
 run that finds any partial state (onboarding half done, the token file deleted, the token revoked,

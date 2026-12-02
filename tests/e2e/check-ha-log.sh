@@ -28,7 +28,7 @@ fi
 # traceback and nothing else: a large message to a browser that has just closed its connection
 # fails in a task of aiohttp's own whose exception nobody retrieves, and asyncio reports it as
 # "Task exception was never retrieved" (aio-libs/aiohttp issue 14060, open, in aiohttp 3.14.5 of
-# Home Assistant 2026.10.4). The browser is gone, so nothing is lost. The dashboard check closes
+# Home Assistant 2026.11.3). The browser is gone, so nothing is lost. The dashboard check closes
 # its pages while Home Assistant still sends; it showed on the ARM64 runner, in one run of two
 # (work package 20). A block is removed only if it is exactly that: the message line, then one
 # traceback, not chained to another, whose every frame is in aiohttp and one of them in its

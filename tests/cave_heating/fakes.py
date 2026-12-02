@@ -70,7 +70,7 @@ class FakeThermostat(_Refusable, ClimateEntity):
     """A radiator thermostat."""
 
     _attr_should_poll = False
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
@@ -97,8 +97,8 @@ class FakeThermostat(_Refusable, ClimateEntity):
         self._attr_unique_id = unique_id
         self._attr_hvac_modes = [HVACMode(item) for item in modes]
         self._attr_hvac_mode = HVACMode(mode)
-        self._attr_target_temperature = target
-        self._attr_current_temperature = current
+        self._attr_native_target_temperature = target
+        self._attr_native_current_temperature = current
         self._attr_min_temp = min_temp
         self._attr_max_temp = max_temp
         self._attr_target_temperature_step = step
@@ -122,7 +122,7 @@ class FakeThermostat(_Refusable, ClimateEntity):
             if mode is not None:
                 self._attr_hvac_mode = HVACMode(mode)
             if target is not None:
-                self._attr_target_temperature = float(target)
+                self._attr_native_target_temperature = float(target)
 
         self._later(apply)
 
@@ -154,7 +154,7 @@ class FakeThermostat(_Refusable, ClimateEntity):
 
     def turn_dial(self, target: float) -> None:
         """Someone turns the dial: the thermostat reports a new target at once."""
-        self._attr_target_temperature = target
+        self._attr_native_target_temperature = target
         self.async_write_ha_state()
 
     def report(
@@ -169,9 +169,9 @@ class FakeThermostat(_Refusable, ClimateEntity):
         if mode is not None:
             self._attr_hvac_mode = HVACMode(mode)
         if target is not None:
-            self._attr_target_temperature = target
+            self._attr_native_target_temperature = target
         if current is not None:
-            self._attr_current_temperature = current
+            self._attr_native_current_temperature = current
         if action is not None:
             self._attr_hvac_action = action
         self.async_write_ha_state()

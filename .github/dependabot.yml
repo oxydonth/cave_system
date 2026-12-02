@@ -3,8 +3,8 @@
 #
 # Home Assistant is never bumped by Dependabot. Its version appears in three places that move
 # together, by hand, in one pull request: `homeassistant` in uv.lock (through
-# pytest-homeassistant-custom-component), the hassfest image tag in ci.yml, and the image tag
-# in compose.yaml. The check that enforces it arrives with the runtime stack work package.
+# pytest-homeassistant, Home Assistant's own test library, whose version is Home Assistant's), the
+# hassfest image tag in ci.yml, and the image tag in compose.yaml. `make versions` enforces it.
 # The image is listed under every name it can be written with, in both container ecosystems.
 version: 2
 updates:
@@ -17,10 +17,10 @@ updates:
         patterns: ["*"]
 
   # Only the tools this repository chooses itself. Everything else in the dev group is pinned
-  # exactly, directly or through its dependencies, by the test library
-  # pytest-homeassistant-custom-component or by Home Assistant: pytest, pytest-cov, paho-mqtt,
-  # pyfritzhome, aiohttp, pyyaml and the rest move only together with Home Assistant, in the same
-  # pull request as the test library. A bump of any of them on its own cannot be resolved; that is
+  # exactly, directly or through its dependencies, by the test library pytest-homeassistant or by
+  # Home Assistant, or is held by hand to Home Assistant's manifests: pytest, pytest-xdist,
+  # paho-mqtt, pyfritzhome, aiohasupervisor, aiohttp, pyyaml and the rest move only together with
+  # Home Assistant, in the same pull request as the test library. A bump of any of them on its own cannot be resolved; that is
   # why the weekly job failed for pytest. With `allow`, Dependabot considers only the names listed;
   # a name that is both allowed and ignored is ignored, so the `ignore` entries below are a second
   # guard should one of them ever be added to `allow` by mistake.
@@ -36,10 +36,11 @@ updates:
       - dependency-name: shellcheck-py
       - dependency-name: actionlint-py
     ignore:
-      - dependency-name: pytest-homeassistant-custom-component
+      - dependency-name: pytest-homeassistant
       - dependency-name: homeassistant
       - dependency-name: paho-mqtt
       - dependency-name: pyfritzhome
+      - dependency-name: aiohasupervisor
     groups:
       python:
         patterns: ["*"]

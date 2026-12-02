@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cave_ops.versioncheck import check, check_repository, locked_versions
+from cave_ops.versioncheck import CLIENT_LIBRARIES, check, check_repository, locked_versions
 
 LOCK = """
 version = 1
@@ -85,11 +85,24 @@ def test_client_libraries_must_match_what_home_assistant_asks_for():
     assert "cannot be read" in problems[0]
 
 
+def test_the_supervisor_client_is_held_to_the_hassio_manifest():
+    lock = lock_with(aiohasupervisor="0.8.1")
+
+    assert check(lock, COMPOSE, CI, manifest(aiohasupervisor="0.8.1")) == []
+
+    problems = check(lock, COMPOSE, CI, manifest(aiohasupervisor="0.9.0"))
+    assert len(problems) == 1
+    assert "aiohasupervisor is locked at 0.8.1" in problems[0]
+    assert "hassio integration asks for exactly 0.9.0" in problems[0]
+
+
 def test_the_repository_agrees_with_itself(repo_root):
     # The three places of the Home Assistant version; the client libraries depend on what is
     # installed, which `make versions` covers.
     problems = [
-        p for p in check_repository(repo_root) if "paho" not in p and "pyfritzhome" not in p
+        p
+        for p in check_repository(repo_root)
+        if not any(p.startswith(f"{library} ") for library in CLIENT_LIBRARIES)
     ]
 
     assert problems == []

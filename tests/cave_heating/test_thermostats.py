@@ -600,7 +600,7 @@ async def test_first_report_after_returning_from_unavailable_is_not_a_hand_chang
     await home.advance(freezer, 10 * MIN)
     assert statuses(home) == {"climate.flaky": "unavailable"}
     assert home.state(PROBLEM).state == "on"
-    trv._attr_target_temperature = 25.0
+    trv._attr_native_target_temperature = 25.0
     trv.set_available(True)
     await home.advance(freezer, 50 * SEC)
     assert home.state(LIVING).attributes["reason"] == "comfort"

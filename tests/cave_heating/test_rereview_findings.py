@@ -100,7 +100,7 @@ async def test_n2_a_thermostat_that_reports_a_superseded_target_is_corrected_at_
     assert trv.commands == [heat(25.0)]
     await call(hass, "button", "press", entity_id=RESUME)  # the thermostat still reports 21
     await home.advance(freezer, delay)
-    assert trv.target_temperature == 25.0  # the report of 25: nothing is waiting any more
+    assert trv.native_target_temperature == 25.0  # the report of 25: nothing is waiting any more
     await home.advance(freezer, 10 * SEC)
     sent = list(trv.commands)
     await home.advance(freezer, delay)  # let the thermostat finish

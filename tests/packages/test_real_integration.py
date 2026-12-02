@@ -186,8 +186,10 @@ async def test_the_rows_named_by_the_entitys_own_name_have_one_without_the_room(
 ) -> None:
     """The frontend shows the registry's name of the entity alone, so each must have one.
 
-    For a `{type: entity}` name the frontend (2026.10, `formatEntityName`) takes the entity's
-    `name` from the registry, else its `original_name`; without either the row would be empty.
+    For a `{type: entity}` name the frontend (20261028.8 of Home Assistant 2026.11.3,
+    `computeEntityNameDisplay`) takes the entity's `name` from the registry, else its
+    `original_name`; without either it shows the device's name instead, which is what the
+    `{type: entity}` name is there to leave out.
     """
     await start(home)
     source = tmp_path / "heating.yaml"

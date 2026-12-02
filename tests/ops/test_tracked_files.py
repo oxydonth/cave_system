@@ -174,7 +174,7 @@ def test_zigbee_template_never_leads_to_the_published_default_network_key(repo_r
 
 
 def test_core_settings_are_not_in_yaml_because_that_locks_them_in_the_ui(repo_root):
-    """Home Assistant 2026.10.4 core_config.py: any of them in YAML sets config_source=yaml."""
+    """Home Assistant 2026.11.3 core_config.py: any of them in YAML sets config_source=yaml."""
     core = load(repo_root / "homeassistant/configuration.yaml")["homeassistant"]
 
     assert set(core) == {"packages"}
