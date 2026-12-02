@@ -401,3 +401,59 @@ def test_a_fritz_thermostat_that_goes_offline_is_brought_in_line_when_it_returns
     home.set_schedule("bathroom", on=True)
     home.room_at("bathroom", COMFORT, "comfort")
     home.devices_at("bathroom", COMFORT, timeout=90)
+
+
+# --- the garage door (work package 21) --------------------------------------------------------
+
+
+def test_the_demos_garage_door_is_set_up_and_an_impulse_through_home_assistant_moves_it(
+    home: Home,
+) -> None:
+    """The first run set up the simulated Shelly; its relay moves the door and the contact follows.
+
+    The entity IDs are the ones the device tests record (tests/devices/test_garage_door.py).
+    """
+    entries = home.api.request("GET", "/api/config/config_entries/entry?domain=shelly")
+    assert [(entry["title"], entry["state"]) for entry in entries] == [("Garage", "loaded")]
+    garage = home.stack.control("GET", "/api/garage")
+    assert garage["door"]["state"] == "closed"
+    home.wait_until(
+        lambda: home.state("binary_sensor.garage_input_0")["state"] == "on",
+        "the contact to show the door closed",
+        30,
+    )
+    assert home.state("switch.garage")["state"] == "off"
+    relay_before = garage["door"]["impulses"]["relay"]
+
+    home.call("switch", "turn_on", entity_id="switch.garage")
+    home.wait_until(
+        lambda: home.stack.control("GET", "/api/garage")["door"]["state"] in ("opening", "open"),
+        "the simulated door to open",
+        10,
+    )
+    home.wait_until(
+        lambda: home.state("binary_sensor.garage_input_0")["state"] == "off",
+        "the contact to show the door not closed",
+        10,
+    )
+    # auto_off (1 s in the demo home) switches the relay off by itself: one impulse.
+    home.wait_until(
+        lambda: home.state("switch.garage")["state"] == "off", "the relay to be off again", 10
+    )
+    garage = home.stack.control("GET", "/api/garage")
+    assert garage["door"]["impulses"]["relay"] == relay_before + 1
+    travel = float(garage["door"]["travel_time"])
+    home.wait_until(
+        lambda: home.stack.control("GET", "/api/garage")["door"]["state"] == "open",
+        "the door to be open",
+        travel + 10,
+    )
+
+    # The remote closes it again, which the Shelly does not see; only the contact tells.
+    home.stack.control("POST", "/api/garage/remote", {})
+    home.wait_until(
+        lambda: home.state("binary_sensor.garage_input_0")["state"] == "on",
+        "the contact to show the door closed again",
+        travel + 10,
+    )
+    assert home.stack.control("GET", "/api/garage")["door"]["impulses"]["relay"] == relay_before + 1

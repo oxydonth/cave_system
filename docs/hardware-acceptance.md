@@ -345,6 +345,34 @@ the change (`CLAUDE.md` has the delivery rules). Read the recording before you c
 a real device's messages. There is no recorder for the FRITZ!Box: what a real box reports is noted by hand in
 [devices.md](devices.md) and `sim/README.md` under the known differences.
 
+### Recording the Shelly 1 Gen4 of the garage door
+
+No real Shelly 1 Gen4 has been seen: the simulated one answers what Shelly's documentation
+describes, and assumes the rest (its firmware, its application name, the prefix of its ID, its
+list of methods, its settings as it comes; [sim/README.md](../sim/README.md#known-differences-from-the-real-devices)).
+Record the real device's answers once it is on the Wi-Fi with its password, **before it is wired
+to the opener**: recording only reads, but nothing should be able to reach a Shelly that drives a
+door while you work on it. From a development checkout in the same network:
+
+```sh
+export CAVE_SHELLY_PASSWORD='<the password you gave the Shelly>'
+cd sim && uv run python -m cave_sim.shelly.record --host <the Shelly's address> \
+    --password-env CAVE_SHELLY_PASSWORD
+make check
+```
+
+- [ ] The recording replaced `sim/cave_sim/shelly/fixtures/S4SW-001X16EU.json`, with a `source`
+  that starts `recorded:` and names the firmware.
+- [ ] Read the file before you commit it. The Shelly's MAC address, ID and name are placeholders
+  (`@MAC@`, `@ID@`, `@NAME@`), and the names of your Wi-Fi networks, the addresses and the
+  location are replaced by invented values; nothing of your home may be left.
+- [ ] `make check` passes, the device tests (`tests/devices/test_garage_door.py`) included. A test
+  that fails now names something the simulator assumed and the device does differently: correct
+  the simulator (`sim/cave_sim/shelly/device.py`) and its list of assumptions in `sim/README.md`,
+  and open a pull request with the recording.
+- Result: firmware ______ ; application name ______ ; components the documentation did not list
+  ______ .
+
 ## 6. The server
 
 The update, backup, restore and watch are tested with real files and real Git, but with Docker

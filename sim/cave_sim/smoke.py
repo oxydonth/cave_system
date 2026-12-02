@@ -5,7 +5,8 @@ Used by the pipeline's ``sim`` job against the image and a real Mosquitto. It ch
 * the bridge is online and every Zigbee device of the home has published its discovery messages
   and its availability;
 * a command sent the way Home Assistant sends it changes the device, which reports the new state;
-* the control API answers and the fake FRITZ!Box accepts the PBKDF2 login.
+* the control API answers and the fake FRITZ!Box accepts the PBKDF2 login;
+* with a garage door, the simulated Shelly identifies itself at ``/shelly`` as a Shelly 1 Gen4.
 
 Configured through the same environment variables as ``python -m cave_sim``. Exits non-zero with a
 message on the first failure.
@@ -113,6 +114,17 @@ def check_http(config: Config, host: str) -> None:
     _LOGGER.info("HTTP: control API healthy; FRITZ!Box login accepted")
 
 
+def check_shelly(config: Config, host: str) -> None:
+    """The simulated Shelly of the garage door answers ``GET /shelly``, if the home has one."""
+    if load_home(config.home).garage_door is None:
+        _LOGGER.info("HTTP: no garage door in this home, so no Shelly")
+        return
+    info = json.loads(_get(f"http://{host}:{config.shelly_port}/shelly"))
+    if (info.get("model"), info.get("gen")) != ("S4SW-001X16EU", 4):
+        raise SmokeError(f"the simulated Shelly is not a Shelly 1 Gen4: {info}")
+    _LOGGER.info("HTTP: Shelly 1 Gen4 %s answers", info.get("id"))
+
+
 def main() -> int:
     """Run the checks against ``CAVE_SIM_MQTT_HOST`` and ``CAVE_SIM_SMOKE_HTTP_HOST``."""
     logging.basicConfig(level=logging.INFO)
@@ -120,6 +132,7 @@ def main() -> int:
     http_host = os.environ.get("CAVE_SIM_SMOKE_HTTP_HOST", "127.0.0.1")
     try:
         check_http(config, http_host)
+        check_shelly(config, http_host)
         check_mqtt(config, config.mqtt_host)
     except (SmokeError, OSError) as error:
         _LOGGER.error("Smoke test failed: %s", error)

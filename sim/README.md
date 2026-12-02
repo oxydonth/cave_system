@@ -1,14 +1,15 @@
 # Simulated devices (`sim/`)
 
 Software stand-ins for every device of concept section 3.1 that is marked as simulated, faithful
-enough that Home Assistant's own MQTT and FRITZ!SmartHome integrations accept them. They power the
-tests (in-process, through `cave_sim.testing`), the demo and the end-to-end tests (as the `sim`
-container of `compose.sim.yaml`). They are never used at home.
+enough that Home Assistant's own MQTT, FRITZ!SmartHome and Shelly integrations accept them. They
+power the tests (in-process, through `cave_sim.testing`), the demo and the end-to-end tests (as
+the `sim` container of `compose.sim.yaml`). They are never used at home.
 
 | Part | What it stands in for | Module |
 |---|---|---|
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats | `cave_sim.fritz` |
+| Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
 | Room model | Rooms whose temperature follows valve openings, open windows and the outdoor temperature | `cave_sim.room` |
 | Control API | HTTP endpoints to steer and read the simulation | `cave_sim.control_api` |
 | Home description | Which rooms and devices exist (`sim/demo/home.yaml`) | `cave_sim.home` |
@@ -38,6 +39,7 @@ CAVE_FRITZ_PASSWORD=some-password CAVE_SIM_MQTT_HOST=127.0.0.1 PYTHONPATH=sim uv
 | `CAVE_SIM_BIND` | Address the HTTP servers listen on | `0.0.0.0` |
 | `CAVE_SIM_FRITZ_PORT` | Fake FRITZ!Box port | `8480` |
 | `CAVE_SIM_CONTROL_PORT` | Control API port | `8481` |
+| `CAVE_SIM_SHELLY_PORT` | The simulated Shelly's port, served only when the home has a garage door | `8482` |
 | `CAVE_SIM_LOG_LEVEL` | Log level | `INFO` |
 
 `python -m cave_sim.smoke` (same variables, plus `CAVE_SIM_SMOKE_HTTP_HOST`, default `127.0.0.1`)
@@ -45,7 +47,9 @@ checks a running simulator; the simulator check of the pipeline's `e2e` job uses
 
 Home Assistant connects the FRITZ!SmartHome integration to `http://127.0.0.1:8480` with
 `CAVE_FRITZ_USER` and `CAVE_FRITZ_PASSWORD`. The simulator publishes into the broker as
-Zigbee2MQTT would, so Home Assistant's MQTT integration needs nothing special.
+Zigbee2MQTT would, so Home Assistant's MQTT integration needs nothing special. Home Assistant's
+Shelly integration is set up with the host `127.0.0.1` and the port `8482`, as a person enters a
+device's address in its config flow; `cave demo` does that through `bootstrap`.
 
 ## The home description
 
@@ -71,7 +75,30 @@ rooms:
         name: Wohnzimmer Heizung Fenster   # the Zigbee2MQTT friendly name or the FRITZ! device name
         ieee: "0x00158d0000000101"         # optional (Zigbee); derived from the name otherwise
         ain: "13979 0000001"               # optional (FRITZ!); derived from the name otherwise
+garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann SupraMatic E series 2
+  name: Garage                    # the Shelly's device name; Home Assistant's entity IDs follow it
+  mac: "02CA0E000021"             # optional, 12 hex digits; derived from the name otherwise
+  password: null                  # optional: the device password (authentication on)
+  travel_time: 15                 # seconds from one end position to the other
+  open: false                     # where the door starts: closed (false) or open
+  locked: false                   # the door's bolt: a locked door does not move
+  contact: none                   # none, wire_broken, stuck_closed or magnet_shifted
+  opens_after_power_cut: true     # the opener's first impulse after a power cut opens
+  shelly_powered_by_opener: true  # a power cut of the opener is the Shelly's too
+  shelly:                         # the Shelly's settings; one left out keeps the device's own
+    input_type: switch            # switch or button
+    input_invert: false
+    in_mode: detached             # follow, flip, detached, activate or momentary
+    initial_state: "off"          # off, on, restore_last or match_input (quote off and on)
+    auto_off: true
+    auto_off_delay: 1             # seconds
 ```
+
+A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
+comes: `in_mode: follow`, `initial_state: match_input`, `auto_off: false` (assumed, see "The
+simulated Shelly" below). With those the relay follows the contact and the door moves by itself,
+which is what rule G7 of concept section 13.3 guards against; a home that means the door to be
+safe names every setting, as the demo home does.
 
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
 underscore, the same rule Zigbee2MQTT applies to build entity IDs. A contact sensor is a window of
@@ -100,6 +127,21 @@ only entities the simulators produce (`tests/demo/`).
 | Bad (`bathroom`) | Bad Heizung (`bad_heizung`), AIN `13979 0000001` | FRITZ!Smart Thermo 302 | `climate.bad_heizung`, `sensor.bad_heizung_temperature`, `sensor.bad_heizung_battery`, `binary_sensor.bad_heizung_summer_mode`, `binary_sensor.bad_heizung_holiday_mode`, `binary_sensor.bad_heizung_button_lock_via_ui`, `binary_sensor.bad_heizung_button_lock_on_device`, `binary_sensor.bad_heizung_open_window_detected` |
 | | Bad (`bad`) | SNZB-02P | `sensor.bad_temperature`, `sensor.bad_humidity`, `sensor.bad_battery` |
 | Flur (`hall`) | Flur Heizung (`flur_heizung`), AIN `13979 0000002` | FRITZ!Smart Thermo 302 | `climate.flur_heizung`, `sensor.flur_heizung_temperature`, `sensor.flur_heizung_battery`, `binary_sensor.flur_heizung_open_window_detected`, and the other binary sensors `bad_heizung` has |
+
+The demo home also has a garage door: the Shelly `Garage` (ID `shelly1g4-02ca0e000021`, an invented,
+locally administered MAC address), with the settings rule G7 asks for and a travel time of 10 s.
+Home Assistant's Shelly integration (2026.11.3) creates these entities for it, recorded by
+`tests/devices/test_garage_door.py` (`test_shelly_entities`), which work package 22 relies on:
+
+| What | Entity ID | Notes |
+|---|---|---|
+| The relay (the opener's push-button) | `switch.garage` | unique ID `<MAC>-switch:0` |
+| The input (the reed contact) | `binary_sensor.garage_input_0` | unique ID `<MAC>-input:0-input`, device class `power`; `on` while the contact is closed, that is while the door is closed. Only for an input of type `switch`: for a `button` there is `event.garage_input` instead, and no state of the contact |
+| Diagnostics | `binary_sensor.garage_cloud`, `binary_sensor.garage_restart_required`, `sensor.garage_last_command_source`, `sensor.garage_signal_strength`, `sensor.garage_uptime` | most disabled by default |
+| Device | `button.garage_restart`, `update.garage_firmware`, `update.garage_beta_firmware` | |
+
+None of the Shelly's settings of rule G7 (the input's type and inversion, detached, the state at
+power-on, the automatic switch-off) has an entity.
 
 Settings entries for `heating.yaml` (concept sections 5.1 and 5.6), with the option names the
 devices show:
@@ -166,6 +208,27 @@ While the box is down (`"down": true` in `POST /api/fritzbox`), both paths close
 without an answer, or answer HTTP 503 with `"down_reply": "error"`, and the box receives nothing. When it is up again, every session it had is gone,
 so the next request with an old `sid` is answered 403. See "The box restarting" below.
 
+### Simulated Shelly 1 Gen4 (port 8482, with a garage door)
+
+| Path | Does |
+|---|---|
+| `GET /shelly` | The device's description (`Shelly.GetDeviceInfo`): `id`, `mac`, `model` `S4SW-001X16EU`, `gen` 4, `fw_id`, `ver`, `app`, `auth_en`, `auth_domain`. Never needs the password. |
+| `GET /rpc` (WebSocket) | Gen2+ RPC: request frames `{"id", "src", "method", "params", "auth"}`, answered with `{"id", "src": <device ID>, "dst": <the request's src>, "result" or "error"}`. A client that has sent a request with a `src` receives the device's notifications: `NotifyStatus` (what changed of `switch:0` and `input:0`) and `NotifyEvent` (`config_changed`; `btn_down`, `btn_up`, `single_push` for a button input). |
+
+Methods: `Shelly.GetDeviceInfo`, `Shelly.GetConfig`, `Shelly.GetStatus`, `Shelly.GetComponents`
+(no dynamic components), `Shelly.ListMethods`, `Shelly.Reboot`, `Sys.GetConfig`, `Sys.GetStatus`,
+`Switch.Set` (with `toggle_after`), `Switch.Toggle`, `Switch.GetConfig`, `Switch.GetStatus`,
+`Switch.SetConfig` and `Input.SetConfig` (the settings of the home description only),
+`Input.GetConfig`, `Input.GetStatus`, `Script.List` (always empty). Anything else is answered with
+error 404 "No handler for ..."; `Script.Create` and the other script methods with -105.
+
+With a password every method but `Shelly.GetDeviceInfo` needs the digest `auth` object; without
+it, or with a wrong one, the answer is error 401 with the challenge (`auth_type` digest, `nonce`,
+`nc`, `realm` = the device ID, `algorithm` SHA-256) as its message. The user is always `admin`.
+
+While the device is not reachable (no power, no Wi-Fi) both paths close the connection without an
+answer, and an open WebSocket is closed at once.
+
 ### Control API (port 8481)
 
 Requests and responses are JSON. Unknown room or device: 404; invalid request: 400 with
@@ -190,6 +253,15 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/outdoor` | `{"temperature": -5}` | Set the outdoor temperature |
 | `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none"}` | Change the FRITZ!Box's behaviour; omitted fields stay. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
 | `POST /api/zigbee2mqtt` | `{"passive_timeout_minutes": 5}` | Zigbee2MQTT's `availability.passive.timeout`, in minutes, counted from each device's last message; answers with the Zigbee2MQTT part of `/api/state`, `device_options` included |
+| `GET /api/garage` | | The garage door and its Shelly (see below); 404 in a home without a garage door, as every `/api/garage` path |
+| `POST /api/garage/remote` | `{}` | An impulse from the opener's remote or wall button, which the Shelly does not see |
+| `POST /api/garage/door` | `{"locked": true, "contact": "wire_broken", "travel_time": 20, "opens_after_power_cut": false}` | Lock the door (it does not move), make the contact wrong (`none`, `wire_broken`, `stuck_closed`, `magnet_shifted`), change the travel time; omitted fields stay |
+| `POST /api/garage/power` | `{"on": false}` | The opener's mains: a moving door stops; the Shelly loses its power too when `shelly_powered_by_opener`. When it returns, the opener is on before the Shelly sets its relay |
+| `POST /api/garage/shelly` | `{"input_type": "button", "input_invert": false, "in_mode": "follow", "initial_state": "on", "auto_off": false, "auto_off_delay": 5}` | The Shelly's settings, as the owner changes them in its web page: the device announces each changed component with `config_changed`, on which Home Assistant reloads the entry (after 60 s) |
+| `POST /api/garage/shelly/wifi` | `{"connected": false}` | The Shelly loses the Wi-Fi: its connections close and none is accepted; it goes on switching and reading its input |
+| `POST /api/garage/shelly/power` | `{"on": false}` | The Shelly alone loses its power: its relay drops (no impulse); when it returns, `initial_state` sets the relay, which may be an impulse |
+| `POST /api/garage/shelly/drop-next-command` | `{"mode": "executed"}` | The next `Switch.Set` or `Switch.Toggle` meets a connection that drops: `executed` (carried out, the answer lost), `not_executed`, or `null` to disarm |
+| `POST /api/garage/shelly/password` | `{"password": "..."}` | Set the device password, or remove it with `null`; Home Assistant's next call is refused and it asks for the password again |
 
 ### What the control API returns
 
@@ -227,6 +299,27 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `internal_temperature`, `regulation_temperature` | Zigbee thermostats | What the own sensor reads; what the valve regulates on (and the device reports as `local_temperature`) |
 | `external_received`, `returns_on_feed` | TRV-ZBT, TRVZB | Unix time of the last accepted external temperature (or `null`); whether the device returns to it by itself |
 | `remote_received` | BTH-RA | Unix time of the last accepted remote temperature (or `null`) |
+
+`GET /api/garage` (and `"garage_door"` in `GET /api/state`, `null` without one) and every answer of
+a `POST /api/garage/...`:
+
+| Field | Meaning |
+|---|---|
+| `door.state` | `closed`, `opening`, `stopped` (on the way), `closing` or `open` |
+| `door.position` | 0 closed to 1 open |
+| `door.last_direction` | `opening` or `closing`: the next impulse to a door that is not moving goes the other way |
+| `door.impulses` | `{"relay": n, "remote": n}`: every impulse the opener received, by where it came from, also those of a locked or unpowered door, which did nothing. Work package 22 counts the system's impulses here |
+| `door.contact`, `door.contact_closed` | The contact's fault, and what its circuit is |
+| `door.locked`, `door.travel_time`, `door.powered`, `door.reference_lost`, `door.opens_after_power_cut` | As set; `reference_lost` after a power cut until the next impulse |
+| `shelly.id`, `shelly.mac`, `shelly.name` | The device |
+| `shelly.powered`, `shelly.wifi`, `shelly.reachable`, `shelly.connections` | Whether it answers, and how many WebSocket clients it has |
+| `shelly.auth` | Whether it has a password |
+| `shelly.output`, `shelly.input_state` | The relay, and the input's `state` (`null` for a button) |
+| `shelly.settings` | `input_type`, `input_invert`, `in_mode`, `initial_state`, `auto_off`, `auto_off_delay` |
+| `shelly.set_commands` | How many `Switch.Set` and `Switch.Toggle` requests reached it (a dropped one too) |
+| `shelly.relay_on_count` | How often its relay closed, whatever closed it |
+| `shelly.drop_next_command` | What is armed, or `null` |
+| `shelly_powered_by_opener` | As in the home description |
 
 ### Renamed since the first version of this interface
 
@@ -268,7 +361,8 @@ async def test_window_pause(hass, simulated_home, freezer):
 
 | Name | What it is |
 |---|---|
-| `simulated_home` (fixture) | `await simulated_home(home=DEMO_HOME, *, setup_fritzbox=True)` returns a `SimulatedHomeHandle`; everything is stopped after the test. One per test. |
+| `simulated_home` (fixture) | `await simulated_home(home=DEMO_HOME, *, setup_fritzbox=True, setup_shelly=True)` returns a `SimulatedHomeHandle`; everything is stopped after the test. One per test. With a garage door whose Shelly is set up it also uses the test library's `mock_bluetooth` and `mock_async_zeroconf`. |
+| `SimulatedHomeHandle.shelly_port`, `.shelly_entry`, `async_setup_shelly(password=None)` | The simulated Shelly's port on 127.0.0.1, Home Assistant's config entry for it, and its set-up through the Shelly config flow (host and port, then the password if the device asks) |
 | `SimulatedHomeHandle.home` | The `SimulatedHome`: the control functions and the state, below |
 | `SimulatedHomeHandle.broker` | The in-process broker; `broker.messages("zigbee2mqtt/#")` lists what was published, `broker.retained` what is retained |
 | `SimulatedHomeHandle.fritz_url`, `.fritz_entry` | The fake box's URL on 127.0.0.1 and Home Assistant's config entry for it |
@@ -283,7 +377,10 @@ How it works: the Zigbee2MQTT stand-in and Home Assistant's real MQTT integratio
 in-process broker with retained messages; the test library's mocked paho client is routed through
 it. The fake FRITZ!Box serves HTTP on `127.0.0.1` (the only address the test library lets sockets
 reach), and Home Assistant's `fritzbox` integration is set up through its config flow, so
-`pyfritzhome` talks real HTTP to it. The simulators run on Home Assistant's clock. On start, after
+`pyfritzhome` talks real HTTP to it. The simulated Shelly serves HTTP and its WebSocket on
+`127.0.0.1` too, and Home Assistant's `shelly` integration is set up through its config flow, so
+`aioshelly` talks to it as to a device; Bluetooth and zeroconf, which the integration depends on,
+are the test library's mocks. The simulators run on Home Assistant's clock. On start, after
 Home Assistant has processed discovery, every device's state is published once more, which is what
 Zigbee2MQTT does 30 s after Home Assistant's birth message.
 
@@ -294,9 +391,12 @@ Control functions of `SimulatedHome` (the control API calls the same ones):
 `set_device_mode(device_id, mode)`, `set_battery(device_id, level, low=None)`,
 `configure_fritzbox(report_delay=, summer=, holiday=, txbusy_while_pending=, window_target=, locked_command=, down=, down_reply=)`,
 `detect_open_window(device_id, minutes)`, `set_fritz_lock(device_id, lock=, device_lock=)`,
-`set_returns_on_feed(device_id, returns)`;
-state: `device_state(device_id)`, `state()`, and the objects in `home.rooms`, `home.devices`,
-`home.zigbee.devices`, `home.fritzbox`.
+`set_returns_on_feed(device_id, returns)`, and for the garage door `garage_remote()`,
+`configure_garage_door(locked=, contact=, travel_time=, opens_after_power_cut=)`,
+`set_opener_power(on)`, `configure_shelly(ShellySettings(...))`, `set_shelly_wifi(connected)`,
+`set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`;
+state: `device_state(device_id)`, `state()`, `garage_state()`, and the objects in `home.rooms`,
+`home.devices`, `home.zigbee.devices`, `home.fritzbox`, `home.shelly`, `home.garage_door`.
 
 ## Models, fixtures and recordings
 
@@ -338,6 +438,26 @@ The model still decides how the device reacts to commands, so the two must agree
 (which a test runs) compares every recorded fixture with its model (entities, modes, ranges, steps,
 options, payloads, command topics) and names what to change in `models.py`.
 
+**Recording the real Shelly.** The simulated Shelly answers with `cave_sim/shelly/fixtures/S4SW-001X16EU.json`,
+built from Shelly's documentation; what the device itself answers replaces it. With the Shelly on
+the network (and before it is wired to the opener, or with someone watching the door: recording
+moves nothing, but it is a connection to the device that drives the door):
+
+```sh
+cd sim && CAVE_SHELLY_PASSWORD='...' uv run python -m cave_sim.shelly.record \
+    --host 192.168.178.50 --password-env CAVE_SHELLY_PASSWORD
+```
+
+It asks what Home Assistant asks when it sets the device up (`Shelly.GetDeviceInfo`,
+`Shelly.GetConfig`, `Shelly.GetStatus`, `Shelly.ListMethods`), through `aioshelly`, and writes the
+fixture with a `source` starting `recorded:`. The device's MAC address, ID and name become the
+placeholders `@MAC@`, `@ID@` and `@NAME@`; the Wi-Fi names, addresses, the location and the servers
+of MQTT and the outbound WebSocket become invented values (`PRIVATE` in `record.py`). Read the file
+before committing it. The simulated settings (`input:0` and `switch:0`) are then applied over what
+was recorded, and the status's `switch:0` and `input:0` keep the recorded fields the simulator does
+not model. `tests/sim/test_shelly_record.py` records the simulated device this way and runs a new
+device on the result.
+
 ## Sources
 
 | What | Source |
@@ -349,6 +469,11 @@ options, payloads, command topics) and names what to change in `models.py`.
 | FRITZ! login | FRITZ! "HTTP_Session-ID_EN.pdf" (via fritz.com/en/pages/interfaces), whose worked examples are tests |
 | FRITZ! smart-home API | FRITZ! "AHA-HTTP-Interface.pdf", 05.08.25 |
 | What Home Assistant asks of the box | Home Assistant 2026.11.3 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
+| The Shelly 1 Gen4 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 2 December 2026: `Devices/Gen4/Shelly1G4` (the components: `input:0`, `switch:0`, Sys, WiFi, BLE, Cloud, MQTT, Ws, Script and others), `ComponentsAndServices/Shelly` (`Shelly.GetDeviceInfo` and `/shelly`, `GetConfig`, `GetStatus`, `ListMethods`, `GetComponents`, `SetAuth`), `ComponentsAndServices/Switch` (`in_mode`, `initial_state`, `auto_off`, `auto_off_delay`, `Switch.Set` with `toggle_after`, the status fields), `ComponentsAndServices/Input` (`type`, `invert`, `state` `null` for a button, the push events) |
+| RPC frames, authentication, notifications | The same documentation, `General/Authentication` (digest with SHA-256, user `admin`, realm the device ID, `ha2` of `dummy_method:dummy_uri`, the 401 challenge, what needs no authentication) and `General/Notifications` (`NotifyStatus`, `NotifyEvent` with `config_changed`, notifications only to a client that has sent a request with `src`) |
+| What the client sends and expects | `aioshelly` 14.0.1: `common.py` (`get_info`), `rpc_device/wsrpc.py` (frames, `AuthData`, the 401 handling), `rpc_device/device.py` (`initialize` and `_init_calls`, `switch_set`, `supports_scripts`, `poll`), `const.py` (`MODEL_1_G4`, firmware dates, timeouts, `WS_HEARTBEAT`) |
+| What Home Assistant asks of the Shelly | Home Assistant 2026.11.3 `homeassistant/components/shelly`: `manifest.json` (`aioshelly==14.0.1`; depends on `bluetooth`, `http`, `network`), `config_flow.py` (`async_step_user`, `user_manual`, `credentials`), `__init__.py` (`_async_setup_rpc_entry`), `coordinator.py` (`ShellyRpcCoordinator`: reconnect every `RPC_RECONNECT_INTERVAL` = 60 s and at once after a disconnect; a `config_changed` event reloads the entry after `ENTRY_RELOAD_COOLDOWN` = 60 s), `binary_sensor.py` and `utils.py` (`is_rpc_momentary_input`: no binary sensor for a `button` input), `event.py` (an event entity for it instead), `switch.py` |
+| The opener's sequence | Hörmann, "Anleitung für Montage, Betrieb und Wartung, Garagentor-Antrieb", TR10A039-F RE / 06.2010 (SupraMatic, series 2, internal receiver), sections 1.3 ("Impulsfolgesteuerung": "Bei jeder Tastenbetätigung wird das Tor entgegen der letzten Fahrtrichtung gestartet, oder eine Torfahrt wird gestoppt."), 3.1 (mechanical locks of the door out of service), 3.7.2 (external push-button, potential-free closing contacts in parallel), 6.3 and 8.3.1 (1st impulse to an end position, 2nd stop, 3rd the other way, 4th stop), 6.3.1 (thermal protection), 13.1 (run-time limit of about 60 s), 14.1 ("Kein Referenzpunkt", cause "Netzausfall"). The same sections in TR10A019-D RE / 07.2010 (series 2, external receiver), which hoermann.de serves |
 
 ## Known differences from the real devices
 
@@ -456,3 +581,60 @@ FRITZ!Smart Thermo 302 and the FRITZ!Box:
   while it is 1. The timetable is neutral: no next change (`endperiod` 0, `tchange` 255).
 - The measured temperature is reported live; a real thermostat reports every few minutes. There
   are no statistics (`getbasicdevicestats`), switches, templates or triggers.
+
+The simulated Shelly 1 Gen4 (no real one has been seen; concept section 12):
+
+- **From the documentation:** the components and their fields as listed under "Sources"; the
+  meaning of `in_mode` `follow`, `flip`, `detached` and `activate`, of `initial_state`, `auto_off`
+  and `auto_off_delay`, of the input's `type` and `invert`; `state` `null` for a button input; the
+  RPC frames, the digest authentication and its challenge; `/shelly` and `Shelly.GetDeviceInfo`
+  without authentication; `NotifyStatus` with what changed (a key that disappears as `null`) and
+  `NotifyEvent` with `config_changed`, `restart_required` and `cfg_rev`; notifications only to a
+  client that has sent a request with `src`.
+- **Assumed:** the firmware (`fw_id` `20260601-000000/1.7.0-g0000000`, `ver` 1.7.0, chosen after
+  the date `aioshelly` requires of a Gen4 device, 2024-09-02), the application name `S1G4`, the
+  ID's prefix `shelly1g4-`, the memory and file-system figures, the Wi-Fi's signal and address, the
+  list of methods, the error codes other than 401 (404 for an unknown method, -103, -105). The
+  factory settings in the fixture (`in_mode` `follow`, `initial_state` `match_input`, `auto_off`
+  off after 60 s) are not documented; Shelly's pages do not say what a new or reset device has.
+  The fixture leaves out the components whose fields the documentation does not show or Home
+  Assistant does not read for this device (Matter, Zigbee, KNX, Modbus, BTHome, virtual
+  components); `Shelly.GetComponents` reports none. `momentary` (each push of a button toggles the
+  relay) and what `follow`, `flip` and `activate` do with a button input are assumed; `cycle` is
+  refused (two outputs). The status's `source` after the input or the timer switched the relay
+  (`switch`, `button`, `timer`) is assumed; `WS_in` for a command and `init` at power-on are
+  documented examples. A button's push events are reported at once (`btn_down` on pressing,
+  `btn_up` and `single_push` on releasing); a real device waits to tell a single push from a double
+  one. A switch-on while the relay is on starts `auto_off` again.
+- **Differences:** the device answers at once; a real one takes some milliseconds, and its Wi-Fi
+  can be slow in a garage (concept section 12). Without Wi-Fi or power its connections close at
+  once, while a real device simply disappears: a client then notices only by the WebSocket's
+  heartbeat (`aioshelly`: 55 s) or a call's time-out (10 s), so Home Assistant may show the device
+  available for up to about a minute longer than here. After `invert` is changed the new level
+  applies at once (the documentation: the input has to change once first). The auth nonce is a
+  number and the challenge carries `nc`, as before firmware 2.0.0; the documented 8-hex-digit `nc`
+  and the stale-nonce handling of 2.0.0 are not simulated (`aioshelly` sends `nc` as a number).
+  No HTTP form of RPC (`GET /rpc/<method>`), no outbound WebSocket, no cloud, MQTT, Bluetooth,
+  scripts, schedules or webhooks; `Shelly.Reboot` is a power cycle after its delay. A recording of
+  the real device (above) replaces the fixture; the hardware acceptance checklist has the point.
+
+The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
+
+- **From the manual:** the sequence open, stop, close, stop, each impulse against the last
+  direction or stopping a travel; an impulse to a closed door opens it; the remote and the
+  Shelly's relay are two ways to the same impulse input; the run-time limit of about 60 s.
+- **Configurable, because the manual does not settle it:** the travel time (`travel_time`); whether
+  the first impulse after a power cut opens whatever the door did last (`opens_after_power_cut`,
+  default yes: the manual names "Kein Referenzpunkt" after "Netzausfall" and, as the remedy, driving
+  to Tor-Auf); whether the opener's power cut is the Shelly's too (`shelly_powered_by_opener`,
+  default yes: concept section 13.1 has the Shelly on the opener's 24 V, which is not confirmed).
+- **Assumed:** the door moves at a constant speed, a stopped one goes the rest in proportion, and
+  the contact leaves closed the moment the door starts to open and closes only at the end. A
+  locked door does not move and the opener forgets the impulse (in reality its force limit
+  trips, section 7.6 and 7.8; what it then remembers is open). When power returns the opener is
+  ready before the Shelly sets its relay. The thermal protection (section 6.3.1), soft start and
+  stop, the light, the emergency battery and the light barrier are not modelled.
+- **The contact's faults:** `wire_broken` and `magnet_shifted` read not closed whatever the door
+  does (with a shifted magnet a closed door is not detected; that it never reads closed by chance
+  on the way is assumed), `stuck_closed` reads closed whatever the door does (concept section
+  13.2).

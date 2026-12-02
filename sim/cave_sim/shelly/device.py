@@ -287,8 +287,14 @@ class ShellyOne:
         sys["unixtime"] = int(now)
         sys["time"] = datetime.fromtimestamp(now, tz=UTC).strftime("%H:%M")
         sys["cfg_rev"] = self.config["sys"]["cfg_rev"]
-        status["switch:0"] = self.switch_status()
-        status["input:0"] = {"id": 0, "state": self.input_state()}
+        # What the fixture has beyond what is simulated (a recording may have more) stays.
+        base = {
+            key: value
+            for key, value in status.get("switch:0", {}).items()
+            if key not in ("timer_started_at", "timer_duration")
+        }
+        status["switch:0"] = {**base, **self.switch_status()}
+        status["input:0"] = {**status.get("input:0", {}), "id": 0, "state": self.input_state()}
         return status
 
     # --- settings ---------------------------------------------------------------------------

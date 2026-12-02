@@ -23,7 +23,10 @@ nothing and a run that was interrupted is completed by the next one:
 6. MQTT through its config flow, answering a menu where a flow opens with one. An MQTT entry whose
    broker login differs from ``.env`` is reconfigured.
 7. A schedule helper with a default timetable for every room of the applied ``heating.yaml`` that
-   names one, with exactly the entity ID the room names.
+   names one, with exactly the entity ID the room names. Then what only the demo asks for: the
+   ``input_boolean`` that stands in for presence, and the simulated Shelly of the garage door
+   through the Shelly integration's config flow (setting ``shelly``; a real home's Shelly is added
+   by its owner in the UI).
 8. With FRITZ!Box credentials: FRITZ!SmartHome, then FRITZ!Box Tools, through their config flows.
    They come last, so that a box that refuses costs none of the steps above, and a failure of one
    does not keep the other from being tried. An entry that exists is looked at on every run: one
@@ -165,6 +168,19 @@ class Login:
 
 
 @dataclass(frozen=True)
+class ShellyDevice:
+    """A Shelly to set up with Home Assistant's Shelly integration: only the demo's simulated one.
+
+    A real home's Shelly is added by its owner in Home Assistant's UI; ``.env`` has no setting for
+    it, and ``cave bootstrap`` never passes one.
+    """
+
+    host: str
+    port: int = 80
+    password: str | None = None
+
+
+@dataclass(frozen=True)
 class Settings:
     """What ``cave bootstrap`` passes on standard input."""
 
@@ -186,6 +202,8 @@ class Settings:
     switches: tuple[tuple[str, str], ...] = ()
     """``(entity ID, name)`` of ``input_boolean`` helpers to create, switched on once created;
     the demo's stand-in for presence."""
+    shelly: ShellyDevice | None = None
+    """A Shelly to set up through the Shelly integration's config flow; the demo's garage door."""
     onboarding_wait: float = 60.0
     """How long to wait for the integrations onboarding sets up by itself to appear."""
     entry_timeout: float = ENTRY_TIMEOUT
@@ -230,6 +248,25 @@ class Settings:
         ):
             raise BootstrapError("setting 'switches' must list input_boolean entity IDs with names")
         optional["switches"] = tuple((str(s["entity_id"]), str(s["name"])) for s in switches)
+        shelly = data.get("shelly")
+        if shelly is not None:
+            if not (
+                isinstance(shelly, dict)
+                and isinstance(shelly.get("host"), str)
+                and shelly["host"]
+                and isinstance(shelly.get("port", 80), int)
+                and not isinstance(shelly.get("port", 80), bool)
+                and 0 < shelly.get("port", 80) < 65536
+                and (shelly.get("password") is None or isinstance(shelly["password"], str))
+                and set(shelly) <= {"host", "port", "password"}
+            ):
+                raise BootstrapError(
+                    "setting 'shelly' must be an object with 'host', and optionally 'port' and "
+                    "'password'"
+                )
+            optional["shelly"] = ShellyDevice(
+                str(shelly["host"]), int(shelly.get("port", 80)), shelly.get("password") or None
+            )
         return cls(
             owner_name=text("owner_name"),
             owner=Login(text("owner_user"), text("owner_password")),
@@ -245,7 +282,8 @@ class Settings:
     @property
     def secrets(self) -> list[str]:
         logins = [self.owner, self.mqtt, *([self.fritz] if self.fritz else [])]
-        return [login.password for login in logins]
+        shelly = [self.shelly.password] if self.shelly and self.shelly.password else []
+        return [login.password for login in logins] + shelly
 
     @property
     def fritz_url(self) -> str:
@@ -1405,6 +1443,48 @@ class Bootstrap:
             await self.finish_switch(ws, token, entity_id, item, name)
             self.out.changed(f"created {entity_id} ({name}), switched on")
 
+    async def ensure_shelly(self, token: str) -> None:
+        """The Shelly of the settings (the demo's garage door), through the Shelly config flow.
+
+        The flow is the one a person goes through in the UI (shelly/config_flow.py): it opens with
+        a choice among the devices Home Assistant discovered, if there are any, where "manual" is
+        chosen; then the address and port; then the device password, if the device has one. An
+        entry for the same address and port is taken for set up and waited for until it is loaded.
+        A Shelly that is already set up under another address is recognised by the flow itself
+        (its MAC address is the entry's unique ID): it aborts with "already_configured" and moves
+        the entry to the new address.
+        """
+        device = self.settings.shelly
+        if device is None:
+            return
+        where = f"{device.host}:{device.port}"
+        for entry in await self.entries(token, "shelly"):
+            if entry.get("source") == "ignore":
+                continue
+            data = self.stored_entry_data(str(entry["entry_id"]))
+            if data is not None and (data.get("host"), data.get("port", 80)) == (
+                device.host,
+                device.port,
+            ):
+                await self.wait_loaded(token, "shelly")
+                self.out.unchanged(f"the Shelly at {where} is set up ({entry.get('title')})")
+                return
+        forms: dict[str, Mapping[str, Any]] = {
+            "user": {"device": "manual"},
+            "user_manual": {"host": device.host, "port": device.port, "verify_ssl": False},
+        }
+        if device.password is not None:
+            forms["credentials"] = {"password": device.password}
+        try:
+            result = await self.run_flow(token, "shelly", forms, success=("already_configured",))
+        except FlowError as error:
+            raise BootstrapError(f"the Shelly at {where} could not be set up: {error}") from error
+        if result.get("type") == "abort":
+            self.out.changed(f"moved the Shelly that was set up already to {where}")
+        else:
+            self.out.changed(f"set up the Shelly at {where} ({result.get('title')})")
+        await self.wait_loaded(token, "shelly")
+
     async def finish_switch(
         self, ws: WebSocket, token: str, entity_id: str, item: Mapping[str, Any], name: str
     ) -> None:
@@ -1455,6 +1535,7 @@ class Bootstrap:
                 await self.ensure_mqtt(session.access_token)
                 await self.ensure_schedules(ws, session.access_token)
                 await self.ensure_switches(ws, session.access_token)
+                await self.ensure_shelly(session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
                 await self.remove_onboarding_areas(ws)
                 await self.ensure_fritz(ws, session.access_token)

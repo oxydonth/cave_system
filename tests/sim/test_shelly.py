@@ -40,12 +40,13 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-async def until(condition: Callable[[], bool], what: str, timeout: float = 3.0) -> None:
-    """Wait (in real time) for a notification to have been handled."""
-    async with asyncio.timeout(timeout):
-        while not condition():
-            await asyncio.sleep(0.005)
-    assert condition(), what
+async def until(condition: Callable[[], bool], what: str) -> None:
+    """Wait, up to about three seconds of real time, for a notification to have been handled."""
+    for _ in range(600):
+        if condition():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError(f"{what}: not within three seconds")
 
 
 class Rig:
@@ -222,9 +223,11 @@ async def test_a_button_input_has_no_state_and_reports_pushes(rig: Rig) -> None:
 
     events: list[str] = []
     client.subscribe_updates(
-        lambda device, kind: events.extend(e["event"] for e in device.event["events"])
-        if kind is RpcUpdateType.EVENT
-        else None
+        lambda device, kind: (
+            events.extend(e["event"] for e in device.event["events"])
+            if kind is RpcUpdateType.EVENT
+            else None
+        )
     )
     rig.door.impulse("remote")  # contact opens: the button is released
     await until(lambda: "single_push" in events, "a push")
@@ -267,7 +270,9 @@ async def test_an_input_that_is_not_detached_moves_the_door(
 
 async def test_a_momentary_button_input_toggles_the_relay_on_each_press(rig: Rig) -> None:
     await rig.start(
-        ShellySettings(input_type="button", in_mode="momentary", initial_state="off", auto_off=False)
+        ShellySettings(
+            input_type="button", in_mode="momentary", initial_state="off", auto_off=False
+        )
     )
     rig.door.set_contact_fault("wire_broken")  # released
     rig.door.set_contact_fault("none")  # pressed: the door is closed
@@ -380,9 +385,9 @@ async def test_a_changed_setting_is_announced_as_config_changed(rig: Rig) -> Non
     client = await rig.client()
     seen: list[dict[str, Any]] = []
     client.subscribe_updates(
-        lambda device, kind: seen.extend(device.event["events"])
-        if kind is RpcUpdateType.EVENT
-        else None
+        lambda device, kind: (
+            seen.extend(device.event["events"]) if kind is RpcUpdateType.EVENT else None
+        )
     )
 
     rig.device.configure(ShellySettings(input_type="button"))

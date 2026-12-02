@@ -88,7 +88,14 @@ def create_app(device: ShellyOne) -> web.Application:
             await writer
         return socket
 
+    async def close_connections(_app: web.Application) -> None:
+        """At shutdown, drop the clients' WebSockets: aiohttp would wait a minute for each."""
+        for connection in list(device.connections):
+            device.disconnect(connection)
+            connection.close()
+
     app = web.Application()
     app.router.add_get("/shelly", shelly)
     app.router.add_get("/rpc", rpc)
+    app.on_shutdown.append(close_connections)
     return app
