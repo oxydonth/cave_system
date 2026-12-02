@@ -176,6 +176,11 @@ class FakeThermostat(_Refusable, ClimateEntity):
             self._attr_hvac_action = action
         self.async_write_ha_state()
 
+    def clear_action(self) -> None:
+        """Stop reporting an action, as a thermostat without one does."""
+        self._attr_hvac_action = None
+        self.async_write_ha_state()
+
     def set_available(self, available: bool) -> None:
         """Go unavailable, or come back."""
         self._attr_available = available

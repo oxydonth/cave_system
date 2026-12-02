@@ -135,7 +135,7 @@ home). Each room is a device in the area named like the room.
 
 | Entity | Purpose |
 |---|---|
-| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; 5 to 30 °C in 0.5 K steps; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null). Unavailable while none of its thermostats is available. |
+| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; 5 to 30 °C in 0.5 K steps; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null). Its action is `off` while the radiators are off; otherwise `heating` while one of its available thermostats reports heating, `idle` only while every available thermostat reports an action and none of them heating, and no action at all otherwise. A FRITZ! thermostat never reports an action, so a room with one shows no action instead of a wrong "idle", unless another thermostat of the room reports heating. Unavailable while none of its thermostats is available. |
 | `number.cave_<room>_comfort_temperature`, `number.cave_<room>_eco_temperature` | The schedule temperatures. |
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
