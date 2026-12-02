@@ -20,13 +20,15 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "check-ha-log.sh"
 
 # Home Assistant's log around the error, as the ARM64 run of 28 November 2026 logged it (run
-# 46186532709, the artifact e2e-logs), with the colours removed.
+# 46186532709, the artifact e2e-logs), with the colours removed, and with the offset from UTC
+# that Home Assistant writes after the time since 2026.11.
 BEFORE = "\n".join(
-    f"2026-11-28 21:31:{second:02d}.000 INFO (MainThread) [homeassistant.setup] Setup {second}"
+    f"2026-11-28 21:31:{second:02d}.000+01:00 INFO (MainThread) [homeassistant.setup] "
+    f"Setup {second}"
     for second in range(10, 22)
 )
 MESSAGE = (
-    "2026-11-28 21:31:26.219 ERROR (MainThread) [homeassistant] Error doing job: "
+    "2026-11-28 21:31:26.219+01:00 ERROR (MainThread) [homeassistant] Error doing job: "
     "Task exception was never retrieved (task: None)"
 )
 WRITER = "/usr/local/lib/python3.14/site-packages/aiohttp/_websocket/writer.py"
@@ -47,7 +49,7 @@ TRACEBACK = f"""Traceback (most recent call last):
   File "{WRITER}", line 158, in _write_websocket_frame
     raise ClientConnectionResetError("Cannot write to closing transport")
 {EXCEPTION}"""
-AFTER = "2026-11-28 21:31:30.000 INFO (MainThread) [homeassistant.setup] Setting up todo"
+AFTER = "2026-11-28 21:31:30.000+01:00 INFO (MainThread) [homeassistant.setup] Setting up todo"
 KNOWN = f"{MESSAGE}\n{TRACEBACK}"
 
 OWN_FRAME = """Traceback (most recent call last):
@@ -157,7 +159,7 @@ def test_anything_else_still_fails(run: Run, log: str) -> None:
 
 
 def test_an_error_after_the_known_one_still_fails(run: Run) -> None:
-    boom = "2026-11-28 21:31:27.000 ERROR (MainThread) [cave_heating] boom"
+    boom = "2026-11-28 21:31:27.000+01:00 ERROR (MainThread) [cave_heating] boom"
     result = run(f"{BEFORE}\n{KNOWN}\n{boom}\n{AFTER}")
     assert result.returncode == 1, result.stdout
     assert boom in result.stdout

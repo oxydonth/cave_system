@@ -15,9 +15,10 @@ trap 'rm -rf "${work}"' EXIT
 docker compose "$@" logs --no-color --no-log-prefix homeassistant 2>&1 |
   sed 's/\x1b\[[0-9;]*m//g' > "${work}/ha.log"
 
-# Log lines look like: 2026-11-15 12:00:00.000 ERROR (MainThread) [logger] message. If Home
-# Assistant changed that format the filter below would find nothing and pass without looking.
-line_format='^[0-9-]+ [0-9:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
+# Log lines look like: 2026-11-15 12:00:00.000+01:00 ERROR (MainThread) [logger] message (the
+# offset from UTC since Home Assistant 2026.11). If Home Assistant changed that format the filter
+# below would find nothing and pass without looking.
+line_format='^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
 lines=$(grep -cE "${line_format}" "${work}/ha.log" || true)
 if [ "${lines}" -lt 10 ]; then
   echo "::error::only ${lines} log lines match the expected format; has Home Assistant's log format changed?"
@@ -55,7 +56,7 @@ awk '
     known = 0
     inblock = 0
   }
-  /^[0-9-]+ [0-9:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) / {
+  /^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) / {
     flush()
     if (index($0, " ERROR (") > 0 && ends_with($0, message)) {
       inblock = 1
@@ -98,7 +99,7 @@ allowed=(
 # error outside logging, and also one that Home Assistant attaches to a line of any level,
 # a WARNING logged with its exception included. That is stricter than ERROR alone, on purpose;
 # allow-list a traceback below, with its reason, if one is ever harmless.
-grep -E '^[0-9-]+ [0-9:.]+ (ERROR|CRITICAL) |^Traceback \(most recent call last\)' \
+grep -E '^[0-9-]+ [0-9:.+-]+ (ERROR|CRITICAL) |^Traceback \(most recent call last\)' \
   "${work}/ha.log" > "${work}/errors.log" || true
 for pattern in "${allowed[@]}"; do
   grep -vE "${pattern}" "${work}/errors.log" > "${work}/errors.next" || true
