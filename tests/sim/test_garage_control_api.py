@@ -1,6 +1,8 @@
 """The control API's garage endpoints, on the demo home."""
 
-from cave_sim.home import parse_home
+import pytest
+
+from cave_sim.home import HomeError, parse_home
 from tests.sim.test_control_api import Api, api  # noqa: F401  (the fixture)
 
 
@@ -42,6 +44,9 @@ async def test_garage_door_faults(api: Api) -> None:  # noqa: F811
 
     assert (await api.post("/api/garage/door", {"contact": "loose"}))[0] == 400
     assert (await api.post("/api/garage/door", {"travel_time": 0}))[0] == 400
+    status, refused = await api.post("/api/garage/door", {"travel_time": 61})
+    assert status == 400
+    assert "run-time limit" in refused["error"]
     assert (await api.post("/api/garage/door", {"colour": "red"}))[0] == 400
 
 
@@ -94,6 +99,11 @@ async def test_garage_drop_next_command(api: Api) -> None:  # noqa: F811
     assert garage["shelly"]["drop_next_command"] is None
     assert (await api.post("/api/garage/shelly/drop-next-command", {"mode": "later"}))[0] == 400
     assert (await api.post("/api/garage/shelly/drop-next-command", {}))[0] == 400
+
+
+def test_a_travel_time_beyond_the_run_time_limit_is_refused_in_the_home_description() -> None:
+    with pytest.raises(HomeError, match=r"garage_door\.travel_time: .*run-time limit"):
+        parse_home({"rooms": [], "garage_door": {"travel_time": 75}})
 
 
 def test_a_home_without_a_garage_door_has_none() -> None:

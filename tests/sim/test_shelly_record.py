@@ -11,7 +11,10 @@ from tests.sim.test_shelly import MAC, PASSWORD, SAFE, Rig, rig  # noqa: F401  (
 
 
 def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
-    real_mac = "3C8A1FAB12CD"  # made up for this test, as a real device's would look
+    # Everything here is made up for this test, as a real device and home would show it.
+    real_mac = "3C8A1FAB12CD"
+    colons = "3c:8a:1f:ab:12:cd"
+    bssid = "44:4E:6D:12:34:56"  # the router's MAC: public databases map it to an address
     recording = {
         "device_info": {
             "id": f"shelly1g4-{real_mac.lower()}",
@@ -24,14 +27,36 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
             "sys": {
                 "device": {"name": "Garage Musterstrasse 1", "mac": real_mac},
                 "location": {"tz": "Europe/Berlin", "lat": 52.52, "lon": 13.40},
+                "sntp": {"server": "fritz.box.musterstrasse"},
+                "ui_data": {"note": "Tor bei Familie Mustermann"},
+                "debug": {"udp": {"addr": "192.168.178.9:514"}},
             },
             "wifi": {
                 "sta": {"ssid": "Max WLAN", "ip": "192.168.178.50", "gw": "192.168.178.1"},
-                "ap": {"ssid": f"shelly1g4-{real_mac.lower()}"},
+                "sta1": {"ssid": "Max Gast"},
+                "ap": {"ssid": "Musterstrasse-Shelly"},
             },
-            "mqtt": {"server": "192.168.178.2:1883", "user": "max"},
+            "mqtt": {
+                "server": "192.168.178.2:1883",
+                "user": "max",
+                "client_id": "garage-musterstrasse",
+                "topic_prefix": "musterstrasse/garage",
+            },
+            "ws": {"server": "ws://192.168.178.3:8123/api/shelly/ws"},
+            "input:0": {"id": 0, "name": "Kontakt Musterstrasse", "type": "switch"},
+            "switch:0": {"id": 0, "name": "Tor Mustermann"},
+            "script:1": {"id": 1, "name": "mustermann-helper", "enable": False},
+            "zigbee": {"note": f"some component that prints the MAC as {colons}"},
         },
-        "status": {"wifi": {"sta_ip": "192.168.178.50", "ssid": "Max WLAN"}},
+        "status": {
+            "wifi": {
+                "sta_ip": "192.168.178.50",
+                "ssid": "Max WLAN",
+                "bssid": bssid,
+                "rssi": -61,
+            },
+            "sys": {"mac": real_mac, "backup": {"href": "http://192.168.178.50/backup"}},
+        },
         "methods": ["Shelly.GetStatus"],
     }
 
@@ -40,8 +65,16 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
     for private in (
         real_mac,
         real_mac.lower(),
+        colons,
+        colons.upper(),
+        bssid,
+        bssid.lower(),
         "Musterstrasse",
+        "musterstrasse",
+        "Mustermann",
+        "mustermann",
         "Max WLAN",
+        "Max Gast",
         "192.168.178",
         "52.52",
         "13.4",
@@ -52,7 +85,14 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
     assert scrubbed["device_info"]["mac"] == "@MAC@"
     assert scrubbed["device_info"]["name"] == "@NAME@"
     assert scrubbed["config"]["wifi"]["ap"]["ssid"] == "@ID@"
-    assert scrubbed["config"]["sys"]["location"]["tz"] == "Europe/Berlin"  # not private
+    assert scrubbed["config"]["mqtt"]["client_id"] == "@ID@"
+    assert scrubbed["config"]["input:0"]["name"] is None
+    assert scrubbed["config"]["zigbee"]["note"].endswith("@MAC@")
+    assert scrubbed["status"]["wifi"]["bssid"] == "02:00:00:00:00:01"
+    # Not private, and kept: the time zone, the signal, the component's own fields.
+    assert scrubbed["config"]["sys"]["location"]["tz"] == "Europe/Berlin"
+    assert scrubbed["status"]["wifi"]["rssi"] == -61
+    assert scrubbed["config"]["input:0"]["type"] == "switch"
 
 
 async def test_a_recording_of_the_simulated_device_makes_a_fixture_it_can_run_on(

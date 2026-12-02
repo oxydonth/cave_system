@@ -176,3 +176,13 @@ def test_a_new_travel_time_applies_to_the_rest_of_a_travel(clock, door):
 def test_a_travel_time_must_be_positive(clock):
     with pytest.raises(ValueError, match="positive"):
         GarageDoor(clock, travel_time=0)
+
+
+def test_a_travel_time_beyond_the_openers_run_time_limit_is_refused(clock, door):
+    # TR10A039-F, section 13.1: the opener stops any travel after about 60 s.
+    assert GarageDoor(clock, travel_time=60).travel_time == 60
+    with pytest.raises(ValueError, match="run-time limit of 60 s"):
+        GarageDoor(clock, travel_time=60.5)
+    with pytest.raises(ValueError, match="run-time limit"):
+        door.set_travel_time(90)
+    assert door.travel_time == TRAVEL

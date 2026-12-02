@@ -686,10 +686,8 @@ dev = [
     { name = "aiohasupervisor" },
     { name = "aiohttp" },
     { name = "aioshelly" },
-    { name = "aiousbwatcher" },
     { name = "bleak" },
     { name = "dbus-fast" },
-    { name = "infrared-protocols" },
     { name = "mypy" },
     { name = "numpy" },
     { name = "paho-mqtt" },
@@ -697,12 +695,11 @@ dev = [
     { name = "pyfritzhome" },
     { name = "pytest" },
     { name = "pytest-cov" },
-    { name = "pytest-homeassistant" },
+    { name = "pytest-homeassistant", extra = ["bluetooth", "infrared"] },
     { name = "pytest-xdist" },
     { name = "pyturbojpeg" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "serialx" },
     { name = "shellcheck-py" },
     { name = "types-pyyaml" },
     { name = "yamllint" },
@@ -721,10 +718,8 @@ dev = [
     { name = "aiohasupervisor", specifier = "==0.8.1" },
     { name = "aiohttp" },
     { name = "aioshelly", specifier = "==14.0.1" },
-    { name = "aiousbwatcher", specifier = "==1.1.2" },
     { name = "bleak", specifier = "==3.0.2" },
     { name = "dbus-fast", specifier = "==5.0.22" },
-    { name = "infrared-protocols", specifier = "==10.5.0" },
     { name = "mypy" },
     { name = "numpy", specifier = "==2.3.2" },
     { name = "paho-mqtt" },
@@ -733,12 +728,11 @@ dev = [
     { name = "pyfritzhome", specifier = "==0.6.21" },
     { name = "pytest" },
     { name = "pytest-cov" },
-    { name = "pytest-homeassistant", specifier = "==2026.11.3" },
+    { name = "pytest-homeassistant", extras = ["bluetooth", "infrared"], specifier = "==2026.11.3" },
     { name = "pytest-xdist" },
     { name = "pyturbojpeg", specifier = "==1.8.3" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "serialx", specifier = "==1.15.1" },
     { name = "shellcheck-py" },
     { name = "types-pyyaml" },
     { name = "yamllint" },
@@ -2569,6 +2563,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f8/28/49ca7ec870a34c4d1d5cb4b372dfbd77bebada69072d83082451c317c0a7/pytest_homeassistant-2026.11.3.tar.gz", hash = "sha256:d72fdeab8bc392fbe32511e7556239a5a0ca9ab9116638a5c0440933aa2358a3", size = 133292, upload-time = "2026-11-23T21:03:00.241Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e4/7d/9d4dffd58d9ab9e793d64542f7e25f21e2cd8faf1e057cabbb52e1e70b73/pytest_homeassistant-2026.11.3-py3-none-any.whl", hash = "sha256:874e82d8a04344539a9bdce5710106e1ee9066757135e910bb5ad64fa50e3b19", size = 181945, upload-time = "2026-11-23T21:02:50.212Z" },
+]
+
+[package.optional-dependencies]
+bluetooth = [
+    { name = "aiohasupervisor" },
+    { name = "aiousbwatcher" },
+    { name = "bluetooth-adapters" },
+    { name = "bluetooth-auto-recovery" },
+    { name = "bluetooth-data-tools" },
+    { name = "habluetooth" },
+    { name = "serialx" },
+]
+infrared = [
+    { name = "infrared-protocols" },
 ]
 
 [[package]]

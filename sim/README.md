@@ -79,7 +79,7 @@ garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann Supr
   name: Garage                    # the Shelly's device name; Home Assistant's entity IDs follow it
   mac: "02CA0E000021"             # optional, 12 hex digits; derived from the name otherwise
   password: null                  # optional: the device password (authentication on)
-  travel_time: 15                 # seconds from one end position to the other
+  travel_time: 15                 # seconds from one end position to the other; at most 60
   open: false                     # where the door starts: closed (false) or open
   locked: false                   # the door's bolt: a locked door does not move
   contact: none                   # none, wire_broken, stuck_closed or magnet_shifted
@@ -450,9 +450,12 @@ cd sim && CAVE_SHELLY_PASSWORD='...' uv run python -m cave_sim.shelly.record \
 
 It asks what Home Assistant asks when it sets the device up (`Shelly.GetDeviceInfo`,
 `Shelly.GetConfig`, `Shelly.GetStatus`, `Shelly.ListMethods`), through `aioshelly`, and writes the
-fixture with a `source` starting `recorded:`. The device's MAC address, ID and name become the
-placeholders `@MAC@`, `@ID@` and `@NAME@`; the Wi-Fi names, addresses, the location and the servers
-of MQTT and the outbound WebSocket become invented values (`PRIVATE` in `record.py`). Read the file
+fixture with a `source` starting `recorded:`. The device's MAC address (in every spelling), ID and
+name become the placeholders `@MAC@`, `@ID@` and `@NAME@`, and the names of its components
+`null`; the Wi-Fi networks' names, the router's BSSID, the device's addresses, latitude and
+longitude, the time server, the MQTT server, user, client ID and topic prefix, the outbound
+WebSocket server, the UDP addresses, a backup's link and `ui_data` become invented values or
+`null` (`PRIVATE` in `record.py`; the list is in `docs/hardware-acceptance.md`). Read the file
 before committing it. The simulated settings (`input:0` and `switch:0`) are then applied over what
 was recorded, and the status's `switch:0` and `input:0` keep the recorded fields the simulator does
 not model. `tests/sim/test_shelly_record.py` records the simulated device this way and runs a new
@@ -622,8 +625,11 @@ The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
 
 - **From the manual:** the sequence open, stop, close, stop, each impulse against the last
   direction or stopping a travel; an impulse to a closed door opens it; the remote and the
-  Shelly's relay are two ways to the same impulse input; the run-time limit of about 60 s.
-- **Configurable, because the manual does not settle it:** the travel time (`travel_time`); whether
+  Shelly's relay are two ways to the same impulse input; the run-time limit of about 60 s, so a
+  `travel_time` above 60 s is refused, in the home description and the control API (what the
+  opener does when the limit cuts a travel off is not modelled).
+- **Configurable, because the manual does not settle it:** the travel time (`travel_time`, up to
+  that limit); whether
   the first impulse after a power cut opens whatever the door did last (`opens_after_power_cut`,
   default yes: the manual names "Kein Referenzpunkt" after "Netzausfall" and, as the remedy, driving
   to Tor-Auf); whether the opener's power cut is the Shelly's too (`shelly_powered_by_opener`,

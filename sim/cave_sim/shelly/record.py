@@ -10,10 +10,22 @@ It asks the device what Home Assistant's Shelly integration asks when it sets th
 through ``aioshelly`` as the integration does, and writes ``fixtures/S4SW-001X16EU.json`` (or
 ``--output``) with ``source`` starting ``recorded:``. The simulator then answers with exactly that.
 
-The device's own identity never enters the file: its MAC address, ID and name become the
-placeholders ``@MAC@``, ``@ID@`` and ``@NAME@``; the Wi-Fi networks' names, the addresses, the
-location and the addresses of MQTT and outbound WebSocket servers are replaced by fixed invented
-values (``PRIVATE``). Read the file before committing it all the same.
+Nothing that identifies the device or the home enters the file:
+
+* the device's MAC address (in every spelling: with or without colons or hyphens, upper or lower
+  case), its ID and its name become the placeholders ``@MAC@``, ``@ID@`` and ``@NAME@``;
+* the names the owner gave its components (the input, the switch, scripts) are removed;
+* ``PRIVATE`` replaces by fixed invented values or ``null``: the Wi-Fi networks' names (the
+  station's, the second station's, the access point's), the router's BSSID (its MAC address, which
+  public Wi-Fi databases map to a street address), the device's addresses (IPv4, IPv6, Ethernet,
+  static address, netmask, gateway, name server), the location (latitude and longitude; the time
+  zone stays), the time server, the MQTT server, user, client ID and topic prefix, the outbound
+  WebSocket server, the UDP addresses for debugging and RPC, the backup's link, and the free-form
+  ``ui_data``.
+
+The Shelly cloud's server (Shelly's own, the same for every device) and everything else stay.
+``Shelly.GetDeviceInfo`` is asked without ``ident``, so the cloud key, batch and flags are not in
+the recording at all. Read the file before committing it all the same.
 """
 
 from __future__ import annotations
@@ -37,6 +49,7 @@ from cave_sim.shelly.device import FIXTURE_DIR, MODEL
 # (section, dotted path) -> the value written instead of the device's own. Sections:
 # device_info, config, status.
 PRIVATE: Final[dict[tuple[str, str], Any]] = {
+    ("config", "wifi.ap.ssid"): "@ID@",
     ("config", "wifi.sta.ssid"): "cave-demo",
     ("config", "wifi.sta.ip"): None,
     ("config", "wifi.sta.netmask"): None,
@@ -49,15 +62,26 @@ PRIVATE: Final[dict[tuple[str, str], Any]] = {
     ("config", "wifi.sta1.nameserver"): None,
     ("config", "sys.location.lat"): None,
     ("config", "sys.location.lon"): None,
+    ("config", "sys.sntp.server"): None,
+    ("config", "sys.ui_data"): {},
     ("config", "mqtt.server"): None,
     ("config", "mqtt.user"): None,
+    ("config", "mqtt.client_id"): "@ID@",
+    ("config", "mqtt.topic_prefix"): "@ID@",
     ("config", "ws.server"): None,
     ("config", "sys.debug.udp.addr"): None,
     ("config", "sys.rpc_udp.dst_addr"): None,
+    ("config", "eth.ip"): None,
+    ("config", "eth.netmask"): None,
+    ("config", "eth.gw"): None,
+    ("config", "eth.nameserver"): None,
     ("status", "wifi.sta_ip"): "192.0.2.10",
     ("status", "wifi.ssid"): "cave-demo",
+    ("status", "wifi.bssid"): "02:00:00:00:00:01",
     ("status", "wifi.sta_ip6"): None,
     ("status", "eth.ip"): None,
+    ("status", "eth.ip6"): None,
+    ("status", "sys.backup.href"): None,
 }
 
 
@@ -78,6 +102,11 @@ def scrub(recording: dict[str, Any]) -> dict[str, Any]:
     for (section, path), value in PRIVATE.items():
         if isinstance(data.get(section), dict):
             _replace_path(data[section], path, value)
+    # The names the owner gave components (input:0, switch:0, script:1, ...). The device's own
+    # name is sys.device.name, which becomes the placeholder below.
+    for key, component in (data.get("config") or {}).items():
+        if key != "sys" and isinstance(component, dict) and "name" in component:
+            component["name"] = None
     info = data["device_info"]
     mac = str(info["mac"])
     device_id = str(info["id"])
@@ -86,8 +115,11 @@ def scrub(recording: dict[str, Any]) -> dict[str, Any]:
     if isinstance(name, str) and name:
         text = text.replace(json.dumps(name), '"@NAME@"')
     text = text.replace(device_id, "@ID@")
-    for form in {mac, mac.upper(), mac.lower()}:
-        text = text.replace(form, "@MAC@")
+    digits = mac.replace(":", "").replace("-", "")
+    pairs = [digits[index : index + 2] for index in range(0, len(digits), 2)]
+    for form in (":".join(pairs), "-".join(pairs), digits):
+        for spelling in (form.upper(), form.lower()):
+            text = text.replace(spelling, "@MAC@")
     return dict(json.loads(text))
 
 

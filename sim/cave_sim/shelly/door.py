@@ -14,8 +14,11 @@ hoermann.de serves):
 * Section 3.7.2: the external push-button is a potential-free closing contact; several may be
   connected in parallel. The Shelly's relay is such a contact; the remote (radio code "Impuls",
   section 8.3.1) is another way to the same input, which the Shelly does not see.
-* Section 13.1: a run-time limit of about 60 s. The door's own travel time is not given (it
-  depends on the door), so ``travel_time`` is configurable.
+* Section 13.1: a run-time limit of about 60 s ("integrierte Laufzeitbegrenzung von ca. 60 Sek.").
+  The door's own travel time is not given (it depends on the door), so ``travel_time`` is
+  configurable, up to that limit: a longer one is refused (``MAX_TRAVEL_TIME``), since the opener
+  would stop the travel on the way. What the opener does when the limit cuts a travel off (an
+  error, section 14.1) is not modelled.
 
 What the manual does not settle, and the model therefore assumes (each listed as open in
 ``sim/README.md``):
@@ -55,6 +58,18 @@ type ImpulseSource = Literal["relay", "remote"]
 
 CONTACT_FAULTS: Final = get_args(ContactFault.__value__)
 DEFAULT_TRAVEL_TIME: Final = 15.0
+MAX_TRAVEL_TIME: Final = 60.0  # the opener's run-time limit, TR10A039-F section 13.1
+
+
+def check_travel_time(seconds: float) -> None:
+    """Raise ``ValueError`` for a travel time the opener cannot have."""
+    if seconds <= 0:
+        raise ValueError("travel_time must be positive")
+    if seconds > MAX_TRAVEL_TIME:
+        raise ValueError(
+            f"travel_time must not exceed the opener's run-time limit of {MAX_TRAVEL_TIME:g} s "
+            "(Hörmann TR10A039-F, section 13.1)"
+        )
 
 
 class GarageDoor:
@@ -70,8 +85,7 @@ class GarageDoor:
         position: float = 0.0,
         opens_after_power_cut: bool = True,
     ) -> None:
-        if travel_time <= 0:
-            raise ValueError("travel_time must be positive")
+        check_travel_time(travel_time)
         self._clock = clock
         self.travel_time = travel_time
         self.locked = locked
@@ -197,8 +211,7 @@ class GarageDoor:
 
     def set_travel_time(self, seconds: float) -> None:
         """Change the travel time; a travel under way goes on at the new speed."""
-        if seconds <= 0:
-            raise ValueError("travel_time must be positive")
+        check_travel_time(seconds)
         if self.moving is not None:
             self._position = self.position
             self._since = self._clock.now()

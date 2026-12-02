@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
+from pathlib import Path
+
+import yaml
+
 from cave_ops.versioncheck import CLIENT_LIBRARIES, check, check_repository, locked_versions
 
 LOCK = """
@@ -111,11 +117,12 @@ def test_the_libraries_of_the_shellys_dependencies_are_held_to_their_manifests()
     asked = {
         "bleak": ("bluetooth", "3.0.2"),
         "dbus-fast": ("bluetooth", "5.0.22"),
-        "aiousbwatcher": ("usb", "1.1.2"),
-        "serialx": ("usb", "1.15.1"),
         "pyturbojpeg": ("camera", "1.8.3"),
         "numpy": ("stream", "2.3.2"),
-        "infrared-protocols": ("infrared", "10.5.0"),
+    }
+    # Each is on the list, under the integration whose manifest asks for it.
+    assert {library: CLIENT_LIBRARIES.get(library) for library in asked} == {
+        library: integration for library, (integration, _) in asked.items()
     }
     lock = lock_with(**{library: version for library, (_, version) in asked.items()})
 
@@ -131,6 +138,36 @@ def test_the_libraries_of_the_shellys_dependencies_are_held_to_their_manifests()
     assert problems == [
         "numpy is locked at 2.3.2, but Home Assistant's stream integration asks for exactly 2.4.0"
     ]
+
+
+def _exact_pins(pyproject: Path) -> set[str]:
+    """The packages of the dev group pinned with ``==``, by their normalised names."""
+    groups = tomllib.loads(pyproject.read_text(encoding="utf-8"))["dependency-groups"]
+    pins = set()
+    for requirement in groups["dev"]:
+        if isinstance(requirement, str) and "==" in requirement:
+            name = requirement.split("==", 1)[0].split("[", 1)[0].strip()
+            pins.add(re.sub(r"[-_.]+", "-", name).lower())
+    return pins
+
+
+# Pinned exactly in the dev group, but not a client library held to an integration's manifest:
+# the test library itself (it pins Home Assistant) and the browser of the dashboard check.
+NOT_CLIENT_LIBRARIES = {"pytest-homeassistant", "playwright"}
+
+
+def test_every_pin_by_hand_is_checked_and_every_checked_library_is_pinned(repo_root):
+    # A library dropped from CLIENT_LIBRARIES would go unchecked, and one checked but no longer
+    # pinned would be checked against whatever the resolution picked.
+    pins = _exact_pins(repo_root / "pyproject.toml") - NOT_CLIENT_LIBRARIES
+    assert pins == set(CLIENT_LIBRARIES)
+
+
+def test_dependabot_ignores_every_checked_library(repo_root):
+    config = yaml.safe_load((repo_root / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    (uv,) = (entry for entry in config["updates"] if entry["package-ecosystem"] == "uv")
+    ignored = {item["dependency-name"] for item in uv["ignore"]}
+    assert ignored == set(CLIENT_LIBRARIES) | {"pytest-homeassistant", "homeassistant"}
 
 
 def test_the_repository_agrees_with_itself(repo_root):

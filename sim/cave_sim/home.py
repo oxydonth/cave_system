@@ -28,7 +28,7 @@
       name: Garage                    # the Shelly's device name; the entity IDs follow it
       mac: "A0B1C2D3E4F5"             # optional; derived from the name otherwise
       password: null                  # optional: the device password (authentication on)
-      travel_time: 15                 # seconds from one end position to the other
+      travel_time: 15                 # seconds from one end position to the other; at most 60
       open: false                     # where the door starts: closed (default) or open
       locked: false                   # the door's bolt: a locked door does not move
       contact: none                   # none, wire_broken, stuck_closed or magnet_shifted
@@ -57,7 +57,12 @@ import yaml
 
 from cave_sim.room import RoomParameters
 from cave_sim.shelly.device import ShellySettings
-from cave_sim.shelly.door import CONTACT_FAULTS, DEFAULT_TRAVEL_TIME, ContactFault
+from cave_sim.shelly.door import (
+    CONTACT_FAULTS,
+    DEFAULT_TRAVEL_TIME,
+    ContactFault,
+    check_travel_time,
+)
 from cave_sim.zigbee.models import MODELS
 
 FRITZ_THERMO_302: Final = "FRITZ!Smart Thermo 302"
@@ -341,8 +346,10 @@ def _parse_garage_door(raw: Any) -> GarageDoorSpec:
     if password is not None and (not isinstance(password, str) or not password):
         raise HomeError(f"{where}.password: a non-empty string, or null for none")
     travel_time = _number(data.get("travel_time", defaults.travel_time), f"{where}.travel_time")
-    if travel_time <= 0:
-        raise HomeError(f"{where}.travel_time: must be positive")
+    try:
+        check_travel_time(travel_time)
+    except ValueError as error:
+        raise HomeError(f"{where}.travel_time: {error}") from None
     contact = cast(
         ContactFault, _choice(data.get("contact", "none"), CONTACT_FAULTS, f"{where}.contact")
     )

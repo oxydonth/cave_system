@@ -363,9 +363,17 @@ make check
 
 - [ ] The recording replaced `sim/cave_sim/shelly/fixtures/S4SW-001X16EU.json`, with a `source`
   that starts `recorded:` and names the firmware.
-- [ ] Read the file before you commit it. The Shelly's MAC address, ID and name are placeholders
-  (`@MAC@`, `@ID@`, `@NAME@`), and the names of your Wi-Fi networks, the addresses and the
-  location are replaced by invented values; nothing of your home may be left.
+- [ ] Read the file before you commit it; nothing of your home may be left. The recorder replaces:
+  the Shelly's MAC address in every spelling, its ID and its name by the placeholders `@MAC@`,
+  `@ID@` and `@NAME@`; the names you gave its input, its switch and any script by `null`; the
+  names of your Wi-Fi networks (the station's, the second station's, the Shelly's own access
+  point's); the router's BSSID (its MAC address, which public Wi-Fi databases map to a street
+  address); the Shelly's addresses (IPv4, IPv6, Ethernet, a static address with its netmask,
+  gateway and name server); latitude and longitude (the time zone stays); the time server; the
+  MQTT server, user, client ID and topic prefix; the outbound WebSocket server; the UDP addresses
+  for debugging and RPC; the link of a backup; and the free-form `ui_data`. Everything else is
+  recorded as the device answers. Look for anything you would not want public all the same,
+  above all in fields of components the simulator does not know.
 - [ ] `make check` passes, the device tests (`tests/devices/test_garage_door.py`) included. A test
   that fails now names something the simulator assumed and the device does differently: correct
   the simulator (`sim/cave_sim/shelly/device.py`) and its list of assumptions in `sim/README.md`,
