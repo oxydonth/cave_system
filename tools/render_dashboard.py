@@ -623,15 +623,16 @@ def _jinja_rows(rows: Sequence[tuple[str, str]]) -> str:
     return f"[\n{items}\n]"
 
 
-# Markdown joins the lines of a paragraph, so prose is wrapped like any text. A table row must be
-# one line: where a template line of a row would be too long to read, it continues on the next
-# line inside a Jinja comment, `{#` at the end and `#}` at the start, which renders as nothing.
+# The markdown card renders every line break (`breaks`), and a table row must be one line. So a
+# line that would be too long continues on the next one inside a Jinja comment, `{#` at the end
+# and `#}` at the start, which renders as nothing; the markdown card renders every content as a
+# template.
 FORM_TEXT = """\
-Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q caloric 5.5
-the number shown for two seconds without a letter before it, not the one after **MD** (the
-reference date) or **M** (its value), not the checksum (**c**) and not **k**. Choose the
-radiator, type the value, then *Record the reading*. The first reading after the reference date
-also needs the reference-date value, the one after **M**.
+Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q caloric {#
+#}5.5 the number shown for two seconds without a letter before it, not the one after **MD** {#
+#}(the reference date) or **M** (its value), not the checksum (**c**) and not **k**. Choose {#
+#}the radiator, type the value, then *Record the reading*. The first reading after the {#
+#}reference date also needs the reference-date value, the one after **M**.
 """
 
 READINGS_TEMPLATE = """\
@@ -648,12 +649,12 @@ READINGS_TEMPLATE = """\
 {% for id, name in rows -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
 {% if state_attr(s, 'held') %}
-- **{{ name }}**: {{ state_attr(s, 'held') }} is held as implausible: confirm or correct it
-  above.
+- **{{ name }}**: {{ state_attr(s, 'held') }} is held as implausible: confirm or correct {#
+#}it above.
 {% endif -%}
 {% if state_attr(s, 'reference_value_needed') %}
-- **{{ name }}**: enter the reference-date value of
-  {{ state_attr(s, 'reference_value_needed') | join(', ') }}.
+- **{{ name }}**: enter the reference-date value of {#
+#}{{ state_attr(s, 'reference_value_needed') | join(', ') }}.
 {% endif -%}
 {% if (state_attr(s, 'age_days') or 0) > 31 %}
 - **{{ name }}**: last read {{ state_attr(s, 'age_days') }} days ago.
@@ -664,8 +665,8 @@ READINGS_TEMPLATE = """\
 UNITS_TEMPLATE = """\
 {% set scopes = SCOPES %}
 {% set home = 'sensor.cave_costs_home_units_last_month' -%}
-**{{ state_attr(home, 'period') or 'No month read at both edges yet' }}**, units between the
-readings that open the month and the next one.
+**{{ state_attr(home, 'period') or 'No month read at both edges yet' }}**, units between {#
+#}the readings that open the month and the next one.
 
 | Room | Units | Share | Month before | Change |
 |:--|--:|--:|--:|--:|
@@ -716,14 +717,14 @@ Week B from {{ state_attr(s, 'week_b') }}: **{{ b if b is not none else '-' }}**
 {% if is_number(states(s)) %}Week B against week A: **{{ states(s) }} %**.{% endif %}
 {% for key in ['missing_a', 'missing_b'] -%}
 {% if state_attr(s, key) %}
-Missing a reading at an edge of week {{ key[-1] | upper }}:
-{{ state_attr(s, key) | join(', ') }}.
+Missing a reading at an edge of week {{ key[-1] | upper }}: {#
+#}{{ state_attr(s, key) | join(', ') }}.
 {% endif -%}
 {% endfor %}
 {{ state_attr(s, 'note') }}
 {%- else -%}
-Choose the first day of each week. The comparison uses the readings taken on that day and
-seven days later, entered with the form above.
+Choose the first day of each week. The comparison uses the readings taken on that day {#
+#}and seven days later, entered with the form above.
 {%- endif %}
 """
 
@@ -732,14 +733,14 @@ BILLS_TEMPLATE = """\
 {% set bills = state_attr(s, 'bills') or [] -%}
 {% if not bills %}No bill is entered yet.{% endif %}
 {% for bill in bills -%}
-**{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings
-{{ (bill.from_readings ~ ' €') if bill.from_readings else 'not known' }}
-{%- if bill.difference and bill.difference != '0.00' %}, difference
-{{ bill.difference }} €{% endif %}.
+**{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings {#
+#}{{ (bill.from_readings ~ ' €') if bill.from_readings else 'not known' }}
+{%- if bill.difference and bill.difference != '0.00' %}, difference {#
+#}{{ bill.difference }} €{% endif %}.
 {% for line in bill.allocators -%}
-- {{ line.radiator }} ({{ line.serial }}): billed {{ line.billed }}, read
-  {{ line.read if line.read is not none else (line.note or '-') }}
-  {{- ' — differs' if line.counts else '' }}
+- {{ line.radiator }} ({{ line.serial }}): billed {{ line.billed }}, read {#
+#}{{ line.read if line.read is not none else (line.note or '-') }}{#
+#}{{ ' — differs' if line.counts else '' }}
 {% endfor %}
 {% endfor %}
 {% set months = state_attr('sensor.cave_costs_monthly_information', 'months') or [] -%}

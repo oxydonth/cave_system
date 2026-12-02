@@ -62,6 +62,8 @@ async def test_every_card_renders_before_the_first_reading(hass: HomeAssistant) 
         for card in markdowns:
             assert _render(hass, card), heading
     assert _render(hass, cards["Bills"][0]) == ["No bill is entered yet."]
+    (form,) = _render(hass, cards["Enter a reading"][0])  # one paragraph, one line
+    assert form.startswith("Stand at the radiator and note the allocator's **current value**")
 
 
 async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAssistant) -> None:
@@ -75,9 +77,12 @@ async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAs
     assert allocators[2] == "| Wohnzimmer Fenster | 300.0 | 2026-02-01 10:00 | 300.0 |"
 
     units = _render(hass, cards["Units"][0])
-    assert units[0].startswith("**2026-01**")
-    assert units[4] == "| Flat | 468.0 | - | 301.0 | 55.5 % |"
-    assert units[5].startswith("| Wohnzimmer | 324.0 | 69.2 % | 180.0 |")
+    # One line per paragraph: the markdown card turns every line break into one (`breaks`).
+    assert units[0] == (
+        "**2026-01**, units between the readings that open the month and the next one."
+    )
+    assert units[3] == "| Flat | 468.0 | - | 301.0 | 55.5 % |"
+    assert units[4].startswith("| Wohnzimmer | 324.0 | 69.2 % | 180.0 |")
 
     euros = _render(hass, cards["Euros"][0])
     assert euros[2].startswith("| Flat |")
@@ -86,12 +91,11 @@ async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAs
     assert euros[-1].startswith("*Not priced*: no price")
 
     bills = _render(hass, cards["Bills"][0])
-    # Markdown joins the lines of a paragraph and of a list item; so does this.
-    text = " ".join(line.strip() for line in bills)
-    assert text.startswith(
-        "**2025-01-01 to 2025-12-31**: heating 354.96 €, from the readings 354.96 €. "
-        "- Wohnzimmer Fenster (90000001): billed 1800.0, read 1800.0 "
-    )
+    assert bills[:2] == [
+        "**2025-01-01 to 2025-12-31**: heating 354.96 €, from the readings 354.96 €.",
+        "- Wohnzimmer Fenster (90000001): billed 1800.0, read 1800.0",
+    ]
+    text = " ".join(bills)
     assert "differs" not in text
 
 
@@ -99,7 +103,10 @@ async def test_the_weeks_card_explains_itself_and_then_compares(hass: HomeAssist
     costs = config_data()
     await start_costs(hass, costs)
     week = _cards(costs)["Two weeks"][0]
-    assert _render(hass, week)[0].startswith("Choose the first day of each week.")
+    assert _render(hass, week) == [
+        "Choose the first day of each week. The comparison uses the readings taken on that day "
+        "and seven days later, entered with the form above."
+    ]
     for radiator in ("living_window", "bedroom_wall", "bathroom_towel"):
         for day, value in ((5, 100), (12, 170), (19, 220)):
             await call(
