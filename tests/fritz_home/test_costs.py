@@ -176,8 +176,8 @@ async def test_the_readings_across_a_restart_and_the_statistics_rewritten(
         {"state", "sum"},
     )
     assert [(row["state"], row["sum"]) for row in rows["cave_costs:living_window_units"]] == [
-        (300.0, 0.0),
-        (590.0, 290.0),
+        (300.0, 300.0),
+        (590.0, 590.0),
     ]
 
 

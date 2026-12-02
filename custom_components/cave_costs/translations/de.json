@@ -61,7 +61,8 @@
           "no_bill": "Keine Abrechnung",
           "matches": "Stimmt mit den Ablesungen überein",
           "differs": "Weicht von den Ablesungen ab",
-          "incomplete": "Nicht alles verglichen"
+          "incomplete": "Nicht alles verglichen",
+          "not_compared": "Keine Ablesungen in einem abgerechneten Zeitraum"
         }
       },
       "home_cost_last_month": {

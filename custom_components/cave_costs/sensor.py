@@ -48,7 +48,7 @@ class CostSensor(CostsEntity, SensorEntity):
             self._attr_native_unit_of_measurement = "%"
         elif what == "bill_check":
             self._attr_device_class = SensorDeviceClass.ENUM
-            self._attr_options = ["no_bill", "matches", "differs", "incomplete"]
+            self._attr_options = ["no_bill", "not_compared", "matches", "differs", "incomplete"]
 
     def _shown(self) -> Shown | None:
         current = self.runtime.report

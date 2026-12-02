@@ -18,7 +18,7 @@ from fractions import Fraction
 from typing import Any, Final
 
 from . import model
-from .const import HOME
+from .const import BASE, HOME
 from .ledger import Ledger, day_start, number_text
 from .model import Chain, Figure, Kind, Rough
 from .money import cents, distribute, euros_text
@@ -125,15 +125,24 @@ def _periods(
     return found
 
 
-def _parts(figure: Figure, share: Fraction = Fraction(1)) -> list[dict[str, Any]]:
-    parts = [*figure.consumption, *figure.base]
+def _parts(figure: Figure, total_cents: int | None) -> list[dict[str, Any]]:
+    """Each part of a figure with its source and kind (rule K2). With a total, the parts get the
+    total's cents by the largest-remainder method, so they add up to it exactly (rule K5);
+    without one (not priced), each is rounded on its own."""
     merged: dict[tuple[str, Kind], Fraction] = {}
-    for part in parts:
-        key = (part.label.split(", ", 1)[1] if ", " in part.label else part.label, part.kind)
-        merged[key] = merged.get(key, Fraction(0)) + part.euros * share
+    for parts, prefix in ((figure.consumption, ""), (figure.base, "base share, ")):
+        for part in parts:
+            label = part.label.split(", ", 1)[1] if ", " in part.label else part.label
+            key = (f"{prefix}{label}", part.kind)
+            merged[key] = merged.get(key, Fraction(0)) + part.euros
+    keys = list(merged)
+    exact = [merged[key] for key in keys]
+    shares = (
+        distribute(total_cents, exact) if total_cents is not None else [cents(e) for e in exact]
+    )
     return [
-        {"source": label, "kind": kind.label, "euros": _euros(cents(euros))}
-        for (label, kind), euros in merged.items()
+        {"source": label, "kind": kind.label, "euros": _euros(amount)}
+        for (label, kind), amount in zip(keys, shares, strict=True)
     ]
 
 
@@ -144,7 +153,7 @@ def _cost_shown(
     attributes: dict[str, Any] = {
         "period": period.label,
         "kind": model.NOT_PRICED if total_cents is None else (kind.label if kind else None),
-        "parts": _parts(figure),
+        "parts": _parts(figure, total_cents),
         "base_share": base
         if figure.base_known
         else "not known: no bill and no advance payment cover these days",
@@ -205,13 +214,13 @@ def _period_report(
             room_total = room_figures[key].total()
             exact.append(room_total if room_total is not None else Fraction(0))
         if not config.areas_known:
-            keys.append("base")
+            keys.append(BASE)
             exact.append(flat.base_euros() or Fraction(0))
         split = distribute(flat_cents, exact)
         room_cents.update(
-            {key: value for key, value in zip(keys, split, strict=True) if key != "base"}
+            {key: value for key, value in zip(keys, split, strict=True) if key != BASE}
         )
-        base_cents = dict(zip(keys, split, strict=True)).get("base")
+        base_cents = dict(zip(keys, split, strict=True)).get(BASE)
     else:
         base_cents = None
 
@@ -258,12 +267,34 @@ def _period_report(
             shown.attributes["billed"] = _euros(
                 cents(period.bill.heating_total) if bill_key is None else billed.get(bill_key)
             )
+            # The state is the bill's; `parts` are the bill's parts and add up to it, and the
+            # readings' own figure stands beside it as `read`, with its parts in `read_parts`.
+            source = f"the bill {period.bill.start} to {period.bill.end}"
             if scope == HOME:
-                shown.state = _euros(cents(period.bill.heating_total))
-                shown.attributes["kind"] = Kind.BILLED.label
-                shown.attributes["read"] = _euros(total)
+                heating = cents(period.bill.heating_total)
+                base = min(cents(period.bill.base_share), heating)
+                billed_parts = [
+                    {"source": source, "kind": Kind.BILLED.label, "euros": _euros(heating - base)},
+                    {
+                        "source": f"base share, {source}",
+                        "kind": Kind.BILLED.label,
+                        "euros": _euros(base),
+                    },
+                ]
+                state: int | None = heating
+                if BASE in billed:
+                    shown.attributes["base_share_euros"] = _euros(billed[BASE])
             elif bill_key in billed:
-                shown.state = _euros(billed[bill_key])
+                state = billed[bill_key]
+                billed_parts = [
+                    {"source": source, "kind": Kind.BILLED.label, "euros": _euros(state)}
+                ]
+            else:
+                state = None
+            if state is not None:
+                shown.attributes["read_parts"] = shown.attributes["parts"]
+                shown.attributes["parts"] = billed_parts
+                shown.state = _euros(state)
                 shown.attributes["kind"] = Kind.BILLED.label
                 shown.attributes["read"] = _euros(total)
         report.costs[(scope, name)] = shown
@@ -327,6 +358,7 @@ def _bills(config: CostsConfig, chains: dict[str, Chain], tz: tzinfo) -> tuple[S
                     else None
                 ),
                 "note": check.note or None,
+                "compared": check.compared,
                 "allocators": [
                     {
                         "serial": line.serial,
@@ -341,12 +373,15 @@ def _bills(config: CostsConfig, chains: dict[str, Chain], tz: tzinfo) -> tuple[S
                 ],
             }
         )
+    compared = [check for check in checks if check.compared]
     state: str | None
     if not checks:
         state = "no_bill"
+    elif not compared:
+        state = "not_compared"
     elif differences:
         state = "differs"
-    elif any(c.read_total_cents is None for c in checks):
+    elif any(c.read_total_cents is None for c in compared):
         state = "incomplete"
     else:
         state = "matches"

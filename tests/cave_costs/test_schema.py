@@ -322,3 +322,23 @@ def test_the_validator_called_wrongly_exits_2(capsys: pytest.CaptureFixture[str]
     assert capsys.readouterr().err.startswith(
         "Usage: python -m custom_components.cave_costs.validate"
     )
+
+
+def test_the_ids_home_and_base_are_reserved_for_the_flat() -> None:
+    assert errors(config_data(rooms=[{"id": "base", "name": "Keller"}])) == [
+        'Room "base" (rooms[0]), field "id": "base" is reserved for the whole flat; choose '
+        "another id."
+    ]
+    data = config_data()
+    data["radiators"][0]["room"] = "base"
+    found = parse_with({**HEATING_ROOMS, "base": "Keller"}, data)
+    assert found == [
+        'Radiator "living_window", field "room": "base" is reserved for the whole flat; give the '
+        "room another id in heating.yaml."
+    ]
+
+
+def parse_with(rooms: dict[str, str], data: dict[str, Any]) -> list[str]:
+    with pytest.raises(ConfigError) as caught:
+        parse(data, rooms)
+    return caught.value.errors

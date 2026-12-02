@@ -146,7 +146,11 @@ configuration.
   reference-date value and the zero the display starts again from; at each exchange the old
   device's final value and the new one's start value. What the display counted between two
   neighbours is their difference; a reference-date value not entered makes the stretch around it
-  unknown, never guessed. Counting begins at the radiator's first reading.
+  unknown, never guessed. The chain begins where the display started counting what the
+  first reading shows: the end of the last reference date before it, where the display
+  started from zero (its current value is the consumption of the running period), or the
+  start of an allocator installed after that, with its start value. A billed period in which
+  the readings begin is therefore counted from its start, as the bill counts it.
 - **Rated units** are the displayed units times the factor of the device (unit scale), or the
   displayed units (product scale); unknown while either is. Euros come only from rated units,
   except the rough scale.
@@ -161,12 +165,14 @@ configuration.
   The rest of the advance is the base share, spread evenly. A year's rough euros add up to the
   advance payments; they cannot foretell a refund or a back payment, and the view says so.
 - **Cents** (rule K5): every figure is exact and rounded once, half up; the rooms get the flat's
-  rounded total by the largest-remainder method, so they always add up to it.
+  rounded total by the largest-remainder method, so they always add up to it, and each
+  figure's `parts` get its own total the same way.
 - **A month** runs from the radiator's first reading in the ten days from the reminder day to the
   same reading of the next month; **this period** from the end of the last reference date to the
   newest reading, **the previous period** from the reference date before to the last one. A
   previous period with a bill shows the bill's figures (*billed*), with the readings' beside them.
-- **The bill** (rule K6): per allocator, its rated units from the readings against the bill's,
+- **The bill** (rule K6), when a radiator was read in its period (otherwise it gives its price
+  only and is `not_compared`): per allocator, its rated units from the readings against the bill's,
   a difference counting when it exceeds half a unit of the last digit printed; for the flat, the
   heating total from the readings against the bill's, to the cent. A difference turns the problem
   sensor on.
@@ -184,7 +190,7 @@ computed from the stored readings again after every entry.
 
 The readings are long-term statistics per radiator, `cave_costs:<radiator>_units` (an external
 statistic): at the start of the hour of each reading its value (`state`) and the raw units
-counted since the first reading (`sum`). They are written anew from the storage after every entry
+counted since the chain began (`sum`). They are written anew from the storage after every entry
 and correction, and at every start for a radiator whose statistics are missing (rule K10).
 
 ## Entities
@@ -198,7 +204,7 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `sensor.cave_costs_<radiator>_reading` | The newest reading that counts | `time`, `age_days`, `source` (phone, dashboard), `serial` of the allocator in service, `reading_id`, `units_this_period`, `rated_units_this_period`, `held` (a value waiting for confirmation), `reference_value_needed` (the reference dates whose value is missing), `check_value` |
 | `sensor.cave_costs_home_units_<period>`, `sensor.cave_costs_<room>_units_<period>` | Units: rated where every radiator's are known, else raw | `period`, `basis` (rated or raw), `kind` (read), `radiators`, `share_percent` (rooms), `note` (raw units), `missing`; for `last_month` also `previous_month` and `change_percent` |
 | `sensor.cave_costs_home_cost_<period>`, `sensor.cave_costs_<room>_cost_<period>` | Euros, or unknown when not priced | `kind` (billed, read, provisional, rough or not priced: the weakest of its parts), `parts` (each with its source, kind and euros), `base_share` (per room or for the flat only), `base_share_euros` (home), `note` (the rough scale's sentence), `not_priced`, `missing`, `billed` and `read` for a billed period, `rough_scale` (why there is none) |
-| `sensor.cave_costs_bill_check` | `no_bill`, `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
+| `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
 | `sensor.cave_costs_monthly_information` | The newest monthly figure | `month`, `unit`, `months` (each compared with the radiators) |
 | `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b` |
 | `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded |
@@ -215,6 +221,15 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `cave_costs.confirm_reading` | `radiator` | The held reading counts from now on. |
 | `cave_costs.record_monthly_information` | `month` (`YYYY-MM`), `units` and/or `kwh` | The provider's monthly figure; a second one for the month supersedes the first. |
 | `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |
+
+## Exchanges
+
+There is no service to record an exchange: an exchange is part of `costs.yaml` (`exchanges`
+under the radiator), with the old allocator's final value, the new serial number and start
+value, because a scale or factor can change with it and it must be in every backup with the
+file (concept section 15.9). Write it and run `./cave apply` **before** entering the new
+allocator's first reading. A reading entered before that is refused as lower than the one
+before, and the refusal says that an exchange entered in `costs.yaml` and applied allows it.
 
 ## Reminders and notifications (rule K11, concept section 15.3)
 

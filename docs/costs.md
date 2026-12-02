@@ -143,9 +143,11 @@ radiators:
     allocator: {serial: "12345678", from: 2020-10-01}
 ```
 
-An **exchange** is written under the radiator: its date, the old allocator's final value, the
+An **exchange** is written under the radiator (there is no service or form for it): its date, the old allocator's final value, the
 new one's serial number and start value (usually 0), and, if the scale or factor changed, a new
-range under `ratings` from that date. Then:
+range under `ratings` from that date. Apply it **before** you enter the new allocator's first
+reading: until then the system knows only the old allocator, refuses the new one's low value as
+lower than the one before, and says that an exchange entered and applied allows it. Then:
 
 ```sh
 sudo -u cave ./cave apply

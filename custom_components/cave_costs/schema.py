@@ -27,7 +27,7 @@ from typing import Any, Final, Literal
 
 import yaml
 
-from .const import HOME
+from .const import BASE, HOME
 
 CURRENT_VERSION: Final = 1
 
@@ -806,8 +806,8 @@ def _rooms(err: _Collector, value: object, heating: Mapping[str, str]) -> dict[s
                 name = _text(err, "name", data["name"])
             if room_id is None:
                 continue
-            if room_id == HOME:
-                err.add("id", f'"{HOME}" stands for the whole flat; choose another id')
+            if room_id in (HOME, BASE):
+                err.add("id", f'"{room_id}" is reserved for the whole flat; choose another id')
                 continue
             if room_id in rooms:
                 err.add("id", f'"{room_id}" is listed twice')
@@ -1221,7 +1221,13 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
                     "id", f'"{radiator.id}" is the id of a room; a radiator needs an id of its own'
                 )
             radiator_ids.add(radiator.id)
-            if radiator.room not in heating and radiator.room not in rooms:
+            if radiator.room in (HOME, BASE):
+                err.add(
+                    "room",
+                    f'"{radiator.room}" is reserved for the whole flat; give the room another id '
+                    "in heating.yaml",
+                )
+            elif radiator.room not in heating and radiator.room not in rooms:
                 err.add(
                     "room",
                     f'"{radiator.room}" is neither a room of the applied heating.yaml nor declared '

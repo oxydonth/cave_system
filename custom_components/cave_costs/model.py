@@ -8,8 +8,9 @@ before it starts again from zero) and the zero it starts from; at every exchange
 device's final value and the new device's start value. Between two neighbours of the chain the
 display counted their difference, except where it started again (a reset or a new device),
 which counts nothing. A difference whose value is missing (a reference-date value not entered)
-is unknown, and so is every sum that contains it: nothing is guessed. The chain begins at the
-radiator's first reading, so nothing before it is counted.
+is unknown, and so is every sum that contains it: nothing is guessed. The chain begins where the
+display started counting what the first reading shows: the end of the last reference date before
+it (the display then started from zero), or the start of an allocator installed after that.
 
 **Units** are raw (what the display counted) or rated (rule K5: times the factor in the unit
 scale, as they are in the product scale; unknown while scale or factor is). **Euros** are priced
@@ -29,6 +30,7 @@ from itertools import pairwise
 from typing import Final
 
 from . import outdoor
+from .const import BASE
 from .ledger import Ledger, Reading, boundaries, boundary, day_start, number_text, show
 from .money import cents, distribute, euros_text
 from .schema import Bill, CostsConfig, Device, Radiator
@@ -148,7 +150,7 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
     if not readings:
         return Chain(radiator, (), ())
     first, last = readings[0].time, readings[-1].time
-    links: list[Link] = []
+    links: list[Link] = [_counting_start(config, radiator, first, tz)]
     for reading in readings:
         device = radiator.device_on(_local_day(reading.time, tz))
         if device is not None:
@@ -197,6 +199,24 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
             continue
         steps.append(Step(before.at, after.at, after.device, raw, rating.rated(raw)))
     return Chain(radiator, tuple(links), tuple(steps))
+
+
+def _counting_start(config: CostsConfig, radiator: Radiator, first: datetime, tz: tzinfo) -> Link:
+    """Where the display started counting what the first reading shows (concept section 15.2:
+    the current value is the consumption of the running period): the end of the last reference
+    date before it, where it started again from zero; or, for an allocator that started later,
+    its start with its start value."""
+    device = radiator.device_on(_local_day(first, tz))
+    assert device is not None  # noqa: S101  (the ledger refuses readings before the first device)
+    started = day_start(device.start, tz)
+    year = first.astimezone(tz).year + 1
+    reset = boundary(config.reference_date, year, tz)
+    while reset > first:
+        year -= 1
+        reset = boundary(config.reference_date, year, tz)
+    if started > reset:
+        return Link(started, _ORDER["start"], device, device.start_value, "start")
+    return Link(reset, _ORDER["reset"], device, Fraction(0), "reset")
 
 
 def chains(config: CostsConfig, ledger: Ledger, tz: tzinfo) -> dict[str, Chain]:
@@ -673,6 +693,9 @@ class BillCheck:
     read_total_cents: int | None
     billed_total_cents: int
     note: str = ""
+    compared: bool = True
+    """Some radiator was read in the bill's period. A bill entered only for its price, for a
+    period before the first reading, is not compared."""
 
     @property
     def total_difference_cents(self) -> int | None:
@@ -730,7 +753,10 @@ def check_bill(
         )
         read = None if straddles else _sum(step.rated for step in steps)
         note = ""
-        if in_service and not reaches_end:
+        if not radiator_chain.links or radiator_chain.links[0].at >= end:
+            read = None
+            note = "no readings in this period"
+        elif in_service and not reaches_end:
             read = None
             note = "no reading after the reference date yet"
         elif straddles:
@@ -762,8 +788,11 @@ def check_bill(
         config, all_chains, windows, (bill.start, bill.end + timedelta(days=1)), None, tz
     )
     read_total = read_figure.total()
+    compared = any(c.links and c.links[0].at < end for c in all_chains.values())
     note = ""
-    if read_total is None:
+    if not compared:
+        note = "no readings in this period: the bill gives its price to the periods after it"
+    elif read_total is None:
         note = "; ".join([*read_figure.missing, *read_figure.not_priced])
     return BillCheck(
         bill,
@@ -771,6 +800,7 @@ def check_bill(
         cents(read_total) if read_total is not None else None,
         cents(bill.heating_total),
         note,
+        compared,
     )
 
 
@@ -794,7 +824,7 @@ def billed_parts(config: CostsConfig, bill: Bill) -> dict[str, int] | None:
         for room in config.rooms:
             exact[room.id] += bill.base_share * area_share(config, room.id)
     else:
-        exact["base"] = bill.base_share
+        exact[BASE] = bill.base_share
     keys = list(exact)
     split = distribute(cents(bill.heating_total), [exact[key] for key in keys])
     return dict(zip(keys, split, strict=True))

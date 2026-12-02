@@ -532,7 +532,9 @@ one) and look again. A reading on the bill that is not what the display showed y
 the date and both values, photograph the display, and ask the metering company; the bill is the
 truth until it is corrected (rule K6). A factor or scale you had entered wrongly: correct it in
 `costs.yaml` and apply. A heating total that differs while every allocator matches: compare the
-price per unit and the base share you entered with the bill's. Write down what you found, as for
+price per unit and the base share you entered with the bill's. A difference of a single cent
+while every allocator matches can come from the bill's own rounding (it computes from the
+rated units it prints, the system from the readings); it needs no action. Write down what you found, as for
 every other point of this checklist.
 
 ## When you are done

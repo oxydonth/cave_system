@@ -80,7 +80,10 @@ def test_a_factor_that_changes_with_an_exchange_splits_the_interval_there() -> N
     record(ledger, config, "living_window", at(2025, 4, 1), 150)
     chain = model.chain(config, config.radiators[0], ledger, TZ)
     assert chain.units(at(2025, 3, 1), at(2025, 4, 1)) == (210, 207)
+    # From the end of the last reference date, where the display started from zero, to the
+    # first reading; then across the exchange.
     assert [(step.device.serial, step.raw, step.rated) for step in chain.steps] == [
+        (LIVING, 590, 708),
         (LIVING, 60, 72),
         (REPLACEMENT, 150, 135),
     ]
@@ -109,7 +112,7 @@ def test_across_the_reference_date_the_reference_date_value_joins_the_two_period
     chain = model.chain(config, config.radiators[0], ledger, TZ)
     raw, _rated = chain.units(at(2025, 12, 1), at(2026, 1, 1))
     assert raw is None  # the reference-date value is missing: nothing is guessed
-    assert chain.steps[0].problem == (
+    assert chain.steps[1].problem == (
         "the reference-date value of Wohnzimmer Fenster for 2025-12-31 has not been entered"
     )
     ledger.correct(
@@ -512,8 +515,9 @@ def test_the_statistics_of_a_radiator_are_its_readings_and_the_units_counted_so_
     record(ledger, config, "living_window", at(2026, 1, 1, 9), 30, reference_value=Fraction(1500))
     points = model.statistic_points(model.chain(config, config.radiators[0], ledger, TZ))
     assert [(p.hour, p.state, p.total) for p in points] == [
-        (at(2025, 12, 1, 10), 1381, 1),
-        (at(2026, 1, 1, 9), 30, 1 + 119 + 30),
+        # Counted from the end of the last reference date, where the display started at zero.
+        (at(2025, 12, 1, 10), 1381, 1381),
+        (at(2026, 1, 1, 9), 30, 1500 + 30),
     ]
 
 
@@ -536,3 +540,71 @@ def test_cents_are_rounded_once_half_up() -> None:
     assert cents(Fraction("354.955")) == 35496
     assert cents(Fraction("354.9549")) == 35495
     assert cents(Fraction("-0.005")) == -1
+
+
+def test_the_first_bill_counts_from_the_period_start_not_from_the_first_reading() -> None:
+    """The owner's case: readings begin in the middle of a billed period. The display's current
+    value counts from the end of the last reference date, so the first reading of 950 is 950
+    units of the period, and the bill that prints the reference-date values matches."""
+    data = config_data(
+        bills=[
+            {
+                "from": "2026-01-01",
+                "to": "2026-12-31",
+                "price_per_unit": "0.1",
+                "base_share": "100.00",
+                "heating_total": "340.00",
+                "allocators": [
+                    {"serial": LIVING, "rated_units": "1000"},
+                    {"serial": BEDROOM, "rated_units": "800"},
+                    {"serial": BATHROOM, "rated_units": "600"},
+                ],
+            }
+        ]
+    )
+    for radiator in data["radiators"]:
+        radiator["ratings"] = [{"from": "2020-10-01", "scale": "product"}]
+    config = load(data)
+    ledger = Ledger()
+    for radiator, first, reference in (
+        ("living_window", 950, 1000),
+        ("bedroom_wall", 760, 800),
+        ("bathroom_towel", 570, 600),
+    ):
+        record(ledger, config, radiator, at(2026, 12, 1), first)
+        record(ledger, config, radiator, at(2027, 1, 2), 5, reference_value=Fraction(reference))
+    chains = model.chains(config, ledger, TZ)
+    check = model.check_bill(config, config.bills[0], chains, TZ)
+    assert [(line.read, line.counts) for line in check.lines] == [
+        (1000, False),
+        (800, False),
+        (600, False),
+    ]
+    assert check.read_total_cents == check.billed_total_cents == 34000
+    assert model.problems(config, ledger, chains, TZ) == []
+
+
+def test_an_allocator_installed_after_the_reference_date_counts_from_its_start_value() -> None:
+    data = config_data()
+    data["radiators"][0]["allocator"] = {"serial": LIVING, "from": "2026-03-01", "start_value": 4}
+    config = load(data)
+    ledger = Ledger()
+    record(ledger, config, "living_window", at(2026, 4, 1), 104)
+    chain = model.chain(config, config.radiators[0], ledger, TZ)
+    assert (chain.links[0].what, chain.links[0].at) == ("start", at(2026, 3, 1, 0))
+    assert chain.units(at(2026, 3, 1, 0), at(2026, 4, 1))[0] == 100
+
+
+def test_a_bill_entered_for_its_price_before_the_first_reading_is_not_compared() -> None:
+    """The demo's and the guide's way to a provisional price: the 2025 bill, readings from
+    2026 only. The bill gives its price; it is not a difference and not incomplete."""
+    config = load(with_factors(config_data(bills=[BILL_2025])))
+    ledger = Ledger()
+    record(ledger, config, "living_window", at(2026, 2, 1), 300)
+    record(ledger, config, "living_window", at(2026, 3, 1), 600)
+    chains = model.chains(config, ledger, TZ)
+    check = model.check_bill(config, config.bills[0], chains, TZ)
+    assert check.compared is False
+    assert {line.note for line in check.lines} == {"no readings in this period"}
+    assert check.differences == []
+    assert model.problems(config, ledger, chains, TZ) == []

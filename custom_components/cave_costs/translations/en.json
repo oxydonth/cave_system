@@ -61,7 +61,8 @@
           "no_bill": "No bill",
           "matches": "Matches the readings",
           "differs": "Differs from the readings",
-          "incomplete": "Not everything compared"
+          "incomplete": "Not everything compared",
+          "not_compared": "No readings in a billed period"
         }
       },
       "home_cost_last_month": {

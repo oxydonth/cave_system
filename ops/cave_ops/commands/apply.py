@@ -21,6 +21,12 @@ Three steps, in this order (concept sections 4.4, 5.1 and 15.9):
    configured. Without a script token (before ``cave bootstrap``) it says that Home Assistant
    has to be restarted instead.
 
+The two applied copies are written one after the other, each atomically. An interruption
+between the two (Ctrl-C, a full disk) can leave a new heating with the old costs; running
+``./cave apply`` again stores both from the edited files, and until then ``cave_costs``
+raises its repair notice if the old costs name a room the new heating dropped, and
+``cave update`` refuses to update.
+
 From step 2 on, the applied copy is already stored, so a failure there cannot undo it. The command
 carries on as far as it can and ends with a summary of exactly what state each of the three
 things is in, and a non-zero status when something still needs the person's attention:

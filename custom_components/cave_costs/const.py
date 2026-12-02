@@ -19,6 +19,8 @@ STORAGE_SAVE_DELAY_SECONDS: Final = 1
 
 # The scope of the figures for the whole flat; no room may take this id.
 HOME: Final = "home"
+# The flat's base share where it is split with the rooms; no room may take this id either.
+BASE: Final = "base"
 
 # How often the reminders are looked at, and how long "later" on a phone notification waits.
 REMINDER_CHECK_INTERVAL: Final = timedelta(minutes=5)

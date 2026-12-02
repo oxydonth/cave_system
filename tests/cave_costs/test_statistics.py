@@ -69,9 +69,9 @@ async def test_the_readings_are_statistics_per_allocator(hass: HomeAssistant) ->
     await start_costs(hass, config_data())
     await readings(hass)
     assert await statistics(hass) == [
-        (at(2026, 1, 1, 9), 30.0, 0.0),
-        (at(2026, 2, 1, 18), 330.0, 300.0),
-        (at(2026, 3, 1, 8), 590.0, 560.0),
+        (at(2026, 1, 1, 9), 30.0, 30.0),
+        (at(2026, 2, 1, 18), 330.0, 330.0),
+        (at(2026, 3, 1, 8), 590.0, 590.0),
     ]
 
 
@@ -87,7 +87,7 @@ async def test_emptied_statistics_are_rebuilt_from_the_storage(hass: HomeAssista
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert [row[2] for row in await statistics(hass)] == [0.0, 300.0, 560.0]
+    assert [row[2] for row in await statistics(hass)] == [30.0, 330.0, 590.0]
 
 
 async def test_a_corrected_past_reading_rewrites_the_statistics_after_it(
@@ -100,9 +100,9 @@ async def test_a_corrected_past_reading_rewrites_the_statistics_after_it(
     february = next(r for r in ledger.readings if r.time == at(2026, 2, 1, 18, 5))
     await call(hass, "correct_reading", radiator="living_window", reading_id=february.id, value=300)
     assert await statistics(hass) == [
-        (at(2026, 1, 1, 9), 30.0, 0.0),
-        (at(2026, 2, 1, 18), 300.0, 270.0),
-        (at(2026, 3, 1, 8), 590.0, 560.0),
+        (at(2026, 1, 1, 9), 30.0, 30.0),
+        (at(2026, 2, 1, 18), 300.0, 300.0),
+        (at(2026, 3, 1, 8), 590.0, 590.0),
     ]
     # The old value is kept in the storage, superseded.
     assert [(r.value, r.superseded_by is not None) for r in entry.runtime_data.ledger.readings] == [

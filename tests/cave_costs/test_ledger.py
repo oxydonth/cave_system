@@ -20,7 +20,7 @@ def test_a_value_lower_than_the_one_before_within_a_period_is_refused_with_the_r
     assert outcome.reason == (
         "580 is lower than 590, read on 2025-03-01 10:00. Within a billing period the display "
         "only counts up; a lower value is accepted only when a reference date lies between the "
-        "two readings"
+        "two readings, or an exchange of the allocator, entered in costs.yaml and applied, does"
     )
     assert [r.value for r in ledger.readings] == [590]  # a refused value is not kept
 

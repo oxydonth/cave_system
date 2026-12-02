@@ -169,7 +169,8 @@ async def test_on_the_phone_one_notification_per_allocator_with_a_text_field_and
     assert problem.attributes["messages"] == [
         "Schlafzimmer: a value answered on the phone could not be recorded: 780 is lower than "
         "800, read on 2026-01-01 10:00. Within a billing period the display only counts up; a "
-        "lower value is accepted only when a reference date lies between the two readings"
+        "lower value is accepted only when a reference date lies between the two readings, or an "
+        "exchange of the allocator, entered in costs.yaml and applied, does"
     ]
     await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "not a number")
     assert sent[-1].data["message"].startswith('Not recorded: "not a number" is not a number.')

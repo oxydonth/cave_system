@@ -455,8 +455,33 @@ views:
         {{ (states(s) ~ ' € ' ~ kind) if is_number(states(s)) else (kind or '-') }} |
         {%- endfor %}
         {% endfor %}
+        {% set periods = ['last_month', 'this_period', 'previous_period'] -%}
+        {% set home = 'sensor.cave_costs_home_cost_' -%}
+        {% set ns = namespace(base=false) -%}
+        {% for period in periods -%}
+        {% set b = state_attr(home ~ period, 'base_share_euros') -%}
+        {% if b is not none %}{% set ns.base = true %}{% endif -%}
+        {% endfor -%}
+        {% if ns.base -%}
+        | Base share, flat only |
+        {%- for period in periods %} {#
+        #}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
+        {{ (b ~ ' €') if b is not none else '-' }} |
+        {%- endfor %}
+        {% endif %}
+
+        {% set titles = {'last_month': 'Last month', 'this_period': 'This period',
+                         'previous_period': 'Previous period'} -%}
+        {% for period in periods -%}
+        {% set parts = state_attr(home ~ period, 'parts') or [] -%}
+        {% if parts and is_number(states(home ~ period)) -%}
+        **{{ titles[period] }}** for the flat: {% for p in parts -%}
+        {{ p.euros }} € {{ p.kind }} ({{ p.source }}){{ '; ' if not loop.last else '.' }}
+        {%- endfor %}
+        {% endif -%}
+        {% endfor %}
         {% set notes = namespace(seen=[]) -%}
-        {% for period in ['last_month', 'this_period', 'previous_period'] -%}
+        {% for period in periods -%}
         {% set s = 'sensor.cave_costs_home_cost_' ~ period -%}
         {% if state_attr(s, 'note') and state_attr(s, 'note') not in notes.seen -%}
         {% set notes.seen = notes.seen + [state_attr(s, 'note')] %}
@@ -492,7 +517,7 @@ views:
         {% if not bills %}No bill is entered yet.{% endif %}
         {% for bill in bills -%}
         **{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings {#
-        #}{{ (bill.from_readings ~ ' €') if bill.from_readings else 'not known' }}
+        #}{{ (bill.from_readings ~ ' €') if bill.from_readings else (bill.note or 'not known') }}
         {%- if bill.difference and bill.difference != '0.00' %}, difference {#
         #}{{ bill.difference }} €{% endif %}.
         {% for line in bill.allocators -%}

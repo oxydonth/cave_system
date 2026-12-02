@@ -75,7 +75,8 @@ async def test_the_entities_of_a_configuration_and_their_ids(hass: HomeAssistant
         "button.cave_costs_confirm_reading",
     } <= set(entities)
     assert len(entities) == 3 + 4 * 3 * 2 + 12
-    assert hass.states.get("sensor.cave_costs_bill_check").state == "incomplete"  # type: ignore[union-attr]
+    # No reading yet: the bill of 2025 cannot be compared, which is no problem.
+    assert hass.states.get("sensor.cave_costs_bill_check").state == "not_compared"  # type: ignore[union-attr]
 
 
 async def test_a_reading_through_the_service_and_one_refused_with_its_reason(
@@ -93,7 +94,8 @@ async def test_a_reading_through_the_service_and_one_refused_with_its_reason(
     assert refused.value.translation_placeholders == {
         "reason": "1370 is lower than 1380, read on 2026-01-20 12:00. Within a billing period "
         "the display only counts up; a lower value is accepted only when a reference date lies "
-        "between the two readings"
+        "between the two readings, or an exchange of the allocator, entered in costs.yaml and "
+        "applied, does"
     }
     assert float(hass.states.get("sensor.cave_costs_living_window_reading").state) == 1380  # type: ignore[union-attr]
 
@@ -204,14 +206,15 @@ async def test_a_configuration_without_scale_factor_or_price_is_applied_and_show
         await call(hass, "record_reading", radiator=radiator, value=second)
     units = hass.states.get("sensor.cave_costs_home_units_this_period")
     assert units is not None
-    assert float(units.state) == 60 + 30 + 10
+    # Counted from the end of the reference date, where each display started from zero.
+    assert float(units.state) == 160 + 80 + 30
     assert units.attributes["basis"] == "raw"
     cost = hass.states.get("sensor.cave_costs_home_cost_this_period")
     assert cost is not None
     assert cost.state == "unknown"
     assert cost.attributes["kind"] == "not priced"
     assert cost.attributes["not_priced"] == [
-        "Wohnzimmer Fenster: no price for 2026-01-05 to 2026-01-20",
-        "Schlafzimmer: no price for 2026-01-05 to 2026-01-20",
-        "Bad: no price for 2026-01-05 to 2026-01-20",
+        f"{name}: no price for {first} to {last}"
+        for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad")
+        for first, last in (("2026-01-01", "2026-01-05"), ("2026-01-05", "2026-01-20"))
     ]

@@ -137,3 +137,73 @@ def test_a_price_without_bill_or_advance_says_the_base_share_is_not_known() -> N
     assert cost.attributes["kind"] == "provisional"
     assert cost.state == round(2820 * 0.08, 2)
     assert cost.attributes["base_share"].startswith("not known")
+
+
+def _cents(value: float) -> int:
+    return round(value * 100)
+
+
+def _scenarios() -> list[tuple[str, report.Report]]:
+    """Reports with every kind of euros: billed, read, provisional, rough."""
+    built: list[tuple[str, report.Report]] = []
+    billed = load(with_factors(config_data(bills=[BILL_2025])))
+    built.append(("billed and read", report.build(billed, year_of_readings(billed), NOW, TZ)))
+    later = _with_february(billed, year_of_readings(billed))
+    built.append(("provisional", report.build(billed, later, at(2026, 2, 3, 12), TZ)))
+    rough = load(config_data(advance_payment={"monthly": 85}))
+    built.append(("rough", report.build(rough, year_of_readings(rough), NOW, TZ)))
+    # The review's case: a landlord's price of 0.105 and a provisional base share from the 2025
+    # bill; each part rounded on its own would make 32.45 + 8.50 = 40.95 against 40.94.
+    bill = dict(BILL_2025, base_share="100.03", allocators=[])
+    prices = [{"from": "2026-01-01", "price_per_unit": "0.105", "source": "landlord"}]
+    data = config_data(bills=[bill], prices=prices)
+    for radiator in data["radiators"]:
+        radiator["ratings"] = [{"from": "2020-10-01", "scale": "product"}]
+    review = load(data)
+    ledger = Ledger()
+    for radiator, value in (("living_window", 101), ("bedroom_wall", 103), ("bathroom_towel", 105)):
+        record(ledger, review, radiator, at(2026, 1, 1, 1), 0)
+        record(ledger, review, radiator, at(2026, 2, 1, 1), value)
+    built.append(("review", report.build(review, ledger, at(2026, 2, 3, 12), TZ)))
+    return built
+
+
+def test_the_parts_of_every_figure_add_up_to_its_state_in_cents() -> None:
+    """Rule K5: where parts are shown with a total, they add up to the total shown."""
+    kinds: set[str] = set()
+    checked = 0
+    for name, built in _scenarios():
+        for (scope, period), shown in built.costs.items():
+            if shown.state is None:
+                continue
+            parts = shown.attributes["parts"]
+            assert sum(_cents(part["euros"]) for part in parts) == _cents(shown.state), (
+                name,
+                scope,
+                period,
+                parts,
+                shown.state,
+            )
+            if "read_parts" in shown.attributes and shown.attributes["read"] is not None:
+                read_parts = shown.attributes["read_parts"]
+                assert sum(_cents(p["euros"]) for p in read_parts) == _cents(
+                    shown.attributes["read"]
+                )
+            kinds.update(part["kind"] for part in parts)
+            checked += 1
+    assert kinds >= {"billed", "read", "provisional", "rough"}
+    assert checked > 20
+    review = dict(_scenarios())["review"].costs[("home", "this_period")]
+    assert review.state == 40.94
+    # 309 x 0.105 = 32.445 and 100.03 x 31 / 365 = 8.4957: 4094 cents, the leftover cent to
+    # the larger remainder.
+    assert [part["euros"] for part in review.attributes["parts"]] == [32.44, 8.50]
+
+
+def test_the_bill_check_says_not_compared_for_a_bill_before_the_readings() -> None:
+    config = load(with_factors(config_data(bills=[BILL_2025])))
+    ledger = Ledger()
+    record(ledger, config, "living_window", at(2026, 2, 1), 300)
+    built = report.build(config, ledger, at(2026, 2, 3), TZ)
+    assert built.bill_check.state == "not_compared"
+    assert built.bill_check.attributes["bills"][0]["compared"] is False

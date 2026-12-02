@@ -516,7 +516,8 @@ def _check(
                     f"{show(value)} is lower than {show(previous.value)}, read on "
                     f"{_when(previous.time, tz)}. Within a billing period the display only "
                     "counts up; a lower value is accepted only when a reference date lies "
-                    "between the two readings",
+                    "between the two readings, or an exchange of the allocator, entered in "
+                    "costs.yaml and applied, does",
                     False,
                 )
             days = Fraction(max(int((at - previous.time).total_seconds()), 86400), 86400)

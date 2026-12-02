@@ -87,6 +87,18 @@ async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAs
     euros = _render(hass, cards["Euros"][0])
     assert euros[2].startswith("| Flat |")
     assert "| 354.96 € billed |" in euros[2]
+    # While rooms have no areas the base share is a row of its own, so every column adds up.
+    table = [line for line in euros if line.startswith("| ") and "€" in line]
+    columns = [[float(cell.split(" €")[0]) for cell in row.split("|")[2:5]] for row in table]
+    flat, rooms = columns[0], columns[1:]
+    for index in range(3):
+        assert round(sum(row[index] for row in rooms), 2) == flat[index]
+    assert table[-1].startswith("| Base share, flat only |")
+    # Each part with its own kind (rule K2).
+    assert (
+        "**Previous period** for the flat: 246.19 € billed (the bill 2025-01-01 to 2025-12-31); "
+        "108.77 € billed (base share, the bill 2025-01-01 to 2025-12-31)."
+    ) in euros
     assert euros[-4].startswith("*Billed*: from the bill.")
     assert euros[-1].startswith("*Not priced*: no price")
 
