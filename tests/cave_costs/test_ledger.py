@@ -187,3 +187,22 @@ def test_the_ledger_survives_its_storage_exactly() -> None:
     assert again.monthly == ledger.monthly
     assert again.readings[0].value == Fraction(2761, 2)
     assert again.monthly_figures()["2025-12"].units == 420
+
+
+def test_a_first_allocator_installed_after_the_reference_date_counts_up_from_its_start_value() -> (
+    None
+):
+    data = config_data()
+    data["radiators"][0]["allocator"] = {
+        "serial": "90000001",
+        "from": "2026-03-01",
+        "start_value": 50,
+    }
+    config = load(data)
+    ledger = Ledger()
+    outcome = ledger.record(
+        config, "living_window", at(2026, 4, 1), Fraction(30), "dashboard", now=NOW, tz=TZ
+    )
+    assert outcome.status == "refused"
+    assert "30 is lower than the start value 50 of the allocator 90000001" in outcome.reason
+    record(ledger, config, "living_window", at(2026, 4, 1), 80)

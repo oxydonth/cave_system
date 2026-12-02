@@ -146,11 +146,13 @@ configuration.
   reference-date value and the zero the display starts again from; at each exchange the old
   device's final value and the new one's start value. What the display counted between two
   neighbours is their difference; a reference-date value not entered makes the stretch around it
-  unknown, never guessed. The chain begins where the display started counting what the
-  first reading shows: the end of the last reference date before it, where the display
-  started from zero (its current value is the consumption of the running period), or the
-  start of an allocator installed after that, with its start value. A billed period in which
-  the readings begin is therefore counted from its start, as the bill counts it.
+  unknown, never guessed. The chain begins where the display started counting the period of
+  the first reading: the end of the last reference date before it, where the allocator in
+  service then started from zero (its current value is the consumption of the running
+  period), or, for a radiator whose first allocator was installed after that, its start with
+  its start value. Exchanges in between join the chain with their final and start values. A
+  billed period in which the readings begin is therefore counted from its start, as the bill
+  counts it.
 - **Rated units** are the displayed units times the factor of the device (unit scale), or the
   displayed units (product scale); unknown while either is. Euros come only from rated units,
   except the rough scale.

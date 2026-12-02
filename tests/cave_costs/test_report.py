@@ -207,3 +207,22 @@ def test_the_bill_check_says_not_compared_for_a_bill_before_the_readings() -> No
     built = report.build(config, ledger, at(2026, 2, 3), TZ)
     assert built.bill_check.state == "not_compared"
     assert built.bill_check.attributes["bills"][0]["compared"] is False
+
+
+def test_a_billed_flat_figure_has_one_base_share() -> None:
+    """A bill whose lines and base share do not make its total (the deliberate difference of
+    rule K6): `parts` and `base_share_euros` show the same base share, and the parts add up."""
+    bill = dict(BILL_2025, heating_total="360.00")
+    config = load(with_factors(config_data(bills=[bill])))
+    built = report.build(config, year_of_readings(config), NOW, TZ)
+    home = built.costs[("home", "previous_period")]
+    assert home.state == 360.0
+    parts = home.attributes["parts"]
+    assert parts[1]["source"].startswith("base share")
+    assert parts[1]["euros"] == home.attributes["base_share_euros"]
+    assert sum(_cents(part["euros"]) for part in parts) == 36000
+    rooms = sum(
+        _cents(built.costs[(room, "previous_period")].state)
+        for room in ("living_room", "bedroom", "bathroom")
+    )
+    assert rooms + _cents(home.attributes["base_share_euros"]) == 36000

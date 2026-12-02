@@ -272,7 +272,9 @@ def _period_report(
             source = f"the bill {period.bill.start} to {period.bill.end}"
             if scope == HOME:
                 heating = cents(period.bill.heating_total)
-                base = min(cents(period.bill.base_share), heating)
+                # One base share in `parts` and in `base_share_euros`: the share of the bill's
+                # total that the largest-remainder split gives it, which the room rows add up to.
+                base = billed.get(BASE, min(cents(period.bill.base_share), heating))
                 billed_parts = [
                     {"source": source, "kind": Kind.BILLED.label, "euros": _euros(heating - base)},
                     {

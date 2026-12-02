@@ -9,8 +9,9 @@ device's final value and the new device's start value. Between two neighbours of
 display counted their difference, except where it started again (a reset or a new device),
 which counts nothing. A difference whose value is missing (a reference-date value not entered)
 is unknown, and so is every sum that contains it: nothing is guessed. The chain begins where the
-display started counting what the first reading shows: the end of the last reference date before
-it (the display then started from zero), or the start of an allocator installed after that.
+display started counting the period of the first reading: the end of the last reference date
+before it, where the allocator in service then started from zero, or the start of a first
+allocator installed after that; exchanges in between join the chain with their known values.
 
 **Units** are raw (what the display counted) or rated (rule K5: times the factor in the unit
 scale, as they are in the product scale; unknown while scale or factor is). **Euros** are priced
@@ -150,7 +151,8 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
     if not readings:
         return Chain(radiator, (), ())
     first, last = readings[0].time, readings[-1].time
-    links: list[Link] = [_counting_start(config, radiator, first, tz)]
+    start = _counting_start(config, radiator, first, tz)
+    links: list[Link] = [start]
     for reading in readings:
         device = radiator.device_on(_local_day(reading.time, tz))
         if device is not None:
@@ -167,7 +169,7 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
     devices = radiator.devices
     for index, exchange in enumerate(radiator.exchanges):
         instant = day_start(exchange.day, tz)
-        if first < instant <= last:
+        if start.at <= instant <= last and devices[index + 1] != start.device:
             links.append(
                 Link(instant, _ORDER["final"], devices[index], exchange.final_value, "final")
             )
@@ -202,20 +204,23 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
 
 
 def _counting_start(config: CostsConfig, radiator: Radiator, first: datetime, tz: tzinfo) -> Link:
-    """Where the display started counting what the first reading shows (concept section 15.2:
-    the current value is the consumption of the running period): the end of the last reference
-    date before it, where it started again from zero; or, for an allocator that started later,
-    its start with its start value."""
-    device = radiator.device_on(_local_day(first, tz))
-    assert device is not None  # noqa: S101  (the ledger refuses readings before the first device)
-    started = day_start(device.start, tz)
+    """Where the display started counting the period of the first reading (concept section
+    15.2: the current value is the consumption of the running period): the end of the last
+    reference date before it, where the allocator in service then started again from zero; or,
+    when the radiator's first allocator started after that, its start with its start value.
+    Exchanges between this start and the first reading join the chain with their known final
+    and start values, so an allocator replaced in the meantime is counted too."""
     year = first.astimezone(tz).year + 1
     reset = boundary(config.reference_date, year, tz)
     while reset > first:
         year -= 1
         reset = boundary(config.reference_date, year, tz)
-    if started > reset:
-        return Link(started, _ORDER["start"], device, device.start_value, "start")
+    device = radiator.device_on(_last_day(reset, tz))
+    if device is None:
+        device = radiator.devices[0]
+        return Link(
+            day_start(device.start, tz), _ORDER["start"], device, device.start_value, "start"
+        )
     return Link(reset, _ORDER["reset"], device, Fraction(0), "reset")
 
 
@@ -440,7 +445,9 @@ def _price_steps(
     tz: tzinfo,
 ) -> None:
     for step in steps:
-        first, last = _local_day(step.start, tz), _last_day(step.end, tz)
+        # A step of no length (an exchange at the end of a reference date) lies on its day.
+        first = _local_day(step.start, tz)
+        last = max(first, _last_day(step.end, tz))
         source = consumption_price(config, first, last)
         if step.raw is None:
             if step.problem and step.problem not in figure.missing:

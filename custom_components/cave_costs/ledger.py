@@ -529,7 +529,7 @@ def _check(
                     f"{_when(previous.time, tz)}, more than the {show(config.max_units_per_day)} "
                     "the configuration allows; it is kept, and counts once it is confirmed"
                 )
-    elif device.index > 0 and not crossed and value < device.start_value:
+    elif not crossed and value < device.start_value:
         return (
             "refused",
             f"{show(value)} is lower than the start value {show(device.start_value)} of the "

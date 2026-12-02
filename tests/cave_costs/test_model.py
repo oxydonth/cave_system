@@ -608,3 +608,116 @@ def test_a_bill_entered_for_its_price_before_the_first_reading_is_not_compared()
     assert {line.note for line in check.lines} == {"no readings in this period"}
     assert check.differences == []
     assert model.problems(config, ledger, chains, TZ) == []
+
+
+def _exchange_case(
+    exchanges: list[dict[str, Any]], lines: list[tuple[str, str]], total: str
+) -> tuple[CostsConfig, Ledger]:
+    """Product scale, a 2026 bill, first readings in December 2026 after the exchanges."""
+    data = config_data(
+        bills=[
+            {
+                "from": "2026-01-01",
+                "to": "2026-12-31",
+                "price_per_unit": "0.1",
+                "base_share": "140.00",
+                "heating_total": total,
+                "allocators": [{"serial": serial, "rated_units": units} for serial, units in lines],
+            }
+        ]
+    )
+    data["radiators"][0]["exchanges"] = exchanges
+    for radiator in data["radiators"]:
+        radiator["ratings"] = [{"from": "2020-10-01", "scale": "product"}]
+    return load(data), Ledger()
+
+
+def _read_december(config: CostsConfig, ledger: Ledger, living: tuple[int, int]) -> None:
+    for radiator, first, reference in (
+        ("living_window", *living),
+        ("bedroom_wall", 760, 800),
+        ("bathroom_towel", 570, 600),
+    ):
+        record(ledger, config, radiator, at(2026, 12, 1), first)
+        record(ledger, config, radiator, at(2027, 1, 2), 5, reference_value=Fraction(reference))
+
+
+def test_an_exchange_between_the_reference_date_and_the_first_reading_is_counted() -> None:
+    """The review's case: the living room's allocator was exchanged on 15 June (final value
+    400), readings begin in December. The old allocator's 400 units since the reference date
+    are known (0 at the reset, 400 at the exchange) and belong to the bill: 2400 units x 0.1 +
+    140 = 380.00 EUR."""
+    config, ledger = _exchange_case(
+        [{"date": "2026-06-15", "final_value": 400, "serial": REPLACEMENT}],
+        [(LIVING, "400"), (REPLACEMENT, "600"), (BEDROOM, "800"), (BATHROOM, "600")],
+        "380.00",
+    )
+    _read_december(config, ledger, (550, 600))
+    chains = model.chains(config, ledger, TZ)
+    check = model.check_bill(config, config.bills[0], chains, TZ)
+    assert [(line.serial, line.read, line.counts) for line in check.lines] == [
+        (LIVING, 400, False),
+        (REPLACEMENT, 600, False),
+        (BEDROOM, 800, False),
+        (BATHROOM, 600, False),
+    ]
+    assert check.read_total_cents == check.billed_total_cents == 38000
+    assert model.problems(config, ledger, chains, TZ) == []
+
+
+def test_two_exchanges_between_the_reference_date_and_the_first_reading_are_counted() -> None:
+    config, ledger = _exchange_case(
+        [
+            {"date": "2026-03-01", "final_value": 150, "serial": REPLACEMENT},
+            {"date": "2026-09-01", "final_value": 200, "serial": "90000010", "start_value": 3},
+        ],
+        [
+            (LIVING, "150"),
+            (REPLACEMENT, "200"),
+            ("90000010", "250"),
+            (BEDROOM, "800"),
+            (BATHROOM, "600"),
+        ],
+        "340.00",  # 2000 units x 0.1 + 140
+    )
+    _read_december(config, ledger, (203, 253))
+    chains = model.chains(config, ledger, TZ)
+    check = model.check_bill(config, config.bills[0], chains, TZ)
+    assert [line.read for line in check.lines] == [150, 200, 250, 800, 600]
+    assert check.differences == []
+    assert check.read_total_cents == 34000
+
+
+def test_an_exchange_on_the_reference_date_or_the_day_after_belongs_where_it_happened() -> None:
+    """Exchanged on the reference date itself, the new allocator was in service at its end and
+    counts the whole next period. Exchanged on the day after, the old one started that period
+    at zero and was taken off at its final value."""
+    on_the_date, ledger = _exchange_case(
+        [{"date": "2025-12-31", "final_value": 1400, "serial": REPLACEMENT}],
+        [(REPLACEMENT, "1000"), (BEDROOM, "800"), (BATHROOM, "600")],
+        "380.00",
+    )
+    _read_december(on_the_date, ledger, (950, 1000))
+    chain = model.chain(on_the_date, on_the_date.radiators[0], ledger, TZ)
+    assert (chain.links[0].what, chain.links[0].device.serial) == ("reset", REPLACEMENT)
+    check = model.check_bill(
+        on_the_date, on_the_date.bills[0], model.chains(on_the_date, ledger, TZ), TZ
+    )
+    assert check.differences == []
+    assert check.read_total_cents == 38000
+
+    day_after, ledger = _exchange_case(
+        [{"date": "2026-01-01", "final_value": 0, "serial": REPLACEMENT}],
+        [(LIVING, "0"), (REPLACEMENT, "1000"), (BEDROOM, "800"), (BATHROOM, "600")],
+        "380.00",
+    )
+    _read_december(day_after, ledger, (950, 1000))
+    chain = model.chain(day_after, day_after.radiators[0], ledger, TZ)
+    assert [(link.what, link.device.serial) for link in chain.links[:3]] == [
+        ("reset", LIVING),
+        ("final", LIVING),
+        ("start", REPLACEMENT),
+    ]
+    check = model.check_bill(day_after, day_after.bills[0], model.chains(day_after, ledger, TZ), TZ)
+    assert check.differences == []
+    assert check.read_total_cents == 38000
