@@ -341,7 +341,7 @@ options, payloads, command topics) and names what to change in `models.py`.
 | Bosch remote temperature at least every 30 min, boost 5 min, window mode | `src/lib/bosch.ts` descriptions |
 | FRITZ! login | FRITZ! "HTTP_Session-ID_EN.pdf" (via fritz.com/en/pages/interfaces), whose worked examples are tests |
 | FRITZ! smart-home API | FRITZ! "AHA-HTTP-Interface.pdf", 05.08.25 |
-| What Home Assistant asks of the box | Home Assistant 2026.10.4 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
+| What Home Assistant asks of the box | Home Assistant 2026.11.3 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
 
 ## Known differences from the real devices
 
@@ -429,7 +429,7 @@ FRITZ!Smart Thermo 302 and the FRITZ!Box:
   as `requests.exceptions.HTTPError`. Not played: a connection that is accepted and never answered
   (`ReadTimeout`, which is not a `ConnectionError`) and a page that is not XML during the login
   (`ElementTree.ParseError`); for Home Assistant both take the path of `error` below. When it is up
-  again, the box has forgotten every session. What Home Assistant 2026.10.4's `fritzbox` integration then does, read in
+  again, the box has forgotten every session. What Home Assistant 2026.11.3's `fritzbox` integration then does, read in
   its source: a poll that fails with `ConnectionError` or `HTTPError` (the 403 of a lost session)
   schedules a reload of the entry "to ensure proper re-login" (`coordinator.py`,
   `_async_update_data`); the unload writes every entity as unavailable (`helpers/entity.py`,

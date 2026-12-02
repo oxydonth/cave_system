@@ -31,7 +31,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.util.yaml import load_yaml_dict
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_mock_service,
     mock_restore_cache_with_extra_data,
@@ -981,12 +981,24 @@ async def test_an_empty_or_unset_helper_means_the_default(
 
 
 async def test_text_that_is_not_a_number_is_refused_by_the_helper_and_the_default_stands(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
-    shown = await load_package(hass, freezer)
+    """The helper's pattern keeps the text out; the limit stays the default of 20 percent.
 
-    with pytest.raises(ValueError, match="does not match expected pattern"):
-        await set_helper(hass, "cave_notify_battery_below", "abc")
+    Since Home Assistant 2026.11.2 (core pull request 192100) `input_text.set_value` checks the
+    pattern itself: it logs a warning and keeps the value it had. Before, the value was stored
+    and the state write raised a ValueError, leaving the helper stuck.
+    """
+    shown = await load_package(hass, freezer)
+    before = hass.states.get("input_text.cave_notify_battery_below")
+    assert before is not None
+
+    await set_helper(hass, "cave_notify_battery_below", "abc")
+
+    after = hass.states.get("input_text.cave_notify_battery_below")
+    assert after is not None
+    assert after.state == before.state
+    assert "Invalid value: abc (does not match pattern" in caplog.text
     hass.states.async_set("sensor.a_battery", "25", {**BATTERY, "friendly_name": "A"})
     await advance(hass, freezer, 2)
 

@@ -3,7 +3,7 @@ name = "cave-system"
 version = "0.0.0"
 description = "Local-first home automation for a flat in Germany, heating first."
 readme = "README.md"
-# Home Assistant 2026.10.4 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
+# Home Assistant 2026.11.3 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
 requires-python = ">=3.14.2"
 dependencies = []
 
@@ -13,8 +13,10 @@ dev = [
     "pytest-cov",
     # Runs the tests in parallel (`make test`). Pinned by the test library below, like pytest.
     "pytest-xdist",
-    # Pins Home Assistant 2026.10.4. Bump together with the image tag in compose.yaml.
-    "pytest-homeassistant-custom-component==0.13.375",
+    # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
+    # same number (this one 2026.11.3). Bump together with the image tag in compose.yaml and the
+    # hassfest image in ci.yml.
+    "pytest-homeassistant==2026.11.3",
     "ruff",
     "mypy",
     "types-PyYAML",
@@ -26,12 +28,17 @@ dev = [
     "actionlint-py",
     # The client libraries of Home Assistant's MQTT and FRITZ!SmartHome integrations, pinned to
     # exactly the versions their manifests ask for (homeassistant/components/mqtt/manifest.json and
-    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.10.4). The test library
+    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.11.3). The test library
     # does not install integration requirements; it happens to require paho-mqtt itself, but not
     # pyfritzhome. The simulator tests drive both real clients, and `make versions` checks the pins.
     # Bump together with Home Assistant; Dependabot ignores them.
     "paho-mqtt==2.1.0",
     "pyfritzhome==0.6.21",
+    # The client library of Home Assistant's Supervisor integration (hassio), pinned the same way
+    # (homeassistant/components/hassio/manifest.json). The MQTT integration's config flow imports
+    # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not
+    # found". pytest-homeassistant-custom-component used to bring it; pytest-homeassistant does not.
+    "aiohasupervisor==0.8.1",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },
@@ -55,7 +62,9 @@ package = false
 pythonpath = [".", "ops", "sim"]
 testpaths = ["tests"]
 # importlib: test files in different directories may share a basename.
-addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+# -p no:respx: the setting pytest-homeassistant asks for. respx's own pytest plugin would import
+# httpx before Home Assistant has made httpx an alias of httpx2, its HTTP client since 2026.11.
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib -p no:respx"
 asyncio_mode = "auto"
 # The tests in tests/ops must also run on Python 3.11 (the `cave` command, standard library only),
 # where the project does not install and --strict-config rejects asyncio_mode without
@@ -145,6 +154,6 @@ module = ["paho.*"]
 implicit_reexport = true
 
 [[tool.mypy.overrides]]
-module = ["pytest_homeassistant_custom_component.*"]
+module = ["pytest_homeassistant.*"]
 ignore_missing_imports = true
 follow_untyped_imports = true

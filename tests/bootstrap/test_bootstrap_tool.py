@@ -1,4 +1,4 @@
-"""``tools/bootstrap.py`` against a real, in-process Home Assistant 2026.10.4.
+"""``tools/bootstrap.py`` against a real, in-process Home Assistant 2026.11.3.
 
 The acceptance criterion is idempotence: a second run changes nothing and does not fail, and a
 run that finds any partial state (onboarding half done, the token file deleted, the token revoked,
@@ -27,7 +27,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.json import json_bytes
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from tools.bootstrap import (
     DEFAULT_WEEK,

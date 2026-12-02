@@ -135,8 +135,8 @@ list in `tests/tools/test_render_dashboard.py`, which exists so that widening th
 deliberate. A card option that does not exist shows as an error card in the browser, so add only
 what the documentation lists. A `name` that is not a text is a name item the frontend fills in
 from Home Assistant (`{type: entity}`, the entity's own name); the item types it may use are
-listed in `ALLOWED_NAME_ITEM_OPTIONS`, checked against the frontend of Home Assistant 2026.10
-(`home-assistant-frontend` 20260930.5), which knows `entity`, `device`, `parent_device`,
+listed in `ALLOWED_NAME_ITEM_OPTIONS`, checked against the frontend of Home Assistant 2026.11.3
+(`home-assistant-frontend` 20261028.8), which knows `entity`, `device`, `parent_device`,
 `area`, `floor` and `text`.
 
 ### Changing the generator

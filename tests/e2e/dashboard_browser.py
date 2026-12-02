@@ -6,7 +6,7 @@ and fails if any card shows an error or a configuration problem. Each view is ch
 desktop width and at a phone width, and each is photographed.
 
 What counts as a failed card was read from the frontend this project pins
-(``home-assistant-frontend`` 20260930.5, the one Home Assistant 2026.10.4 requires):
+(``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 requires):
 
 * ``hui-error-card``: a card whose type is unknown, whose configuration is rejected (``setConfig``
   threw) or that could not be created. It shows "Configuration error" or the reason.

@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-FORBIDDEN = ("homeassistant", "custom_components", "pytest_homeassistant_custom_component")
+FORBIDDEN = ("homeassistant", "custom_components", "pytest_homeassistant")
 
 
 def test_these_tests_import_nothing_from_home_assistant():

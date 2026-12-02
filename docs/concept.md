@@ -46,7 +46,7 @@ Out of scope for now: underfloor heating, boiler or heat-pump integration, a cus
 | Deployment | The server **pulls** tagged releases from GitHub | No inbound access to the home network, no credentials for the home in GitHub. | A self-hosted Actions runner or SSH push from GitHub into the home. |
 | Versions | Everything pinned; upgrades arrive as pull requests; CI gates them | Upgrades are the main source of breakage for a custom integration. | Floating tags such as `stable` or `latest`. |
 
-Pinned versions at the time of writing: Home Assistant 2026.10.4 (the newest release the test library `pytest-homeassistant-custom-component` 0.13.375 supports; 2026.11.1 is current and follows as soon as the library does), Zigbee2MQTT 2.14.3, Mosquitto 2.0.22, Python 3.14 for development and inside the Home Assistant container.
+Pinned versions at the time of writing: Home Assistant 2026.11.3 (since work package 15; the tests run against the same release through Home Assistant's own test library `pytest-homeassistant`, whose release numbers follow Home Assistant's, and which replaced the community's `pytest-homeassistant-custom-component` when that was retired in November 2026), Zigbee2MQTT 2.14.3, Mosquitto 2.0.22, Python 3.14 for development and inside the Home Assistant container.
 
 ## 3. Hardware
 

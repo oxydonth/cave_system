@@ -2,7 +2,7 @@
 
 This splits the [concept](concept.md) into work packages. Each is implemented by a coding agent on its own branch, reviewed by a second agent, and merged only after that review.
 
-Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 proved and documented a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proved the system on ARM64, which is what a Raspberry Pi is. Work packages 21 to 23 add the garage door (concept section 13), and 24 to 26 add cooling with the owner's Midea PortaSplit (concept section 14), and 27 to 29 show what heating and cooling cost (concept section 15), with 30 as an option that receives the allocators by radio; all are planned and start when the owner says so. Work packages 13 to 15, 19 and 31 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
+Work packages 1 to 9 build the system. Work packages 10 to 12 close what their reviews left open. Work package 16 made the pipeline cheaper to run, and 17 rehearses the operations commands on a real Linux machine. Work package 18 proved and documented a home that has FRITZ! thermostats and nothing else, which is what the owner bought, and 20 proved the system on ARM64, which is what a Raspberry Pi is. Work packages 21 to 23 add the garage door (concept section 13), and 24 to 26 add cooling with the owner's Midea PortaSplit (concept section 14), and 27 to 29 show what heating and cooling cost (concept section 15), with 30 as an option that receives the allocators by radio; all are planned and start when the owner says so. Work package 15 moved the system to Home Assistant 2026.11.3 and its tests to Home Assistant's own test library. Work packages 13, 14, 19 and 31 are defined so that they can be picked up, but each waits for something outside this repository; see [Later work packages](#later-work-packages).
 
 ## How a work package is delivered
 
@@ -111,7 +111,7 @@ Several work packages add to the same files. To keep that mechanical:
 
 **Deliverables**
 
-- `pyproject.toml` and `uv.lock`: Python 3.14.2 or newer, managed with uv. Dev dependencies include pytest, pytest-cov, `pytest-homeassistant-custom-component` 0.13.375 (which pins Home Assistant 2026.10.4), Ruff, mypy and yamllint. ShellCheck and actionlint come from packages uv can install, so no system packages are needed.
+- `pyproject.toml` and `uv.lock`: Python 3.14.2 or newer, managed with uv. Dev dependencies include pytest, pytest-cov, `pytest-homeassistant-custom-component` 0.13.375 (which pins Home Assistant 2026.10.4; work package 15 replaced it with Home Assistant's own `pytest-homeassistant`), Ruff, mypy and yamllint. ShellCheck and actionlint come from packages uv can install, so no system packages are needed.
 - `custom_components/cave_heating/` as a minimal integration that Home Assistant loads: `manifest.json`, `__init__.py` with a permissive configuration schema, `const.py`. A test proves Home Assistant sets it up.
 - `Makefile` with `setup`, `lint`, `format`, `typecheck`, `test` and `check`. `check` is everything that can run locally; hassfest runs only in the pipeline.
 - Lint configuration: Ruff for linting and formatting; mypy in strict mode for `custom_components`, `sim` and `tools`, arranged so that `ops/` can later be checked against Python 3.11; yamllint rules that accept Home Assistant's `!include` and `!secret` tags; ShellCheck; actionlint. All of them skip `.venv`, `.claude` and the state directory `data` at the repository root, and nothing else. The rules accept idiomatic Home Assistant entity code and what the later packages legitimately need, such as printing in a command-line tool.
@@ -879,7 +879,7 @@ These are defined so that they can be started without another round of planning.
 
 ### WP15 — Home Assistant upgrade
 
-**Waits for:** a release of the test library `pytest-homeassistant-custom-component` that pins a newer Home Assistant. On 22 November 2026 its newest release, 0.13.375, pins 2026.10.4, which is the version in use.
+**Done.** It waited for a release of the test library `pytest-homeassistant-custom-component` that pins a newer Home Assistant; on 22 November 2026 its newest release, 0.13.375, pinned 2026.10.4. That release never came: on 3 November 2026 the library was declared broken and retired in favour of Home Assistant's own `pytest-homeassistant`, built from Home Assistant's repository with release numbers that follow Home Assistant's. On 2 December 2026 the package moved the system to Home Assistant 2026.11.3, the newest stable release, and replaced the test library with `pytest-homeassistant` 2026.11.3 in the same pull request.
 
 **Goal.** The system runs on the current Home Assistant, and the upgrade is shown to work end to end, including the self-update with its rollback.
 

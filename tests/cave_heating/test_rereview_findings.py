@@ -10,8 +10,8 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant
-from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
-from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+from pytest_homeassistant.common import async_fire_mqtt_message
+from pytest_homeassistant.typing import MqttMockHAClient
 
 from custom_components.cave_heating.const import DOMAIN
 from tests.cave_heating.fakes import FakeHome, FakeNumber, FakeSelect, config, room
@@ -100,7 +100,7 @@ async def test_n2_a_thermostat_that_reports_a_superseded_target_is_corrected_at_
     assert trv.commands == [heat(25.0)]
     await call(hass, "button", "press", entity_id=RESUME)  # the thermostat still reports 21
     await home.advance(freezer, delay)
-    assert trv.target_temperature == 25.0  # the report of 25: nothing is waiting any more
+    assert trv.native_target_temperature == 25.0  # the report of 25: nothing is waiting any more
     await home.advance(freezer, 10 * SEC)
     sent = list(trv.commands)
     await home.advance(freezer, delay)  # let the thermostat finish

@@ -2,7 +2,7 @@
 
 This is the interface the simulator tests, the demo test (WP6) and the device tests (WP7) use. It
 wires a :class:`~cave_sim.runtime.SimulatedHome` into a Home Assistant instance from
-``pytest-homeassistant-custom-component``:
+``pytest-homeassistant``, Home Assistant's own test library:
 
 * The Zigbee2MQTT stand-in talks to an in-process MQTT broker
   (:class:`~cave_sim.mqtt.InMemoryBroker`). Home Assistant's real MQTT integration is connected to
@@ -43,7 +43,7 @@ from aiohttp import web
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockMqttReasonCode,
     async_fire_mqtt_message,
     async_fire_time_changed,
@@ -64,7 +64,7 @@ FRITZ_PASSWORD: Final = "not-a-real-password"  # noqa: S105
 
 
 _VERSION_NOTE = (
-    "cave_sim.testing was written for Home Assistant 2026.10.4 and relies on {}; "
+    "cave_sim.testing was written for Home Assistant 2026.11.3 and relies on {}; "
     "update cave_sim.testing for this Home Assistant version"
 )
 
@@ -228,7 +228,7 @@ class SimulatedHomeHandle:
         Home Assistant's MQTT client subscribes after a cooldown of 0.5 s of real time; only then
         does the broker deliver retained messages (discovery, availability) to it, as a real broker
         would. Rather than wait, this runs the client's subscribe job at once (its debouncer,
-        ``homeassistant/components/mqtt/util.py`` ``EnsureJobAfterCooldown`` in 2026.10.4), repeated
+        ``homeassistant/components/mqtt/util.py`` ``EnsureJobAfterCooldown`` in 2026.11.3), repeated
         until discovery has stopped creating entities that subscribe to further topics. Call it
         after anything that makes Home Assistant subscribe, such as reloading the MQTT entry.
         """

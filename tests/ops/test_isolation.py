@@ -10,7 +10,7 @@ import ast
 import sys
 from pathlib import Path
 
-FORBIDDEN_IN_TESTS = ("homeassistant", "custom_components", "pytest_homeassistant_custom_component")
+FORBIDDEN_IN_TESTS = ("homeassistant", "custom_components", "pytest_homeassistant")
 
 
 def imported_modules(path: Path) -> set[str]:
