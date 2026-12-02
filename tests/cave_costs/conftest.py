@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import custom_components.cave_costs
+import custom_components.cave_costs  # import-time side effect, see above
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 
 

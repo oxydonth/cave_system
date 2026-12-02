@@ -40,11 +40,18 @@ def shown(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
-async def answer(hass: HomeAssistant, action: str, text: str | None) -> None:
+async def answer(
+    hass: HomeAssistant, action: str, text: str | None, sent: datetime | None = None
+) -> None:
+    """The companion app's answer, sent at ``sent`` (default now)."""
     data: dict[str, Any] = {"action": action}
     if text is not None:
         data["reply_text"] = text
-    hass.bus.async_fire("mobile_app_notification_action", data)
+    hass.bus.async_fire(
+        "mobile_app_notification_action",
+        data,
+        time_fired=sent.timestamp() if sent is not None else None,
+    )
     await hass.async_block_till_done()
 
 
@@ -195,9 +202,12 @@ async def test_an_old_notification_answered_late_is_recorded_for_the_moment_it_w
     async_mock_service(hass, "notify", "mobile_app_pixel")
     await started(hass, "notify.mobile_app_pixel")
     await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
-    # February's notification for the bathroom is answered on 2 March, after March's arrived.
-    await move_to(hass, freezer, at(2026, 3, 2, 18, 40))
-    await answer(hass, "CAVE_COSTS_READING:bathroom_towel|2026-02", "640")
+    # February's notification for the bathroom is answered on 2 March at 18:40, after March's
+    # arrived; Home Assistant handles the answer a few minutes later.
+    await move_to(hass, freezer, at(2026, 3, 2, 18, 47))
+    await answer(
+        hass, "CAVE_COSTS_READING:bathroom_towel|2026-02", "640", sent=at(2026, 3, 2, 18, 40)
+    )
     state = hass.states.get("sensor.cave_costs_bathroom_towel_reading")
     assert state is not None
     assert state.attributes["time"] == at(2026, 3, 2, 18, 40).isoformat()

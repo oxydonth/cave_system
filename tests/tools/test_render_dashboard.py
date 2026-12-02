@@ -676,9 +676,9 @@ def test_the_costs_view_has_the_form_the_statistics_and_every_radiator() -> None
     # The rooms the radiators are in, the heating's first, then the costs' own; not the
     # bathroom, which has no allocator here.
     assert (
-        '["living_room", "Wohnzimmer"], ["bedroom", "Schlafzimmer"], ["hall", "Flur"]'
-        in (units[1]["content"])
-    )
+        '  ["home", "Flat"],\n  ["living_room", "Wohnzimmer"],\n  ["bedroom", "Schlafzimmer"],\n'
+        '  ["hall", "Flur"]\n]'
+    ) in units[1]["content"]
     exchanges = view["sections"][1]["cards"][2]["content"]
     assert exchanges == (
         "**Exchanges**\n\n- Wohnzimmer Fenster: allocator 90000009 since 2025-03-10\n"

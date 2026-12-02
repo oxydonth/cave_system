@@ -128,6 +128,18 @@ curl localhost:8481/api/state
 Within `confirm_timeout` (20 s in the demo) after a start, a dial turn is put back rather than
 taken over, as at home within five minutes (custom_components/cave_heating/README.md).
 
+### The costs
+
+The demo applies a cost configuration of its own, `sim/demo/costs.yaml`: three allocators, one
+for each of the living room, the bedroom and the bathroom, and a bill for 2025, every figure
+invented. The heating dashboard has its **Costs** view ([costs.md](costs.md)). There are no
+readings until you enter some: choose a radiator in the view's form, type a value and record it;
+a second, higher reading of each radiator gives units and euros for this period, priced
+provisionally at the 2025 bill's price. The phone notification's answer can be tried without a
+phone by firing the event the app would send, in Developer tools, Events:
+`mobile_app_notification_action` with `{"action": "CAVE_COSTS_READING:living_window|2026-12",
+"reply_text": "123"}`.
+
 ## The demo's timings
 
 `sim/demo/heating.yaml` sets the timings of concept section 5 to seconds: window delays 3 s, away

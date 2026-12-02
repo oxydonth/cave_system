@@ -145,7 +145,9 @@ def _cost_shown(
         "period": period.label,
         "kind": model.NOT_PRICED if total_cents is None else (kind.label if kind else None),
         "parts": _parts(figure),
-        "base_share": base,
+        "base_share": base
+        if figure.base_known
+        else "not known: no bill and no advance payment cover these days",
     }
     if figure.not_priced:
         attributes["not_priced"] = list(figure.not_priced)

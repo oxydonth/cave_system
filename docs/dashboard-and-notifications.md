@@ -62,6 +62,31 @@ window pause row and the badge in its heading, so the card shows nothing the roo
 `binary_sensor.cave_<room>_window_open` exists all the same, and stays off. The card's temperature
 is then the thermostat's own reading, and its history graph has the room thermostat only.
 
+### The costs view
+
+With a cost configuration (`cave/costs.yaml`, [costs.md](costs.md)) the dashboard has a third
+view, **Costs**, at `/cave-heating/costs` (concept section 15.8); a home without one has no such
+view. It is generated from the applied `costs.yaml` by the same `./cave apply`, with built-in
+cards only:
+
+- **Enter a reading**: the form, an entities card with the radiator (`select`), the value and the
+  reference-date value (number boxes) and the buttons to record, correct and confirm; and the
+  problem sensor as a badge. A phone shows it full width.
+- **Allocators**: per radiator its newest reading, when it was taken and the units of this
+  billing period, what is held or missing; and the exchanges from `costs.yaml`.
+- **Units**: last month per room, each room's share of the flat (marked as raw units while a
+  scale or factor is unknown) and the month before; a statistics graph of the units read per
+  month and radiator, and a statistic card per radiator for the last calendar month, both from
+  the long-term statistics `cave_costs:<radiator>_units`.
+- **Two weeks**: the first day of each week, and the two compared from the readings taken at
+  their edges.
+- **Euros**: per room and for the flat, last month, this billing period and the previous one,
+  each with its kind (billed, read, provisional, rough, not priced), and the rough scale's
+  sentence that rough euros add up to the advance payment and cannot foretell a refund or a back
+  payment.
+- **Bills**: each bill against the readings, per allocator and for the heating total (rule K6),
+  and the monthly information against the radiators.
+
 ### Generating it
 
 `./cave apply` does three things, in this order, after you have edited `cave/heating.yaml`:
@@ -288,6 +313,24 @@ and with it every nightly update, empties the bell. What happens next:
 **Reloading.** Reloading the template entities (Developer tools, YAML) removes and adds the five
 sensors. That is treated like a start: what they list is shown, nothing is dismissed and nothing
 is sent to the phone.
+
+### The reading reminder of the costs
+
+With a cost configuration, `cave_costs` asks for the allocators' readings on the 1st of each
+month at 09:00 (`reminder` in `costs.yaml` changes both), and on no other occasion (rule K11).
+It does not go through `script.cave_notify`, because that script carries a title and a message,
+and the reminder needs actions:
+
+- When `input_text.cave_notify_service` names a companion app's notify action
+  (`notify.mobile_app_<phone>`), the phone gets one notification per radiator, with a text field
+  for the value and **Later**. Answers, refusals and the request for a reference-date value are
+  described in [costs.md](costs.md#7-entering-readings).
+- Otherwise one persistent notification, *Heating costs: readings due*, lists the radiators due
+  and links to the costs view, and is dismissed when the readings are in.
+
+The costs' problem sensor, `binary_sensor.cave_costs_problem`, is reported like a room's (*Heating
+problem*, below), after the same delay: a held reading, readings that go down, a bill that differs
+from the readings, a value answered on the phone that could not be recorded.
 
 ### Entities of the package
 

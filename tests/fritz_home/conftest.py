@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-import custom_components.cave_costs
+import custom_components.cave_costs  # import-time side effect, see above
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 from cave_sim.testing.fixtures import simulated_home  # noqa: F401  (fixture)
 from tests.fritz_home.rig import FritzHome

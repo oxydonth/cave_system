@@ -76,17 +76,23 @@ async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAs
 
     units = _render(hass, cards["Units"][0])
     assert units[0].startswith("**2026-01**")
-    assert units[3] == "| Flat | 468.0 | - | 301.0 | 55.5 % |"
-    assert units[4].startswith("| Wohnzimmer | 324.0 | 69.2 % | 180.0 |")
+    assert units[4] == "| Flat | 468.0 | - | 301.0 | 55.5 % |"
+    assert units[5].startswith("| Wohnzimmer | 324.0 | 69.2 % | 180.0 |")
 
     euros = _render(hass, cards["Euros"][0])
     assert euros[2].startswith("| Flat |")
     assert "| 354.96 € billed |" in euros[2]
-    assert euros[-1].startswith("*Billed*: from the bill.")
+    assert euros[-4].startswith("*Billed*: from the bill.")
+    assert euros[-1].startswith("*Not priced*: no price")
 
     bills = _render(hass, cards["Bills"][0])
-    assert bills[0] == "**2025-01-01 to 2025-12-31**: heating 354.96 €, from the readings 354.96 €."
-    assert bills[1] == "- Wohnzimmer Fenster (90000001): billed 1800.0, read 1800.0"
+    # Markdown joins the lines of a paragraph and of a list item; so does this.
+    text = " ".join(line.strip() for line in bills)
+    assert text.startswith(
+        "**2025-01-01 to 2025-12-31**: heating 354.96 €, from the readings 354.96 €. "
+        "- Wohnzimmer Fenster (90000001): billed 1800.0, read 1800.0 "
+    )
+    assert "differs" not in text
 
 
 async def test_the_weeks_card_explains_itself_and_then_compares(hass: HomeAssistant) -> None:

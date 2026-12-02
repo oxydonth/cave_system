@@ -185,3 +185,33 @@ async def test_the_report_follows_the_date(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.cave_costs_living_window_reading").attributes["age_days"] == 3  # type: ignore[union-attr]
+
+
+async def test_a_configuration_without_scale_factor_or_price_is_applied_and_shown_not_priced(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    """Concept section 15.9: a scale, factor or price that is unknown is valid; the readings
+    are recorded, the units shown raw and the euros not priced."""
+    await start_costs(hass, config_data())
+    for radiator, first, second in (
+        ("living_window", 100, 160),
+        ("bedroom_wall", 50, 80),
+        ("bathroom_towel", 20, 30),
+    ):
+        await call(
+            hass, "record_reading", radiator=radiator, value=first, time=at(2026, 1, 5).isoformat()
+        )
+        await call(hass, "record_reading", radiator=radiator, value=second)
+    units = hass.states.get("sensor.cave_costs_home_units_this_period")
+    assert units is not None
+    assert float(units.state) == 60 + 30 + 10
+    assert units.attributes["basis"] == "raw"
+    cost = hass.states.get("sensor.cave_costs_home_cost_this_period")
+    assert cost is not None
+    assert cost.state == "unknown"
+    assert cost.attributes["kind"] == "not priced"
+    assert cost.attributes["not_priced"] == [
+        "Wohnzimmer Fenster: no price for 2026-01-05 to 2026-01-20",
+        "Schlafzimmer: no price for 2026-01-05 to 2026-01-20",
+        "Bad: no price for 2026-01-05 to 2026-01-20",
+    ]

@@ -127,3 +127,13 @@ def test_due_radiators_from_the_reminder_moment() -> None:
     ]
     never = load(config_data(reminder=False))
     assert report.due_radiators(never, ledger, at(2026, 2, 20), TZ) == []
+
+
+def test_a_price_without_bill_or_advance_says_the_base_share_is_not_known() -> None:
+    prices = [{"from": "2025-01-01", "price_per_unit": "0.08", "source": "landlord"}]
+    config = load(with_factors(config_data(prices=prices)))
+    built = report.build(config, year_of_readings(config), NOW, TZ)
+    cost = built.costs[("home", "previous_period")]
+    assert cost.attributes["kind"] == "provisional"
+    assert cost.state == round(2820 * 0.08, 2)
+    assert cost.attributes["base_share"].startswith("not known")

@@ -46,7 +46,9 @@ Do these in order, once. Each guide is written to be read from its top and acted
 
 Afterwards: [updates, backups and what to do when one fails](docs/operations.md), [the heating dashboard
 and the notifications](docs/dashboard-and-notifications.md), and [what is tested on which
-device, and how to check a real one](docs/devices.md).
+device, and how to check a real one](docs/devices.md). Optional, from the first month on: [what
+the heating costs](docs/costs.md), from the heat cost allocators' readings and the landlord's
+bill; a home without a cost configuration has none of it.
 
 ## The demo
 
@@ -63,6 +65,7 @@ window, turn a dial or take a thermostat offline from the command line.
 | [Concept](docs/concept.md) | What is built and why; the contracts between the parts |
 | [Work packages](docs/work-packages.md) | How the build was split up, implemented and reviewed |
 | [`cave_heating`](custom_components/cave_heating/README.md) | The heating integration: the file format, the entities, the services |
+| [`cave_costs`](custom_components/cave_costs/README.md) | The costs integration, optional: the file format, the figures, the entities, the services |
 | [`cave` command](ops/README.md) | The command-line tool and how a command is added |
 | [Simulated devices](sim/README.md) | Every simulated topic and endpoint, and the differences from the real devices |
 
