@@ -1,6 +1,6 @@
 # Installing the system
 
-This guide takes a bare machine, a mini PC or a Raspberry Pi, to a running Home Assistant with its
+This guide takes a bare machine, a mini PC, a Raspberry Pi or an old laptop, to a running Home Assistant with its
 Zigbee broker, set up and ready for devices. Plan an hour, most of it waiting for downloads. Do
 the steps in order, once. What to buy is in [hardware.md](hardware.md). If you want to see the
 system work before you buy anything, start with [the demo](demo.md), which needs no server.
@@ -81,14 +81,19 @@ sudo ifdown wlp2s0
 sudo ifup wlp2s0
 ```
 
-If it says `Operation not possible due to RF-kill`, the laptop's flight-mode key has switched
-Wi-Fi off. Press it once (on a Lenovo IdeaPad it is F7) and run `ifup` again; Debian keeps that
-state across restarts. Without `sudo` (a root password was set), run the commands as root after
-`su -`.
+If it says `Operation not possible due to RF-kill`, Wi-Fi is switched off. Press the laptop's
+flight-mode key once (on a Lenovo IdeaPad it is F7, which works without a desktop) and run `ifup`
+again; Debian keeps that state across restarts. Where the key does nothing without a desktop,
+switch it on in software instead: `grep . /sys/class/rfkill/*/name` shows the entries, and
+writing `0` into the `soft` file of the one whose name ends in `wlan` (as root:
+`echo 0 > /sys/class/rfkill/rfkill0/soft` when that is `rfkill0`) unblocks it. Without `sudo`
+(a root password was set), run the commands as root after `su -`.
 
-**Settings for a server.** Run as root once, after the installation. The lid does nothing when
-closed, the machine never suspends, Wi-Fi does not save power (which otherwise makes it drop out
-now and then), and the screen goes dark after two minutes:
+**Settings for a server.** Run these once, after the installation, in a root shell: `sudo -i`
+(or `su -` if you set a root password). Prefixing each line with `sudo` does not work, because the
+`>` redirections would still run as your user. The lid does nothing when closed, the machine never
+suspends, Wi-Fi does not save power (which otherwise makes it drop out now and then), and the
+screen goes dark after two minutes:
 
 ```sh
 apt-get install -y iw smartmontools
@@ -101,22 +106,30 @@ printf '#!/bin/sh\ncase "$IFACE" in wl*) /usr/sbin/iw dev "$IFACE" set power_sav
 chmod 755 /etc/network/if-up.d/cave-wifi-powersave
 echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT consoleblank=120"' > /etc/default/grub.d/cave-laptop.cfg
 update-grub
-smartctl -H /dev/sda     # the disk's own health check: it should say PASSED
-reboot
 ```
 
+Check the disk's own health: `smartctl -H /dev/sda` (an NVMe disk is `/dev/nvme0n1`; `lsblk`
+lists the disks). It should say `PASSED`. If it does not, replace the disk before you rely on the
+machine.
+
 A Lenovo IdeaPad can keep a battery that is always plugged in at about 60 %, which makes it last
-longer. If the file `/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode` exists:
+longer. If the file `/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode` exists,
+still in the root shell:
 
 ```sh
 echo 'w /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode - - - - 1' > /etc/tmpfiles.d/cave-battery.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/cave-battery.conf
 ```
 
-After the restart, check that Wi-Fi came up by itself (`ip -4 addr`) and that
-`iw dev wlp2s0 get power_save` says `off`. These steps were tried on a Lenovo IdeaPad 110-15IBR
-with Debian 13 on 2 December 2026, including a restart; other laptops may name their flight-mode
-key and battery setting differently.
+That sets it now. At boot the line may run before the laptop's driver has loaded and is then
+skipped; the setting is kept by the laptop itself across restarts, which is what was seen on the
+tested machine (`cat` the file after a restart: `1`).
+
+Then restart with `reboot`, and check that Wi-Fi came up by itself (`ip -4 addr`) and that
+`iw dev wlp2s0 get power_save` says `off`. The settings were made on a Lenovo IdeaPad
+110-15IBR with Debian 13 on 2 December 2026 and checked after a restart; the commands above
+write the same files. Other laptops may name their flight-mode key and battery setting
+differently.
 
 ## 2. Give the server a fixed address
 
