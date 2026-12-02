@@ -96,6 +96,17 @@ def test_the_supervisor_client_is_held_to_the_hassio_manifest():
     assert "hassio integration asks for exactly 0.9.0" in problems[0]
 
 
+def test_the_shelly_client_is_held_to_the_shelly_manifest():
+    lock = lock_with(aioshelly="14.0.1")
+
+    assert check(lock, COMPOSE, CI, manifest(aioshelly="14.0.1")) == []
+
+    problems = check(lock, COMPOSE, CI, manifest(aioshelly="13.34.1"))
+    assert len(problems) == 1
+    assert "aioshelly is locked at 14.0.1" in problems[0]
+    assert "shelly integration asks for exactly 13.34.1" in problems[0]
+
+
 def test_the_repository_agrees_with_itself(repo_root):
     # The three places of the Home Assistant version; the client libraries depend on what is
     # installed, which `make versions` covers.

@@ -3,10 +3,10 @@
 Home Assistant's version appears in three places that must agree: ``homeassistant`` in
 ``uv.lock``, the image tag of the ``homeassistant`` service in ``compose.yaml`` and the hassfest
 image tag in ``.github/workflows/ci.yml``. And the client libraries of Home Assistant's MQTT,
-FRITZ! and Supervisor integrations, ``paho-mqtt``, ``pyfritzhome`` and ``aiohasupervisor``, must
-be locked at exactly the versions those integrations ask for (the test library does not install
-them, so they are pinned by hand; the MQTT integration's config flow imports the Supervisor's),
-whenever they are locked at all.
+FRITZ!, Supervisor and Shelly integrations, ``paho-mqtt``, ``pyfritzhome``, ``aiohasupervisor`` and
+``aioshelly``, must be locked at exactly the versions those integrations ask for (the test library
+does not install them, so they are pinned by hand; the MQTT integration's config flow imports the
+Supervisor's), whenever they are locked at all.
 
 Run it with ``PYTHONPATH=ops python -m cave_ops.versioncheck``. Standard library only.
 """
@@ -22,7 +22,12 @@ from importlib import metadata
 from pathlib import Path
 
 # package -> the integration whose manifest says which version it needs
-CLIENT_LIBRARIES = {"paho-mqtt": "mqtt", "pyfritzhome": "fritzbox", "aiohasupervisor": "hassio"}
+CLIENT_LIBRARIES = {
+    "paho-mqtt": "mqtt",
+    "pyfritzhome": "fritzbox",
+    "aiohasupervisor": "hassio",
+    "aioshelly": "shelly",
+}
 
 _HA_IMAGE = re.compile(r"image:\s*ghcr\.io/home-assistant/home-assistant:([^\s@]+)")
 _HASSFEST_IMAGE = re.compile(r"ghcr\.io/home-assistant/hassfest:([^\s@\"']+)")

@@ -224,6 +224,24 @@ wheels = [
 ]
 
 [[package]]
+name = "aioshelly"
+version = "14.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "bleak-retry-connector" },
+    { name = "bluetooth-data-tools" },
+    { name = "habluetooth" },
+    { name = "orjson" },
+    { name = "yarl" },
+    { name = "zeroconf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/80/b7/a2e02689530e585012b98f9665bf13a867705e9db5b6468218d808c22d73/aioshelly-14.0.1.tar.gz", hash = "sha256:0729db506e064f9f7f067bc1655a794089314b21e07282e4ff33ba031fc0a2e4", size = 56413, upload-time = "2026-10-22T15:02:29.442Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/63/da24b5e9141fb137e32a494d268db70a26675a9fe617fc4a275377bbf9a4/aioshelly-14.0.1-py3-none-any.whl", hash = "sha256:45055f71fad55e08c891cb777efdf8c271afac8067241c2df9f2c4e6ce7b833a", size = 56555, upload-time = "2026-10-22T15:02:27.985Z" },
+]
+
+[[package]]
 name = "aiosignal"
 version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -646,6 +664,7 @@ dev = [
     { name = "actionlint-py" },
     { name = "aiohasupervisor" },
     { name = "aiohttp" },
+    { name = "aioshelly" },
     { name = "mypy" },
     { name = "paho-mqtt" },
     { name = "playwright" },
@@ -673,6 +692,7 @@ dev = [
     { name = "actionlint-py" },
     { name = "aiohasupervisor", specifier = "==0.8.1" },
     { name = "aiohttp" },
+    { name = "aioshelly", specifier = "==14.0.1" },
     { name = "mypy" },
     { name = "paho-mqtt" },
     { name = "paho-mqtt", specifier = "==2.1.0" },

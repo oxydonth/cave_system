@@ -39,6 +39,10 @@ dev = [
     # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not
     # found". pytest-homeassistant-custom-component used to bring it; pytest-homeassistant does not.
     "aiohasupervisor==0.8.1",
+    # The client library of Home Assistant's Shelly integration, pinned the same way
+    # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
+    # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
+    "aioshelly==14.0.1",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },
