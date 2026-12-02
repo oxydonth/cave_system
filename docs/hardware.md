@@ -87,6 +87,7 @@ The system needs about 2 GB of memory and little processor power. What matters i
 |---|---|---|
 | **Mini PC with Intel N100 or N150**, 8–16 GB RAM, NVMe SSD | €190–280 new; refurbished business mini PCs from about €150 | **Buy this if you need a server.** Real SSD, headroom, 6–8 W idle. |
 | **Raspberry Pi 4 or 5 you already own**, 4 GB or more | already owned | **Fine to start on**, with the requirements below. |
+| **An old laptop you already own**, 64-bit, 4 GB or more | already owned | **Fine to use.** Its battery bridges short power cuts. Wi-Fi is enough; [install.md](install.md#a-laptop) says what to set. |
 | Raspberry Pi 5 bought new | US list price $110 (4 GB) or $175 (8 GB), bare board | Do not buy. After this year's memory price rises a complete mini PC costs about the same, and the Pi's lower idle draw (about 3 W) saves roughly €14 a year. |
 | Home Assistant Green | €179 | Do not buy. It is an appliance for Home Assistant OS; this project uses Home Assistant Container. |
 
