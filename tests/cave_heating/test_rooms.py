@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.climate import HVACAction
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
@@ -609,13 +610,48 @@ async def test_unavailable_thermostat_is_skipped_and_brought_in_line_when_it_ret
 
 
 async def test_hvac_action_follows_the_thermostats(hass: HomeAssistant, home: FakeHome) -> None:
-    """Heating while a thermostat says it heats, idle otherwise."""
+    """Heating while a thermostat says it heats, idle while it says it does not."""
     trv = await home.thermostat("climate.a", target=21.0)
     await home.start(config(room("living_room", "climate.a")))
+    trv.report(action=HVACAction.IDLE)
+    await home.settle()
     assert home.state(LIVING).attributes["hvac_action"] == "idle"
-    trv.report(action="heating")
+    trv.report(action=HVACAction.HEATING)
     await home.settle()
     assert home.state(LIVING).attributes["hvac_action"] == "heating"
+
+
+async def test_a_room_whose_thermostats_report_no_action_shows_none(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """A FRITZ! thermostat reports no action; the room then claims none, not "idle"."""
+    await home.thermostat("climate.a", target=21.0)
+    await home.start(config(room("living_room", "climate.a")))
+
+    state = home.state(LIVING)
+    assert state.state == "heat"
+    assert "hvac_action" not in state.attributes
+
+
+async def test_in_a_mixed_room_the_thermostats_that_report_decide(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """One thermostat that reports nothing, one that does: the one that reports decides."""
+    await home.thermostat("climate.a", target=21.0)
+    reporting = await home.thermostat("climate.b", target=21.0)
+    await home.start(config(room("living_room", "climate.a", "climate.b")))
+    assert "hvac_action" not in home.state(LIVING).attributes
+
+    reporting.report(action=HVACAction.IDLE)
+    await home.settle()
+    assert home.state(LIVING).attributes["hvac_action"] == "idle"
+    reporting.report(action=HVACAction.HEATING)
+    await home.settle()
+    assert home.state(LIVING).attributes["hvac_action"] == "heating"
+    # The reporting one gone: nobody says what the room does any more.
+    reporting.set_available(False)
+    await home.settle()
+    assert "hvac_action" not in home.state(LIVING).attributes
 
 
 # --- Review additions ----------------------------------------------------------------------------
