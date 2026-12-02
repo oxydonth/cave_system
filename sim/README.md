@@ -307,6 +307,13 @@ is a transcription of Zigbee2MQTT 2.14.3's `lib/extension/homeassistant.ts` that
 discovery messages. Adding a model means adding its description, a behaviour class if it needs one,
 and regenerating the fixtures.
 
+The Zigbee2MQTT image in `compose.yaml` and this stand-in move together, by hand, in one pull
+request: copy the changes of the new version's files listed under the sources below and of its
+converters, regenerate the fixtures, and update the version everywhere it is named, in the
+stand-in's code, its tests, `compose.yaml` and the documents (`git grep -e 2.14.3 -e v26.125.0`
+finds them, with the old version numbers).
+Dependabot ignores the image for that reason (`.github/dependabot.yml`).
+
 At run time the discovery messages and the initial state come from `cave_sim/zigbee/fixtures/<model>.json`,
 with the device's name and addresses as placeholders (`@FRIENDLY_NAME@`, `@OBJECT_ID@`, `@IEEE@`,
 `@COORDINATOR_IEEE@`). The shipped fixtures are generated:
