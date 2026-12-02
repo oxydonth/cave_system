@@ -13,7 +13,7 @@ the rooms is the next guide, [pairing.md](pairing.md).
 
 | | |
 |---|---|
-| The server | A mini PC (Intel N100 or N150, 8 GB or more, SSD) or a Raspberry Pi 4 or 5 with 4 GB or more, on an Ethernet cable. About 2 GB of memory is used. |
+| The server | A mini PC (Intel N100 or N150, 8 GB or more, SSD), a Raspberry Pi 4 or 5 with 4 GB or more, or an old 64-bit laptop with 4 GB or more ([a laptop](#a-laptop)), on an Ethernet cable or, for a laptop, Wi-Fi. About 2 GB of memory is used. |
 | A second computer | With a checkout of this repository, for the one file you copy to the server. The repository is public: no GitHub account is needed. |
 | The FRITZ!Box | Its login, to give the server a fixed address and, if you use FRITZ! thermostats or presence, to create a user. |
 | A Zigbee coordinator | The SLZB-06MG24 or another. It is not needed to install: without it the system starts without Zigbee2MQTT. |
@@ -47,7 +47,9 @@ host name, your user name and password (that user can use `sudo`), and switch on
 works for a trial but wears out under the database writes (see
 [the server section of hardware.md](hardware.md#the-server)). If you stay on a card, use a high-endurance one. The first start takes several minutes.
 
-Connect the machine to the FRITZ!Box with an Ethernet cable. Its address is in the FRITZ!Box under
+**Laptop.** As the mini PC, and then the settings under [a laptop](#a-laptop), below.
+
+Connect the machine to the FRITZ!Box with an Ethernet cable (a laptop may use Wi-Fi). Its address is in the FRITZ!Box under
 **Home Network** (Heimnetz), **Network** (Netzwerk); on the machine itself `ip -4 addr` shows it.
 Then log in over SSH and bring the system up to date:
 
@@ -61,6 +63,60 @@ python3 --version        # 3.11 or newer; Debian 13 has it
 If `apt-get` says that it "Could not get lock", Debian's own daily update is running, which it
 may do right after the first start: wait a few minutes and run it again. The provisioning script
 of the next step waits for the lock by itself.
+
+### A laptop
+
+An old laptop you already own is a good server: a 64-bit processor (`uname -m` says `x86_64`),
+4 GB of memory or more, and its battery bridges short power cuts. An SSD is better than a hard
+disk, but a healthy hard disk works too. Install Debian as for the mini PC; these are the
+differences.
+
+**Wi-Fi.** Ethernet is more reliable, but Wi-Fi is enough: the system sends little. The installer
+asks for the network and its password and writes them to `/etc/network/interfaces`, which only
+root can read. If after the first start `ip -4 addr` shows no address but `127.0.0.1`, start the
+Wi-Fi interface again (its name is in `ip link`, for example `wlp2s0`):
+
+```sh
+sudo ifdown wlp2s0
+sudo ifup wlp2s0
+```
+
+If it says `Operation not possible due to RF-kill`, the laptop's flight-mode key has switched
+Wi-Fi off. Press it once (on a Lenovo IdeaPad it is F7) and run `ifup` again; Debian keeps that
+state across restarts. Without `sudo` (a root password was set), run the commands as root after
+`su -`.
+
+**Settings for a server.** Run as root once, after the installation. The lid does nothing when
+closed, the machine never suspends, Wi-Fi does not save power (which otherwise makes it drop out
+now and then), and the screen goes dark after two minutes:
+
+```sh
+apt-get install -y iw smartmontools
+mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=ignore\nHandleHibernateKey=ignore\nIdleAction=ignore\n' \
+  > /etc/systemd/logind.conf.d/cave-laptop.conf
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+printf '#!/bin/sh\ncase "$IFACE" in wl*) /usr/sbin/iw dev "$IFACE" set power_save off || true ;; esac\n' \
+  > /etc/network/if-up.d/cave-wifi-powersave
+chmod 755 /etc/network/if-up.d/cave-wifi-powersave
+echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT consoleblank=120"' > /etc/default/grub.d/cave-laptop.cfg
+update-grub
+smartctl -H /dev/sda     # the disk's own health check: it should say PASSED
+reboot
+```
+
+A Lenovo IdeaPad can keep a battery that is always plugged in at about 60 %, which makes it last
+longer. If the file `/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode` exists:
+
+```sh
+echo 'w /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode - - - - 1' > /etc/tmpfiles.d/cave-battery.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/cave-battery.conf
+```
+
+After the restart, check that Wi-Fi came up by itself (`ip -4 addr`) and that
+`iw dev wlp2s0 get power_save` says `off`. These steps were tried on a Lenovo IdeaPad 110-15IBR
+with Debian 13 on 2 December 2026, including a restart; other laptops may name their flight-mode
+key and battery setting differently.
 
 ## 2. Give the server a fixed address
 
