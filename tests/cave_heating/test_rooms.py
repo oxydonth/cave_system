@@ -633,24 +633,49 @@ async def test_a_room_whose_thermostats_report_no_action_shows_none(
     assert "hvac_action" not in state.attributes
 
 
-async def test_in_a_mixed_room_the_thermostats_that_report_decide(
+async def test_a_mixed_room_is_idle_only_when_every_thermostat_says_so(
     hass: HomeAssistant, home: FakeHome
 ) -> None:
-    """One thermostat that reports nothing, one that does: the one that reports decides."""
-    await home.thermostat("climate.a", target=21.0)
+    """One thermostat that reports nothing (as a FRITZ! one), one that reports.
+
+    Heating as soon as one says it heats. Idle is never claimed while one says nothing, since
+    that one may be heating; the room then has no action.
+    """
+    silent = await home.thermostat("climate.a", target=21.0)
     reporting = await home.thermostat("climate.b", target=21.0)
     await home.start(config(room("living_room", "climate.a", "climate.b")))
     assert "hvac_action" not in home.state(LIVING).attributes
 
     reporting.report(action=HVACAction.IDLE)
     await home.settle()
-    assert home.state(LIVING).attributes["hvac_action"] == "idle"
+    assert "hvac_action" not in home.state(LIVING).attributes
     reporting.report(action=HVACAction.HEATING)
     await home.settle()
     assert home.state(LIVING).attributes["hvac_action"] == "heating"
-    # The reporting one gone: nobody says what the room does any more.
-    reporting.set_available(False)
+    # The silent one gone: the one left speaks for the room.
+    silent.set_available(False)
+    reporting.report(action=HVACAction.IDLE)
     await home.settle()
+    assert home.state(LIVING).attributes["hvac_action"] == "idle"
+    # And when it is gone as well, nobody says what the room does.
+    reporting.set_available(False)
+    silent.set_available(True)
+    await home.settle()
+    assert "hvac_action" not in home.state(LIVING).attributes
+
+
+async def test_a_thermostat_that_stops_reporting_an_action_leaves_the_room_without_one(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    trv = await home.thermostat("climate.a", target=21.0)
+    await home.start(config(room("living_room", "climate.a")))
+    trv.report(action=HVACAction.HEATING)
+    await home.settle()
+    assert home.state(LIVING).attributes["hvac_action"] == "heating"
+
+    trv.clear_action()
+    await home.settle()
+
     assert "hvac_action" not in home.state(LIVING).attributes
 
 
