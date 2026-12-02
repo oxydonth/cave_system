@@ -88,12 +88,18 @@ class RoomClimate(RoomEntity, ClimateEntity):
 
     @property
     def hvac_action(self) -> HVACAction | None:
-        """Off while the radiators are off; heating while a thermostat says it heats."""
+        """Off while the radiators are off; heating while a thermostat says it heats.
+
+        None while no available thermostat of the room reports an action, as a FRITZ! thermostat
+        never does: "idle" would claim a closed valve that nobody reported.
+        """
         room = self.room
         if room is None or room.decision is None:
             return None
         if not room.decision.heating:
             return HVACAction.OFF
+        if room.heating_action is None:
+            return None
         return HVACAction.HEATING if room.heating_action else HVACAction.IDLE
 
     @property

@@ -179,6 +179,23 @@ async def test_the_home_mode_off_and_back(home: FritzHome) -> None:
     assert all(home.thermostat_status(room) == "ok" for room in ROOMS)
 
 
+async def test_no_room_claims_to_be_idle_since_no_thermostat_says_what_its_valve_does(
+    home: FritzHome,
+) -> None:
+    # The FRITZ!Box does not report whether a valve is open, so Home Assistant's FRITZ!
+    # thermostats have no action, and a room that heats shows none instead of "idle".
+    await home.start_home()
+    await home.settle()
+    for room in ROOMS:
+        assert "hvac_action" not in home.state(room.thermostat).attributes
+        assert "hvac_action" not in home.state(room.climate).attributes
+    # With the radiators off the room does know: it switched them off.
+    await home.home_mode("off")
+    await home.advance(5 * SEC)
+    for room in ROOMS:
+        assert home.state(room.climate).attributes["hvac_action"] == "off"
+
+
 async def test_a_dial_changes_its_room_and_no_other(home: FritzHome) -> None:
     await home.start_home()
     await home.settle()

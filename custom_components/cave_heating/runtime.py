@@ -212,7 +212,7 @@ class RoomRuntime:
     temperature: float | None = None
     sensor_fresh: bool = False
     humidity: float | None = None
-    heating_action: bool = False
+    heating_action: bool | None = None  # None: no available thermostat reports what it does
     error: str | None = None  # the controller failed on this room in its last evaluation
 
     @property
@@ -906,10 +906,21 @@ class HeatingRuntime:
         ]
         room.temperature, room.sensor_fresh = room_temperature(sensor, readings)
         room.humidity = self._number_state(room.config.humidity_sensor)
-        room.heating_action = any(
-            driver.available and driver.report and driver.report.action == "heating"
+        # What the available thermostats say they do. A FRITZ! thermostat says nothing (the box
+        # does not report whether the valve is open). The room heats if one says it heats; it is
+        # idle only if every one of them says something else; otherwise nobody knows (None),
+        # because a thermostat that says nothing may be heating.
+        actions = [
+            driver.report.action if driver.report else None
             for driver in room.drivers
-        )
+            if driver.available
+        ]
+        if "heating" in actions:
+            room.heating_action = True
+        elif actions and None not in actions:
+            room.heating_action = False
+        else:
+            room.heating_action = None
         self._feed(room, sensor, now)
         for entity_id, due in list(room.settings_due.items()):
             if now >= due:
