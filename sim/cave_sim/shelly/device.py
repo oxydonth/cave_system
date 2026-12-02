@@ -45,6 +45,7 @@ and a ``Switch.Set`` can meet a connection that drops, carried out or not.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -534,9 +535,11 @@ class ShellyOne:
                 self._check_auth(connection, frame.get("auth"))
             if method in ("Switch.Set", "Switch.Toggle") and self._drop_next is not None:
                 mode, self._drop_next = self._drop_next, None
-                self.set_commands += 1
                 if mode == "executed":
-                    self._call(method, params if isinstance(params, dict) else {})
+                    with contextlib.suppress(RpcError):
+                        self._call(method, params if isinstance(params, dict) else {})
+                else:
+                    self.set_commands += 1  # it reached the device, which did nothing
                 self.disconnect(connection)
                 connection.close()
                 return
