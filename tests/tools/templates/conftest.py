@@ -8,6 +8,7 @@ in the parent directory do not use Home Assistant and have no such conftest.
 
 import pytest
 
+import custom_components.cave_costs
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 
 
