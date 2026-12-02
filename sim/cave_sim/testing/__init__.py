@@ -11,6 +11,11 @@ wires a :class:`~cave_sim.runtime.SimulatedHome` into a Home Assistant instance 
 * The fake FRITZ!Box serves HTTP on ``127.0.0.1`` (the only address the test library lets sockets
   reach) and Home Assistant's real ``fritzbox`` integration is set up against it with its config
   flow.
+* With a garage door, the simulated Shelly 1 Gen4 serves ``/shelly`` and its RPC WebSocket on
+  ``127.0.0.1`` too, and Home Assistant's real ``shelly`` integration is set up against it with
+  its config flow, so ``aioshelly`` talks to it as to a device. The integration needs Bluetooth and
+  zeroconf, which the test library's ``mock_bluetooth`` and ``mock_async_zeroconf`` fixtures stand
+  in for.
 * The simulators run on :class:`HassClock`, Home Assistant's clock. Move time with
   :func:`async_advance`, or with ``freezer.tick`` and ``async_fire_time_changed`` yourself.
 
@@ -54,6 +59,7 @@ from cave_sim.fritz import server as fritz_server
 from cave_sim.home import HomeSpec, load_home
 from cave_sim.mqtt import InMemoryBroker
 from cave_sim.runtime import SimulatedHome
+from cave_sim.shelly import server as shelly_server
 
 DEMO_HOME: Final = Path(__file__).resolve().parents[2] / "demo" / "home.yaml"
 HOME_ASSISTANT_CLIENT: Final = "homeassistant"
@@ -193,7 +199,41 @@ class SimulatedHomeHandle:
     fritz_username: str = FRITZ_USERNAME
     fritz_password: str = FRITZ_PASSWORD
     fritz_entry: ConfigEntry | None = None
+    shelly_port: int | None = None
+    shelly_entry: ConfigEntry | None = None
     _runner: web.AppRunner | None = field(default=None, repr=False)
+    _shelly_runner: web.AppRunner | None = field(default=None, repr=False)
+
+    async def async_setup_shelly(self, password: str | None = None) -> ConfigEntry:
+        """Set up Home Assistant's ``shelly`` integration with its config flow, once.
+
+        The flow is the one a person goes through in the UI: no device discovered, so the manual
+        step with the address and port, then the password if the device asks for one. The
+        password is the device's own unless ``password`` is given.
+        """
+        if self.shelly_entry is not None:
+            return self.shelly_entry
+        shelly = self.home.shelly
+        if shelly is None or self.shelly_port is None:
+            raise RuntimeError("this home has no garage door, so there is no Shelly to set up")
+        result = await self.hass.config_entries.flow.async_init(
+            "shelly", context={"source": "user"}
+        )
+        if result.get("step_id") != "user_manual":
+            raise RuntimeError(f"shelly config flow did not ask for the address: {result}")
+        result = await self.hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": "127.0.0.1", "port": self.shelly_port}
+        )
+        if result.get("step_id") == "credentials":
+            result = await self.hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {"password": password if password is not None else shelly.password},
+            )
+        if result.get("type") != "create_entry":
+            raise RuntimeError(f"shelly config flow did not create an entry: {result}")
+        await self.hass.async_block_till_done()
+        self.shelly_entry = result["result"]
+        return self.shelly_entry
 
     async def async_setup_fritzbox(self) -> ConfigEntry:
         """Set up Home Assistant's ``fritzbox`` integration with its config flow, once."""
@@ -256,9 +296,13 @@ class SimulatedHomeHandle:
                 # Home Assistant did not install its handler, so this is not the client we know.
                 raise RuntimeError(_VERSION_NOTE.format("the MQTT client's on_socket_close"))
             on_socket_close(self.mqtt_client_mock, None, Mock(fileno=Mock(return_value=-1)))
-        if self._runner is not None:
-            await self._runner.cleanup()
-            self._runner = None
+        if self.shelly_entry is not None and self.shelly_entry.state.recoverable:
+            await self.hass.config_entries.async_unload(self.shelly_entry.entry_id)
+            await self.hass.async_block_till_done()
+        for runner in (self._runner, self._shelly_runner):
+            if runner is not None:
+                await runner.cleanup()
+        self._runner = self._shelly_runner = None
 
 
 async def async_start_simulated_home(
@@ -268,12 +312,15 @@ async def async_start_simulated_home(
     mqtt_client_mock: Any,
     mqtt_mock_entry: MqttEntrySetup,
     setup_fritzbox: bool = True,
+    setup_shelly: bool = True,
 ) -> SimulatedHomeHandle:
     """Start a simulated home and connect Home Assistant's MQTT and FRITZ! integrations to it.
 
     ``home`` is a :class:`~cave_sim.home.HomeSpec` or the path of a ``home.yaml``. The MQTT
     integration is set up through ``mqtt_mock_entry``; the ``fritzbox`` integration is set up when
-    the home has a FRITZ! thermostat and ``setup_fritzbox`` is true. When this returns, every
+    the home has a FRITZ! thermostat and ``setup_fritzbox`` is true, and the ``shelly``
+    integration when the home has a garage door and ``setup_shelly`` is true (which needs the test
+    library's ``mock_bluetooth`` and ``mock_async_zeroconf``). When this returns, every
     entity exists and shows the devices' current state: the states are published once more after
     Home Assistant has processed discovery, as Zigbee2MQTT does 30 s after Home Assistant's birth
     message.
@@ -303,6 +350,13 @@ async def async_start_simulated_home(
         fritz_url=f"http://127.0.0.1:{port}",
         _runner=runner,
     )
+    if simulated.shelly is not None:
+        shelly_runner = web.AppRunner(shelly_server.create_app(simulated.shelly), access_log=None)
+        await shelly_runner.setup()
+        shelly_site = web.TCPSite(shelly_runner, "127.0.0.1", 0)
+        await shelly_site.start()
+        handle._shelly_runner = shelly_runner
+        handle.shelly_port = shelly_runner.addresses[0][1]
     try:
         simulated.start()
         await mqtt_mock_entry()
@@ -312,6 +366,8 @@ async def async_start_simulated_home(
         await hass.async_block_till_done()
         if setup_fritzbox and simulated.fritzbox.thermostats:
             await handle.async_setup_fritzbox()
+        if setup_shelly and simulated.shelly is not None:
+            await handle.async_setup_shelly()
     except BaseException:
         await handle.async_stop()
         raise

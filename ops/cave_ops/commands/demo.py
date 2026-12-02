@@ -18,7 +18,8 @@ home's stack use the same ports and cannot run at the same time.
    it with ``tools/render_dashboard.py``;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
-   have), and the switch that stands in for presence.
+   have), the switch that stands in for presence, and the Shelly integration for the simulated
+   Shelly of the garage door, through its config flow with the device's address and port.
 
 Run again, it starts the demo afresh with the same state. ``cave demo down`` stops the demo's
 containers and keeps the state.
@@ -52,6 +53,8 @@ ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
 CONTROL_API = "http://127.0.0.1:8481"
+# The simulated Shelly 1 Gen4 of the demo's garage door (concept section 4.1). It has no password.
+SHELLY = {"host": "127.0.0.1", "port": 8482}
 PRESENCE_SWITCH = ("input_boolean.demo_someone_home", "Demo: someone is home")
 ENV_HEADER = (
     "# The demo's settings and generated secrets, written by `./cave demo` (mode 0600). Only the\n"
@@ -190,6 +193,7 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
     settings = settings_from_env(env, timeout)
     settings["fritz_tools"] = False  # the fake FRITZ!Box has no TR-064
     settings["switches"] = [{"entity_id": PRESENCE_SWITCH[0], "name": PRESENCE_SWITCH[1]}]
+    settings["shelly"] = dict(SHELLY)  # only the demo: a real home adds its Shelly in the UI
     return settings
 
 

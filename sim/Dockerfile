@@ -31,7 +31,7 @@ RUN rm -rf /app/sim/cave_sim/testing \
     && useradd --system --no-create-home --uid 10001 cave-sim
 
 USER cave-sim
-EXPOSE 8480 8481
+EXPOSE 8480 8481 8482
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8481/api/health', timeout=4)"]
 CMD ["python", "-m", "cave_sim"]

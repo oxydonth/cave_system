@@ -1,9 +1,10 @@
 # The demo
 
 The whole system with simulated devices: Home Assistant with `cave_heating`, the broker, and the
-simulators of `sim/` standing in for the Zigbee thermostats, room sensors and window contacts and
-for a FRITZ!Box with a FRITZ!Smart Thermo 302. Nothing has to be bought or paired, and timings are
-in seconds, so what takes minutes or hours at home happens while you watch.
+simulators of `sim/` standing in for the Zigbee thermostats, room sensors and window contacts, for
+a FRITZ!Box with a FRITZ!Smart Thermo 302, and for a Shelly 1 Gen4 on a garage door. Nothing has to
+be bought or paired, and timings are in seconds, so what takes minutes or hours at home happens
+while you watch.
 
 ## Start and stop
 
@@ -45,7 +46,9 @@ What `./cave demo` does, in this order:
 4. starts the stack and runs the first-run setup of `./cave bootstrap` against the simulators: the
    owner account, MQTT, FRITZ!SmartHome connected to the simulated FRITZ!Box at
    `http://127.0.0.1:8480`, a schedule for each room, the switch that stands in for presence
-   (below), and the script token;
+   (below), the Shelly integration for the simulated Shelly of the garage door at
+   `127.0.0.1:8482` (below; at home you add a Shelly in Home Assistant's UI), and the script
+   token;
 5. waits until the stack is healthy and says where to log in.
 
 Run again, it starts the demo afresh (the containers are recreated) with the state it has.
@@ -84,6 +87,28 @@ home"). Turn it off and the home is away after five seconds; turn it on and ever
 FRITZ!Box Tools, and with it presence from the FRITZ!Box, is unproven until it runs against a real
 FRITZ!Box.
 
+**The garage door.** The demo home has a garage door: a simulated Shelly 1 Gen4 wired to a
+simulated Hörmann SupraMatic of series 2, with the Shelly's settings that concept section 13.3
+asks for (rule G7). The first run sets up Home Assistant's Shelly integration for it, at
+`127.0.0.1:8482`, as you would add a real Shelly in Home Assistant's UI. It shows up as the device
+**Garage** with `switch.garage`, the relay that gives the opener its impulse, and
+`binary_sensor.garage_input_0`, the reed contact, which is on while the door is closed. Switching
+the relay on gives one impulse: the door opens in 10 s, the contact goes off, and the relay
+switches itself off after a second. The next impulse would close the door (the opener's sequence
+is open, stop, close, stop). Nothing of the garage door's own logic exists yet: work package 22
+builds it on top of this. The simulators' control API has a remote and the faults a door can have:
+
+```sh
+# the remote, which the Shelly does not see: the door moves, only the contact tells
+curl -X POST localhost:8481/api/garage/remote -d '{}'
+# the contact's wire breaks: the door reads as not closed
+curl -X POST localhost:8481/api/garage/door -d '{"contact": "wire_broken"}'
+# the Shelly loses its Wi-Fi, and comes back (Home Assistant tries every 60 s)
+curl -X POST localhost:8481/api/garage/shelly/wifi -d '{"connected": false}'
+# the door, the Shelly and its settings
+curl localhost:8481/api/garage
+```
+
 **Things to try.** The simulators' control API on `http://127.0.0.1:8481` acts like the devices and
 the rooms (every endpoint is in [sim/README.md](../sim/README.md#control-api-port-8481)):
 
@@ -114,7 +139,9 @@ The defaults, in hours and minutes, suit real devices; never copy the demo's tim
 
 The pipeline's `e2e` job starts the demo the same way and runs `tests/e2e/test_scenarios.py`
 against it: schedule, window pause, away, boost, the room-sensor feed, a slow FRITZ! thermostat, a
-dial, and a thermostat of each family going offline. Each scenario acts through Home Assistant's
+dial, a thermostat of each family going offline, and the garage door: the first run has set up the
+Shelly, and an impulse sent through Home Assistant moves the simulated door while the contact
+follows. Each scenario acts through Home Assistant's
 API or the control API, waits for the outcome with a time limit, never for a fixed time, and checks
 what the simulated device received. To run them yourself against a running demo:
 

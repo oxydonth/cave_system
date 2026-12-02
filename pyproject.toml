@@ -15,8 +15,11 @@ dev = [
     "pytest-xdist",
     # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
     # same number (this one 2026.11.3). Bump together with the image tag in compose.yaml and the
-    # hassfest image in ci.yml.
-    "pytest-homeassistant==2026.11.3",
+    # hassfest image in ci.yml. Its extras pin, exactly as Home Assistant does, the client libraries
+    # of the integrations the Shelly integration needs: `bluetooth` those of Bluetooth (habluetooth,
+    # bluetooth-adapters, -auto-recovery, -data-tools) and of USB (aiousbwatcher, serialx),
+    # `infrared` infrared-protocols. They move with the test library.
+    "pytest-homeassistant[bluetooth,infrared]==2026.11.3",
     "ruff",
     "mypy",
     "types-PyYAML",
@@ -39,6 +42,23 @@ dev = [
     # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not
     # found". pytest-homeassistant-custom-component used to bring it; pytest-homeassistant does not.
     "aiohasupervisor==0.8.1",
+    # The client library of Home Assistant's Shelly integration, pinned the same way
+    # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
+    # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
+    "aioshelly==14.0.1",
+    # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
+    # library's extra does not pin, so they are pinned the same way
+    # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)
+    # and dbus-fast (otherwise locked for Linux only, but the test library's mocked Bluetooth
+    # adapters read it on every system). Without them the Shelly integration does not load in the
+    # device tests ("Setup failed for dependencies").
+    "bleak==3.0.2",
+    "dbus-fast==5.0.22",
+    # The Shelly integration sets up every platform it has, whatever the device; its camera
+    # platform imports Home Assistant's camera and stream integrations, which import these at load
+    # time (homeassistant/components/camera/manifest.json and stream/manifest.json).
+    "numpy==2.3.2",
+    "pyturbojpeg==1.8.3",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },

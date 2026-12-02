@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from aiohttp import web
 
+from cave_sim.home import HomeError, parse_shelly_settings
 from cave_sim.runtime import ControlError, SimulatedHome, UnknownTarget
 
 HOME_KEY: Final = web.AppKey("home", SimulatedHome)
@@ -230,6 +231,81 @@ def create_app(home: SimulatedHome) -> web.Application:
             down_reply=_field(data, "down_reply", str, required=False),
         )
         return _json(home.state()["fritzbox"])
+
+    def garage_response() -> web.Response:
+        return _json(home.garage_state())
+
+    @routes.get("/api/garage")
+    async def garage(_request: web.Request) -> web.Response:
+        return garage_response()
+
+    @routes.post("/api/garage/remote")
+    async def garage_remote(request: web.Request) -> web.Response:
+        data = await _body(request) if request.can_read_body else {}
+        if data:
+            raise BadRequest("the remote takes no fields")
+        home.garage_remote()
+        return garage_response()
+
+    @routes.post("/api/garage/door")
+    async def garage_door(request: web.Request) -> web.Response:
+        data = await _body(request)
+        unknown = set(data) - {"locked", "contact", "travel_time", "opens_after_power_cut"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        home.configure_garage_door(
+            locked=_optional_flag(data, "locked"),
+            contact=_field(data, "contact", str, required=False),
+            travel_time=_optional_number(data, "travel_time"),
+            opens_after_power_cut=_optional_flag(data, "opens_after_power_cut"),
+        )
+        return garage_response()
+
+    @routes.post("/api/garage/power")
+    async def garage_power(request: web.Request) -> web.Response:
+        home.set_opener_power(_flag(await _body(request), "on"))
+        return garage_response()
+
+    @routes.post("/api/garage/shelly")
+    async def garage_shelly(request: web.Request) -> web.Response:
+        try:
+            settings = parse_shelly_settings(await _body(request), "settings")
+        except HomeError as error:
+            raise BadRequest(str(error)) from None
+        home.configure_shelly(settings)
+        return garage_response()
+
+    @routes.post("/api/garage/shelly/wifi")
+    async def garage_shelly_wifi(request: web.Request) -> web.Response:
+        home.set_shelly_wifi(_flag(await _body(request), "connected"))
+        return garage_response()
+
+    @routes.post("/api/garage/shelly/power")
+    async def garage_shelly_power(request: web.Request) -> web.Response:
+        home.set_shelly_power(_flag(await _body(request), "on"))
+        return garage_response()
+
+    @routes.post("/api/garage/shelly/drop-next-command")
+    async def garage_shelly_drop(request: web.Request) -> web.Response:
+        data = await _body(request)
+        if "mode" not in data:
+            raise BadRequest("missing field 'mode'")
+        mode = data["mode"]
+        if mode is not None and not isinstance(mode, str):
+            raise BadRequest("field 'mode' has the wrong type")
+        home.drop_next_shelly_command(mode)
+        return garage_response()
+
+    @routes.post("/api/garage/shelly/password")
+    async def garage_shelly_password(request: web.Request) -> web.Response:
+        data = await _body(request)
+        if "password" not in data:
+            raise BadRequest("missing field 'password'")
+        password = data["password"]
+        if password is not None and not isinstance(password, str):
+            raise BadRequest("field 'password' has the wrong type")
+        home.set_shelly_password(password)
+        return garage_response()
 
     app = web.Application(middlewares=[_errors])
     app[HOME_KEY] = home

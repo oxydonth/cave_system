@@ -1,4 +1,5 @@
-# The demo home: four rooms that between them use every simulated model and both device families.
+# The demo home: four rooms that between them use every simulated model and both device families,
+# and a garage door.
 # The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
 # cave_sim.testing.DEMO_HOME. The device names fix the entity IDs Home Assistant creates; they are
@@ -57,3 +58,18 @@ rooms:
       - model: "FRITZ!Smart Thermo 302"
         name: Flur Heizung
         ain: "13979 0000002"
+# The garage door (concept section 13): a Shelly 1 Gen4 on a Hörmann SupraMatic E of series 2, with
+# the Shelly's settings that rule G7 asks for. The device name fixes the entity IDs Home Assistant
+# creates (switch.garage, binary_sensor.garage_input_0; sim/README.md). The MAC address is invented
+# (02 marks a locally administered address, which no product carries).
+garage_door:
+  name: Garage
+  mac: "02CA0E000021"
+  travel_time: 10
+  shelly:
+    input_type: switch
+    input_invert: false
+    in_mode: detached
+    initial_state: "off"
+    auto_off: true
+    auto_off_delay: 1
