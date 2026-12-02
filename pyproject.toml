@@ -43,6 +43,23 @@ dev = [
     # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
     # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
     "aioshelly==14.0.1",
+    # The Shelly integration depends on Bluetooth, which depends on USB. Their client libraries,
+    # pinned the same way (homeassistant/components/bluetooth/manifest.json and
+    # homeassistant/components/usb/manifest.json), or the Shelly integration does not load in the
+    # device tests ("Setup failed for dependencies"). Most of Bluetooth's come with aioshelly and
+    # the test library, but at other versions (bleak) or on Linux only (dbus-fast, which the test
+    # library's mocked Bluetooth adapters read on every system).
+    "bleak==3.0.2",
+    "dbus-fast==5.0.22",
+    "aiousbwatcher==1.1.2",
+    "serialx==1.15.1",
+    # The Shelly integration sets up every platform it has, whatever the device; its camera and
+    # infrared platforms import Home Assistant's camera, stream and infrared integrations, which
+    # import these at load time (homeassistant/components/camera/manifest.json, stream/manifest.json
+    # and infrared/manifest.json).
+    "numpy==2.3.2",
+    "pyturbojpeg==1.8.3",
+    "infrared-protocols==10.5.0",
     # The browser check of the heating dashboard in the end-to-end job (tests/e2e/test_dashboard_browser.py).
     "playwright==1.64.1",
     { include-group = "sim" },

@@ -10,7 +10,10 @@ returns a :class:`~cave_sim.testing.SimulatedHomeHandle`. What it started is sto
 test.
 It enables sockets (connections stay limited to ``127.0.0.1``) because the fake FRITZ!Box listens on
 the loopback address, and uses the test library's ``mock_hass_config`` (an empty configuration.yaml,
-which the MQTT integration reads), as its own ``mqtt_mock`` fixture does.
+which the MQTT integration reads), as its own ``mqtt_mock`` fixture does. A home with a garage
+door, whose Shelly is set up, also gets the test library's ``mock_bluetooth`` and
+``mock_async_zeroconf``: Home Assistant's Shelly integration depends on Bluetooth, and its config
+flow looks for devices with zeroconf.
 """
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -20,7 +23,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from cave_sim.home import HomeSpec
+from cave_sim.home import HomeSpec, load_home
 from cave_sim.testing import DEMO_HOME, SimulatedHomeHandle, async_start_simulated_home
 
 type SimulatedHomeFactory = Callable[..., Awaitable[SimulatedHomeHandle]]
@@ -33,21 +36,30 @@ async def simulated_home(
     mqtt_client_mock: Any,
     mqtt_mock_entry: Any,
     socket_enabled: None,
+    request: pytest.FixtureRequest,
 ) -> AsyncGenerator[SimulatedHomeFactory]:
     """Start simulated homes for the test and stop them afterwards."""
     handles: list[SimulatedHomeHandle] = []
 
     async def start(
-        home: HomeSpec | Path | str = DEMO_HOME, *, setup_fritzbox: bool = True
+        home: HomeSpec | Path | str = DEMO_HOME,
+        *,
+        setup_fritzbox: bool = True,
+        setup_shelly: bool = True,
     ) -> SimulatedHomeHandle:
         if handles:
             raise RuntimeError("one simulated home per test: Home Assistant has one MQTT entry")
+        spec = home if isinstance(home, HomeSpec) else load_home(Path(home))
+        if setup_shelly and spec.garage_door is not None:
+            request.getfixturevalue("mock_bluetooth")
+            request.getfixturevalue("mock_async_zeroconf")
         handle = await async_start_simulated_home(
             hass,
-            home,
+            spec,
             mqtt_client_mock=mqtt_client_mock,
             mqtt_mock_entry=mqtt_mock_entry,
             setup_fritzbox=setup_fritzbox,
+            setup_shelly=setup_shelly,
         )
         handles.append(handle)
         return handle

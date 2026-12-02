@@ -15,6 +15,7 @@ Variable                   Meaning                                      Default
 ``CAVE_SIM_BIND``          Address the HTTP servers listen on           ``0.0.0.0``
 ``CAVE_SIM_FRITZ_PORT``    Fake FRITZ!Box port                          ``8480``
 ``CAVE_SIM_CONTROL_PORT``  Control API port                             ``8481``
+``CAVE_SIM_SHELLY_PORT``   Simulated Shelly's port (with a garage door) ``8482``
 ``CAVE_SIM_LOG_LEVEL``     Python log level                             ``INFO``
 =========================  ===========================================  ==========================
 
@@ -37,6 +38,7 @@ from cave_sim.fritz import server as fritz_server
 from cave_sim.home import load_home
 from cave_sim.mqtt import PahoTransport
 from cave_sim.runtime import SimulatedHome
+from cave_sim.shelly import server as shelly_server
 from cave_sim.zigbee.discovery import Settings
 
 _LOGGER = logging.getLogger("cave_sim")
@@ -62,6 +64,7 @@ class Config:
     bind: str
     fritz_port: int
     control_port: int
+    shelly_port: int
     log_level: str
 
     @classmethod
@@ -88,6 +91,7 @@ class Config:
             bind=env.get("CAVE_SIM_BIND", "0.0.0.0"),
             fritz_port=port("CAVE_SIM_FRITZ_PORT", 8480),
             control_port=port("CAVE_SIM_CONTROL_PORT", 8481),
+            shelly_port=port("CAVE_SIM_SHELLY_PORT", 8482),
             log_level=env.get("CAVE_SIM_LOG_LEVEL", "INFO").upper(),
         )
 
@@ -129,11 +133,14 @@ async def run(config: Config) -> None:
         connected=transport.connected.is_set,
     )
 
-    runners = []
-    for app, port in (
+    servers = [
         (fritz_server.create_app(home.fritzbox), config.fritz_port),
         (control_api.create_app(home), config.control_port),
-    ):
+    ]
+    if home.shelly is not None:
+        servers.append((shelly_server.create_app(home.shelly), config.shelly_port))
+    runners = []
+    for app, port in servers:
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         await web.TCPSite(runner, config.bind, port).start()
@@ -145,6 +152,13 @@ async def run(config: Config) -> None:
         config.bind,
         config.control_port,
     )
+    if home.shelly is not None:
+        _LOGGER.info(
+            "Simulated Shelly 1 Gen4 %r on %s:%s",
+            home.shelly.device_id,
+            config.bind,
+            config.shelly_port,
+        )
 
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):

@@ -24,6 +24,24 @@
             ieee: "0x..."             # optional, Zigbee only; derived from the name otherwise
             ain: "13979 0000001"      # optional, FRITZ! only; derived from the name otherwise
 
+    garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann SupraMatic E series 2
+      name: Garage                    # the Shelly's device name; the entity IDs follow it
+      mac: "A0B1C2D3E4F5"             # optional; derived from the name otherwise
+      password: null                  # optional: the device password (authentication on)
+      travel_time: 15                 # seconds from one end position to the other
+      open: false                     # where the door starts: closed (default) or open
+      locked: false                   # the door's bolt: a locked door does not move
+      contact: none                   # none, wire_broken, stuck_closed or magnet_shifted
+      opens_after_power_cut: true     # the first impulse after a power cut opens
+      shelly_powered_by_opener: true  # the opener's power cut is the Shelly's too
+      shelly:                         # the Shelly's settings; one left out keeps the device's
+        input_type: switch            # switch or button
+        input_invert: false
+        in_mode: detached             # follow, flip, detached, activate or momentary
+        initial_state: "off"          # off, on, restore_last or match_input
+        auto_off: true
+        auto_off_delay: 1             # seconds
+
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
 underscore, which for a Zigbee device is also the start of its entity IDs.
 """
@@ -33,11 +51,13 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import yaml
 
 from cave_sim.room import RoomParameters
+from cave_sim.shelly.device import ShellySettings
+from cave_sim.shelly.door import CONTACT_FAULTS, DEFAULT_TRAVEL_TIME, ContactFault
 from cave_sim.zigbee.models import MODELS
 
 FRITZ_THERMO_302: Final = "FRITZ!Smart Thermo 302"
@@ -127,6 +147,27 @@ class Zigbee2MqttSpec:
 
 
 @dataclass(frozen=True)
+class GarageDoorSpec:
+    """The garage door: the opener and its door, and the Shelly 1 Gen4 wired to it."""
+
+    name: str = "Garage"
+    mac: str = ""
+    password: str | None = None
+    travel_time: float = DEFAULT_TRAVEL_TIME
+    open: bool = False
+    locked: bool = False
+    contact: ContactFault = "none"
+    opens_after_power_cut: bool = True
+    shelly_powered_by_opener: bool = True
+    shelly: ShellySettings = field(default_factory=ShellySettings)
+
+    @property
+    def mac_address(self) -> str:
+        """The Shelly's MAC: 12 upper-case hex digits, derived from the name unless given."""
+        return (self.mac or _digest(f"shelly:{self.name}")[:12]).upper()
+
+
+@dataclass(frozen=True)
 class HomeSpec:
     """A whole simulated home."""
 
@@ -134,6 +175,7 @@ class HomeSpec:
     outdoor_temperature: float = 5.0
     fritzbox: FritzBoxSpec = field(default_factory=FritzBoxSpec)
     zigbee2mqtt: Zigbee2MqttSpec = field(default_factory=Zigbee2MqttSpec)
+    garage_door: GarageDoorSpec | None = None
 
     def devices(self) -> list[tuple[RoomSpec, DeviceSpec]]:
         """Every device with its room."""
@@ -225,10 +267,107 @@ def _parse_room(raw: Any, where: str) -> RoomSpec:
     )
 
 
+def _flag(value: Any, where: str) -> bool:
+    if not isinstance(value, bool):
+        raise HomeError(f"{where}: expected true or false, got {value!r}")
+    return value
+
+
+def _choice(value: Any, choices: tuple[str, ...], where: str) -> str:
+    if value not in choices:
+        raise HomeError(f"{where}: one of {', '.join(choices)}, got {value!r}")
+    return str(value)
+
+
+def parse_shelly_settings(raw: Any, where: str) -> ShellySettings:
+    """The ``shelly:`` block of a garage door (also what the control API takes)."""
+    data = _mapping(raw, where)
+    keys = {"input_type", "input_invert", "in_mode", "initial_state", "auto_off", "auto_off_delay"}
+    unknown = set(data) - keys
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    initial: Any = data.get("initial_state")
+    if isinstance(initial, bool):
+        # YAML 1.1 reads an unquoted off and on as booleans.
+        initial = "on" if initial else "off"
+    settings = ShellySettings(
+        input_type=data.get("input_type"),
+        input_invert=(
+            None
+            if data.get("input_invert") is None
+            else _flag(data["input_invert"], f"{where}.input_invert")
+        ),
+        in_mode=data.get("in_mode"),
+        initial_state=initial,
+        auto_off=None
+        if data.get("auto_off") is None
+        else _flag(data["auto_off"], f"{where}.auto_off"),
+        auto_off_delay=(
+            None
+            if data.get("auto_off_delay") is None
+            else _number(data["auto_off_delay"], f"{where}.auto_off_delay")
+        ),
+    )
+    try:
+        settings.validate()
+    except ValueError as error:
+        raise HomeError(f"{where}: {error}") from None
+    return settings
+
+
+def _parse_garage_door(raw: Any) -> GarageDoorSpec:
+    where = "garage_door"
+    data = _mapping(raw, where)
+    keys = {
+        "name",
+        "mac",
+        "password",
+        "travel_time",
+        "open",
+        "locked",
+        "contact",
+        "opens_after_power_cut",
+        "shelly_powered_by_opener",
+        "shelly",
+    }
+    unknown = set(data) - keys
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    defaults = GarageDoorSpec()
+    mac = str(data.get("mac", ""))
+    if mac and not re.fullmatch(r"[0-9A-Fa-f]{12}", mac):
+        raise HomeError(f"{where}.mac: expected 12 hex digits without separators")
+    password = data.get("password")
+    if password is not None and (not isinstance(password, str) or not password):
+        raise HomeError(f"{where}.password: a non-empty string, or null for none")
+    travel_time = _number(data.get("travel_time", defaults.travel_time), f"{where}.travel_time")
+    if travel_time <= 0:
+        raise HomeError(f"{where}.travel_time: must be positive")
+    contact = cast(
+        ContactFault, _choice(data.get("contact", "none"), CONTACT_FAULTS, f"{where}.contact")
+    )
+
+    def flag(key: str, default: bool) -> bool:
+        return _flag(data.get(key, default), f"{where}.{key}")
+
+    return GarageDoorSpec(
+        name=_string(data.get("name", defaults.name), f"{where}.name"),
+        mac=mac.upper(),
+        password=password,
+        travel_time=travel_time,
+        open=flag("open", False),
+        locked=flag("locked", False),
+        contact=contact,
+        opens_after_power_cut=flag("opens_after_power_cut", True),
+        shelly_powered_by_opener=flag("shelly_powered_by_opener", True),
+        shelly=parse_shelly_settings(data.get("shelly", {}), f"{where}.shelly"),
+    )
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
-    unknown = set(data) - {"outdoor_temperature", "fritzbox", "zigbee2mqtt", "rooms"}
+    unknown = set(data) - {"outdoor_temperature", "fritzbox", "zigbee2mqtt", "rooms", "garage_door"}
     if unknown:
         raise HomeError(f"home: unknown keys {sorted(unknown)}")
     rooms_raw = data.get("rooms", [])
@@ -269,6 +408,9 @@ def parse_home(raw: Any) -> HomeSpec:
                 if "device_options" in z2m_raw
                 else None
             ),
+        ),
+        garage_door=(
+            _parse_garage_door(data["garage_door"]) if data.get("garage_door") is not None else None
         ),
     )
     _check_unique(home)
