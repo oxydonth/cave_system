@@ -28,6 +28,7 @@ from tools.render_dashboard import (
     DashboardError,
     build_dashboard,
     check_dashboard,
+    load_costs,
     load_home,
     main,
     parse_home,
@@ -36,12 +37,21 @@ from tools.render_dashboard import (
 )
 
 GOLDEN = Path(__file__).parent / "golden"
-HOMES = ["no_rooms", "one_room", "all_optional", "demo_home"]
+HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs"]
 REPO = Path(__file__).parents[2]
 
 # Written out here on purpose, apart from the generator's own allow-list: a card type added to
 # the generator by mistake must fail this test, not silently extend both lists.
-BUILT_IN_CARDS = {"entities", "heading", "history-graph", "markdown", "thermostat", "tile"}
+BUILT_IN_CARDS = {
+    "entities",
+    "heading",
+    "history-graph",
+    "markdown",
+    "thermostat",
+    "tile",
+    "statistics-graph",
+    "statistic",
+}
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
     "climate-preset-modes",
@@ -52,6 +62,18 @@ BUILT_IN_BADGES = {"entity"}
 # Name items of the frontend (`name: {type: ...}`), filled in from the registries.
 BUILT_IN_NAME_ITEMS = {"entity"}
 OWN_NAME = {"type": "entity"}
+
+
+def rendered(home: str) -> str:
+    """The golden home's dashboard, with its costs view where it has a costs.yaml."""
+    costs = GOLDEN / home / "costs.yaml"
+    return render_file(GOLDEN / home / "heating.yaml", costs if costs.is_file() else None)
+
+
+def built(home: str) -> dict[str, Any]:
+    costs = GOLDEN / home / "costs.yaml"
+    data = load_home(GOLDEN / home / "heating.yaml")
+    return build_dashboard(data, load_costs(costs, data) if costs.is_file() else None)
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:
@@ -67,7 +89,7 @@ def _golden_diff(expected: str, actual: str, name: str) -> str:
 @pytest.mark.parametrize("home", HOMES)
 def test_output_matches_the_golden_file(home: str) -> None:
     """The generated dashboard is the reviewed one, byte for byte."""
-    actual = render_file(GOLDEN / home / "heating.yaml")
+    actual = rendered(home)
     golden = GOLDEN / home / "dashboard.yaml"
     if os.environ.get("UPDATE_GOLDEN"):
         golden.write_text(actual, encoding="utf-8")
@@ -79,8 +101,8 @@ def test_output_matches_the_golden_file(home: str) -> None:
 @pytest.mark.parametrize("home", HOMES)
 def test_same_input_gives_identical_bytes(home: str) -> None:
     """Nothing in the output depends on the run: no timestamps, no hash order."""
-    first = render_file(GOLDEN / home / "heating.yaml")
-    second = render_file(GOLDEN / home / "heating.yaml")
+    first = rendered(home)
+    second = rendered(home)
 
     assert first == second
 
@@ -101,7 +123,7 @@ def test_rooms_keep_the_order_of_the_file(tmp_path: Path) -> None:
 @pytest.mark.parametrize("home", HOMES)
 def test_output_parses_back_to_the_dashboard_that_was_built(home: str) -> None:
     """Writing as text loses nothing: multi-line templates survive as literal blocks."""
-    dashboard = build_dashboard(load_home(GOLDEN / home / "heating.yaml"))
+    dashboard = built(home)
 
     assert yaml.safe_load(render(dashboard)) == dashboard
 
@@ -313,7 +335,7 @@ def _walk_types(dashboard: dict[str, Any]) -> Iterator[tuple[str, str]]:
 def _all_used_types() -> set[tuple[str, str]]:
     used: set[tuple[str, str]] = set()
     for home in HOMES:
-        used.update(_walk_types(yaml.safe_load(render_file(GOLDEN / home / "heating.yaml"))))
+        used.update(_walk_types(yaml.safe_load(rendered(home))))
     return used
 
 
@@ -349,7 +371,7 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
 @pytest.mark.parametrize("home", HOMES)
 def test_the_golden_dashboards_pass_the_check(home: str) -> None:
     """The check reports nothing for what the generator produces."""
-    assert check_dashboard(yaml.safe_load(render_file(GOLDEN / home / "heating.yaml"))) == []
+    assert check_dashboard(yaml.safe_load(rendered(home))) == []
 
 
 def _dashboard() -> dict[str, Any]:
@@ -605,3 +627,69 @@ def test_the_inputs_are_not_modified() -> None:
 
     assert build_dashboard(home) == build_dashboard(home)
     assert home == snapshot
+
+
+# --- The costs view (concept section 15.8) ------------------------------------------------------
+
+
+def _costs_view() -> dict[str, Any]:
+    views = yaml.safe_load(rendered("costs"))["views"]
+    assert [view["path"] for view in views] == ["rooms", "maintenance", "costs"]
+    view: dict[str, Any] = views[2]
+    return view
+
+
+def test_no_view_without_a_cost_configuration() -> None:
+    for home in ("no_rooms", "one_room", "all_optional", "demo_home"):
+        paths = [view["path"] for view in yaml.safe_load(rendered(home))["views"]]
+        assert paths == ["rooms", "maintenance"]
+
+
+def test_the_costs_view_has_the_form_the_statistics_and_every_radiator() -> None:
+    view = _costs_view()
+    headings = [section["cards"][0]["heading"] for section in view["sections"]]
+    assert headings == ["Enter a reading", "Allocators", "Units", "Two weeks", "Euros", "Bills"]
+    form = view["sections"][0]["cards"][2]["entities"]
+    assert [row["entity"] for row in form] == [
+        "select.cave_costs_reading_radiator",
+        "number.cave_costs_reading_value",
+        "number.cave_costs_reading_reference_value",
+        "button.cave_costs_record_reading",
+        "button.cave_costs_correct_reading",
+        "button.cave_costs_confirm_reading",
+    ]
+    units = view["sections"][2]["cards"]
+    graph = units[2]
+    assert graph["type"] == "statistics-graph"
+    assert graph["entities"] == [
+        "cave_costs:living_window_units",
+        "cave_costs:bedroom_wall_units",
+        "cave_costs:hall_wall_units",
+    ]
+    assert (graph["period"], graph["stat_types"], graph["chart_type"]) == (
+        "month",
+        ["change"],
+        "bar",
+    )
+    assert [card["entity"] for card in units[3:]] == graph["entities"]
+    assert all(card["type"] == "statistic" for card in units[3:])
+    # The rooms the radiators are in, the heating's first, then the costs' own; not the
+    # bathroom, which has no allocator here.
+    assert (
+        '  ["home", "Flat"],\n  ["living_room", "Wohnzimmer"],\n  ["bedroom", "Schlafzimmer"],\n'
+        '  ["hall", "Flur"]\n]'
+    ) in units[1]["content"]
+    exchanges = view["sections"][1]["cards"][2]["content"]
+    assert exchanges == (
+        "**Exchanges**\n\n- Wohnzimmer Fenster: allocator 90000009 since 2025-03-10\n"
+    )
+
+
+def test_the_costs_view_needs_radiators(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    costs = tmp_path / "costs.yaml"
+    costs.write_text("version: 1\nreference_date: '12-31'\n")
+    status = main([str(GOLDEN / "one_room" / "heating.yaml"), "-", "--costs", str(costs)])
+    assert status == 1
+    assert capsys.readouterr().err == (
+        f"render_dashboard: {costs}: the cost configuration has no `radiators` list\n"
+    )

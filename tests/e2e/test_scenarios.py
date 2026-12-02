@@ -6,7 +6,8 @@ would, through Home Assistant's API or the simulators' control API, and waits fo
 with a limit, never for a fixed time. Outcomes are checked at both ends: what the room thermostat
 in Home Assistant decides, and what the simulated device then has, Zigbee and FRITZ! alike.
 
-The tests run in the order written; each leaves the home as it found it.
+The tests run in the order written; each leaves the home as it found it. The last one enters
+readings of the demo's heat cost allocators (``sim/demo/costs.yaml``) and looks at the costs.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -457,3 +459,97 @@ def test_the_demos_garage_door_is_set_up_and_an_impulse_through_home_assistant_m
         travel + 10,
     )
     assert home.stack.control("GET", "/api/garage")["door"]["impulses"]["relay"] == relay_before + 1
+
+
+# --------------------------------------------------------------------------------------- costs
+COST_RADIATORS = ("living_window", "bedroom_wall", "bathroom_towel")
+
+
+def newest(api: Any, radiator: str) -> float:
+    state = api.get_state(f"sensor.cave_costs_{radiator}_reading")
+    assert state is not None, "the demo has no costs: did ./cave demo apply sim/demo/costs.yaml?"
+    try:
+        return float(state["state"])
+    except ValueError:
+        return 0.0
+
+
+def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home: Home) -> None:
+    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with three
+    allocators and one bill. A reading entered through the dashboard's form and one answered to
+    the phone notification's action reach the costs, sent as the frontend and the companion app
+    send them. Each reading is the radiator's newest plus a little, so that a demo whose state
+    holds readings from an earlier run passes too."""
+    api, wait_until = home.api, home.wait_until
+    # A reading of every radiator a few minutes ago, so that this period has a start for each.
+    before = datetime.now(UTC) - timedelta(minutes=5)
+    start = {radiator: newest(api, radiator) for radiator in COST_RADIATORS}
+    for radiator in COST_RADIATORS:
+        api.call_service(
+            "cave_costs",
+            "record_reading",
+            {"radiator": radiator, "value": start[radiator], "time": before.isoformat()},
+        )
+    cost = "sensor.cave_costs_home_cost_this_period"
+    units = "sensor.cave_costs_home_units_this_period"
+    first_units = api.get_state(units)["state"]
+
+    # Through the dashboard: the form's radiator, value and button.
+    api.call_service(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_costs_reading_radiator", "option": "Wohnzimmer Fenster"},
+    )
+    api.call_service(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_costs_reading_value", "value": start["living_window"] + 50},
+    )
+    api.call_service("button", "press", {"entity_id": "button.cave_costs_record_reading"})
+    wait_until(
+        lambda: newest(api, "living_window") == start["living_window"] + 50,
+        "the reading entered on the dashboard",
+        30,
+    )
+    assert api.get_state("sensor.cave_costs_living_window_reading")["attributes"]["source"] == (
+        "dashboard"
+    )
+
+    # Through the phone notification's text field, as the companion app reports the answer.
+    month = datetime.now(UTC).strftime("%Y-%m")
+    api.request(
+        "POST",
+        "/api/events/mobile_app_notification_action",
+        {
+            "action": f"CAVE_COSTS_READING:bedroom_wall|{month}",
+            "reply_text": str(int(start["bedroom_wall"] + 30)),
+        },
+    )
+    wait_until(
+        lambda: newest(api, "bedroom_wall") == start["bedroom_wall"] + 30,
+        "the reading answered to the notification",
+        30,
+    )
+    assert api.get_state("sensor.cave_costs_bedroom_wall_reading")["attributes"]["source"] == (
+        "phone"
+    )
+    api.call_service(
+        "cave_costs",
+        "record_reading",
+        {"radiator": "bathroom_towel", "value": start["bathroom_towel"] + 10},
+    )
+
+    # The costs changed: units of this period with every radiator read twice, in rated units
+    # (50 x 1.2 + 30 x 0.8 + 10 x 0.5), and euros priced at the bill of 2025, provisionally.
+    def priced() -> bool:
+        state = api.get_state(cost)
+        return state is not None and state["state"] not in ("unknown", "unavailable")
+
+    wait_until(priced, "the costs of this period", 30)
+    shown = api.get_state(units)
+    assert shown["state"] != first_units
+    earlier = float(first_units) if first_units not in ("unknown", "unavailable") else 0.0
+    assert float(shown["state"]) == pytest.approx(earlier + 89.0)
+    assert shown["attributes"]["basis"] == "rated"
+    assert api.get_state(cost)["attributes"]["kind"] == "provisional"
+    assert float(api.get_state(cost)["state"]) > 0

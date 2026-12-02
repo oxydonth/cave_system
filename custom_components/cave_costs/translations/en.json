@@ -1,0 +1,223 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Cave Costs is already set up.",
+      "configured_by_file": "Cave Costs is configured through the file cave/costs.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    },
+    "step": {
+      "user": {
+        "title": "Cave Costs",
+        "description": "Cave Costs sets itself up from the file cave/costs.yaml on the server."
+      }
+    }
+  },
+  "device": {
+    "costs": {
+      "name": "Heating costs"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      }
+    },
+    "button": {
+      "record_reading": {
+        "name": "Record the reading"
+      },
+      "correct_reading": {
+        "name": "Correct the newest reading"
+      },
+      "confirm_reading": {
+        "name": "Confirm the held reading"
+      }
+    },
+    "date": {
+      "week_a": {
+        "name": "Week A starts"
+      },
+      "week_b": {
+        "name": "Week B starts"
+      }
+    },
+    "number": {
+      "reading_value": {
+        "name": "Value read"
+      },
+      "reading_reference_value": {
+        "name": "Reference-date value"
+      }
+    },
+    "select": {
+      "reading_radiator": {
+        "name": "Radiator"
+      }
+    },
+    "sensor": {
+      "bill_check": {
+        "name": "Bill check",
+        "state": {
+          "no_bill": "No bill",
+          "matches": "Matches the readings",
+          "differs": "Differs from the readings",
+          "incomplete": "Not everything compared",
+          "not_compared": "No readings in a billed period"
+        }
+      },
+      "home_cost_last_month": {
+        "name": "Heating costs last month"
+      },
+      "home_cost_previous_period": {
+        "name": "Heating costs previous period"
+      },
+      "home_cost_this_period": {
+        "name": "Heating costs this period"
+      },
+      "home_units_last_month": {
+        "name": "Units last month"
+      },
+      "home_units_previous_period": {
+        "name": "Units previous period"
+      },
+      "home_units_this_period": {
+        "name": "Units this period"
+      },
+      "monthly_information": {
+        "name": "Monthly information"
+      },
+      "reading": {
+        "name": "{radiator} reading"
+      },
+      "room_cost_last_month": {
+        "name": "{room} heating costs last month"
+      },
+      "room_cost_previous_period": {
+        "name": "{room} heating costs previous period"
+      },
+      "room_cost_this_period": {
+        "name": "{room} heating costs this period"
+      },
+      "room_units_last_month": {
+        "name": "{room} units last month"
+      },
+      "room_units_previous_period": {
+        "name": "{room} units previous period"
+      },
+      "room_units_this_period": {
+        "name": "{room} units this period"
+      },
+      "week_comparison": {
+        "name": "Week B against week A"
+      }
+    }
+  },
+  "exceptions": {
+    "monthly_needs_a_figure": {
+      "message": "Give the figure in units, in kWh or both."
+    },
+    "no_radiator": {
+      "message": "Choose the radiator first."
+    },
+    "no_value": {
+      "message": "Type the value first."
+    },
+    "not_configured": {
+      "message": "No cost configuration is applied. Describe the radiators in cave/costs.yaml on the server and run ./cave apply."
+    },
+    "refused": {
+      "message": "Not recorded: {reason}."
+    },
+    "reload_failed": {
+      "message": "The applied costs.yaml cannot be used, so the previous configuration stays in effect: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The cost configuration is not valid",
+      "description": "Cave Costs started without costs because the applied file {path} is not valid:\n\n{errors}\n\nCorrect cave/costs.yaml on the server and run ./cave apply."
+    }
+  },
+  "services": {
+    "confirm_reading": {
+      "name": "Confirm a held reading",
+      "description": "Confirms the radiator's reading held as implausible; from then on it counts.",
+      "fields": {
+        "radiator": {
+          "name": "Radiator",
+          "description": "The radiator's id in costs.yaml."
+        }
+      }
+    },
+    "correct_reading": {
+      "name": "Correct a reading",
+      "description": "Supersedes a reading by a new entry at the same time; the old one is kept. Everything derived from it, its statistics included, is computed again.",
+      "fields": {
+        "radiator": {
+          "name": "Radiator",
+          "description": "The radiator's id in costs.yaml."
+        },
+        "reading_id": {
+          "name": "Reading",
+          "description": "The id of the reading to correct, as its sensor's attribute reading_id shows. Default: the newest."
+        },
+        "reference_value": {
+          "name": "Reference-date value",
+          "description": "The reference-date value to add or correct."
+        },
+        "value": {
+          "name": "Value",
+          "description": "The corrected value. Default: unchanged."
+        }
+      }
+    },
+    "record_monthly_information": {
+      "name": "Record the monthly information",
+      "description": "Records the provider's monthly figure for the flat, in units, kWh or both. A second one for the same month supersedes the first.",
+      "fields": {
+        "kwh": {
+          "name": "kWh",
+          "description": "The figure in kilowatt-hours."
+        },
+        "month": {
+          "name": "Month",
+          "description": "The month the figure belongs to, as YYYY-MM."
+        },
+        "units": {
+          "name": "Units",
+          "description": "The figure in units, if the provider gives units."
+        }
+      }
+    },
+    "record_reading": {
+      "name": "Record a reading",
+      "description": "Records an allocator's current value, checked as rule K3 says: a value lower than the one before is refused unless a reference date lies between them, and one that would mean more units a day than the configured bound is held until confirmed.",
+      "fields": {
+        "check_value": {
+          "name": "Check value",
+          "description": "Optional: the checksum the display shows, kept for comparison."
+        },
+        "radiator": {
+          "name": "Radiator",
+          "description": "The radiator's id in costs.yaml."
+        },
+        "reference_value": {
+          "name": "Reference-date value",
+          "description": "The value after \"M\", for the first reading after a reference date."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When it was read. Default: now."
+        },
+        "value": {
+          "name": "Value",
+          "description": "The current value, the one shown without a letter."
+        }
+      }
+    },
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied copy of costs.yaml again. If it is not valid, the running configuration stays in effect."
+    }
+  }
+}

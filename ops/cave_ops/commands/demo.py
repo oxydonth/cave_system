@@ -14,8 +14,9 @@ home's stack use the same ports and cannot run at the same time.
 1. checks the state directory, then prepares it and ``demo.env``;
 2. builds the simulator image;
 3. validates ``sim/demo/heating.yaml`` and stores it as the demo's applied copy through the shared
-   ``validate_and_store``, before Home Assistant starts, and generates the heating dashboard from
-   it with ``tools/render_dashboard.py``;
+   ``validate_and_store``, before Home Assistant starts, then ``sim/demo/costs.yaml`` against it
+   (concept section 15.9), and generates the heating dashboard, with its costs view, from them
+   with ``tools/render_dashboard.py``;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switch that stands in for presence, and the Shelly integration for the simulated
@@ -33,13 +34,20 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .. import costs
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
 from ..errors import CaveError
 from ..heating import validate_and_store
 from ..mosquitto import password_line
-from ..paths import APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER, GENERATOR, Paths
+from ..paths import (
+    APPLIED_IN_CONTAINER,
+    COSTS_APPLIED_IN_CONTAINER,
+    DASHBOARD_IN_CONTAINER,
+    GENERATOR,
+    Paths,
+)
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
 from .bootstrap import set_up_home_assistant, settings_from_env
 
@@ -49,6 +57,7 @@ PROJECT = "cave-demo"
 HOME_PROJECT = "cave"  # the name in compose.yaml
 OVERLAY = "compose.sim.yaml"
 HEATING = Path("sim") / "demo" / "heating.yaml"
+COSTS = Path("sim") / "demo" / "costs.yaml"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
@@ -180,6 +189,11 @@ def prepare_state(ctx: Context) -> None:
     heating = (paths.root / HEATING).read_bytes()
     if not paths.heating.is_file() or paths.heating.read_bytes() != heating:
         paths.heating.write_bytes(heating)
+    source = paths.root / COSTS
+    if source.is_file() and (
+        not paths.costs.is_file() or paths.costs.read_bytes() != source.read_bytes()
+    ):
+        paths.costs.write_bytes(source.read_bytes())
 
 
 def home_stack_running(ctx: Context) -> bool:
@@ -195,6 +209,26 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
     settings["switches"] = [{"entity_id": PRESENCE_SWITCH[0], "name": PRESENCE_SWITCH[1]}]
     settings["shelly"] = dict(SHELLY)  # only the demo: a real home adds its Shelly in the UI
     return settings
+
+
+def _apply_costs(demo: Context) -> bool:
+    """Validate ``sim/demo/costs.yaml`` against the demo's heating and store it as the demo's
+    applied copy; a checkout without it gives a demo without costs."""
+    source = demo.paths.root / COSTS
+    if not source.is_file():
+        costs.store_applied(demo, None)
+        return True
+    demo.say(f"Validating {COSTS} and storing it as the demo's applied copy ...")
+    content = source.read_bytes()
+    result, messages = costs.validate(
+        demo, content, (demo.paths.root / HEATING).read_bytes(), str(COSTS)
+    )
+    for line in messages:
+        (demo.say if result.ok else demo.warn)(line)
+    if not result.ok:
+        return False
+    costs.store_applied(demo, content)
+    return True
 
 
 def up(ctx: Context, args: argparse.Namespace) -> int:
@@ -220,13 +254,16 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
         (demo.say if applied.ok else demo.warn)(line)
     if not applied.ok:
         return 1
+    if not _apply_costs(demo):
+        return 1
 
-    # The heating dashboard for the demo home, generated from the applied copy as `apply` does
+    # The heating dashboard for the demo home, generated from the applied copies as `apply` does
     # for the home; `apply` itself works on the home's state only.
     demo.say("Generating the heating dashboard for the demo home ...")
-    dashboard = run_in_homeassistant(
-        demo, [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
-    )
+    arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
+    if demo.paths.costs_applied.is_file():
+        arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
+    dashboard = run_in_homeassistant(demo, arguments)
     if not dashboard.ok:
         for line in dashboard.output.splitlines():
             if line.strip():

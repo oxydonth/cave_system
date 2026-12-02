@@ -310,3 +310,54 @@ def _token(data):
     token = data / "homeassistant" / ".cave" / "token"
     token.write_text("fake-token-for-tests\n")
     token.chmod(0o600)
+
+
+# --- The demo's costs (concept section 15.10) ------------------------------------------------
+
+GENERATE_WITH_COSTS = (*ONE_OFF, "/cave/tools/render_dashboard.py")
+
+
+@pytest.fixture
+def with_costs(checkout_with_demo, repo_root):
+    shutil.copyfile(
+        repo_root / "sim" / "demo" / "costs.yaml",
+        checkout_with_demo / "sim" / "demo" / "costs.yaml",
+    )
+    return checkout_with_demo
+
+
+def test_the_demo_costs_are_validated_against_its_heating_and_stored(
+    run_cave, fake_runner, fake_ha, docker_works, demo_data, with_costs
+):
+    fake_ha.components.append("cave_costs")  # "Healthy" asks for it while costs are applied
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    validations = fake_runner.matching(*VALIDATE)
+    assert "custom_components.cave_heating.validate" in validations[0].args
+    assert "custom_components.cave_costs.validate" in validations[1].args
+    assert validations[1].args[-2] == "--heating"
+    demo_costs = (with_costs / "sim" / "demo" / "costs.yaml").read_bytes()
+    applied = demo_data / "homeassistant" / "cave" / ".applied" / "costs.yaml"
+    assert applied.read_bytes() == demo_costs
+    (generate,) = fake_runner.matching(*GENERATE_WITH_COSTS)
+    assert generate.args[-2:] == ("--costs", "/config/cave/.applied/costs.yaml")
+    order = [call.args for call in fake_runner.calls]
+    up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
+    assert order.index(validations[1].args) < order.index(generate.args) < up
+
+
+def test_invalid_demo_costs_stop_the_demo_before_it_starts(
+    run_cave, fake_runner, docker_works, with_costs
+):
+    fake_runner.on(
+        [*VALIDATE],
+        sequence=[(0, "", ""), (1, "", 'Radiator "bad", field "room": nope.\n')],
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert 'Radiator "bad", field "room": nope.' in result.err
+    assert not fake_runner.ran(*COMPOSE, "up")

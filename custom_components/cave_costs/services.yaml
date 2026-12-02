@@ -1,0 +1,82 @@
+record_reading:
+  fields:
+    radiator:
+      required: true
+      example: living_window
+      selector:
+        text:
+    value:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 99999
+          mode: box
+    time:
+      selector:
+        datetime:
+    reference_value:
+      selector:
+        number:
+          min: 0
+          max: 99999
+          mode: box
+    check_value:
+      selector:
+        text:
+
+correct_reading:
+  fields:
+    radiator:
+      required: true
+      example: living_window
+      selector:
+        text:
+    value:
+      selector:
+        number:
+          min: 0
+          max: 99999
+          mode: box
+    reference_value:
+      selector:
+        number:
+          min: 0
+          max: 99999
+          mode: box
+    reading_id:
+      selector:
+        number:
+          min: 1
+          max: 1000000
+          mode: box
+
+confirm_reading:
+  fields:
+    radiator:
+      required: true
+      example: living_window
+      selector:
+        text:
+
+record_monthly_information:
+  fields:
+    month:
+      required: true
+      example: "2026-11"
+      selector:
+        text:
+    units:
+      selector:
+        number:
+          min: 0
+          max: 10000000
+          mode: box
+    kwh:
+      selector:
+        number:
+          min: 0
+          max: 10000000
+          mode: box
+
+reload:

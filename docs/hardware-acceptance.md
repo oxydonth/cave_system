@@ -501,6 +501,42 @@ The rehearsal installs two releases and rolls back one; your server installs man
 Covered by the rehearsal, on Debian 13's Docker from Docker's repository, which is what
 `provision-host.sh` installs on Raspberry Pi OS as well.
 
+## The day the first heating bill arrives
+
+For the costs ([costs.md](costs.md), concept section 15.10). The bill's heating part has the
+billing period, the price per unit, the flat's base share, the heating total and a table of the
+allocators with each one's reading, rating factor and rated units ([costs.md](costs.md#5-when-the-bill-comes)).
+Have the bill and the costs view (`/cave-heating/costs`) open.
+
+1. **Each allocator's reading.** Compare the reading the bill prints for each allocator with the
+   last value you entered before the reference date and the reference-date value you entered
+   after it (the sensor `sensor.cave_costs_<radiator>_reading` keeps both; the view's
+   *Allocators* card shows the newest). The bill's reading is the value at the reference date,
+   so it lies between the two. Write down any that does not.
+2. **Scale and factors.** Enter the scale and each radiator's rating factor from the bill under
+   `ratings` in `cave/costs.yaml`, valid from the allocator's start, if you did not have them
+   yet. The bill's table shows the factor; a display in the product scale needs none.
+3. **Enter the bill** under `bills` (period, price per unit, base share, heating total, and per
+   allocator its rated units as printed, in quotes) and run `sudo -u cave ./cave apply`.
+4. **The rated units.** On the *Bills* card, each allocator's rated units from your readings
+   stand beside the bill's. A difference is marked only when it exceeds half a unit of the
+   last digit the bill prints (rule K6); `sensor.cave_costs_bill_check` is `matches`,
+   `differs` or `incomplete` (a reference-date value or a reading at an edge of the period is
+   missing: enter it, then look again).
+5. **The heating total.** The card shows the heating total from the readings beside the bill's,
+   to the cent. With readings that match, they are equal.
+
+**What to do with a difference.** A reading entered wrongly: correct it on the costs view
+(*Correct the newest reading*, or `cave_costs.correct_reading` with the `reading_id` of an older
+one) and look again. A reading on the bill that is not what the display showed you: write down
+the date and both values, photograph the display, and ask the metering company; the bill is the
+truth until it is corrected (rule K6). A factor or scale you had entered wrongly: correct it in
+`costs.yaml` and apply. A heating total that differs while every allocator matches: compare the
+price per unit and the base share you entered with the bill's. A difference of a single cent
+while every allocator matches can come from the bill's own rounding (it computes from the
+rated units it prints, the system from the readings); it needs no action. Write down what you found, as for
+every other point of this checklist.
+
 ## When you are done
 
 What turned out as the controller expects is now known behaviour. What did not is a defect: open

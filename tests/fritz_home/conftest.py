@@ -2,7 +2,8 @@
 
 These are tests of a home, not of a device, so they live here and not in the device matrix of
 ``tests/devices``; they use the same rig. As in ``tests/cave_heating/conftest.py``, two things are
-load-bearing: ``custom_components.cave_heating`` is imported at import time, and
+load-bearing: ``custom_components.cave_heating`` (and ``cave_costs``, which ``test_costs.py`` sets
+up beside it) is imported at import time, and
 ``enable_custom_integrations`` is active for every test, or Home Assistant's loader reports
 "Integration not found".
 """
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+import custom_components.cave_costs  # import-time side effect, see above
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 from cave_sim.testing.fixtures import simulated_home  # noqa: F401  (fixture)
 from tests.fritz_home.rig import FritzHome

@@ -1,0 +1,79 @@
+"""The sensors of concept section 15.9: per radiator its last reading; per room and for the flat
+units and euros per period, each with its kind; the bill's comparison, the monthly information
+and the two chosen weeks."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .entity import CostsEntity, Planned, attributes, planned_for
+from .report import Shown
+
+if TYPE_CHECKING:
+    from .runtime import CostsConfigEntry, CostsRuntime
+
+PARALLEL_UPDATES = 0
+UNITS = "units"
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CostsConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    runtime = entry.runtime_data
+    async_add_entities(CostSensor(runtime, planned) for planned in planned_for(runtime, "sensor"))
+
+
+class CostSensor(CostsEntity, SensorEntity):
+    """One figure of the report."""
+
+    def __init__(self, runtime: CostsRuntime, planned: Planned) -> None:
+        super().__init__(runtime, planned)
+        what = planned.what
+        if what == "cost":
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_native_unit_of_measurement = "EUR"
+            self._attr_suggested_display_precision = 2
+        elif what in ("reading", "units"):
+            self._attr_native_unit_of_measurement = UNITS
+            self._attr_suggested_display_precision = 0 if what == "reading" else 1
+            if what == "reading":
+                self._attr_state_class = SensorStateClass.MEASUREMENT
+        elif what == "week_comparison":
+            self._attr_native_unit_of_measurement = "%"
+        elif what == "bill_check":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = ["no_bill", "not_compared", "matches", "differs", "incomplete"]
+
+    def _shown(self) -> Shown | None:
+        current = self.runtime.report
+        if current is None:
+            return None
+        planned = self.planned
+        if planned.what == "reading":
+            return current.radiators.get(planned.scope or "")
+        if planned.what == "units":
+            return current.units.get((planned.scope or "", planned.period or ""))
+        if planned.what == "cost":
+            return current.costs.get((planned.scope or "", planned.period or ""))
+        shown: Shown | None = getattr(current, planned.what, None)
+        return shown
+
+    @property
+    def available(self) -> bool:
+        return self._shown() is not None
+
+    @property
+    def native_value(self) -> Any:
+        shown = self._shown()
+        return shown.state if shown else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        shown = self._shown()
+        return attributes(shown.attributes) if shown else None

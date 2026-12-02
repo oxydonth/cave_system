@@ -1,4 +1,5 @@
-"""``cave apply``: make an edited ``cave/heating.yaml`` take effect.
+"""``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml`` if there is one,
+take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -6,15 +7,25 @@ the other has just replaced), and ``apply`` cannot change the applied copy betwe
 check of it against the new release and the restart that follows. When the lock is taken it says
 who holds it and changes nothing.
 
-Three steps, in this order (concept sections 4.4 and 5.1):
+Three steps, in this order (concept sections 4.4, 5.1 and 15.9):
 
-1. Validate the edited file and store it as the applied copy, through the shared function
-   ``validate_and_store``. An invalid file stops here and changes nothing: the messages name the
-   room and field, and the applied copy, the dashboard and Home Assistant stay as they were.
-2. Regenerate ``dashboards/heating.yaml`` from the applied copy with ``tools/render_dashboard.py``,
-   run in a one-off Home Assistant container (it needs PyYAML, which is there).
-3. Tell Home Assistant to reload ``cave_heating``. Without a script token (before
-   ``cave bootstrap``) it says that Home Assistant has to be restarted instead.
+1. Validate the edited file, and the cost configuration against it when ``cave/costs.yaml``
+   exists, then store both as the applied copies. An invalid file stops here and changes
+   nothing: the messages name the room, radiator or bill and the field, and the applied copies,
+   the dashboard and Home Assistant stay as they were. Without ``cave/costs.yaml`` the costs'
+   applied copy is removed, if there was one: the costs were taken out.
+2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
+   ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
+   which is there); with costs it has a costs view.
+3. Tell Home Assistant to reload ``cave_heating``, and ``cave_costs`` while costs are or were
+   configured. Without a script token (before ``cave bootstrap``) it says that Home Assistant
+   has to be restarted instead.
+
+The two applied copies are written one after the other, each atomically. An interruption
+between the two (Ctrl-C, a full disk) can leave a new heating with the old costs; running
+``./cave apply`` again stores both from the edited files, and until then ``cave_costs``
+raises its repair notice if the old costs name a room the new heating dropped, and
+``cave update`` refuses to update.
 
 From step 2 on, the applied copy is already stored, so a failure there cannot undo it. The command
 carries on as far as it can and ends with a summary of exactly what state each of the three
@@ -33,17 +44,26 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
+from .. import costs
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
-from ..heating import validate_and_store
+from ..heating import store_applied, validate_bytes
 from ..lock import LockBusy
-from ..paths import APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER, GENERATOR
+from ..paths import (
+    APPLIED_IN_CONTAINER,
+    COSTS_APPLIED_IN_CONTAINER,
+    DASHBOARD_IN_CONTAINER,
+    GENERATOR,
+)
 from ._common import require_initialised
 from ._update_state import maintenance_pending
 
-HELP = "Validate cave/heating.yaml, then use it: regenerate the dashboard and reload cave_heating"
+HELP = (
+    "Validate cave/heating.yaml (and cave/costs.yaml), then use them: regenerate the dashboard "
+    "and reload cave_heating (and cave_costs)"
+)
 
 RESTART_COMMAND = "./cave restart homeassistant"
 
@@ -53,6 +73,7 @@ class _Outcome:
     """What each of the three things ended up as, for the summary."""
 
     applied: str = ""
+    costs: str = ""
     dashboard: str = ""
     home_assistant: str = ""
     needs_attention: bool = False
@@ -60,7 +81,10 @@ class _Outcome:
 
 def _regenerate_dashboard(ctx: Context, outcome: _Outcome) -> None:
     """Run the generator; on failure show its message and say that the old dashboard stands."""
-    result = run_in_homeassistant(ctx, [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER])
+    arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
+    if ctx.paths.costs_applied.is_file():
+        arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
+    result = run_in_homeassistant(ctx, arguments)
     if result.ok:
         outcome.dashboard = "regenerated (dashboards/heating.yaml, shown at /cave-heating)"
         return
@@ -75,57 +99,51 @@ def _regenerate_dashboard(ctx: Context, outcome: _Outcome) -> None:
     outcome.needs_attention = True
 
 
-def _reload(ctx: Context, outcome: _Outcome) -> None:
-    """Call ``cave_heating.reload``, or say what to do instead."""
+def _reload(ctx: Context, outcome: _Outcome, domain: str = "cave_heating") -> str:
+    """Call ``<domain>.reload`` and say what became of it, or what to do instead."""
     try:
         client = ctx.ha()
     except CaveError as error:
-        outcome.home_assistant = (
+        outcome.needs_attention = True
+        return (
             f"not told: {error}. Home Assistant loads the applied copy when it is "
             f"restarted: `{RESTART_COMMAND}`"
         )
-        outcome.needs_attention = True
-        return
     if client is None:
-        outcome.home_assistant = (
+        return (
             "not told, because there is no script token yet (`./cave bootstrap` creates it). "
             f"Home Assistant has to be restarted instead: `{RESTART_COMMAND}`"
         )
-        return
     try:
-        if not client.has_service("cave_heating", "reload"):
-            outcome.home_assistant = (
-                "not told: the running Home Assistant has no cave_heating.reload, so the "
+        if not client.has_service(domain, "reload"):
+            outcome.needs_attention = True
+            return (
+                f"not told: the running Home Assistant has no {domain}.reload, so the "
                 f"integration is not loaded in it. Restart it: `{RESTART_COMMAND}`"
             )
-            outcome.needs_attention = True
-            return
-        client.call_service("cave_heating", "reload")
+        client.call_service(domain, "reload")
     except HAUnreachable as error:
-        outcome.home_assistant = (
+        outcome.needs_attention = True
+        return (
             f"not told: {error}. It loads the applied copy when it starts; "
             "start it with `./cave up`"
         )
-        outcome.needs_attention = True
     except HAError as error:
+        outcome.needs_attention = True
         if error.status == 401:
-            outcome.home_assistant = (
+            return (
                 "not told: Home Assistant did not accept the script token "
                 f"({ctx.paths.token}). `./cave bootstrap` creates a new one. The applied copy "
                 f"is stored and is loaded when Home Assistant restarts: `{RESTART_COMMAND}`"
             )
-            outcome.needs_attention = True
-            return
         # Home Assistant's own words, in full: for an invalid applied copy they are the problems.
         ctx.warn(str(error))
-        outcome.home_assistant = (
+        return (
             f"reload refused (answer {error.status}, shown above); the configuration that was "
             "running stays in effect. The applied copy is stored and is loaded when Home "
             f"Assistant restarts: `{RESTART_COMMAND}`"
         )
-        outcome.needs_attention = True
-    else:
-        outcome.home_assistant = "cave_heating reloaded"
+    return f"{domain} reloaded"
 
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
@@ -154,28 +172,60 @@ def _apply(ctx: Context) -> int:
         return 1
     # Only after the check above: a restore that stopped half-way may have set the file aside, and
     # `init` is then the wrong advice.
-    if not ctx.paths.heating.is_file():
-        raise CaveError(f"{ctx.paths.heating} does not exist; run `./cave init` first")
-    result = validate_and_store(ctx)
-    if not result.ok:
-        ctx.warn(f"{ctx.paths.heating} is not valid:")
-        for line in result.messages:
+    paths = ctx.paths
+    if not paths.heating.is_file():
+        raise CaveError(f"{paths.heating} does not exist; run `./cave init` first")
+    # Each file is read once: the bytes that are validated are the bytes that are stored.
+    heating = paths.heating.read_bytes()
+    cost_bytes = paths.costs.read_bytes() if paths.costs.is_file() else None
+    checked, messages = validate_bytes(ctx, heating, str(paths.heating))
+    if not checked.ok:
+        ctx.warn(f"{paths.heating} is not valid:")
+        for line in messages:
             ctx.warn(f"  {line}")
         ctx.warn(
             "Nothing was changed: the applied copy, the dashboard and Home Assistant "
             "are as they were."
         )
         return 1
+    cost_messages: tuple[str, ...] = ()
+    if cost_bytes is not None:
+        cost_checked, cost_messages = costs.validate(ctx, cost_bytes, heating, str(paths.costs))
+        if not cost_checked.ok:
+            ctx.warn(f"{paths.costs} is not valid:")
+            for line in cost_messages:
+                ctx.warn(f"  {line}")
+            ctx.warn(
+                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
+                "are as they were."
+            )
+            return 1
 
-    ctx.say(f"{ctx.paths.heating} is valid.")
-    for line in result.messages:
+    ctx.say(f"{paths.heating} is valid.")
+    for line in messages:
         ctx.say(f"  {line}")
-    outcome = _Outcome(applied="updated" if result.changed else "unchanged (already up to date)")
+    if cost_bytes is not None:
+        ctx.say(f"{paths.costs} is valid.")
+        for line in cost_messages:
+            ctx.say(f"  {line}")
+    had_costs = paths.costs_applied.is_file()
+    changed = store_applied(ctx, heating)
+    outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
+    if cost_bytes is not None:
+        stored = costs.store_applied(ctx, cost_bytes)
+        outcome.costs = "updated" if stored else "unchanged (already up to date)"
+    elif had_costs:
+        costs.store_applied(ctx, None)
+        outcome.costs = "removed: there is no cave/costs.yaml any more"
 
     _regenerate_dashboard(ctx, outcome)
-    _reload(ctx, outcome)
+    outcome.home_assistant = _reload(ctx, outcome)
+    if cost_bytes is not None or had_costs:
+        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_costs")
 
     ctx.say(f"Applied copy:    {outcome.applied}")
+    if outcome.costs:
+        ctx.say(f"Applied costs:   {outcome.costs}")
     ctx.say(f"Dashboard:       {outcome.dashboard}")
     ctx.say(f"Home Assistant:  {outcome.home_assistant}")
     return 1 if outcome.needs_attention else 0

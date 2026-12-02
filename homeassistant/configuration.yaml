@@ -76,6 +76,11 @@ logger:
 # creates its config entry on first start.
 cave_heating:
 
+# The costs of the heating (concept section 15). Empty on purpose, like cave_heating: it reads the
+# applied copy of cave/costs.yaml, and a home without that file has no entity, view or
+# notification of it (concept section 15.9). It writes nothing to the heating (rule K1).
+cave_costs:
+
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
 lovelace:

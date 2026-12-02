@@ -1,0 +1,220 @@
+"""The cost integration in Home Assistant: entities, services, storage and the form."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_fire_time_changed
+
+from custom_components.cave_costs.const import DOMAIN, STORAGE_KEY
+from tests.cave_costs.rig import call, start_costs, write_applied
+from tests.cave_costs.synthetic import BILL_2025, at, config_data, with_factors
+
+START = at(2026, 1, 20, 12)
+
+
+@pytest.fixture(autouse=True)
+async def clock(freezer: FrozenDateTimeFactory, hass: HomeAssistant) -> FrozenDateTimeFactory:
+    """20 January 2026 noon, in the flat's time zone, which is Home Assistant's."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(START)
+    return freezer
+
+
+def costs_entities(hass: HomeAssistant) -> list[str]:
+    return sorted(
+        entity_id
+        for entity_id in hass.states.async_entity_ids()
+        if entity_id.split(".", 1)[1].startswith("cave_costs_")
+    )
+
+
+async def test_a_home_without_a_cost_configuration_has_no_entity_and_no_notification(
+    hass: HomeAssistant,
+) -> None:
+    await start_costs(hass, None)
+    assert costs_entities(hass) == []
+    assert (
+        er.async_entries_for_config_entry(
+            er.async_get(hass), hass.config_entries.async_entries(DOMAIN)[0].entry_id
+        )
+        == []
+    )
+    assert hass.states.async_all("persistent_notification") == []
+    with pytest.raises(ServiceValidationError) as refused:
+        await call(hass, "record_reading", radiator="living_window", value=10)
+    assert refused.value.translation_key == "not_configured"
+
+
+async def test_the_entities_of_a_configuration_and_their_ids(hass: HomeAssistant) -> None:
+    await start_costs(hass, with_factors(config_data(bills=[BILL_2025])))
+    entities = costs_entities(hass)
+    for radiator in ("living_window", "bedroom_wall", "bathroom_towel"):
+        assert f"sensor.cave_costs_{radiator}_reading" in entities
+    for scope in ("home", "living_room", "bedroom", "bathroom"):
+        for period in ("last_month", "this_period", "previous_period"):
+            assert f"sensor.cave_costs_{scope}_units_{period}" in entities
+            assert f"sensor.cave_costs_{scope}_cost_{period}" in entities
+    assert {
+        "binary_sensor.cave_costs_problem",
+        "sensor.cave_costs_bill_check",
+        "sensor.cave_costs_monthly_information",
+        "sensor.cave_costs_week_comparison",
+        "date.cave_costs_week_a",
+        "date.cave_costs_week_b",
+        "select.cave_costs_reading_radiator",
+        "number.cave_costs_reading_value",
+        "number.cave_costs_reading_reference_value",
+        "button.cave_costs_record_reading",
+        "button.cave_costs_correct_reading",
+        "button.cave_costs_confirm_reading",
+    } <= set(entities)
+    assert len(entities) == 3 + 4 * 3 * 2 + 12
+    # No reading yet: the bill of 2025 cannot be compared, which is no problem.
+    assert hass.states.get("sensor.cave_costs_bill_check").state == "not_compared"  # type: ignore[union-attr]
+
+
+async def test_a_reading_through_the_service_and_one_refused_with_its_reason(
+    hass: HomeAssistant,
+) -> None:
+    await start_costs(hass, config_data())
+    response = await call(hass, "record_reading", radiator="living_window", value=1380)
+    assert response["status"] == "recorded"
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert float(state.state) == 1380
+    assert state.attributes["source"] == "dashboard"
+    with pytest.raises(ServiceValidationError) as refused:
+        await call(hass, "record_reading", radiator="living_window", value=1370)
+    assert refused.value.translation_placeholders == {
+        "reason": "1370 is lower than 1380, read on 2026-01-20 12:00. Within a billing period "
+        "the display only counts up; a lower value is accepted only when a reference date lies "
+        "between the two readings, or an exchange of the allocator, entered in costs.yaml and "
+        "applied, does"
+    }
+    assert float(hass.states.get("sensor.cave_costs_living_window_reading").state) == 1380  # type: ignore[union-attr]
+
+
+async def test_the_form_records_corrects_and_confirms(hass: HomeAssistant) -> None:
+    await start_costs(hass, config_data(readings={"max_units_per_day": 20}))
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_costs_reading_radiator", "option": "Schlafzimmer"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_costs_reading_value", "value": 160},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.cave_costs_record_reading"}, blocking=True
+    )
+    reading = hass.states.get("sensor.cave_costs_bedroom_wall_reading")
+    assert reading is not None
+    assert float(reading.state) == 160
+    assert hass.states.get("number.cave_costs_reading_value").state == "unknown"  # type: ignore[union-attr]
+    # A wrong value, then corrected through the form.
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_costs_reading_value", "value": 165},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.cave_costs_correct_reading"}, blocking=True
+    )
+    assert float(hass.states.get("sensor.cave_costs_bedroom_wall_reading").state) == 165  # type: ignore[union-attr]
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": "button.cave_costs_record_reading"}, blocking=True
+        )
+
+
+async def test_the_readings_survive_a_restart_in_the_storage(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    await start_costs(hass, config_data())
+    await call(hass, "record_reading", radiator="living_window", value=1380, check_value="57")
+    stored = hass_storage[STORAGE_KEY]["data"]["ledger"]["readings"]
+    assert [(r["radiator"], r["value"], r["check_value"]) for r in stored] == [
+        ("living_window", "1380", "57")
+    ]
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert float(state.state) == 1380
+    assert state.attributes["check_value"] == "57"
+
+
+async def test_removing_the_cost_configuration_removes_its_entities(hass: HomeAssistant) -> None:
+    await start_costs(hass, config_data())
+    assert costs_entities(hass)
+    await hass.async_add_executor_job(write_applied, hass, "costs.yaml", None)
+    await call(hass, "reload")
+    await hass.async_block_till_done()
+    assert costs_entities(hass) == []
+
+
+async def test_an_invalid_applied_copy_is_refused_by_reload_and_the_running_one_stays(
+    hass: HomeAssistant,
+) -> None:
+    await start_costs(hass, config_data())
+    broken = config_data(reference_date="02-30")
+    await hass.async_add_executor_job(write_applied, hass, "costs.yaml", broken)
+    with pytest.raises(ServiceValidationError) as refused:
+        await call(hass, "reload")
+    assert "is not a day of the year" in str(refused.value.translation_placeholders)
+    assert hass.states.get("sensor.cave_costs_living_window_reading") is not None
+
+
+async def test_the_report_follows_the_date(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    await start_costs(hass, config_data())
+    await call(hass, "record_reading", radiator="living_window", value=100)
+    assert hass.states.get("sensor.cave_costs_living_window_reading").attributes["age_days"] == 0  # type: ignore[union-attr]
+    clock.move_to(at(2026, 1, 23, 12))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.cave_costs_living_window_reading").attributes["age_days"] == 3  # type: ignore[union-attr]
+
+
+async def test_a_configuration_without_scale_factor_or_price_is_applied_and_shown_not_priced(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    """Concept section 15.9: a scale, factor or price that is unknown is valid; the readings
+    are recorded, the units shown raw and the euros not priced."""
+    await start_costs(hass, config_data())
+    for radiator, first, second in (
+        ("living_window", 100, 160),
+        ("bedroom_wall", 50, 80),
+        ("bathroom_towel", 20, 30),
+    ):
+        await call(
+            hass, "record_reading", radiator=radiator, value=first, time=at(2026, 1, 5).isoformat()
+        )
+        await call(hass, "record_reading", radiator=radiator, value=second)
+    units = hass.states.get("sensor.cave_costs_home_units_this_period")
+    assert units is not None
+    # Counted from the end of the reference date, where each display started from zero.
+    assert float(units.state) == 160 + 80 + 30
+    assert units.attributes["basis"] == "raw"
+    cost = hass.states.get("sensor.cave_costs_home_cost_this_period")
+    assert cost is not None
+    assert cost.state == "unknown"
+    assert cost.attributes["kind"] == "not priced"
+    assert cost.attributes["not_priced"] == [
+        f"{name}: no price for {first} to {last}"
+        for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad")
+        for first, last in (("2026-01-01", "2026-01-05"), ("2026-01-05", "2026-01-20"))
+    ]

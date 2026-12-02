@@ -1,0 +1,41 @@
+# The cost configuration of the demo home (sim/demo/heating.yaml), in the format of concept
+# section 15.9 and custom_components/cave_costs/README.md. `./cave demo` validates it against the
+# demo's heating.yaml and stores it as the demo's applied copy, so the heating dashboard has its
+# costs view. Three allocators, one per room, and one bill; every serial number and figure is
+# invented. Readings are not configured: they are entered on the dashboard or answered to the
+# phone notification, as at home.
+version: 1
+reference_date: "12-31"
+
+radiators:
+  - id: living_window
+    name: Wohnzimmer Fenster
+    room: living_room
+    allocator: {serial: "90000001", from: 2020-10-01}
+    ratings:
+      - {from: 2020-10-01, scale: unit, factor: 1.2}
+  - id: bedroom_wall
+    name: Schlafzimmer
+    room: bedroom
+    allocator: {serial: "90000002", from: 2020-10-01}
+    ratings:
+      - {from: 2020-10-01, scale: unit, factor: 0.8}
+  - id: bathroom_towel
+    name: Bad
+    room: bathroom
+    allocator: {serial: "90000003", from: 2020-10-01}
+    ratings:
+      - {from: 2020-10-01, scale: unit, factor: 0.5}
+
+# The heating part of the bill for 2025: 2820 rated units at 0.0873 EUR plus a base share of
+# 108.77 EUR make 354.96 EUR. Its price prices the readings of the years after it provisionally.
+bills:
+  - from: 2025-01-01
+    to: 2025-12-31
+    price_per_unit: 0.0873
+    base_share: 108.77
+    heating_total: 354.96
+    allocators:
+      - {serial: "90000001", rated_units: "1800.0", reading: 1500, factor: 1.2}
+      - {serial: "90000002", rated_units: "720.0", reading: 900, factor: 0.8}
+      - {serial: "90000003", rated_units: "300.0", reading: 600, factor: 0.5}
