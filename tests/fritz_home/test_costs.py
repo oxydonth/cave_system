@@ -163,6 +163,7 @@ async def test_the_readings_across_a_restart_and_the_statistics_rewritten(
     await call(
         home.hass, "correct_reading", radiator="living_window", reading_id=february.id, value=300
     )
+    await home.hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(home.hass)
     rows = await get_instance(home.hass).async_add_executor_job(
         statistics_during_period,

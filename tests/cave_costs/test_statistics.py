@@ -36,6 +36,7 @@ async def clock(freezer: FrozenDateTimeFactory, hass: HomeAssistant) -> FrozenDa
 async def statistics(
     hass: HomeAssistant, statistic: str = LIVING
 ) -> list[tuple[datetime, float, float]]:
+    await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
     rows: dict[str, list[Any]] = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
@@ -77,6 +78,10 @@ async def test_the_readings_are_statistics_per_allocator(hass: HomeAssistant) ->
 async def test_emptied_statistics_are_rebuilt_from_the_storage(hass: HomeAssistant) -> None:
     await start_costs(hass, config_data())
     await readings(hass)
+    # The start-up check of the statistics runs in the background; let it and the recorder
+    # finish first, so that it cannot write after the statistics have been emptied.
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_wait_recording_done(hass)
     get_instance(hass).async_clear_statistics([LIVING])
     assert await statistics(hass) == []
     entry = hass.config_entries.async_entries(DOMAIN)[0]
