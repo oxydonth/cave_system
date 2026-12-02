@@ -369,9 +369,6 @@ class ShellyOne:
         was = self.output
         self.output = on
         self.output_source = source
-        if on and not was:
-            self.relay_on_count += 1
-            self.door.impulse("relay")
         if on and self.config["switch:0"]["auto_off"]:
             # Assumed: a switch-on while on starts the timer again.
             self._start_timer(float(self.config["switch:0"]["auto_off_delay"]), False)
@@ -382,6 +379,11 @@ class ShellyOne:
         if self._timer_started is None:
             changed.update(timer_started_at=None, timer_duration=None)
         self._notify_status({"switch:0": changed})
+        if on and not was:
+            # Last: the door may move, its contact change, and the input switch the relay again
+            # (in_mode follow, flip or activate), which then comes after this change.
+            self.relay_on_count += 1
+            self.door.impulse("relay")
 
     def _start_timer(self, seconds: float, value: bool) -> None:
         self._timer_started = self._clock.now()

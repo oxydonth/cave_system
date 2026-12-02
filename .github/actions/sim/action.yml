@@ -29,7 +29,8 @@ runs:
         done
         merged="$(docker compose -f compose.yaml -f compose.sim.yaml config --format json)"
         jq -e '.services.sim.depends_on.mosquitto.condition == "service_healthy"' <<< "${merged}" > /dev/null
-        jq -e '[.services.sim.ports[] | "\(.host_ip):\(.published)"] | sort == ["127.0.0.1:8480", "127.0.0.1:8481", "127.0.0.1:8482"]' \
+        ports='["127.0.0.1:8480", "127.0.0.1:8481", "127.0.0.1:8482"]'
+        jq -e --argjson ports "${ports}" '[.services.sim.ports[] | "\(.host_ip):\(.published)"] | sort == $ports' \
           <<< "${merged}" > /dev/null
         # The broker for the steps below is the one the stack runs: the image of the mosquitto
         # service, so that an update of it in compose.yaml is tested here as well.

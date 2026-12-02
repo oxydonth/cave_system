@@ -107,6 +107,32 @@ def test_the_shelly_client_is_held_to_the_shelly_manifest():
     assert "shelly integration asks for exactly 13.34.1" in problems[0]
 
 
+def test_the_libraries_of_the_shellys_dependencies_are_held_to_their_manifests():
+    asked = {
+        "bleak": ("bluetooth", "3.0.2"),
+        "dbus-fast": ("bluetooth", "5.0.22"),
+        "aiousbwatcher": ("usb", "1.1.2"),
+        "serialx": ("usb", "1.15.1"),
+        "pyturbojpeg": ("camera", "1.8.3"),
+        "numpy": ("stream", "2.3.2"),
+        "infrared-protocols": ("infrared", "10.5.0"),
+    }
+    lock = lock_with(**{library: version for library, (_, version) in asked.items()})
+
+    def requirement(integration: str, library: str) -> str | None:
+        wanted_integration, version = asked[library]
+        assert integration == wanted_integration, library
+        return version
+
+    assert check(lock, COMPOSE, CI, requirement) == []
+
+    asked["numpy"] = ("stream", "2.4.0")
+    problems = check(lock, COMPOSE, CI, requirement)
+    assert problems == [
+        "numpy is locked at 2.3.2, but Home Assistant's stream integration asks for exactly 2.4.0"
+    ]
+
+
 def test_the_repository_agrees_with_itself(repo_root):
     # The three places of the Home Assistant version; the client libraries depend on what is
     # installed, which `make versions` covers.

@@ -4,9 +4,10 @@ Home Assistant's version appears in three places that must agree: ``homeassistan
 ``uv.lock``, the image tag of the ``homeassistant`` service in ``compose.yaml`` and the hassfest
 image tag in ``.github/workflows/ci.yml``. And the client libraries of Home Assistant's MQTT,
 FRITZ!, Supervisor and Shelly integrations, ``paho-mqtt``, ``pyfritzhome``, ``aiohasupervisor`` and
-``aioshelly``, must be locked at exactly the versions those integrations ask for (the test library
-does not install them, so they are pinned by hand; the MQTT integration's config flow imports the
-Supervisor's), whenever they are locked at all.
+``aioshelly``, and those of the integrations the Shelly integration needs (Bluetooth, USB, camera,
+stream and infrared: ``CLIENT_LIBRARIES``), must be locked at exactly the versions those
+integrations ask for (the test library does not install them, so they are pinned by hand; the
+MQTT integration's config flow imports the Supervisor's), whenever they are locked at all.
 
 Run it with ``PYTHONPATH=ops python -m cave_ops.versioncheck``. Standard library only.
 """
@@ -27,6 +28,16 @@ CLIENT_LIBRARIES = {
     "pyfritzhome": "fritzbox",
     "aiohasupervisor": "hassio",
     "aioshelly": "shelly",
+    # What the Shelly integration needs besides its own client, pinned by hand for the same
+    # reason: its dependencies Bluetooth (and through it USB), and the platforms it sets up for
+    # every device (camera, with stream, and infrared). See pyproject.toml.
+    "bleak": "bluetooth",
+    "dbus-fast": "bluetooth",
+    "aiousbwatcher": "usb",
+    "serialx": "usb",
+    "pyturbojpeg": "camera",
+    "numpy": "stream",
+    "infrared-protocols": "infrared",
 }
 
 _HA_IMAGE = re.compile(r"image:\s*ghcr\.io/home-assistant/home-assistant:([^\s@]+)")

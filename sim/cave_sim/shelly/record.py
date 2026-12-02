@@ -28,6 +28,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+import aiohttp
+from aioshelly.common import ConnectionOptions
+from aioshelly.rpc_device import RpcDevice
+
 from cave_sim.shelly.device import FIXTURE_DIR, MODEL
 
 # (section, dotted path) -> the value written instead of the device's own. Sections:
@@ -89,13 +93,7 @@ def scrub(recording: dict[str, Any]) -> dict[str, Any]:
 
 async def record(host: str, port: int, password: str | None) -> dict[str, Any]:
     """Ask the device what Home Assistant asks when it sets it up."""
-    import aiohttp  # noqa: PLC0415 - only the recording needs them
-    from aioshelly.common import ConnectionOptions  # noqa: PLC0415
-    from aioshelly.rpc_device import RpcDevice  # noqa: PLC0415
-
-    options = ConnectionOptions(
-        host, "admin" if password else None, password or None, port=port
-    )
+    options = ConnectionOptions(host, "admin" if password else None, password or None, port=port)
     async with aiohttp.ClientSession() as session:
         device = await RpcDevice.create(session, None, options)
         await device.initialize()
