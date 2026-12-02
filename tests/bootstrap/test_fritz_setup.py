@@ -39,6 +39,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import requests
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -91,9 +92,14 @@ def smarthome_flows(fritz_box: Any) -> int:
 
 @contextmanager
 def setup_fails(domain: str) -> Iterator[None]:
-    """The integration's entries do not load: its set-up returns False (state setup_error)."""
+    """The integration's entries do not load: its set-up fails (state setup_error).
+
+    Since Home Assistant 2026.11 a built-in integration says so by raising ConfigEntryError;
+    returning False, as before, is itself reported as an error of the integration.
+    """
     with patch(
-        f"homeassistant.components.{domain}.async_setup_entry", AsyncMock(return_value=False)
+        f"homeassistant.components.{domain}.async_setup_entry",
+        AsyncMock(side_effect=ConfigEntryError("the test's set-up fails")),
     ):
         yield
 

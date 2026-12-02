@@ -172,10 +172,12 @@ async def home(
 
     with (
         patch("homeassistant.components.mqtt.config_flow.try_connection", try_connection),
-        patch("homeassistant.components.mqtt.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.mqtt.async_unload_entry", AsyncMock(return_value=True)),
+        patch("homeassistant.components.mqtt.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.mqtt.async_unload_entry", AsyncMock(return_value=None)),
         patch.object(hass.config_entries.flow, "async_init", _without_onboarding_flows(hass)),
     ):
+        # Since Home Assistant 2026.11 a built-in integration's set-up and unload return None;
+        # a boolean is reported as an error of the integration.
         yield result
         # Unloaded while the replaced set-up functions are still in place.
         for entry in hass.config_entries.async_entries():
@@ -269,10 +271,10 @@ async def fritz_box(
     with (
         patch("homeassistant.components.fritzbox.config_flow.Fritzhome", smarthome),
         patch("homeassistant.components.fritz.config_flow.FritzConnection", tools),
-        patch("homeassistant.components.fritzbox.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritz.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritzbox.async_unload_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritz.async_unload_entry", AsyncMock(return_value=True)),
+        patch("homeassistant.components.fritzbox.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritz.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritzbox.async_unload_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritz.async_unload_entry", AsyncMock(return_value=None)),
     ):
         yield MagicMock(smarthome=smarthome, tools=tools)
         for domain in ("fritz", "fritzbox"):

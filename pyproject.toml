@@ -62,7 +62,9 @@ package = false
 pythonpath = [".", "ops", "sim"]
 testpaths = ["tests"]
 # importlib: test files in different directories may share a basename.
-addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+# -p no:respx: the setting pytest-homeassistant asks for. respx's own pytest plugin would import
+# httpx before Home Assistant has made httpx an alias of httpx2, its HTTP client since 2026.11.
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib -p no:respx"
 asyncio_mode = "auto"
 # The tests in tests/ops must also run on Python 3.11 (the `cave` command, standard library only),
 # where the project does not install and --strict-config rejects asyncio_mode without

@@ -20,10 +20,11 @@ updates:
   # exactly, directly or through its dependencies, by the test library pytest-homeassistant or by
   # Home Assistant, or is held by hand to Home Assistant's manifests: pytest, pytest-xdist,
   # paho-mqtt, pyfritzhome, aiohasupervisor, aiohttp, pyyaml and the rest move only together with
-  # Home Assistant, in the same pull request as the test library. A bump of any of them on its own cannot be resolved; that is
-  # why the weekly job failed for pytest. With `allow`, Dependabot considers only the names listed;
-  # a name that is both allowed and ignored is ignored, so the `ignore` entries below are a second
-  # guard should one of them ever be added to `allow` by mistake.
+  # Home Assistant, in the same pull request as the test library. A bump of any of them on its
+  # own cannot be resolved; that is why the weekly job failed for pytest. With `allow`, Dependabot
+  # considers only the names listed; a name that is both allowed and ignored is ignored, so the
+  # `ignore` entries below are a second guard should one of them ever be added to `allow` by
+  # mistake.
   - package-ecosystem: uv
     directory: /
     schedule:
