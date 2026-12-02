@@ -1,0 +1,324 @@
+"""The cost configuration and its validator (concept section 15.9).
+
+Each rule of the validation has a test that names the field in the message, as the work package
+asks: a radiator in an unknown room, two allocators on one day, an exchange outside the
+allocators' dates, rating ranges that overlap or leave a gap or begin elsewhere than at a
+device's start, overlapping bills, a price range with a gap, a reference date that is not a day
+of the year. And a scale, factor or price left unknown is valid.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from custom_components.cave_costs.schema import ConfigError, load_file, parse
+from custom_components.cave_costs.validate import main
+from tests.cave_costs.synthetic import BILL_2025, HEATING_ROOMS, config_data, load, with_factors
+
+
+def errors(data: dict[str, Any]) -> list[str]:
+    with pytest.raises(ConfigError) as caught:
+        parse(data, HEATING_ROOMS)
+    return caught.value.errors
+
+
+def test_a_configuration_without_scale_factor_or_price_is_valid() -> None:
+    config = load(config_data())
+    assert [radiator.id for radiator in config.radiators] == [
+        "living_window",
+        "bedroom_wall",
+        "bathroom_towel",
+    ]
+    rating = config.radiators[0].rating_on(config.radiators[0].start)
+    assert (rating.scale, rating.factor, rating.known) == (None, None, False)
+    assert rating.rated(Fraction(10)) is None
+    assert config.bills == ()
+    assert config.prices == ()
+    assert config.advance is None
+    assert config.reminder.day == 1
+
+
+def test_rooms_come_from_the_heating_and_rooms_of_their_own_need_a_name() -> None:
+    data = config_data(
+        rooms=[{"id": "hall", "name": "Flur", "area": 6}, {"id": "bedroom", "area": 14}]
+    )
+    data["radiators"][0]["room"] = "hall"
+    config = load(data)
+    hall = config.room("hall")
+    bedroom = config.room("bedroom")
+    assert hall is not None
+    assert hall.own
+    assert hall.area == 6
+    assert bedroom is not None
+    assert not bedroom.own
+    assert bedroom.name == "Schlafzimmer"
+    assert config.areas_known is False  # bathroom has no area
+
+    nameless = config_data(rooms=[{"id": "hall"}])
+    assert errors(nameless) == [
+        'Room "hall" (rooms[0]), field "name": is required: "hall" is not a room of the applied '
+        "heating.yaml, so it is a room of its own here and needs a name."
+    ]
+
+
+def test_a_radiator_in_a_room_that_is_neither_the_heatings_nor_its_own_is_refused() -> None:
+    data = config_data()
+    data["radiators"][1]["room"] = "kitchen"
+    assert errors(data) == [
+        'Radiator "bedroom_wall", field "room": "kitchen" is neither a room of the applied '
+        "heating.yaml nor declared under rooms as a room of its own."
+    ]
+
+
+def test_two_allocators_on_one_radiator_on_the_same_day_are_refused() -> None:
+    data = config_data()
+    data["radiators"][0]["exchanges"] = [
+        {"date": "2025-03-10", "final_value": 600, "serial": "90000009"},
+        {"date": "2025-03-10", "final_value": 0, "serial": "90000010"},
+    ]
+    assert errors(data) == [
+        'Radiator "living_window" (radiators[0]), field "exchanges[1].date": puts two allocators '
+        "on the radiator on the same day, 2025-03-10: exchanges[0] (2025-03-10) and this exchange."
+    ]
+    same_as_start = config_data()
+    same_as_start["radiators"][0]["exchanges"] = [
+        {"date": "2020-10-01", "final_value": 0, "serial": "90000009"}
+    ]
+    assert "same day, 2020-10-01" in errors(same_as_start)[0]
+
+
+def test_an_exchange_outside_the_allocators_dates_is_refused() -> None:
+    data = config_data()
+    data["radiators"][2]["exchanges"] = [
+        {"date": "2019-05-01", "final_value": 10, "serial": "90000009"}
+    ]
+    assert errors(data) == [
+        'Radiator "bathroom_towel" (radiators[2]), field "exchanges[0].date": 2019-05-01 lies '
+        "outside the allocators' date ranges: before the first allocator starts on 2020-10-01."
+    ]
+
+
+def _ratings(*ranges: dict[str, Any]) -> dict[str, Any]:
+    data = config_data()
+    data["radiators"][0]["exchanges"] = [
+        {"date": "2025-03-10", "final_value": 600, "serial": "90000009"}
+    ]
+    data["radiators"][0]["ratings"] = list(ranges)
+    return data
+
+
+def test_rating_ranges_that_follow_each_other_at_an_exchange_are_valid() -> None:
+    config = load(
+        _ratings(
+            {"from": "2020-10-01", "to": "2025-03-09", "scale": "unit", "factor": "1.2"},
+            {"from": "2025-03-10", "scale": "unit", "factor": "0.9"},
+        )
+    )
+    radiator = config.radiators[0]
+    assert radiator.rating_on(radiator.devices[0].start).factor == Fraction("1.2")
+    assert radiator.rating_on(radiator.devices[1].start).factor == Fraction("0.9")
+
+
+def test_rating_ranges_that_overlap_are_refused() -> None:
+    assert errors(
+        _ratings(
+            {"from": "2020-10-01", "to": "2025-03-10", "scale": "unit", "factor": "1.2"},
+            {"from": "2025-03-10", "scale": "unit"},
+        )
+    ) == [
+        'Radiator "living_window" (radiators[0]), field "ratings[1].from": overlaps ratings[0], '
+        "which runs to 2025-03-10."
+    ]
+
+
+def test_rating_ranges_that_leave_a_gap_are_refused() -> None:
+    between = errors(
+        _ratings(
+            {"from": "2020-10-01", "to": "2025-03-08", "scale": "unit"},
+            {"from": "2025-03-10", "scale": "unit"},
+        )
+    )
+    assert between == [
+        'Radiator "living_window" (radiators[0]), field "ratings[1].from": leaves a gap after '
+        "ratings[0], which ends on 2025-03-08."
+    ]
+    at_the_end = errors(_ratings({"from": "2020-10-01", "to": "2025-03-09", "scale": "product"}))
+    assert at_the_end == [
+        'Radiator "living_window" (radiators[0]), field "ratings[0].to": leaves a gap after it; '
+        "the last range has no end (leave out `to`), so that every day of the allocator in service "
+        "has its scale and factor, known or not."
+    ]
+
+
+def test_a_rating_range_must_begin_at_a_devices_start_not_when_it_became_known() -> None:
+    found = errors(
+        _ratings(
+            {"from": "2020-10-01", "to": "2023-12-31"},
+            {"from": "2024-01-01", "scale": "unit", "factor": "1.1"},
+        )
+    )
+    assert found == [
+        'Radiator "living_window" (radiators[0]), field "ratings[1].from": 2024-01-01 is neither '
+        "the start of the radiator's first allocator (2020-10-01) nor the date of one of its "
+        "exchanges; a scale or factor is valid from the device's start, not from the day it "
+        "became known."
+    ]
+    late_start = errors(_ratings({"from": "2025-03-10", "scale": "unit"}))
+    assert any("leaves a gap: the first range must begin" in error for error in late_start)
+
+
+def test_bills_whose_periods_overlap_are_refused() -> None:
+    second = dict(BILL_2025, **{"from": "2025-06-01", "to": "2026-12-31", "allocators": []})
+    found = errors(config_data(bills=[BILL_2025, second]))
+    assert found == [
+        'Bill 2 (bills[1]), field "from": its period 2025-06-01 to 2026-12-31 overlaps the period '
+        "of bills[0] (2025-01-01 to 2025-12-31)."
+    ]
+
+
+def test_a_bill_ends_on_the_reference_date_and_names_known_allocators() -> None:
+    found = errors(
+        config_data(
+            bills=[
+                dict(
+                    BILL_2025,
+                    to="2025-11-30",
+                    allocators=[{"serial": "12345678", "rated_units": 10}],
+                )
+            ]
+        )
+    )
+    assert found == [
+        'Bill 1 (bills[0]), field "to": 2025-11-30 is not a reference date: a billing period ends '
+        "on the reference date (12-31).",
+        'Bill 1 (bills[0]), field "allocators[0].serial": "12345678" is not an allocator of any '
+        "radiator.",
+    ]
+
+
+def test_a_price_range_with_a_gap_is_refused() -> None:
+    prices = [
+        {"from": "2026-01-01", "to": "2026-06-30", "price_per_unit": "0.09", "source": "landlord"},
+        {"from": "2026-08-01", "price_per_unit": "0.1", "source": "metering_company"},
+    ]
+    assert errors(config_data(prices=prices)) == [
+        'Price 2 (prices[1]), field "from": leaves a gap after prices[0], which ends on '
+        "2026-06-30: no price would apply from 2026-07-01 to 2026-07-31."
+    ]
+    prices[1]["from"] = "2026-06-30"
+    assert "overlaps prices[0]" in errors(config_data(prices=prices))[0]
+    prices[1]["from"] = "2026-07-01"
+    assert len(load(config_data(prices=prices)).prices) == 2
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("02-30", '"02-30" is not a day of the year'),
+        ("13-01", '"13-01" is not a day of the year'),
+        ("02-29", '"02-29" is not a day of every year; use "02-28" or "03-01"'),
+        ("31.12.", 'must be a day of the year as "MM-DD", such as "12-31", but is "31.12."'),
+    ],
+)
+def test_a_reference_date_that_is_not_a_day_of_the_year_is_refused(
+    value: str, message: str
+) -> None:
+    assert errors(config_data(reference_date=value)) == [f'Field "reference_date": {message}.']
+
+
+def test_serial_numbers_are_text_and_unique() -> None:
+    data = config_data()
+    data["radiators"][0]["allocator"]["serial"] = 1234
+    data["radiators"][1]["allocator"]["serial"] = "90000003"
+    found = errors(data)
+    assert found[0].startswith(
+        'Radiator "living_window" (radiators[0]), field "allocator.serial": must be the serial '
+        'number in quotes, as on the display (for example "1234")'
+    )
+    assert any('"90000003" is already the serial number of another allocator' in e for e in found)
+
+
+def test_numbers_are_kept_exactly_as_written(tmp_path: Path) -> None:
+    path = tmp_path / "costs.yaml"
+    path.write_text(
+        "version: 1\nreference_date: '12-31'\nradiators:\n"
+        "  - id: r1\n    room: bedroom\n    allocator: {serial: '1', from: 2025-01-01}\n"
+        "    ratings: [{from: 2025-01-01, scale: unit, factor: 0.1}]\n"
+        "prices: [{from: 2025-01-01, price_per_unit: 0.0873, source: landlord}]\n",
+        encoding="utf-8",
+    )
+    config = load_file(path, HEATING_ROOMS)
+    assert config.radiators[0].ratings[0].factor == Fraction(1, 10)
+    assert config.prices[0].price_per_unit == Fraction(873, 10000)
+
+
+def test_unknown_fields_and_a_wrong_scale_are_named(tmp_path: Path) -> None:
+    data = with_factors(config_data(colour="blue"))
+    data["radiators"][2]["ratings"][0]["scale"] = "percent"
+    found = errors(data)
+    assert found[0].startswith('Field "colour": is not a known field; the known fields are:')
+    assert found[1] == (
+        'Radiator "bathroom_towel" (radiators[2]), field "ratings[0].scale": must be "unit", '
+        '"product" or left out while unknown, but is "percent".'
+    )
+
+
+def _write(tmp_path: Path, costs: str) -> tuple[Path, Path]:
+    heating = tmp_path / "heating.yaml"
+    heating.write_text(
+        "version: 1\nrooms:\n  - id: bedroom\n    name: Schlafzimmer\n"
+        "    trvs: [{entity: climate.schlafzimmer_heizung}]\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "costs.yaml"
+    path.write_text(costs, encoding="utf-8")
+    return path, heating
+
+
+VALID = (
+    "version: 1\nreference_date: '12-31'\nradiators:\n"
+    "  - id: r1\n    room: bedroom\n    allocator: {serial: '1', from: 2025-01-01}\n"
+)
+
+
+def test_the_validator_says_valid_and_exits_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(tmp_path, VALID)
+    assert main([str(path), "--heating", str(heating)]) == 0
+    assert capsys.readouterr().out == (
+        f"{path} is valid: version 1, 1 radiators, 1 allocators, 0 bills.\n"
+    )
+
+
+def test_the_validator_checks_rooms_against_the_heating_file_it_is_given(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(tmp_path, VALID.replace("room: bedroom", "room: kitchen"))
+    assert main([str(path), "--heating", str(heating)]) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == f"{path} is not valid (1 problem):"
+    assert err[1].startswith('Radiator "r1", field "room": "kitchen" is neither a room')
+
+
+def test_the_validator_without_a_heating_file_names_that(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, _heating = _write(tmp_path, VALID)
+    monkeypatch.chdir(tmp_path)
+    assert main([str(path)]) == 1
+    assert capsys.readouterr().err.splitlines()[1] == (
+        "The file cave/.applied/heating.yaml does not exist."
+    )
+
+
+def test_the_validator_called_wrongly_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([]) == 2
+    assert main(["a", "b"]) == 2
+    assert capsys.readouterr().err.startswith(
+        "Usage: python -m custom_components.cave_costs.validate"
+    )
