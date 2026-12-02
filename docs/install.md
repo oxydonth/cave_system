@@ -84,9 +84,14 @@ sudo ifup wlp2s0
 If it says `Operation not possible due to RF-kill`, Wi-Fi is switched off. Press the laptop's
 flight-mode key once (on a Lenovo IdeaPad it is F7, which works without a desktop) and run `ifup`
 again; Debian keeps that state across restarts. Where the key does nothing without a desktop,
-switch it on in software instead: `grep . /sys/class/rfkill/*/name` shows the entries, and
-writing `0` into the `soft` file of the one whose name ends in `wlan` (as root:
-`echo 0 > /sys/class/rfkill/rfkill0/soft` when that is `rfkill0`) unblocks it. Without `sudo`
+switch Wi-Fi on in software instead, as root; this unblocks every entry whose `type` is `wlan`
+(the card's own and the laptop's):
+
+```sh
+for d in /sys/class/rfkill/rfkill*; do [ "$(cat "$d/type")" = wlan ] && echo 0 > "$d/soft"; done
+```
+
+An entry whose `hard` file reads `1` is blocked by a hardware switch, which software cannot lift. Without `sudo`
 (a root password was set), run the commands as root after `su -`.
 
 **Settings for a server.** Run these once, after the installation, in a root shell: `sudo -i`
@@ -123,8 +128,9 @@ systemd-tmpfiles --create /etc/tmpfiles.d/cave-battery.conf
 
 That sets it now. At boot the line may run before the laptop's driver has loaded and is then
 skipped. On the tested machine the file read `1` after a restart, but whether the laptop kept the
-setting or the line set it was not established: `cat` the file after a restart, and if it reads
-`0`, run the `systemd-tmpfiles` line again.
+setting or the line set it was not established: `cat` the file after a restart. If it reads
+`0`, the line runs too early on that laptop; it then needs a udev rule that sets the file when the
+driver loads, which this guide does not cover.
 
 Then restart with `reboot`, and check that Wi-Fi came up by itself (`ip -4 addr`) and that
 `iw dev wlp2s0 get power_save` says `off`. The settings were made on a Lenovo IdeaPad
