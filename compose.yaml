@@ -87,7 +87,7 @@ services:
     logging: *logging
 
   zigbee2mqtt:
-    image: ghcr.io/koenkk/zigbee2mqtt:2.14.3
+    image: ghcr.io/koenkk/zigbee2mqtt:2.14.4
     # Only with a coordinator: set COMPOSE_PROFILES=zigbee in .env once it is connected.
     profiles: [zigbee]
     restart: unless-stopped
