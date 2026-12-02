@@ -15,9 +15,10 @@ trap 'rm -rf "${work}"' EXIT
 docker compose "$@" logs --no-color --no-log-prefix homeassistant 2>&1 |
   sed 's/\x1b\[[0-9;]*m//g' > "${work}/ha.log"
 
-# Log lines look like: 2026-11-15 12:00:00.000 ERROR (MainThread) [logger] message. If Home
-# Assistant changed that format the filter below would find nothing and pass without looking.
-line_format='^[0-9-]+ [0-9:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
+# Log lines look like: 2026-11-15 12:00:00.000+01:00 ERROR (MainThread) [logger] message (the
+# offset from UTC since Home Assistant 2026.11). If Home Assistant changed that format the filter
+# below would find nothing and pass without looking.
+line_format='^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
 lines=$(grep -cE "${line_format}" "${work}/ha.log" || true)
 if [ "${lines}" -lt 10 ]; then
   echo "::error::only ${lines} log lines match the expected format; has Home Assistant's log format changed?"
@@ -28,7 +29,7 @@ fi
 # traceback and nothing else: a large message to a browser that has just closed its connection
 # fails in a task of aiohttp's own whose exception nobody retrieves, and asyncio reports it as
 # "Task exception was never retrieved" (aio-libs/aiohttp issue 14060, open, in aiohttp 3.14.5 of
-# Home Assistant 2026.10.4). The browser is gone, so nothing is lost. The dashboard check closes
+# Home Assistant 2026.11.3). The browser is gone, so nothing is lost. The dashboard check closes
 # its pages while Home Assistant still sends; it showed on the ARM64 runner, in one run of two
 # (work package 20). A block is removed only if it is exactly that: the message line, then one
 # traceback, not chained to another, whose every frame is in aiohttp and one of them in its
@@ -55,7 +56,7 @@ awk '
     known = 0
     inblock = 0
   }
-  /^[0-9-]+ [0-9:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) / {
+  /^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) / {
     flush()
     if (index($0, " ERROR (") > 0 && ends_with($0, message)) {
       inblock = 1
@@ -98,7 +99,7 @@ allowed=(
 # error outside logging, and also one that Home Assistant attaches to a line of any level,
 # a WARNING logged with its exception included. That is stricter than ERROR alone, on purpose;
 # allow-list a traceback below, with its reason, if one is ever harmless.
-grep -E '^[0-9-]+ [0-9:.]+ (ERROR|CRITICAL) |^Traceback \(most recent call last\)' \
+grep -E '^[0-9-]+ [0-9:.+-]+ (ERROR|CRITICAL) |^Traceback \(most recent call last\)' \
   "${work}/ha.log" > "${work}/errors.log" || true
 for pattern in "${allowed[@]}"; do
   grep -vE "${pattern}" "${work}/errors.log" > "${work}/errors.next" || true

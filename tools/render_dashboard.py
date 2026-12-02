@@ -96,10 +96,10 @@ ALLOWED_BADGE_OPTIONS: dict[str, frozenset[str]] = {
 ALLOWED_ROW_OPTIONS = frozenset({"entity", "name", "icon", "secondary_info"})
 
 # The `name` of a card, row or badge is a text, or a name item (or a list of them) that the
-# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.10
-# (home-assistant-frontend 20260930.5, `formatEntityName`, used by entity rows, tiles and
-# badges) knows the item types entity, device, parent_device, area, floor and text; `entity` is
-# the entity's own name, without its device's.
+# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.11.3
+# (home-assistant-frontend 20261028.8, `computeEntityNameDisplay`, used by entity rows, tiles
+# and badges) knows the item types entity, device, parent_device, area, floor and text; `entity`
+# is the entity's own name, without its device's.
 ALLOWED_NAME_ITEM_OPTIONS: dict[str, frozenset[str]] = {
     "entity": frozenset({"type"}),
 }

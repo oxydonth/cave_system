@@ -1,7 +1,7 @@
 """A real Home Assistant, in-process and reachable over HTTP, for ``tools/bootstrap.py``.
 
 The tool talks to Home Assistant only through its HTTP and WebSocket APIs. These fixtures start
-the parts of Home Assistant 2026.10.4 that it uses (onboarding, auth, the config API, the schedule
+the parts of Home Assistant 2026.11.3 that it uses (onboarding, auth, the config API, the schedule
 helper) behind a real aiohttp server on 127.0.0.1, so the tool runs exactly as it does in the
 container, against the code that implements those endpoints. Only what would leave the machine
 is replaced: the MQTT broker check, the FRITZ!Box and the integrations' set-up of their entries.
@@ -24,7 +24,7 @@ import homeassistant.components.mqtt.config_flow  # noqa: F401 - imported for pa
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     MockModule,
     mock_integration,
@@ -172,10 +172,12 @@ async def home(
 
     with (
         patch("homeassistant.components.mqtt.config_flow.try_connection", try_connection),
-        patch("homeassistant.components.mqtt.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.mqtt.async_unload_entry", AsyncMock(return_value=True)),
+        patch("homeassistant.components.mqtt.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.mqtt.async_unload_entry", AsyncMock(return_value=None)),
         patch.object(hass.config_entries.flow, "async_init", _without_onboarding_flows(hass)),
     ):
+        # Since Home Assistant 2026.11 a built-in integration's set-up and unload return None;
+        # a boolean is reported as an error of the integration.
         yield result
         # Unloaded while the replaced set-up functions are still in place.
         for entry in hass.config_entries.async_entries():
@@ -269,10 +271,10 @@ async def fritz_box(
     with (
         patch("homeassistant.components.fritzbox.config_flow.Fritzhome", smarthome),
         patch("homeassistant.components.fritz.config_flow.FritzConnection", tools),
-        patch("homeassistant.components.fritzbox.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritz.async_setup_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritzbox.async_unload_entry", AsyncMock(return_value=True)),
-        patch("homeassistant.components.fritz.async_unload_entry", AsyncMock(return_value=True)),
+        patch("homeassistant.components.fritzbox.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritz.async_setup_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritzbox.async_unload_entry", AsyncMock(return_value=None)),
+        patch("homeassistant.components.fritz.async_unload_entry", AsyncMock(return_value=None)),
     ):
         yield MagicMock(smarthome=smarthome, tools=tools)
         for domain in ("fritz", "fritzbox"):

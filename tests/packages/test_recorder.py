@@ -20,7 +20,7 @@ from homeassistant.components.trace.util import async_list_traces
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_STATE_CHANGED, MATCH_ALL
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entityfilter import convert_include_exclude_filter
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant.common import async_mock_service
 
 from tests.packages.helpers import advance, load_package, set_helper
 

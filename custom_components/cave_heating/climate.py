@@ -60,7 +60,7 @@ class RoomClimate(RoomEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_min_temp = MIN_TEMPERATURE
     _attr_max_temp = MAX_TEMPERATURE
     _attr_target_temperature_step = TEMPERATURE_STEP
@@ -103,7 +103,7 @@ class RoomClimate(RoomEntity, ClimateEntity):
         return HVACAction.HEATING if room.heating_action else HVACAction.IDLE
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """The outcome of rows 4 to 7, also while the radiators are off."""
         room = self.room
         return room.decision.target if room and room.decision else None
@@ -115,7 +115,7 @@ class RoomClimate(RoomEntity, ClimateEntity):
         return room.decision.preset.value if room and room.decision else None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """The room sensor, or the average of the thermostats' own readings."""
         room = self.room
         return room.temperature if room else None

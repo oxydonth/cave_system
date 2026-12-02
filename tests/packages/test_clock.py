@@ -18,7 +18,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import RANDOM_MICROSECOND_MAX, RANDOM_MICROSECOND_MIN
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import get_scheduled_timer_handles
+from pytest_homeassistant.common import get_scheduled_timer_handles
 
 from tests.packages.helpers import START, advance, check_clock, load_package
 

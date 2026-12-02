@@ -462,7 +462,7 @@ async def test_taking_a_box_down_that_is_down_keeps_it_down(fritz: Box) -> None:
 async def test_home_assistant_while_the_box_is_down_and_after(
     hass: HomeAssistant, simulated_home: Any, freezer: Any
 ) -> None:
-    """What Home Assistant 2026.10.4's fritzbox integration does with a box that restarts.
+    """What Home Assistant 2026.11.3's fritzbox integration does with a box that restarts.
 
     coordinator.py, _async_update_data: a ConnectionError of the poll schedules a reload of the
     entry "to ensure proper re-login". The reload unloads the entry, which leaves every entity

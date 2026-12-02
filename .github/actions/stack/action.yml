@@ -115,10 +115,11 @@ runs:
           sed 's/\x1b\[[0-9;]*m//g' > "${RUNNER_TEMP}/ha.log"
         grep -E 'Setting up cave_heating$' "${RUNNER_TEMP}/ha.log"
 
-        # Log lines look like: 2026-11-15 12:00:00.000 ERROR (MainThread) [logger] message.
-        # If Home Assistant changed that format, the error filter below would find nothing
-        # and pass without looking, so insist that the format is still recognised.
-        line_format='^[0-9-]+ [0-9:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
+        # Log lines look like: 2026-11-15 12:00:00.000+01:00 ERROR (MainThread) [logger] message
+        # (the offset from UTC since Home Assistant 2026.11). If Home Assistant changed that
+        # format, the error filter below would find nothing and pass without looking, so insist
+        # that the format is still recognised.
+        line_format='^[0-9-]+ [0-9:.+-]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) '
         lines=$(grep -cE "${line_format}" "${RUNNER_TEMP}/ha.log" || true)
         if [ "${lines}" -lt 10 ]; then
           echo "::error::only ${lines} log lines match the expected format; has Home Assistant's log format changed?"
@@ -135,7 +136,7 @@ runs:
           '^$'
         )
 
-        grep -E '^[0-9-]+ [0-9:.]+ (ERROR|CRITICAL) ' "${RUNNER_TEMP}/ha.log" > "${RUNNER_TEMP}/errors.log" || true
+        grep -E '^[0-9-]+ [0-9:.+-]+ (ERROR|CRITICAL) ' "${RUNNER_TEMP}/ha.log" > "${RUNNER_TEMP}/errors.log" || true
         for pattern in "${allowed[@]}"; do
           grep -vE "${pattern}" "${RUNNER_TEMP}/errors.log" > "${RUNNER_TEMP}/errors.next" || true
           mv "${RUNNER_TEMP}/errors.next" "${RUNNER_TEMP}/errors.log"

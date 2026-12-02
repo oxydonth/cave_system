@@ -17,7 +17,7 @@ def test_the_runtime_path_imports_neither_home_assistant_nor_pytest() -> None:
         "import sys\n"
         "import cave_sim.__main__, cave_sim.zigbee.record, cave_sim.zigbee.fixtures\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in "
-        "('homeassistant', 'pytest', 'pytest_homeassistant_custom_component', '_pytest'))\n"
+        "('homeassistant', 'pytest', 'pytest_homeassistant', '_pytest'))\n"
         "print(','.join(bad))\n"
     )
     result = subprocess.run(

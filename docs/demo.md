@@ -136,7 +136,7 @@ in through the login form as the demo's owner, opens `/cave-heating/rooms` and
 fails if any card shows an error. It first waits until the page has rendered: every card of the
 dashboard configuration is on the page, each room's thermostat card shows the live state of its
 room thermostat with a temperature, and the maintenance cards show their results. Then it looks
-for what the frontend (version 20260930.5, the one Home Assistant 2026.10.4 requires) shows for a
+for what the frontend (version 20261028.8, the one Home Assistant 2026.11.3 requires) shows for a
 failed card: `hui-error-card` (an unknown card type or a rejected configuration), `hui-warning` (an
 entity that does not exist), the error badges and sections, and an error alert of the markdown
 card (a template that failed).
