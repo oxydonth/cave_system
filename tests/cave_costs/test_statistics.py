@@ -91,7 +91,8 @@ async def test_a_corrected_past_reading_rewrites_the_statistics_after_it(
     await start_costs(hass, config_data())
     await readings(hass)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
-    february = next(r for r in entry.runtime_data.ledger.readings if r.time == at(2026, 2, 1, 18, 5))
+    ledger = entry.runtime_data.ledger
+    february = next(r for r in ledger.readings if r.time == at(2026, 2, 1, 18, 5))
     await call(hass, "correct_reading", radiator="living_window", reading_id=february.id, value=300)
     assert await statistics(hass) == [
         (at(2026, 1, 1, 9), 30.0, 0.0),

@@ -21,6 +21,7 @@ CONTAINER_TOOLS = "/cave/tools"
 # runs it for the home and `demo` for the demo's own state (concept sections 4.2 and 4.5).
 GENERATOR = f"{CONTAINER_TOOLS}/render_dashboard.py"
 APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/heating.yaml"
+COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 
 
@@ -79,6 +80,17 @@ class Paths:
     def heating_applied(self) -> Path:
         """``cave/.applied/heating.yaml``: the last version that passed validation."""
         return self.ha_config / "cave" / ".applied" / "heating.yaml"
+
+    @property
+    def costs(self) -> Path:
+        """``cave/costs.yaml``: the cost configuration, as edited; optional (concept 15.9)."""
+        return self.ha_config / "cave" / "costs.yaml"
+
+    @property
+    def costs_applied(self) -> Path:
+        """``cave/.applied/costs.yaml``: the last version that passed validation; only in a home
+        with costs."""
+        return self.ha_config / "cave" / ".applied" / "costs.yaml"
 
     @property
     def dashboard(self) -> Path:

@@ -92,6 +92,14 @@ def _validate_snapshot(ctx: Context, content: bytes, label: str) -> tuple[Result
     return result, tuple(line for line in lines if line.strip())
 
 
+def validate_bytes(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
+    """Validate exactly ``content``, naming it ``label`` in the messages; nothing is stored.
+
+    ``apply`` validates ``heating.yaml`` this way first, then ``costs.yaml`` against the same
+    bytes, and stores both only when both are valid."""
+    return _validate_snapshot(ctx, content, label)
+
+
 def validation_result(ctx: Context, source: Path | None = None) -> tuple[Result, tuple[str, ...]]:
     """Like ``validate``, but returns the validator's ``Result`` itself, for callers that must
     tell a rejection (exit status 1 from a validator that ran) from a validator that could not

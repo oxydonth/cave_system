@@ -5,7 +5,8 @@ Assistant's own check (compose.yaml) needs its frontend to answer and the line "
 initialized" in its log, so it is not healthy while it is still starting; it cannot tell recovery
 mode from normal operation without a login. If the script token exists, additionally
 ``GET /api/config`` returns 200 and reports ``state`` RUNNING, neither ``recovery_mode`` nor
-``safe_mode``, and ``cave_heating`` among its ``components``.
+``safe_mode``, and ``cave_heating`` among its ``components``; while costs are configured (the
+applied ``cave/.applied/costs.yaml`` exists), ``cave_costs`` as well.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from .context import Context
 
 HEATING_COMPONENT = "cave_heating"
+COSTS_COMPONENT = "cave_costs"
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
 
@@ -121,8 +123,11 @@ def _check_api(ctx: Context) -> list[str]:
         )
     if config.get("recovery_mode") or config.get("safe_mode"):
         problems.append("Home Assistant is in recovery or safe mode: its configuration is broken")
-    if HEATING_COMPONENT not in config.get("components", []):
+    components = config.get("components", [])
+    if HEATING_COMPONENT not in components:
         problems.append(f"Home Assistant has not set up {HEATING_COMPONENT}")
+    if ctx.paths.costs_applied.is_file() and COSTS_COMPONENT not in components:
+        problems.append(f"Home Assistant has not set up {COSTS_COMPONENT}")
     return problems
 
 

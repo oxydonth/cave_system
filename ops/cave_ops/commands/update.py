@@ -7,7 +7,8 @@ Concept section 9, in this order, holding the lock of section 4.5:
 2. **Before anything is touched:** the running stack must be healthy; the checkout must have no
    local changes; there must be room for the snapshot. The new release is exported into
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
-   configuration and the applied ``heating.yaml`` are validated by that release in its image.
+   configuration, the applied ``heating.yaml`` and, in a home with costs, the applied
+   ``costs.yaml`` are validated by that release in its image.
    A failure here costs no downtime.
 3. **The switch:** stop the stack, snapshot the state, check out the release, start it, wait for
    healthy.
@@ -38,7 +39,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 
-from .. import alert
+from .. import alert, costs
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -587,6 +588,17 @@ class _Update:
                 "validator",
                 messages,
             )
+        if ctx.paths.costs_applied.is_file():
+            ctx.say(f"Validating the applied costs.yaml with {tag} ...")
+            validated, messages = costs.validation_result(release_ctx)
+            if not validated.ok:
+                return self.check_failed(
+                    tag,
+                    validated,
+                    "it does not accept the applied costs.yaml",
+                    "costs validator",
+                    messages,
+                )
         return None
 
     def check_failed(
@@ -613,9 +625,10 @@ class _Update:
         lines = list(messages) if messages else [line.strip() for line in output.splitlines()]
         lines = [line.strip() for line in lines if line.strip()]
         detail = " / ".join(lines[-10:]) or "no message"
-        if what == "validator":
+        if what in ("validator", "costs validator"):
+            edited = "cave/heating.yaml" if what == "validator" else "cave/costs.yaml"
             advice = (
-                "Adapt cave/heating.yaml as the messages say, run `sudo -u cave ./cave apply`, "
+                f"Adapt {edited} as the messages say, run `sudo -u cave ./cave apply`, "
                 "then `sudo ./cave update --force`."
             )
         else:
