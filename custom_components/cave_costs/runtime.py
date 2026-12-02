@@ -1,0 +1,692 @@
+"""The cost integration at run time: the stored readings, the report, the reminders and the
+long-term statistics.
+
+Everything it computes comes from the pure modules (``report.py`` and below); this module only
+keeps the ledger in Home Assistant's storage (rule K10), writes the statistics, and talks to the
+phone and to persistent notifications (rule K11, concept section 15.3). It calls no service of
+the heating, of a thermostat or of any other device (rule K1): its only service calls are the
+notify action named in ``input_text.cave_notify_service`` and ``persistent_notification``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, tzinfo
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import model, report
+from .const import (
+    ACTION_LATER,
+    ACTION_READING,
+    ACTION_REFERENCE,
+    APPLIED_FILE_PARTS,
+    DOMAIN,
+    HEATING_APPLIED_PARTS,
+    POSTPONE,
+    REMINDER_CHECK_INTERVAL,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    VIEW_PATH,
+)
+from .entity import plan
+from .ledger import Ledger, Outcome, as_fraction
+from .schema import ConfigError, CostsConfig, heating_rooms, load_file, read_file
+
+_LOGGER = logging.getLogger(__name__)
+
+type CostsConfigEntry = ConfigEntry[CostsRuntime]
+
+ISSUE_FILE_INVALID = "applied_file_invalid"
+NOTIFY_HELPER = "input_text.cave_notify_service"
+MOBILE_APP_ACTION = "mobile_app_notification_action"
+REMINDER_ID = "cave_costs_readings_due"
+REFERENCE_ID = "cave_costs_reference_{radiator}"
+
+
+def statistic_id(radiator_id: str) -> str:
+    """The long-term statistic of a radiator's readings (concept section 15.9)."""
+    return f"{DOMAIN}:{radiator_id}_units"
+
+
+@dataclass(frozen=True, slots=True)
+class FileResult:
+    """The applied copy as read: a configuration, nothing (no costs), or the problems."""
+
+    config: CostsConfig | None
+    errors: tuple[str, ...] = ()
+
+
+def read_applied(config_dir: Path) -> FileResult:
+    """Read and validate the applied copy against the applied heating.yaml. Blocking.
+
+    A missing file is a home without costs, not a problem. Never raises.
+    """
+    path = config_dir.joinpath(*APPLIED_FILE_PARTS)
+    if not path.is_file():
+        return FileResult(None)
+    try:
+        heating = config_dir.joinpath(*HEATING_APPLIED_PARTS)
+        rooms = heating_rooms(read_file(heating)) if heating.is_file() else {}
+        return FileResult(load_file(path, rooms))
+    except ConfigError as err:
+        return FileResult(None, tuple(err.errors))
+    except Exception as err:  # reported as a repair notice, never raised
+        _LOGGER.exception("Reading %s failed", path)
+        return FileResult(None, (f"The file {path} cannot be read: {err!r}.",))
+
+
+def parse_reply(text: object) -> Fraction | None:
+    """A value typed into the phone: digits, with a decimal point or comma."""
+    if not isinstance(text, str):
+        return None
+    cleaned = text.strip().replace(" ", "").replace(",", ".")
+    try:
+        value = Fraction(cleaned)
+    except ValueError, ZeroDivisionError:
+        return None
+    return value if "/" not in cleaned else None
+
+
+@dataclass
+class Memory:
+    """What the reminders remember, stored with the ledger."""
+
+    sent: dict[str, str] = field(default_factory=dict)
+    """Radiator to the month its phone notification was sent for."""
+    postponed: dict[str, str] = field(default_factory=dict)
+    """Radiator to when a postponed notification is due again."""
+    refused: dict[str, str] = field(default_factory=dict)
+    """Radiator to why a value answered on the phone could not be recorded."""
+    shown: list[str] = field(default_factory=list)
+    """The radiators the persistent reminder lists."""
+    shown_month: str | None = None
+    references: list[str] = field(default_factory=list)
+    """The radiators with a persistent request for a reference-date value."""
+    weeks: list[str | None] = field(default_factory=lambda: [None, None])
+
+
+async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> CostsRuntime:
+    """Read the applied file and the storage, raise or clear the repair notice."""
+    result = await hass.async_add_executor_job(read_applied, Path(hass.config.config_dir))
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_INVALID)
+    if result.errors:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_FILE_INVALID,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_FILE_INVALID,
+            translation_placeholders={
+                "path": hass.config.path(*APPLIED_FILE_PARTS),
+                "errors": "\n".join(f"- {error}" for error in result.errors),
+            },
+        )
+    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    stored = await store.async_load() or {}
+    runtime = CostsRuntime(hass, entry, store, stored, result.config)
+    runtime.remove_stale_entities()
+    runtime.refresh()
+    return runtime
+
+
+class CostsRuntime:
+    """The ledger, the report and the reminders of one configuration."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: CostsConfigEntry,
+        store: Store[dict[str, Any]],
+        stored: dict[str, Any],
+        config: CostsConfig | None,
+    ) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.store = store
+        self.config = config
+        self.ledger = Ledger.from_json(stored.get("ledger"))
+        memory = stored.get("memory") or {}
+        self.memory = Memory(
+            sent=dict(memory.get("sent", {})),
+            postponed=dict(memory.get("postponed", {})),
+            refused=dict(memory.get("refused", {})),
+            shown=list(memory.get("shown", [])),
+            shown_month=memory.get("shown_month"),
+            references=list(memory.get("references", [])),
+            weeks=list(memory.get("weeks", [None, None])),
+        )
+        self.report: report.Report | None = None
+        self.form_radiator: str | None = config.radiators[0].id if config else None
+        self.form_value: float | None = None
+        self.form_reference: float | None = None
+        self._listeners: list[Callable[[], None]] = []
+        self._unsubscribe: list[Callable[[], None]] = []
+        self._day: date | None = None
+        self._tick_lock = asyncio.Lock()
+
+    # --- basics ---------------------------------------------------------------------------------
+
+    @property
+    def tz(self) -> tzinfo:
+        return dt_util.get_default_time_zone()
+
+    @property
+    def weeks(self) -> tuple[date | None, date | None]:
+        first, second = [*self.memory.weeks, None, None][:2]
+        return (
+            date.fromisoformat(first) if first else None,
+            date.fromisoformat(second) if second else None,
+        )
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            self._listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def remove_stale_entities(self) -> None:
+        """Drop registry entries of entities the applied configuration no longer has."""
+        registry = er.async_get(self.hass)
+        wanted = {(item.platform, item.key) for item in plan(self.config)}
+        for registered in er.async_entries_for_config_entry(registry, self.entry.entry_id):
+            if (registered.domain, registered.unique_id) not in wanted:
+                registry.async_remove(registered.entity_id)
+
+    @callback
+    def refresh(self) -> None:
+        """Compute the report again and show it."""
+        if self.config is None:
+            self.report = None
+        else:
+            now = dt_util.utcnow()
+            self._day = now.astimezone(self.tz).date()
+            problems = [
+                f"{self._name(radiator)}: a value answered on the phone could not be recorded: "
+                f"{reason}"
+                for radiator, reason in self.memory.refused.items()
+            ]
+            self.report = report.build(
+                self.config, self.ledger, now, self.tz, weeks=self.weeks, extra_problems=problems
+            )
+        for listener in list(self._listeners):
+            listener()
+
+    def _name(self, radiator_id: str) -> str:
+        radiator = self.config.radiator(radiator_id) if self.config else None
+        return radiator.name if radiator else radiator_id
+
+    async def _save(self) -> None:
+        memory = self.memory
+        await self.store.async_save(
+            {
+                "ledger": self.ledger.to_json(),
+                "memory": {
+                    "sent": memory.sent,
+                    "postponed": memory.postponed,
+                    "refused": memory.refused,
+                    "shown": memory.shown,
+                    "shown_month": memory.shown_month,
+                    "references": memory.references,
+                    "weeks": memory.weeks,
+                },
+            }
+        )
+
+    # --- start and stop -------------------------------------------------------------------------
+
+    @callback
+    def async_start(self) -> None:
+        if self.config is None:
+            return
+        self._unsubscribe.append(
+            async_track_time_interval(self.hass, self._async_tick, REMINDER_CHECK_INTERVAL)
+        )
+        self._unsubscribe.append(
+            self.hass.bus.async_listen(MOBILE_APP_ACTION, self._async_on_action)
+        )
+        if self.hass.state is CoreState.running:
+            self.entry.async_create_background_task(
+                self.hass, self._async_started(), f"{DOMAIN} start"
+            )
+        else:
+            self._unsubscribe.append(
+                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._async_on_started)
+            )
+
+    async def _async_on_started(self, _event: Event) -> None:
+        await self._async_started()
+
+    async def _async_started(self) -> None:
+        await self.async_rebuild_statistics()
+        await self._async_tick()
+
+    async def async_stop(self) -> None:
+        for unsubscribe in self._unsubscribe:
+            unsubscribe()
+        self._unsubscribe.clear()
+        await self._save()
+
+    # --- entering readings ----------------------------------------------------------------------
+
+    def _require_config(self) -> CostsConfig:
+        if self.config is None:
+            raise ConfigError(["no cost configuration is applied (cave/costs.yaml)"])
+        return self.config
+
+    async def async_record(
+        self,
+        radiator: str,
+        value: object,
+        *,
+        at: datetime | None = None,
+        source: str = "dashboard",
+        reference_value: object = None,
+        check_value: str | None = None,
+        asked_for: str | None = None,
+    ) -> Outcome:
+        config = self._require_config()
+        outcome = self.ledger.record(
+            config,
+            radiator,
+            at or dt_util.utcnow(),
+            as_fraction(value),
+            source,
+            now=dt_util.utcnow(),
+            tz=self.tz,
+            reference_value=None if reference_value is None else as_fraction(reference_value),
+            check_value=check_value,
+            asked_for=asked_for,
+        )
+        await self._after(radiator, outcome)
+        return outcome
+
+    async def async_correct(
+        self,
+        radiator: str,
+        *,
+        reading_id: int | None = None,
+        value: object = None,
+        reference_value: object = None,
+    ) -> Outcome:
+        config = self._require_config()
+        outcome = self.ledger.correct(
+            config,
+            radiator,
+            now=dt_util.utcnow(),
+            tz=self.tz,
+            reading_id=reading_id,
+            value=None if value is None else as_fraction(value),
+            reference_value=None if reference_value is None else as_fraction(reference_value),
+        )
+        await self._after(radiator, outcome)
+        return outcome
+
+    async def async_confirm(self, radiator: str) -> Outcome:
+        self._require_config()
+        outcome = self.ledger.confirm(radiator, now=dt_util.utcnow())
+        await self._after(radiator, outcome)
+        return outcome
+
+    async def async_record_monthly(self, month: str, units: object, kwh: object) -> None:
+        self._require_config()
+        self.ledger.record_monthly(
+            month,
+            None if units is None else as_fraction(units),
+            None if kwh is None else as_fraction(kwh),
+            now=dt_util.utcnow(),
+        )
+        await self._save()
+        self.refresh()
+
+    async def _after(self, radiator: str, outcome: Outcome) -> None:
+        if outcome.status == "refused":
+            return
+        self.memory.refused.pop(radiator, None)
+        await self._save()
+        self.refresh()
+        await self.async_write_statistics([radiator])
+        await self._async_tick()
+
+    async def async_set_week(self, which: int, value: date) -> None:
+        self.memory.weeks[which] = value.isoformat()
+        await self._save()
+        self.refresh()
+
+    # --- long-term statistics (rule K10) --------------------------------------------------------
+
+    def _recording(self) -> bool:
+        return "recorder" in self.hass.config.components and self.report is not None
+
+    async def async_write_statistics(self, radiators: list[str]) -> None:
+        """Write a radiator's statistics anew from the ledger: cleared, then every point."""
+        if not self._recording():
+            return
+        from homeassistant.components.recorder import get_instance
+
+        instance = get_instance(self.hass)
+        await instance.async_db_ready
+        for radiator in radiators:
+            instance.async_clear_statistics([statistic_id(radiator)])
+            self._add_statistics(radiator)
+
+    def _add_statistics(self, radiator: str) -> None:
+        from homeassistant.components.recorder.models import (
+            StatisticData,
+            StatisticMeanType,
+            StatisticMetaData,
+        )
+        from homeassistant.components.recorder.statistics import (
+            async_add_external_statistics,
+        )
+
+        assert self.report is not None  # noqa: S101  (checked by _recording)
+        points = model.statistic_points(self.report.chains[radiator])
+        if not points:
+            return
+        metadata = StatisticMetaData(
+            mean_type=StatisticMeanType.NONE,
+            has_sum=True,
+            name=f"{self._name(radiator)} units",
+            source=DOMAIN,
+            statistic_id=statistic_id(radiator),
+            unit_class=None,
+            unit_of_measurement="units",
+        )
+        async_add_external_statistics(
+            self.hass,
+            metadata,
+            [
+                StatisticData(start=point.hour, state=float(point.state), sum=float(point.total))
+                for point in points
+            ],
+        )
+
+    async def async_rebuild_statistics(self) -> None:
+        """Write the statistics of every radiator whose statistics are missing (rule K10)."""
+        if not self._recording() or self.config is None:
+            return
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import (
+            get_last_statistics,
+        )
+
+        instance = get_instance(self.hass)
+        await instance.async_db_ready
+        for radiator in self.config.radiators:
+            identifier = statistic_id(radiator.id)
+            found = await instance.async_add_executor_job(
+                get_last_statistics, self.hass, 1, identifier, False, {"sum"}
+            )
+            if not found.get(identifier):
+                self._add_statistics(radiator.id)
+
+    # --- reminders (rule K11, concept section 15.3) ---------------------------------------------
+
+    def notify_target(self) -> str | None:
+        """The companion app's notify action in the helper, the only kind that carries actions."""
+        if self.config is None or self.config.readings_by == "dashboard":
+            return None
+        state = self.hass.states.get(NOTIFY_HELPER)
+        given = state.state.strip() if state is not None else ""
+        if given in ("", "unknown", "unavailable"):
+            return None
+        full = given if "." in given else f"notify.{given}"
+        return full if full.startswith("notify.mobile_app_") and len(full) > 18 else None
+
+    async def _async_tick(self, _now: datetime | None = None) -> None:
+        """Send what is due, take back what is answered; one check at a time."""
+        async with self._tick_lock:
+            await self._async_check_reminders()
+
+    async def _async_check_reminders(self) -> None:
+        if self.config is None or self.report is None:
+            return
+        now = dt_util.utcnow()
+        if now.astimezone(self.tz).date() != self._day:
+            self.refresh()
+        assert self.report is not None  # noqa: S101  (refresh keeps it with a configuration)
+        due = report.due_radiators(self.config, self.ledger, now, self.tz)
+        local = now.astimezone(self.tz)
+        month = f"{local.year:04d}-{local.month:02d}"
+        target = self.notify_target()
+        changed = False
+        if target is not None:
+            if self.memory.shown:
+                persistent_notification.async_dismiss(self.hass, REMINDER_ID)
+                self.memory.shown = []
+                changed = True
+            for radiator in due:
+                again = self.memory.postponed.get(radiator)
+                if again is not None and datetime.fromisoformat(again) > now:
+                    continue
+                if again is None and self.memory.sent.get(radiator) == month:
+                    continue
+                self.memory.sent[radiator] = month
+                self.memory.postponed.pop(radiator, None)
+                changed = True
+                await self._send_request(target, radiator, month)
+            for radiator in [r for r in self.memory.postponed if r not in due]:
+                del self.memory.postponed[radiator]  # answered meanwhile
+                changed = True
+        elif due != self.memory.shown or (due and self.memory.shown_month != month):
+            self.memory.shown_month = month
+            if due:
+                persistent_notification.async_create(
+                    self.hass,
+                    self._reminder_text(due, now),
+                    "Heating costs: readings due",
+                    REMINDER_ID,
+                )
+            else:
+                persistent_notification.async_dismiss(self.hass, REMINDER_ID)
+            self.memory.shown = list(due)
+            changed = True
+        changed |= self._persistent_references(target)
+        if changed:
+            await self._save()
+
+    def _persistent_references(self, target: str | None) -> bool:
+        """Without a phone: one persistent request per radiator whose reference-date value is
+        missing; taken back once it is entered."""
+        assert self.report is not None  # noqa: S101
+        needed = [
+            radiator
+            for radiator, shown in self.report.radiators.items()
+            if shown.attributes.get("reference_value_needed")
+        ]
+        wanted = [] if target is not None else needed
+        changed = False
+        for radiator in self.memory.references:
+            if radiator not in wanted:
+                persistent_notification.async_dismiss(
+                    self.hass, REFERENCE_ID.format(radiator=radiator)
+                )
+                changed = True
+        for radiator in wanted:
+            if radiator not in self.memory.references:
+                days = ", ".join(
+                    self.report.radiators[radiator].attributes["reference_value_needed"]
+                )
+                persistent_notification.async_create(
+                    self.hass,
+                    f"{self._name(radiator)}: the reading after the reference date ({days}) needs "
+                    'the reference-date value, the one the display shows after "M". Enter it '
+                    f"with the form on the costs view: [Enter it]({VIEW_PATH}).",
+                    "Heating costs: reference-date value",
+                    REFERENCE_ID.format(radiator=radiator),
+                )
+                changed = True
+        self.memory.references = wanted
+        return changed
+
+    def _old_reading(self, radiator: str, now: datetime) -> date | None:
+        """The day of the radiator's last reading when that is more than a month ago (K10)."""
+        latest = self.ledger.latest(radiator)
+        if latest is not None and now - latest.time > timedelta(days=31):
+            return latest.time.astimezone(self.tz).date()
+        return None
+
+    def _reminder_text(self, due: list[str], now: datetime) -> str:
+        lines = "\n".join(
+            f"- {self._name(radiator)}"
+            + (f" (last read on {day})" if (day := self._old_reading(radiator, now)) else "")
+            for radiator in due
+        )
+        return (
+            "Note the current value of each allocator (the value without a letter, shown for two "
+            "seconds) and enter it on the costs view: "
+            f"[Enter the readings]({VIEW_PATH}).\n\n{lines}"
+        )
+
+    def _device_serial(self, radiator: str) -> str:
+        assert self.config is not None  # noqa: S101
+        found = self.config.radiator(radiator)
+        device = found.device_on(dt_util.now(self.tz).date()) if found else None
+        return device.serial if device else "?"
+
+    async def _notify(self, target: str, title: str, message: str, data: dict[str, Any]) -> None:
+        domain, service = target.split(".", 1)
+        try:
+            await self.hass.services.async_call(
+                domain, service, {"title": title, "message": message, "data": data}, blocking=True
+            )
+        except Exception:  # a wrong helper or an app that went away must not stop anything
+            _LOGGER.warning("Sending the reading request to %s failed", target, exc_info=True)
+
+    def _actions(self, radiator: str, month: str) -> list[dict[str, str]]:
+        return [
+            {
+                "action": f"{ACTION_READING}{radiator}|{month}",
+                "title": "Enter the value",
+                "behavior": "textInput",
+                "textInputButtonTitle": "Save",
+                "textInputPlaceholder": "Current value",
+            },
+            {"action": f"{ACTION_LATER}{radiator}|{month}", "title": "Later"},
+        ]
+
+    async def _send_request(
+        self, target: str, radiator: str, month: str, why: str | None = None
+    ) -> None:
+        message = (
+            f"{self._name(radiator)}: note the current value of the allocator "
+            f"{self._device_serial(radiator)}, the value without a letter."
+        )
+        if day := self._old_reading(radiator, dt_util.utcnow()):
+            message = f"{message} Its last reading is from {day}."
+        if why:
+            message = f"Not recorded: {why}. {message}"
+        await self._notify(
+            target,
+            "Heating costs: reading",
+            message,
+            {"tag": f"cave_costs_{radiator}", "actions": self._actions(radiator, month)},
+        )
+
+    async def _async_on_action(self, event: Event) -> None:
+        action = str(event.data.get("action", ""))
+        for prefix in (ACTION_READING, ACTION_LATER, ACTION_REFERENCE):
+            if action.startswith(prefix):
+                break
+        else:
+            return
+        radiator, _sep, argument = action.removeprefix(prefix).partition("|")
+        if self.config is None or self.config.radiator(radiator) is None:
+            return
+        target = self.notify_target()
+        if prefix == ACTION_LATER:
+            self.memory.postponed[radiator] = (dt_util.utcnow() + POSTPONE).isoformat()
+            await self._save()
+            return
+        value = parse_reply(event.data.get("reply_text"))
+        typed = event.time_fired
+        if value is None:
+            outcome = Outcome("refused", f'"{event.data.get("reply_text") or ""}" is not a number')
+        elif prefix == ACTION_READING:
+            outcome = await self.async_record(
+                radiator, value, at=typed, source="phone", asked_for=argument or None
+            )
+        else:
+            reading_id = int(argument) if argument.isdigit() else None
+            outcome = await self.async_correct(
+                radiator, reading_id=reading_id, reference_value=value
+            )
+        await self._answer(target, radiator, prefix, argument, outcome)
+
+    async def _answer(
+        self, target: str | None, radiator: str, prefix: str, argument: str, outcome: Outcome
+    ) -> None:
+        """Tell the phone what became of the value: taken back, held, or refused and why."""
+        if outcome.status == "refused":
+            self.memory.refused[radiator] = outcome.reason
+            await self._save()
+            self.refresh()
+            if target is None:
+                return
+            if prefix == ACTION_REFERENCE:
+                await self._send_reference(target, radiator, argument, outcome.reason)
+            else:
+                await self._send_request(target, radiator, argument, outcome.reason)
+            return
+        if target is None:
+            return
+        await self._notify(
+            target, "clear_notification", "clear_notification", {"tag": f"cave_costs_{radiator}"}
+        )
+        if outcome.status == "held":
+            await self._notify(
+                target,
+                "Heating costs: reading held",
+                f"{self._name(radiator)}: {outcome.reason}. Confirm or correct it on the costs "
+                "view.",
+                {"tag": f"cave_costs_{radiator}", "url": VIEW_PATH, "clickAction": VIEW_PATH},
+            )
+        elif outcome.needs_reference and outcome.reading is not None:
+            await self._send_reference(target, radiator, str(outcome.reading.id))
+
+    async def _send_reference(
+        self, target: str, radiator: str, reading_id: str, why: str | None = None
+    ) -> None:
+        message = (
+            f"{self._name(radiator)}: a reference date lies between this reading and the one "
+            'before. Enter the reference-date value, the one the display shows after "M".'
+        )
+        if why:
+            message = f"Not recorded: {why}. {message}"
+        await self._notify(
+            target,
+            "Heating costs: reference-date value",
+            message,
+            {
+                "tag": f"cave_costs_{radiator}",
+                "actions": [
+                    {
+                        "action": f"{ACTION_REFERENCE}{radiator}|{reading_id}",
+                        "title": "Enter the value",
+                        "behavior": "textInput",
+                        "textInputButtonTitle": "Save",
+                        "textInputPlaceholder": "Reference-date value",
+                    }
+                ],
+            },
+        )

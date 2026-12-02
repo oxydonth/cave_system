@@ -3,7 +3,7 @@
 Local-first home automation on Home Assistant, heating first. Read [docs/concept.md](docs/concept.md)
 (what and why) and [docs/work-packages.md](docs/work-packages.md) (how it is split and delivered)
 before changing anything. Do not edit either to make your work fit; describe a mismatch in the pull request.
-The exception is a contract change (the names in concept sections 4.1, 4.2, 4.4, 4.5, 5.1 and 5.2), which
+The exception is a contract change (the names in concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2 and 15.9), which
 updates the concept in the same pull request.
 
 ## Commands
@@ -30,7 +30,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   none is set up: until the owner sets one up, these rules, and the `ci-ok` check being green, are conventions the
   agents follow; GitHub does not enforce them.
 - The pull request description states what was built, how it was verified, and every deviation.
-  A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1 and 5.2) updates the concept in the same pull request.
+  A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2 and 15.9) updates the concept in the same pull request.
 - Done means: acceptance criteria demonstrated, review verdict `VERDICT: APPROVE`, and the branch rebased on the
   current `main` with the pipeline (`ci-ok`) green on its latest commit.
 - The server rehearsal (`.github/workflows/server-rehearsal.yml`, `docs/operations.md`, "The server rehearsal") is

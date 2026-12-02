@@ -1,0 +1,143 @@
+"""The costs view's templates (concept section 15.8), rendered by Home Assistant's own template
+engine against the real ``cave_costs`` with synthetic readings, the way the markdown card
+renders them: strictly, so that an attribute the template expects and the entity lacks fails
+here instead of showing the template's source in the browser."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+import yaml
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.template import Template
+
+from tests.cave_costs.rig import HEATING, call, plain, start_costs
+from tests.cave_costs.synthetic import BILL_2025, MONTHLY, REFERENCE, at, config_data, with_factors
+from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render
+
+
+def _cards(costs: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """The markdown cards of the costs view, by the heading of their section."""
+    home = parse_home(HEATING)
+    data = yaml.safe_load(yaml.safe_dump(plain(costs)))
+    dashboard = yaml.safe_load(render(build_dashboard(home, parse_costs(data, home))))
+    (view,) = (view for view in dashboard["views"] if view["path"] == "costs")
+    return {
+        section["cards"][0]["heading"]: [c for c in section["cards"] if c["type"] == "markdown"]
+        for section in view["sections"]
+    }
+
+
+def _render(hass: HomeAssistant, card: dict[str, Any]) -> list[str]:
+    text = Template(card["content"], hass).async_render(parse_result=False, strict=True)
+    return [line for line in str(text).splitlines() if line.strip()]
+
+
+@pytest.fixture(autouse=True)
+async def clock(freezer: FrozenDateTimeFactory, hass: HomeAssistant) -> FrozenDateTimeFactory:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(at(2026, 2, 3, 12))
+    return freezer
+
+
+async def _readings(hass: HomeAssistant) -> None:
+    for radiator, values in MONTHLY.items():
+        for (year, month), value in values:
+            extra = {"reference_value": REFERENCE[year - 1][radiator]} if month == 1 else {}
+            when = at(year, month, 1).isoformat()
+            await call(hass, "record_reading", radiator=radiator, value=value, time=when, **extra)
+    for radiator, value in (("living_window", 300), ("bedroom_wall", 150), ("bathroom_towel", 90)):
+        await call(
+            hass, "record_reading", radiator=radiator, value=value, time=at(2026, 2, 1).isoformat()
+        )
+
+
+async def test_every_card_renders_before_the_first_reading(hass: HomeAssistant) -> None:
+    costs = config_data()
+    await start_costs(hass, costs)
+    cards = _cards(costs)
+    for heading, markdowns in cards.items():
+        for card in markdowns:
+            assert _render(hass, card), heading
+    assert _render(hass, cards["Bills"][0]) == ["No bill is entered yet."]
+    (form,) = _render(hass, cards["Enter a reading"][0])  # one paragraph, one line
+    assert form.startswith("Stand at the radiator and note the allocator's **current value**")
+
+
+async def test_the_cards_show_the_readings_units_euros_and_the_bill(hass: HomeAssistant) -> None:
+    costs = with_factors(config_data(bills=[BILL_2025]))
+    await start_costs(hass, costs)
+    await _readings(hass)
+    cards = _cards(costs)
+
+    allocators = _render(hass, cards["Allocators"][0])
+    # Units this period count from the end of the reference date, where the display started at 0.
+    assert allocators[2] == "| Wohnzimmer Fenster | 300.0 | 2026-02-01 10:00 | 300.0 |"
+
+    units = _render(hass, cards["Units"][0])
+    # One line per paragraph: the markdown card turns every line break into one (`breaks`).
+    assert units[0] == (
+        "**2026-01**, units between the readings that open the month and the next one."
+    )
+    assert units[3] == "| Flat | 468.0 | - | 301.0 | 55.5 % |"
+    assert units[4].startswith("| Wohnzimmer | 324.0 | 69.2 % | 180.0 |")
+
+    euros = _render(hass, cards["Euros"][0])
+    assert euros[2].startswith("| Flat |")
+    assert "| 354.96 € billed |" in euros[2]
+    # While rooms have no areas the base share is a row of its own, so every column adds up.
+    table = [line for line in euros if line.startswith("| ") and "€" in line]
+    columns = [[float(cell.split(" €")[0]) for cell in row.split("|")[2:5]] for row in table]
+    flat, rooms = columns[0], columns[1:]
+    for index in range(3):
+        assert round(sum(row[index] for row in rooms), 2) == flat[index]
+    assert table[-1].startswith("| Base share, flat only |")
+    # Each part with its own kind (rule K2).
+    assert (
+        "**Previous period** for the flat: 246.19 € billed (the bill 2025-01-01 to 2025-12-31); "
+        "108.77 € billed (base share, the bill 2025-01-01 to 2025-12-31)."
+    ) in euros
+    assert euros[-4].startswith("*Billed*: from the bill.")
+    assert euros[-1].startswith("*Not priced*: no price")
+
+    bills = _render(hass, cards["Bills"][0])
+    assert bills[:2] == [
+        "**2025-01-01 to 2025-12-31**: heating 354.96 €, from the readings 354.96 €.",
+        "- Wohnzimmer Fenster (90000001): billed 1800.0, read 1800.0",
+    ]
+    text = " ".join(bills)
+    assert "differs" not in text
+
+
+async def test_the_weeks_card_explains_itself_and_then_compares(hass: HomeAssistant) -> None:
+    costs = config_data()
+    await start_costs(hass, costs)
+    week = _cards(costs)["Two weeks"][0]
+    assert _render(hass, week) == [
+        "Choose the first day of each week. The comparison uses the readings taken on that day "
+        "and seven days later, entered with the form above."
+    ]
+    for radiator in ("living_window", "bedroom_wall", "bathroom_towel"):
+        for day, value in ((5, 100), (12, 170), (19, 220)):
+            await call(
+                hass,
+                "record_reading",
+                radiator=radiator,
+                value=value,
+                time=at(2026, 1, day, 8).isoformat(),
+            )
+    for entity, day in (
+        ("date.cave_costs_week_a", "2026-01-05"),
+        ("date.cave_costs_week_b", "2026-01-12"),
+    ):
+        await hass.services.async_call(
+            "date", "set_value", {"entity_id": entity, "date": day}, blocking=True
+        )
+    lines = _render(hass, week)
+    assert lines[:3] == [
+        "Week A from 2026-01-05: **210.0** units.",
+        "Week B from 2026-01-12: **150.0** units.",
+        "Week B against week A: **-28.6 %**.",
+    ]

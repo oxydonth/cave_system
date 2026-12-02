@@ -1,0 +1,268 @@
+# cave_costs
+
+What the heating costs, from the heat cost allocators' readings and the landlord's bill
+(concept section 15, work package 27). The guide for the owner, in the order the work is done,
+is [docs/costs.md](../../docs/costs.md); this page is the reference.
+
+`cave_costs` sits beside `cave_heating` and reads nothing of it but the room ids and names of
+the applied `heating.yaml`. It writes nothing to the heating, a thermostat or any device
+(rule K1): the only services it calls are the notify action of `input_text.cave_notify_service`
+and `persistent_notification`.
+
+## How it is set up
+
+`homeassistant/configuration.yaml` holds an empty `cave_costs:` entry, and `compose.yaml` mounts
+the integration, so it is always loaded. It creates its one config entry itself. It then reads
+the applied copy `cave/.applied/costs.yaml` in Home Assistant's configuration directory:
+
+- **No file** (a home without costs): no entity, no view, no notification. Its services exist
+  and refuse with "No cost configuration is applied".
+- **A valid file**: the entities below, the reminders, and the costs view of the dashboard.
+- **An invalid file** (which `./cave apply` never writes): no entities and a repair notice
+  naming every problem.
+
+The edited file is `cave/costs.yaml`, next to `cave/heating.yaml`. `./cave apply` validates it
+completely against the `heating.yaml` it applies at the same time, and stores both applied
+copies only when both are valid; without `cave/costs.yaml` it removes the applied copy, so the
+costs are taken out. It then generates the dashboard with the costs view and calls
+`cave_costs.reload`. A home without costs has no applied copy and nothing for `cave update` to
+check.
+
+The validator runs without Home Assistant, in a one-off container of the Home Assistant image,
+with `/config` as the working directory:
+
+```sh
+python -m custom_components.cave_costs.validate cave/costs.yaml --heating cave/.applied/heating.yaml
+```
+
+Exit status 0 means valid; 1 means not valid or not readable, with one sentence per problem
+naming the radiator, room or bill and the field; 2 means it was called wrongly. Without
+`--heating` it reads the applied `cave/.applied/heating.yaml`.
+
+## costs.yaml
+
+Version 1. Every key except `version`, `reference_date` and `radiators` is optional, and a scale,
+rating factor or price may be left out while it is not known: the configuration is still valid,
+the units are shown raw and the euros "not priced" (rule K2). Numbers are kept exactly as
+written. Serial numbers are written in quotes, as on the display. Dates are `YYYY-MM-DD`.
+
+```yaml
+version: 1
+reference_date: "12-31"          # the Stichtag: the billing period ends with this day (MM-DD)
+
+rooms:                           # optional
+  - id: bedroom                  # a room of heating.yaml: only to give its floor area
+    area: 14.5                   # square metres; with every room's area the base share is
+                                 # spread over the rooms, otherwise shown for the flat only
+  - id: hall                     # a room of its own: a radiator without a thermostat
+    name: Flur
+    area: 6
+
+radiators:
+  - id: living_window            # fixes the entity IDs
+    name: Wohnzimmer Fenster     # optional, default the id
+    room: living_room            # a room of heating.yaml, or one declared under rooms
+    allocator:                   # the first allocator on this radiator
+      serial: "12345678"
+      from: 2020-10-01           # when it was installed
+      start_value: 0             # optional, default 0
+    exchanges:                   # optional, in the order they happened (rule K3)
+      - date: 2025-03-10         # the new allocator counts from the start of this day
+        final_value: 650         # the old allocator's last value
+        serial: "12345679"       # the new allocator
+        start_value: 0           # optional, default 0
+    ratings:                     # optional: scale and rating factor by ranges of validity
+      - from: 2020-10-01         # the start of a device: the first, or an exchange's date
+        to: 2025-03-09
+        scale: unit              # unit or product; left out while unknown
+        factor: 1.12             # the rating factor of the unit scale; left out while unknown
+      - from: 2025-03-10         # the last range has no end
+        scale: product
+
+bills:                           # optional: the heating part of each yearly bill
+  - from: 2025-01-01
+    to: 2025-12-31               # a reference date
+    price_per_unit: 0.0873       # euros per rated unit of the consumption share
+    base_share: 108.77           # the flat's base share (Grundkosten), euros
+    heating_total: 354.96        # the heating part, hot water excluded, euros
+    allocators:                  # the bill's table of allocators, for rule K6
+      - serial: "12345678"
+        rated_units: "1800.0"    # in quotes to keep the digits the bill prints
+        reading: 1500            # optional
+        factor: 1.2              # optional
+
+prices:                          # optional: a price per unit without a bill
+  - from: 2026-01-01
+    to: 2026-12-31               # optional for the last range
+    price_per_unit: 0.09
+    source: landlord             # landlord or metering_company
+
+advance_payment:                 # optional: the rough scale of rule K5
+  monthly: 85                    # euros a month for heating
+  consumption_share: 0.7         # optional, default 0.7
+  includes_hot_water: false      # optional
+
+outdoor_temperatures:            # optional: overrides of the built-in table (concept 15.4)
+  means: {1: 0.5}                # a month's mean for every year, by month number
+  months:
+    "2026-01": {mean: -2.1}      # one year and month: its real mean ...
+    "2026-02": {degree_days: 512.3}   # ... or DWD's degree-days of a station
+
+reminder:                        # optional; `reminder: false` for none
+  day: 1                         # 1 to 28, default 1
+  time: "09:00"                  # default 09:00
+
+readings:                        # optional
+  by: notification               # notification (default) or dashboard: only the persistent
+                                 # reminder, also when a phone is named
+  max_units_per_day: 200         # more units a day than this is held until confirmed
+```
+
+The validator refuses, each with its field: a radiator whose room is neither a room of
+`heating.yaml` nor declared under `rooms`; a room of its own without a name; two allocators on
+one radiator on the same day; an exchange before the first allocator, or out of order; rating
+ranges that overlap, leave a gap (also before the first allocator's start, or after a last range
+with an end), or begin elsewhere than at a device's start (a scale or factor is valid from the
+device's start, not from the day it became known); a factor in the product scale; bills whose
+periods overlap, a bill whose period does not end on a reference date, and a bill line naming an
+allocator that does not exist or was not in service then; price ranges that overlap or leave a
+gap; a reference date that is not a day of every year (`02-30`, `13-01`, `02-29`); a serial
+number written as a number; two allocators with one serial number; unknown keys.
+
+**The outdoor table.** Built in: the monthly mean air temperatures of Germany, the average of the
+years 1991 to 2020 of the area means the Deutscher Wetterdienst publishes as open data
+([`regional_averages_DE/monthly/air_temperature_mean`](https://opendata.dwd.de/climate_environment/CDC/regional_averages_DE/monthly/air_temperature_mean/),
+column "Deutschland", files of 2 November 2026): January to December 0.9, 1.5, 4.6, 9.0, 13.1,
+16.4, 18.3, 18.0, 13.8, 9.4, 4.8, 1.8 °C. Degree-days are a month's days times 20 °C minus its
+mean when the mean is below 15 °C, as in VDI 3807 but from monthly means (rule K5); DWD's own
+degree-days of a station replace that for the months entered.
+
+## How the figures are made
+
+All in `model.py` and `report.py`, pure Python without Home Assistant, from the readings and the
+configuration.
+
+- **The chain** of a radiator: its readings; at the end of each reference date the
+  reference-date value and the zero the display starts again from; at each exchange the old
+  device's final value and the new one's start value. What the display counted between two
+  neighbours is their difference; a reference-date value not entered makes the stretch around it
+  unknown, never guessed. The chain begins where the display started counting the period of
+  the first reading: the end of the last reference date before it, where the allocator in
+  service then started from zero (its current value is the consumption of the running
+  period), or, for a radiator whose first allocator was installed after that, its start with
+  its start value. Exchanges in between join the chain with their final and start values. A
+  billed period in which the readings begin is therefore counted from its start, as the bill
+  counts it.
+- **Rated units** are the displayed units times the factor of the device (unit scale), or the
+  displayed units (product scale); unknown while either is. Euros come only from rated units,
+  except the rough scale.
+- **Prices** (rule K4): readings in a billed period are priced at its bill (*read*); otherwise at
+  a price whose range covers them, or at the newest bill before them (*provisional*); otherwise,
+  with an advance payment, at the rough price (*rough*). Never outside a price's range. The base
+  share of a day comes from its bill, else the newest bill before it, else the rough scale; it is
+  spread over the rooms by floor area only when every room has one.
+- **The rough scale** (rule K5): the yearly advance times the consumption share, divided by the
+  flat's units of the twelve months before each radiator's last reading, or, before twelve
+  months, by its units so far scaled up by the degree-days of the year against those they cover.
+  The rest of the advance is the base share, spread evenly. A year's rough euros add up to the
+  advance payments; they cannot foretell a refund or a back payment, and the view says so.
+- **Cents** (rule K5): every figure is exact and rounded once, half up; the rooms get the flat's
+  rounded total by the largest-remainder method, so they always add up to it, and each
+  figure's `parts` get its own total the same way.
+- **A month** runs from the radiator's first reading in the ten days from the reminder day to the
+  same reading of the next month; **this period** from the end of the last reference date to the
+  newest reading, **the previous period** from the reference date before to the last one. A
+  previous period with a bill shows the bill's figures (*billed*), with the readings' beside them.
+- **The bill** (rule K6), when a radiator was read in its period (otherwise it gives its price
+  only and is `not_compared`): per allocator, its rated units from the readings against the bill's,
+  a difference counting when it exceeds half a unit of the last digit printed; for the flat, the
+  heating total from the readings against the bill's, to the cent. A difference turns the problem
+  sensor on.
+- **The monthly information** (rule K6) in units is compared with the radiators' rated units of
+  the month; in kWh it is shown beside them, and the month-to-month change of each as a ratio.
+
+## Readings (rule K3)
+
+Kept as entered, in the integration's own storage `.storage/cave_costs.readings`, which every
+backup contains. A value lower than the one before within a billing period is refused with the
+reason; across a reference date it is accepted, and the reference-date value is asked for. A
+value meaning more units a day since the reading before than `max_units_per_day` is held until
+confirmed. A correction is a new entry superseding the old one, which is kept. Everything is
+computed from the stored readings again after every entry.
+
+The readings are long-term statistics per radiator, `cave_costs:<radiator>_units` (an external
+statistic): at the start of the hour of each reading its value (`state`) and the raw units
+counted since the chain began (`sum`). They are written anew from the storage after every entry
+and correction, and at every start for a radiator whose statistics are missing (rule K10).
+
+## Entities
+
+Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` are ids of
+`costs.yaml` and `heating.yaml`; `home` stands for the flat; `<period>` is `last_month`,
+`this_period` or `previous_period`.
+
+| Entity | State | Attributes |
+|---|---|---|
+| `sensor.cave_costs_<radiator>_reading` | The newest reading that counts | `time`, `age_days`, `source` (phone, dashboard), `serial` of the allocator in service, `reading_id`, `units_this_period`, `rated_units_this_period`, `held` (a value waiting for confirmation), `reference_value_needed` (the reference dates whose value is missing), `check_value` |
+| `sensor.cave_costs_home_units_<period>`, `sensor.cave_costs_<room>_units_<period>` | Units: rated where every radiator's are known, else raw | `period`, `basis` (rated or raw), `kind` (read), `radiators`, `share_percent` (rooms), `note` (raw units), `missing`; for `last_month` also `previous_month` and `change_percent` |
+| `sensor.cave_costs_home_cost_<period>`, `sensor.cave_costs_<room>_cost_<period>` | Euros, or unknown when not priced | `kind` (billed, read, provisional, rough or not priced: the weakest of its parts), `parts` (each with its source, kind and euros), `base_share` (per room or for the flat only), `base_share_euros` (home), `note` (the rough scale's sentence), `not_priced`, `missing`, `billed` and `read` for a billed period, `rough_scale` (why there is none) |
+| `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
+| `sensor.cave_costs_monthly_information` | The newest monthly figure | `month`, `unit`, `months` (each compared with the radiators) |
+| `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b` |
+| `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded |
+| `date.cave_costs_week_a`, `date.cave_costs_week_b` | The first day of each week compared | |
+| `select.cave_costs_reading_radiator`, `number.cave_costs_reading_value`, `number.cave_costs_reading_reference_value` | The form: radiator, value, reference-date value | |
+| `button.cave_costs_record_reading`, `button.cave_costs_correct_reading`, `button.cave_costs_confirm_reading` | The form's actions | |
+
+## Services
+
+| Service | Fields | Does |
+|---|---|---|
+| `cave_costs.record_reading` | `radiator`, `value`, optional `time` (default now), `reference_value`, `check_value` | Records a reading (rule K3). Refused: the call fails with the reason. Returns `status` (recorded or held), `reason`, `reading_id`, `needs_reference_value`. |
+| `cave_costs.correct_reading` | `radiator`, optional `value`, `reference_value`, `reading_id` (default the newest) | Supersedes a reading by a new entry at its time, checked against its neighbours. |
+| `cave_costs.confirm_reading` | `radiator` | The held reading counts from now on. |
+| `cave_costs.record_monthly_information` | `month` (`YYYY-MM`), `units` and/or `kwh` | The provider's monthly figure; a second one for the month supersedes the first. |
+| `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |
+
+## Exchanges
+
+There is no service to record an exchange: an exchange is part of `costs.yaml` (`exchanges`
+under the radiator), with the old allocator's final value, the new serial number and start
+value, because a scale or factor can change with it and it must be in every backup with the
+file (concept section 15.9). Write it and run `./cave apply` **before** entering the new
+allocator's first reading. A reading entered before that is refused as lower than the one
+before, and the refusal says that an exchange entered in `costs.yaml` and applied allows it.
+
+## Reminders and notifications (rule K11, concept section 15.3)
+
+From the reminder's moment each month, every radiator without a reading since the reminder day
+began is due.
+
+- **A companion app's notify action** in `input_text.cave_notify_service`
+  (`notify.mobile_app_<phone>`, the only kind that carries actions): one notification per
+  radiator, tagged `cave_costs_<radiator>`, with the action "Enter the value" (a text field,
+  `CAVE_COSTS_READING:<radiator>|<month>`) and "Later" (`CAVE_COSTS_LATER:…`, asks again after
+  three hours). The answer, the event `mobile_app_notification_action` with `reply_text`, is
+  recorded for the moment it was sent, with source `phone`, whatever month the notification
+  asked for; the notification is then taken back. A refused value comes back as a new
+  notification that says why; a held one as a notification that says so. A reading after the
+  reference date gets a notification asking for the reference-date value
+  (`CAVE_COSTS_REFERENCE:<radiator>|<reading id>`).
+- **Otherwise** (the helper empty, another notify action, or `readings.by: dashboard`): one
+  persistent notification, `cave_costs_readings_due`, that lists the radiators due and links to
+  the costs view; it shrinks as readings come in and is dismissed when they are all in. A
+  missing reference-date value gets a persistent notification of its own,
+  `cave_costs_reference_<radiator>`.
+
+A radiator last read more than a month ago is named with the date of that reading (rule K10:
+after a restore of an older backup, the readings entered since are lost).
+
+The problem sensor is reported by the notifications package like a room's
+(`homeassistant/packages/cave_notifications.yaml`, "Heating problem"), after it has been on for
+the package's problem delay. That keeps one tested path for every problem sensor; the reminders
+need actions, which `script.cave_notify` does not carry, so the integration sends them itself.
+
+## Not yet
+
+The estimate for a single day and the calculator are work package 28, cooling costs work package
+29, readings by radio work package 30.

@@ -1,0 +1,267 @@
+"""The reading reminder (rule K11, concept section 15.3): on the phone, one notification per
+allocator with a text field and "Later"; without a companion app, one persistent notification
+that links to the form. Both are taken back as the readings come in."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import persistent_notification as pn
+from homeassistant.core import HomeAssistant, ServiceCall
+from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
+
+from custom_components.cave_costs.const import POSTPONE
+from tests.cave_costs.rig import call, start_costs
+from tests.cave_costs.synthetic import at, config_data
+
+HELPER = "input_text.cave_notify_service"
+REMINDER = "cave_costs_readings_due"
+
+
+@pytest.fixture(autouse=True)
+async def clock(freezer: FrozenDateTimeFactory, hass: HomeAssistant) -> FrozenDateTimeFactory:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(at(2026, 1, 31, 20))
+    return freezer
+
+
+async def move_to(hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: datetime) -> None:
+    freezer.move_to(when)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+def shown(hass: HomeAssistant) -> dict[str, Any]:
+    return {
+        key: value["message"] for key, value in pn._async_get_or_create_notifications(hass).items()
+    }
+
+
+async def answer(
+    hass: HomeAssistant, action: str, text: str | None, sent: datetime | None = None
+) -> None:
+    """The companion app's answer, sent at ``sent`` (default now)."""
+    data: dict[str, Any] = {"action": action}
+    if text is not None:
+        data["reply_text"] = text
+    hass.bus.async_fire(
+        "mobile_app_notification_action",
+        data,
+        time_fired=sent.timestamp() if sent is not None else None,
+    )
+    await hass.async_block_till_done()
+
+
+async def started(hass: HomeAssistant, helper: str, **changes: Any) -> None:
+    hass.states.async_set(HELPER, helper)
+    await start_costs(hass, config_data(**changes))
+    for radiator, value in (
+        ("living_window", 1380),
+        ("bedroom_wall", 800),
+        ("bathroom_towel", 560),
+    ):
+        await call(
+            hass, "record_reading", radiator=radiator, value=value, time=at(2026, 1, 1).isoformat()
+        )
+
+
+@pytest.mark.parametrize("helper", ["", "notify.notify", "unknown"])
+async def test_without_a_companion_app_one_persistent_notification_links_to_the_form(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, helper: str
+) -> None:
+    await started(hass, helper)
+    await move_to(hass, freezer, at(2026, 2, 1, 8, 50))
+    assert REMINDER not in shown(hass)
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    message = shown(hass)[REMINDER]
+    assert "[Enter the readings](/cave-heating/costs)" in message
+    assert message.endswith("- Wohnzimmer Fenster\n- Schlafzimmer\n- Bad")
+    await call(hass, "record_reading", radiator="living_window", value=1400)
+    await call(hass, "record_reading", radiator="bedroom_wall", value=820)
+    assert shown(hass)[REMINDER].endswith(
+        "enter it on the costs view: [Enter the readings](/cave-heating/costs).\n\n- Bad"
+    )
+    await call(hass, "record_reading", radiator="bathroom_towel", value=570)
+    assert REMINDER not in shown(hass)
+    # Nothing comes back for the rest of the month.
+    await move_to(hass, freezer, at(2026, 2, 20, 9, 5))
+    assert REMINDER not in shown(hass)
+
+
+async def test_the_reminder_names_allocators_whose_last_reading_is_older_than_a_month(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Rule K10: after a restore of an older backup, readings entered since are lost; the
+    next reminder says which allocators have gone unread for more than a month."""
+    await started(hass, "")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    for radiator, value in (
+        ("living_window", 1400),
+        ("bedroom_wall", 820),
+        ("bathroom_towel", 570),
+    ):
+        await call(hass, "record_reading", radiator=radiator, value=value)
+    await move_to(hass, freezer, at(2026, 3, 1, 9, 5))
+    await call(hass, "record_reading", radiator="living_window", value=1500)
+    await call(hass, "record_reading", radiator="bedroom_wall", value=900)
+    await move_to(hass, freezer, at(2026, 4, 1, 9, 5))
+    assert shown(hass)[REMINDER].endswith(
+        "\n\n- Wohnzimmer Fenster\n- Schlafzimmer\n- Bad (last read on 2026-02-01)"
+    )
+
+
+async def test_on_the_phone_one_notification_per_allocator_with_a_text_field_and_later(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    sent.clear()  # January's, sent when the costs were set up on 31 January
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    assert len(sent) == 3
+    first = sent[0].data
+    assert first["title"] == "Heating costs: reading"
+    assert first["message"].startswith(
+        "Wohnzimmer Fenster: note the current value of the allocator 90000001"
+    )
+    assert first["data"]["tag"] == "cave_costs_living_window"
+    assert first["data"]["actions"] == [
+        {
+            "action": "CAVE_COSTS_READING:living_window|2026-02",
+            "title": "Enter the value",
+            "behavior": "textInput",
+            "textInputButtonTitle": "Save",
+            "textInputPlaceholder": "Current value",
+        },
+        {"action": "CAVE_COSTS_LATER:living_window|2026-02", "title": "Later"},
+    ]
+    assert REMINDER not in shown(hass)
+
+    # Answered: recorded for the moment it was typed, the notification taken back.
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 30))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1 400")
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert float(state.state) == 1400
+    assert state.attributes["source"] == "phone"
+    assert state.attributes["time"] == at(2026, 2, 1, 9, 30).isoformat()
+    assert sent[-1].data == {
+        "title": "clear_notification",
+        "message": "clear_notification",
+        "data": {"tag": "cave_costs_living_window"},
+    }
+
+    # Refused: a new notification says why and asks again.
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "780")
+    assert (
+        sent[-1]
+        .data["message"]
+        .startswith("Not recorded: 780 is lower than 800, read on 2026-01-01 10:00.")
+    )
+    assert (
+        sent[-1].data["data"]["actions"][0]["action"] == "CAVE_COSTS_READING:bedroom_wall|2026-02"
+    )
+    problem = hass.states.get("binary_sensor.cave_costs_problem")
+    assert problem is not None
+    assert problem.state == "on"
+    assert problem.attributes["messages"] == [
+        "Schlafzimmer: a value answered on the phone could not be recorded: 780 is lower than "
+        "800, read on 2026-01-01 10:00. Within a billing period the display only counts up; a "
+        "lower value is accepted only when a reference date lies between the two readings, or an "
+        "exchange of the allocator, entered in costs.yaml and applied, does"
+    ]
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "not a number")
+    assert sent[-1].data["message"].startswith('Not recorded: "not a number" is not a number.')
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "820,5")
+    assert float(hass.states.get("sensor.cave_costs_bedroom_wall_reading").state) == 820.5  # type: ignore[union-attr]
+    assert hass.states.get("binary_sensor.cave_costs_problem").state == "off"  # type: ignore[union-attr]
+
+
+async def test_later_asks_again_after_a_while_and_only_what_is_still_due(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    sent.clear()  # January's, sent when the costs were set up on 31 January
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    assert len(sent) == 3
+    await answer(hass, "CAVE_COSTS_LATER:bathroom_towel|2026-02", None)
+    await answer(hass, "CAVE_COSTS_LATER:bedroom_wall|2026-02", None)
+    await move_to(hass, freezer, at(2026, 2, 1, 11, 0))
+    assert len(sent) == 3
+    await call(hass, "record_reading", radiator="bedroom_wall", value=820)
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5) + POSTPONE + POSTPONE / 6)
+    asked_again = [c.data["data"]["tag"] for c in sent[3:] if "actions" in c.data["data"]]
+    assert asked_again == ["cave_costs_bathroom_towel"]
+
+
+async def test_an_old_notification_answered_late_is_recorded_for_the_moment_it_was_typed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    # February's notification for the bathroom is answered on 2 March at 18:40, after March's
+    # arrived; Home Assistant handles the answer a few minutes later.
+    await move_to(hass, freezer, at(2026, 3, 2, 18, 47))
+    await answer(
+        hass, "CAVE_COSTS_READING:bathroom_towel|2026-02", "640", sent=at(2026, 3, 2, 18, 40)
+    )
+    state = hass.states.get("sensor.cave_costs_bathroom_towel_reading")
+    assert state is not None
+    assert state.attributes["time"] == at(2026, 3, 2, 18, 40).isoformat()
+    entry = hass.config_entries.async_entries("cave_costs")[0]
+    reading = entry.runtime_data.ledger.latest("bathroom_towel")
+    assert reading.asked_for == "2026-02"
+    # It counts as March's reading: the month it no longer belongs to gets nothing from it.
+    assert (
+        entry.runtime_data.report.radiators["bathroom_towel"]
+        .attributes["time"]
+        .startswith("2026-03-02")
+    )
+
+
+async def test_a_reading_after_the_reference_date_asks_for_the_reference_date_value(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    sent: list[ServiceCall] = async_mock_service(hass, "notify", "mobile_app_pixel")
+    hass.states.async_set(HELPER, "notify.mobile_app_pixel")
+    freezer.move_to(at(2025, 12, 20, 12))
+    await start_costs(hass, config_data())
+    await call(
+        hass,
+        "record_reading",
+        radiator="living_window",
+        value=1380,
+        time=at(2025, 12, 1).isoformat(),
+    )
+    await move_to(hass, freezer, at(2026, 1, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-01", "4")
+    request = sent[-1].data
+    assert request["title"] == "Heating costs: reference-date value"
+    action = request["data"]["actions"][0]["action"]
+    assert action.startswith("CAVE_COSTS_REFERENCE:living_window|")
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state.attributes["reference_value_needed"] == ["2025-12-31"]  # type: ignore[union-attr]
+    await answer(hass, action, "1500")
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert "reference_value_needed" not in state.attributes  # type: ignore[union-attr]
+    assert float(state.state) == 4  # type: ignore[union-attr]
+
+
+async def test_the_costs_call_no_service_but_the_notify_action_and_notifications(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Rule K1: nothing in the heating, a thermostat or any other device is called."""
+    calls: list[tuple[str, str]] = []
+    hass.bus.async_listen(
+        "call_service", lambda event: calls.append((event.data["domain"], event.data["service"]))
+    )
+    async_mock_service(hass, "notify", "mobile_app_pixel")
+    await started(hass, "notify.mobile_app_pixel")
+    await move_to(hass, freezer, at(2026, 2, 1, 9, 5))
+    await answer(hass, "CAVE_COSTS_READING:living_window|2026-02", "1400")
+    await answer(hass, "CAVE_COSTS_READING:bedroom_wall|2026-02", "1")
+    assert {domain for domain, _service in calls} == {"cave_costs", "notify"}

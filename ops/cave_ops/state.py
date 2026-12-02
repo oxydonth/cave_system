@@ -31,7 +31,7 @@ HA_FILES = {
 
 # Mount points of the read-only code mounts (compose.yaml). Created by `cave` so that they belong
 # to the user who runs it rather than to root, which Docker would otherwise create them as.
-MOUNT_DIRS = ("packages", "custom_components/cave_heating")
+MOUNT_DIRS = ("packages", "custom_components/cave_heating", "custom_components/cave_costs")
 
 
 def home_assistant_directories(paths: Paths) -> tuple[Path, ...]:

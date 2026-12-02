@@ -12,6 +12,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
+import custom_components.cave_costs  # import-time side effect, see above
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 from tests.cave_heating.fakes import FakeHome
 from tests.packages.helpers import START, logged_errors, unexpected_errors

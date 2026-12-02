@@ -1,0 +1,126 @@
+"""The entities of concept section 15.9 and their IDs.
+
+Every entity ID is ``<platform>.cave_costs_<key>`` and every unique ID is ``<key>``; ``plan``
+lists them all for a configuration, so that the platforms create exactly these and the runtime
+removes the registry entries of entities that a new configuration no longer has. The entities
+hold no state of their own: they show the runtime's report.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
+
+from .const import DOMAIN, HOME
+from .report import PERIODS, scopes
+
+if TYPE_CHECKING:
+    from .runtime import CostsRuntime
+    from .schema import CostsConfig
+
+MANUFACTURER = "cave_system"
+DEVICE_INFO = DeviceInfo(
+    identifiers={(DOMAIN, "costs")},
+    translation_key="costs",
+    manufacturer=MANUFACTURER,
+    model="Heating costs",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Planned:
+    """One entity: its platform, key, what it shows and for which radiator, room or period."""
+
+    platform: str
+    key: str
+    what: str
+    scope: str | None = None
+    period: str | None = None
+    placeholders: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def entity_id(self) -> str:
+        return f"{self.platform}.cave_costs_{self.key}"
+
+
+def plan(config: CostsConfig | None) -> list[Planned]:
+    """Every entity of a configuration; none without one."""
+    if config is None:
+        return []
+    planned: list[Planned] = []
+    for radiator in config.radiators:
+        planned.append(
+            Planned(
+                "sensor",
+                f"{radiator.id}_reading",
+                "reading",
+                radiator.id,
+                None,
+                {"radiator": radiator.name},
+            )
+        )
+    names = {room.id: room.name for room in config.rooms}
+    for scope in scopes(config):
+        for period in PERIODS:
+            placeholders = {"room": names.get(scope, "")}
+            planned.append(
+                Planned("sensor", f"{scope}_units_{period}", "units", scope, period, placeholders)
+            )
+            planned.append(
+                Planned("sensor", f"{scope}_cost_{period}", "cost", scope, period, placeholders)
+            )
+    planned += [
+        Planned("sensor", "bill_check", "bill_check"),
+        Planned("sensor", "monthly_information", "monthly_information"),
+        Planned("sensor", "week_comparison", "week_comparison"),
+        Planned("binary_sensor", "problem", "problem"),
+        Planned("date", "week_a", "week_a"),
+        Planned("date", "week_b", "week_b"),
+        Planned("select", "reading_radiator", "reading_radiator"),
+        Planned("number", "reading_value", "reading_value"),
+        Planned("number", "reading_reference_value", "reading_reference_value"),
+        Planned("button", "record_reading", "record_reading"),
+        Planned("button", "correct_reading", "correct_reading"),
+        Planned("button", "confirm_reading", "confirm_reading"),
+    ]
+    return planned
+
+
+def translation_key(planned: Planned) -> str:
+    """The name's translation key: the home's figures are named without a room."""
+    if planned.what in ("units", "cost"):
+        prefix = "home" if planned.scope == HOME else "room"
+        return f"{prefix}_{planned.what}_{planned.period}"
+    return planned.what
+
+
+class CostsEntity(Entity):
+    """Shows the runtime's report; written whenever it changes."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_device_info = DEVICE_INFO
+
+    def __init__(self, runtime: CostsRuntime, planned: Planned) -> None:
+        self.runtime = runtime
+        self.planned = planned
+        self.entity_id = planned.entity_id
+        self._attr_unique_id = planned.key
+        self._attr_translation_key = translation_key(planned)
+        self._attr_translation_placeholders = dict(planned.placeholders)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.runtime.async_add_listener(self.async_write_ha_state))
+
+
+def planned_for(runtime: CostsRuntime, platform: str) -> list[Planned]:
+    return [item for item in plan(runtime.config) if item.platform == platform]
+
+
+def attributes(value: dict[str, Any]) -> dict[str, Any]:
+    """Attributes without the ones that are empty, so the state stays small."""
+    return {key: item for key, item in value.items() if item not in (None, [], {})}

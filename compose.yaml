@@ -29,6 +29,9 @@ services:
       - ./homeassistant/configuration.yaml:/config/configuration.yaml:ro
       - ./homeassistant/packages:/config/packages:ro
       - ./custom_components/cave_heating:/config/custom_components/cave_heating:ro
+      # The costs (concept section 15). Always mounted and enabled; without cave/costs.yaml it
+      # creates nothing.
+      - ./custom_components/cave_costs:/config/custom_components/cave_costs:ro
       - ./tools:/cave/tools:ro
     depends_on:
       mosquitto:

@@ -1,0 +1,223 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Cave Costs ist bereits eingerichtet.",
+      "configured_by_file": "Cave Costs wird über die Datei cave/costs.yaml auf dem Server eingerichtet und mit ./cave apply angewendet. Es richtet sich beim Start von Home Assistant selbst ein; hier ist nichts hinzuzufügen."
+    },
+    "step": {
+      "user": {
+        "title": "Cave Costs",
+        "description": "Cave Costs richtet sich aus der Datei cave/costs.yaml auf dem Server ein."
+      }
+    }
+  },
+  "device": {
+    "costs": {
+      "name": "Heizkosten"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      }
+    },
+    "button": {
+      "record_reading": {
+        "name": "Ablesung speichern"
+      },
+      "correct_reading": {
+        "name": "Neueste Ablesung korrigieren"
+      },
+      "confirm_reading": {
+        "name": "Zurückgehaltene Ablesung bestätigen"
+      }
+    },
+    "date": {
+      "week_a": {
+        "name": "Woche A beginnt"
+      },
+      "week_b": {
+        "name": "Woche B beginnt"
+      }
+    },
+    "number": {
+      "reading_value": {
+        "name": "Abgelesener Wert"
+      },
+      "reading_reference_value": {
+        "name": "Stichtagswert"
+      }
+    },
+    "select": {
+      "reading_radiator": {
+        "name": "Heizkörper"
+      }
+    },
+    "sensor": {
+      "bill_check": {
+        "name": "Abgleich mit der Abrechnung",
+        "state": {
+          "no_bill": "Keine Abrechnung",
+          "matches": "Stimmt mit den Ablesungen überein",
+          "differs": "Weicht von den Ablesungen ab",
+          "incomplete": "Nicht alles verglichen",
+          "not_compared": "Keine Ablesungen in einem abgerechneten Zeitraum"
+        }
+      },
+      "home_cost_last_month": {
+        "name": "Heizkosten letzter Monat"
+      },
+      "home_cost_previous_period": {
+        "name": "Heizkosten voriger Zeitraum"
+      },
+      "home_cost_this_period": {
+        "name": "Heizkosten laufender Zeitraum"
+      },
+      "home_units_last_month": {
+        "name": "Einheiten letzter Monat"
+      },
+      "home_units_previous_period": {
+        "name": "Einheiten voriger Zeitraum"
+      },
+      "home_units_this_period": {
+        "name": "Einheiten laufender Zeitraum"
+      },
+      "monthly_information": {
+        "name": "Monatliche Verbrauchsinformation"
+      },
+      "reading": {
+        "name": "{radiator} Ablesung"
+      },
+      "room_cost_last_month": {
+        "name": "{room} Heizkosten letzter Monat"
+      },
+      "room_cost_previous_period": {
+        "name": "{room} Heizkosten voriger Zeitraum"
+      },
+      "room_cost_this_period": {
+        "name": "{room} Heizkosten laufender Zeitraum"
+      },
+      "room_units_last_month": {
+        "name": "{room} Einheiten letzter Monat"
+      },
+      "room_units_previous_period": {
+        "name": "{room} Einheiten voriger Zeitraum"
+      },
+      "room_units_this_period": {
+        "name": "{room} Einheiten laufender Zeitraum"
+      },
+      "week_comparison": {
+        "name": "Woche B gegenüber Woche A"
+      }
+    }
+  },
+  "exceptions": {
+    "monthly_needs_a_figure": {
+      "message": "Gib die Zahl in Einheiten, in kWh oder beides an."
+    },
+    "no_radiator": {
+      "message": "Wähle zuerst den Heizkörper."
+    },
+    "no_value": {
+      "message": "Gib zuerst den Wert ein."
+    },
+    "not_configured": {
+      "message": "Es ist keine Kostenkonfiguration angewendet. Beschreibe die Heizkörper in cave/costs.yaml auf dem Server und führe ./cave apply aus."
+    },
+    "refused": {
+      "message": "Nicht erfasst: {reason}."
+    },
+    "reload_failed": {
+      "message": "Die angewendete costs.yaml kann nicht verwendet werden, daher bleibt die vorige Konfiguration in Kraft: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "Die Kostenkonfiguration ist nicht gültig",
+      "description": "Cave Costs ist ohne Kosten gestartet, weil die angewendete Datei {path} nicht gültig ist:\n\n{errors}\n\nKorrigiere cave/costs.yaml auf dem Server und führe ./cave apply aus."
+    }
+  },
+  "services": {
+    "confirm_reading": {
+      "name": "Zurückgehaltene Ablesung bestätigen",
+      "description": "Bestätigt die als unplausibel zurückgehaltene Ablesung des Heizkörpers; danach zählt sie.",
+      "fields": {
+        "radiator": {
+          "name": "Heizkörper",
+          "description": "Die id des Heizkörpers in costs.yaml."
+        }
+      }
+    },
+    "correct_reading": {
+      "name": "Ablesung korrigieren",
+      "description": "Ersetzt eine Ablesung durch einen neuen Eintrag zur selben Zeit; der alte bleibt erhalten. Alles daraus Abgeleitete, auch die Statistik, wird neu berechnet.",
+      "fields": {
+        "radiator": {
+          "name": "Heizkörper",
+          "description": "Die id des Heizkörpers in costs.yaml."
+        },
+        "reading_id": {
+          "name": "Ablesung",
+          "description": "Die id der zu korrigierenden Ablesung, wie das Attribut reading_id ihres Sensors sie zeigt. Standard: die neueste."
+        },
+        "reference_value": {
+          "name": "Stichtagswert",
+          "description": "Der zu ergänzende oder korrigierende Stichtagswert."
+        },
+        "value": {
+          "name": "Wert",
+          "description": "Der korrigierte Wert. Standard: unverändert."
+        }
+      }
+    },
+    "record_monthly_information": {
+      "name": "Monatliche Verbrauchsinformation erfassen",
+      "description": "Erfasst die monatliche Zahl des Messdienstes für die Wohnung, in Einheiten, kWh oder beidem. Eine zweite für denselben Monat ersetzt die erste.",
+      "fields": {
+        "kwh": {
+          "name": "kWh",
+          "description": "Die Zahl in Kilowattstunden."
+        },
+        "month": {
+          "name": "Monat",
+          "description": "Der Monat der Zahl, als JJJJ-MM."
+        },
+        "units": {
+          "name": "Einheiten",
+          "description": "Die Zahl in Einheiten, wenn der Messdienst Einheiten angibt."
+        }
+      }
+    },
+    "record_reading": {
+      "name": "Ablesung erfassen",
+      "description": "Erfasst den aktuellen Wert eines Heizkostenverteilers, geprüft nach Regel K3: Ein Wert unter dem vorigen wird abgelehnt, außer ein Stichtag liegt dazwischen; einer, der mehr Einheiten am Tag bedeuten würde als die eingestellte Grenze, wird bis zur Bestätigung zurückgehalten.",
+      "fields": {
+        "check_value": {
+          "name": "Prüfzahl",
+          "description": "Optional: die angezeigte Prüfzahl, zum Vergleich aufbewahrt."
+        },
+        "radiator": {
+          "name": "Heizkörper",
+          "description": "Die id des Heizkörpers in costs.yaml."
+        },
+        "reference_value": {
+          "name": "Stichtagswert",
+          "description": "Der Wert nach \"M\", bei der ersten Ablesung nach einem Stichtag."
+        },
+        "time": {
+          "name": "Zeit",
+          "description": "Wann abgelesen wurde. Standard: jetzt."
+        },
+        "value": {
+          "name": "Wert",
+          "description": "Der aktuelle Wert, der ohne Buchstaben angezeigte."
+        }
+      }
+    },
+    "reload": {
+      "name": "Neu laden",
+      "description": "Liest die angewendete Kopie von costs.yaml neu. Ist sie nicht gültig, bleibt die laufende Konfiguration in Kraft."
+    }
+  }
+}

@@ -454,6 +454,7 @@ applied.
 | Check what only real hardware can show | [hardware-acceptance.md](hardware-acceptance.md) |
 | Updates, backups, restoring, what to do when one fails | [operations.md](operations.md) |
 | The dashboard and the notifications | [dashboard-and-notifications.md](dashboard-and-notifications.md) |
+| Optional: what the heating costs, from the allocators' readings and the bill; note the readings from the first month on | [costs.md](costs.md) |
 
 ## The other commands
 

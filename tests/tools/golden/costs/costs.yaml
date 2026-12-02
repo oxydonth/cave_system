@@ -1,0 +1,28 @@
+# A cost configuration for the FRITZ! home of work package 18, with invented serial numbers and
+# figures: three allocators, one exchanged, a room of its own without a thermostat, and an
+# advance payment.
+version: 1
+reference_date: "12-31"
+rooms:
+  - id: hall
+    name: Flur
+radiators:
+  - id: living_window
+    name: Wohnzimmer Fenster
+    room: living_room
+    allocator: {serial: "90000001", from: 2020-10-01}
+    exchanges:
+      - {date: 2025-03-10, final_value: 650, serial: "90000009"}
+    ratings:
+      - {from: 2020-10-01, to: 2025-03-09, scale: unit, factor: 1.2}
+      - {from: 2025-03-10, scale: unit, factor: 0.9}
+  - id: bedroom_wall
+    name: Schlafzimmer
+    room: bedroom
+    allocator: {serial: "90000002", from: 2020-10-01}
+  - id: hall_wall
+    name: Flur
+    room: hall
+    allocator: {serial: "90000004", from: 2020-10-01}
+advance_payment:
+  monthly: 85

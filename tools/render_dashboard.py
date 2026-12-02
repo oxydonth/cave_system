@@ -3,21 +3,23 @@
 Usage (inside the Home Assistant container, where PyYAML is installed)::
 
     python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml \\
-        /config/dashboards/heating.yaml
+        /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view with
-one section per room, and a maintenance view. The same input always gives the same bytes, with
-the rooms in the order of the file.
+one section per room, a maintenance view, and with ``--costs`` the costs view of concept section
+15.8, generated from the applied cost configuration. The same input always gives the same bytes,
+with the rooms in the order of the file.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
 and ignores the rest, so a newer ``heating.yaml`` with more options still renders. It does not
-import the integration: the entity IDs below are the contract of concept section 5.2.
+import either integration: the entity IDs below are the contracts of concept sections 5.2 and
+15.9.
 
 Built-in cards only. ``ALLOWED_CARD_OPTIONS`` and its companions list every card type, option,
 feature and badge the generator may emit, taken from the Home Assistant 2026.10 frontend
-documentation; ``check_dashboard`` verifies a dashboard against them and the generator runs it
-before writing anything.
+documentation (2026.11 for the statistics cards); ``check_dashboard`` verifies a dashboard
+against them and the generator runs it before writing anything.
 """
 
 import argparse
@@ -58,6 +60,19 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "history-graph": frozenset(
         {"type", "entities", "hours_to_show", "title", "show_names", "logarithmic_scale"}
         | {"min_y_axis", "max_y_axis", "fit_y_data", "expand_legend"}
+    ),
+    # https://www.home-assistant.io/dashboards/statistics-graph/ and /dashboards/statistic/, read
+    # in the documentation's source (home-assistant.io, source/_dashboards/statistics-graph.markdown
+    # and statistic.markdown) on 2 December 2026, for Home Assistant 2026.11. Both take an external
+    # statistic ID such as cave_costs:<radiator>_units in place of an entity.
+    "statistics-graph": frozenset(
+        {"type", "entities", "days_to_show", "chart_type", "stat_types", "title", "period"}
+        | {"hide_legend", "logarithmic_scale", "min_y_axis", "max_y_axis", "fit_y_data"}
+        | {"expand_legend", "energy_date_selection", "collection_key"}
+    ),
+    "statistic": frozenset(
+        {"type", "entity", "stat_type", "name", "icon", "unit", "period", "theme", "footer"}
+        | {"collection_key"}
     ),
     "markdown": frozenset(
         {"type", "content", "title", "card_size", "entity_id", "theme", "show_empty", "text_only"}
@@ -108,6 +123,7 @@ ALLOWED_VIEW_OPTIONS = frozenset({"title", "path", "icon", "type", "sections"})
 ALLOWED_SECTION_OPTIONS = frozenset({"type", "cards"})
 
 ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+COST_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 ROOM_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 
@@ -509,8 +525,407 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
     }
 
 
-def build_dashboard(home: Home) -> dict[str, Any]:
-    """The dashboard for a home, as plain data."""
+# ---------------------------------------------------------------------------------------------
+# The costs view (concept section 15.8), from the applied costs.yaml
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CostRadiator:
+    """What the costs view needs to know about a radiator."""
+
+    id: str
+    name: str
+    room: str
+    exchanges: tuple[tuple[str, str], ...] = ()
+    """``(date, serial of the new allocator)``, in the order of the file."""
+
+
+@dataclass(frozen=True)
+class Costs:
+    """What the costs view needs to know about the cost configuration."""
+
+    radiators: tuple[CostRadiator, ...]
+    rooms: tuple[tuple[str, str], ...]
+    """``(id, name)`` of every room with a radiator or declared in costs.yaml."""
+    advance: bool = False
+
+
+def _text(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def parse_costs(data: Any, home: Home) -> Costs:
+    """Read the keys the costs view uses from a parsed ``costs.yaml``."""
+    if not isinstance(data, Mapping):
+        raise DashboardError("the cost configuration must be a mapping with a `radiators` list")
+    raw = data.get("radiators")
+    if not isinstance(raw, list) or not raw:
+        raise DashboardError("the cost configuration has no `radiators` list")
+    names = {room.id: room.name for room in home.rooms}
+    for room in data.get("rooms") or []:
+        if isinstance(room, Mapping) and isinstance(room.get("id"), str):
+            names.setdefault(room["id"], _text(room.get("name")) or room["id"])
+    radiators: list[CostRadiator] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise DashboardError(f"radiators[{index}]: expected a mapping with id and room")
+        radiator_id, room = item.get("id"), item.get("room")
+        if not isinstance(radiator_id, str) or not COST_ID.match(radiator_id):
+            raise DashboardError(f"radiators[{index}]: id {radiator_id!r} must be a slug")
+        if not isinstance(room, str) or not COST_ID.match(room):
+            raise DashboardError(f"radiator {radiator_id}: room {room!r} must be a slug")
+        exchanges = tuple(
+            (_text(exchange.get("date")), _text(exchange.get("serial")))
+            for exchange in item.get("exchanges") or []
+            if isinstance(exchange, Mapping)
+        )
+        name = _text(item.get("name")) or radiator_id
+        radiators.append(CostRadiator(radiator_id, name, room, exchanges))
+        names.setdefault(room, room)
+    used = [room for room in names if room in {r.room for r in radiators}]
+    declared = [
+        room["id"]
+        for room in data.get("rooms") or []
+        if isinstance(room, Mapping) and room.get("id") in names and room["id"] not in used
+    ]
+    order = [room.id for room in home.rooms if room.id in used] + [
+        room for room in used + declared if room not in [r.id for r in home.rooms]
+    ]
+    rooms = tuple((room, names[room]) for room in dict.fromkeys(order))
+    return Costs(tuple(radiators), rooms, data.get("advance_payment") is not None)
+
+
+def load_costs(path: Path, home: Home) -> Costs:
+    """Read and parse a ``costs.yaml``."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {err}") from None
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as err:
+        raise DashboardError(f"{path}: not valid YAML: {err}") from None
+    try:
+        return parse_costs(data, home)
+    except DashboardError as err:
+        raise DashboardError(f"{path}: {err}") from None
+
+
+def _jinja_rows(rows: Sequence[tuple[str, str]]) -> str:
+    """A Jinja list of ``[id, name]`` pairs, one per line, names escaped for Markdown."""
+    items = ",\n".join(
+        f"  [{json.dumps(key)}, {json.dumps(markdown_text(name), ensure_ascii=False)}]"
+        for key, name in rows
+    )
+    return f"[\n{items}\n]"
+
+
+# The markdown card renders every line break (`breaks`), and a table row must be one line. So a
+# line that would be too long continues on the next one inside a Jinja comment, `{#` at the end
+# and `#}` at the start, which renders as nothing; the markdown card renders every content as a
+# template.
+FORM_TEXT = """\
+Stand at the radiator and note the allocator's **current value**: on the QUNDIS Q caloric {#
+#}5.5 the number shown for two seconds without a letter before it, not the one after **MD** {#
+#}(the reference date) or **M** (its value), not the checksum (**c**) and not **k**. Choose {#
+#}the radiator, type the value, then *Record the reading*. The first reading after the {#
+#}reference date also needs the reference-date value, the one after **M**.
+"""
+
+READINGS_TEMPLATE = """\
+{% set rows = ROWS %}
+| Radiator | Last reading | Read on | Units this period |
+|:--|--:|:--|--:|
+{% for id, name in rows -%}
+{% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
+{% set u = state_attr(s, 'units_this_period') -%}
+| {{ name }} | {{ states(s) }} | {#
+#}{{ (state_attr(s, 'time') or '-')[:16] | replace('T', ' ') }} | {#
+#}{{ u if u is not none else '-' }} |
+{% endfor %}
+{% for id, name in rows -%}
+{% set s = 'sensor.cave_costs_' ~ id ~ '_reading' -%}
+{% if state_attr(s, 'held') %}
+- **{{ name }}**: {{ state_attr(s, 'held') }} is held as implausible: confirm or correct {#
+#}it above.
+{% endif -%}
+{% if state_attr(s, 'reference_value_needed') %}
+- **{{ name }}**: enter the reference-date value of {#
+#}{{ state_attr(s, 'reference_value_needed') | join(', ') }}.
+{% endif -%}
+{% if (state_attr(s, 'age_days') or 0) > 31 %}
+- **{{ name }}**: last read {{ state_attr(s, 'age_days') }} days ago.
+{% endif -%}
+{% endfor %}
+"""
+
+UNITS_TEMPLATE = """\
+{% set scopes = SCOPES %}
+{% set home = 'sensor.cave_costs_home_units_last_month' -%}
+**{{ state_attr(home, 'period') or 'No month read at both edges yet' }}**, units between {#
+#}the readings that open the month and the next one.
+
+| Room | Units | Share | Month before | Change |
+|:--|--:|--:|--:|--:|
+{% for id, name in scopes -%}
+{% set s = 'sensor.cave_costs_' ~ id ~ '_units_last_month' -%}
+{% set share, before = state_attr(s, 'share_percent'), state_attr(s, 'previous_month') -%}
+{% set c = state_attr(s, 'change_percent') -%}
+| {{ name }} | {{ states(s) }} | {{ (share ~ ' %') if share is not none else '-' }} | {#
+#}{{ before if before is not none else '-' }} | {{ (c ~ ' %') if c is not none else '-' }} |
+{% endfor %}
+{% if state_attr(home, 'basis') == 'raw' %}
+{{ state_attr(home, 'note') }}
+{% endif %}
+"""
+
+EUROS_TEMPLATE = """\
+{% set scopes = SCOPES %}
+| | Last month | This period | Previous period |
+|:--|--:|--:|--:|
+{% for id, name in scopes -%}
+| {{ name }} |
+{%- for period in ['last_month', 'this_period', 'previous_period'] %} {#
+#}{% set s = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
+{% set kind = state_attr(s, 'kind') -%}
+{{ (states(s) ~ ' € ' ~ kind) if is_number(states(s)) else (kind or '-') }} |
+{%- endfor %}
+{% endfor %}
+{% set periods = ['last_month', 'this_period', 'previous_period'] -%}
+{% set home = 'sensor.cave_costs_home_cost_' -%}
+{% set ns = namespace(base=false) -%}
+{% for period in periods -%}
+{% set b = state_attr(home ~ period, 'base_share_euros') -%}
+{% if b is not none %}{% set ns.base = true %}{% endif -%}
+{% endfor -%}
+{% if ns.base -%}
+| Base share, flat only |
+{%- for period in periods %} {#
+#}{% set b = state_attr(home ~ period, 'base_share_euros') -%}
+{{ (b ~ ' €') if b is not none else '-' }} |
+{%- endfor %}
+{% endif %}
+
+{% set titles = {'last_month': 'Last month', 'this_period': 'This period',
+                 'previous_period': 'Previous period'} -%}
+{% for period in periods -%}
+{% set parts = state_attr(home ~ period, 'parts') or [] -%}
+{% if parts and is_number(states(home ~ period)) -%}
+**{{ titles[period] }}** for the flat: {% for p in parts -%}
+{{ p.euros }} € {{ p.kind }} ({{ p.source }}){{ '; ' if not loop.last else '.' }}
+{%- endfor %}
+{% endif -%}
+{% endfor %}
+{% set notes = namespace(seen=[]) -%}
+{% for period in periods -%}
+{% set s = 'sensor.cave_costs_home_cost_' ~ period -%}
+{% if state_attr(s, 'note') and state_attr(s, 'note') not in notes.seen -%}
+{% set notes.seen = notes.seen + [state_attr(s, 'note')] %}
+*{{ state_attr(s, 'note') }}*
+{% endif -%}
+{% endfor %}
+*Billed*: from the bill. *Read*: readings priced at the bill of their period.
+*Provisional*: readings priced at a price that is not their period's bill.
+*Rough*: spread from the advance payment.
+*Not priced*: no price, or a scale or rating factor is not known yet.
+"""
+
+WEEKS_TEMPLATE = """\
+{% set s = 'sensor.cave_costs_week_comparison' -%}
+{% if state_attr(s, 'week_a') and state_attr(s, 'week_b') -%}
+{% set a, b = state_attr(s, 'units_a'), state_attr(s, 'units_b') -%}
+Week A from {{ state_attr(s, 'week_a') }}: **{{ a if a is not none else '-' }}** units.
+Week B from {{ state_attr(s, 'week_b') }}: **{{ b if b is not none else '-' }}** units.
+{% if is_number(states(s)) %}Week B against week A: **{{ states(s) }} %**.{% endif %}
+{% for key in ['missing_a', 'missing_b'] -%}
+{% if state_attr(s, key) %}
+Missing a reading at an edge of week {{ key[-1] | upper }}: {#
+#}{{ state_attr(s, key) | join(', ') }}.
+{% endif -%}
+{% endfor %}
+{{ state_attr(s, 'note') }}
+{%- else -%}
+Choose the first day of each week. The comparison uses the readings taken on that day {#
+#}and seven days later, entered with the form above.
+{%- endif %}
+"""
+
+BILLS_TEMPLATE = """\
+{% set s = 'sensor.cave_costs_bill_check' -%}
+{% set bills = state_attr(s, 'bills') or [] -%}
+{% if not bills %}No bill is entered yet.{% endif %}
+{% for bill in bills -%}
+**{{ bill.period }}**: heating {{ bill.heating_total }} €, from the readings {#
+#}{{ (bill.from_readings ~ ' €') if bill.from_readings else (bill.note or 'not known') }}
+{%- if bill.difference and bill.difference != '0.00' %}, difference {#
+#}{{ bill.difference }} €{% endif %}.
+{% for line in bill.allocators -%}
+- {{ line.radiator }} ({{ line.serial }}): billed {{ line.billed }}, read {#
+#}{{ line.read if line.read is not none else (line.note or '-') }}{#
+#}{{ ' — differs' if line.counts else '' }}
+{% endfor %}
+{% endfor %}
+{% set months = state_attr('sensor.cave_costs_monthly_information', 'months') or [] -%}
+{% if months %}
+**Monthly information**
+
+| Month | Provider | Radiators (rated) | Difference |
+|:--|--:|--:|--:|
+{% for m in months -%}
+{% set rated, difference = m.radiators_rated_units, m.difference -%}
+| {{ m.month }} | {{ (m.units ~ ' units') if m.units is not none else (m.kwh ~ ' kWh') }} | {#
+#}{{ rated if rated is not none else '-' }} | {{ difference if difference is not none else '-' }} |
+{% endfor %}
+{% endif %}
+"""
+
+
+def _template(text: str, **values: str) -> str:
+    for key, value in values.items():
+        text = text.replace(key, value)
+    return text
+
+
+def _exchanges_text(costs: Costs) -> str:
+    lines = [
+        f"- {markdown_text(radiator.name)}: allocator {markdown_text(serial)} since "
+        f"{markdown_text(day)}"
+        for radiator in costs.radiators
+        for day, serial in radiator.exchanges
+    ]
+    if not lines:
+        return "No allocator has been exchanged.\n"
+    return "\n".join(lines) + "\n"
+
+
+def _costs_view(costs: Costs) -> dict[str, Any]:
+    radiator_rows = _jinja_rows([(r.id, r.name) for r in costs.radiators])
+    scopes = _jinja_rows([("home", "Flat"), *costs.rooms])
+    form = _section(
+        [
+            {
+                "type": "heading",
+                "heading": "Enter a reading",
+                "icon": "mdi:counter",
+                "badges": [_entity_badge("binary_sensor.cave_costs_problem")],
+            },
+            {"type": "markdown", "content": FORM_TEXT},
+            {
+                "type": "entities",
+                "show_header_toggle": False,
+                "entities": [
+                    _own_name("select.cave_costs_reading_radiator"),
+                    _own_name("number.cave_costs_reading_value"),
+                    _own_name("number.cave_costs_reading_reference_value"),
+                    _own_name("button.cave_costs_record_reading"),
+                    _own_name("button.cave_costs_correct_reading"),
+                    _own_name("button.cave_costs_confirm_reading"),
+                ],
+            },
+        ]
+    )
+    readings = _section(
+        [
+            {"type": "heading", "heading": "Allocators", "icon": "mdi:radiator"},
+            {
+                "type": "markdown",
+                "content": _template(READINGS_TEMPLATE, ROWS=radiator_rows),
+                "entity_id": [f"sensor.cave_costs_{r.id}_reading" for r in costs.radiators],
+            },
+            {"type": "markdown", "content": "**Exchanges**\n\n" + _exchanges_text(costs)},
+        ]
+    )
+    units = _section(
+        [
+            {"type": "heading", "heading": "Units", "icon": "mdi:chart-bar"},
+            {
+                "type": "markdown",
+                "content": _template(UNITS_TEMPLATE, SCOPES=scopes),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_units_last_month"
+                    for scope in ["home", *(room for room, _name in costs.rooms)]
+                ],
+            },
+            {
+                "type": "statistics-graph",
+                "title": "Units read per month",
+                "entities": [f"cave_costs:{r.id}_units" for r in costs.radiators],
+                "period": "month",
+                "stat_types": ["change"],
+                "chart_type": "bar",
+                "days_to_show": 400,
+            },
+            *(
+                {
+                    "type": "statistic",
+                    "entity": f"cave_costs:{r.id}_units",
+                    "name": f"{r.name}: units read last calendar month",
+                    "stat_type": "change",
+                    "period": {"calendar": {"period": "month", "offset": -1}},
+                }
+                for r in costs.radiators
+            ),
+        ]
+    )
+    weeks = _section(
+        [
+            {"type": "heading", "heading": "Two weeks", "icon": "mdi:calendar-week"},
+            {
+                "type": "entities",
+                "show_header_toggle": False,
+                "entities": [
+                    _own_name("date.cave_costs_week_a"),
+                    _own_name("date.cave_costs_week_b"),
+                ],
+            },
+            {
+                "type": "markdown",
+                "content": WEEKS_TEMPLATE,
+                "entity_id": ["sensor.cave_costs_week_comparison"],
+            },
+        ]
+    )
+    euros = _section(
+        [
+            {"type": "heading", "heading": "Euros", "icon": "mdi:currency-eur"},
+            {
+                "type": "markdown",
+                "content": _template(EUROS_TEMPLATE, SCOPES=scopes),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_cost_{period}"
+                    for scope in ["home", *(room for room, _name in costs.rooms)]
+                    for period in ("last_month", "this_period", "previous_period")
+                ],
+            },
+        ]
+    )
+    bills = _section(
+        [
+            {"type": "heading", "heading": "Bills", "icon": "mdi:file-document-check"},
+            {
+                "type": "markdown",
+                "content": BILLS_TEMPLATE,
+                "entity_id": [
+                    "sensor.cave_costs_bill_check",
+                    "sensor.cave_costs_monthly_information",
+                ],
+            },
+        ]
+    )
+    return {
+        "title": "Costs",
+        "path": "costs",
+        "icon": "mdi:currency-eur",
+        "type": "sections",
+        "sections": [form, readings, units, weeks, euros, bills],
+    }
+
+
+def build_dashboard(home: Home, costs: Costs | None = None) -> dict[str, Any]:
+    """The dashboard for a home, as plain data; with ``costs``, also the costs view."""
     dashboard: dict[str, Any] = {
         "title": "Heating",
         "views": [
@@ -524,6 +939,8 @@ def build_dashboard(home: Home) -> dict[str, Any]:
             _maintenance_view(home),
         ],
     }
+    if costs is not None:
+        dashboard["views"].append(_costs_view(costs))
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -658,9 +1075,10 @@ def render(dashboard: Mapping[str, Any]) -> str:
     return HEADER + body
 
 
-def render_file(source: Path) -> str:
-    """Read a ``heating.yaml`` and return the dashboard text."""
-    return render(build_dashboard(load_home(source)))
+def render_file(source: Path, costs: Path | None = None) -> str:
+    """Read a ``heating.yaml`` (and a ``costs.yaml``) and return the dashboard text."""
+    home = load_home(source)
+    return render(build_dashboard(home, load_costs(costs, home) if costs is not None else None))
 
 
 def _write_atomically(target: Path, text: str) -> None:
@@ -686,9 +1104,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "output", type=Path, help="the dashboard file to write; `-` writes to standard output"
     )
+    parser.add_argument(
+        "--costs",
+        type=Path,
+        help="the applied costs.yaml: adds the costs view (concept section 15.8)",
+    )
     args = parser.parse_args(argv)
     try:
-        text = render_file(cast(Path, args.source))
+        text = render_file(cast(Path, args.source), cast(Path | None, args.costs))
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
