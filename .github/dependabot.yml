@@ -6,6 +6,12 @@
 # pytest-homeassistant, Home Assistant's own test library, whose version is Home Assistant's), the
 # hassfest image tag in ci.yml, and the image tag in compose.yaml. `make versions` enforces it.
 # The image is listed under every name it can be written with, in both container ecosystems.
+#
+# Zigbee2MQTT is never bumped by Dependabot either. The simulator's Zigbee2MQTT stand-in
+# (sim/cave_sim/zigbee) is a transcription of the pinned version's code and converters, recorded in
+# its fixtures and sources (sim/README.md, "Models, fixtures and recordings"); a bump of the image
+# alone would leave the stand-in describing an older version without any test noticing. The image
+# moves by hand, together with the stand-in, in one pull request.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -57,6 +63,8 @@ updates:
       - dependency-name: ghcr.io/home-assistant/home-assistant
       - dependency-name: homeassistant/home-assistant
       - dependency-name: home-assistant/home-assistant
+      - dependency-name: ghcr.io/koenkk/zigbee2mqtt
+      - dependency-name: koenkk/zigbee2mqtt
       - dependency-name: cave-sim
     groups:
       compose-images:
