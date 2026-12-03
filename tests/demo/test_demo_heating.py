@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from cave_ops.commands.demo import HEATING, PRESENCE_SWITCH
+from cave_sim.home import load_home
 from cave_sim.testing import DEMO_HOME
 from custom_components.cave_heating.schema import load_file
 
@@ -65,6 +66,8 @@ async def test_every_entity_it_names_is_produced_by_the_simulators(
     created_by_bootstrap.add(PRESENCE_SWITCH[0])
     named = {entity for room in config.rooms for entity, _ in room.entities()}
     named |= set(config.presence)
+    assert config.outdoor_temperature is not None, "the demo shows the summer mode"
+    named.add(config.outdoor_temperature)
 
     missing = sorted(
         entity for entity in named - created_by_bootstrap if hass.states.get(entity) is None
@@ -94,3 +97,20 @@ async def test_every_setting_is_a_value_the_device_offers(
                     assert value in ("on", "off"), (entity_id, value)
                 checked += 1
     assert checked == 5
+
+
+def test_the_summer_mode_runs_on_the_simulators_outdoor_sensor_in_days_of_seconds() -> None:
+    """Concept section 5.7: the demo never asks Met.no; its outdoor temperature is the
+    simulator's sensor, and its days are short enough for the end-to-end scenarios, but longer
+    than twice a restart of Home Assistant, so that a restart within a day keeps the day."""
+    config = load_file(REPO / HEATING)
+    sensor = load_home(DEMO_HOME).outdoor_sensor
+    assert sensor is not None
+    assert config.outdoor_temperature == f"sensor.{sensor.object_id}_temperature"
+    assert config.outdoor_temperature == "sensor.balkon_temperature"
+    assert config.summer is not None
+    timing = config.timing
+    assert timedelta(seconds=60) <= timing.summer_day <= timedelta(minutes=2)
+    assert timing.summer_day * (1 - config.summer.min_coverage) >= timedelta(seconds=45)
+    # The sensor reports every 60 seconds: it is stale only when it has stopped.
+    assert timing.outdoor_stale > timedelta(seconds=60)
