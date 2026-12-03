@@ -10,6 +10,7 @@ Assistant's real Shelly integration.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable
 from datetime import timedelta
 from pathlib import Path
@@ -154,6 +155,19 @@ class Garage:
         assert await async_setup_component(self.hass, "cave_garage", {"cave_garage": {}})
         await self.hass.async_block_till_done()
         await self.advance(21)
+
+    def storage_file(self, key: str) -> Path:
+        path = Path(self.hass.config.path(".storage", key))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def stored(self, key: str) -> Any:
+        """The data of one of cave_garage's storage files."""
+        return json.loads(self.storage_file(key).read_text(encoding="utf-8"))["data"]
+
+    def store(self, key: str, data: Any) -> None:
+        document = {"version": 1, "minor_version": 1, "key": key, "data": data}
+        self.storage_file(key).write_text(json.dumps(document), encoding="utf-8")
 
     def contact(self, closed: bool | None) -> None:
         state = {True: "on", False: "off", None: "unavailable"}[closed]

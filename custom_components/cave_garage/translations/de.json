@@ -126,12 +126,19 @@
     },
     "reload_failed": {
       "message": "Die übernommene garage.yaml ist nicht verwendbar; die bisherige Konfiguration bleibt in Kraft: {errors}"
+    },
+    "switch_not_stored": {
+      "message": "Öffnen bei Ankunft konnte nicht gespeichert werden ({error}); es wurde nicht eingeschaltet, oder es ist beim Ausschalten jetzt aus, kann nach einem Neustart aber wieder an sein."
     }
   },
   "issues": {
     "applied_file_invalid": {
       "title": "Die Konfiguration des Garagentors ist ungültig",
       "description": "Cave Garage ist ohne Garagentor gestartet, weil die übernommene Datei {path} ungültig ist:\n\n{errors}\n\nKorrigiere cave/garage.yaml auf dem Server und führe ./cave apply aus."
+    },
+    "entity_id_taken": {
+      "title": "{expected} gehört einer anderen Entität",
+      "description": "Die Entität von Cave Garage hat die ID {actual} bekommen, weil {expected} schon einer anderen Entität gehört, zum Beispiel dem Problemsensor eines Heizungsraums mit der id garage. Die Karte des Garagentors und das Benachrichtigungspaket verwenden {expected} und zeigen deshalb die andere Entität. Gib dem Heizungsraum in cave/heating.yaml eine andere id (oder entferne die andere Entität), führe ./cave apply aus und starte Home Assistant neu."
     },
     "refused_kind": {
       "title": "{entity} kann nicht sagen, dass ein Telefon zu Hause ist",

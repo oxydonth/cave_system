@@ -458,6 +458,7 @@ GARAGE_SIGHT = (
 OPEN_CONFIRMATION = "Open the garage door? Only if you see it and nothing is in its way."
 CLOSE_CONFIRMATION = "Close the garage door? Only if you see it and nothing is in its way."
 CLEAR_CONFIRMATION = "Clear the problem? Only after you have looked at the door."
+SWITCH_CONFIRMATION = "Switch arrival opening? When on, the door opens by itself on arrival."
 
 
 @dataclass(frozen=True)
@@ -580,7 +581,17 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
             }
         )
     if garage.arrival:
-        cards.append({"type": "tile", "entity": GARAGE_SWITCH, "name": dict(OWN_NAME)})
+        toggle: Card = {"action": "toggle", "confirmation": {"text": SWITCH_CONFIRMATION}}
+        cards.append(
+            {
+                "type": "tile",
+                "entity": GARAGE_SWITCH,
+                "name": dict(OWN_NAME),
+                "tap_action": dict(toggle),
+                "icon_tap_action": dict(toggle),
+                "hold_action": dict(no_action),
+            }
+        )
     cards += [
         {
             "type": "tile",

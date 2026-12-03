@@ -4,7 +4,8 @@
 impulse switches the relay on (reported back at once, like a device's push), the Shelly's own
 auto-off switches it off after one second, and the door moves as the opener's sequence says,
 so that the contact follows. Every action the rules answer with is kept, so a test can count
-the impulses exactly (``impulses``) and read the notifications (``notified``).
+the impulses exactly (``impulses``) and read the notifications (``notified``). The Shelly
+switches its relay off by itself one second after it went on (``auto_off``), as rule G7 asks.
 """
 
 from __future__ import annotations
@@ -66,6 +67,8 @@ class Rig:
         self.door = door
         self.door_moves = True  # False: locked
         self.relay_follows = True  # the Shelly reports the relay's on and off
+        self.auto_off = True  # the Shelly switches the relay off after one second
+        self._auto_off_at: float | None = None
         self._door_done: float | None = None
         self._take(self.logic.start())
 
@@ -77,6 +80,8 @@ class Rig:
             if isinstance(action, Impulse) and self.relay_follows:
                 # The device pushes the relay's on at once; the door starts to move.
                 self.actions += self.logic.relay_update(self.now, Relay.ON, available=True)
+                if self.auto_off:
+                    self._auto_off_at = self.now + 1
                 self._door_impulse()
         return actions
 
@@ -113,7 +118,7 @@ class Rig:
         """Let ``seconds`` pass, calling ``tick`` at every wakeup on the way."""
         target = self.now + seconds
         while True:
-            times = [self.logic.next_wakeup(self.now), self._door_done]
+            times = [self.logic.next_wakeup(self.now), self._door_done, self._auto_off_at]
             due = [time for time in times if time is not None and time <= target]
             if not due:
                 break
@@ -123,6 +128,9 @@ class Rig:
         self._tick()
 
     def _tick(self) -> None:
+        if self._auto_off_at is not None and self.now >= self._auto_off_at:
+            self._auto_off_at = None
+            self.actions += self.logic.relay_update(self.now, Relay.OFF, available=True)
         if self._door_done is not None and self.now >= self._door_done:
             # The real door closes a little before the configured travel time ends.
             self._door_done = None

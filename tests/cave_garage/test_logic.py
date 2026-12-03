@@ -43,10 +43,14 @@ def test_g1_one_command_sends_one_impulse_and_the_relays_off() -> None:
     rig.command("open")
     assert [(i.kind, i.by) for i in rig.impulses] == [("open", "person")]
     assert rig.relay_offs() == 0
-    rig.advance(1)  # the pulse: the system sends the relay's off itself (G7)
+    rig.advance(1)  # the Shelly's own off after one second
+    assert rig.logic.relay is Relay.OFF
+    assert rig.relay_offs() == 0
+    rig.advance(1.5)  # then the system's, after the Shelly's should have come (G7)
     assert rig.relay_offs() == 1
     rig.advance(3600)
     assert len(rig.impulses) == 1
+    assert not rig.logic.problem
 
 
 def test_g1_no_further_impulse_for_the_travel_time_whoever_asks() -> None:
@@ -296,7 +300,7 @@ def test_g5_an_unknown_or_unreachable_shelly_means_no_impulse(what: str) -> None
     rig.come_home()
     rig.advance(30)
     assert rig.impulses == []
-    assert "contact cannot be read" in rig.notified(NOTIFY_ARRIVAL)[-1].message
+    assert "cannot be read" in rig.notified(NOTIFY_ARRIVAL)[-1].message
 
 
 # --- G6: a start sends nothing, and waits -----------------------------------------------------
@@ -376,6 +380,24 @@ def test_g7_a_relay_on_at_the_first_report_raises_the_problem() -> None:
     assert len(rig.impulses) == 0
 
 
+def test_g7_a_shelly_without_its_auto_off_raises_the_problem() -> None:
+    """The system's own off comes 2.5 s after the on, when the Shelly's off after one second
+    should have come: a relay still on then has no auto-off (G7). The off is sent all the same."""
+    rig = Rig()
+    rig.ready()
+    rig.auto_off = False
+    rig.command("open")
+    rig.advance(2)
+    assert not rig.logic.problem
+    assert rig.logic.relay is Relay.ON
+    rig.advance(0.5)
+    assert "does not switch itself off after one second" in rig.logic.problem[0]
+    assert rig.relay_offs() == 1
+    assert rig.logic.relay is Relay.OFF  # the system's off switched it off
+    assert len(rig.notified(NOTIFY_PROBLEM)) == 1
+    assert len(rig.impulses) == 1
+
+
 def test_g7_a_relay_on_for_longer_than_a_few_seconds_raises_the_problem() -> None:
     rig = Rig()
     rig.ready()
@@ -383,12 +405,93 @@ def test_g7_a_relay_on_for_longer_than_a_few_seconds_raises_the_problem() -> Non
     rig.command("open")
     rig.relay(Relay.ON)  # this system's own on: no problem
     assert not rig.logic.problem
-    rig.advance(4)  # the off was sent, but the relay stays on (no auto-off, off lost)
+    rig.advance(2.5)  # no auto-off; the system's off goes out, but is lost
     assert rig.relay_offs() == 1
-    assert not rig.logic.problem
-    rig.advance(1)  # relay_on_max, 5 s
-    assert "stayed on for longer than 5 s" in rig.logic.problem[0]
+    assert "does not switch itself off" in rig.logic.problem[0]
+    rig.advance(2.5)  # relay_on_max, 5 s: the off is sent again
+    assert "stayed on for longer than 5 s" in rig.logic.problem[1]
+    assert rig.relay_offs() == 2
     assert len(rig.impulses) == 1
+
+
+def test_g7_a_relay_found_on_is_switched_off() -> None:
+    """An off is no impulse: it frees the opener's input (G7)."""
+    rig = Rig()
+    rig.ready()
+    rig.relay(Relay.ON)
+    assert rig.logic.problem
+    assert rig.relay_offs() == 1
+    assert rig.impulses == []
+
+
+def test_g5_a_relay_whose_state_is_not_known_means_no_impulse() -> None:
+    rig = Rig(arrival_opening=True)
+    rig.ready()
+    rig.relay(Relay.UNKNOWN)  # available, but its state unknown
+    assert refused(rig, "open") == "contact_unknown"
+    assert rig.impulses == []
+
+
+def test_g2_a_check_due_at_the_instant_of_a_command_is_decided_first() -> None:
+    """With a light barrier, a close at the very instant the previous close's check is due and
+    its block ends: the check is decided before the command, so its problem stands (G1, G2)."""
+    rig = barrier_rig(door="open")
+    rig.ready()
+    rig.door_moves = False
+    rig.command("close")
+    rig.advance(3)  # the pulse and both offs
+    rig.now += TRAVEL - 3  # exactly the check's due time, before any tick
+    assert refused(rig, "close") == "problem"
+    assert "did not say closed" in rig.logic.problem[0]
+    assert len(rig.impulses) == 1
+
+
+def test_g2_a_short_travel_time_holds_the_open_check_to_it() -> None:
+    """``travel_time: 5`` without ``open_check``: the check is due when the block ends, so a
+    second command cannot come before it (13.5: at most travel_time)."""
+    from custom_components.cave_garage.schema import parse
+
+    config = parse(
+        {
+            "version": 1,
+            "relay": "switch.garage",
+            "contact": "binary_sensor.garage_input_0",
+            "travel_time": 5,
+            "phones": PHONE,
+        }
+    )
+    assert config.open_check == timedelta(seconds=5)
+    rig = Rig(config)
+    rig.ready()
+    rig.door_moves = False  # locked: the contact never leaves closed
+    rig.command("open")
+    for _ in range(4):
+        rig.advance(1)
+        assert refused(rig, "open") == "travel_time"
+    rig.now += 1  # five seconds after the first, before any tick
+    assert refused(rig, "open") == "problem"
+    assert len(rig.impulses) == 1
+
+
+def test_g2_a_check_interrupted_by_a_restart_goes_on() -> None:
+    """A reload within the check: the check is stored with the impulse and decided after the
+    start, once the contact reports or one travel time has passed."""
+    rig = Rig()
+    rig.ready()
+    rig.door_moves = False
+    rig.command("open")
+    stored = Stored.from_dict(rig.logic.stored().to_dict())
+    assert stored.check is not None
+    again = Rig(stored=stored, start=rig.now + 3)
+    again.ready()
+    assert "still said closed" in again.logic.problem[0]
+    assert again.impulses == []
+
+
+def test_g2_an_unreadable_stored_check_is_a_problem() -> None:
+    stored = Stored.from_dict({"check": "garbled"})
+    assert stored.check is None
+    assert "could not be read" in stored.problem[0]
 
 
 def test_g7_this_systems_own_on_and_off_raise_nothing() -> None:

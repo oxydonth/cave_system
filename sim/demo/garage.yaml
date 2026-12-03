@@ -22,7 +22,7 @@ arrival:
   conditions:
     - input_boolean.demo_phone_in_car
   settle_time: 3
-  away_for: 5
+  away_for: 60
   repeat_lock: 120
 open_alert_after: 300
 unreachable_alert_after: 60

@@ -71,6 +71,16 @@ views:
       entity: switch.cave_garage_arrival_opening
       name:
         type: entity
+      tap_action:
+        action: toggle
+        confirmation:
+          text: Switch arrival opening? When on, the door opens by itself on arrival.
+      icon_tap_action:
+        action: toggle
+        confirmation:
+          text: Switch arrival opening? When on, the door opens by itself on arrival.
+      hold_action:
+        action: none
     - type: tile
       entity: button.cave_garage_clear_problem
       name:

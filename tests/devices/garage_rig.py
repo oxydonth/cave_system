@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_CALL_SERVICE
+from homeassistant.core import Event, HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_mock_service
 
@@ -62,6 +63,10 @@ class GarageRig:
         self._simulated_home = simulated_home
         self.sim: SimulatedHomeHandle
         self.notified: list[ServiceCall] = []
+        # Every switch.turn_on and turn_off of the relay that went through Home Assistant: the
+        # system's own commands (nothing else in these tests calls them).
+        self.ons = 0
+        self.offs = 0
 
     async def start(
         self,
@@ -80,6 +85,20 @@ class GarageRig:
             await self.advance(TRAVEL)
         assert await async_setup_component(self.hass, "persistent_notification", {})
         self.notified = async_mock_service(self.hass, "script", "cave_notify")
+
+        def count(event: Event[Any]) -> None:
+            data = event.data
+            if data.get("domain") != "switch":
+                return
+            entity = (data.get("service_data") or {}).get("entity_id")
+            if entity not in ("switch.garage", ["switch.garage"]):
+                return
+            if data.get("service") == "turn_on":
+                self.ons += 1
+            elif data.get("service") == "turn_off":
+                self.offs += 1
+
+        self.hass.bus.async_listen(EVENT_CALL_SERVICE, count)
         self.hass.states.async_set(PHONE, "home", ROUTER)
         self.hass.states.async_set(CAR, "off")
         self.write(config)

@@ -126,12 +126,19 @@
     },
     "reload_failed": {
       "message": "The applied garage.yaml cannot be used, so the previous configuration stays in effect: {errors}"
+    },
+    "switch_not_stored": {
+      "message": "Arrival opening could not be stored ({error}), so it was not switched on, or, when switching off, is off now but may be on again after a restart."
     }
   },
   "issues": {
     "applied_file_invalid": {
       "title": "The garage door's configuration is not valid",
       "description": "Cave Garage started without a garage door because the applied file {path} is not valid:\n\n{errors}\n\nCorrect cave/garage.yaml on the server and run ./cave apply."
+    },
+    "entity_id_taken": {
+      "title": "{expected} belongs to another entity",
+      "description": "Cave Garage's entity got the ID {actual}, because {expected} already belongs to another entity, for example the problem sensor of a heating room whose id is garage. The garage door's card and the notifications package use {expected}, so they show the other entity. Give the heating room another id in cave/heating.yaml (or remove the other entity), run ./cave apply and restart Home Assistant."
     },
     "refused_kind": {
       "title": "{entity} cannot say that a phone is at home",

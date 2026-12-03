@@ -56,8 +56,11 @@ async def test_garage_command_opens_the_door(garage: GarageRig, device: str) -> 
     await rig.settle(lambda: rig.state(COVER) == "opening", "opening")
     assert rig.impulses == 1
     await rig.advance(2)
-    # The relay's off: the Shelly's own after one second, and this system's (G7).
+    # The relay's off: the Shelly's own after one second, then this system's at 2.5 s (G7).
     assert rig.shelly.output is False
+    assert (rig.ons, rig.offs) == (1, 0)
+    await rig.advance(1)
+    assert (rig.ons, rig.offs) == (1, 1)
     assert rig.shelly.set_commands == 2
     await rig.advance(TRAVEL)
     assert rig.door.state == "open"
@@ -78,6 +81,8 @@ WRONG_SETTINGS: dict[str, ShellySettings] = {
     "activate": ShellySettings(in_mode="activate"),
     "initial-on": ShellySettings(initial_state="on"),
     "initial-on-held": ShellySettings(initial_state="on", auto_off=False),
+    "match-input": ShellySettings(initial_state="match_input"),
+    "restore-last": ShellySettings(initial_state="restore_last"),
     "no-auto-off": ShellySettings(auto_off=False),
 }
 
@@ -114,9 +119,10 @@ async def test_garage_wrong_setting(garage: GarageRig, device: str, setting: str
         await rig.advance(10 * 60, step=30)
         assert len(rig.messages("open")) == 1
         assert rig.impulses == 0
-    elif setting in ("initial-on", "initial-on-held"):
-        # Power cut and back: the relay switches on by itself, the opener gets an impulse that
-        # this system did not send.
+    elif setting in ("initial-on", "initial-on-held", "match-input"):
+        # Power cut and back with the door closed: the relay switches on by itself ("on", or
+        # "match input" with the contact's circuit closed), the opener gets an impulse that this
+        # system did not send.
         rig.sim.home.set_shelly_power(False)
         await rig.advance(5)
         rig.sim.home.set_shelly_power(True)
@@ -125,26 +131,59 @@ async def test_garage_wrong_setting(garage: GarageRig, device: str, setting: str
         assert rig.door.state == "open"
         await rig.advance(60, step=2)
         await rig.settle(lambda: rig.state(COVER) == "open", "back, with the door open")
-        assert rig.shelly.set_commands == 0  # nothing from this system
         if setting == "initial-on-held":
-            # Held on: Home Assistant sees the relay on when it connects again (G7).
+            # Held on: Home Assistant sees the relay on when it connects again (G7); the system
+            # raises the problem and switches it off, which is no impulse.
             await rig.settle(lambda: rig.state(PROBLEM) == "on", "the problem")
             assert "without a command from this system" in rig.attribute(PROBLEM, "messages")[0]
+            await rig.settle(lambda: rig.shelly.output is False, "the relay switched off")
+            assert (rig.ons, rig.offs) == (0, 1)
         else:
             # On for one second at the Shelly's start, while Home Assistant was not connected:
             # the relay is never seen on. The system sees only the open door, and says so after
             # the configured time (G8). This is why the guide has the owner try the setting on
-            # the table (concept 13.3, G7).
+            # the table (concept 13.3, G7). "match input" is the simulated device's assumed
+            # factory value (sim/README.md).
             assert rig.state(PROBLEM) == "off"
             await rig.advance(10 * 60, step=30)
             assert len(rig.messages("open")) == 1
+            assert (rig.ons, rig.offs) == (0, 0)
         assert rig.impulses == 1
+    elif setting == "restore-last":
+        # A power cut with the relay off gives nothing.
+        rig.sim.home.set_shelly_power(False)
+        await rig.advance(5)
+        rig.sim.home.set_shelly_power(True)
+        await rig.advance(61, step=1)
+        await rig.until_ready()
+        assert rig.impulses == 0
+        # A power cut within a pulse gives a second impulse when power returns, which the
+        # system does not see: the Shelly switches the relay on at its start and off a second
+        # later, before Home Assistant is connected again. Here it stops the opening door.
+        await rig.command("open")
+        rig.sim.home.set_shelly_power(False)  # within the second the relay is on
+        await rig.advance(3)
+        rig.sim.home.set_shelly_power(True)
+        await rig.advance(2)
+        assert rig.impulses == 2
+        assert rig.door.state == "stopped"
+        await rig.advance(61, step=1)
+        await rig.settle(lambda: rig.state(COVER) == "open", "back, with the door on the way")
+        assert rig.state(PROBLEM) == "off"
+        assert rig.ons == 1
     elif setting == "no-auto-off":
-        # The relay does not switch itself off; this system's own off does (G7).
+        # The relay does not switch itself off. The system's own off comes 2.5 s after the on,
+        # when the Shelly's should have come: it sees the relay still on, raises the problem
+        # and switches it off (G7).
         await rig.command("open")
         await rig.advance(2)
-        assert rig.shelly.output is False
+        assert rig.shelly.output is True
         assert rig.state(PROBLEM) == "off"
+        await rig.advance(1)
+        await rig.settle(lambda: rig.state(PROBLEM) == "on", "the problem")
+        assert "does not switch itself off" in rig.attribute(PROBLEM, "messages")[0]
+        assert rig.shelly.output is False
+        assert (rig.ons, rig.offs) == (1, 1)
         assert rig.impulses == 1
     else:
         # The input drives the relay: a change of the contact switches it on, an impulse this
@@ -156,10 +195,10 @@ async def test_garage_wrong_setting(garage: GarageRig, device: str, setting: str
         await rig.settle(lambda: rig.state(PROBLEM) == "on", "the problem")
         assert "without a command from this system" in rig.attribute(PROBLEM, "messages")[0]
         assert rig.impulses >= 2  # the system's one, and the Shelly's own
-        assert rig.shelly.set_commands == 2  # the system's impulse and its off, nothing more
+        assert rig.ons == 1  # the system's impulse, nothing more
         assert await refused(rig, "close") == "problem"
         await rig.advance(600, step=10)
-        assert rig.shelly.set_commands == 2
+        assert rig.ons == 1
 
 
 # --- Unreachable and back (G5, G6, G8) --------------------------------------------------------

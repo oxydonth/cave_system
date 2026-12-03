@@ -18,8 +18,10 @@ Which rule each part keeps is said where it is kept. In short:
 * G5: no impulse while the contact or the relay is unknown or unavailable.
 * G6: a start, and every time the Shelly becomes reachable again, block impulses for one travel
   time. Nothing asked before is kept.
-* G7: a relay that switches on without this system's command, or stays on longer than
-  ``relay_on_max``, raises the problem. After each impulse the relay's off is sent.
+* G7: a relay that switches on without this system's command, that is still on when this
+  system sends its own off (``OFF_AFTER``, after the Shelly's own auto-off of one second should
+  have come), or that stays on longer than ``relay_on_max``, raises the problem, and the off is
+  sent. An off is no impulse: the opener reacts to its input closing.
 * G8: the notifications, each with a key the runtime turns into a notification id.
 * G9: closing only with a light barrier; opening by command only while a named phone is at home;
   the arrival entity, the phones and their kinds are judged by the runtime (``usable``,
@@ -33,7 +35,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Final, Literal
 
-from .schema import PULSE, GarageConfig
+from .schema import OFF_AFTER, GarageConfig
 
 type Kind = Literal["open", "close"]
 type By = Literal["person", "arrival"]
@@ -118,6 +120,9 @@ class Refusal(Exception):
         self.key = key
         self.message = message
         self.placeholders = placeholders
+        # What settling the due work before the refusal answered (a check's problem); the
+        # runtime carries these out although the command is refused.
+        self.actions: list[Action] = []
 
 
 # --- What is stored ---------------------------------------------------------------------------
@@ -132,15 +137,18 @@ class Stored:
     left_closed_at: float | None = None
     open_alert_sent: bool = False
     last_arrival_open: float | None = None
+    # G2's check of an impulse whose check was not yet done: ``(kind, sent_at, due)``.
+    check: tuple[str, float, float] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """For Home Assistant's storage."""
+        """For the storage file."""
         return {
             "problem": list(self.problem),
             "problem_since": self.problem_since,
             "left_closed_at": self.left_closed_at,
             "open_alert_sent": self.open_alert_sent,
             "last_arrival_open": self.last_arrival_open,
+            "check": list(self.check) if self.check is not None else None,
         }
 
     @classmethod
@@ -159,19 +167,45 @@ class Stored:
                 return None
             return float(value)
 
+        raw_check = data.get("check")
+        check: tuple[str, float, float] | None = None
+        unreadable_check = False
+        if raw_check is not None:
+            if (
+                isinstance(raw_check, list)
+                and len(raw_check) == 3
+                and raw_check[0] in ("open", "close")
+                and all(
+                    isinstance(item, int | float) and not isinstance(item, bool)
+                    for item in raw_check[1:]
+                )
+            ):
+                check = (str(raw_check[0]), float(raw_check[1]), float(raw_check[2]))
+            else:
+                # An impulse's check that cannot be read: what the door did is not known.
+                unreadable_check = True
         raw = data.get("problem")
         problem: tuple[str, ...] = ()
         if isinstance(raw, list) and raw:
             problem = tuple(str(item) for item in raw) or ("a stored problem",)
         elif raw not in (None, [], ()):
             problem = ("a problem was stored that could not be read",)
+        if unreadable_check:
+            problem = (*problem, _UNREADABLE_CHECK)
         return cls(
             problem=problem,
             problem_since=number("problem_since"),
             left_closed_at=number("left_closed_at"),
             open_alert_sent=data.get("open_alert_sent") is True,
             last_arrival_open=number("last_arrival_open"),
+            check=check,
         )
+
+
+_UNREADABLE_CHECK: Final = (
+    "The check of an impulse was stored but could not be read, so it is not known what the door "
+    "did after it (rule G2)."
+)
 
 
 @dataclass(slots=True)
@@ -254,7 +288,16 @@ class GarageLogic:
         # G1 and G6: no impulse before this time. A start blocks for one travel time.
         self.blocked_until = now + self.travel
         self.blocked_by: str = "start"
+        # G2: a check that a reload or a restart interrupted goes on. It is not decided before
+        # one travel time after the start, by which the contact has reported again; a contact
+        # that is still not known then fails it, as a contact that cannot be read when the check
+        # is due does.
         self.check: _Check | None = None
+        if stored.check is not None:
+            kind, sent_at, due = stored.check
+            self.check = _Check(
+                "open" if kind == "open" else "close", sent_at, max(due, now + self.travel)
+            )
         # G7: the window in which a relay "on" is this system's own, and the running "on".
         self._relay_expected_until: float | None = None
         self._relay_on_since: float | None = None
@@ -317,7 +360,17 @@ class GarageLogic:
             left_closed_at=self.left_closed_at,
             open_alert_sent=self.open_alert_sent,
             last_arrival_open=self.last_arrival_open,
+            check=(
+                (self.check.kind, self.check.sent_at, self.check.due)
+                if self.check is not None
+                else None
+            ),
         )
+
+    @property
+    def off_due(self) -> bool:
+        """This system's own off of the relay is still to be sent."""
+        return self._off_due is not None
 
     def any_phone_home(self) -> bool:
         """Rule G9: at least one named phone is at home."""
@@ -402,6 +455,7 @@ class GarageLogic:
             or (check.kind == "close" and self.contact is Contact.CLOSED)
         ):
             self.check = None
+            self._out.append(Save())
         return self._drain()
 
     def relay_update(self, now: float, relay: Relay, *, available: bool) -> list[Action]:
@@ -425,6 +479,8 @@ class GarageLogic:
                     "settings (rule G7): the input detached, the relay off when power returns, "
                     "no schedule, script or action.",
                 )
+                # An off is no impulse, and frees the opener's input.
+                self._out.append(RelayOff())
         elif self.relay is not Relay.ON:
             self._relay_on_since = None
         return self._drain()
@@ -512,7 +568,7 @@ class GarageLogic:
             )
         if not self.running:
             return Refusal("starting", "Home Assistant is still starting (rule G6).")
-        if not self.reachable or self.contact is Contact.UNKNOWN:
+        if not self.reachable or self.contact is Contact.UNKNOWN or self.relay is Relay.UNKNOWN:
             return Refusal(
                 "contact_unknown",
                 "The Shelly cannot be reached or the door's contact has not reported, so the "
@@ -554,10 +610,13 @@ class GarageLogic:
 
     def command(self, now: float, kind: Kind) -> list[Action]:
         """A person's command. Raises ``Refusal`` when it is not carried out; it is then
-        forgotten, never kept for later (G1, G6)."""
+        forgotten, never kept for later (G1, G6). What has fallen due is settled first: a check
+        due at this very instant is decided before the command is judged."""
+        self._due(now)
         refusal = self.refusal(now, kind)
         if refusal is not None:
             self.last_refusal = LastRefusal(refusal.key, refusal.message, now)
+            refusal.actions = self._drain()
             raise refusal
         self._impulse(now, kind, "person")
         return self._drain()
@@ -579,9 +638,22 @@ class GarageLogic:
 
     def tick(self, now: float) -> list[Action]:
         """Do what has fallen due."""
+        self._due(now)
+        return self._drain()
+
+    def _due(self, now: float) -> None:
         config = self.config
         if self._off_due is not None and now >= self._off_due:
             self._off_due = None
+            if self.relay is Relay.ON:
+                # The Shelly's own off after one second should have come by now (G7).
+                self._raise(
+                    now,
+                    f"The Shelly's relay was still on {OFF_AFTER.total_seconds():g} s after the "
+                    "impulse, so it does not switch itself off after one second. Check its "
+                    "auto-off (rule G7): without it, the relay stays on whenever this system "
+                    "cannot send its own off.",
+                )
             self._out.append(RelayOff())
         if (
             self.relay is Relay.ON
@@ -596,10 +668,12 @@ class GarageLogic:
                 f"{config.relay_on_max.total_seconds():g} s, so it may hold the opener's input. "
                 "Check that the Shelly switches off by itself after one second (rule G7).",
             )
+            self._out.append(RelayOff())
         check = self.check
         if check is not None and now >= check.due:
             self.check = None
             self._raise(now, self._check_failed_text(check))
+            self._out.append(Save())
         if (
             self.contact is not Contact.CLOSED
             and self.left_closed_at is not None
@@ -607,7 +681,7 @@ class GarageLogic:
             and now >= self.left_closed_at + config.open_alert_after.total_seconds()
         ):
             self.open_alert_sent = True
-            self._out += [Notify(NOTIFY_OPEN, self._open_text()), Save()]
+            self._out += [Save(), Notify(NOTIFY_OPEN, self._open_text())]
         if (
             self._unreachable_since is not None
             and not self._unreachable_sent
@@ -624,7 +698,6 @@ class GarageLogic:
             )
         if self.pending is not None and now >= self.pending.decide_at:
             self._decide(now, self.pending)
-        return self._drain()
 
     # --- inside -------------------------------------------------------------------------------
 
@@ -655,11 +728,12 @@ class GarageLogic:
         self.blocked_until = now + self.travel
         self.blocked_by = "travel"
         self._relay_expected_until = now + config.relay_on_max.total_seconds()
-        self._off_due = now + PULSE.total_seconds()
+        self._off_due = now + OFF_AFTER.total_seconds()
         due = now + (config.open_check.total_seconds() if kind == "open" else self.travel)
         self.check = _Check(kind, now, due)
         self.last_command = Command(kind, by, now)
-        self._out.append(Impulse(kind, by))
+        # Stored before the impulse goes out, so that a restart in between keeps the check.
+        self._out += [Save(), Impulse(kind, by)]
 
     def _raise(self, now: float, message: str) -> None:
         if message in self.problem:
@@ -667,7 +741,7 @@ class GarageLogic:
         if not self.problem:
             self.problem_since = now
         self.problem.append(message)
-        self._out += [Notify(NOTIFY_PROBLEM, self._problem_text()), Save()]
+        self._out += [Save(), Notify(NOTIFY_PROBLEM, self._problem_text())]
 
     def _problem_text(self) -> str:
         return (
@@ -741,8 +815,8 @@ class GarageLogic:
             return "the door has a problem that has not been cleared"
         if not self.running:
             return "Home Assistant was still starting"
-        if not self.reachable or self.contact is Contact.UNKNOWN:
-            return "the door's contact cannot be read"
+        if not self.reachable or self.contact is Contact.UNKNOWN or self.relay is Relay.UNKNOWN:
+            return "the door's contact or the Shelly's relay cannot be read"
         if now < self.blocked_until:
             if self.blocked_by == "travel":
                 return "a travel time was running after an impulse"

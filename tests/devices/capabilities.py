@@ -416,6 +416,8 @@ CAPABILITIES.update(
                     "activate",
                     "initial-on",
                     "initial-on-held",
+                    "match-input",
+                    "restore-last",
                     "no-auto-off",
                 )
             },

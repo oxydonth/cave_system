@@ -48,8 +48,21 @@ CONDITION_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
 # the system wait longer (G1, G6), a shorter one than the door's real travel is unsafe.
 DEFAULT_TRAVEL_TIME: Final = timedelta(seconds=60)
 MAX_TRAVEL_TIME: Final = timedelta(seconds=120)
-# The relay closes the opener's input for one second (concept section 13.1).
+# No garage door travels in less; a smaller value would only shorten G1's and G6's waits.
+MIN_TRAVEL_TIME: Final = timedelta(seconds=5)
+# The relay closes the opener's input for one second (concept section 13.1): the Shelly's own
+# auto-off. This system sends its own off a little later, so that it can see whether the
+# Shelly's came (rule G7).
 PULSE: Final = timedelta(seconds=1)
+OFF_AFTER: Final = timedelta(seconds=2.5)
+# The opening check's default, held to the travel time (13.5: at most ``travel_time``).
+DEFAULT_OPEN_CHECK: Final = timedelta(seconds=10)
+# Bounds of the arrival rule (13.4): an away time shorter than a minute would let a short drop
+# count, a repeat lock shorter than two minutes would empty "not twice", and a settle time longer
+# than two minutes would open the door long after the arrival.
+MIN_AWAY_FOR: Final = timedelta(minutes=1)
+MIN_REPEAT_LOCK: Final = timedelta(minutes=2)
+MAX_SETTLE_TIME: Final = timedelta(minutes=2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +91,9 @@ class GarageConfig:
     arrival: ArrivalConfig | None = None
     open_alert_after: timedelta = timedelta(minutes=10)
     unreachable_alert_after: timedelta = timedelta(minutes=10)
-    # Rule G2: after an opening impulse the contact has to leave closed within this time.
-    open_check: timedelta = timedelta(seconds=10)
+    # Rule G2: after an opening impulse the contact has to leave closed within this time; at most
+    # the travel time (the default is held to it).
+    open_check: timedelta = DEFAULT_OPEN_CHECK
     # Rule G7: a relay on for longer than this raises the problem.
     relay_on_max: timedelta = timedelta(seconds=5)
 
@@ -413,9 +427,9 @@ def _arrival(err: _Collector, value: object, light_barrier: bool) -> ArrivalConf
         _bool(err, "arrival.accept_without_light_barrier", value["accept_without_light_barrier"])
     values: dict[str, Any] = {}
     for key, bounds in (
-        ("settle_time", (timedelta(0), timedelta(minutes=10))),
-        ("away_for", (timedelta(0), None)),
-        ("repeat_lock", (timedelta(0), None)),
+        ("settle_time", (timedelta(0), MAX_SETTLE_TIME)),
+        ("away_for", (MIN_AWAY_FOR, None)),
+        ("repeat_lock", (MIN_REPEAT_LOCK, None)),
     ):
         if key in value:
             duration = _duration(
@@ -482,13 +496,17 @@ def parse(data: object) -> GarageConfig:
     values: dict[str, Any] = {}
     if "travel_time" in data:
         values["travel_time"] = _duration(
-            err, "travel_time", data["travel_time"], maximum=MAX_TRAVEL_TIME
+            err,
+            "travel_time",
+            data["travel_time"],
+            minimum=MIN_TRAVEL_TIME,
+            maximum=MAX_TRAVEL_TIME,
         )
     for key, minimum, maximum in (
         ("open_alert_after", timedelta(0), None),
         ("unreachable_alert_after", timedelta(0), None),
         ("open_check", timedelta(0), None),
-        ("relay_on_max", PULSE * 2, timedelta(minutes=1)),
+        ("relay_on_max", timedelta(seconds=3), timedelta(minutes=1)),
     ):
         if key in data:
             values[key] = _duration(err, key, data[key], minimum=minimum, maximum=maximum)
@@ -496,6 +514,10 @@ def parse(data: object) -> GarageConfig:
     open_check = values.get("open_check")
     if open_check is not None and open_check > travel:
         err.add("open_check", "must not be longer than travel_time")
+    elif "open_check" not in data:
+        # The default, held to a shorter travel time: the check is then due no later than the
+        # block of G1 ends, so that no second command comes before it (G2).
+        values["open_check"] = min(DEFAULT_OPEN_CHECK, travel)
 
     phones: tuple[str, ...] = ()
     if data.get("phones") is not None:

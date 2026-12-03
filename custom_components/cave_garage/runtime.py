@@ -20,7 +20,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
@@ -30,14 +35,16 @@ from homeassistant.helpers.event import (
     async_track_state_report_event,
 )
 from homeassistant.helpers.start import async_at_started
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import storage
 from .const import (
     APPLIED_FILE_PARTS,
     DOMAIN,
     NOTIFICATION_TITLE,
     NOTIFY_SCRIPT,
+    STATE_STORAGE_KEY,
+    SWITCH_STORAGE_KEY,
 )
 from .kinds import accurate, presence, refused_kind
 from .logic import (
@@ -100,14 +107,28 @@ def _available(state: State | None) -> bool:
     return state is not None and state.state != STATE_UNAVAILABLE
 
 
-async def async_load_switch(store: Store[dict[str, Any]]) -> bool:
-    """The stored value of arrival opening: off unless it can be read and says on (13.4)."""
-    try:
-        data = await store.async_load()
-    except Exception:  # an unreadable file means off
+def storage_path(hass: HomeAssistant, key: str) -> Path:
+    """A file of this integration in Home Assistant's ``.storage`` directory."""
+    return Path(hass.config.path(".storage", key))
+
+
+def load_stored(path: Path) -> Stored:
+    """What outlasts a restart (blocking). A damaged file is a standing problem: what it held
+    cannot be known, so a person looks at the door before it moves again (G2)."""
+    loaded = storage.read(path)
+    if loaded.damaged:
+        _LOGGER.error("The garage door's stored state %s cannot be read", path)
+        return Stored(problem=("The garage door's stored state could not be read.",))
+    return Stored.from_dict(loaded.data)
+
+
+def load_switch(path: Path) -> bool:
+    """The stored value of arrival opening (blocking): off unless the file says on (13.4)."""
+    loaded = storage.read(path)
+    if loaded.damaged:
         _LOGGER.warning("The stored switch for arrival opening cannot be read; it is off")
         return False
-    return isinstance(data, dict) and data.get("on") is True
+    return isinstance(loaded.data, dict) and loaded.data.get("on") is True
 
 
 class GarageRuntime:
@@ -117,16 +138,15 @@ class GarageRuntime:
         self,
         hass: HomeAssistant,
         config: GarageConfig,
-        state_store: Store[dict[str, Any]],
-        switch_store: Store[dict[str, Any]],
         stored: Stored,
         arrival_opening: bool,
     ) -> None:
         """Keep the configuration; ``async_start`` starts following the entities."""
         self.hass = hass
         self.config = config
-        self._state_store = state_store
-        self._switch_store = switch_store
+        self._state_path = storage_path(hass, STATE_STORAGE_KEY)
+        self._switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
+        self._unsub_stop: CALLBACK_TYPE | None = None
         self.logic = GarageLogic(
             config,
             self._now(),
@@ -171,10 +191,16 @@ class GarageRuntime:
             for entity in config.arrival.conditions:
                 self._feed(entity, hass.states.get(entity), now, live=False)
         self._unsubs.append(async_at_started(hass, self._on_started))
+        self._unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop)
         self._changed()
 
     async def async_stop(self) -> None:
-        """Stop following; what has to be kept is stored at every change already."""
+        """Stop following; what has to be kept is stored at every change already. An impulse's
+        off that is still to come is sent first: the stop would cancel its timer (G7)."""
+        await self._off_before_stopping()
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
         self._stopped = True
         for unsub in self._unsubs:
             unsub()
@@ -197,6 +223,15 @@ class GarageRuntime:
         return remove
 
     # --- what is heard ------------------------------------------------------------------------
+
+    async def _on_stop(self, _event: Event[Any]) -> None:
+        self._unsub_stop = None
+        await self._off_before_stopping()
+
+    async def _off_before_stopping(self) -> None:
+        if not self._stopped and self.logic.off_due:
+            _LOGGER.info("Home Assistant or the integration stops within an impulse: its off now")
+            await self._relay_off()
 
     async def _on_started(self, _hass: HomeAssistant) -> None:
         self._apply(self.logic.home_assistant_started(self._now()))
@@ -284,7 +319,8 @@ class GarageRuntime:
         try:
             actions = self.logic.command(self._now(), kind)
         except Refusal as refusal:
-            self._changed()
+            # What was due before the command was judged (a check's problem) is carried out.
+            self._apply(refusal.actions)
             _LOGGER.info("Command to %s refused: %s", kind, refusal.message)
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -306,8 +342,35 @@ class GarageRuntime:
         """Switch arrival opening on or off; stored before it takes effect (13.4)."""
         if on and self.config.arrival is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_arrival")
-        await self._switch_store.async_save({"on": on})
-        self._apply(self.logic.set_arrival_opening(on))
+        hass = self.hass
+        if not on:
+            # Off at once, the safe side; then stored, or the file removed, which reads as off.
+            self._apply(self.logic.set_arrival_opening(False))
+            try:
+                await hass.async_add_executor_job(
+                    storage.write, self._switch_path, SWITCH_STORAGE_KEY, {"on": False}
+                )
+            except OSError:
+                try:
+                    await hass.async_add_executor_job(storage.remove, self._switch_path)
+                except OSError as err:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="switch_not_stored",
+                        translation_placeholders={"error": str(err)},
+                    ) from err
+            return
+        try:
+            await hass.async_add_executor_job(
+                storage.write, self._switch_path, SWITCH_STORAGE_KEY, {"on": True}
+            )
+        except OSError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="switch_not_stored",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        self._apply(self.logic.set_arrival_opening(True))
 
     @callback
     def clear_problem(self) -> None:
@@ -344,7 +407,7 @@ class GarageRuntime:
                     {"notification_id": f"{DOMAIN}_{action.key}"},
                 )
             elif isinstance(action, Save):
-                await self._state_store.async_save(self.logic.stored().to_dict())
+                await self._save()
         self._reschedule()
         self._changed()
         return failed
@@ -364,6 +427,20 @@ class GarageRuntime:
             self._apply(self.logic.impulse_failed(self._now()))
             return err
         return None
+
+    async def _save(self) -> None:
+        try:
+            await self.hass.async_add_executor_job(
+                storage.write, self._state_path, STATE_STORAGE_KEY, self.logic.stored().to_dict()
+            )
+        except OSError as err:
+            # The state in memory stands; only a restart would lose it.
+            _LOGGER.error(
+                "The garage door's state cannot be stored in %s (%s): a standing problem or a "
+                "pending check would not outlast a restart",
+                self._state_path,
+                err,
+            )
 
     async def _relay_off(self) -> None:
         try:
@@ -389,7 +466,7 @@ class GarageRuntime:
                     blocking=True,
                 )
                 return
-        except HomeAssistantError as err:
+        except Exception as err:  # a notification never stops what follows it
             _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
         await self.hass.services.async_call(
             "persistent_notification",

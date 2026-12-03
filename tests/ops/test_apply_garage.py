@@ -159,3 +159,78 @@ def test_with_a_garage_door_applied_home_assistant_must_have_set_up_cave_garage(
     assert check_health(ctx).problems == ("Home Assistant has not set up cave_garage",)
     fake_ha.components.append("cave_garage")
     assert check_health(ctx).healthy
+
+
+COSTS = (
+    "version: 1\nreference_date: '12-31'\nradiators:\n  - id: desk\n    room: office\n"
+    "    allocator: {serial: '1', from: 2025-01-01}\n"
+)
+
+
+def test_an_unchanged_garage_door_is_not_reloaded(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    """A reload is a start for the door (G6: no impulse for one travel time), so an apply that
+    changes only the heating leaves cave_garage alone."""
+    write_token()
+    home.garage_applied.write_text(GARAGE)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    assert fake_ha.service_calls == [("cave_heating", "reload", {})]
+    assert "cave_garage not reloaded, its applied copy is unchanged" in result.out
+    assert "Applied garage:  unchanged" in result.out
+
+
+def test_heating_costs_and_garage_are_all_validated_before_any_is_stored(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    fake_ha.services["cave_costs"] = ["reload"]
+    home.costs.write_text(COSTS)
+    heating_before = home.heating_applied.read_bytes()
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 1], seen)  # heating, costs valid; garage refused
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert "custom_components.cave_heating.validate" in seen[0]
+    assert "custom_components.cave_costs.validate" in seen[1]
+    assert "custom_components.cave_garage.validate" in seen[2]
+    # Nothing was stored: not the valid heating, not the valid costs.
+    assert home.heating_applied.read_bytes() == heating_before
+    assert not home.costs_applied.exists()
+    assert not home.garage_applied.exists()
+    assert fake_ha.service_calls == []
+
+
+def test_heating_costs_and_garage_applied_together(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    fake_ha.services["cave_costs"] = ["reload"]
+    home.costs.write_text(COSTS)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    generator = next(args for args in seen if "/cave/tools/render_dashboard.py" in args)
+    assert generator[-4:] == (
+        "--costs",
+        "/config/cave/.applied/costs.yaml",
+        "--garage",
+        "/config/cave/.applied/garage.yaml",
+    )
+    assert home.costs_applied.read_text() == COSTS
+    assert home.garage_applied.read_text() == GARAGE
+    assert fake_ha.service_calls == [
+        ("cave_heating", "reload", {}),
+        ("cave_costs", "reload", {}),
+        ("cave_garage", "reload", {}),
+    ]

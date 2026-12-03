@@ -100,7 +100,7 @@ configuration, so it can also be closed by command; a real door counts as having
 checked, and is then not closed by command (concept section 13.3, rule G9). For the arrival rule
 the first run creates two switches: `input_boolean.demo_phone_home` ("Demo: the phone is home")
 and `input_boolean.demo_phone_in_car` ("Demo: the phone is connected to the car"). Switch
-**Arrival opening** on in the card, turn the phone off, wait more than five seconds, turn the car
+**Arrival opening** on in the card, turn the phone off, wait more than a minute, turn the car
 connection on again (which reports it anew) and the phone on: three seconds later the door opens, and a
 notification says so; a second arrival within two minutes does not open it again. Switching the
 relay `switch.garage` on directly, past `cave_garage`, is something the system did not command:

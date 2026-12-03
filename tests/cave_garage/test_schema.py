@@ -267,3 +267,25 @@ def test_the_validator_runs_as_a_module_from_the_configuration_directory(tmp_pat
     )
     assert result.returncode == 0, result.stderr
     assert "is valid" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("data", "field"),
+    [
+        (with_(travel_time=4), "travel_time"),
+        (with_(arrival=arrival(away_for=59)), "arrival.away_for"),
+        (with_(arrival=arrival(repeat_lock=119)), "arrival.repeat_lock"),
+        (with_(arrival=arrival(settle_time=121)), "arrival.settle_time"),
+        (with_(relay_on_max=2), "relay_on_max"),
+        (with_(travel_time=6, open_check=7), "open_check"),
+    ],
+)
+def test_lower_and_upper_bounds(data: dict[str, Any], field: str) -> None:
+    """Round 1 of the review: values that would empty a rule by configuration are refused."""
+    assert any(f'Field "{field}"' in e for e in errors(data))
+
+
+def test_the_open_check_default_is_held_to_a_short_travel_time() -> None:
+    assert parse(with_(travel_time=5)).open_check == timedelta(seconds=5)
+    assert parse(with_(travel_time=20)).open_check == timedelta(seconds=10)
+    assert parse(with_(travel_time=20, open_check=3)).open_check == timedelta(seconds=3)

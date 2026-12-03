@@ -18,6 +18,7 @@ from tools.render_dashboard import (
     CLOSE_CONFIRMATION,
     GARAGE_SIGHT,
     OPEN_CONFIRMATION,
+    SWITCH_CONFIRMATION,
     DashboardError,
     check_dashboard,
     main,
@@ -104,9 +105,14 @@ def test_closing_only_with_a_light_barrier() -> None:
     assert closing["tap_action"]["confirmation"] == {"text": CLOSE_CONFIRMATION}
 
 
-def test_the_switch_only_with_an_arrival_rule() -> None:
-    with_rule = yaml.safe_dump(garage_cards(build("garage_no_barrier")))
+def test_the_switch_only_with_an_arrival_rule_and_behind_a_confirmation() -> None:
+    cards = garage_cards(build("garage_no_barrier"))
+    with_rule = yaml.safe_dump(cards)
     assert "switch.cave_garage_arrival_opening" in with_rule
+    switch = tiles(cards)["switch.cave_garage_arrival_opening:{'type': 'entity'}"]
+    for key in ("tap_action", "icon_tap_action"):
+        assert switch[key] == {"action": "toggle", "confirmation": {"text": SWITCH_CONFIRMATION}}
+    assert switch["hold_action"] == {"action": "none"}
     without = yaml.safe_dump(garage_cards(build("garage_barrier")))
     assert "switch.cave_garage_arrival_opening" not in without
 

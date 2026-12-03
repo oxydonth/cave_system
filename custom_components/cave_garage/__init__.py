@@ -10,7 +10,7 @@ Home Assistant from starting.
 
 from __future__ import annotations
 
-from typing import Any
+import logging
 
 from homeassistant.config_entries import SOURCE_IMPORT
 from homeassistant.const import Platform
@@ -19,20 +19,23 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DEVICE_ID, DOMAIN, STATE_STORAGE_KEY, STORAGE_VERSION, SWITCH_STORAGE_KEY
-from .logic import Stored
+from . import storage
+from .const import DEVICE_ID, DOMAIN, STATE_STORAGE_KEY, SWITCH_STORAGE_KEY
 from .runtime import (
     ISSUE_FILE_INVALID,
     CaveGarageConfigEntry,
     GarageRuntime,
     applied_file_path,
-    async_load_switch,
+    load_stored,
+    load_switch,
     read_applied_file,
+    storage_path,
 )
 from .services import async_setup_services
+
+_LOGGER = logging.getLogger(__package__)
 
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
@@ -67,19 +70,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_INVALID)
     config = result.config
+    switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
+    if config is None or config.arrival is None:
+        # No arrival rule (any more): a rule configured later starts off, as after the install
+        # (13.4), not with a value stored for another rule.
+        try:
+            await hass.async_add_executor_job(storage.remove, switch_path)
+        except OSError as err:
+            _LOGGER.error("The stored switch for arrival opening cannot be removed: %s", err)
     if config is None:
         entry.runtime_data = None
         _remove_entities(hass, entry, keep=set())
         return True
 
-    state_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STATE_STORAGE_KEY)
-    switch_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, SWITCH_STORAGE_KEY)
-    try:
-        stored = Stored.from_dict(await state_store.async_load())
-    except Exception:  # unreadable: a person looks at the door before it moves again
-        stored = Stored(problem=("The garage door's stored state could not be read.",))
-    arrival_opening = await async_load_switch(switch_store)
-    runtime = GarageRuntime(hass, config, state_store, switch_store, stored, arrival_opening)
+    stored = await hass.async_add_executor_job(load_stored, storage_path(hass, STATE_STORAGE_KEY))
+    arrival_opening = config.arrival is not None and await hass.async_add_executor_job(
+        load_switch, switch_path
+    )
+    runtime = GarageRuntime(hass, config, stored, arrival_opening)
     entry.runtime_data = runtime
     keep = {DEVICE_ID, "problem", "clear_problem"}
     if config.arrival is not None:

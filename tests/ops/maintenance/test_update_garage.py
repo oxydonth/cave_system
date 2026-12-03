@@ -91,3 +91,20 @@ def test_with_a_garage_door_applied_a_stack_without_cave_garage_is_not_healthy(
     assert run_cave("update").code == 1
     assert "Home Assistant has not set up cave_garage" in notifications()[0]
     assert server.stack.ops == []
+
+
+def test_with_costs_and_a_garage_door_each_refusal_names_its_own_file(
+    server, run_cave, notifications, fake_ha
+):
+    with_garage(server, fake_ha)
+    costs = server.data / "homeassistant" / "cave" / ".applied" / "costs.yaml"
+    costs.write_text("version: 1\nreference_date: '12-31'\nradiators: []\n")
+    fake_ha.components.append("cave_costs")
+    server.release(NEW)
+    server.stack.fail["validate_costs"] = 1
+
+    assert run_cave("update").code == 1
+    message = notifications()[0]
+    assert "it does not accept the applied costs.yaml" in message
+    assert "Adapt cave/costs.yaml as the messages say" in message
+    assert "validate_garage" not in server.stack.names()
