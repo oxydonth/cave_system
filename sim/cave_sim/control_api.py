@@ -205,6 +205,12 @@ def create_app(home: SimulatedHome) -> web.Application:
         home.set_outdoor_temperature(value)
         return _json({"outdoor_temperature": home.outdoor_temperature})
 
+    @routes.post("/api/outdoor/availability")
+    async def outdoor_availability(request: web.Request) -> web.Response:
+        online = _flag(await _body(request), "online")
+        home.set_outdoor_sensor_online(online)
+        return _json(home.outdoor_sensor_state())
+
     @routes.post("/api/fritzbox")
     async def fritzbox(request: web.Request) -> web.Response:
         data = await _body(request)

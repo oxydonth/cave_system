@@ -323,7 +323,7 @@ async def async_start_simulated_home(
     library's ``mock_bluetooth`` and ``mock_async_zeroconf``). When this returns, every
     entity exists and shows the devices' current state: the states are published once more after
     Home Assistant has processed discovery, as Zigbee2MQTT does 30 s after Home Assistant's birth
-    message.
+    message (and the outdoor sensor, if the home has one).
     """
     spec = home if isinstance(home, HomeSpec) else load_home(Path(home))
     broker = InMemoryBroker(hass_dispatcher(hass))
@@ -362,7 +362,7 @@ async def async_start_simulated_home(
         await mqtt_mock_entry()
         await hass.async_block_till_done()
         await handle.async_flush_subscriptions()
-        simulated.zigbee.republish_states()
+        simulated.republish_states()
         await hass.async_block_till_done()
         if setup_fritzbox and simulated.fritzbox.thermostats:
             await handle.async_setup_fritzbox()

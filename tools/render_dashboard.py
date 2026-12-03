@@ -11,8 +11,10 @@ one section per room, a maintenance view, and with ``--costs`` the costs view of
 15.8, generated from the applied cost configuration. With ``--garage`` the room view has the
 garage door's card after the home's controls (concept section 13): its state, opening behind a
 confirmation with the sentence that it is for a person who sees the door, closing only with a
-light barrier, the switch for arrival opening, and the problem with how to clear it. The same
-input always gives the same bytes, with the rooms in the order of the file.
+light barrier, the switch for arrival opening, and the problem with how to clear it. The home's
+section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
+with since when and whether a hand change holds while ``summer`` is (concept section 5.7). The
+same input always gives the same bytes, with the rooms in the order of the file.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -158,6 +160,10 @@ class Home:
 
     presence: tuple[str, ...] = ()
     rooms: tuple[Room, ...] = field(default_factory=tuple)
+    outdoor_temperature: str | None = None
+    """The source the heating reads the outdoor temperature from (concept section 5.7)."""
+    summer: bool = False
+    """Whether the summer mode is configured (``summer:``, possibly empty)."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -224,7 +230,17 @@ def parse_home(data: Any) -> Home:
         if room.id in seen:
             raise DashboardError(f"room id {room.id} is used twice")
         seen.add(room.id)
-    return Home(presence=_entity_list(data.get("presence"), "presence"), rooms=rooms)
+    summer = data.get("summer")
+    if summer is not None and not isinstance(summer, Mapping):
+        raise DashboardError("summer: expected a mapping of the summer mode's settings, or {}")
+    return Home(
+        presence=_entity_list(data.get("presence"), "presence"),
+        rooms=rooms,
+        outdoor_temperature=_optional_entity(
+            data.get("outdoor_temperature"), "outdoor_temperature"
+        ),
+        summer=summer is not None,
+    )
 
 
 def load_home(path: Path) -> Home:
@@ -346,6 +362,51 @@ def _room_section(room: Room) -> dict[str, Any]:
     )
 
 
+# The entities of concept section 5.7: each exists only while its key is in heating.yaml.
+OUTDOOR_TEMPERATURE = "sensor.cave_outdoor_temperature"
+SEASON = "sensor.cave_season"
+
+# Since when the season is what it is, and whether a hand change of the home mode holds (rule
+# S6). Rendered in Home Assistant; tests/tools/templates renders it against a real one. The
+# tile above it shows the season itself, in the language of the integration's translations.
+SEASON_TEMPLATE = """\
+{% set s = 'sensor.cave_season' -%}
+{% set season = states.sensor.cave_season.state if states.sensor.cave_season else 'missing' -%}
+{% if season in ['heating', 'summer', 'unknown'] -%}
+{% set since = as_datetime(state_attr(s, 'since'), none) -%}
+{% if since -%}
+{% set since = since | as_local -%}
+Since {{ since.day }} {{ since.strftime('%B %Y, %H:%M') }}.
+{% else -%}
+Not judged yet.
+{% endif -%}
+{% if season == 'unknown' -%}
+Without a season the summer mode changes nothing.
+{% endif -%}
+{% if state_attr(s, 'held') -%}
+**A hand change holds**: the summer mode leaves the home mode as it is until the season changes.
+{% else -%}
+No hand change holds.
+{% endif -%}
+{% else -%}
+The season is not available.
+{% endif -%}
+"""
+
+
+def _weather_cards(home: Home) -> list[Card]:
+    """The outdoor temperature and the season, each only while its key is configured."""
+    cards: list[Card] = []
+    if home.outdoor_temperature is not None:
+        cards.append({"type": "tile", "entity": OUTDOOR_TEMPERATURE, "name": dict(OWN_NAME)})
+    if home.summer:
+        cards += [
+            {"type": "tile", "entity": SEASON, "name": dict(OWN_NAME)},
+            {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]},
+        ]
+    return cards
+
+
 def _home_section(home: Home) -> dict[str, Any]:
     cards: list[Card] = [
         {"type": "heading", "heading": "Home", "icon": "mdi:home-thermometer"},
@@ -362,6 +423,7 @@ def _home_section(home: Home) -> dict[str, Any]:
             "features": [{"type": "numeric-input", "style": "buttons"}],
         },
         {"type": "tile", "entity": "binary_sensor.cave_home_occupied", "name": dict(OWN_NAME)},
+        *_weather_cards(home),
     ]
     if home.presence:
         cards.append(

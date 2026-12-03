@@ -10,6 +10,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
+| Outdoor temperature sensor | Met.no's weather entity, in the demo and the end-to-end tests: an MQTT-discovery sensor with the home's outdoor temperature (concept section 5.7) | `cave_sim.outdoor` |
 | Room model | Rooms whose temperature follows valve openings, open windows and the outdoor temperature | `cave_sim.room` |
 | Synthetic seasons | One room of the room model through weeks or months of weather and a heating schedule, with the heat it really got, for the tests of the heating's estimate and calculator (work package 28) | `cave_sim.season` |
 | Control API | HTTP endpoints to steer and read the simulation | `cave_sim.control_api` |
@@ -17,7 +18,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Test interface | A simulated home inside Home Assistant's test harness | `cave_sim.testing` |
 
 Everything timed (reporting intervals, the room model, the FRITZ! reporting delay, the Sonoff's and
-the Bosch's sensor time-outs, Zigbee2MQTT's republish after Home Assistant's birth message) runs on
+the Bosch's sensor time-outs, the republish after Home Assistant's birth message) runs on
 a clock (`cave_sim.clock`) that tests drive; nothing sleeps.
 
 ## Running it
@@ -93,7 +94,11 @@ garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann Supr
     initial_state: "off"          # off, on, restore_last or match_input (quote off and on)
     auto_off: true
     auto_off_delay: 1             # seconds
+outdoor_sensor:                   # optional: an outdoor temperature sensor, see below
+  name: Balkon                    # its device's name, default Outdoor; the entity ID follows it
 ```
+
+`outdoor_sensor: null`, or no key, means no outdoor sensor; `outdoor_sensor: {}` one named `Outdoor`.
 
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
 comes: `in_mode: follow`, `initial_state: match_input`, `auto_off: false` (assumed, see "The
@@ -143,6 +148,10 @@ Home Assistant's Shelly integration (2026.11.3) creates these entities for it, r
 
 None of the Shelly's settings of rule G7 (the input's type and inversion, detached, the state at
 power-on, the automatic switch-off) has an entity.
+
+The demo home's outdoor sensor is named `Balkon`: its entity is `sensor.balkon_temperature` (device
+`Balkon`, unique ID `cave_sim_outdoor_balkon_temperature`), which `sim/demo/heating.yaml` names as
+`outdoor_temperature`. See "The outdoor temperature sensor" below.
 
 Settings entries for `heating.yaml` (concept sections 5.1 and 5.6), with the option names the
 devices show:
@@ -196,6 +205,39 @@ runs the pinned image in the pipeline to check that nothing else in that file ch
 | `zigbee2mqtt/bridge/request/permit_join`, `restart`, `options` | subscribed | Answered on `zigbee2mqtt/bridge/response/<request>` |
 | `zigbee2mqtt/bridge/request/<anything else>` | subscribed | Answered with `{"status":"error",...}` |
 
+### The outdoor temperature sensor
+
+Met.no's address is fixed in Home Assistant's Met.no integration, so the container stack cannot
+point it at a fake Met.no (concept section 5.7). In the demo and the end-to-end tests, and in any
+Home Assistant test that wants one, this sensor stands in for it: `outdoor_temperature` in
+`heating.yaml` names `sensor.<object ID>_temperature` where at home it names
+`weather.cave_outdoor`. It is not a Zigbee2MQTT device but a small publisher of its own
+(`cave_sim.outdoor`), with one `sensor` entity on one device for Home Assistant's real MQTT
+integration. Its value is the home's outdoor temperature, the one the room model loses heat to,
+set with `POST /api/outdoor`.
+
+The object ID is the name in lower case, accents dropped, every other run of characters an
+underscore: `Balkon` gives `balkon` and the entity `sensor.balkon_temperature`, `Terrasse Süd`
+gives `terrasse_sud`. The home description refuses a name whose object ID a device of the home
+has, since a Zigbee sensor of that name would claim the same entity ID. For `Balkon`:
+
+| Topic | Direction | Content |
+|---|---|---|
+| `homeassistant/sensor/cave_sim/balkon_temperature/config` | published, retained | Discovery: device class `temperature`, unit `°C`, state class `measurement`, `default_entity_id` `sensor.balkon_temperature`, unique ID `cave_sim_outdoor_balkon_temperature`, the device `Balkon` (manufacturer `cave_system`), the two topics below, and `force_update: true` |
+| `cave_sim/outdoor/balkon/availability` | published, retained | `online` or `offline` |
+| `cave_sim/outdoor/balkon/temperature` | published | The temperature in °C, rounded to 0.1 (`21.3`); not retained |
+| `homeassistant/status` | subscribed | `online` makes it publish the temperature again 30 s later |
+
+The temperature is published at start, after every step of the room model (60 s), at once when it
+is set, when the sensor comes back online, and 30 s after Home Assistant's birth message; never
+while the sensor is offline. It is not retained, because a retained value would look fresh to Home
+Assistant after its restart. Home Assistant's MQTT sensor writes its state only when it changed,
+unless `force_update` is set; with it every message renews the state's `last_reported` (and
+`last_updated` and `last_changed`), so a steady value does not look stale, as a weather entity
+renews `last_reported` at every poll. Offline (`POST /api/outdoor/availability`) the sensor
+publishes `offline` and nothing else, and Home Assistant shows it unavailable; the room model keeps
+its outdoor temperature. Back online, it publishes `online` and the temperature at once.
+
 ## HTTP endpoints
 
 ### Fake FRITZ!Box (port 8480)
@@ -238,7 +280,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | Method and path | Body | Does |
 |---|---|---|
 | `GET /api/health` | | `{"status":"ok"}` once the devices are published and while the broker connection stands; otherwise 503 with `{"status":"unavailable","reason":...}`. The container's health check uses it. |
-| `GET /api/state` | | Time, outdoor temperature, FRITZ!Box and Zigbee2MQTT settings, rooms, every device's state (see below) |
+| `GET /api/state` | | Time, outdoor temperature, FRITZ!Box and Zigbee2MQTT settings, rooms, every device's state, the garage door and the outdoor sensor (see below) |
 | `GET /api/devices/{id}` | | One device (see below) |
 | `POST /api/devices/{id}/window` | `{"open": true}` | Open or close the window a contact sensor sits on |
 | `POST /api/devices/{id}/silent` | `{"silent": true}` | A Zigbee device stops answering (dead battery, out of range): it stays available until `passive_timeout_minutes` after its last message, commands to it fail without a trace, and what changes on it meanwhile is reported when it answers again (`"silent": false`) |
@@ -251,7 +293,8 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/devices/{id}/sonoff` | `{"returns_on_feed": false}` | Whether a Sonoff goes back to the external sensor by itself |
 | `POST /api/rooms/{id}/temperature` | `{"temperature": 21.0}` | Set a room's temperature |
 | `POST /api/rooms/{id}/humidity` | `{"humidity": 70}` | Set a room's humidity |
-| `POST /api/outdoor` | `{"temperature": -5}` | Set the outdoor temperature |
+| `POST /api/outdoor` | `{"temperature": -5}` | Set the outdoor temperature; the outdoor sensor, if the home has one, reports it at once |
+| `POST /api/outdoor/availability` | `{"online": false}` | Take the outdoor sensor offline (unavailable in Home Assistant, no more values), or bring it back (`true`), when it reports the temperature at once. Answers with the sensor as in `/api/state`; 404 in a home without an outdoor sensor |
 | `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none"}` | Change the FRITZ!Box's behaviour; omitted fields stay. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
 | `POST /api/zigbee2mqtt` | `{"passive_timeout_minutes": 5}` | Zigbee2MQTT's `availability.passive.timeout`, in minutes, counted from each device's last message; answers with the Zigbee2MQTT part of `/api/state`, `device_options` included |
 | `GET /api/garage` | | The garage door and its Shelly (see below); 404 in a home without a garage door, as every `/api/garage` path |
@@ -279,9 +322,13 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
                   "device_options": {"homeassistant": {"last_seen": {"enabled_by_default": true}}}},
   "rooms": {"bedroom": {"name": "Schlafzimmer", "temperature": 18.0, "humidity": 55.0, "open_windows": 0,
                         "devices": ["schlafzimmer_heizung", "schlafzimmer", "schlafzimmer_fenster"]}},
-  "devices": {"<device id>": "<as GET /api/devices/{id}>"}
+  "devices": {"<device id>": "<as GET /api/devices/{id}>"},
+  "garage_door": "<as GET /api/garage, or null>",
+  "outdoor_sensor": {"name": "Balkon", "entity_id": "sensor.balkon_temperature", "online": true}
 }
 ```
+
+`outdoor_sensor` is `null` in a home without one.
 
 `GET /api/devices/{id}` (the same object as `SimulatedHome.device_state(id)`) and every answer of a
 `POST /api/devices/{id}/...`:
@@ -382,12 +429,12 @@ reach), and Home Assistant's `fritzbox` integration is set up through its config
 `127.0.0.1` too, and Home Assistant's `shelly` integration is set up through its config flow, so
 `aioshelly` talks to it as to a device; Bluetooth and zeroconf, which the integration depends on,
 are the test library's mocks. The simulators run on Home Assistant's clock. On start, after
-Home Assistant has processed discovery, every device's state is published once more, which is what
-Zigbee2MQTT does 30 s after Home Assistant's birth message.
+Home Assistant has processed discovery, every device's state (and the outdoor sensor's temperature)
+is published once more, which is what Zigbee2MQTT does 30 s after Home Assistant's birth message.
 
 Control functions of `SimulatedHome` (the control API calls the same ones):
 `set_window(device_id, is_open)`, `set_room_temperature(room_id, t)`, `set_room_humidity(room_id, h)`,
-`set_outdoor_temperature(t)`, `set_silent(device_id, silent)`, `set_online(device_id, online)`,
+`set_outdoor_temperature(t)`, `set_outdoor_sensor_online(online)`, `set_silent(device_id, silent)`, `set_online(device_id, online)`,
 `configure_zigbee2mqtt(passive_timeout_minutes=)`, `turn_dial(device_id, target | "off" | "on")`,
 `set_device_mode(device_id, mode)`, `set_battery(device_id, level, low=None)`,
 `configure_fritzbox(report_delay=, summer=, holiday=, txbusy_while_pending=, window_target=, locked_command=, down=, down_reply=)`,
@@ -396,8 +443,10 @@ Control functions of `SimulatedHome` (the control API calls the same ones):
 `configure_garage_door(locked=, contact=, travel_time=, opens_after_power_cut=)`,
 `set_opener_power(on)`, `configure_shelly(ShellySettings(...))`, `set_shelly_wifi(connected)`,
 `set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`;
-state: `device_state(device_id)`, `state()`, `garage_state()`, and the objects in `home.rooms`,
-`home.devices`, `home.zigbee.devices`, `home.fritzbox`, `home.shelly`, `home.garage_door`.
+state: `device_state(device_id)`, `state()`, `garage_state()`, `outdoor_sensor_state()`, and the
+objects in `home.rooms`, `home.devices`, `home.zigbee.devices`, `home.fritzbox`, `home.shelly`,
+`home.garage_door`, `home.outdoor_sensor`. `republish_states()` publishes every state again, as
+after Home Assistant's birth message.
 
 ## Models, fixtures and recordings
 
@@ -476,6 +525,7 @@ device on the result.
 | The Shelly 1 Gen4 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 2 December 2026: `Devices/Gen4/Shelly1G4` (the components: `input:0`, `switch:0`, Sys, WiFi, BLE, Cloud, MQTT, Ws, Script and others), `ComponentsAndServices/Shelly` (`Shelly.GetDeviceInfo` and `/shelly`, `GetConfig`, `GetStatus`, `ListMethods`, `GetComponents`, `SetAuth`), `ComponentsAndServices/Switch` (`in_mode`, `initial_state`, `auto_off`, `auto_off_delay`, `Switch.Set` with `toggle_after`, the status fields), `ComponentsAndServices/Input` (`type`, `invert`, `state` `null` for a button, the push events) |
 | RPC frames, authentication, notifications | The same documentation, `General/Authentication` (digest with SHA-256, user `admin`, realm the device ID, `ha2` of `dummy_method:dummy_uri`, the 401 challenge, what needs no authentication) and `General/Notifications` (`NotifyStatus`, `NotifyEvent` with `config_changed`, notifications only to a client that has sent a request with `src`) |
 | What the client sends and expects | `aioshelly` 14.0.1: `common.py` (`get_info`), `rpc_device/wsrpc.py` (frames, `AuthData`, the 401 handling), `rpc_device/device.py` (`initialize` and `_init_calls`, `switch_set`, `supports_scripts`, `poll`), `const.py` (`MODEL_1_G4`, firmware dates, timeouts, `WS_HEARTBEAT`) |
+| The outdoor sensor's discovery | Home Assistant 2026.11.3 `homeassistant/components/mqtt`: `schemas.py` (`default_entity_id`; `object_id` is no longer read, and discovery drops it), `entity.py` (`_init_entity_registry`: the entity ID from `default_entity_id`; `_message_callback` and `_attrs_have_changed`: a message is written to the state only when it changed something, or with `force_update`; `_set_entity_name`: no `name` and a device class give the name `Temperature`), `sensor.py` (`force_update`, default off) |
 | What Home Assistant asks of the Shelly | Home Assistant 2026.11.3 `homeassistant/components/shelly`: `manifest.json` (`aioshelly==14.0.1`; depends on `bluetooth`, `http`, `network`), `config_flow.py` (`async_step_user`, `user_manual`, `credentials`), `__init__.py` (`_async_setup_rpc_entry`), `coordinator.py` (`ShellyRpcCoordinator`: reconnect every `RPC_RECONNECT_INTERVAL` = 60 s and at once after a disconnect; a `config_changed` event reloads the entry after `ENTRY_RELOAD_COOLDOWN` = 60 s), `binary_sensor.py` and `utils.py` (`is_rpc_momentary_input`: no binary sensor for a `button` input), `event.py` (an event entity for it instead), `switch.py` |
 | The opener's sequence | Hörmann, "Anleitung für Montage, Betrieb und Wartung, Garagentor-Antrieb", TR10A039-F RE / 06.2010 (SupraMatic, series 2, internal receiver), sections 1.3 ("Impulsfolgesteuerung": "Bei jeder Tastenbetätigung wird das Tor entgegen der letzten Fahrtrichtung gestartet, oder eine Torfahrt wird gestoppt."), 3.1 (mechanical locks of the door out of service), 3.7.2 (external push-button, potential-free closing contacts in parallel), 6.3 and 8.3.1 (1st impulse to an end position, 2nd stop, 3rd the other way, 4th stop), 6.3.1 (thermal protection), 13.1 (run-time limit of about 60 s), 14.1 ("Kein Referenzpunkt", cause "Netzausfall"). The same sections in TR10A019-D RE / 07.2010 (series 2, external receiver), which hoermann.de serves |
 
@@ -645,6 +695,17 @@ The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
   does (with a shifted magnet a closed door is not detected; that it never reads closed by chance
   on the way is assumed), `stuck_closed` reads closed whatever the door does (concept section
   13.2).
+
+The outdoor temperature sensor (`cave_sim.outdoor`) stands for Met.no, which it is not like:
+
+- Met.no's weather entity is polled about once an hour and carries the temperature as its
+  attribute `temperature`; the sensor reports a state every 60 s, and its temperature is only what
+  was set through the control API, without a daily swing. A failed Met.no request makes the
+  weather entity unavailable; here that is `POST /api/outdoor/availability` with `false`.
+- `force_update` renews `last_reported` at every message, as a weather entity does at every poll.
+  The Zigbee2MQTT stand-in's discovery, like Zigbee2MQTT 2.14.3's, has no `force_update`, so a
+  Zigbee sensor's `last_reported` stays while its value does; for such a sensor the device's
+  `last_seen` is the newest report (concept section 5.4).
 
 ## Synthetic seasons
 

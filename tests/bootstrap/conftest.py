@@ -85,6 +85,11 @@ class Home:
     broker_logins: list[dict[str, Any]] = field(default_factory=list)
     """Every broker configuration the MQTT flow tested, in order."""
     broker_accepts: bool = True
+    real_onboarding: set[str] = field(default_factory=set)
+    """Integrations whose own onboarding flow runs, instead of the stand-in below: ``met``, whose
+    client library is installed (tests/bootstrap/test_weather_setup.py)."""
+    onboarding_results: dict[str, Any] = field(default_factory=dict)
+    """What each onboarding flow in ``real_onboarding`` ended with, by integration."""
 
     async def run(self, **changes: Any) -> Run:
         """Run the tool; ``changes`` replace fields of the settings for this run only."""
@@ -174,7 +179,9 @@ async def home(
         patch("homeassistant.components.mqtt.config_flow.try_connection", try_connection),
         patch("homeassistant.components.mqtt.async_setup_entry", AsyncMock(return_value=None)),
         patch("homeassistant.components.mqtt.async_unload_entry", AsyncMock(return_value=None)),
-        patch.object(hass.config_entries.flow, "async_init", _without_onboarding_flows(hass)),
+        patch.object(
+            hass.config_entries.flow, "async_init", _without_onboarding_flows(hass, result)
+        ),
     ):
         # Since Home Assistant 2026.11 a built-in integration's set-up and unload return None;
         # a boolean is reported as an error of the integration.
@@ -184,17 +191,22 @@ async def home(
             await hass.config_entries.async_unload(entry.entry_id)
 
 
-def _without_onboarding_flows(hass: HomeAssistant) -> Any:
+def _without_onboarding_flows(hass: HomeAssistant, home: Home) -> Any:
     """Onboarding's core_config step starts flows for integrations that go to the internet
     (radio browser, Google Translate) and for the shopping list; their client libraries are not
     installed here. The entries those flows create are added directly instead, with the source
-    `onboarding`, as their flows would (`met` declines without a home location)."""
+    `onboarding`, as their flows would. `met` declines without a home location; a test that wants
+    to see it decline names it in ``home.real_onboarding``, and its own flow runs."""
     original = hass.config_entries.flow.async_init
 
     async def async_init(
         handler: str, *, context: dict[str, Any] | None = None, **kwargs: Any
     ) -> Any:
         if (context or {}).get("source") == "onboarding":
+            if handler in home.real_onboarding:
+                result = await original(handler, context=context, **kwargs)
+                home.onboarding_results[handler] = result
+                return result
             if handler in ONBOARDING_ENTRIES:
                 MockConfigEntry(
                     domain=handler, title=ONBOARDING_ENTRIES[handler], source="onboarding"

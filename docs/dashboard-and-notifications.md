@@ -14,12 +14,26 @@ The dashboard has two views.
 
 | Section | Cards |
 |---|---|
-| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied, and, if `presence` is set in the file, the entities that say who is home |
+| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, each only while it is configured (below); and, if `presence` is set in the file, the entities that say who is home |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
 
 The comfort, eco and away temperatures are changed here, on the cards, and not in `heating.yaml`
 (concept section 5.1).
+
+**The outdoor temperature and the season.** With the outdoor temperature and the automatic summer
+mode (concept section 5.7) the home's section has, after its three tiles and before "Who is home":
+
+| Configured in `heating.yaml` | Shown |
+|---|---|
+| `outdoor_temperature` | A tile of `sensor.cave_outdoor_temperature`: the outdoor temperature as the heating sees it, whichever source the file names (Met.no's `weather.cave_outdoor` or a sensor). "Unavailable" while the source is missing, unavailable or older than `outdoor_stale` |
+| `summer` (also `summer: {}`) | A tile of `sensor.cave_season` with the season (`heating`, `summer` or `unknown`, in the words of the integration's translations), and a text under it: since when the season is what it is ("Since 3 June 2026, 00:01.", in the home's time zone, or "Not judged yet." before the first judgement), that the summer mode changes nothing while the season is unknown, and whether a hand change of the home mode holds ("**A hand change holds**: the summer mode leaves the home mode as it is until the season changes." or "No hand change holds."). Before `cave_heating` has created the sensor, and while it is unavailable, the text says "The season is not available." |
+
+Neither appears without its key (`summer:` left empty counts as absent), so a home without them
+has the dashboard it had before. Both tiles are named by the entity's own name, as the home's
+other tiles are (below). A tap on either opens Home Assistant's dialog with its history. The
+season changes the home mode by itself only as rule S5 says; a change on the home mode's tile is a
+hand change (rule S6).
 
 **Maintenance** has three sections.
 
@@ -38,7 +52,7 @@ in a room's list repeats the room: "Wohnzimmer Comfort temperature", cut to "Woh
 on a phone. So:
 
 - The room's own entities (reason, window pause, comfort and eco temperature, resume button) and
-  the three tiles of the home are named by the entity's own name alone: "Comfort temperature",
+  the tiles of the home are named by the entity's own name alone: "Comfort temperature",
   "Away temperature". The frontend reads it from Home Assistant, so it is in the language the
   integration names it in, and a name you give the entity in Home Assistant is shown instead.
 - The window pause row reads "Window pause: Paused" or "Window pause: Not paused" (in German

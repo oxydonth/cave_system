@@ -9,7 +9,7 @@ import re
 import stat
 import time
 
-from cave_ops.envfile import NAMES, load_env
+from cave_ops.envfile import HEADER, NAMES, VARIABLES, load_env, render
 
 
 def test_creates_state_secrets_and_env(run_cave, fake_runner, checkout):
@@ -133,6 +133,44 @@ def test_missing_variable_is_appended_without_touching_the_rest(run_cave, checko
     assert load_env(env_file) == before
     assert "CAVE_BACKUP_KEEP" in result.out
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+
+
+def test_the_weather_location_is_written_empty_with_its_documentation(run_cave, checkout):
+    """Empty means no Met.no entry, so nothing is sent (concept section 5.7)."""
+    run_cave("init")
+
+    text = (checkout / ".env").read_text()
+    assert load_env(checkout / ".env")["CAVE_WEATHER_LOCATION"] == ""
+    assert "\nCAVE_WEATHER_LOCATION=\n" in text
+    assert "# 52.52,13.40,34. `./cave bootstrap` rounds it to two decimals" in text
+
+
+def test_an_env_from_before_the_weather_gets_it_empty_and_keeps_everything_else(run_cave, checkout):
+    run_cave("init")
+    env_file = checkout / ".env"
+    before = load_env(env_file)
+    older = [variable for variable in VARIABLES if variable.name != "CAVE_WEATHER_LOCATION"]
+    env_file.write_text(HEADER + "\n" + render(before, older), encoding="utf-8")
+    env_file.chmod(0o600)
+    assert "CAVE_WEATHER_LOCATION" not in env_file.read_text()
+
+    result = run_cave("init")
+
+    assert result.code == 0, result.err
+    assert "set CAVE_WEATHER_LOCATION" in result.out
+    assert load_env(env_file) == before
+    assert env_file.read_text().endswith("\nCAVE_WEATHER_LOCATION=\n")
+
+    # A location the owner sets is the owner's: init keeps it.
+    env_file.write_text(
+        env_file.read_text().replace(
+            "CAVE_WEATHER_LOCATION=\n", "CAVE_WEATHER_LOCATION=52.52,13.40,34\n"
+        ),
+        encoding="utf-8",
+    )
+    again = run_cave("init")
+    assert "Nothing to do" in again.out
+    assert load_env(env_file)["CAVE_WEATHER_LOCATION"] == "52.52,13.40,34"
 
 
 def test_data_directory_from_option(run_cave, checkout, tmp_path):

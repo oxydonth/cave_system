@@ -1,4 +1,5 @@
-"""A simulated home: rooms, the Zigbee2MQTT stand-in, the fake FRITZ!Box, and their control.
+"""A simulated home: rooms, the Zigbee2MQTT stand-in, the fake FRITZ!Box, the garage door, the
+outdoor temperature sensor, and their control.
 
 :class:`SimulatedHome` holds everything and offers the control functions. The HTTP control API
 (:mod:`cave_sim.control_api`) and ``cave_sim.testing`` both call these; they are the one place where
@@ -21,6 +22,7 @@ from cave_sim.fritz.box import (
 )
 from cave_sim.home import HomeSpec, LockedCommand, WindowTarget
 from cave_sim.mqtt import MqttTransport
+from cave_sim.outdoor import OutdoorSensor
 from cave_sim.room import Room
 from cave_sim.shelly.device import DROP_MODES, DropMode, ShellyOne, ShellySettings
 from cave_sim.shelly.door import ContactFault, GarageDoor
@@ -130,6 +132,15 @@ class SimulatedHome:
                 settings=garage.shelly,
             )
             self.shelly_powered_by_opener = garage.shelly_powered_by_opener
+        self.outdoor_sensor: OutdoorSensor | None = None
+        if spec.outdoor_sensor is not None:
+            self.outdoor_sensor = OutdoorSensor(
+                transport,
+                clock,
+                spec.outdoor_sensor.name,
+                lambda: self.outdoor_temperature,
+                discovery_prefix=self.zigbee.settings.discovery_topic,
+            )
         self._ticker = PeriodicTask(clock, step_seconds, self.step)
 
     # --- running ----------------------------------------------------------------------------
@@ -138,6 +149,8 @@ class SimulatedHome:
         """Publish everything and start the room model."""
         self.fritzbox.tick()
         self.zigbee.start()
+        if self.outdoor_sensor is not None:
+            self.outdoor_sensor.start()
         self._ticker.start()
         self.started = True
 
@@ -153,6 +166,13 @@ class SimulatedHome:
         """Stop the room model."""
         self._ticker.stop()
 
+    def republish_states(self) -> None:
+        """Every state again, as after Home Assistant's birth message: the Zigbee2MQTT stand-in's
+        bridge and devices, and the outdoor sensor's temperature."""
+        self.zigbee.republish_states()
+        if self.outdoor_sensor is not None:
+            self.outdoor_sensor.publish_state()
+
     def step(self) -> None:
         """One step of the room model, after which every device measures and reports."""
         for room in self.rooms.values():
@@ -160,6 +180,8 @@ class SimulatedHome:
         self.fritzbox.tick()
         for device in self.zigbee.devices.values():
             device.tick()
+        if self.outdoor_sensor is not None:
+            self.outdoor_sensor.publish_state()
 
     def _refresh(self, room: Room) -> None:
         """Let the devices of ``room`` see a change at once instead of at the next step."""
@@ -209,8 +231,23 @@ class SimulatedHome:
         self._refresh(room)
 
     def set_outdoor_temperature(self, temperature: float) -> None:
-        """Set the outdoor temperature the rooms lose heat to."""
+        """Set the outdoor temperature the rooms lose heat to; the outdoor sensor reports it."""
         self.outdoor_temperature = temperature
+        if self.outdoor_sensor is not None:
+            self.outdoor_sensor.publish_state()
+
+    def _outdoor(self) -> OutdoorSensor:
+        if self.outdoor_sensor is None:
+            raise UnknownTarget("this home has no outdoor sensor")
+        return self.outdoor_sensor
+
+    def set_outdoor_sensor_online(self, online: bool) -> None:
+        """Take the outdoor sensor offline (unavailable and silent), or bring it back."""
+        self._outdoor().set_online(online)
+
+    def outdoor_sensor_state(self) -> dict[str, Any]:
+        """The outdoor sensor, as the control API shows it."""
+        return self._outdoor().snapshot()
 
     def set_online(self, device_id: str, online: bool) -> None:
         """Make a device unavailable at once (and silent), or bring it back.
@@ -478,7 +515,8 @@ class SimulatedHome:
         }
 
     def state(self) -> dict[str, Any]:
-        """Everything: outdoor temperature, rooms, devices and the FRITZ!Box's settings."""
+        """Everything: outdoor temperature and sensor, rooms, devices, the FRITZ!Box's settings
+        and the garage door."""
         return {
             "time": self.clock.now(),
             "outdoor_temperature": self.outdoor_temperature,
@@ -512,4 +550,7 @@ class SimulatedHome:
             },
             "devices": {device_id: self.device_state(device_id) for device_id in self.devices},
             "garage_door": self.garage_state() if self.garage_door is not None else None,
+            "outdoor_sensor": (
+                self.outdoor_sensor.snapshot() if self.outdoor_sensor is not None else None
+            ),
         }

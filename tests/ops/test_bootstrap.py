@@ -375,3 +375,102 @@ def test_any_other_status_is_a_failure_that_says_a_rerun_continues(
     assert f"exit status {status}" in result.err
     assert "again continues where it stopped" in result.err
     assert ("GET", "/api/config", None) not in fake_ha.requests
+
+
+# ------------------------------------------------------- CAVE_WEATHER_LOCATION (concept 5.7)
+@pytest.mark.parametrize(
+    ("written", "rounded"),
+    [
+        ("52.5249,13.40501,44.9", (52.52, 13.41, 40)),
+        # A half goes away from zero, on the number as written: as floats, 1.005 and 2.675 are a
+        # little below the half, and round() would give 1.0 and 2.67.
+        ("1.005,2.675,45", (1.01, 2.68, 50)),
+        ("52.525,13.405,45", (52.53, 13.41, 50)),
+        ("-52.525,-13.405,-45", (-52.53, -13.41, -50)),
+        ("52.52499,13.40499,44.99", (52.52, 13.4, 40)),
+        (" 52.5 , 13.4 , 34 ", (52.5, 13.4, 30)),
+        ("0.004,-0.004,4", (0.0, 0.0, 0)),
+        ("90,180,9000", (90.0, 180.0, 9000)),
+        ("-90,-180,-500", (-90.0, -180.0, -500)),
+    ],
+)
+def test_the_weather_location_is_rounded_to_two_decimals_and_ten_metres(written, rounded):
+    from cave_ops.commands.bootstrap import weather_location
+
+    result = weather_location(written)
+
+    assert result == dict(zip(("latitude", "longitude", "elevation"), rounded, strict=True))
+    assert isinstance(result["elevation"], int)
+    assert "-0.0" not in json.dumps(result)
+
+
+def test_only_the_rounded_weather_location_is_passed_on(
+    initialised, run_cave, fake_runner, stack_healthy, tool_writes_token
+):
+    initialised["CAVE_WEATHER_LOCATION"] = "48.137412,11.575493,519.4"
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 0, result.err
+    assert tool_settings(fake_runner)["weather"] == {
+        "latitude": 48.14,
+        "longitude": 11.58,
+        "elevation": 520,
+    }
+    (call,) = fake_runner.matching(*TOOL)
+    for precise in ("48.137", "11.575", "519.4"):
+        assert precise not in call.input_text
+        assert all(precise not in arg for arg in call.args)
+        assert precise not in result.out + result.err
+
+
+def test_an_empty_weather_location_passes_no_weather_on(
+    initialised, run_cave, fake_runner, stack_healthy, tool_writes_token
+):
+    assert initialised["CAVE_WEATHER_LOCATION"] == ""  # as init writes it
+
+    assert run_cave("bootstrap").code == 0
+
+    assert "weather" not in tool_settings(fake_runner)
+
+
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("48.1374,11.5755", "has two values, but needs three"),
+        ("48.1374,11.5755,", "the elevation is missing"),
+        ("48,1374,11,5755,519", "has 5 values, but needs three"),
+        ("Munich", "has 1 values, but needs three"),
+        ("48.1374,eleven,519", "the longitude is not a number"),
+        ("4.81e1,11.5755,519", "the latitude is not a number"),
+        ("nan,11.5755,519", "the latitude is not a number"),
+        ("48.1374,11.5755,519m", "the elevation is not a number"),
+        ("91.1374,11.5755,519", "the latitude must be between -90 and 90"),
+        ("48.1374,-181.5755,519", "the longitude must be between -180 and 180"),
+        ("48.1374,11.5755,9519", "the elevation must be between -500 m and 9000 m"),
+        ("48.1374,11.5755,-519", "the elevation must be between -500 m and 9000 m"),
+    ],
+)
+def test_a_weather_location_that_does_not_parse_stops_before_anything_runs(
+    initialised, run_cave, fake_runner, ctx, snapshot, value, says
+):
+    initialised["CAVE_WEATHER_LOCATION"] = value
+    before = snapshot(ctx.paths.data)
+
+    result = run_cave("bootstrap")
+
+    assert result.code == 1
+    assert "CAVE_WEATHER_LOCATION" in result.err
+    assert says in result.err
+    assert "Nothing was changed" in result.err
+    assert fake_runner.calls == []
+    # The lock records its holder in .cave/lock: the lock's own bookkeeping (the file, and its
+    # directory's entry for it), not state.
+    after = snapshot(ctx.paths.data)
+    for bookkeeping in (".cave", ".cave/lock"):
+        after.pop(bookkeeping, None)
+        before.pop(bookkeeping, None)
+    assert after == before
+    # The value may be the home's exact location: the message says what is wrong, not what it is.
+    for part in ("1374", "5755", "519"):
+        assert part not in result.out + result.err

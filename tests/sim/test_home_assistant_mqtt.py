@@ -391,6 +391,7 @@ DEMO_ENTITIES = (
     "sensor.flur_heizung_temperature",
     "sensor.flur_heizung_battery",
     "binary_sensor.flur_heizung_open_window_detected",
+    "sensor.balkon_temperature",  # the outdoor sensor
 )
 
 
