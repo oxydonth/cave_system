@@ -154,10 +154,13 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def no_systemd(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_systemd() -> Iterator[None]:
     """Whether the Install button is set up is asked of systemd only where a test says that
-    there is one (``_update_button.has_systemd``): a Linux runner has systemd, a Mac does not."""
-    monkeypatch.setattr(_update_button, "has_systemd", lambda: False)
+    there is one (``_update_button.has_systemd``): a Linux runner has systemd, a Mac does not.
+    A patch of its own, so that a test's ``monkeypatch.undo()`` does not take it back."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_update_button, "has_systemd", lambda: False)
+        yield
 
 
 @pytest.fixture

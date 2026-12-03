@@ -588,6 +588,10 @@ class Taken:
     what: str = "a regular file"
 
 
+SWAPPED = "replaced between being looked at and being opened"
+"""What a request was when the descriptor's ``fstat`` disagrees with the ``lstat`` before it."""
+
+
 def _what(mode: int) -> str:
     if stat.S_ISLNK(mode):
         return "a symbolic link"
@@ -657,7 +661,7 @@ def take_request(ctx: Context) -> Taken | None:
                     info.st_dev,
                     info.st_ino,
                 ):
-                    return Taken(None, "not the regular file it was")
+                    return Taken(None, SWAPPED)
                 chunks: list[bytes] = []
                 size = 0
                 while size <= REQUEST_MAX:
@@ -805,6 +809,8 @@ def _when(text: str) -> datetime.datetime | None:
 def parse_request(taken: Taken, now: float, memory: Memory) -> Request:
     """Step 2 of concept section 4.6: every rule, in order; ``Refused`` names the first broken."""
     if taken.data is None:
+        if taken.what == SWAPPED:
+            raise Refused(f"it was {SWAPPED}")
         raise Refused(f"it was {taken.what}, not a regular file")
     if len(taken.data) > REQUEST_MAX:
         raise Refused("it was larger than 1 KiB")

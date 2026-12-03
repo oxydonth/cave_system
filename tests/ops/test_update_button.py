@@ -63,6 +63,7 @@ def test_a_check_with_either_utc_spelling_and_no_user_passes(requested_at):
 
 
 DEEP = '{"a":' * 17 + "1" + "}" * 17
+DEEPEST = "[" * 512 + "]" * 512  # the deepest nesting that fits in 1 KiB
 WITH_KEYS = (
     '{"format": 1, "kind": "install", "release": "v2026.12.03.2", "id": "%s", '
     '"requested_at": "%s", "user": null%s}'
@@ -74,9 +75,14 @@ WITH_KEYS = (
     [
         (button.Taken(None, "a FIFO"), "it was a FIFO, not a regular file"),
         (button.Taken(None, "a symbolic link"), "it was a symbolic link, not a regular file"),
+        (
+            button.Taken(None, button.SWAPPED),
+            "it was replaced between being looked at and being opened",
+        ),
         (raw(b" " * 1025), "it was larger than 1 KiB"),
         (raw(b"\xff\xfe{}"), "it was not UTF-8"),
         (raw(DEEP), "it was nested too deeply"),
+        (raw(DEEPEST), "it was nested too deeply"),
         (raw('{"format": 1, "format": 1}'), "a key occurred twice"),
         (raw('{"format": NaN}'), "it contained NaN or Infinity"),
         (raw('{"format": -Infinity}'), "it contained NaN or Infinity"),
@@ -285,6 +291,36 @@ def test_a_character_device_is_never_opened(ctx, paths, monkeypatch):
 
     assert taken == button.Taken(None, "a character device")
     assert not [name for name in opened if name.startswith("request-")]
+
+
+@pytest.mark.parametrize("instead", ["a FIFO", "another file"])
+def test_what_is_opened_is_checked_again_against_what_was_looked_at(
+    ctx, paths, monkeypatch, instead
+):
+    """Between the look and the open, something else may have taken the request's place: the
+    look is made to see a regular file, and only ``fstat`` on the descriptor tells them apart."""
+    if instead == "a FIFO":
+        os.mkfifo(request_path(paths))
+    else:
+        request_path(paths).write_text('{"format": 1}')
+    real_stat = os.stat
+
+    def looked_at(path, *args, **kwargs):
+        found = real_stat(path, *args, **kwargs)
+        if not str(path).startswith("request-"):
+            return found
+        fields = list(found)
+        fields[stat.ST_MODE] = stat.S_IFREG | 0o644
+        fields[stat.ST_INO] = found.st_ino if instead == "a FIFO" else found.st_ino + 1
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(button.os, "stat", looked_at)
+
+    taken = button.take_request(ctx)
+
+    assert taken == button.Taken(None, button.SWAPPED)
+    assert not os.path.lexists(request_path(paths))
+    assert os.listdir(button.taken_dir(ctx)) == []
 
 
 def test_a_directory_is_removed_with_what_it_holds_following_no_link(ctx, paths, tmp_path):

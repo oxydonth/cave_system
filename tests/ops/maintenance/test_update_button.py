@@ -390,6 +390,12 @@ def _failed_release(server, ctx):
     state.save(ctx, record)
 
 
+def _tags_cannot_be_listed(server, ctx):
+    """Git fails to list the release tags, as with a damaged checkout."""
+    server.release(NEW)
+    server.runner.git_fail["tag"] = [(128, "fatal: bad object HEAD")]
+
+
 NOT_NEWER = "its release is not newer than the installed one"
 NOT_LISTED = "its release is not a release on main that is listed here"
 
@@ -402,8 +408,13 @@ NOT_LISTED = "its release is not a release on main that is listed here"
         (lambda server, ctx: _side_branch_release(server), NEW, NOT_LISTED),
         (lambda server, ctx: server.release(NEW), "v2027.01.01.1", NOT_LISTED),
         (_failed_release, NEW, "its release failed before and is skipped"),
+        (
+            _tags_cannot_be_listed,
+            NEW,
+            "its release could not be compared with the releases listed here",
+        ),
     ],
-    ids=["installed", "older", "not-on-main", "unknown", "failed"],
+    ids=["installed", "older", "not-on-main", "unknown", "failed", "uncomparable"],
 )
 def test_a_request_for_a_release_the_server_would_never_choose_is_refused_when_taken(
     server, run_cave, ctx, notifications, fake_runner, setup, asked, rule

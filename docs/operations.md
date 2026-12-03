@@ -454,6 +454,8 @@ request's content:
 
 * `it was a symbolic link, not a regular file` (or `a FIFO`, `a character device`, `a block
   device`, `a socket`, `a directory`): only a regular file is opened; anything else is removed.
+  `it was replaced between being looked at and being opened`: what was opened is checked again,
+  and read only if it is the regular file that was looked at.
 * `it was larger than 1 KiB`, `it was not UTF-8`, `it was nested too deeply`, `a key occurred
   twice`, `it contained NaN or Infinity`, `it was not JSON`, `it was not one JSON object`.
 * `its keys were not exactly format, kind, release, id, requested_at and user`, `its format was
@@ -890,12 +892,13 @@ helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which start
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 40 minutes in all. The watch's real-time wait is about 26 of them
+**How long it takes**: about 50 minutes in all. The watch's real-time wait is about 26 of them
 (the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
-all-clear within five minutes), the restore about 4 to 6 (it waits for the watch's all-clear too),
-and everything else, every start of Home Assistant included, about 10 to 15, depending on how fast
-the runner installs QEMU; a pull request that skips the watch takes those 15 or so. The job stops
-after 90 minutes.
+all-clear within five minutes), the part `update-button` about 12 (three updates, two of them
+rolled back, and about 4 minutes of waiting for the server's 5 minutes between installs), the
+restore about 3 to 6 (it waits for the watch's all-clear too), and everything else, every start
+of Home Assistant included, about 10 to 15, depending on how fast the runner installs QEMU; a pull
+request that skips the watch takes about 25. The job stops after 90 minutes.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line

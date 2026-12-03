@@ -175,12 +175,13 @@ install_from_ha() {
 }
 
 # Install while nothing takes the request: Home Assistant gives up after 60 seconds and says why.
+# Home Assistant hands its error over without the message's final full stop.
 install_not_taken() {
   local started=${SECONDS} answer
   answer=$(ha install)
   echo "${answer} (after $((SECONDS - started)) s)"
   [ $((SECONDS - started)) -ge 60 ] &&
-    grep -qE '^error: .*The server did not take the request within 60 seconds, so nothing will be installed\. Its path unit cave-update-request\.path is missing or stopped: run sudo /opt/cave/scripts/provision-host\.sh on the server, which installs it\.$' \
+    grep -qE '^error: .*The server did not take the request within 60 seconds, so nothing will be installed\. Its path unit cave-update-request\.path is missing or stopped: run sudo /opt/cave/scripts/provision-host\.sh on the server, which installs it\.?$' \
       <<< "${answer}"
 }
 
