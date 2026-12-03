@@ -15,7 +15,7 @@ import pytest
 from cave_ops.commands import _server, update
 from cave_ops.commands import _update_button as button
 from cave_ops.commands import _update_state as state
-from cave_ops.lock import Lock, held_by
+from cave_ops.lock import CHECK_NAME, CHECK_WAIT, Lock, held_by
 
 FIRST = "v2026.11.14.1"
 NEW = "v2026.11.15.1"
@@ -500,6 +500,31 @@ def test_an_install_waits_for_a_backup_and_says_so(server, run_cave, ctx, clock)
     last = status_file(server, button.LAST_REQUEST_FILE)
     assert (last["outcome"], last["waiting"]) == ("installed", None)
     assert server.checked_out() == NEW
+
+
+@pytest.mark.parametrize("command", ["backup", "restore"])
+def test_backup_and_restore_wait_for_the_release_check_and_refuse_naming_it(
+    server, run_cave, ctx, clock, tmp_path, command
+):
+    """As `apply` does (tests/ops/test_update_button.py): a command that finds the release check
+    holding the lock waits for it up to ``CHECK_WAIT`` seconds, then refuses naming it."""
+    backups = tmp_path / "backups"
+    ctx.env["CAVE_BACKUP_DIR"] = str(backups)
+    argv = ["backup"]
+    if command == "restore":
+        assert run_cave("backup").code == 0
+        [archive] = [name for name in os.listdir(backups) if name.endswith(".tar.gz")]
+        argv = ["restore", str(backups / archive)]
+    ops_before = list(server.stack.ops)
+    started = clock.now
+
+    with Lock(ctx.paths.lock_file, "update", name=CHECK_NAME):
+        result = run_cave(*argv)
+
+    assert result.code == 1
+    assert "release check" in result.err
+    assert CHECK_WAIT <= clock.now - started < CHECK_WAIT + 1
+    assert server.stack.ops == ops_before
 
 
 def test_an_install_gives_up_after_thirty_minutes_naming_the_holder(
