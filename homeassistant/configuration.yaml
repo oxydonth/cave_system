@@ -32,7 +32,11 @@ ssdp:
 #   cloud                 Nabu Casa's cloud service; this system has no vendor cloud (concept 10)
 #   go2rtc, stream        camera streaming; there are no cameras
 #   bluetooth, usb        the server has no Bluetooth or USB radio in use, and they log errors on
-#                         a host without them
+#                         a host without them. Home Assistant's Shelly integration (the garage
+#                         door, concept section 13) depends on bluetooth and loads it anyway once
+#                         the Shelly is added; the owner accepted on 2 December 2026 the
+#                         Bluetooth error it then logs on the server (tests/e2e/check-ha-log.sh)
+#                         rather than give the container NET_ADMIN and NET_RAW
 #   dhcp                  discovery by DHCP sniffing; devices are added by name, not discovered
 #   conversation, assist_pipeline, media_source, file, energy, usage_prediction, my
 #                         voice, media and energy features that are out of scope
@@ -80,6 +84,11 @@ cave_heating:
 # applied copy of cave/costs.yaml, and a home without that file has no entity, view or
 # notification of it (concept section 15.9). It writes nothing to the heating (rule K1).
 cave_costs:
+
+# The garage door (concept section 13). Empty on purpose, like cave_heating: it reads the applied
+# copy of cave/garage.yaml, and a home without that file has no entity, card or notification of
+# it (concept section 13.5).
+cave_garage:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.

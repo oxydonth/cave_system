@@ -416,3 +416,27 @@ def test_no_backup_of_a_state_left_by_an_interrupted_update(
     assert result.code == 1
     assert not backups.exists() or archives(backups) == []
     assert "`sudo ./cave update --recover` finishes it" in result.err
+
+
+def test_the_switch_for_arrival_opening_is_not_archived_so_a_restore_leaves_it_off(
+    server, run_cave, backups
+):
+    """Concept section 13.4: after a restore arrival opening is off. The switch's stored value
+    is left out of the archive; cave_garage reads a missing file as off (tests/cave_garage)."""
+    storage = server.data / "homeassistant/.storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    switch = storage / "cave_garage.arrival_opening"
+    switch.write_text('{"version": 1, "minor_version": 1, "key": "x", "data": {"on": true}}\n')
+    (storage / "cave_garage.state").write_text('{"version": 1, "data": {"problem": []}}\n')
+
+    assert run_cave("backup").code == 0, "backup"
+    [archive] = archives(backups)
+    names = members(archive)
+    assert "data/homeassistant/.storage/cave_garage.arrival_opening" not in names
+    # Everything else of the garage door is in it.
+    assert "data/homeassistant/.storage/cave_garage.state" in names
+
+    result = run_cave("restore", str(archive))
+    assert result.code == 0, result.err
+    assert not switch.exists()
+    assert (storage / "cave_garage.state").exists()

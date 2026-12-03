@@ -1,0 +1,12 @@
+# The owner's home as it starts: no light barrier, arrival opening by the FRITZ!Box's tracker.
+version: 1
+relay: switch.garage
+contact: binary_sensor.garage_input_0
+travel_time: 20
+phones:
+  - device_tracker.max_phone
+arrival:
+  entity: device_tracker.max_phone
+  conditions:
+    - binary_sensor.max_phone_android_auto
+  accept_without_light_barrier: true

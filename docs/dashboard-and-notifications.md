@@ -15,6 +15,7 @@ The dashboard has two views.
 | Section | Cards |
 |---|---|
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied, and, if `presence` is set in the file, the entities that say who is home |
+| Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
 
 The comfort, eco and away temperatures are changed here, on the cards, and not in `heating.yaml`
@@ -252,9 +253,20 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Device unavailable | Every entity of a device has been unavailable for this long. Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay | 30 minutes |
 | High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it | 70 %, ends below 65 % |
-| Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on | 10 minutes |
+| Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` is not a room's and is left out (below) | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one.
+
+**The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
+title "Garage door", but from its integration `cave_garage` and at once, not through these
+sensors (concept section 13.3, rule G8): the door opened by the arrival rule; an arrival for
+which everything held that did not open it, with the reason; a command that did not do what it
+should, or the Shelly doing something of its own (the door's problem, until a person clears it);
+the door not closed for longer than `open_alert_after` (10 minutes unless configured), once per
+opening; the Shelly unreachable for longer than `unreachable_alert_after`. None carries a
+button. A problem, and a door left open, are shown again in the bell after a restart without a
+second push. The Shelly's device can also appear under **Device unavailable** after an hour.
+`custom_components/cave_garage/README.md` lists the notification ids.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

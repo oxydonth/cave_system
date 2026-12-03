@@ -22,6 +22,7 @@ CONTAINER_TOOLS = "/cave/tools"
 GENERATOR = f"{CONTAINER_TOOLS}/render_dashboard.py"
 APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/heating.yaml"
 COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
+GARAGE_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/garage.yaml"
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 
 
@@ -91,6 +92,22 @@ class Paths:
         """``cave/.applied/costs.yaml``: the last version that passed validation; only in a home
         with costs."""
         return self.ha_config / "cave" / ".applied" / "costs.yaml"
+
+    @property
+    def garage(self) -> Path:
+        """``cave/garage.yaml``: the garage door, as edited; optional (concept 13.5)."""
+        return self.ha_config / "cave" / "garage.yaml"
+
+    @property
+    def garage_applied(self) -> Path:
+        """``cave/.applied/garage.yaml``: the last version that passed validation; only in a
+        home with a garage door."""
+        return self.ha_config / "cave" / ".applied" / "garage.yaml"
+
+    @property
+    def garage_switch(self) -> Path:
+        """The stored switch for arrival opening, which ``cave backup`` leaves out (13.4)."""
+        return self.ha_config / ".storage" / "cave_garage.arrival_opening"
 
     @property
     def dashboard(self) -> Path:

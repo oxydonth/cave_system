@@ -96,7 +96,7 @@ def validate_bytes(ctx: Context, content: bytes, label: str) -> tuple[Result, tu
     """Validate exactly ``content``, naming it ``label`` in the messages; nothing is stored.
 
     ``apply`` validates ``heating.yaml`` this way first, then ``costs.yaml`` against the same
-    bytes, and stores both only when both are valid."""
+    bytes and ``garage.yaml``, and stores them only when all are valid."""
     return _validate_snapshot(ctx, content, label)
 
 

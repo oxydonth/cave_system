@@ -3,12 +3,16 @@
 Usage (inside the Home Assistant container, where PyYAML is installed)::
 
     python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml \\
-        /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml]
+        /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml] \\
+        [--garage /config/cave/.applied/garage.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view with
 one section per room, a maintenance view, and with ``--costs`` the costs view of concept section
-15.8, generated from the applied cost configuration. The same input always gives the same bytes,
-with the rooms in the order of the file.
+15.8, generated from the applied cost configuration. With ``--garage`` the room view has the
+garage door's card after the home's controls (concept section 13): its state, opening behind a
+confirmation with the sentence that it is for a person who sees the door, closing only with a
+light barrier, the switch for arrival opening, and the problem with how to clear it. The same
+input always gives the same bytes, with the rooms in the order of the file.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -436,6 +440,170 @@ All devices are available.
 
 
 _MARKDOWN_SPECIAL = "\\*_[]<>&`~#|"
+
+
+# ---------------------------------------------------------------------------------------------
+# The garage door (concept section 13)
+# ---------------------------------------------------------------------------------------------
+
+# The entity IDs of concept section 13.5.
+GARAGE_COVER = "cover.cave_garage_door"
+GARAGE_SWITCH = "switch.cave_garage_arrival_opening"
+GARAGE_PROBLEM = "binary_sensor.cave_garage_problem"
+GARAGE_CLEAR = "button.cave_garage_clear_problem"
+
+GARAGE_SIGHT = (
+    "Opening is for a person who sees the door: nothing but the opener's force limit stops it."
+)
+OPEN_CONFIRMATION = "Open the garage door? Only if you see it and nothing is in its way."
+CLOSE_CONFIRMATION = "Close the garage door? Only if you see it and nothing is in its way."
+CLEAR_CONFIRMATION = "Clear the problem? Only after you have looked at the door."
+SWITCH_CONFIRMATION = "Switch arrival opening? When on, the door opens by itself on arrival."
+
+
+@dataclass(frozen=True)
+class Garage:
+    """What the card needs to know about the garage door."""
+
+    light_barrier: bool = False
+    arrival: bool = False
+
+
+def parse_garage(data: Any) -> Garage:
+    """Read the keys the card uses from a parsed ``garage.yaml``."""
+    if not isinstance(data, Mapping):
+        raise DashboardError("the garage door's file must be a mapping")
+    version = data.get("version", SUPPORTED_VERSION)
+    if version != SUPPORTED_VERSION:
+        raise DashboardError(
+            f"garage.yaml version {version!r} is not supported by this dashboard generator "
+            f"(it reads version {SUPPORTED_VERSION})"
+        )
+    light_barrier = data.get("light_barrier", False)
+    if not isinstance(light_barrier, bool):
+        raise DashboardError("light_barrier must be true or false")
+    return Garage(light_barrier=light_barrier, arrival=data.get("arrival") is not None)
+
+
+def load_garage(path: Path) -> Garage:
+    """Read and parse a ``garage.yaml``."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {err}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    try:
+        return parse_garage(data)
+    except DashboardError as err:
+        raise DashboardError(f"{path}: {err}") from None
+
+
+def _confirmed(action: str, entity: str, text: str) -> Card:
+    return {
+        "action": "perform-action",
+        "perform_action": action,
+        "target": {"entity_id": entity},
+        "confirmation": {"text": text},
+    }
+
+
+def garage_template() -> str:
+    """The problem with how to clear it, or that there is none; and why the last command was
+    refused. Never empty, so that the card is always shown."""
+    cover = json.dumps(GARAGE_COVER)
+    problem = json.dumps(GARAGE_PROBLEM)
+    return (
+        "\n".join(
+            [
+                f"{{% if is_state({problem}, 'on') -%}}",
+                "**Problem:**",
+                f"{{% for message in state_attr({problem}, 'messages') or [] -%}}",
+                "- {{ message }}",
+                "{% endfor %}",
+                "Look at the door, then press “Clear problem”.",
+                "{% else -%}",
+                "No problem.",
+                "{% endif %}",
+                f"{{% set refusal = state_attr({cover}, 'last_refusal') -%}}",
+                "{% if refusal -%}",
+                "**Last refused**: {{ refusal }}",
+                "{% endif -%}",
+            ]
+        )
+        + "\n"
+    )
+
+
+def _garage_section(garage: Garage) -> dict[str, Any]:
+    """The garage door's card. Opening (and closing) only behind a confirmation; the tile's
+    tap does that, so that it never opens the more-info dialog with buttons that do not ask."""
+    no_action: Card = {"action": "none"}
+    cards: list[Card] = [
+        {
+            "type": "heading",
+            "heading": "Garage door",
+            "icon": "mdi:garage",
+            # The door's state; a tap does nothing, because the dialog it would open has an
+            # open button that does not ask.
+            "badges": [
+                {**_entity_badge(GARAGE_COVER), "tap_action": dict(no_action)},
+                _entity_badge(GARAGE_PROBLEM),
+            ],
+        },
+        {"type": "markdown", "content": markdown_text(GARAGE_SIGHT)},
+        {
+            "type": "tile",
+            "entity": GARAGE_COVER,
+            "name": "Open",
+            "icon": "mdi:garage-open",
+            "hide_state": True,
+            "tap_action": _confirmed("cover.open_cover", GARAGE_COVER, OPEN_CONFIRMATION),
+            "icon_tap_action": _confirmed("cover.open_cover", GARAGE_COVER, OPEN_CONFIRMATION),
+            "hold_action": dict(no_action),
+        },
+    ]
+    if garage.light_barrier:
+        cards.append(
+            {
+                "type": "tile",
+                "entity": GARAGE_COVER,
+                "name": "Close",
+                "icon": "mdi:garage",
+                "hide_state": True,
+                "tap_action": _confirmed("cover.close_cover", GARAGE_COVER, CLOSE_CONFIRMATION),
+                "icon_tap_action": _confirmed(
+                    "cover.close_cover", GARAGE_COVER, CLOSE_CONFIRMATION
+                ),
+                "hold_action": dict(no_action),
+            }
+        )
+    if garage.arrival:
+        toggle: Card = {"action": "toggle", "confirmation": {"text": SWITCH_CONFIRMATION}}
+        cards.append(
+            {
+                "type": "tile",
+                "entity": GARAGE_SWITCH,
+                "name": dict(OWN_NAME),
+                "tap_action": dict(toggle),
+                "icon_tap_action": dict(toggle),
+                "hold_action": dict(no_action),
+            }
+        )
+    cards += [
+        {
+            "type": "tile",
+            "entity": GARAGE_CLEAR,
+            "name": dict(OWN_NAME),
+            "tap_action": _confirmed("button.press", GARAGE_CLEAR, CLEAR_CONFIRMATION),
+            "icon_tap_action": _confirmed("button.press", GARAGE_CLEAR, CLEAR_CONFIRMATION),
+            "hold_action": dict(no_action),
+        },
+        {"type": "markdown", "content": garage_template()},
+    ]
+    return _section(cards)
 
 
 def markdown_text(text: str) -> str:
@@ -1032,8 +1200,11 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
     }
 
 
-def build_dashboard(home: Home, costs: Costs | None = None) -> dict[str, Any]:
-    """The dashboard for a home, as plain data; with ``costs``, also the costs view."""
+def build_dashboard(
+    home: Home, costs: Costs | None = None, garage: Garage | None = None
+) -> dict[str, Any]:
+    """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
+    ``garage`` the garage door's card."""
     dashboard: dict[str, Any] = {
         "title": "Heating",
         "views": [
@@ -1042,7 +1213,11 @@ def build_dashboard(home: Home, costs: Costs | None = None) -> dict[str, Any]:
                 "path": "rooms",
                 "icon": "mdi:radiator",
                 "type": "sections",
-                "sections": [_home_section(home), *(_room_section(room) for room in home.rooms)],
+                "sections": [
+                    _home_section(home),
+                    *([_garage_section(garage)] if garage is not None else []),
+                    *(_room_section(room) for room in home.rooms),
+                ],
             },
             _maintenance_view(home),
         ],
@@ -1183,10 +1358,13 @@ def render(dashboard: Mapping[str, Any]) -> str:
     return HEADER + body
 
 
-def render_file(source: Path, costs: Path | None = None) -> str:
-    """Read a ``heating.yaml`` (and a ``costs.yaml``) and return the dashboard text."""
+def render_file(source: Path, costs: Path | None = None, garage: Path | None = None) -> str:
+    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``) and return the
+    dashboard text."""
     home = load_home(source)
-    return render(build_dashboard(home, load_costs(costs, home) if costs is not None else None))
+    cost_view = load_costs(costs, home) if costs is not None else None
+    door = load_garage(garage) if garage is not None else None
+    return render(build_dashboard(home, cost_view, door))
 
 
 def _write_atomically(target: Path, text: str) -> None:
@@ -1217,9 +1395,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         help="the applied costs.yaml: adds the costs view (concept section 15.8)",
     )
+    parser.add_argument(
+        "--garage", type=Path, help="the garage door's garage.yaml, for the door's card"
+    )
     args = parser.parse_args(argv)
     try:
-        text = render_file(cast(Path, args.source), cast(Path | None, args.costs))
+        text = render_file(
+            cast(Path, args.source),
+            cast(Path | None, args.costs),
+            cast(Path | None, args.garage),
+        )
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:
