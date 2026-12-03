@@ -426,6 +426,49 @@ async def test_removing_summer_leaves_an_off_set_by_hand(
     assert trv.commands == []
 
 
+@pytest.mark.parametrize("applied", [None, "not: [valid"], ids=["missing", "invalid"])
+async def test_a_file_that_cannot_be_read_at_a_start_changes_nothing_of_the_summer_mode(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    applied: str | None,
+) -> None:
+    """Without a readable file there is no configuration, not one without ``summer:``: the summer
+    mode's own off stays, nothing is told, and the season, the streaks and the last known
+    season are kept for when a valid file is applied."""
+    since = (dt_util.utcnow() - 5 * DAY).isoformat()
+    summer = {"season": "summer", "since": since, "last_known": "summer", "cold": 1}
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "home": {"mode": "off", "set_by": "summer", "held": False},
+            "rooms": {},
+            "summer": summer,
+        },
+    }
+    calls: list[dict[str, Any]] = []
+
+    async def notify(call: ServiceCall) -> None:
+        calls.append(dict(call.data))
+
+    hass.services.async_register("script", "cave_notify", notify)
+    await home.start(applied)
+    assert home.runtime().loaded is False
+    await home.advance(freezer, 3 * DAY)
+    assert (home.state(MODE).state, home.state(MODE).attributes["set_by"]) == ("off", "summer")
+    assert calls == []
+    saved = hass_storage[STORAGE_KEY]["data"]["summer"]
+    assert (saved["season"], saved["since"], saved["last_known"], saved["cold"]) == (
+        "summer",
+        since,
+        "summer",
+        1,
+    )
+
+
 async def test_a_reload_adds_and_removes_the_home_entities(
     hass: HomeAssistant, home: FakeHome
 ) -> None:

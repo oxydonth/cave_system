@@ -238,7 +238,8 @@ Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
   the summer mode's own `off` is in effect, that `off` becomes `auto` and the owner is told, since
   nothing else would switch it back; an `off` set by hand stays. The season and the streaks are
   forgotten then, as the days without `summer` are not counted: `summer` added again starts as at
-  the first start, with the season `unknown`.
+  the first start, with the season `unknown`. An applied file that cannot be read at a start
+  (missing or invalid) is no file without `summer`: it changes nothing of the summer mode.
 - **A hand change wins** (S6): every change of `select.cave_home_mode` in the UI, the app or by a
   service holds until the season becomes different from the last season that was not `unknown`.
   A home mode stored by a release before this one counts as set by hand, except `auto`. The

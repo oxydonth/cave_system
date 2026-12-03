@@ -1063,14 +1063,15 @@ class HeatingRuntime:
         Nothing is counted or switched before Home Assistant has finished starting (S8): the
         time until then counts as without a value, as the time it was stopped does. A value is
         counted until its newest report plus ``outdoor_stale`` at the latest, even when no
-        evaluation runs at that moment. Without a ``summer:`` block the summer mode's own
-        ``off`` returns to ``auto``.
+        evaluation runs at that moment. Without a ``summer:`` block in a file that was read the
+        summer mode's own ``off`` returns to ``auto``; while no file could be read at all (the
+        applied copy missing or invalid at a start), nothing of the summer mode is changed.
         """
         self.outdoor, valid_until = self._read_outdoor(now)
         if not self._started:
             return
         summer = self.config.summer
-        if summer is None:
+        if summer is None and self.loaded:
             self._apply_summer(self.summer.unconfigured(self.home_mode))
         if self.days is None:
             return

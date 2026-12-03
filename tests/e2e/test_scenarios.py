@@ -769,8 +769,8 @@ def test_a_warm_spell_switches_the_heating_off_across_a_restart_and_a_cold_one_b
             lambda: season(home)[1]["streak"] >= 1, "the first warm day", within_days(1)
         )
         assert home_mode(home)[0] == "auto"
-        # Restart once half a day has values, so that the day stays valid however long Home
-        # Assistant takes to come back, and the next day keeps more than half of its own.
+        # Restart once more than half of the running day has values, so that the day of the
+        # restart is a valid warm day however long Home Assistant takes to come back.
         home.wait_until(
             lambda: (time.time() % SUMMER_DAY) >= SUMMER_DAY * DEMO_SUMMER.min_coverage + 5,
             "half of the running day with values",
@@ -778,16 +778,26 @@ def test_a_warm_spell_switches_the_heating_off_across_a_restart_and_a_cold_one_b
         )
         streak = season(home)[1]["streak"]
         assert streak == 1, "the restart falls in the middle of the streak"
+        stopped = time.time()
         restart_home_assistant(home)
         home.wait_until(lambda: home.api.get_state(SEASON) is not None, "the season again", 60)
+        # The day of the restart, the second warm day, is judged at its end, or at the start if
+        # Home Assistant came back after it. If it came back only after the day after that had
+        # ended as well, that day had no value long enough and is missing, and a missing day
+        # judged with the warm one ends the streak (S7): it begins anew and needs two more whole
+        # warm days. Home Assistant counts from when it has finished starting, a little after
+        # the season is back, hence the margin.
+        after_next = (stopped // SUMMER_DAY + 2) * SUMMER_DAY
+        continued = time.time() + 20 < after_next
         state, attributes = season(home)
-        if state == "heating":
+        if continued and state == "heating":
             assert attributes["streak"] >= streak, "the streak is restored"
-        # The streak continued: the day of the restart is the second warm day, judged at its
-        # end (or at the start, if the restart took Home Assistant past it). A streak begun anew
-        # would need two more day boundaries, at least a whole day from now.
+        # Continued, the off comes within the day; a streak begun anew would need at least two
+        # more day boundaries, more than a whole day from now.
         home.wait_until(
-            lambda: home_mode(home)[0] == "off", "the summer mode's off", 0.8 * SUMMER_DAY
+            lambda: home_mode(home)[0] == "off",
+            "the summer mode's off",
+            0.8 * SUMMER_DAY if continued else within_days(DEMO_SUMMER.summer_days),
         )
         assert home_mode(home) == ("off", "summer")
         assert season(home)[0] == "summer"
