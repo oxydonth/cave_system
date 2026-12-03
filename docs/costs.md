@@ -236,8 +236,9 @@ outdoor_temperatures:
   entity: sensor.outdoor_temperature
 ```
 
-Its state is used while it is a number, the table otherwise; on the room model the daily error
-then fell to a few percent.
+Its state is used while it is a number in °C (°F is converted), the table otherwise; an entity
+in another unit, or one that is not a temperature, is not used, and the costs' problem sensor
+says so. On the room model the daily error then fell to a few percent.
 
 **The calculator.** In the view's section **Calculator** choose the room (or all rooms), what
 changes and by how much, and optionally the period (left alone: the last complete heating season

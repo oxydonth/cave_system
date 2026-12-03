@@ -193,13 +193,21 @@ target (attribute `temperature` of `climate.cave_<room>`), `number.cave_<room>_c
 `number.cave_<room>_eco_temperature` and `number.cave_away_temperature`. While the reason is
 `comfort`, `eco`, `away`, `boost` or `override`, every hour counts as **degree-hours** the target
 minus the outdoor temperature (when positive) and as **hours with radiators wanted on** its
-length; nothing during `summer`, `room_off` and `window`. The outdoor temperature is the state of
-`outdoor_temperatures.entity` while it is a number, else the mean entered for the year and month
-(`months`, a `degree_days` month as the mean it implies), else the table's long-term mean. The
-hours are kept, each with its reasons, targets, schedule temperatures and outdoor temperature, in
-the integration's own storage `.storage/cave_costs.weights`, saved every full hour and at a stop.
-After a restart the time since the last save is counted with the state last seen (the
-thermostats keep their target meanwhile), so a restart neither loses nor double-counts an hour.
+length; nothing during `summer`, `room_off` and `window`. While the reason sensor or the room
+thermostat is unavailable or unknown (the FRITZ!Box or the heating unreachable), the last known
+reason and target hold, because the thermostats keep the target they last received (R9). The
+outdoor temperature is the state of `outdoor_temperatures.entity` while it is a number and the
+entity is a temperature in °C (°F is converted; another unit, none, or a device class other than
+`temperature` is not used, and the problem sensor says why); else the mean entered for the year
+and month (`months`, a `degree_days` month as the mean it implies); else the table's long-term
+mean. The hours are kept, each with its reasons, targets, schedule temperatures and outdoor
+temperature, in the integration's own storage `.storage/cave_costs.weights`, one short line of
+text per room and hour (about 0.7 MB per room-year as Home Assistant writes it), saved every full
+hour and at a stop. A closed hour is encoded once, and Home Assistant writes the file away from
+the event loop. After a restart the time since the last save is counted with the state last seen
+(the thermostats keep their target meanwhile), so a restart neither loses nor double-counts an
+hour. Nothing is pruned yet: a room-year is small, and the calculator may ask for any past
+period.
 The totals are `sensor.cave_costs_<room>_degree_hours` (K·h) and
 `sensor.cave_costs_<room>_heating_hours` (h), both `total_increasing`, so Home Assistant keeps
 their long-term statistics; they change at every full hour.
@@ -228,7 +236,10 @@ June) divided by their degree-hours, or over every fitted interval while the sea
 than three; its spread is the spread of the intervals' own ratios, weighted by their
 degree-hours. After the last reading each day is the factor times the day's degree-hours,
 labelled `factor`, until the next reading replaces it. A radiator without readings shows no
-estimate. Everything estimated is of the kind *estimated* (rule K2), or *rough* where the rough
+estimate. A day with a part that is not estimated (after the last reading without a factor or
+without the heating's hours, or in an interval whose units are not known) has no figure: the
+sensors name it under `missing`, and `days` shows no units for it. Intervals that end before the
+counters' running hour are computed once and kept until the next reload. Everything estimated is of the kind *estimated* (rule K2), or *rough* where the rough
 scale prices it.
 
 **The error to expect.** With the table, a single day's estimate is typically 15 to 25 % off and
@@ -248,9 +259,13 @@ each room's degree-hours hour by hour with the changed targets and the same outd
 and multiplies the difference by each allocator's factor over the period's intervals. It answers
 in units (rated where every factor is known), in percent of what was read and, where a price
 exists, in euros of that price's kind; the range is the factor plus and minus its spread and
-nothing else. It answers only when every radiator it covers has at least three reading intervals
-with positive degree-hours inside the period, covering at least 90 days together, and otherwise
-says, per radiator, what is missing. A room of its own (no thermostat) is left out and named. The
+nothing else. Euros are priced day by day, each day at its own price as rule K4 prices a
+reading's days, and labelled with the weakest kind used; a day with a change and no price leaves
+the answer without euros. It answers only when every radiator it covers has at least three
+reading intervals with positive degree-hours inside the period, covering at least 90 calendar
+days of the home's time zone together (1 January to 1 April is 90 days, across the clock
+change), and otherwise says, per radiator, what is missing. A period with an end (`to`) but no
+start (`from`) is refused with that reason. A room of its own (no thermostat) is left out and named. The
 answer lists what the model leaves out, the outdoor temperature first where the table's means
 were used, and for a longer or deeper setback that it saves less than its degree-hours say. On
 the synthetic winters a cooler comfort by 1 K came out within 10 % of the room model's true
