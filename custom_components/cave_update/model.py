@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -68,6 +69,8 @@ LAST_REQUEST_SHOWN: Final = timedelta(days=1)
 SUMMARY_LIMIT: Final = 255
 NOTE_LIMIT: Final = 120
 SET_UP_COMMAND: Final = "sudo /opt/cave/scripts/provision-host.sh"
+REQUEST_READ_LIMIT: Final = 1025
+"""Bytes of a waiting request read for its id: the server refuses more than 1 KiB anyway."""
 
 
 class FileProblem(Exception):
@@ -277,13 +280,30 @@ def read_files(status_dir: Path, request_dir: Path) -> Files:
 
 def waiting_request(request_dir: Path) -> str | None:
     """The id of the request that waits to be taken; ``""`` if its id cannot be read; ``None``
-    when none waits."""
+    when none waits.
+
+    Whatever lies there, this neither follows a link nor waits: only a regular file is opened,
+    without following a link and without blocking, and at most ``REQUEST_READ_LIMIT`` bytes are
+    read. A FIFO someone put there instead would otherwise hold the reading thread, and with it
+    every later reading, until a writer came.
+    """
+    target = request_dir / "request.json"
     try:
-        raw = (request_dir / "request.json").read_bytes()
+        if not stat.S_ISREG(target.lstat().st_mode):
+            return ""
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
     except OSError:
         return ""
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""
+        raw = os.read(fd, REQUEST_READ_LIMIT)
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
     try:
         ident = json.loads(raw.decode("utf-8")).get("id")
     except UnicodeDecodeError, ValueError, AttributeError, RecursionError:

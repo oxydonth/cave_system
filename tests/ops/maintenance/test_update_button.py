@@ -4,6 +4,7 @@ of ``cave update``, the release check (``--check``) and the request service (``-
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -709,6 +710,28 @@ def test_a_button_not_set_up_is_in_the_file_and_status_and_changes_no_exit_statu
     line = next(line for line in status.out.splitlines() if line.startswith("Install button:"))
     assert "NOT SET UP" in line
     assert button.PROVISION in line
+
+
+def test_status_names_the_units_and_the_directories_and_the_command(
+    server, run_cave, ctx, monkeypatch, fake_runner
+):
+    """As after the first update to this release, with the directories Docker made: both are
+    named, and the command that puts them right."""
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
+    button.create_directories(ctx.paths)
+    os.chmod(server.data / button.UPDATE_DIR / button.STATUS, 0o700)
+
+    result = run_cave("status")
+
+    line = next(line for line in result.out.splitlines() if line.startswith("Install button:"))
+    units = ", ".join(button.UNITS)
+    folder = server.data / button.UPDATE_DIR / button.STATUS
+    assert line == (
+        f"Install button: NOT SET UP: {units} missing; {folder} has mode 0700, not 0755. "
+        f"`{button.PROVISION}` sets it up."
+    )
+    assert result.code == 0
 
 
 def test_status_shows_the_offer_the_button_and_the_last_request(server, run_cave, wall):

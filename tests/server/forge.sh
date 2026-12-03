@@ -5,7 +5,7 @@
 # a separate repository until they are published.
 #
 #   forge.sh setup BUNDLE    create both repositories and start the service
-#   forge.sh publish NAME    publish r1 ... r4 as the pipeline does: main moves to the commit and
+#   forge.sh publish NAME    publish r1 ... r7 as the pipeline does: main moves to the commit and
 #                            the release job's planner (ops/cave_ops/commands/_releases.py, of the
 #                            commit under test) names its tag; prints the tag
 #

@@ -33,7 +33,7 @@ import re
 import shutil
 import stat
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -343,13 +343,18 @@ class ButtonState:
         }.get(self.state, self.state)
         return f"{', '.join(self.concerned)} {what}"
 
-    def describe(self) -> str:
-        """The button's state in words, with the command where one helps (``cave status``)."""
+    def describe(self, directories: Sequence[tuple[Path, str]] = ()) -> str:
+        """The button's state in words, with the command where one helps (``cave status``);
+        ``directories``, what is wrong with the directories as ``directory_problems`` says it, is
+        named as well when the state is about the units."""
         if self.state == "ready":
             return "ready"
         if self.state == "no-systemd":
             return "not available: this machine has no systemd, which takes the requests"
-        return f"NOT SET UP: {self.problem()}. `{PROVISION}` sets it up."
+        also = "".join(
+            f"; {path} {what}" for path, what in directories if self.state != "directories"
+        )
+        return f"NOT SET UP: {self.problem()}{also}. `{PROVISION}` sets it up."
 
 
 def has_systemd() -> bool:

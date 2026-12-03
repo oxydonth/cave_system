@@ -26,7 +26,7 @@ def test_the_watch_and_what_it_imports_are_tested() -> None:
         "ops/cave_ops/records.py",
         "ops/cave_ops/commands/_update_state.py",
         "scripts/systemd/cave-watch.timer",
-        "tests/server/11-watch.sh",
+        "tests/server/12-watch.sh",
     ):
         assert path in paths, path
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -184,6 +185,39 @@ def test_withdrawal_is_exact(tmp_path: Path) -> None:
     assert model.withdraw(tmp_path, mine["id"]) is True
     assert not (tmp_path / "request.json").exists()
     assert model.withdraw(tmp_path, mine["id"]) is False  # taken: the server renamed it
+
+
+@pytest.mark.parametrize("what", ["fifo", "link", "directory"])
+def test_whatever_waits_is_looked_at_without_following_or_waiting(
+    tmp_path: Path, what: str
+) -> None:
+    """A FIFO put there from inside the container must not hold the reading thread (which an
+    open for reading would, until a writer came), and a link must not be followed."""
+    target = tmp_path / "request.json"
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"id": "d" * 32}))
+    if what == "fifo":
+        os.mkfifo(target)
+    elif what == "link":
+        target.symlink_to(other)
+    else:
+        target.mkdir()
+    # In a thread of its own, so that a reading that waits fails the test instead of holding it.
+    found: list[str | None] = []
+    reader = threading.Thread(
+        target=lambda: found.append(model.waiting_request(tmp_path)), daemon=True
+    )
+    reader.start()
+    reader.join(5)
+    assert found == [""]
+    assert model.withdraw(tmp_path, "e" * 32) is None  # not this integration's: left alone
+
+
+def test_only_the_start_of_a_large_request_is_read(tmp_path: Path) -> None:
+    (tmp_path / "request.json").write_text(json.dumps({"id": "f" * 32, "pad": "x" * 4096}))
+    assert model.waiting_request(tmp_path) == ""
+    (tmp_path / "request.json").write_text(json.dumps({"id": "f" * 32}))
+    assert model.waiting_request(tmp_path) == "f" * 32
 
 
 def test_a_request_older_than_ten_minutes_is_removed_and_a_younger_one_left(

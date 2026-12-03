@@ -148,7 +148,9 @@ def _button_lines(ctx: Context) -> None:
             else "no newer release"
         )
         _line(ctx, "Available", f"{offered}; checked {release.get('checked') or 'never'}")
-    _line(ctx, "Install button", button.button_state(ctx).describe())
+    found = button.button_state(ctx)
+    wrong = button.directory_problems(ctx.paths) if found.needs_provisioning else []
+    _line(ctx, "Install button", found.describe(wrong))
     if button.request_waits(ctx.paths):
         _line(ctx, "Request", "one waits for cave-update-request.path to take it")
     last = button.read_status_file(ctx.paths, button.LAST_REQUEST_FILE)

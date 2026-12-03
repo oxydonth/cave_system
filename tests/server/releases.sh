@@ -10,6 +10,12 @@
 #       that does not become healthy, so the update rolls back and removes its image
 #   r4  r2's Compose file again, plus a file that only this release has: a healthy release for
 #       the switch that the power cut interrupts, whose way back has to remove that file
+#   r5  r2's Compose file and a file of its own instead of r4's: the healthy release that the
+#       Install button in Home Assistant installs (part update-button)
+#   r6  r5 with r3's broker: a release that does not become healthy, installed from Home
+#       Assistant and rolled back
+#   r7  r5's Compose file and a file of its own: installed from Home Assistant and stopped in its
+#       switch
 #
 # Usage: releases.sh BUNDLE. Prints the commits. Each edit is checked to have changed exactly what
 # it means to, so that a Compose file that has moved on fails here and not in the machine.
@@ -59,6 +65,22 @@ echo "A file that only release 4 of the rehearsal has." > rehearsal-release-4.tx
 git add rehearsal-release-4.txt
 commit r4 "Rehearsal release 4: release 2 and a file of its own"
 
+git rm --quiet rehearsal-release-4.txt
+echo "A file that only release 5 of the rehearsal has." > rehearsal-release-5.txt
+git add rehearsal-release-5.txt
+commit r5 "Rehearsal release 5: release 2 and a file of its own, for the Install button"
+
+sed -i "s|image: eclipse-mosquitto:${older[0]}\$|image: eclipse-mosquitto:${older[1]}|" compose.yaml
+# shellcheck disable=SC2016 # the line of compose.yaml, literally
+sed -i 's|^      CAVE_MQTT_PASSWORD: \${CAVE_MQTT_PASSWORD:?run ./cave init first}$|      CAVE_MQTT_PASSWORD: not-the-password|' compose.yaml
+[ "$(changed_lines)" = 2 ]
+commit r6 "Rehearsal release 6: release 5 with release 3's broker, which cannot log in"
+
+git checkout --quiet refs/rehearsal/r5 -- compose.yaml
+echo "A file that only release 7 of the rehearsal has." > rehearsal-release-7.txt
+git add rehearsal-release-7.txt
+commit r7 "Rehearsal release 7: release 5 and a file of its own, stopped in its switch"
+
 git bundle create --quiet "${bundle}" refs/rehearsal/r1 refs/rehearsal/r2 refs/rehearsal/r3 \
-  refs/rehearsal/r4
-git log --oneline --no-decorate -4
+  refs/rehearsal/r4 refs/rehearsal/r5 refs/rehearsal/r6 refs/rehearsal/r7
+git log --oneline --no-decorate -7
