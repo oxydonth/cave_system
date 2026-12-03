@@ -65,7 +65,7 @@ OK, NOT_UPDATED, ROLLED_BACK, BROKEN = 0, 1, 2, 3
 
 WARNINGS = {
     "rolled-back": (
-        "update rolled back",
+        "update undone",
         "A new release failed and was rolled back: the previous release runs again, with the "
         "state from before the update.",
     ),
