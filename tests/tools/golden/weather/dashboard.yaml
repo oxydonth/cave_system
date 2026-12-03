@@ -42,25 +42,29 @@ views:
       content: |
         {% set s = 'sensor.cave_season' -%}
         {% set season = states.sensor.cave_season.state if states.sensor.cave_season else 'missing' -%}
+        {% set ns = namespace(lines=[]) -%}
         {% if season in ['heating', 'summer', 'unknown'] -%}
         {% set since = as_datetime(state_attr(s, 'since'), none) -%}
         {% if since -%}
         {% set since = since | as_local -%}
-        Since {{ since.day }} {{ since.strftime('%B %Y, %H:%M') }}.
+        {% set ns.lines = ns.lines + ['Since ' ~ since.day ~ ' ' ~ since.strftime('%B %Y, %H:%M') ~ '.'] -%}
         {% else -%}
-        Not judged yet.
+        {% set ns.lines = ns.lines + ['Not judged yet.'] -%}
         {% endif -%}
         {% if season == 'unknown' -%}
-        Without a season the summer mode changes nothing.
+        {% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
         {% endif -%}
         {% if state_attr(s, 'held') -%}
-        **A hand change holds**: the summer mode leaves the home mode as it is until the season changes.
+        {% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
+           ~ ' until the season changes.' -%}
+        {% set ns.lines = ns.lines + [held] -%}
         {% else -%}
-        No hand change holds.
+        {% set ns.lines = ns.lines + ['No hand change holds.'] -%}
         {% endif -%}
         {% else -%}
-        The season is not available.
+        {% set ns.lines = ['The season is not available.'] -%}
         {% endif -%}
+        {{ ns.lines | join('\n\n') }}
       entity_id:
       - sensor.cave_season
     - type: entities

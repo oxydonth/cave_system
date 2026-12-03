@@ -369,28 +369,35 @@ SEASON = "sensor.cave_season"
 # Since when the season is what it is, and whether a hand change of the home mode holds (rule
 # S6). Rendered in Home Assistant; tests/tools/templates renders it against a real one. The
 # tile above it shows the season itself, in the language of the integration's translations.
+# Each line is a paragraph of its own: the markdown card turns a single line break into <br>
+# inside one paragraph, whose text the browser check (tests/e2e/dashboard_browser.py), which
+# reads the text of the card's innermost elements, would not see.
 SEASON_TEMPLATE = """\
 {% set s = 'sensor.cave_season' -%}
 {% set season = states.sensor.cave_season.state if states.sensor.cave_season else 'missing' -%}
+{% set ns = namespace(lines=[]) -%}
 {% if season in ['heating', 'summer', 'unknown'] -%}
 {% set since = as_datetime(state_attr(s, 'since'), none) -%}
 {% if since -%}
 {% set since = since | as_local -%}
-Since {{ since.day }} {{ since.strftime('%B %Y, %H:%M') }}.
+{% set ns.lines = ns.lines + ['Since ' ~ since.day ~ ' ' ~ since.strftime('%B %Y, %H:%M') ~ '.'] -%}
 {% else -%}
-Not judged yet.
+{% set ns.lines = ns.lines + ['Not judged yet.'] -%}
 {% endif -%}
 {% if season == 'unknown' -%}
-Without a season the summer mode changes nothing.
+{% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
 {% endif -%}
 {% if state_attr(s, 'held') -%}
-**A hand change holds**: the summer mode leaves the home mode as it is until the season changes.
+{% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
+   ~ ' until the season changes.' -%}
+{% set ns.lines = ns.lines + [held] -%}
 {% else -%}
-No hand change holds.
+{% set ns.lines = ns.lines + ['No hand change holds.'] -%}
 {% endif -%}
 {% else -%}
-The season is not available.
+{% set ns.lines = ['The season is not available.'] -%}
 {% endif -%}
+{{ ns.lines | join('\\n\\n') }}
 """
 
 

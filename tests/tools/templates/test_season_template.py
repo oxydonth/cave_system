@@ -94,3 +94,17 @@ async def test_a_season_not_judged_yet(hass: HomeAssistant, attributes: dict[str
         "Without a season the summer mode changes nothing.",
         "No hand change holds.",
     ]
+
+
+async def test_each_line_is_a_paragraph_of_its_own(hass: HomeAssistant) -> None:
+    """The markdown card turns a single line break into a ``<br>`` inside one paragraph; the
+    browser check reads the text of the card's innermost elements, which such a paragraph is
+    not. So the lines are separated by a blank line, each a paragraph."""
+    _season(hass, "unknown", since=None, held=True)
+
+    text = str(Template(_template(), hass).async_render(parse_result=False, strict=True))
+    assert text.strip().split("\n\n") == [
+        "Not judged yet.",
+        "Without a season the summer mode changes nothing.",
+        HELD,
+    ]
