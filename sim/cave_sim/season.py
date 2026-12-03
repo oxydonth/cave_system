@@ -69,7 +69,9 @@ class Weather:
     seed: int = 1
 
     def daily_departures(self, first: date, days: int) -> list[float]:
-        """A departure per day, the same for the same seed."""
+        """A departure per day from ``first`` on, the same for the same seed. The departures of
+        each calendar month add up to nothing, so that a month's real mean is its mean plus its
+        anomaly."""
         rng = random.Random(self.seed)
         rho = self.day_correlation
         innovation = self.day_sigma * math.sqrt(1 - rho * rho)
@@ -78,6 +80,14 @@ class Weather:
         for _ in range(days + 2):
             found.append(value)
             value = rho * value + rng.gauss(0.0, innovation)
+        months: dict[tuple[int, int], list[int]] = {}
+        for index in range(len(found)):
+            day = first + timedelta(days=index)
+            months.setdefault((day.year, day.month), []).append(index)
+        for indices in months.values():
+            mean = sum(found[i] for i in indices) / len(indices)
+            for i in indices:
+                found[i] -= mean
         return found
 
 
