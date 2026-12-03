@@ -29,6 +29,15 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         pytest.skip("the dashboard of the demo home is checked: CAVE_E2E=demo")
     env = stack.env
     rooms = yaml.safe_load((REPO / "sim" / "demo" / "heating.yaml").read_text())["rooms"]
+    # The demo home has a garage door, so the rooms view has its card (concept section 13),
+    # which the check below renders with every other card and looks at for errors.
+    (dashboard,) = stack.ws(("lovelace/config", {"url_path": "cave-heating"}))
+    headings = [
+        card.get("heading")
+        for section in dashboard["views"][0]["sections"]
+        for card in section["cards"]
+    ]
+    assert "Garage door" in headings
     out = Path(os.environ.get("CAVE_E2E_SCREENSHOTS", REPO / "screenshots"))
     report = check.run(
         os.environ.get("CAVE_E2E_URL", "http://127.0.0.1:8123"),

@@ -399,6 +399,71 @@ CAPABILITIES.update(
     }
 )
 
+# cave_garage on top of the Shelly (work package 22, concept section 13.3).
+CAPABILITIES.update(
+    {
+        "garage_command_opens_the_door": _garage(
+            "cave_garage: a command opens the door with one impulse and the relay's off (G1, G7)"
+        ),
+        "garage_wrong_setting": _garage(
+            "cave_garage: each wrong setting of the Shelly is noticed or harmless (G5, G7)",
+            variants={
+                SHELLY: (
+                    "button-input",
+                    "inverted",
+                    "follow",
+                    "flip",
+                    "activate",
+                    "initial-on",
+                    "initial-on-held",
+                    "match-input",
+                    "restore-last",
+                    "no-auto-off",
+                )
+            },
+        ),
+        "garage_inverted_input_with_a_light_barrier": _garage(
+            "cave_garage, a limit: an inverted input with a light barrier lets one close command"
+            " open the door unseen by G2"
+        ),
+        "garage_unreachable_and_back": _garage(
+            "cave_garage: nothing while unreachable, a notification, one travel time's wait after"
+            " (G5, G6, G8)",
+            variants={SHELLY: ("wifi", "power")},
+        ),
+        "garage_command_as_connection_drops": _garage(
+            "cave_garage: a command as the connection drops counts as sent; the check finds out"
+            " (G1, G2)",
+            variants={SHELLY: ("executed", "not-executed")},
+        ),
+        "garage_power_lost_and_back": _garage(
+            "cave_garage: the opener's and the Shelly's power lost and back sends no impulse (G6)",
+            variants={SHELLY: ("door-closed", "door-open")},
+        ),
+        "garage_remote_behind_the_systems_back": _garage(
+            "cave_garage: the remote moves the door; the system follows the contact and notifies"
+            " (G2, G8)"
+        ),
+        "garage_locked_door": _garage(
+            "cave_garage: a locked door raises the problem, and nothing is carried out until it is"
+            " cleared (G2)"
+        ),
+        "garage_wrong_contact": _garage(
+            "cave_garage: a wrong contact turns one command into its opposite, then everything"
+            " stops (G2)",
+            variants={SHELLY: ("wire-broken", "stuck-closed", "magnet-shifted")},
+        ),
+        "garage_without_light_barrier": _garage(
+            "cave_garage without a light barrier: no closing, a phone at home from the router,"
+            " the arrival opens once (G9)"
+        ),
+        "garage_restart_sends_nothing": _garage(
+            "cave_garage: a restart sends no impulse, with the door closed and open (G6)",
+            variants={SHELLY: ("door-closed", "door-open")},
+        ),
+    }
+)
+
 
 def devices(capability: str) -> list[Any]:
     """The parameters of ``test_<capability>``: every device, the inapplicable ones skipped.

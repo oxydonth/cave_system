@@ -1,0 +1,161 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Garage",
+        "description": "Cave Garage sets itself up from the file cave/garage.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Garage is already set up.",
+      "configured_by_file": "Cave Garage is configured through the file cave/garage.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "device": {
+    "garage_door": {
+      "name": "Garage door"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem",
+        "state_attributes": {
+          "messages": {
+            "name": "Messages"
+          },
+          "since": {
+            "name": "Since"
+          }
+        }
+      }
+    },
+    "button": {
+      "clear_problem": {
+        "name": "Clear problem"
+      }
+    },
+    "cover": {
+      "door": {
+        "state_attributes": {
+          "blocked_by": {
+            "name": "Waiting because of",
+            "state": {
+              "reconnected": "The Shelly was unreachable",
+              "start": "A start",
+              "travel_time": "The travel time"
+            }
+          },
+          "blocked_until": {
+            "name": "No impulse until"
+          },
+          "last_command": {
+            "name": "Last command",
+            "state": {
+              "close": "Close",
+              "open": "Open"
+            }
+          },
+          "last_command_at": {
+            "name": "Last command at"
+          },
+          "last_command_by": {
+            "name": "Last command by",
+            "state": {
+              "arrival": "Arrival",
+              "person": "Person"
+            }
+          },
+          "last_refusal": {
+            "name": "Last refusal"
+          },
+          "last_refusal_at": {
+            "name": "Last refusal at"
+          },
+          "light_barrier": {
+            "name": "Light barrier"
+          }
+        }
+      }
+    },
+    "switch": {
+      "arrival_opening": {
+        "name": "Arrival opening"
+      }
+    }
+  },
+  "exceptions": {
+    "impulse_dropped": {
+      "message": "The impulse was not sent: a problem arose before it went out. It counts as sent: no further impulse for one travel time."
+    },
+    "impulse_failed": {
+      "message": "The impulse was not confirmed by the Shelly ({error}). It counts as sent: no further impulse for one travel time, and the door's contact shows what happened."
+    },
+    "no_arrival": {
+      "message": "Arrival opening is not configured: cave/garage.yaml has no arrival block."
+    },
+    "no_door": {
+      "message": "No garage door is configured: there is no applied cave/garage.yaml."
+    },
+    "not_loaded": {
+      "message": "Cave Garage is not loaded."
+    },
+    "refused_closed": {
+      "message": "The contact says the door is closed, so closing is not carried out (rule G2)."
+    },
+    "refused_contact_unknown": {
+      "message": "The Shelly cannot be reached or the door's contact has not reported, so the state of the door is not known (rule G5)."
+    },
+    "refused_no_close": {
+      "message": "Closing is not offered: the configuration names no light barrier (rule G9)."
+    },
+    "refused_no_phone_home": {
+      "message": "No phone named in the configuration is at home, so the door is not opened or closed by command (rule G9). A phone whose state is unknown or unavailable counts as not at home."
+    },
+    "refused_not_closed": {
+      "message": "The contact says the door is not closed, so opening is not carried out (rule G2)."
+    },
+    "refused_problem": {
+      "message": "The garage door has a problem that a person has to look at and clear first: {messages}"
+    },
+    "refused_starting": {
+      "message": "Home Assistant is still starting (rule G6)."
+    },
+    "refused_travel_time": {
+      "message": "An impulse was sent less than one travel time ago; the next one is possible from {until} (rule G1)."
+    },
+    "refused_waiting": {
+      "message": "After a start, or after the Shelly was unreachable, no impulse is sent for one travel time, until {until} (rule G6)."
+    },
+    "reload_failed": {
+      "message": "The applied garage.yaml cannot be used, so the previous configuration stays in effect: {errors}"
+    },
+    "switch_not_stored": {
+      "message": "Arrival opening could not be stored ({error}), so it was not switched on, or, when switching off, is off now but may be on again after a restart."
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The garage door's configuration is not valid",
+      "description": "Cave Garage started without a garage door because the applied file {path} is not valid:\n\n{errors}\n\nCorrect cave/garage.yaml on the server and run ./cave apply."
+    },
+    "entity_id_taken": {
+      "title": "{expected} belongs to another entity",
+      "description": "Cave Garage's entity got the ID {actual}, because {expected} already belongs to another entity, for example the problem sensor of a heating room whose id is garage. The garage door's card and the notifications package use {expected}, so they show the other entity. Give the heating room another id in cave/heating.yaml (or remove the other entity), run ./cave apply and restart Home Assistant."
+    },
+    "refused_kind": {
+      "title": "{entity} cannot say that a phone is at home",
+      "description": "{reason}. Without a light barrier, a phone at home and the arrival are taken only from a device tracker whose source is the router (the FRITZ!Box's tracker of the phone) or from the helper for the phone app's Wi-Fi connection. Until this is corrected in cave/garage.yaml, {entity} counts as not at home."
+    }
+  },
+  "services": {
+    "clear_problem": {
+      "name": "Clear problem",
+      "description": "Clears the garage door's problem after a person has looked at the door."
+    },
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied cave/garage.yaml again. The door then takes no impulse for one travel time."
+    }
+  }
+}

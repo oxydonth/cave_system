@@ -32,6 +32,9 @@ services:
       # The costs (concept section 15). Always mounted and enabled; without cave/costs.yaml it
       # creates nothing.
       - ./custom_components/cave_costs:/config/custom_components/cave_costs:ro
+      # The garage door (concept section 13). Always mounted and enabled; without
+      # cave/garage.yaml it creates nothing.
+      - ./custom_components/cave_garage:/config/custom_components/cave_garage:ro
       - ./tools:/cave/tools:ro
     depends_on:
       mosquitto:

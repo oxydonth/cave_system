@@ -6,7 +6,9 @@ the state, is copied with SQLite's online backup, so the copy is consistent alth
 Assistant keeps writing. The archive (``_archives``) goes to ``CAVE_BACKUP_DIR``; the newest
 ``CAVE_BACKUP_KEEP`` are kept there and, if ``CAVE_BACKUP_COPY_TO`` names a directory, a copy
 goes there with the same retention. Every outcome is reported through the notification
-contract. ``cave restore`` reads the archive back, also on a new server.
+contract. ``cave restore`` reads the archive back, also on a new server. The garage door's
+switch for arrival opening (``.storage/cave_garage.arrival_opening``) is left out, so that it is
+off after a restore (concept section 13.4).
 """
 
 from __future__ import annotations
@@ -134,10 +136,13 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
         spool = Path(spool_name)
         _archives.add_file(archive, "env", ctx.paths.env_file, env_info)
         entries = _server.state_entries(data)
+        # The switch for arrival opening is left out, so that it is off after a restore
+        # (concept section 13.4): `cave_garage` reads a missing file as off.
+        switch = ctx.paths.garage_switch
         count = _archives.add_tree(
             archive,
             data,
-            _server.walk_entries(data, entries),
+            (path for path in _server.walk_entries(data, entries) if path != switch),
             spool,
             databases,
             unreadable,
