@@ -2,7 +2,8 @@
 # shellcheck disable=SC1091,SC2016 # lib.sh is found at run time; commands for the machine are in single quotes, to expand there
 # Part "backup": the nightly backup, started by its systemd unit as the timer would start it
 # (docs/operations.md, "Backups"), and what it leaves: the archive, the owners of the lock, and a
-# service user who can still apply.
+# service user who can still apply. (Demonstration for #68, not to merge: a change the part watch
+# does not test.)
 
 . "$(dirname "$0")/lib.sh"
 part backup
