@@ -229,16 +229,23 @@ table's degree-days and say so.
 
 **A better outdoor temperature.** With the real values of the months, entered under
 `outdoor_temperatures.months` in `costs.yaml` (DWD's monthly station values; the reference shows
-the format), the estimate and the calculator know each month's real cold. If you add an outdoor sensor one day, name it in `costs.yaml`:
+the format), the estimate and the calculator know each month's real cold. Better still is the
+hourly outdoor temperature the heating already has once `CAVE_WEATHER_LOCATION` is set and
+`heating.yaml` names `outdoor_temperature` (Met.no, its location rounded; `docs/install.md`, "The
+weather location", and concept section 5.7): name the heating's own sensor in `costs.yaml`:
 
 ```yaml
 outdoor_temperatures:
-  entity: sensor.outdoor_temperature
+  entity: sensor.cave_outdoor_temperature
 ```
 
-Its state is used while it is a number in °C (°F is converted), the table otherwise; an entity
-in another unit, or one that is not a temperature, is not used, and the costs' problem sensor
-says so. On the room model the daily error then fell to a few percent.
+`sensor.cave_outdoor_temperature` is in °C with the device class `temperature`, and unavailable
+while Met.no cannot be reached or its answer is older than three hours; for every hour it has no
+number, the table counts instead. An outdoor sensor of your own can be named there as well, or,
+better, as the heating's `outdoor_temperature`, so that the summer mode uses it too. An entity's
+state is used while it is a number in °C (°F is converted), the table otherwise; an entity in
+another unit, or one that is not a temperature, is not used, and the costs' problem sensor says
+so. On the room model the daily error then fell to a few percent.
 
 **The calculator.** In the view's section **Calculator** choose the room (or all rooms), what
 changes and by how much, and optionally the period (left alone: the last complete heating season

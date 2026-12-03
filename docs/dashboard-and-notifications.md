@@ -298,6 +298,20 @@ happened: an arrival's impulse that a problem stopped in the last moment is stil
 opened, while the problem's own notification says why nothing moved
 ([the garage door's guide](garage-door.md#what-to-know-afterwards), its known shortcomings).
 
+**The summer mode** (only with `summer:` in `heating.yaml`) notifies through the same script, with
+the title "Heating", from `cave_heating` itself and at its judgement just after the end of a day,
+not through these sensors (concept section 5.7, rule S9):
+
+| Notification id | When |
+|---|---|
+| `cave_heating_summer_mode` | It switched the home mode: to `off` after a warm spell, or back to `auto` after a cold one. The message gives the days' mean outdoor temperatures that caused it and how to undo it (set the home mode by hand; that holds until the season changes). A later one replaces it |
+| `cave_heating_season_unknown` | The outdoor temperature was missing for `missing_days` days in a row: the season is unknown, and the message says whether the heating went back to `auto` (only the summer mode's own `off` does). Once per outage |
+| `cave_heating_outdoor_temperature` | A day whose outdoor temperature covered too little of it to count, once, and the first valid day after it. The first day after the summer mode's first start is not reported |
+| `cave_heating_heating_season` | Once, a heating season that begins while an `off` set by hand holds: the flat stays unheated until someone sets `auto` |
+
+A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
+appears as a persistent notification in the UI only.
+
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
 has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so

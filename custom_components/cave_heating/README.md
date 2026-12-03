@@ -54,6 +54,8 @@ rooms:
     humidity_sensor: sensor.wohnzimmer_humidity
     windows: [binary_sensor.wohnzimmer_fenster]
     schedule: schedule.living_room_heating
+outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
+summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 timing: {}                      # optional; see below
 ```
 
@@ -74,6 +76,14 @@ timing: {}                      # optional; see below
 | `temperature_sensor`, `humidity_sensor` | none | Without a fresh room sensor (see `sensor_stale`) the room shows the average of its thermostats' readings and the feed stops. |
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
+| `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
+| `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
+| `summer.summer_from` | 16.0 | Summer begins after `summer_days` valid days in a row whose mean is at or above this, in °C (-30 to 40). |
+| `summer.summer_days` | 3 | A whole number of at least 1. |
+| `summer.heating_below` | 14.0 | The heating season begins after `heating_days` valid days in a row whose mean is below this; lower than `summer_from`. |
+| `summer.heating_days` | 2 | A whole number of at least 1. |
+| `summer.min_coverage` | 0.75 | The share of a day (0.5 to 1) that must have a value for the day to count. |
+| `summer.missing_days` | 3 | Missing days in a row after which the season is `unknown`. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
 in quotes, or a number of seconds.
@@ -96,6 +106,8 @@ in quotes, or a number of seconds.
 | `sensor_stale` | 3 h | A room sensor counts as unavailable when its device has not been heard from for this long: by the value of its Zigbee2MQTT `last_seen` sensor where it has one, otherwise by the newest report of any entity of its device (its humidity or battery reading, say). Home Assistant does not record a repeated identical value, so in a steady room every reading can look silent; `last_seen` changes with every message. See "The room sensor's `last_seen`" below. |
 | `window_unavailable_grace` | 30 min | A window contact that goes silent while open keeps the pause this long. |
 | `presence_unavailable_grace` | 30 min | A presence entity that becomes unavailable keeps its last reading this long. |
+| `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch; the demo uses 90 seconds. |
+| `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
 
 ## Turning a dial
 
@@ -144,6 +156,9 @@ home). Each room is a device in the area named like the room.
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
 | `number.cave_away_temperature` | The setback temperature of the whole home. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. |
+| `select.cave_home_mode`, attribute `set_by` | `hand` or `summer`: who set the home mode. |
+| `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
+| `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 ## Services
 
@@ -194,10 +209,44 @@ were still unknown when it came back.
 Thermostats and FRITZ! devices are not judged by age at all: a thermostat's reading is used while
 the thermostat is available, and the FRITZ! integration polls the box every 30 seconds.
 
+## The outdoor temperature and the summer mode
+
+Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
+
+- **The outdoor temperature** comes from the entity `outdoor_temperature` names. At home that is
+  Met.no's `weather.cave_outdoor`, which `./cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`
+  in `.env`, rounded to two decimals and 10 m (`docs/install.md`, "The weather location"); a
+  temperature sensor on the balcony can replace it. While the source has no fresh number,
+  `sensor.cave_outdoor_temperature` is unavailable. Nothing a room does depends on it.
+- **A day's mean** (S1) is the time-weighted mean of the outdoor temperature over the time it had
+  a value. A day counts when that time covers `min_coverage` of it, and is missing otherwise. The
+  time Home Assistant was stopped counts as without a value. Only completed days count.
+- **The season** (S2 to S4) becomes `summer` after `summer_days` valid days in a row at or above
+  `summer_from`, `heating` after `heating_days` valid days in a row below `heating_below`, and
+  `unknown` after `missing_days` missing days in a row (S7). It is judged just after the end of
+  each day, and once at a start for the days that ended while Home Assistant was stopped.
+- **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
+  change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
+  When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,
+  the summer mode's own `off` becomes `auto` (S7). Nothing else: never `away`, never an `off` set
+  by hand. The home mode changes at most once a day.
+- **A hand change wins** (S6): every change of `select.cave_home_mode` in the UI, the app or by a
+  service holds until the season becomes different from the last season that was not `unknown`.
+  A home mode stored by a release before this one counts as set by hand, except `auto`.
+- **Notifications** (S9) go through `script.cave_notify`, or as a persistent notification while
+  that script does not exist, all titled "Heating": `cave_heating_summer_mode` for each change of
+  the home mode it makes, with the days' means that caused it and how to undo it;
+  `cave_heating_season_unknown` when the season becomes unknown, saying whether the heating went
+  back to `auto`; `cave_heating_outdoor_temperature` for a missing day and for the valid day after
+  it (not for the first day after the first start); `cave_heating_heating_season` once when a
+  heating season begins under an `off` set by hand. A hand change is not notified.
+
 ## Restarts
 
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
 it was set under), whether its window pause is in effect, since when nobody has been home, and the
-presence entities' last readings. Holds are not kept. Nothing is sent to the thermostats until Home
+presence entities' last readings, and for the summer mode the season and since when, the
+streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
+the home mode and the hold. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
 should be.

@@ -654,8 +654,7 @@ def test_a_stop_just_after_midnight_loses_no_day() -> None:
     home.run(home.to_boundary() - timedelta(seconds=1), WARM)
     home.now += timedelta(seconds=2)  # the controller had not looked since midnight
     home.restart(timedelta(minutes=5))
-    home.run(home.to_boundary(), WARM)
-    home.spell(WARM)
+    # The third warm day ended just before the stop: it is judged at the start.
     assert (home.season, home.mode) == (Season.SUMMER, OFF)
 
 

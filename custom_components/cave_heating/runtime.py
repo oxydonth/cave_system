@@ -24,7 +24,7 @@ from typing import Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
     CALLBACK_TYPE,
     CoreState,
@@ -294,6 +294,7 @@ class HeatingRuntime:
         self._room_adders: list[Callable[[list[RoomRuntime]], None]] = []
         self._unsub_events: list[CALLBACK_TYPE] = []
         self._unsub_started: CALLBACK_TYPE | None = None
+        self._unsub_stop: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
         self._issues: set[str] = set()
@@ -591,6 +592,18 @@ class HeatingRuntime:
         if not self._started:
             # Kept apart from the event subscriptions, which a reload renews.
             self._unsub_started = async_at_started(self.hass, self._on_started)
+        self._unsub_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
+        )
+
+    @callback
+    def _on_home_assistant_stop(self, _event: Event) -> None:
+        """Home Assistant stops without unloading its entries: count the outdoor temperature's
+        running day up to now, so that the state file it writes last has it (S1, S8)."""
+        self._unsub_stop = None
+        if self.days is not None and self._started:
+            self.days.stop(dt_util.utcnow())
+            self._save_if_changed()
 
     @callback
     def _on_started(self, _hass: HomeAssistant) -> None:
@@ -610,6 +623,9 @@ class HeatingRuntime:
             self.days.stop(dt_util.utcnow())
         self._running = False
         self._unsubscribe()
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
         if self._unsub_started is not None:
             self._unsub_started()
             self._unsub_started = None

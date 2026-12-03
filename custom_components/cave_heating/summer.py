@@ -259,9 +259,17 @@ class DayMeans:
         self.value_since = now if value is not None else None
         return completed
 
-    def stop(self, now: datetime) -> list[Day | Gap]:
-        """Home Assistant stops: integrate up to now; from then on there is no value."""
-        return self.observe(now, None)
+    def stop(self, now: datetime) -> None:
+        """Home Assistant stops: integrate up to now; from then on there is no value.
+
+        A day that ended since the last look is not completed here but at the next start, where
+        it is judged with the days that end while Home Assistant is stopped.
+        """
+        until = max(min(now, self.next_boundary()), self.last_advanced)
+        self._add(until)
+        self.value = None
+        self.value_since = None
+        self.last_advanced = until
 
     def running_hours(self) -> float:
         """The hours with a value so far in the running day."""

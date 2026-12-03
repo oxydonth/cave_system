@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -408,3 +408,23 @@ async def test_nothing_is_switched_before_home_assistant_has_started(
     assert home.state(MODE).state == "off"
     await home.advance(freezer, 3 * SEC)
     assert trv.commands == [("set_hvac_mode", {"hvac_mode": "off"})]
+
+
+async def test_home_assistant_stopping_stores_the_running_day_up_to_then(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Home Assistant does not unload its entries when it stops; the running day is counted up
+    to the stop all the same, and written with the state file's last write (S1, S8)."""
+    await started(home, freezer)
+    outdoor(home, WARM)
+    await home.settle()
+    await home.advance(freezer, 40 * SEC)  # no report meanwhile: nothing counted the day since
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    await home.advance(freezer, 6 * SEC)  # the state file's delayed write
+    saved = hass_storage[STORAGE_KEY]["data"]["summer_day"]
+    assert saved["covered"] == pytest.approx(40.0, abs=0.5)
+    assert saved["weighted"] == pytest.approx(40.0 * WARM, abs=10)

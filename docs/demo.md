@@ -137,6 +137,30 @@ curl localhost:8481/api/state
 Within `confirm_timeout` (20 s in the demo) after a start, a dial turn is put back rather than
 taken over, as at home within five minutes (custom_components/cave_heating/README.md).
 
+### The outdoor temperature and the summer mode
+
+At home the outdoor temperature comes from Met.no, which `./cave bootstrap` sets up from
+`CAVE_WEATHER_LOCATION` ([install.md](install.md#the-weather-location)). The demo leaves that
+variable empty, so nothing is sent to Met.no, and its `heating.yaml` names a simulated outdoor
+sensor instead: **Balkon**, `sensor.balkon_temperature`, published by the simulator through MQTT
+discovery at the home's outdoor temperature of 5 °C (sim/README.md). The heating shows it as
+`sensor.cave_outdoor_temperature`, and the automatic summer mode of concept section 5.7 runs on it
+with days of 90 seconds: `sensor.cave_season` becomes `heating` after one cold day, the header of
+the dashboard shows the outdoor temperature and the season, and the demo's costs take their
+outdoor temperature from the same sensor.
+
+```sh
+# a warm spell: after two warm days of 90 s the home mode is off, every room's reason summer
+curl -X POST localhost:8481/api/outdoor -d '{"temperature": 25}'
+# a cold day switches the summer mode's own off back to auto
+curl -X POST localhost:8481/api/outdoor -d '{"temperature": 5}'
+# the sensor offline: nothing is switched off, and after two missing days the season is unknown
+curl -X POST localhost:8481/api/outdoor/availability -d '{"online": false}'
+curl -X POST localhost:8481/api/outdoor/availability -d '{"online": true}'
+```
+
+Set the home mode by hand in between, and the summer mode leaves it until the season changes.
+
 ### The costs
 
 The demo applies a cost configuration of its own, `sim/demo/costs.yaml`: three allocators, one
@@ -153,7 +177,10 @@ phone by firing the event the app would send, in Developer tools, Events:
 
 `sim/demo/heating.yaml` sets the timings of concept section 5 to seconds: window delays 3 s, away
 delay 5 s, boost 30 s, `confirm_timeout` 20 s, `confirm_timeout_slow` 90 s (longer than one FRITZ!Box
-poll of 30 s plus a slow box's delay), `manual_settle` 5 s, the temperature feed every 10 to 60 s.
+poll of 30 s plus a slow box's delay), `manual_settle` 5 s, the temperature feed every 10 to 60 s,
+and for the summer mode a day of 90 s (`summer_day`), the outdoor sensor stale after 150 s, two warm
+days to stop the heating, one cold day to start it, two missing days to make the season unknown,
+and half a day with values for a day's mean, so that a restart of Home Assistant keeps the day.
 The defaults, in hours and minutes, suit real devices; never copy the demo's timings home.
 
 ## The end-to-end tests
