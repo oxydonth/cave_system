@@ -36,7 +36,8 @@ PART_STARTED=0
 PART_FAILED=0
 
 # part NAME: begin a part. Ends the script at once when an earlier part's step failed (the state
-# it left would make this part's results noise) or when the workflow's input leaves it out.
+# it left would make this part's results noise), when the workflow's input leaves it out, or when
+# the workflow skips it (REHEARSAL_SKIP, below).
 part() {
   PART=$1
   PART_STARTED=${SECONDS}
@@ -54,6 +55,12 @@ part() {
     echo "Part ${PART} is left out by the workflow's input (parts: ${REHEARSAL_PARTS})."
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${PART}" part "(left out)" "LEFT OUT" 0 \
       "the input parts: ${REHEARSAL_PARTS}" >> "${RESULTS}"
+    exit 0
+  fi
+  if skipped "${PART}"; then
+    echo "Part ${PART} is skipped: ${REHEARSAL_SKIP_REASON:-the workflow skips it}."
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${PART}" part "(skipped)" "SKIPPED" 0 \
+      "${REHEARSAL_SKIP_REASON:-the workflow skips it}" >> "${RESULTS}"
     exit 0
   fi
   echo "=== Part ${PART}"
@@ -75,6 +82,16 @@ selected() {
   for name in ${PARTS_IN_ORDER}; do
     [ "${name}" = "$1" ] && return 0
     [ "${name}" = "${wanted}" ] && return 1
+  done
+  return 1
+}
+# skipped NAME: whether REHEARSAL_SKIP, the parts the workflow skips in this run (on a pull
+# request, "watch" when it changes no path the part tests: tests/server/scope.py), names the part.
+# REHEARSAL_SKIP_REASON says why, for the summary.
+skipped() {
+  local name
+  for name in ${REHEARSAL_SKIP:-}; do
+    [ "${name}" = "$1" ] && return 0
   done
   return 1
 }

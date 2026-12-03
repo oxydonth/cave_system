@@ -731,11 +731,24 @@ gh run watch                                               # follow it
 each part with its outcome and duration, every failed assertion and every known finding; the
 artifact `server-rehearsal-logs` holds the machine's journals, `cave status` and the alerts.
 
-**How long it takes**: about 40 to 45 minutes in all. The watch's real-time wait is about 27 of
-them (the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows,
-the all-clear within five minutes), the restore about 4 to 6 (it waits for the watch's all-clear
-too), and everything else, every start of Home Assistant included, about 10 to 15, depending on
-how fast the runner installs QEMU. The job stops after 90 minutes.
+**When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
+pull request only when it changes a path the part tests; otherwise the part is skipped, its step
+is named `(skipped: no path it tests changed)`, and the job summary lists it as `skipped` with the
+reason. The paths are those of `tests/server/scope.py`: the `cave` script, `ops/cave_ops/cli.py`
+and every module that `cave watch` and `cave up` import, directly or through others (read from
+their imports, so a new import counts at once), `scripts/systemd/cave-watch.service` and
+`cave-watch.timer`, `scripts/provision-host.sh`, which installs them, and of the rehearsal its
+helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which starts the receiver),
+`11-watch.sh`, `known-findings.tsv`, `scope.py` itself and the workflow. A change elsewhere, to
+another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
+and the pipeline, and the watch with it on the next push to `main`.
+
+**How long it takes**: about 40 minutes in all. The watch's real-time wait is about 26 of them
+(the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
+all-clear within five minutes), the restore about 4 to 6 (it waits for the watch's all-clear too),
+and everything else, every start of Home Assistant included, about 10 to 15, depending on how fast
+the runner installs QEMU; a pull request that skips the watch takes those 15 or so. The job stops
+after 90 minutes.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line
