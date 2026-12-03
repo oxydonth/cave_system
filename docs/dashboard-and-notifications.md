@@ -376,6 +376,39 @@ and with it every nightly update, empties the bell. What happens next:
 sensors. That is treated like a start: what they list is shown, nothing is dismissed and nothing
 is sent to the phone.
 
+### The system's own update
+
+Not on the dashboard, but under **Settings › Updates**: the entry `cave_system`
+(`update.cave_system`, integration `cave_update`) shows the installed release against the one the
+server would install now, with the titles of the pull requests in between as its release notes.
+**Install**, for administrators only, starts the same update as `sudo ./cave update`, with its
+checks, snapshot and rollback (concept section 4.6). **Check for updates**, in the menu of
+Settings or of Settings › Updates, asks the server to look for a new release now; so does the
+button `button.cave_system_check_for_updates`, which any user may press and which can be put on a
+dashboard. [operations.md](operations.md#the-install-button-in-home-assistant) says what each does
+on the server, what it refuses and why; `custom_components/cave_update/README.md` lists the
+entities and their attributes.
+
+What the update notifies goes through `script.cave_notify` with the title `cave update`, as the
+nightly update's messages do, and so also to the phone when a notify service is set:
+
+* **Every outcome of an Install pressed in Home Assistant**, because someone pressed and waits:
+  `Installed v…`; `Not updated: Home Assistant asked for v…, but …` (it is installed already, it
+  failed before and is skipped, or a newer release has appeared since the button was shown);
+  `Not updated: … held the lock for 30 minutes`; and a rollback, which the server also sends as an
+  alert.
+* **The Install button not set up**: `The Install button in Home Assistant is not set up: …` with
+  the command that sets it up, once per installed release. Settings › Repairs shows the same as a
+  repair, which goes away by itself once the server is provisioned.
+* **A check notifies nothing.** The entry's summary says what it found ("Checked at …"), or that
+  the server was busy or the check failed.
+
+An Install or a check that Home Assistant or the server refuses at once is an error in the dialog
+where it was pressed, not a notification: while an update runs or a request waits, within the
+minute after a check, when nothing is newer, or when the button is not set up. An Install that the
+server does not take within 60 seconds fails the same way, with the message that names its path
+unit, and nothing is installed later.
+
 ### The reading reminder of the costs
 
 With a cost configuration, `cave_costs` asks for the allocators' readings on the 1st of each

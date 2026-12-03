@@ -107,6 +107,17 @@ async def waiting_request(server: FakeServer) -> dict[str, Any]:
     pytest.fail("no request was written")
 
 
+async def shown_in_progress(hass: HomeAssistant) -> dict[str, Any]:
+    """The entity's attributes once it shows the request just written: Install writes the file
+    in the executor and the state when it is back in the event loop, a moment later."""
+    for _ in range(400):
+        found = attributes(hass)
+        if found["in_progress"] is True:
+            return found
+        await asyncio.sleep(0.005)
+    pytest.fail("the entity never showed the request in progress")
+
+
 async def install_answered(
     hass: HomeAssistant, server: FakeServer, outcome: str, user: str | None = None, **fields: Any
 ) -> dict[str, Any]:
@@ -371,8 +382,7 @@ async def test_the_request_is_written_exactly_in_its_format(
     assert request["requested_at"].endswith("+00:00")
     assert request["user"] == hass_admin_user.id
     # While it waits to be taken: in progress, waiting, 0 percent.
-    found = attributes(hass)
-    assert found["in_progress"] is True
+    found = await shown_in_progress(hass)
     assert found["stage"] == "waiting"
     assert found["update_percentage"] == 0
     server.answer(server.take(), "accepted")

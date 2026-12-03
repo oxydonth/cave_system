@@ -387,7 +387,8 @@ The update, backup, restore and watch are tested with real files and real Git, b
 faked, as an ordinary user, without systemd and without pulling a plug. The
 [server rehearsal](operations.md#the-server-rehearsal) does what those tests cannot: on a Debian 13
 virtual machine it provisions the host, installs, backs up, updates, rolls back, restores, reboots,
-cuts the power during updates and waits for the watch's alert, as root and as the service user,
+cuts the power during updates, installs and checks through Home Assistant's update entry and waits
+for the watch's alert, as root and as the service user,
 under systemd, with a real Docker. It runs on every change to the operations commands, so each
 point below says whether the rehearsal answers it, and with what, or what stays for your server
 and why. The rehearsal's machine is not a Raspberry Pi, has no SD card, no ntfy and no real mains;
@@ -405,6 +406,7 @@ again after a release that changes [operations.md](operations.md). Run each comm
 | 6.7 The disk over many releases | Partly | `update`, `update-broken`: after an installed update the previous release's image is kept; after a rollback the failed release's image is removed by name and the others kept. Stays: many releases over months on your disk. |
 | 6.8 What Docker lists, and what it refuses to remove | The rehearsal | `watch`: `docker image ls --digests` prints one line per repository and tag with the `sha256:` digest last; `docker image rm` of the image of a stopped container is refused ("conflict … is using its referenced image") and the image stays; `update-broken`: an image pulled by its digest only is listed with the tag `<none>` and its digest, and the clean-up read the real listing and removed exactly that image and the failed release's. |
 | The lock's holder after a reboot | The rehearsal | `down-up`: a lock held under a name written before its process started is not named, one written after it is (Linux's `/proc`); `power-cut`: `status` names the running update. |
+| 6.9 The Install button in Home Assistant | Partly | `update-button`: through Home Assistant's own API with the script token, an administrator's: the button not set up after an update from an older release, the nightly run putting its directories right and notifying once, `ready` after `provision-host.sh`; Install waiting for a backup and then installing; requests forged from inside the Home Assistant container refused and removed, `/etc/shadow` unchanged; Check for updates run as the service user; Install refused after 60 seconds with the path unit stopped; a broken release and one stopped during its switch rolled back, with their alerts. Stays: pressing in the owner's browser and in the phone app, and a user who is not an administrator unable to install (shown in Home Assistant's tests and the end-to-end tests, not on the server). |
 
 On a Raspberry Pi, ARM64 adds a question to each point: is it shown on ARM64 too? The
 [ARM64 run](operations.md#the-arm64-run) runs on GitHub's ARM64 runner, which has no KVM, so the
@@ -424,6 +426,7 @@ package for Debian 13 on ARM64.
 | 6.7 The disk over many releases | Stays for your Raspberry Pi. The ARM64 run shows that every image of a release exists for ARM64, so the update's pull finds them. |
 | 6.8 What Docker lists, and what it refuses to remove | Stays for your Raspberry Pi. The ARM64 run asks Docker for each image's processor, but neither lists images with their digests nor tries to remove one, and its Docker is the runner's, not the one `provision-host.sh` installs. |
 | The lock's holder after a reboot | Stays for your Raspberry Pi. |
+| 6.9 The Install button in Home Assistant | Stays for your Raspberry Pi: the path unit and the timer are systemd's, which the ARM64 run does not have. The end-to-end tests that the ARM64 run includes show the entry, an Install that nobody takes, and the check request. |
 
 What stays is below, for your server.
 
@@ -500,6 +503,30 @@ The rehearsal installs two releases and rolls back one; your server installs man
 
 Covered by the rehearsal, on Debian 13's Docker from Docker's repository, which is what
 `provision-host.sh` installs on Raspberry Pi OS as well.
+
+### 6.9 The Install button in Home Assistant
+
+The rehearsal presses Install and Check for updates through Home Assistant's API with an
+administrator's token, as the frontend calls them; it opens no browser and no phone app, and has
+one user. What it does is in [operations.md](operations.md#the-install-button-in-home-assistant).
+
+- **Observe.** After `sudo /opt/cave/scripts/provision-host.sh` on your server,
+  `sudo -u cave ./cave status` shows `Install button: ready`. In the browser, logged in as an
+  administrator, open Settings › Updates: the entry `cave_system` shows the installed release.
+  Choose **Check for updates** in the menu; within a minute and a half the entry says
+  `Checked at …`. The next time a release is offered, press **Install** in the phone app: the
+  dialog closes within a minute, the entry shows the stages, Home Assistant is away for the
+  switch, and then the notification `Installed v…` arrives. Log in as the partner (a user who is
+  not an administrator): Home Assistant shows no Settings, and in the entry's own dialog (search
+  for `update.cave_system`) Install either is not offered or is refused with an error, while the
+  button `Check for updates` works.
+- **Result:** `ready`: yes / no; the check answered: yes / no; Install from the phone installed
+  the release: yes / no; the partner could not install: yes / no.
+- **Do with it.** `NOT SET UP` or a repair in Home Assistant: run the command it names. An
+  Install that fails after 60 seconds naming `cave-update-request.path`:
+  `systemctl status cave-update-request.path` and `journalctl -u cave-update-request.service`.
+  The partner installing a release is a defect to report: Install is for administrators
+  only.
 
 ## 7. The garage door
 
