@@ -381,7 +381,8 @@ def test_room_problems_name_the_room_and_the_field(room: Any, message: str) -> N
         (
             {"version": 1, "romos": []},
             'Field "romos": is not a known field; the known fields '
-            "are: away_delay, away_temperature, defaults, presence, rooms, timing, version.",
+            "are: away_delay, away_temperature, defaults, outdoor_temperature, presence, rooms, "
+            "summer, timing, version.",
         ),
     ],
 )

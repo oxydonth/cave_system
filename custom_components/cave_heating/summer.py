@@ -1,0 +1,610 @@
+"""The automatic summer mode: rules S1 to S9 of concept section 5.7.
+
+Pure logic without Home Assistant, as ``logic.py``: every function takes the time as an argument,
+so the tests drive simulated days, clock changes included. The controller in ``runtime.py`` feeds
+it the outdoor temperature as ``sensor.cave_outdoor_temperature`` shows it (a number, or ``None``
+while the source is missing, unavailable, not a number or stale), tells it about every change of
+the home mode by hand, applies the home mode it asks for and sends the notifications it returns.
+
+* :class:`DayClock` says where a day begins and ends: local midnight to midnight (23 or 25 hours
+  when the clocks change), or, with a shortened ``summer_day``, days of exactly that length.
+* :class:`DayMeans` integrates the value over time (S1): the running day's weighted sum and the
+  time it had a value. A day is valid when that time covers ``min_coverage`` of it.
+* :class:`SummerMode` keeps the streaks, the season, who set the home mode and the hold, and
+  judges the completed days (S2 to S7). Its outcome is the home mode to set, if any, and what to
+  tell the owner (S9).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, time, timedelta, tzinfo
+from enum import StrEnum
+from typing import Any, Final
+
+from .logic import HomeMode
+
+ONE_DAY: Final = timedelta(days=1)
+EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+# How many completed days ``daily_means`` shows (concept section 5.7, the entities).
+DAYS_SHOWN: Final = 7
+
+
+class Season(StrEnum):
+    """``sensor.cave_season`` (rule S4)."""
+
+    HEATING = "heating"
+    SUMMER = "summer"
+    UNKNOWN = "unknown"
+
+
+class SetBy(StrEnum):
+    """Who set the home mode: the attribute ``set_by`` of ``select.cave_home_mode`` (S5)."""
+
+    HAND = "hand"
+    SUMMER = "summer"
+
+
+@dataclass(frozen=True, slots=True)
+class SummerConfig:
+    """The ``summer:`` block of ``heating.yaml``, with its defaults (concept section 5.7)."""
+
+    summer_from: float = 16.0
+    summer_days: int = 3
+    heating_below: float = 14.0
+    heating_days: int = 2
+    min_coverage: float = 0.75
+    missing_days: int = 3
+
+
+# --- S1: days and their means ---------------------------------------------------------------
+
+
+class DayClock:
+    """Where the summer mode's days begin and end.
+
+    With the default ``summer_day`` of 24 hours a day is a local calendar day, from midnight to
+    midnight in ``zone``, so the day the clocks go forward has 23 hours and the one they go back
+    has 25. A shortened ``summer_day`` (the demo's, in seconds) makes days of exactly that length,
+    counted from the Unix epoch, so that they do not depend on the time zone.
+    """
+
+    def __init__(self, length: timedelta, zone: tzinfo) -> None:
+        """``length`` is ``summer_day``; ``zone`` is the home's time zone."""
+        self.length = length
+        self.zone = zone
+
+    @property
+    def calendar(self) -> bool:
+        """Whether days are local calendar days."""
+        return self.length == ONE_DAY
+
+    def start_of(self, moment: datetime) -> datetime:
+        """The start of the day ``moment`` lies in, in UTC."""
+        if self.calendar:
+            local = moment.astimezone(self.zone)
+            return datetime.combine(local.date(), time(0), tzinfo=self.zone).astimezone(UTC)
+        elapsed = (moment - EPOCH) % self.length
+        return (moment - elapsed).astimezone(UTC)
+
+    def next_start(self, start: datetime) -> datetime:
+        """The start of the day after the one that starts at ``start``."""
+        if self.calendar:
+            local = start.astimezone(self.zone).date() + ONE_DAY
+            return datetime.combine(local, time(0), tzinfo=self.zone).astimezone(UTC)
+        return start + self.length
+
+    def label(self, start: datetime) -> str:
+        """How a day is named: its local date, or for shortened days its local start time."""
+        local = start.astimezone(self.zone)
+        if self.calendar:
+            return local.date().isoformat()
+        return local.isoformat(timespec="seconds")
+
+    def is_start(self, moment: datetime) -> bool:
+        """Whether ``moment`` is where a day of this clock begins."""
+        return self.start_of(moment) == moment
+
+
+@dataclass(frozen=True, slots=True)
+class Day:
+    """A completed day: its mean, or ``None`` when its values covered too little of it (S1)."""
+
+    start: datetime
+    label: str
+    hours: float  # the hours the outdoor temperature had a value
+    length_hours: float  # 24, or 23 and 25 when the clocks change
+    mean: float | None
+
+    @property
+    def valid(self) -> bool:
+        """A valid day has a mean; a missing one has none."""
+        return self.mean is not None
+
+    def to_dict(self) -> dict[str, Any]:
+        """For the state file."""
+        return {
+            "start": self.start.isoformat(),
+            "label": self.label,
+            "hours": self.hours,
+            "length_hours": self.length_hours,
+            "mean": self.mean,
+        }
+
+    def shown(self) -> dict[str, Any]:
+        """One entry of the attribute ``daily_means``."""
+        return {
+            "date": self.label,
+            "mean": None if self.mean is None else round(self.mean, 1),
+            "hours": round(self.hours, 2),
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> Day | None:
+        """A stored day; ``None`` when it cannot be read."""
+        if not isinstance(data, Mapping):
+            return None
+        try:
+            start = datetime.fromisoformat(data["start"])
+            mean = data.get("mean")
+            day = cls(
+                start=start,
+                label=str(data["label"]),
+                hours=float(data["hours"]),
+                length_hours=float(data["length_hours"]),
+                mean=None if mean is None else float(mean),
+            )
+        except KeyError, TypeError, ValueError:
+            return None
+        return day if start.tzinfo is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """A run of whole days without any value, counted but not listed day by day."""
+
+    count: int
+
+
+class DayMeans:
+    """The running day of rule S1: the time-weighted mean over the time with a value.
+
+    The value holds from one observation to the next. ``advance`` integrates it up to a moment and
+    returns the days completed on the way; ``observe`` then takes the new value. The time Home
+    Assistant was stopped counts as without a value: ``stop`` ends the value, and a restored
+    running day starts again without one.
+    """
+
+    def __init__(self, clock: DayClock, min_coverage: float, now: datetime) -> None:
+        """Start the day that ``now`` lies in, without a value yet."""
+        self.clock = clock
+        self.min_coverage = min_coverage
+        self.day_start = clock.start_of(now)
+        self.weighted = 0.0  # °C times seconds
+        self.covered = 0.0  # seconds with a value
+        self.value: float | None = None
+        self.value_since: datetime | None = None
+        self.last_advanced = now
+
+    def next_boundary(self) -> datetime:
+        """When the running day ends."""
+        return self.clock.next_start(self.day_start)
+
+    def _add(self, until: datetime) -> None:
+        if self.value is None or self.value_since is None or until <= self.value_since:
+            return
+        seconds = (until - self.value_since).total_seconds()
+        self.weighted += self.value * seconds
+        self.covered += seconds
+        self.value_since = until
+
+    def _complete(self, end: datetime) -> Day:
+        length = (end - self.day_start).total_seconds()
+        valid = length > 0 and self.covered >= self.min_coverage * length and self.covered > 0
+        day = Day(
+            start=self.day_start,
+            label=self.clock.label(self.day_start),
+            hours=self.covered / 3600,
+            length_hours=length / 3600,
+            mean=self.weighted / self.covered if valid else None,
+        )
+        self.day_start = end
+        self.weighted = 0.0
+        self.covered = 0.0
+        return day
+
+    def advance(self, now: datetime) -> list[Day | Gap]:
+        """Integrate up to ``now``; the days completed on the way, oldest first.
+
+        A long run of whole days without any value (Home Assistant stopped, or the source gone for
+        a long time) is not visited day by day: all but the last ``DAYS_SHOWN`` of it come as one
+        ``Gap``, in its place among the days.
+        """
+        completed: list[Day | Gap] = []
+        now = max(now, self.last_advanced)  # the clock never runs backwards here
+        while (end := self.next_boundary()) <= now:
+            self._add(end)
+            completed.append(self._complete(end))
+            if self.value is None:
+                whole = self._whole_days(self.clock.start_of(now))
+                if whole > DAYS_SHOWN:
+                    completed.append(Gap(whole - DAYS_SHOWN))
+                    self.day_start = self._shift(whole - DAYS_SHOWN)
+        self._add(now)
+        self.last_advanced = now
+        return completed
+
+    def _whole_days(self, until: datetime) -> int:
+        """How many days begin from the running day's start up to ``until``, a day's start."""
+        if self.clock.calendar:
+            zone = self.clock.zone
+            return (until.astimezone(zone).date() - self.day_start.astimezone(zone).date()).days
+        return round((until - self.day_start) / self.clock.length)
+
+    def _shift(self, days: int) -> datetime:
+        """The start of the day ``days`` days after the running day's start."""
+        if self.clock.calendar:
+            local = self.day_start.astimezone(self.clock.zone).date() + days * ONE_DAY
+            return datetime.combine(local, time(0), tzinfo=self.clock.zone).astimezone(UTC)
+        return self.day_start + days * self.clock.length
+
+    def observe(self, now: datetime, value: float | None) -> list[Day | Gap]:
+        """The outdoor temperature from ``now`` on; the days completed until then."""
+        completed = self.advance(now)
+        if value is not None and not math.isfinite(value):
+            value = None
+        self.value = value
+        self.value_since = now if value is not None else None
+        return completed
+
+    def stop(self, now: datetime) -> list[Day | Gap]:
+        """Home Assistant stops: integrate up to now; from then on there is no value."""
+        return self.observe(now, None)
+
+    def running_hours(self) -> float:
+        """The hours with a value so far in the running day."""
+        return self.covered / 3600
+
+    def to_dict(self) -> dict[str, Any]:
+        """The running day for the state file (S8)."""
+        return {
+            "day_start": self.day_start.isoformat(),
+            "weighted": self.weighted,
+            "covered": self.covered,
+            "at": self.last_advanced.isoformat(),
+        }
+
+    def restore(self, data: object) -> None:
+        """The running day from before a restart. Without a value: the stop counts as none (S1).
+
+        A stored day that does not begin where this clock begins one (``summer_day`` changed in
+        between) is dropped: the day is begun anew.
+        """
+        if not isinstance(data, Mapping):
+            return
+        try:
+            start = datetime.fromisoformat(data["day_start"])
+            at = datetime.fromisoformat(data["at"])
+            weighted = float(data["weighted"])
+            covered = float(data["covered"])
+        except KeyError, TypeError, ValueError:
+            return
+        if start.tzinfo is None or at.tzinfo is None or not self.clock.is_start(start):
+            return
+        if not (math.isfinite(weighted) and math.isfinite(covered)) or covered < 0:
+            return
+        if start > self.day_start:
+            return  # stored from the future: the clock was moved back; keep the new day
+        self.day_start = start
+        self.weighted = weighted
+        self.covered = covered
+        self.value = None
+        self.value_since = None
+        self.last_advanced = max(at, start)
+
+
+# --- S2 to S9: the season and the home mode ---------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Notification:
+    """What the summer mode tells the owner (S9), through ``script.cave_notify``."""
+
+    key: str  # the notification's id below ``cave_heating_``; a later one replaces it
+    title: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """The result of a judgement: the home mode to set, if any, and what to tell the owner."""
+
+    mode: HomeMode | None = None
+    notifications: tuple[Notification, ...] = ()
+
+
+TITLE: Final = "Heating"
+
+
+def _means(days: Sequence[Day]) -> str:
+    return ", ".join(f"{day.mean:.1f} °C" for day in days if day.mean is not None)
+
+
+def _degrees(value: float) -> str:
+    return f"{value:g} °C"
+
+
+@dataclass(slots=True)
+class SummerMode:
+    """The season, the streaks, who set the home mode and the hold (rules S2 to S7)."""
+
+    season: Season = Season.UNKNOWN
+    since: datetime | None = None
+    last_known: Season | None = None  # the last season that was not unknown
+    warm: int = 0  # consecutive valid days at or above summer_from
+    cold: int = 0  # consecutive valid days below heating_below
+    missing: int = 0  # consecutive missing days
+    days: list[Day] = field(default_factory=list)  # the last DAYS_SHOWN completed days
+    weather_missing: bool = False  # a missing day was notified, and no valid day since
+    set_by: SetBy = SetBy.HAND
+    held: bool = False
+    held_season: Season | None = None  # the last known season when the hold was set
+
+    # --- the home mode ------------------------------------------------------------------------
+
+    def on_hand(self, mode: HomeMode) -> None:
+        """The home mode was set by hand (S6): it holds until the season changes."""
+        self.set_by = SetBy.HAND
+        self.held = True
+        self.held_season = self.last_known
+
+    def restore_owner(self, mode: HomeMode, data: Mapping[str, Any]) -> None:
+        """Who set the restored mode, and the hold (S8).
+
+        A mode stored by a release before this one has no ``set_by``: it counts as set by hand,
+        except ``auto``, which is the normal state and holds nothing (S6).
+        """
+        try:
+            set_by = SetBy(data["set_by"])
+        except KeyError, ValueError:
+            self.set_by = SetBy.HAND
+            self.held = mode is not HomeMode.AUTO
+            self.held_season = None
+            return
+        self.set_by = set_by
+        self.held = data.get("held") is True and set_by is SetBy.HAND
+        self.held_season = _season(data.get("held_season"))
+
+    def owner_to_dict(self) -> dict[str, Any]:
+        """``set_by`` and the hold, for the state file."""
+        return {
+            "set_by": self.set_by.value,
+            "held": self.held,
+            "held_season": None if self.held_season is None else self.held_season.value,
+        }
+
+    # --- the judgement --------------------------------------------------------------------------
+
+    @property
+    def streak(self) -> int:
+        """The days counted towards the next change of the season."""
+        if self.season is Season.HEATING:
+            return self.warm
+        if self.season is Season.SUMMER:
+            return self.cold
+        return max(self.warm, self.cold)
+
+    def record(self, items: Iterable[Day | Gap]) -> None:
+        """Without a ``summer:`` block: keep the days for ``daily_means``, judge nothing."""
+        for item in items:
+            if isinstance(item, Day):
+                self.days = [*self.days, item][-DAYS_SHOWN:]
+
+    def _count(self, item: Day | Gap, config: SummerConfig) -> None:
+        if isinstance(item, Gap):
+            self.missing += item.count
+            self.warm = 0
+            self.cold = 0
+            return
+        self.days = [*self.days, item][-DAYS_SHOWN:]
+        if item.mean is None:
+            self.missing += 1
+            self.warm = 0
+            self.cold = 0
+            return
+        self.missing = 0
+        self.warm = self.warm + 1 if item.mean >= config.summer_from else 0
+        self.cold = self.cold + 1 if item.mean < config.heating_below else 0
+
+    def _season_after(self, config: SummerConfig) -> Season:
+        if self.warm >= config.summer_days:
+            return Season.SUMMER
+        if self.cold >= config.heating_days:
+            return Season.HEATING
+        if self.missing >= config.missing_days:
+            return Season.UNKNOWN
+        return self.season
+
+    def judge(
+        self,
+        items: Iterable[Day | Gap],
+        mode: HomeMode,
+        config: SummerConfig,
+        now: datetime,
+    ) -> Outcome:
+        """Count the completed days (oldest first) and act on the season (S2 to S7, S9).
+
+        ``items`` is what ``DayMeans.advance`` returned. The home mode changes at most once per
+        judgement, and only when the season has changed.
+        """
+        items = list(items)
+        if not items:
+            return Outcome()
+        before = self.season
+        known_before = self.last_known
+        missing_before = self.weather_missing
+        for item in items:
+            self._count(item, config)
+            season = self._season_after(config)
+            if season is not self.season:
+                self._set_season(season, now)
+        last = items[-1]
+        back = last if isinstance(last, Day) and last.mean is not None else None
+        self.weather_missing = back is None
+        notes: list[Notification] = []
+        if back is None and not missing_before:
+            notes.append(self._missing_note(items))
+        elif back is not None and back.mean is not None and missing_before:
+            notes.append(
+                Notification(
+                    "outdoor_temperature",
+                    TITLE,
+                    f"The outdoor temperature is back: the day {back.label} had a mean of "
+                    f"{back.mean:.1f} °C. The summer mode counts days again.",
+                )
+            )
+        new_mode: HomeMode | None = None
+        if self.season is not before:
+            new_mode, note = self._act(mode, config, known_before)
+            if note is not None:
+                notes.append(note)
+        if new_mode is not None:
+            self.set_by = SetBy.SUMMER
+            self.held = False
+            self.held_season = None
+        return Outcome(new_mode, tuple(notes))
+
+    def _set_season(self, season: Season, now: datetime) -> None:
+        self.season = season
+        self.since = now
+        if season is not Season.UNKNOWN:
+            self.last_known = season
+            # S6: a hold ends when the season becomes different from the last season that was
+            # not unknown when the hold was set; an outage in between ends none.
+            if self.held and season is not self.held_season:
+                self.held = False
+                self.held_season = None
+
+    def _act(
+        self, mode: HomeMode, config: SummerConfig, known_before: Season | None
+    ) -> tuple[HomeMode | None, Notification | None]:
+        """S5 and S7: what the new season does to the home mode."""
+        own_off = mode is HomeMode.OFF and self.set_by is SetBy.SUMMER
+        if self.season is Season.SUMMER:
+            if mode is HomeMode.AUTO and not self.held:
+                cause = self.days[-config.summer_days :]
+                return HomeMode.OFF, Notification(
+                    "summer_mode",
+                    TITLE,
+                    "Summer: the heating is switched off (home mode off). The daily mean outdoor "
+                    f"temperature was at or above {_degrees(config.summer_from)} on "
+                    f"{len(cause)} days in a row ({_means(cause)}). To heat again, set the home "
+                    "mode to auto: it then stays in auto until the season changes.",
+                )
+            return None, None
+        if self.season is Season.HEATING:
+            cause = self.days[-config.heating_days :]
+            reason = (
+                f"The daily mean outdoor temperature was below {_degrees(config.heating_below)} "
+                f"on {len(cause)} days in a row ({_means(cause)})."
+            )
+            if own_off:
+                return HomeMode.AUTO, Notification(
+                    "summer_mode",
+                    TITLE,
+                    f"Heating season: the heating is on again (home mode auto). {reason} To keep "
+                    "it off, set the home mode to off: the summer mode never switches an off set "
+                    "by hand to auto.",
+                )
+            if mode is HomeMode.OFF and known_before is not Season.HEATING:
+                return None, Notification(
+                    "heating_season",
+                    TITLE,
+                    f"The heating season begins, but the heating stays off: its home mode off "
+                    f"was set by hand, and the summer mode leaves it. {reason} Set the home mode "
+                    "to auto to heat.",
+                )
+            return None, None
+        # S7: missing_days missing days in a row make the season unknown.
+        if own_off:
+            return HomeMode.AUTO, Notification(
+                "season_unknown",
+                TITLE,
+                f"No outdoor temperature for {self.missing} days: the season is unknown, and the "
+                "heating is back in auto, as it is whenever an input is missing. The summer mode "
+                "switches nothing off until the outdoor temperature is back for "
+                f"{config.summer_days} warm days.",
+            )
+        return None, Notification(
+            "season_unknown",
+            TITLE,
+            f"No outdoor temperature for {self.missing} days: the season is unknown. The home "
+            f"mode stays {mode.value}; the summer mode sets nothing until the outdoor "
+            "temperature is back.",
+        )
+
+    def _missing_note(self, items: Sequence[Day | Gap]) -> Notification:
+        first = next((item for item in items if isinstance(item, Day) and not item.valid), None)
+        if first is None:
+            what = "Whole days passed without an outdoor temperature"
+        else:
+            what = (
+                f"The day {first.label} had an outdoor temperature for {first.hours:.1f} of its "
+                f"{first.length_hours:g} hours, too little for a daily mean"
+            )
+        return Notification(
+            "outdoor_temperature",
+            TITLE,
+            f"{what} (the source was unavailable, or Home Assistant was stopped). A missing day "
+            "never switches the heating off; it ends the counting of warm and cold days.",
+        )
+
+    # --- across a restart -------------------------------------------------------------------------
+
+    def to_dict(self) -> dict[str, Any]:
+        """The season, the streaks and the last days, for the state file (S8)."""
+        return {
+            "season": self.season.value,
+            "since": None if self.since is None else self.since.isoformat(),
+            "last_known": None if self.last_known is None else self.last_known.value,
+            "warm": self.warm,
+            "cold": self.cold,
+            "missing": self.missing,
+            "days": [day.to_dict() for day in self.days],
+            "weather_missing": self.weather_missing,
+        }
+
+    def restore(self, data: object) -> None:
+        """The season and the streaks from before a restart."""
+        if not isinstance(data, Mapping):
+            return
+        self.season = _season(data.get("season")) or Season.UNKNOWN
+        since = data.get("since")
+        try:
+            parsed = datetime.fromisoformat(since) if isinstance(since, str) else None
+        except ValueError:
+            parsed = None
+        self.since = parsed if parsed is not None and parsed.tzinfo is not None else None
+        self.last_known = _season(data.get("last_known"))
+        if self.last_known is Season.UNKNOWN:
+            self.last_known = None
+        self.warm = _count(data.get("warm"))
+        self.cold = _count(data.get("cold"))
+        self.missing = _count(data.get("missing"))
+        raw_days = data.get("days")
+        days = [Day.from_dict(item) for item in raw_days] if isinstance(raw_days, list) else []
+        self.days = [day for day in days if day is not None][-DAYS_SHOWN:]
+        self.weather_missing = data.get("weather_missing") is True
+
+
+def _season(value: object) -> Season | None:
+    try:
+        return Season(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0

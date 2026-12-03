@@ -19,6 +19,7 @@ from typing import Any, Final
 import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
+from .summer import SummerConfig
 
 CURRENT_VERSION: Final = 1
 
@@ -49,6 +50,10 @@ class Timing:
     sensor_stale: timedelta = timedelta(hours=3)
     window_unavailable_grace: timedelta = timedelta(minutes=30)
     presence_unavailable_grace: timedelta = timedelta(minutes=30)
+    # Concept section 5.7: the length of the summer mode's day, and when the outdoor
+    # temperature's source counts as stale.
+    summer_day: timedelta = timedelta(hours=24)
+    outdoor_stale: timedelta = timedelta(hours=3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +114,9 @@ class HeatingConfig:
     away_temperature: float = 16.0
     rooms: tuple[RoomConfig, ...] = ()
     timing: Timing = field(default_factory=Timing)
+    # Concept section 5.7: a weather entity or a temperature sensor, and the summer mode.
+    outdoor_temperature: str | None = None
+    summer: SummerConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -453,6 +461,8 @@ _TOP_KEYS: Final = {
     "defaults",
     "rooms",
     "timing",
+    "outdoor_temperature",
+    "summer",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 
@@ -631,6 +641,59 @@ def _check_unique(err: _Collector, rooms: list[tuple[int, RoomConfig]]) -> None:
                     inputs.setdefault(trv.external_temperature, trv.entity)
 
 
+# The summer mode's thresholds (concept section 5.7): a plausible daily mean outdoor temperature.
+_SUMMER_TEMPERATURES: Final = (-30.0, 40.0)
+_SUMMER_DAYS: Final = ("summer_days", "heating_days", "missing_days")
+_SUMMER_KEYS: Final = {f.name for f in fields(SummerConfig)}
+
+
+def _summer(err: _Collector, value: object) -> SummerConfig | None:
+    """The ``summer:`` block; an empty mapping means every default."""
+    data = _mapping(err, "summer", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "summer.", data, _SUMMER_KEYS)
+    values: dict[str, Any] = {}
+    low, high = _SUMMER_TEMPERATURES
+    for name in sorted(_SUMMER_KEYS & data.keys()):
+        raw = data[name]
+        path = f"summer.{name}"
+        if name in _SUMMER_DAYS:
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+                err.add(
+                    path, f"must be a whole number of days of at least 1, but is {_describe(raw)}"
+                )
+            else:
+                values[name] = raw
+        elif name == "min_coverage":
+            if not _finite(raw) or not 0.5 <= raw <= 1:
+                err.add(
+                    path,
+                    "must be a share of the day from 0.5 to 1, such as 0.75 for 18 of 24 hours, "
+                    f"but is {_describe(raw)}",
+                )
+            else:
+                values[name] = float(raw)
+        elif not _finite(raw) or not low <= raw <= high:
+            err.add(
+                path,
+                f"must be a daily mean outdoor temperature in °C from {low:g} to {high:g}, but is "
+                f"{_describe(raw)}",
+            )
+        else:
+            values[name] = float(raw)
+    summer = SummerConfig(**values)
+    # Compared only where both are valid: a refused one has its own message already.
+    both = all(name in values or name not in data for name in ("summer_from", "heating_below"))
+    if both and summer.heating_below >= summer.summer_from:
+        err.add(
+            "summer.heating_below",
+            f"must be lower than summer.summer_from ({summer.summer_from:g} °C), but is "
+            f"{summer.heating_below:g} °C",
+        )
+    return summer
+
+
 def parse(data: object) -> HeatingConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -659,6 +722,21 @@ def parse(data: object) -> HeatingConfig:
 
     timing = _timing(err, data["timing"]) if data.get("timing") is not None else Timing()
 
+    outdoor: str | None = None
+    if data.get("outdoor_temperature") is not None:
+        outdoor = _entity(
+            err, "outdoor_temperature", data["outdoor_temperature"], ("weather", "sensor")
+        )
+    summer: SummerConfig | None = None
+    if data.get("summer") is not None:
+        summer = _summer(err, data["summer"])
+        if data.get("outdoor_temperature") is None:
+            err.add(
+                "summer",
+                "needs outdoor_temperature: the summer mode judges the days by the outdoor "
+                "temperature, so name a weather entity or a temperature sensor there",
+            )
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -676,5 +754,7 @@ def parse(data: object) -> HeatingConfig:
         presence=presence,
         rooms=tuple(room for _, room in rooms),
         timing=timing,
+        outdoor_temperature=outdoor,
+        summer=summer,
         **{key: value for key, value in top.items() if value is not None},
     )
