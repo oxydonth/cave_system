@@ -120,10 +120,11 @@ empty.
 
 *Without a table supply* you can power it from the opener instead, after part 4.2's measurement:
 only the two supply wires (terminal 5 to `+`, terminal 20 to `Ʇ`), with the plug pulled while you
-connect them, and `I`, `O` and `SW` empty. The relay is then still connected to nothing.
+connect them, and `I` and `O` empty. The relay is then still connected to nothing.
 
-Also connect the reed contact now, between `SW` and `Ʇ` ("Connect the switch to the SW terminal
-and the GND wire" [SG-2025]): you will try it below.
+With either supply, connect the reed contact now, between `SW` and `Ʇ` ("Connect the switch to
+the SW terminal and the GND wire" [SG-2025]): you will try it below. It cannot move the door:
+`I` and `O` are free, and the try-out proves that the input does not switch the relay.
 
 **Do not add the Shelly to Home Assistant yet.** Home Assistant can discover Shelly devices by
 itself and list them under **Discovered** [HA-SHELLY]. If it appears there, leave it, or choose
@@ -150,7 +151,7 @@ entity would be a button on the opener's input as soon as it is wired.
 | 14 | Home page, the input, **Input/output settings** | Input mode **Switch** (not Button). **Invert** off. **Factory reset** (from the input) off. **Enable** ticked | Home Assistant creates the contact's sensor only for a switch input [HA-SHELLY]; an inverted input reads every state the wrong way round (G7 (3)); a door that opens and closes toggles the input | [SWI], [API-IN] |
 | 15 | Home page, the output, **Input/output settings** | Output type **Detached Switch**: "The input becomes detached (separated) from the output and doesn't have an effect on it" | Otherwise the contact would switch the relay and so the opener (G7 (4)) | [SWI], [API-SW] (`in_mode: detached`) |
 | 16 | The same page, **Action on power on** | **Turn OFF**. Never Turn ON, Restore last known state, or Current state of the switch | Otherwise a power cut gives the opener an impulse the system never sees (G7 (1), (2)) | [SWI], [API-SW] (`initial_state: off`) |
-| 17 | The output, **Timers** | **Auto off** on, after **1** second. **Auto on** off | Auto off ends the impulse even when Home Assistant cannot (G7 (5)); auto on would switch the relay on again after every off (G7 (6)) | [SWI], [API-SW] |
+| 17 | **Timers**, in the main menu | **Auto off** on, after **1** second. **Auto on** off | Auto off ends the impulse even when Home Assistant cannot (G7 (5)); auto on would switch the relay on again after every off (G7 (6)) | [SWI], [API-SW] |
 | 18 | The output, **Lock inputs** | Off | Shelly does not say whether a locked input still reports its state; the contact has to | [SWI], [API-SW] (`in_locked`) |
 | 19 | Last, once the Shelly answers at its home address: **Settings**, **Network settings**, **Access point and Range Extender** | "Enable access point" not ticked; range extender off. The access point is an **open** network by default | Shelly recommends switching it off or protecting it; rule G7 | [SWI], [SG-2025], [SKB] |
 
@@ -245,8 +246,9 @@ Do these with the door as it is, before you change anything:
      is at that edge.
    - **Decision.** A steady reading of **24 V or more**: the Shelly may be powered from 5 and 20.
      **Less**, or a reading that jumps: power it from its own supply (the one of part 3; the
-     relay's wiring below stays the same). Measure again with the Shelly connected; the checklist
-     asks for that value.
+     relay's wiring below stays the same). Measure again with the Shelly connected, and apply
+     the same rule to that reading: below 24 V, or jumping, the Shelly gets its own supply. The
+     checklist asks for that value.
    - The current: the Shelly draws less than 1 W [SG], [SKB] (the 2025 edition said 1.2 W
      [SG-2025]); 1.2 W at 24 V is 50 mA (arithmetic). That is within the 250 mA of series 2
      [H2 3.7], which all accessories share: an illuminated wall button and an external receiver

@@ -528,11 +528,13 @@ TR10A039-F, as in the guide.
   while it closes, moved by the remote; it stops and runs back; while it opens, it stops.
 - [ ] **The voltage at terminal 5 against 20 with the Shelly connected**, or "own supply".
 - [ ] **The Wi-Fi at the Shelly's place**: its RSSI with the door closed, on the Shelly's page.
-- [ ] **Power cut with the door closed**: pull the opener's plug (and the battery), wait 30
-  seconds, plug in. The door does not move, the relay is off on the Shelly's page, and once the
-  Shelly is back Home Assistant shows `switch.garage` off and `binary_sensor.garage_input_0` on.
-  If the door moved, the Shelly's action on power-on is wrong: pull the plug and do part 3 of the
-  guide again.
+- [ ] **Power cut with the door closed**: pull the opener's plug (and the battery), and if the
+  Shelly is on its own supply, unplug that too, so that the Shelly loses its power as in a real
+  power cut; wait 30 seconds, plug both in. The door does not move, the relay is off on the
+  Shelly's page, and once the Shelly is back Home Assistant shows `switch.garage` off and
+  `binary_sensor.garage_input_0` on. If the door moved, the Shelly's action on power-on is wrong:
+  pull the opener's plug and the battery, disconnect `I` and `O` from the opener, and do part 3
+  of the guide again (its try-out switches the relay on, which on the opener is an impulse).
 - [ ] **The contact's two states and a pulled wire**: door closed, `binary_sensor.garage_input_0`
   is `on` and the card says closed; door open (remote), `off` and open; door closed again and one
   of the contact's wires loosened, `off`, which reads as not closed. Connect it again.
@@ -618,8 +620,13 @@ without.
   would be an arrival: then the tracker cannot be the arrival entity for you.
 - [ ] **Arrival opening on, with someone standing at the door**: switch it on and come home by
   car. The door opens once, with the notification "The garage door was opened because a phone
-  arrived home (…)". Drive away and back within 30 minutes: it does not open again, and the
-  notification says why ("… (the repeat lock)").
+  arrived home (…)". Then the repeat lock: close the door with the remote, drive away and stay
+  away for more than 10 minutes (`away_for`), and be back within 30 minutes of the opening. The
+  door does not open again, and the notification "An arrival did not open the garage door: …" ends
+  with "… opened the door less than 30 min before (the repeat lock)". Back within
+  10 minutes, there is no arrival at all and no notification; with the door still open, the
+  notification gives "the contact says the door is not closed" instead. Neither tries the repeat
+  lock: do it again.
 - [ ] **A drive past the house** without stopping, arrival opening on, someone at the door.
 - [ ] **A short stop in front of the house**, long enough for the phone to join the Wi-Fi, then
   drive on. Concept section 13.3 expects the door to open, and without a light barrier the system
