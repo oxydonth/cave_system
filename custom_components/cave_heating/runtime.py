@@ -1078,7 +1078,10 @@ class HeatingRuntime:
                 _LOGGER.warning(
                     "script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err
                 )
-            await self.hass.services.async_call("persistent_notification", "create", data)
+            try:
+                await self.hass.services.async_call("persistent_notification", "create", data)
+            except Exception as err:  # logged; the heating goes on
+                _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
 
         self.entry.async_create_task(
             self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False

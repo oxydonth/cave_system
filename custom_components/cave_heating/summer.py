@@ -445,6 +445,9 @@ class SummerMode:
         before = self.season
         known_before = self.last_known
         missing_before = self.weather_missing
+        # Nothing is told about the first day after a first start, which began before the
+        # system was there to count it.
+        first = not self.days
         for item in items:
             self._count(item, config)
             season = self._season_after(config)
@@ -452,9 +455,9 @@ class SummerMode:
                 self._set_season(season, now)
         last = items[-1]
         back = last if isinstance(last, Day) and last.mean is not None else None
-        self.weather_missing = back is None
+        self.weather_missing = back is None and (missing_before or not first)
         notes: list[Notification] = []
-        if back is None and not missing_before:
+        if back is None and not missing_before and not first:
             notes.append(self._missing_note(items))
         elif back is not None and back.mean is not None and missing_before:
             notes.append(

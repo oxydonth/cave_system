@@ -748,3 +748,12 @@ def test_the_config_defaults_are_the_owners_decisions() -> None:
         missing_days=3,
     )
     assert replace(SummerConfig(), summer_days=4).summer_days == 4
+
+
+def test_the_first_day_after_a_first_start_is_not_told_as_missing_but_the_next_is() -> None:
+    home = Home(start=MAY + 14 * HOUR)  # set up in the afternoon: the day has 10 hours left
+    home.run(home.to_boundary(), 12.0)
+    assert home.means() == [None]
+    assert home.notes == []
+    home.spell(None)
+    assert len(home.notes_of("outdoor_temperature")) == 1
