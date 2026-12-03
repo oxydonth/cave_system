@@ -387,6 +387,11 @@ class AlertEndpoint:
 
             do_GET = do_POST
 
+            # A socket timeout for the handler's reads and writes: closing the receiver waits for
+            # every handler thread (below), so a client that never finishes its request must not
+            # be able to hold up the suite.
+            timeout = 10
+
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 

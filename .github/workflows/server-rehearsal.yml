@@ -103,8 +103,9 @@ jobs:
           if [ "${EVENT}" = pull_request ]; then
             if git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
               changed=$(git diff --name-only --no-renames 'HEAD^1' HEAD)
-              tested=$(python3 tests/server/scope.py <<< "${changed}")
-              if [ -z "${tested}" ]; then
+              if ! tested=$(python3 tests/server/scope.py <<< "${changed}"); then
+                echo "::warning::tests/server/scope.py failed; the part watch runs"
+              elif [ -z "${tested}" ]; then
                 skip=watch
                 echo "No changed path is one the part watch tests: it is skipped."
               else
