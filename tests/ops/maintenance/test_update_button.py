@@ -543,24 +543,141 @@ def test_installs_come_at_most_every_five_minutes(server, run_cave, ctx, wall, f
     assert not fake_runner.matching("git")
 
 
+MARKER = "forged-4f1c"
+"""Content of a forged request that must appear in no journal line and no file the server writes."""
+
+
+def _write(content):
+    """A forged request with this content, in place of ``request.json``."""
+
+    def put(directory, ctx, outside):
+        data = content if isinstance(content, bytes) else content.encode()
+        (directory / button.REQUEST_FILE).write_bytes(data)
+
+    return put
+
+
+def _valid(**changes):
+    """A request as ``cave_update`` writes it, but for ``changes``; ``requested_at`` may be a
+    number of seconds from now."""
+
+    def put(directory, ctx, outside):
+        value = {
+            "format": 1,
+            "kind": "install",
+            "release": NEW,
+            "id": uuid.uuid4().hex,
+            "requested_at": button.iso(time.time()),
+            "user": USER,
+        }
+        value.update(changes)
+        if isinstance(value["requested_at"], int | float) and value["requested_at"] is not True:
+            value["requested_at"] = button.iso(time.time() + value["requested_at"])
+        (directory / button.REQUEST_FILE).write_text(json.dumps(value))
+
+    return put
+
+
+def _link(directory, ctx, outside):
+    (directory / button.REQUEST_FILE).symlink_to(outside)
+
+
+def _fifo(directory, ctx, outside):
+    os.mkfifo(directory / button.REQUEST_FILE)
+
+
+def _tree(directory, ctx, outside):
+    (directory / button.REQUEST_FILE).mkdir()
+    (directory / button.REQUEST_FILE / "inner").write_text(MARKER)
+    (directory / button.REQUEST_FILE / "link").symlink_to(outside)
+
+
+def _remembered(kind, *, taken=None, install=None, check_ended=None, **changes):
+    """A request after the server took one before: ``taken`` (an id), ``install`` and
+    ``check_ended`` are seconds before now."""
+
+    def put(directory, ctx, outside):
+        now = time.time()
+        memory = button.Memory(
+            taken={taken: now - 540} if taken else {},
+            install=None if install is None else now - install,
+            check_ended=None if check_ended is None else now - check_ended,
+        )
+        button.save_memory(ctx, memory)
+        release = None if kind == "check" else NEW
+        _valid(kind=kind, release=release, id=taken or uuid.uuid4().hex, **changes)(
+            directory, ctx, outside
+        )
+
+    return put
+
+
+REUSED = "0123456789abcdef0123456789abcdef"
+FORGED = [
+    (_link, "it was a symbolic link, not a regular file"),
+    (_fifo, "it was a FIFO, not a regular file"),
+    (_tree, "it was a directory, not a regular file"),
+    (_write(b"{" + MARKER.encode() * 100 + b"}"), "it was larger than 1 KiB"),
+    (_write(b"\xff\xfe" + MARKER.encode()), "it was not UTF-8"),
+    (_write("[" * 17 + f'"{MARKER}"' + "]" * 17), "it was nested too deeply"),
+    (_write(f'{{"format": 1, "format": "{MARKER}"}}'), "a key occurred twice"),
+    (_write(f'{{"format": NaN, "{MARKER}": 1}}'), "it contained NaN or Infinity"),
+    (_write(f'{{"format": 1, "kind": "install; {MARKER}"'), "it was not JSON"),
+    (_write(f'["{MARKER}"]'), "it was not one JSON object"),
+    (
+        _valid(marker=MARKER),
+        "its keys were not exactly format, kind, release, id, requested_at and user",
+    ),
+    (_valid(format=True), "its format was not the JSON integer 1"),
+    (_valid(kind=MARKER), "its kind was neither install nor check"),
+    (_valid(release=NEW + "\n"), "its release was not a whole release tag"),
+    (_valid(release="--force"), "its release was not a whole release tag"),
+    (_valid(kind="check"), "a check names no release"),
+    (_valid(id=uuid.uuid4().hex.upper()), "its id was not 32 lower-case hexadecimal characters"),
+    (_valid(id=uuid.uuid4().hex[:31]), "its id was not 32 lower-case hexadecimal characters"),
+    (_remembered("install", taken=REUSED), "its id was taken in the last 10 minutes"),
+    (_valid(requested_at="2026-12-03T09:00:00"), "its time was not ISO 8601 with a UTC offset"),
+    (_valid(requested_at=-601), "it was older than 10 minutes"),
+    (_valid(requested_at=120), "its time was more than a minute ahead of the server's clock"),
+    (_valid(user=MARKER), "its user was neither null nor a Home Assistant user id"),
+    (
+        _remembered("install", install=299),
+        "it came less than 5 minutes after the last install the server accepted",
+    ),
+    (
+        _remembered("check", check_ended=59),
+        "it came less than a minute after the last check ended",
+    ),
+]
+
+
+@pytest.mark.parametrize(("put", "rule"), FORGED, ids=[rule for _, rule in FORGED])
 def test_a_forged_request_is_refused_by_its_rule_and_nothing_else_happens(
-    server, run_cave, ctx, journal, fake_runner, notifications
+    server, run_cave, ctx, journal, fake_runner, notifications, tmp_path, put, rule
 ):
+    """Every rule of taking a request (concept section 4.6, steps 1 and 2), by a request that
+    breaks it: refused with the rule in fixed words, removed, nothing fetched, started, installed
+    or notified, and none of its content in the journal or the last request."""
+    outside = tmp_path / "outside"
+    outside.write_text(MARKER)
     directory = server.data / button.UPDATE_DIR / button.REQUEST
     directory.mkdir(parents=True)
-    (directory / button.REQUEST_FILE).write_text('{"format": 1, "kind": "install; rm -rf /"}')
+    put(directory, ctx, outside)
 
     result = run_cave("update", "--request")
 
     assert result.code == update.NOT_UPDATED
     last = status_file(server, button.LAST_REQUEST_FILE)
-    assert (last["outcome"], last["id"], last["kind"]) == ("refused", None, None)
-    rule = "its keys were not exactly format, kind, release, id, requested_at and user"
-    assert rule in last["message"]
-    assert any(rule in line for line in journal)
-    assert not any("rm -rf" in line for line in journal)
-    assert "rm -rf" not in json.dumps(last)
+    assert last["outcome"] == "refused"
+    assert last["message"] == f"Request refused: {rule}. Nothing was done."
+    assert any(f"Request refused: {rule}." in line for line in journal)
+    assert not any(MARKER in line for line in journal)
+    assert MARKER not in json.dumps(last)
+    assert os.listdir(directory) == []
+    assert os.listdir(button.taken_dir(ctx)) == []
+    assert outside.read_text() == MARKER
     assert not fake_runner.matching("git")
+    assert not fake_runner.matching("systemctl", "start")
     assert server.stack.ops == []
     assert notifications() == []
 
