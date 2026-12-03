@@ -135,12 +135,30 @@ jobs:
     # (through pytest-homeassistant), the tag of this image, and the image
     # tag in compose.yaml. `make versions` (job lint) enforces it. The digest is the registry's
     # Docker-Content-Digest for the tag.
+    permissions:
+      contents: read
+      # hassfest's image from ghcr.io, pulled logged in.
+      packages: read
     env:
       HASSFEST_IMAGE: ghcr.io/home-assistant/hassfest:2026.11.3@sha256:d5269221a05a4b744f2bf88d22af9449f8c490bbc54c9097a9c53cd9cfc76bfe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Pulls from ghcr.io go out logged in with the job's read-only token: anonymous pulls failed
+      # with "unauthorized" for a while on 3 December 2026. Not for a pull request from a fork,
+      # whose pulls stay anonymous; and a failed login does not fail the job: the pulls are then
+      # anonymous, and retried (.github/actions/retry.sh) as they always are.
+      - name: Log in to ghcr.io
+        if: >-
+          ${{ github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -165,12 +183,18 @@ jobs:
         run: uv run --locked python -m tests.devices.matrix test-results.xml | tee -a "${GITHUB_STEP_SUMMARY}"
       - name: hassfest
         if: ${{ !cancelled() }}
-        run: docker run --rm -v "${GITHUB_WORKSPACE}:/github/workspace" "${HASSFEST_IMAGE}"
+        run: |
+          .github/actions/retry.sh docker pull --quiet "${HASSFEST_IMAGE}"
+          docker run --rm -v "${GITHUB_WORKSPACE}:/github/workspace" "${HASSFEST_IMAGE}"
 
   e2e:
     name: e2e
     needs: lint
     if: ${{ !cancelled() && needs.lint.outputs.code == 'true' }}
+    # A reusable workflow gets no more than its caller grants: e2e.yml pulls from ghcr.io.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/e2e.yml
 
   release:

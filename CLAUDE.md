@@ -67,6 +67,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
   other jobs. So no test outside `tests/docs` may read a Markdown file. A push to `main` runs everything.
 - Pin GitHub Actions to a full commit hash with the version in a comment; look the hash up, never guess.
+- A job that pulls from ghcr.io logs in with its own token first (not on a pull request from a fork) and pulls through
+  `.github/actions/retry.sh`; see "Shared files" in `docs/work-packages.md`.
 - Do not create `custom_components/__init__.py`: Home Assistant's loader needs a namespace package.
 - The root `tests/conftest.py` must stay free of Home Assistant, so that tests which do not need it (and the
   Python 3.11 tests of the planned `ops/` package) neither load nor pay for it. A test directory that uses the

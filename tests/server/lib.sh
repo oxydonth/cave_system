@@ -85,6 +85,22 @@ selected() {
   done
   return 1
 }
+# retried COMMAND...: the command, and when it fails, again: at most three times in all, 15 and
+# then 30 seconds apart. For pulls, against a registry's passing errors, as
+# .github/actions/retry.sh does in the pipeline (which cannot run `vm`, a function).
+retried() {
+  local attempt status=0
+  for attempt in 1 2 3; do
+    "$@" && return 0
+    status=$?
+    if [ "${attempt}" -lt 3 ]; then
+      echo "attempt ${attempt} of 3 failed with exit status ${status}, again in $((15 * attempt)) s"
+      sleep $((15 * attempt))
+    fi
+  done
+  return "${status}"
+}
+
 # skipped NAME: whether REHEARSAL_SKIP, the parts the workflow skips in this run (on a pull
 # request, "watch" when it changes no path the part tests: tests/server/scope.py), names the part.
 # REHEARSAL_SKIP_REASON says why, for the summary.

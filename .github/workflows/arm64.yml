@@ -172,6 +172,10 @@ jobs:
 
   e2e:
     name: e2e
+    # A reusable workflow gets no more than its caller grants: e2e.yml pulls from ghcr.io.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/e2e.yml
     with:
       runner: ubuntu-24.04-arm
