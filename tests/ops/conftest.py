@@ -387,11 +387,22 @@ class AlertEndpoint:
 
             do_GET = do_POST
 
+            # A socket timeout for the handler's reads and writes: closing the receiver waits for
+            # every handler thread (below), so a client that never finishes its request must not
+            # be able to hold up the suite.
+            timeout = 10
+
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
+        # Each request is handled in a thread of its own, which is still closing the connection
+        # after the client has its answer. ThreadingHTTPServer's daemon threads are not waited for
+        # when it closes, so such a thread could outlive the test, and Home Assistant's test
+        # plugin fails a test that leaves a thread behind. Non-daemon threads are joined by
+        # server_close() (socketserver's block_on_close).
+        self.server.daemon_threads = False
+        self.server.block_on_close = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         port = self.server.server_address[1]
@@ -411,9 +422,11 @@ class AlertEndpoint:
         return [item.headers.get("Title", "") for item in self.received]
 
     def close(self) -> None:
+        """Stop serving and wait for every thread of the receiver: none outlives it."""
         self.release.set()
         self.server.shutdown()
         self.server.server_close()
+        self.thread.join()
 
 
 @pytest.fixture

@@ -14,8 +14,13 @@ name: Server rehearsal
 # operations commands (ops/, cave), the provisioning (scripts/), what an update carries to a
 # server (compose.yaml, the Home Assistant configuration, the broker's configuration, tools/) or
 # the rehearsal itself. Only the pull_request event, never pull_request_target, and no secrets:
-# the machine's key pair is made in the job. When it ran on a pull request, it has to be green
-# before the merge (CLAUDE.md).
+# the machine's key pair is made in the job, and the machine's Docker logs in to ghcr.io with the
+# job's own read-only token (not for a pull request from a fork). When it ran on a pull request,
+# it has to be green before the merge (CLAUDE.md).
+#
+# On a pull request the part "watch", which waits about 26 minutes in real time, runs only when
+# the pull request changes a path it tests (tests/server/scope.py); otherwise it is skipped, and
+# the step's name and the summary say so. Every other run runs it.
 
 on:
   workflow_dispatch:
@@ -64,12 +69,15 @@ concurrency:
 
 permissions:
   contents: read
+  # Pulls from ghcr.io, logged in with the job's token (part install).
+  packages: read
 
 jobs:
   rehearsal:
     name: server rehearsal
     runs-on: ubuntu-24.04
-    # A run takes about 45 minutes, half of it the watch's real-time wait (docs/operations.md).
+    # A run takes about 40 minutes, more than half of it the watch's real-time wait; about 15
+    # without it (docs/operations.md).
     timeout-minutes: 90
     env:
       REHEARSAL_DIR: /mnt/rehearsal
@@ -80,6 +88,35 @@ jobs:
           persist-credentials: false
           # The whole history: tests/server/releases.sh bundles the commit under test with it.
           fetch-depth: 0
+
+      - name: Which parts this run skips
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        # The part "watch" waits in real time for the 15-minute alert and the all-clear, about 26
+        # minutes. A pull request runs it only when it changes a path the part tests
+        # (tests/server/scope.py); a push to main, the weekly run and a run on demand always run it.
+        # A pull request is checked out as the merge commit GitHub made of it; its diff against the
+        # first parent is everything the pull request changes. Anything unexpected runs the part.
+        run: |
+          skip=""
+          if [ "${EVENT}" = pull_request ]; then
+            if git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+              changed=$(git diff --name-only --no-renames 'HEAD^1' HEAD)
+              if ! tested=$(python3 tests/server/scope.py <<< "${changed}"); then
+                echo "::warning::tests/server/scope.py failed; the part watch runs"
+              elif [ -z "${tested}" ]; then
+                skip=watch
+                echo "No changed path is one the part watch tests: it is skipped."
+              else
+                echo "The part watch runs for:"
+                printf '%s\n' "${tested}"
+              fi
+            else
+              echo "::warning::HEAD is not a merge commit; every part runs"
+            fi
+          fi
+          echo "skip=${skip}" >> "${GITHUB_OUTPUT}"
 
       - name: Room for the machine on the runner's large disk
         run: sudo install -d -o "$(id -u)" -g "$(id -g)" "${REHEARSAL_DIR}"
@@ -97,6 +134,13 @@ jobs:
 
       - name: "Part install: init, check, up, bootstrap, apply"
         if: ${{ !cancelled() }}
+        env:
+          # The machine's Docker logs in to ghcr.io with the job's token (tests/server/03-install.sh),
+          # except for a pull request from a fork, whose pulls stay anonymous.
+          GHCR_TOKEN: >-
+            ${{ (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+            && github.token || '' }}
         run: tests/server/03-install.sh
 
       - name: "Part backup: the nightly backup by its unit"
@@ -127,8 +171,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/server/10-down-up.sh
 
-      - name: "Part watch: an incident in real time, the alert, the all-clear"
+      # Skipped on a pull request that changes no path it tests: the step then only records that,
+      # and the summary lists the part as skipped.
+      - name: >-
+          Part watch: an incident in real time, the alert, the all-clear${{
+          steps.scope.outputs.skip == 'watch' && ' (skipped: no path it tests changed)' || '' }}
         if: ${{ !cancelled() }}
+        env:
+          REHEARSAL_SKIP: ${{ steps.scope.outputs.skip }}
+          REHEARSAL_SKIP_REASON: >-
+            the pull request changes no path the part tests (tests/server/scope.py); a push to
+            main, the weekly run and a run on demand run it
         run: tests/server/11-watch.sh
 
       - name: Summary

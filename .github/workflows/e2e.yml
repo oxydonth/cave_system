@@ -1,42 +1,43 @@
 name: End-to-end
 
-# Every check that needs containers, in one job, so that it is billed once and the images are
-# pulled once (work package 16). One part after the other; the first that fails ends the job:
+# Every check that needs containers, in three jobs that run side by side (work package 16 made it
+# one job, to be billed once; WP33 split it, because standard runners cost a public repository
+# nothing and the parts in a row took the longest of the pipeline):
 #
+# home: one part after the other; the first that fails ends the job.
 # - The stack check (.github/actions/stack): the runtime stack from a clean checkout, `./cave
 #   check`, the broker's credentials, Home Assistant's log, `./cave apply` in the pinned image.
 # - The simulator check (.github/actions/sim): the simulator image against a real broker.
 # - Back to a clean checkout: the stack check's state is removed, and the checkout must then be as
 #   clean as a fresh one, so that the first-run setup below starts from nothing.
-# - The end-to-end check, below.
+# - First-run setup on the home's stack (concept section 8, end-to-end level): `./cave init`,
+#   `./cave up`, then tests/e2e/test_first_run.py runs `./cave bootstrap`, checks the result
+#   through Home Assistant's API with the stored script token, runs it again and proves that
+#   nothing changed, also after a deleted token file, a revoked token, a changed owner password and
+#   a restart.
 #
-# stack.yml and sim.yml run the first two on their own, on demand.
+# demo 1/2 and demo 2/2: each on a fresh runner, `./cave demo` (the stack with simulated devices, a
+# Compose project and state of its own), then one half of tests/e2e/test_scenarios.py (schedule,
+# window pause, away, boost, room-sensor feed, a slow FRITZ! thermostat, a dial, offline devices,
+# the garage door, the costs, across both device families): every other scenario, in the order
+# written (CAVE_E2E_SHARD, tests/e2e/shard.py), so that the two halves are every scenario, each
+# once, also those added later. Each scenario leaves the home as it found it. The second half also
+# opens the heating dashboard in a real browser first (tests/e2e/test_dashboard_browser.py: rooms
+# and maintenance view, at a desktop and a phone width), and fails if any card shows an error; its
+# screenshots are kept as an artifact for three days. Should an upload fail (while the repository
+# was private, the account's artifact storage was full), it does not fail the job, and the
+# screenshots are printed into the job log as base64 instead (tests/e2e/print-screenshots.sh says
+# how to get them back).
 #
-# The end-to-end check: the complete system from a clean checkout (concept section 8, end-to-end
-# level), in two parts:
-#
-# 1. First-run setup on the home's stack: `./cave init`, `./cave up`, then tests/e2e/
-#    test_first_run.py runs `./cave bootstrap`, checks the result through Home Assistant's API
-#    with the stored script token, runs it again and proves that nothing changed, also after a
-#    deleted token file, a revoked token, a changed owner password and a restart.
-# 2. The demo: `./cave demo` (the stack with simulated devices, a Compose project and state of its
-#    own), then tests/e2e/test_scenarios.py: schedule, window pause, away, boost, room-sensor feed,
-#    a slow FRITZ! thermostat, a dial, offline devices, across both device families. Before the
-#    scenarios, tests/e2e/test_dashboard_browser.py opens the heating dashboard in a real browser
-#    (rooms and maintenance view, at a desktop and a phone width) and fails if any card shows an
-#    error; its screenshots are kept as an artifact for three days. The upload works since the
-#    repository is public (23 November 2026); while it was private the account's artifact storage
-#    was full and the upload was refused. Should an upload fail again, it does not fail the job, and
-#    the screenshots are printed into the job log as base64 instead (tests/e2e/print-screenshots.sh
-#    says how to get them back).
+# stack.yml and sim.yml run the stack and the simulator check on their own, on demand.
 #
 # Every container that runs, and every image pulled or built, is asserted to be built for the
-# runner's own processor (tests/e2e/check-processor.sh), once while the home's stack runs and once
-# while the demo runs.
+# runner's own processor (tests/e2e/check-processor.sh), while the home's stack runs and while
+# each demo runs.
 #
-# Called from ci.yml on x86-64, where its job counts towards `ci-ok` through the one calling job,
-# and from arm64.yml on ARM64 (work package 20), with the same steps: the input `runner` is the
-# only difference.
+# Called from ci.yml on x86-64, where its jobs count towards `ci-ok` through the one calling job
+# (it fails when any job here failed, was cancelled or skipped), and from arm64.yml on ARM64 (work
+# package 20), with the same steps: the input `runner` is the only difference.
 
 on:
   workflow_call:
@@ -48,16 +49,33 @@ on:
 
 permissions:
   contents: read
+  # The images from ghcr.io, pulled logged in.
+  packages: read
 
 jobs:
-  e2e:
-    name: stack, sim, e2e
+  home:
+    name: stack, sim, first run
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Pulls from ghcr.io go out logged in with the job's read-only token: anonymous pulls failed
+      # with "unauthorized" for a while on 3 December 2026. Not for a pull request from a fork,
+      # whose pulls stay anonymous; and a failed login does not fail the job: the pulls are then
+      # anonymous, and retried (.github/actions/retry.sh) as they always are.
+      - name: Log in to ghcr.io
+        if: >-
+          ${{ github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       - name: The images the runner brought, which the processor check leaves out
         # GitHub's runner images come with images of their own, some for another processor (on
@@ -74,35 +92,6 @@ jobs:
           cache-python: true
 
       - run: make setup
-
-      # --- the browser for the dashboard check, installed while the images are pulled
-      - name: Which Playwright the tests use
-        id: playwright
-        run: |
-          version=$(uv run --locked python -c 'from importlib.metadata import version; print(version("playwright"))')
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-
-      # Each Playwright version installs one fixed build of the browser, so the browser is cached
-      # under that version and downloaded only when the version changes. Playwright checks what it
-      # finds and downloads whatever is missing; a damaged browser does not start, which fails the
-      # dashboard check. Only the browser is cached: the system libraries come from apt every time.
-      - name: The browser from the cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ steps.playwright.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install the browser, in the background
-        # Chromium's headless shell with the system libraries it needs, about half a minute of apt
-        # that would otherwise hold up the job. It runs while the images are pulled and the stack
-        # starts; "Wait for the browser" below waits for it and fails if it failed. The background
-        # process writes only to its own files, so this step ends at once.
-        run: |
-          (
-            status=0
-            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
-            echo "${status}" > "${RUNNER_TEMP}/browser.status"
-          ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
 
       # --- the stack check and the simulator check
       - name: The runtime stack
@@ -131,10 +120,7 @@ jobs:
             exit 1
           fi
 
-      - name: Where the demo keeps its state (`./cave demo`'s default)
-        run: echo "DEMO_DATA=${XDG_STATE_HOME:-${HOME}/.local/state}/cave/demo" >> "${GITHUB_ENV}"
-
-      # --- part 1: first-run setup on the home's stack
+      # --- first-run setup on the home's stack
       - name: Initialise
         run: |
           ./cave init
@@ -142,7 +128,7 @@ jobs:
           tests/e2e/mask-secrets.sh .env
 
       - name: Pull the images
-        run: docker compose pull --quiet
+        run: .github/actions/retry.sh docker compose pull --quiet
 
       - name: Start the stack and wait until it is healthy
         run: ./cave up --timeout 420
@@ -159,10 +145,141 @@ jobs:
       - name: Home Assistant logged no unexpected errors (home)
         run: tests/e2e/check-ha-log.sh
 
-      - name: Stop the home's stack, which uses the same ports as the demo
-        run: ./cave down
+      # --- when something failed
+      - name: Logs, when something failed
+        if: failure()
+        run: |
+          mkdir -p "${RUNNER_TEMP}/logs"
+          ./cave logs --tail all > "${RUNNER_TEMP}/logs/home.log" 2>&1 || true
+          # The runner masks what it prints; the file kept as the artifact is masked here.
+          if [ -f .env ]; then
+            grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' .env |
+              cut -d= -f2- | while read -r secret; do
+                # `if`, not `&&`: an empty secret (the FRITZ!Box password of a home without one)
+                # would otherwise make the loop, and with it the step, fail under `bash -e`, so
+                # that the logs of a failed run were neither masked nor printed.
+                if [ -n "${secret}" ]; then
+                  sed -i "s/${secret}/********/g" "${RUNNER_TEMP}/logs/home.log"
+                fi
+              done
+          fi
+          # The artifact store of the account may be full, so the essentials go into the job
+          # log as well.
+          echo "::group::home.log: warnings and errors"
+          grep -E 'WARNING|ERROR|CRITICAL|Traceback' "${RUNNER_TEMP}/logs/home.log" | tail -300 || true
+          echo "::endgroup::"
 
-      # --- part 2: the demo and the scenarios
+      - name: Upload the logs, when something failed
+        if: failure()
+        # An upload that fails (the artifact storage was full while the repository was private)
+        # must not hide the real failure.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-home
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
+
+      - name: Stop everything
+        if: always()
+        run: ./cave down || true
+
+  demo:
+    name: demo ${{ matrix.part }}/2
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    strategy:
+      # Each half runs to its end, so that one run shows every failing scenario.
+      fail-fast: false
+      matrix:
+        # The halves of the scenarios: CAVE_E2E_SHARD below is "<part>/2"; a third part would be
+        # a third entry here and "/3" there. The second half has fewer and shorter scenarios
+        # (December 2026), so it also takes the dashboard.
+        include:
+          - part: 1
+            dashboard: false
+          - part: 2
+            dashboard: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As in the job home.
+      - name: Log in to ghcr.io
+        if: >-
+          ${{ github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: The images the runner brought, which the processor check leaves out
+        run: docker image ls --quiet --no-trunc | sort -u > "${RUNNER_TEMP}/images-before"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+
+      - run: make setup
+
+      # --- the browser for the dashboard check, installed while the demo starts
+      - name: Which Playwright the tests use
+        if: ${{ matrix.dashboard }}
+        id: playwright
+        run: |
+          version=$(uv run --locked python -c 'from importlib.metadata import version; print(version("playwright"))')
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      # Each Playwright version installs one fixed build of the browser, so the browser is cached
+      # under that version and downloaded only when the version changes. Playwright checks what it
+      # finds and downloads whatever is missing; a damaged browser does not start, which fails the
+      # dashboard check. Only the browser is cached: the system libraries come from apt every time.
+      - name: The browser from the cache
+        if: ${{ matrix.dashboard }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ steps.playwright.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install the browser, in the background
+        if: ${{ matrix.dashboard }}
+        # Chromium's headless shell with the system libraries it needs, about half a minute of apt
+        # that would otherwise hold up the job. It runs while the images are pulled and the demo
+        # starts; "Wait for the browser" below waits for it and fails if it failed. The background
+        # process writes only to its own files, so this step ends at once.
+        run: |
+          (
+            status=0
+            uv run --locked playwright install --with-deps --only-shell chromium || status=$?
+            echo "${status}" > "${RUNNER_TEMP}/browser.status"
+          ) > "${RUNNER_TEMP}/browser.log" 2>&1 < /dev/null &
+
+      # --- the demo
+      - name: Where the demo keeps its state (`./cave demo`'s default)
+        run: echo "DEMO_DATA=${XDG_STATE_HOME:-${HOME}/.local/state}/cave/demo" >> "${GITHUB_ENV}"
+
+      - name: Pull the demo's images and the simulator's base images
+        env:
+          # Placeholders: `config` only resolves them.
+          CAVE_DATA: /tmp/cave-validation
+          CAVE_MQTT_PASSWORD: validation-only
+          CAVE_Z2M_FRONTEND_TOKEN: validation-only
+          CAVE_FRITZ_PASSWORD: validation-only
+        # What `./cave demo` would pull and its build of the simulator would fetch, retried
+        # (.github/actions/retry.sh); the demo then finds them all.
+        run: |
+          images=$(docker compose -f compose.yaml -f compose.sim.yaml config --images | grep -v '^cave-sim:')
+          for image in ${images} $(sed -nE 's/^FROM ([^ ]+).*/\1/p' sim/Dockerfile); do
+            .github/actions/retry.sh docker pull --quiet "${image}"
+          done
+
       - name: Start the demo
         run: |
           # The demo's secrets are made here and masked before `./cave demo` runs, which keeps
@@ -189,6 +306,7 @@ jobs:
 
       # --- the heating dashboard in a browser
       - name: Wait for the browser
+        if: ${{ matrix.dashboard }}
         run: |
           for _ in $(seq 600); do
             [ -s "${RUNNER_TEMP}/browser.status" ] && break
@@ -204,6 +322,7 @@ jobs:
           fi
 
       - name: The heating dashboard in a browser
+        if: ${{ matrix.dashboard }}
         env:
           CAVE_E2E: demo
           CAVE_E2E_SCREENSHOTS: ${{ runner.temp }}/screenshots
@@ -215,7 +334,7 @@ jobs:
 
       - name: Upload the screenshots
         id: upload_screenshots
-        if: always()
+        if: ${{ always() && matrix.dashboard }}
         # An upload that fails (the artifact storage was full while the repository was private)
         # must not fail the job. The step after this one then puts the screenshots into the log.
         continue-on-error: true
@@ -227,13 +346,14 @@ jobs:
           retention-days: 3
 
       - name: Screenshots in the job log, when the upload did not succeed
-        if: always() && steps.upload_screenshots.outcome != 'success'
+        if: ${{ always() && matrix.dashboard && steps.upload_screenshots.outcome != 'success' }}
         run: tests/e2e/print-screenshots.sh "${RUNNER_TEMP}/screenshots/log"
 
       # --- the scenarios
-      - name: The scenarios on the demo
+      - name: The scenarios on the demo, part ${{ matrix.part }} of 2
         env:
           CAVE_E2E: demo
+          CAVE_E2E_SHARD: ${{ matrix.part }}/2
         run: uv run --locked pytest tests/e2e/test_scenarios.py -v -s -p no:cacheprovider
 
       - name: Home Assistant logged no unexpected errors (demo)
@@ -246,46 +366,35 @@ jobs:
         if: failure()
         run: |
           mkdir -p "${RUNNER_TEMP}/logs"
-          ./cave logs --tail all > "${RUNNER_TEMP}/logs/home.log" 2>&1 || true
           if [ -f "${DEMO_DATA}/demo.env" ]; then
             docker compose -p cave-demo -f compose.yaml -f compose.sim.yaml \
               --env-file "${DEMO_DATA}/demo.env" logs --no-color --tail all \
               > "${RUNNER_TEMP}/logs/demo.log" 2>&1 || true
-          fi
-          # The runner masks what it prints; the files kept as the artifact are masked here.
-          for file in .env "${DEMO_DATA}/demo.env"; do
-            [ -f "${file}" ] || continue
-            grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' "${file}" |
-              cut -d= -f2- | while read -r secret; do
-                # `if`, not `&&`: an empty secret (the FRITZ!Box password of a home without one)
-                # would otherwise make the loop, and with it the step, fail under `bash -e`, so
-                # that the logs of a failed run were neither masked nor printed.
+            # The runner masks what it prints; the file kept as the artifact is masked here.
+            grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' \
+              "${DEMO_DATA}/demo.env" | cut -d= -f2- | while read -r secret; do
+                # `if`, not `&&`: an empty secret would otherwise fail the step under `bash -e`.
                 if [ -n "${secret}" ]; then
-                  sed -i "s/${secret}/********/g" "${RUNNER_TEMP}"/logs/*.log
+                  sed -i "s/${secret}/********/g" "${RUNNER_TEMP}/logs/demo.log"
                 fi
               done
-          done
-          # The artifact store of the account may be full, so the essentials go into the job
-          # log as well.
-          for file in "${RUNNER_TEMP}"/logs/*.log; do
-            echo "::group::$(basename "${file}"): warnings and errors"
-            grep -E 'WARNING|ERROR|CRITICAL|Traceback' "${file}" | tail -300 || true
+            # The artifact store of the account may be full, so the essentials go into the job
+            # log as well.
+            echo "::group::demo.log: warnings and errors"
+            grep -E 'WARNING|ERROR|CRITICAL|Traceback' "${RUNNER_TEMP}/logs/demo.log" | tail -300 || true
             echo "::endgroup::"
-          done
+          fi
 
       - name: Upload the logs, when something failed
         if: failure()
-        # An upload that fails (the artifact storage was full while the repository was private)
-        # must not hide the real failure.
+        # An upload that fails must not hide the real failure.
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-logs
+          name: e2e-logs-demo-${{ matrix.part }}
           path: ${{ runner.temp }}/logs
           retention-days: 7
 
       - name: Stop everything
         if: always()
-        run: |
-          ./cave demo down || true
-          ./cave down || true
+        run: ./cave demo down || true
