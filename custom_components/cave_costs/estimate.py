@@ -70,6 +70,10 @@ class Weights:
     time_by_day: dict[date, float]
     covered: bool
     """Every hour of the interval has a record of the heating's counters."""
+    uncovered: frozenset[date] = frozenset()
+    """The days with an hour that has no record."""
+    counted_by_day: dict[date, float] = field(default_factory=dict)
+    """The degree-hours of the hours that have a record, per day."""
 
     @property
     def total(self) -> float:
@@ -90,6 +94,7 @@ def weights(
     first, last = hour_key(start), hour_key(end - timedelta(microseconds=1))
     pieces: list[tuple[int, float, date]] = []
     covered = use_counters and hours is not None
+    uncovered: set[date] = set()
     for key in range(first, last + 1):
         begins = max(hour_start(key), start)
         ends = min(hour_start(key) + timedelta(hours=1), end)
@@ -97,12 +102,16 @@ def weights(
         if share <= 0:
             continue
         pieces.append((key, share, begins.astimezone(tz).date()))
-        if covered and (hours is None or key not in hours):
+        if hours is None or key not in hours:
             covered = False
+            uncovered.add(begins.astimezone(tz).date())
     by_day: dict[date, float] = {}
     time_by_day: dict[date, float] = {}
+    counted_by_day: dict[date, float] = {}
     for key, share, day in pieces:
         time_by_day[day] = time_by_day.get(day, 0.0) + share
+        if hours is not None and key in hours:
+            counted_by_day[day] = counted_by_day.get(day, 0.0) + hours[key].degree_hours * share
         if covered:
             assert hours is not None  # noqa: S101  (covered implies records)
             weight = hours[key].degree_hours * share
@@ -112,7 +121,7 @@ def weights(
             degree_days = outdoor.month_degree_days(table, local.year, local.month)
             weight = float(degree_days) / days_in_month / 24 * share
         by_day[day] = by_day.get(day, 0.0) + weight
-    return Weights(by_day, time_by_day, covered)
+    return Weights(by_day, time_by_day, covered, frozenset(uncovered), counted_by_day)
 
 
 def _days_in_month(year: int, month: int) -> int:
@@ -324,8 +333,9 @@ def radiator_days(
             )
         else:
             measured = weights(last, now, hours, table, tz)
-            for day, weight in measured.by_day.items():
-                if not measured.covered:
+            for day in measured.time_by_day:
+                weight = measured.counted_by_day.get(day, 0.0)
+                if day in measured.uncovered:
                     # Without the heating's hours after the last reading there is nothing to
                     # multiply the factor with.
                     result.unknown.add(day)

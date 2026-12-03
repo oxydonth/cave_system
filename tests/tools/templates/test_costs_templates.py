@@ -13,6 +13,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 
+from tests.cave_costs import seasons
 from tests.cave_costs.rig import HEATING, call, plain, start_costs
 from tests.cave_costs.synthetic import BILL_2025, MONTHLY, REFERENCE, at, config_data, with_factors
 from tools.render_dashboard import build_dashboard, parse_costs, parse_home, render
@@ -141,3 +142,63 @@ async def test_the_weeks_card_explains_itself_and_then_compares(hass: HomeAssist
         "Week B from 2026-01-12: **150.0** units.",
         "Week B against week A: **-28.6 %**.",
     ]
+
+
+async def test_the_days_and_the_calculator_render_before_and_after(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory
+) -> None:
+    """Work package 28: the estimate's days and weeks, and the calculator's answer, its refusal
+    and its state before the first calculation."""
+    clock.move_to(at(2026, 5, 2, 12))
+    costs = with_factors(config_data())
+    await start_costs(hass, costs)
+    cards = _cards(costs)
+    days = _render(hass, cards["Days and weeks"][0])
+    assert days[2] == "| Flat | - | - | - | - |"
+    assert any(
+        line.startswith("Not estimated: Wohnzimmer Fenster has no readings yet") for line in days
+    )
+    calculator = _render(hass, cards["Calculator"][1])
+    assert calculator == ["No calculation yet."]
+    intro = _render(hass, cards["Calculator"][0])
+    assert intro[0].startswith("**What if** the heating had been set differently")
+
+    # A season of the room model for the living room, read monthly, with its counters.
+    season = seasons.winter()
+    for instant in seasons.monthly(season):
+        await call(
+            hass,
+            "record_reading",
+            radiator="living_window",
+            value=season.display(instant, seasons.OFFSET),
+            time=instant.isoformat(),
+        )
+    (entry,) = hass.config_entries.async_entries("cave_costs")
+    runtime = entry.runtime_data
+    runtime.counters = seasons.count(season, seasons.table_outdoor(runtime.config))
+    runtime.refresh()
+    days = _render(hass, cards["Days and weeks"][0])
+    assert days[3].startswith("| Wohnzimmer |")
+    assert "units" in days[3]
+
+    await call(hass, "calculate", change="comfort_temperature", amount=-1, room="bedroom")
+    refused = _render(hass, cards["Calculator"][1])
+    assert refused[0] == "**No answer yet**: not enough readings for this period."
+    assert refused[1].startswith("- Schlafzimmer: 0 reading interval(s)")
+
+    await call(
+        hass,
+        "calculate",
+        change="comfort_temperature",
+        amount=-1,
+        room="living_room",
+        **{"from": "2025-10-01", "to": "2026-04-30"},
+    )
+    answered = _render(hass, cards["Calculator"][1])
+    assert answered[0] == (
+        "**comfort temperature -1.0 K**, living_room rooms or room, 2025-10-01 to 2026-04-30:"
+    )
+    assert " rated units (from " in answered[1]
+    assert answered[2] == "No euros: no price covers 2025-10-01 to 2026-04-30."
+    assert answered[3] == "The range covers only the spread of the fit. What the model leaves out:"
+    assert answered[4].startswith("- The outdoor temperature is the table's long-term")
