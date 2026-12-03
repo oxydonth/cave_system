@@ -483,6 +483,8 @@ class _RequestRun:
         memory = button.load_memory(ctx)
         try:
             request = button.parse_request(taken, now, memory)
+            if request.kind == "install":
+                judge_release(ctx, request)
         except button.Refused as refused:
             self.remember(memory)
             # The rule in fixed words, never the content.
@@ -641,6 +643,35 @@ class _RequestRun:
             return status
         finally:
             lock.release()
+
+
+def judge_release(ctx: Context, request: button.Request) -> None:
+    """The last rules of a request to install, when it is taken: its release is compared with the
+    releases this server has listed (no fetch, no lock), and one that is not newer than the
+    installed release, failed before, or is not a release on main is refused (concept section 4.6,
+    step 5). Whether it is still the one to choose is decided once the lock is held."""
+    release = str(request.release)
+    known = {"id": request.id, "kind": request.kind, "release": request.release}
+    record = state.load(ctx)
+    head = record.switch.from_commit if record.switch is not None else "HEAD"
+    try:
+        installed = _releases.newest(
+            button.git_lines(
+                ctx, _server.git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head
+            )
+        )
+        asked = _releases.parse_tag(release)
+        if installed is not None and asked is not None and asked <= installed:
+            raise button.Refused("its release is not newer than the installed one", **known)
+        if release in record.failed:
+            raise button.Refused("its release failed before and is skipped", **known)
+        listed = [version.tag for version in button.newer_on_main(ctx, _server.git, installed)]
+    except CaveError:
+        raise button.Refused(
+            "its release could not be compared with the releases listed here", **known
+        ) from None
+    if release not in listed:
+        raise button.Refused("its release is not a release on main that is listed here", **known)
 
 
 def request_outcome(update: _Update, status: int) -> str:

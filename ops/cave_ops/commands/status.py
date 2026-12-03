@@ -31,7 +31,7 @@ from .update import auto_updates_off
 
 HELP = "Show the installed release, health, the last update and backup, unapplied heating.yaml"
 
-WIDTH = 15
+WIDTH = 13
 
 
 def _line(ctx: Context, label: str, text: str) -> None:

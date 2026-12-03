@@ -297,6 +297,7 @@ def test_an_install_request_installs_exactly_that_release_also_without_automatic
 ):
     ctx.env["CAVE_AUTO_UPDATE"] = "0"  # the owner's decision 1
     server.release(NEW)
+    fetched(server)
     asked = put_request(server)
 
     result = run_cave("update", "--request")
@@ -329,6 +330,7 @@ def test_a_requested_install_that_is_rolled_back_says_so_in_both_files(
 ):
     before = state_tree(server.data)
     server.release(NEW)
+    fetched(server)
     server.stack.unhealthy.add(NEW)
     put_request(server)
 
@@ -368,6 +370,11 @@ def test_a_request_removed_before_it_was_taken_installs_nothing(
     assert "no request to take" in journal[-1]
 
 
+def fetched(server):
+    """The server has fetched what origin has, as its last release check did."""
+    subprocess.run(["git", "fetch", "-q", "--tags", "origin"], cwd=server.root, check=True)
+
+
 def _side_branch_release(server):
     """A release tag on a commit that is not on main."""
     subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=server.origin, check=True)
@@ -375,30 +382,57 @@ def _side_branch_release(server):
     subprocess.run(["git", "checkout", "-q", "main"], cwd=server.origin, check=True)
 
 
+def _failed_release(server, ctx):
+    server.release(NEW)
+    record = state.load(ctx)
+    record.failed[NEW] = {"time": "2026-12-03 03:30 UTC", "reason": "did not become healthy"}
+    state.save(ctx, record)
+
+
+NOT_NEWER = "its release is not newer than the installed one"
+NOT_LISTED = "its release is not a release on main that is listed here"
+
+
 @pytest.mark.parametrize(
-    ("setup", "asked", "says"),
+    ("setup", "asked", "rule"),
     [
-        (lambda server, ctx: None, FIRST, "it is installed already"),
-        (
-            lambda server, ctx: (server.release(NEW), server.release(NEWER)),
-            NEW,
-            f"a newer release, {NEWER}, has appeared since the button was shown",
-        ),
-        (lambda server, ctx: _side_branch_release(server), NEW, "it is not a release on main"),
-        (lambda server, ctx: server.release(NEW), "v2027.01.01.1", "it is not a release on main"),
-        (
-            lambda server, ctx: (server.release(NEW), server.release("v2026.11.13.1")),
-            "v2026.11.13.1",
-            "it is not a release on main newer than the installed",
-        ),
+        (lambda server, ctx: None, FIRST, NOT_NEWER),
+        (lambda server, ctx: server.release("v2026.11.13.1"), "v2026.11.13.1", NOT_NEWER),
+        (lambda server, ctx: _side_branch_release(server), NEW, NOT_LISTED),
+        (lambda server, ctx: server.release(NEW), "v2027.01.01.1", NOT_LISTED),
+        (_failed_release, NEW, "its release failed before and is skipped"),
     ],
-    ids=["installed", "newer", "not-on-main", "unknown", "older"],
+    ids=["installed", "older", "not-on-main", "unknown", "failed"],
 )
-def test_a_request_for_another_release_than_the_choice_installs_nothing(
-    server, run_cave, ctx, notifications, setup, asked, says
+def test_a_request_for_a_release_the_server_would_never_choose_is_refused_when_taken(
+    server, run_cave, ctx, notifications, fake_runner, setup, asked, rule
 ):
+    """The request never forces and never installs an older release, a release that failed or
+    anything that is not a release on main: refused at once, without a fetch or the lock."""
     setup(server, ctx)
+    fetched(server)
     put_request(server, release=asked)
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["release"]) == ("refused", asked)
+    assert last["message"] == f"Request refused: {rule}. Nothing was done."
+    assert not fake_runner.matching("git", "fetch")
+    assert server.checked_out() == FIRST
+    assert server.stack.ops == []
+    assert notifications() == []
+
+
+def test_a_newer_release_since_the_button_was_shown_installs_nothing_and_says_why(
+    server, run_cave, ctx, notifications
+):
+    """The owner's decision 4: nothing is installed, and the newer release is offered."""
+    server.release(NEW)
+    fetched(server)
+    server.release(NEWER)
+    put_request(server, release=NEW)
 
     result = run_cave("update", "--request")
 
@@ -407,28 +441,17 @@ def test_a_request_for_another_release_than_the_choice_installs_nothing(
     assert "down" not in server.stack.names()
     last = status_file(server, button.LAST_REQUEST_FILE)
     assert last["outcome"] == "not-updated"
-    assert says in last["message"]
+    assert f"a newer release, {NEWER}, has appeared since the button was shown" in last["message"]
+    assert "press Install again" in last["message"]
     assert notifications()[-1] == last["message"]
-
-
-def test_a_request_never_installs_a_release_that_failed(server, run_cave, ctx):
-    server.release(NEW)
-    record = state.load(ctx)
-    record.failed[NEW] = {"time": "2026-12-03 03:30 UTC", "reason": "did not become healthy"}
-    state.save(ctx, record)
-    put_request(server, release=NEW)
-
-    result = run_cave("update", "--request")
-
-    assert result.code == update.NOT_UPDATED
-    assert server.checked_out() == FIRST
-    assert "it failed before" in status_file(server, button.LAST_REQUEST_FILE)["message"]
+    assert status_file(server)["latest"] == NEWER
 
 
 def test_an_interrupted_update_is_finished_first_and_the_request_is_not_carried_out(
     server, run_cave, ctx
 ):
     server.release(NEW)
+    fetched(server)
     in_flight(ctx, server)
     put_request(server, release=NEW)
 
@@ -444,6 +467,7 @@ def test_an_interrupted_update_is_finished_first_and_the_request_is_not_carried_
 
 def test_an_install_waits_for_a_backup_and_says_so(server, run_cave, ctx, clock):
     server.release(NEW)
+    fetched(server)
     put_request(server)
     backup = Lock(ctx.paths.lock_file, "backup")
     backup.acquire()
@@ -470,6 +494,7 @@ def test_an_install_gives_up_after_thirty_minutes_naming_the_holder(
     server, run_cave, ctx, clock, notifications
 ):
     server.release(NEW)
+    fetched(server)
     put_request(server)
 
     with Lock(ctx.paths.lock_file, "apply"):
@@ -486,8 +511,10 @@ def test_an_install_gives_up_after_thirty_minutes_naming_the_holder(
 
 
 def test_installs_come_at_most_every_five_minutes(server, run_cave, ctx, wall, fake_runner):
-    put_request(server, release=FIRST, when=wall[0])
-    run_cave("update", "--request")
+    server.release(NEW)
+    fetched(server)
+    put_request(server, when=wall[0])
+    assert run_cave("update", "--request").code == 0
     wall[0] += 120
     fake_runner.calls.clear()
     put_request(server, when=wall[0])
@@ -689,7 +716,7 @@ def test_status_shows_the_offer_the_button_and_the_last_request(server, run_cave
     run_cave("update", "--check")
     put_request(server, release=FIRST, when=wall[0])
     run_cave("update", "--request")
-    put_request(server, when=wall[0])
+    put_request(server, when=wall[0] + 1)
 
     result = run_cave("status")
 
@@ -704,7 +731,7 @@ def test_status_shows_the_offer_the_button_and_the_last_request(server, run_cave
     )
     assert re.search(r"^Request: +one waits", result.out, re.MULTILINE)
     assert re.search(
-        rf"^Last request: +\S+: install of {FIRST}, not-updated\. Not updated: Home Assistant",
+        rf"^Last request: +\S+: install of {FIRST}, refused\. Request refused: its release is not",
         result.out,
         re.MULTILINE,
     )
