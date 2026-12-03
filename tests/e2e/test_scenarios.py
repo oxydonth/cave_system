@@ -703,3 +703,133 @@ def test_the_estimate_and_the_calculator_on_the_demo(home: Home) -> None:
         "the calculator's answer on the view",
         30,
     )
+
+
+# ----------------------------------------------------------------------------- the summer mode
+# Concept section 5.7 on the demo: the simulator's outdoor sensor (sim/README.md) stands in for
+# Met.no; sim/demo/heating.yaml makes a day 90 seconds long, two warm days switch the heating off,
+# one cold day back on, two missing days make the season unknown, and half a day with values is a
+# valid day. Shortened days begin at multiples of their length since the Unix epoch.
+SEASON = "sensor.cave_season"
+HOME_MODE = "select.cave_home_mode"
+DEMO_SUMMER = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml").summer
+SUMMER_DAY = TIMING.summer_day.total_seconds()
+WARM_OUTSIDE, COLD_OUTSIDE = 25.0, 5.0  # the demo home's own outdoor temperature is 5 °C
+
+
+def outdoor(home: Home, temperature: float | None = None, *, online: bool | None = None) -> None:
+    """The simulated outdoor temperature, and whether its sensor is online."""
+    if temperature is not None:
+        home.stack.control("POST", "/api/outdoor", {"temperature": temperature})
+    if online is not None:
+        home.stack.control("POST", "/api/outdoor/availability", {"online": online})
+
+
+def season(home: Home) -> tuple[str, dict[str, Any]]:
+    state = home.state(SEASON)
+    return str(state["state"]), dict(state["attributes"])
+
+
+def home_mode(home: Home) -> tuple[str, str]:
+    state = home.state(HOME_MODE)
+    return str(state["state"]), str(state["attributes"].get("set_by"))
+
+
+def within_days(days: float) -> float:
+    """A limit for something that happens at a day boundary ``days`` whole days from now: the
+    running day may need to end first, and the judgement comes just after midnight."""
+    return (days + 1) * SUMMER_DAY + 30
+
+
+def in_the_heating_season(home: Home) -> None:
+    """Where every scenario of the summer mode starts and ends: a cold outdoor temperature, the
+    sensor online, the heating season, and every room heating at comfort."""
+    outdoor(home, COLD_OUTSIDE, online=True)
+    home.wait_until(lambda: season(home)[0] == "heating", "the heating season", within_days(1))
+    if home_mode(home)[0] != "auto":
+        home.call("select", "select_option", entity_id=HOME_MODE, option="auto")
+    for room in ROOMS:
+        home.room_at(room, COMFORT, "comfort", timeout=60)
+        home.devices_at(room, COMFORT, timeout=120)
+
+
+def test_a_warm_spell_switches_the_heating_off_across_a_restart_and_a_cold_one_back_on(
+    home: Home,
+) -> None:
+    """S2, S3, S5 and S8: warm days switch the home mode to off and every room's reason to
+    summer, a restart of Home Assistant in the middle of the streak continues it, and a cold day
+    switches the summer mode's own off back to auto."""
+    assert DEMO_SUMMER is not None
+    in_the_heating_season(home)
+    try:
+        outdoor(home, WARM_OUTSIDE)
+        home.wait_until(
+            lambda: season(home)[1]["streak"] >= 1, "the first warm day", within_days(1)
+        )
+        assert home_mode(home)[0] == "auto"
+        # Restart once half a day has values, so that the day stays valid however long Home
+        # Assistant takes to come back, and the next day keeps more than half of its own.
+        home.wait_until(
+            lambda: (time.time() % SUMMER_DAY) >= SUMMER_DAY * DEMO_SUMMER.min_coverage + 5,
+            "half of the running day with values",
+            SUMMER_DAY,
+        )
+        streak = season(home)[1]["streak"]
+        assert streak == 1, "the restart falls in the middle of the streak"
+        restart_home_assistant(home)
+        home.wait_until(lambda: home.api.get_state(SEASON) is not None, "the season again", 60)
+        state, attributes = season(home)
+        if state == "heating":
+            assert attributes["streak"] >= streak, "the streak is restored"
+        # The streak continued: the day of the restart is the second warm day, judged at its
+        # end (or at the start, if the restart took Home Assistant past it). A streak begun anew
+        # would need two more day boundaries, at least a whole day from now.
+        home.wait_until(
+            lambda: home_mode(home)[0] == "off", "the summer mode's off", 0.8 * SUMMER_DAY
+        )
+        assert home_mode(home) == ("off", "summer")
+        assert season(home)[0] == "summer"
+        for room in ROOMS:
+            home.wait_until(lambda room=room: home.reason(room) == "summer", f"{room}: summer", 30)
+            home.devices_at(room, "off", timeout=120)
+
+        outdoor(home, COLD_OUTSIDE)
+        home.wait_until(lambda: home_mode(home)[0] == "auto", "auto again", within_days(1))
+        assert home_mode(home) == ("auto", "summer")
+        assert season(home)[0] == "heating"
+    finally:
+        in_the_heating_season(home)
+
+
+def test_a_missing_outdoor_temperature_switches_nothing_off_and_a_hand_off_survives_the_cold(
+    home: Home,
+) -> None:
+    """S6 and S7: the sensor offline during a warm spell switches nothing off and makes the
+    season unknown; an off set by hand then stays off through a cold spell."""
+    assert DEMO_SUMMER is not None
+    in_the_heating_season(home)
+    try:
+        outdoor(home, WARM_OUTSIDE, online=False)
+        home.wait_until(
+            lambda: home.state("sensor.cave_outdoor_temperature")["state"] == "unavailable",
+            "the outdoor temperature to be unavailable",
+            30,
+        )
+
+        def unknown() -> bool:
+            assert home_mode(home)[0] == "auto", "missing data switched the heating off"
+            return season(home)[0] == "unknown"
+
+        home.wait_until(unknown, "the season to be unknown", within_days(DEMO_SUMMER.missing_days))
+        assert season(home)[1]["weather"] == "missing"
+        assert home_mode(home)[0] == "auto"
+
+        home.call("select", "select_option", entity_id=HOME_MODE, option="off")
+        assert home_mode(home) == ("off", "hand")
+        outdoor(home, COLD_OUTSIDE, online=True)
+        home.wait_until(lambda: season(home)[0] == "heating", "the heating season", within_days(1))
+        assert home_mode(home) == ("off", "hand"), "a hand off is never switched to auto"
+        for room in ROOMS:
+            assert home.reason(room) == "summer"
+    finally:
+        in_the_heating_season(home)

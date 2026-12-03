@@ -38,6 +38,15 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         for card in section["cards"]
     ]
     assert "Garage door" in headings
+    # The demo configures the outdoor temperature and the summer mode (concept section 5.7), so
+    # the header shows both, and the check below renders them with every other card.
+    tiles = {
+        card.get("entity")
+        for section in dashboard["views"][0]["sections"]
+        for card in section["cards"]
+        if card.get("type") == "tile"
+    }
+    assert {"sensor.cave_outdoor_temperature", "sensor.cave_season"} <= tiles
     out = Path(os.environ.get("CAVE_E2E_SCREENSHOTS", REPO / "screenshots"))
     report = check.run(
         os.environ.get("CAVE_E2E_URL", "http://127.0.0.1:8123"),
