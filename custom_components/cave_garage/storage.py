@@ -47,7 +47,8 @@ def read(path: Path) -> Loaded:
 
 
 def write(path: Path, key: str, data: Any) -> None:
-    """Replace the document in one step, synced to the disk. Raises ``OSError`` on failure."""
+    """Replace the document in one step, the file and its directory synced to the disk.
+    Raises ``OSError`` on failure."""
     text = json.dumps(
         {"version": FORMAT_VERSION, "minor_version": 1, "key": key, "data": data}, indent=2
     )
@@ -62,6 +63,13 @@ def write(path: Path, key: str, data: Any) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+    # The rename itself is on the disk only once the directory is: a switch turned off stays off
+    # across a power cut (concept section 13.4).
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def remove(path: Path) -> None:

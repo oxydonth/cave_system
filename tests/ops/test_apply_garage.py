@@ -167,22 +167,27 @@ COSTS = (
 )
 
 
-def test_an_unchanged_garage_door_is_not_reloaded(
+def test_an_unchanged_garage_door_is_reloaded_too_so_a_failed_reload_is_repaired(
     home, run_cave, fake_runner, fake_ha, write_token
 ):
-    """A reload is a start for the door (G6: no impulse for one travel time), so an apply that
-    changes only the heating leaves cave_garage alone."""
+    """The first apply stores the copy, but its reload fails; the second finds the copy
+    unchanged and still asks cave_garage to reload, which restarts the door only when what it
+    reads differs from what runs (tests/cave_garage, the reload of an unchanged file)."""
     write_token()
-    home.garage_applied.write_text(GARAGE)
     seen: list[tuple[str, ...]] = []
-    one_offs(fake_runner, home, [0, 0, 0], seen)
+    one_offs(fake_runner, home, [0, 0, 0, 0, 0, 0], seen)
+    fake_ha.services["cave_garage"] = []  # not loaded: the reload cannot be called
 
-    result = run_cave("apply")
+    first = run_cave("apply")
+    assert first.code == 1
+    assert "no cave_garage.reload" in first.out
 
-    assert result.code == 0, result.err
-    assert fake_ha.service_calls == [("cave_heating", "reload", {})]
-    assert "cave_garage not reloaded, its applied copy is unchanged" in result.out
-    assert "Applied garage:  unchanged" in result.out
+    fake_ha.services["cave_garage"] = ["reload"]
+    second = run_cave("apply")
+
+    assert second.code == 0, second.err
+    assert "Applied garage:  unchanged" in second.out
+    assert ("cave_garage", "reload", {}) in fake_ha.service_calls
 
 
 def test_heating_costs_and_garage_are_all_validated_before_any_is_stored(

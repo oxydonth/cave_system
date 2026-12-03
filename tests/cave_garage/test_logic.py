@@ -484,7 +484,9 @@ def test_g2_a_check_interrupted_by_a_restart_goes_on() -> None:
     assert stored.check is not None
     again = Rig(stored=stored, start=rig.now + 3)
     again.ready()
-    assert "still said closed" in again.logic.problem[0]
+    # Said truthfully: the check was interrupted, and what the door did then is not known.
+    assert "was interrupted by a stop" in again.logic.problem[0]
+    assert "the contact said closed" in again.logic.problem[0]
     assert again.impulses == []
 
 
@@ -923,3 +925,100 @@ def test_a_travel_time_is_the_configured_one() -> None:
     rig = Rig(garage_config(travel_time=timedelta(seconds=45)))
     assert rig.logic.travel == 45
     assert len(rig.impulses) == 0
+
+
+# --- Round 2 of the review --------------------------------------------------------------------
+
+
+def test_g7_one_corrective_off_and_no_more_for_a_relay_that_switches_itself_on_again() -> None:
+    """A Shelly with "automatic on" and no auto-off: every off would be followed by an on, an
+    impulse of its own. The system sends its regular off after its impulse and no corrective
+    off while the problem stands, so the opener gets two impulses, not one every second."""
+    rig = Rig()
+    rig.ready()
+    rig.auto_off = False
+    rig.auto_on = True
+    rig.command("open")
+    rig.advance(3600)
+    assert len(rig.impulses) == 1  # the system's
+    assert rig.relay_ons == 2  # the system's and the Shelly's own after the regular off
+    assert rig.relay_offs() == 1  # the regular off after the impulse, nothing more
+    assert rig.logic.problem
+
+
+def test_g7_a_relay_found_on_gets_one_corrective_off_until_a_person_clears() -> None:
+    rig = Rig()
+    rig.ready()
+    rig.auto_off = False
+    rig.auto_on = True  # every off is answered by an on, an impulse of the Shelly's own
+    rig.relay(Relay.ON)
+    assert rig.relay_offs() == 1
+    rig.advance(3600)
+    assert rig.relay_offs() == 1
+    assert rig.relay_ons == 1  # the on after the one corrective off; the relay stays on
+    # A person looked and clears it: one corrective off is allowed again.
+    rig.clear()
+    rig.relay(Relay.OFF)
+    rig.relay(Relay.ON)
+    assert rig.relay_offs() == 2
+    assert rig.impulses == []
+
+
+def test_g7_the_auto_off_check_counts_from_the_relays_own_report() -> None:
+    """A report of on that comes 1.6 s late, with the auto-off working, is no problem."""
+    rig = Rig()
+    rig.ready()
+    rig.relay_follows = False
+    rig.command("open")
+    rig.contact(Contact.NOT_CLOSED)  # the door moves
+    rig.advance(1.6)
+    rig.relay(Relay.ON)  # this system's own on, reported late
+    rig.advance(1)
+    rig.relay(Relay.OFF)  # the Shelly's own off, one second after its on
+    rig.advance(10)
+    assert not rig.logic.problem
+    assert rig.relay_offs() == 1  # the regular off, 2.5 s after the report of on
+    assert len(rig.impulses) == 1
+
+
+def test_g2_an_impulse_dropped_before_it_went_out_counts_as_sent_without_a_check() -> None:
+    rig = Rig()
+    rig.ready()
+    rig.relay_follows = False  # the runtime holds the impulse back while its save is written
+    rig.command("open")
+    rig.actions += rig.logic.storage_failed(rig.now)  # meanwhile a problem arises
+    assert not rig.logic.impulse_still_allowed()
+    rig.actions += rig.logic.impulse_dropped(rig.now)
+    assert rig.logic.check is None
+    assert refused(rig, "open") in ("problem", "travel_time")
+    rig.advance(60)
+    assert len(rig.logic.problem) == 1  # no second, false problem from the check
+
+
+def test_g2_a_state_that_cannot_be_stored_is_a_standing_problem() -> None:
+    rig = Rig()
+    rig.ready()
+    rig.actions += rig.logic.storage_failed(rig.now)
+    assert "cannot be stored" in rig.logic.problem[0]
+    rig.actions += rig.logic.storage_failed(rig.now)
+    assert len(rig.logic.problem) == 1
+    assert refused(rig, "open") == "problem"
+    assert rig.impulses == []
+
+
+def test_g7_at_most_one_corrective_off_between_two_clearings() -> None:
+    """A relay found on whose corrective off is lost stays on; at relay_on_max the problem
+    grows, but no second corrective off is sent before a person clears the problem."""
+    rig = Rig()
+    rig.ready()
+    rig.relay_follows = False  # the device does not act on the off: it is lost
+    rig.relay(Relay.ON)
+    assert rig.relay_offs() == 1
+    rig.advance(3600)
+    assert "stayed on for longer" in rig.logic.problem[-1]
+    assert rig.relay_offs() == 1
+    rig.clear()
+    rig.relay(Relay.OFF)
+    rig.relay(Relay.ON)
+    assert rig.relay_offs() == 2
+    assert rig.impulses == []

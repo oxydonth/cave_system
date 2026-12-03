@@ -19,10 +19,12 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5 and 15.9):
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card.
 3. Tell Home Assistant to reload ``cave_heating``, ``cave_costs`` while costs are or were
-   configured, and ``cave_garage`` when the door's applied copy changed or was removed. A reload
-   of ``cave_garage`` is a start for the door (no impulse for one travel time, rule G6), so an
-   apply that changes only the heating leaves it alone. Without a script token (before
-   ``cave bootstrap``) it says that Home Assistant has to be restarted instead.
+   configured, and ``cave_garage`` while a garage door is or was configured. ``cave_garage``'s
+   reload restarts the door's controller only when the applied copy differs from what runs (a
+   restart is a start for the door: no impulse for one travel time, rule G6), so an apply that
+   changes only the heating leaves the door alone, and a second apply after a reload that failed
+   still takes effect. Without a script token (before ``cave bootstrap``) it says that Home
+   Assistant has to be restarted instead.
 
 The applied copies are written one after the other, each atomically. An interruption between
 them (Ctrl-C, a full disk) can leave a new heating with the old costs; running
@@ -242,25 +244,20 @@ def _apply(ctx: Context) -> int:
     elif had_costs:
         costs.store_applied(ctx, None)
         outcome.costs = "removed: there is no cave/costs.yaml any more"
-    garage_changed = False
     if garage_bytes is not None:
-        garage_changed = garage.store_applied(ctx, garage_bytes)
-        outcome.garage = "updated" if garage_changed else "unchanged (already up to date)"
+        stored_garage = garage.store_applied(ctx, garage_bytes)
+        outcome.garage = "updated" if stored_garage else "unchanged (already up to date)"
     elif had_garage:
-        garage_changed = garage.store_applied(ctx, None)
+        garage.store_applied(ctx, None)
         outcome.garage = "removed: there is no cave/garage.yaml any more"
 
     _regenerate_dashboard(ctx, outcome)
     outcome.home_assistant = _reload(ctx, outcome)
     if cost_bytes is not None or had_costs:
         outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_costs")
-    if garage_changed:
+    if garage_bytes is not None or had_garage:
+        # The integration restarts the door only for a copy that differs from what runs.
         outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_garage")
-    elif garage_bytes is not None:
-        outcome.home_assistant += (
-            "; cave_garage not reloaded, its applied copy is unchanged (a reload would make the "
-            "door wait one travel time)"
-        )
 
     ctx.say(f"Applied copy:    {outcome.applied}")
     if outcome.costs:

@@ -90,7 +90,7 @@ All belong to one device, "Garage door". The entity IDs are fixed (concept secti
 |---|---|
 | `cover.cave_garage_door` | The door, device class `garage`. `closed` while the contact says closed, `open` for anything else (open, stopped on the way, moving: the contact cannot tell), `opening` or `closing` only within the travel time of this system's own impulse, unknown while the contact is not known. Offers open; close only with a light barrier; never stop. Attributes `light_barrier`, `blocked_until` and `blocked_by` (`travel_time`, `start` or `reconnected`) while no impulse can be sent, `last_command`, `last_command_by` (`person` or `arrival`), `last_command_at`, `last_refusal` and `last_refusal_at`. |
 | `switch.cave_garage_arrival_opening` | Arrival opening. Only with an `arrival` block. Off after the install, stored in `.storage/cave_garage.arrival_opening` at every change before it takes effect, written directly so that a failed write is seen: switching on then fails and stays off, switching off is off at once and removes the file if it cannot write it. Off whenever that file cannot be read, off after `cave restore`, because `cave backup` leaves the file out, and the file is removed when the configuration has no `arrival` block, so that a rule added later starts off. |
-| `binary_sensor.cave_garage_problem` | On while a problem stands (G2, G7); attributes `messages` and `since`. While it is on, nothing is carried out and the door does not open on arrival. It stays on across a restart until a person clears it, and so does the check of an impulse that a reload or a restart interrupted, which is then decided after the start. A state file that cannot be read is a problem itself. |
+| `binary_sensor.cave_garage_problem` | On while a problem stands (G2, G7); attributes `messages` and `since`. While it is on, nothing is carried out and the door does not open on arrival. It stays on across a restart until a person clears it, and so does the check of an impulse that a reload or a restart interrupted, which is then decided after the start and, if it fails, says that what the door did is not known. A state file that cannot be read is a problem itself. |
 | `button.cave_garage_clear_problem` | A person has looked at the door and clears the problem. |
 
 A command that is refused fails with its reason, which the dashboard shows as the frontend's
@@ -102,7 +102,7 @@ message and in the card; the reasons are in `translations/en.json` under `except
 |---|---|
 | `cover.open_cover`, `cover.close_cover` on `cover.cave_garage_door` | A person's command, under the rules below. |
 | `cave_garage.clear_problem` | What the button does. |
-| `cave_garage.reload` | Reads the applied copy again; an invalid one fails the call and the running configuration stays. A reload is a start: no impulse for one travel time (G6). `./cave apply` calls it. |
+| `cave_garage.reload` | Reads the applied copy again; an invalid one fails the call and the running configuration stays. A copy that reads the same as what runs changes nothing; any other restarts the door's controller, which is a start: no impulse for one travel time (G6). `./cave apply` calls it on every run in a home with a garage door. |
 
 ## The rules
 
@@ -124,10 +124,13 @@ The rules of concept section 13.3, as this integration keeps them (`logic.py`, t
 - **G6** After a start of Home Assistant or of the integration, and after every time the Shelly
   became reachable again, no impulse for one travel time. Nothing asked before is carried out.
 - **G7** A relay that switches on without this system's command, that is still on when this
-  system sends its own off 2.5 s after the on (the Shelly's own off after one second should
-  have come by then), or that stays on longer than `relay_on_max`, raises the problem, and the
-  system switches it off; an off is no impulse. After each impulse the system sends the relay's
-  off itself. What this cannot see, as the device tests show (concept section 13.3, G7):
+  system sends its own off 2.5 s after the relay reported on (the Shelly's own off after one
+  second should have come by then), or that stays on longer than `relay_on_max`, raises the
+  problem. After each impulse the system sends the relay's off itself. Beyond that it sends one
+  corrective off for a relay that is on when it should not be, none while a problem stood
+  already when the relay came on, and no second one until a person has cleared the problem: an
+  off is no impulse for the opener, but a Shelly with "automatic on" switches on again after
+  every off. What this cannot see, as the device tests show (concept section 13.3, G7):
   - the relay on when power returns, "Turn ON" or "Match input" (with the door closed; the
     simulated device's assumed factory value), together with the auto-off: the relay is on
     only at the Shelly's start, before Home Assistant is connected again, so the opener gets an
@@ -142,6 +145,8 @@ The rules of concept section 13.3, as this integration keeps them (`logic.py`, t
     the relay while Home Assistant is connected;
   - no auto-off: seen at the system's own off, but while Home Assistant is stopped or has lost
     the Shelly between the on and the off, nothing ends the pulse until it is seen;
+  - automatic on: the on after the system's off is seen and answered by no further off, so the
+    relay holds the opener's input after one impulse of the Shelly's own;
   - the access point, Bluetooth, Matter and the password: not seen at all.
 
   That is why the guide has every setting tried on the table.
@@ -192,7 +197,8 @@ the door, even if a round trip then does not open it either.
 switched off and on away from home, with the VPN connected while away and without it; a round
 trip with the car connected throughout; whether the phone joins the Wi-Fi before the door
 comes into view; and every Shelly setting of G7 tried on the table, among them the relay's state
-when power returns (a power cut with the door closed must not move it) and the auto-off.
+when power returns (a power cut with the door closed must not move it), the auto-off, and
+that "automatic on" is off (after the relay is switched off it must stay off).
 
 ## Notifications
 
@@ -213,11 +219,14 @@ problem: this integration notifies it at once itself.
 
 `.storage/cave_garage.state`: a standing problem, when the door left closed and whether that
 was notified, when the arrival rule last opened, and the check of an impulse that is not yet
-decided (stored before the impulse goes out). `.storage/cave_garage.arrival_opening`: the
+decided (its save gets one second's head start before the impulse goes out, no more: a disk that
+hangs does not hold the impulse back, and an impulse whose rules no longer hold when it would go
+out, because a problem arose meanwhile, is not sent and counts as sent). `.storage/cave_garage.arrival_opening`: the
 switch. Both are written at every change, directly and not through Home Assistant's own storage
 helper, which logs a failed write and carries on, and moves a damaged file aside as if it were
-missing. A state that cannot be stored is logged as an error; a damaged state file is a standing
-problem.
+missing. The state is written one save at a time, each with the state as it is when it writes, so a
+slow write cannot put back an older state. A state that cannot be stored, and a damaged state
+file, are standing problems. Each write syncs the file and its directory to the disk.
 
 **An entity ID that is taken.** A heating room whose id is `garage` makes
 `binary_sensor.cave_garage_problem` too (and one whose id is `costs` makes

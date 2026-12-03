@@ -12,6 +12,7 @@ time (G6). A reload of the integration is a start too.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -67,6 +68,9 @@ from .schema import ConfigError, GarageConfig, load_file
 _LOGGER = logging.getLogger(__package__)
 
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
+# How long an impulse waits for the save of its check before it goes out all the same: the
+# impulse must leave no later than a moment after it was decided (G1, G2), whatever the disk does.
+SAVE_WAIT_BEFORE_IMPULSE: Final = 1.0
 ISSUE_KIND_PREFIX: Final = "refused_kind_"
 
 type CaveGarageConfigEntry = ConfigEntry[GarageRuntime | None]
@@ -131,6 +135,10 @@ def load_switch(path: Path) -> bool:
     return isinstance(loaded.data, dict) and loaded.data.get("on") is True
 
 
+class ImpulseDroppedError(Exception):
+    """An impulse that was decided but not sent: a problem arose before it went out."""
+
+
 class GarageRuntime:
     """The garage door's controller for one config entry."""
 
@@ -147,6 +155,8 @@ class GarageRuntime:
         self._state_path = storage_path(hass, STATE_STORAGE_KEY)
         self._switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
         self._unsub_stop: CALLBACK_TYPE | None = None
+        # One save at a time, each writing the state as it is when it writes (G2).
+        self._save_lock = asyncio.Lock()
         self.logic = GarageLogic(
             config,
             self._now(),
@@ -331,6 +341,8 @@ class GarageRuntime:
         self._reschedule()
         self._changed()
         error = await self._carry_out(actions)
+        if isinstance(error, ImpulseDroppedError):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="impulse_dropped")
         if error is not None:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -393,8 +405,32 @@ class GarageRuntime:
     async def _carry_out(self, actions: list[Action]) -> Exception | None:
         """Carry out actions in order; returns the error of an impulse that failed."""
         failed: Exception | None = None
-        for action in actions:
-            if isinstance(action, Impulse):
+        for index, action in enumerate(actions):
+            following = actions[index + 1] if index + 1 < len(actions) else None
+            if isinstance(action, Save) and isinstance(following, Impulse):
+                # The save of the impulse's check gets a moment's head start, no more: a disk
+                # that hangs must not hold the impulse back (G2).
+                save = self.hass.async_create_task(self._save(), f"{DOMAIN} save")
+                try:
+                    await asyncio.wait_for(asyncio.shield(save), SAVE_WAIT_BEFORE_IMPULSE)
+                except TimeoutError:
+                    _LOGGER.warning(
+                        "The garage door's state was not stored within %s s; the impulse goes "
+                        "out all the same",
+                        SAVE_WAIT_BEFORE_IMPULSE,
+                    )
+            elif isinstance(action, Impulse):
+                if not self.logic.impulse_still_allowed():
+                    # A problem arose while the impulse waited: it is not sent (G2), and
+                    # counts as sent for G1.
+                    _LOGGER.warning(
+                        "The impulse to %s the garage door was not sent: a problem arose before "
+                        "it went out",
+                        action.kind,
+                    )
+                    self._apply(self.logic.impulse_dropped(self._now()))
+                    failed = ImpulseDroppedError()
+                    continue
                 failed = await self._impulse(action)
             elif isinstance(action, RelayOff):
                 await self._relay_off()
@@ -429,18 +465,29 @@ class GarageRuntime:
         return None
 
     async def _save(self) -> None:
-        try:
-            await self.hass.async_add_executor_job(
-                storage.write, self._state_path, STATE_STORAGE_KEY, self.logic.stored().to_dict()
-            )
-        except OSError as err:
-            # The state in memory stands; only a restart would lose it.
-            _LOGGER.error(
-                "The garage door's state cannot be stored in %s (%s): a standing problem or a "
-                "pending check would not outlast a restart",
-                self._state_path,
-                err,
-            )
+        """Write the state as it is when this save gets its turn: saves never overtake each
+        other, so a slow first write cannot put back an older state (G2)."""
+        async with self._save_lock:
+            try:
+                await self.hass.async_add_executor_job(
+                    storage.write,
+                    self._state_path,
+                    STATE_STORAGE_KEY,
+                    self.logic.stored().to_dict(),
+                )
+            except OSError as err:
+                _LOGGER.error(
+                    "The garage door's state cannot be stored in %s (%s): a standing problem "
+                    "or a pending check would not outlast a restart",
+                    self._state_path,
+                    err,
+                )
+                failed = True
+            else:
+                failed = False
+        if failed:
+            # A standing problem of its own, so that a person looks (G2).
+            self._apply(self.logic.storage_failed(self._now()))
 
     async def _relay_off(self) -> None:
         try:

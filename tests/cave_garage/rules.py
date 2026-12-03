@@ -5,7 +5,10 @@ impulse switches the relay on (reported back at once, like a device's push), the
 auto-off switches it off after one second, and the door moves as the opener's sequence says,
 so that the contact follows. Every action the rules answer with is kept, so a test can count
 the impulses exactly (``impulses``) and read the notifications (``notified``). The Shelly
-switches its relay off by itself one second after it went on (``auto_off``), as rule G7 asks.
+switches its relay off by itself one second after it went on (``auto_off``), as rule G7 asks;
+with ``auto_on`` it switches it on again one second after every off, as a Shelly with
+"automatic on" does. ``relay_ons`` counts every time the relay closed: the impulses the opener
+got, whoever caused them.
 """
 
 from __future__ import annotations
@@ -68,7 +71,11 @@ class Rig:
         self.door_moves = True  # False: locked
         self.relay_follows = True  # the Shelly reports the relay's on and off
         self.auto_off = True  # the Shelly switches the relay off after one second
+        self.auto_on = False  # the Shelly switches the relay on again after every off
         self._auto_off_at: float | None = None
+        self._auto_on_at: float | None = None
+        self._relay_on = False
+        self.relay_ons = 0
         self._door_done: float | None = None
         self._take(self.logic.start())
 
@@ -78,12 +85,30 @@ class Rig:
         self.actions += actions
         for action in actions:
             if isinstance(action, Impulse) and self.relay_follows:
-                # The device pushes the relay's on at once; the door starts to move.
-                self.actions += self.logic.relay_update(self.now, Relay.ON, available=True)
-                if self.auto_off:
-                    self._auto_off_at = self.now + 1
-                self._door_impulse()
+                self._device_on()
+            elif isinstance(action, RelayOff) and self.relay_follows:
+                self._device_off()
         return actions
+
+    def _device_on(self) -> None:
+        """The relay closes (the device pushes its on at once): one impulse for the opener."""
+        if self._relay_on:
+            return
+        self._relay_on = True
+        self.relay_ons += 1
+        if self.auto_off:
+            self._auto_off_at = self.now + 1
+        self._take(self.logic.relay_update(self.now, Relay.ON, available=True))
+        self._door_impulse()
+
+    def _device_off(self) -> None:
+        if not self._relay_on:
+            return
+        self._relay_on = False
+        self._auto_off_at = None
+        if self.auto_on:
+            self._auto_on_at = self.now + 1
+        self._take(self.logic.relay_update(self.now, Relay.OFF, available=True))
 
     def _door_impulse(self) -> None:
         if not self.door_moves:
@@ -118,7 +143,12 @@ class Rig:
         """Let ``seconds`` pass, calling ``tick`` at every wakeup on the way."""
         target = self.now + seconds
         while True:
-            times = [self.logic.next_wakeup(self.now), self._door_done, self._auto_off_at]
+            times = [
+                self.logic.next_wakeup(self.now),
+                self._door_done,
+                self._auto_off_at,
+                self._auto_on_at,
+            ]
             due = [time for time in times if time is not None and time <= target]
             if not due:
                 break
@@ -130,15 +160,16 @@ class Rig:
     def _tick(self) -> None:
         if self._auto_off_at is not None and self.now >= self._auto_off_at:
             self._auto_off_at = None
-            self.actions += self.logic.relay_update(self.now, Relay.OFF, available=True)
+            self._device_off()
+        if self._auto_on_at is not None and self.now >= self._auto_on_at:
+            self._auto_on_at = None
+            self._device_on()
         if self._door_done is not None and self.now >= self._door_done:
             # The real door closes a little before the configured travel time ends.
             self._door_done = None
             self.door = "closed"
             self.actions += self.logic.contact_update(self.now, Contact.CLOSED, available=True)
-        actions = self._take(self.logic.tick(self.now))
-        if any(isinstance(action, RelayOff) for action in actions) and self.relay_follows:
-            self.actions += self.logic.relay_update(self.now, Relay.OFF, available=True)
+        self._take(self.logic.tick(self.now))
 
     # --- what Home Assistant reports ----------------------------------------------------------
 
@@ -157,7 +188,10 @@ class Rig:
         self.actions += self.logic.contact_update(self.now, contact, available=available)
 
     def relay(self, relay: Relay, *, available: bool = True) -> None:
-        self.actions += self.logic.relay_update(self.now, relay, available=available)
+        """Home Assistant reports the relay (it switched by itself, or a report came late)."""
+        if available:
+            self._relay_on = relay is Relay.ON
+        self._take(self.logic.relay_update(self.now, relay, available=available))
 
     def started(self) -> None:
         self.actions += self.logic.home_assistant_started(self.now)

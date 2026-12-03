@@ -1,8 +1,9 @@
 """The services of concept section 13.5, registered once when the integration is set up.
 
-``cave_garage.reload`` reads the applied copy again (``./cave apply`` calls it); an invalid file
-fails the call and the running configuration stays. A reload is a start: the door takes no
-impulse for one travel time afterwards (G6). ``cave_garage.clear_problem`` is what the button
+``cave_garage.reload`` reads the applied copy again (``./cave apply`` calls it on every run);
+an invalid file fails the call and the running configuration stays. A copy that reads the same
+as the running configuration changes nothing; any other is a start: the door takes no impulse
+for one travel time afterwards (G6). ``cave_garage.clear_problem`` is what the button
 does. Opening and closing are the cover's own services.
 """
 
@@ -47,6 +48,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key="reload_failed",
                 translation_placeholders={"errors": " ".join(result.errors)},
             )
+        running = entry.runtime_data.config if entry.runtime_data is not None else None
+        if result.config == running:
+            # The same configuration runs already: a reload would only be a start, after which
+            # the door waits one travel time (G6). `./cave apply` calls this on every run.
+            return
         await hass.config_entries.async_reload(entry.entry_id)
 
     async def clear_problem(call: ServiceCall) -> None:

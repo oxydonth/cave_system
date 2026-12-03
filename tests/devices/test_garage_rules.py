@@ -392,7 +392,9 @@ async def test_garage_restart_sends_nothing(garage: GarageRig, device: str, vari
     await rig.hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
     # The phone is home, the car connected: everything an arrival needs, but no arrival.
     rig.hass.states.async_set(CAR, "on")
-    # A restart of the integration (Home Assistant's own restart is end to end, tests/e2e).
+    # A restart of the integration (Home Assistant's own restart is end to end, tests/e2e): a
+    # changed applied copy, which the reload restarts the controller for.
+    rig.write({**NO_BARRIER, "open_alert_after": 300})
     await rig.hass.services.async_call("cave_garage", "reload", blocking=True)
     await rig.hass.async_block_till_done()
     assert await refused(rig) in ("waiting", "not_closed")

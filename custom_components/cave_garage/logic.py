@@ -19,9 +19,12 @@ Which rule each part keeps is said where it is kept. In short:
 * G6: a start, and every time the Shelly becomes reachable again, block impulses for one travel
   time. Nothing asked before is kept.
 * G7: a relay that switches on without this system's command, that is still on when this
-  system sends its own off (``OFF_AFTER``, after the Shelly's own auto-off of one second should
-  have come), or that stays on longer than ``relay_on_max``, raises the problem, and the off is
-  sent. An off is no impulse: the opener reacts to its input closing.
+  system sends its own off (``OFF_AFTER`` after the relay's own report of on, when the Shelly's
+  auto-off of one second should have come), or that stays on longer than ``relay_on_max``,
+  raises the problem. Besides the off after each impulse, the system sends one corrective off
+  for such a relay, and no second one before a person has cleared the problem: an off is no
+  impulse for the opener, but a Shelly that switches itself on again after an off ("automatic
+  on") turns every off into one.
 * G8: the notifications, each with a key the runtime turns into a notification id.
 * G9: closing only with a light barrier; opening by command only while a named phone is at home;
   the arrival entity, the phones and their kinds are judged by the runtime (``usable``,
@@ -215,6 +218,9 @@ class _Check:
     kind: Kind
     sent_at: float
     due: float
+    # Found in the stored state at a start: interrupted by a stop, so the contact found after it
+    # does not say what the door did right after the impulse.
+    restored: bool = False
 
 
 @dataclass(slots=True)
@@ -296,13 +302,20 @@ class GarageLogic:
         if stored.check is not None:
             kind, sent_at, due = stored.check
             self.check = _Check(
-                "open" if kind == "open" else "close", sent_at, max(due, now + self.travel)
+                "open" if kind == "open" else "close",
+                sent_at,
+                max(due, now + self.travel),
+                restored=True,
             )
         # G7: the window in which a relay "on" is this system's own, and the running "on".
         self._relay_expected_until: float | None = None
         self._relay_on_since: float | None = None
         self._relay_on_reported = False
         self._off_due: float | None = None
+        # Whether a problem stood when the relay last came on, and whether the one corrective
+        # off allowed between two clearings by a person has been sent (G7).
+        self._problem_before_on = False
+        self._corrective_off_sent = False
         # G2 and G7: the standing problem; it outlasts a restart.
         self.problem: list[str] = list(stored.problem)
         self.problem_since = stored.problem_since if stored.problem else None
@@ -468,19 +481,24 @@ class GarageLogic:
         if self.relay is Relay.ON and previous is not Relay.ON:
             self._relay_on_since = now
             self._relay_on_reported = False
+            self._problem_before_on = bool(self.problem)
             expected = self._relay_expected_until
             if expected is not None and now <= expected:
                 self._relay_expected_until = None
+                if self._off_due is not None:
+                    # The 1.5 s grace for the Shelly's own off counts from its report of on,
+                    # which may come late, not from the command.
+                    self._off_due = max(self._off_due, now + OFF_AFTER.total_seconds())
             else:
                 self._raise(
                     now,
                     "The Shelly's relay switched on without a command from this system, so it "
                     "may have given the opener an impulse of its own. Check the Shelly's "
                     "settings (rule G7): the input detached, the relay off when power returns, "
-                    "no schedule, script or action.",
+                    "no automatic on, no schedule, script or action.",
                 )
-                # An off is no impulse, and frees the opener's input.
-                self._out.append(RelayOff())
+                if not self._problem_before_on:
+                    self._corrective_off()
         elif self.relay is not Relay.ON:
             self._relay_on_since = None
         return self._drain()
@@ -631,7 +649,33 @@ class GarageLogic:
         if self.problem:
             self.problem = []
             self.problem_since = None
+            self._corrective_off_sent = False
             self._out += [Dismiss(NOTIFY_PROBLEM), Save()]
+        return self._drain()
+
+    def impulse_still_allowed(self) -> bool:
+        """Asked right before an impulse that waited for its save goes out: no problem has been
+        raised meanwhile (G2)."""
+        return not self.problem
+
+    def impulse_dropped(self, now: float) -> list[Action]:
+        """An impulse that was decided but not sent, because a problem arose before it went out.
+        It counts as sent for G1 (the block stays); its check is dropped, since the door got
+        nothing to do."""
+        self.check = None
+        self._off_due = None
+        self._relay_expected_until = None
+        self._out.append(Save())
+        return self._drain()
+
+    def storage_failed(self, now: float) -> list[Action]:
+        """What has to outlast a restart cannot be stored: a standing problem, so that a person
+        looks before the door moves on what a restart would have forgotten (G2)."""
+        self._raise(
+            now,
+            "The garage door's state cannot be stored, so a standing problem or the check of an "
+            "impulse would not outlast a restart. Look at the disk of the server.",
+        )
         return self._drain()
 
     # --- time ---------------------------------------------------------------------------------
@@ -649,11 +693,12 @@ class GarageLogic:
                 # The Shelly's own off after one second should have come by now (G7).
                 self._raise(
                     now,
-                    f"The Shelly's relay was still on {OFF_AFTER.total_seconds():g} s after the "
-                    "impulse, so it does not switch itself off after one second. Check its "
+                    f"The Shelly's relay was still on {OFF_AFTER.total_seconds():g} s after it "
+                    "reported on, so it does not switch itself off after one second. Check its "
                     "auto-off (rule G7): without it, the relay stays on whenever this system "
                     "cannot send its own off.",
                 )
+            # The off after each impulse (G7), once per impulse.
             self._out.append(RelayOff())
         if (
             self.relay is Relay.ON
@@ -668,7 +713,8 @@ class GarageLogic:
                 f"{config.relay_on_max.total_seconds():g} s, so it may hold the opener's input. "
                 "Check that the Shelly switches off by itself after one second (rule G7).",
             )
-            self._out.append(RelayOff())
+            if not self._problem_before_on:
+                self._corrective_off()
         check = self.check
         if check is not None and now >= check.due:
             self.check = None
@@ -735,6 +781,15 @@ class GarageLogic:
         # Stored before the impulse goes out, so that a restart in between keeps the check.
         self._out += [Save(), Impulse(kind, by)]
 
+    def _corrective_off(self) -> None:
+        """One off for a relay that is on when it should not be, and no second one before a
+        person has cleared the problem: a Shelly that switches itself on again after an off
+        would otherwise give the opener an impulse after every off (G7)."""
+        if self._corrective_off_sent:
+            return
+        self._corrective_off_sent = True
+        self._out.append(RelayOff())
+
     def _raise(self, now: float, message: str) -> None:
         if message in self.problem:
             return
@@ -760,6 +815,19 @@ class GarageLogic:
         )
 
     def _check_failed_text(self, check: _Check) -> str:
+        sent = self._format_time(check.sent_at)
+        if check.restored:
+            found = {
+                Contact.CLOSED: "said closed",
+                Contact.NOT_CLOSED: "said not closed",
+                Contact.UNKNOWN: "could not be read",
+            }[self.contact]
+            return (
+                f"The check of the command to {check.kind} the garage door at {sent} was "
+                "interrupted by a stop of Home Assistant or of this integration, and after the "
+                f"start the contact {found}: it is not known what the door did after the "
+                "impulse (rule G2)."
+            )
         if self.contact is Contact.UNKNOWN:
             what = "could not be read when the check was due, so it is not known what the door did"
         elif check.kind == "open":
@@ -774,7 +842,6 @@ class GarageLogic:
                 "have been moving and stopped, something may be in its way, or the contact may "
                 "be wrong (wire broken, magnet shifted)"
             )
-        sent = self._format_time(check.sent_at)
         return (
             f"The command to {check.kind} the garage door at {sent} did not do what it should: "
             f"the contact {what} (rule G2)."

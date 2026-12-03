@@ -71,24 +71,44 @@ class FakeRelay(SwitchEntity):
         self.fail: str | None = None
         self.on_impulse: Callable[[], None] | None = None
         self._cancel: Callable[[], None] | None = None
+        # A Shelly with "automatic on": switches the relay on again this long after every off.
+        self.auto_on: float | None = None
+        self.closed = 0  # every time the relay closed, whoever closed it: impulses
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         if self.fail is not None:
             raise HomeAssistantError(self.fail)
         self.on_commands += 1
-        self._attr_is_on = True
-        self.async_write_ha_state()
+        self._close()
         if self.on_impulse is not None:
             self.on_impulse()
         if self.auto_off is not None:
             self.cancel_timer()
             self._cancel = async_call_later(self.hass, self.auto_off, self._off)
 
+    def _close(self) -> None:
+        if not self._attr_is_on:
+            self.closed += 1
+        self._attr_is_on = True
+        self.async_write_ha_state()
+
+    def _open(self) -> None:
+        was_on = self._attr_is_on
+        self._attr_is_on = False
+        self.async_write_ha_state()
+        if was_on and self.auto_on is not None:
+            self.cancel_timer()
+            self._cancel = async_call_later(self.hass, self.auto_on, self._on_again)
+
+    @callback
+    def _on_again(self, _now: Any) -> None:
+        self._cancel = None
+        self._close()
+
     @callback
     def _off(self, _now: Any) -> None:
         self._cancel = None
-        self._attr_is_on = False
-        self.async_write_ha_state()
+        self._open()
 
     def cancel_timer(self) -> None:
         if self._cancel is not None:
@@ -97,15 +117,17 @@ class FakeRelay(SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.off_commands += 1
-        self._attr_is_on = False
-        self.async_write_ha_state()
+        self._open()
 
     def set_available(self, available: bool) -> None:
         self._attr_available = available
         self.async_write_ha_state()
 
     def switch_on_by_itself(self) -> None:
-        self._attr_is_on = True
+        self._close()
+
+    def switch_off_now(self) -> None:
+        self._attr_is_on = False
         self.async_write_ha_state()
 
 

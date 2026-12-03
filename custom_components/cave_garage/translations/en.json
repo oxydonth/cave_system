@@ -85,6 +85,9 @@
     }
   },
   "exceptions": {
+    "impulse_dropped": {
+      "message": "The impulse was not sent: a problem arose before it went out. It counts as sent: no further impulse for one travel time."
+    },
     "impulse_failed": {
       "message": "The impulse was not confirmed by the Shelly ({error}). It counts as sent: no further impulse for one travel time, and the door's contact shows what happened."
     },

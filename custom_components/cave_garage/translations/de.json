@@ -85,6 +85,9 @@
     }
   },
   "exceptions": {
+    "impulse_dropped": {
+      "message": "Der Impuls wurde nicht gesendet: bevor er hinausging, ist ein Problem aufgetreten. Er gilt als gesendet: für eine Laufzeit kein weiterer Impuls."
+    },
     "impulse_failed": {
       "message": "Der Shelly hat den Impuls nicht bestätigt ({error}). Er gilt als gesendet: für eine Laufzeit kein weiterer Impuls, und der Kontakt des Tors zeigt, was geschah."
     },

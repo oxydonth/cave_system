@@ -6,8 +6,12 @@ Every test in which an impulse could be sent counts the relay's ``turn_on`` comm
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
+import time
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +23,9 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.cave_garage import storage
 from custom_components.cave_garage.const import DOMAIN
 from tests.cave_garage.fakes import (
     BASE,
@@ -249,7 +254,9 @@ async def test_a_problem_is_notified_kept_across_a_restart_and_cleared_by_a_pers
     # A notification carries a text and nothing that could move the door.
     for call in garage.notified:
         assert set(call.data) == {"title", "message", "notification_id", "copy"}
-    # A reload is a start: the problem stays, and the UI is shown it again without a phone copy.
+    # A reload with a changed file is a start: the problem stays, and the UI is shown it again
+    # without a phone copy.
+    garage.write({**BASE, "open_alert_after": 300})
     await hass.services.async_call(DOMAIN, "reload", blocking=True)
     await garage.advance(21)
     assert state(hass, PROBLEM) == "on"
@@ -605,6 +612,7 @@ async def test_a_reload_within_an_impulse_sends_its_off_and_keeps_its_check(
     garage.relay.auto_off = None  # the off can only be the system's
     await garage.async_start(BASE)
     await garage.open()
+    garage.write({**BASE, "open_alert_after": 300})  # a changed file: the controller restarts
     await hass.services.async_call(DOMAIN, "reload", blocking=True)
     await hass.async_block_till_done()
     assert garage.relay.off_commands == 1
@@ -614,7 +622,7 @@ async def test_a_reload_within_an_impulse_sends_its_off_and_keeps_its_check(
     assert problem is not None
     assert problem.state == "on"
     assert len(problem.attributes["messages"]) == 1
-    assert "still said closed" in problem.attributes["messages"][0]
+    assert "was interrupted by a stop" in problem.attributes["messages"][0]
     assert garage.relay.on_commands == 1
 
 
@@ -632,3 +640,151 @@ async def test_an_entity_that_did_not_get_its_id_raises_a_repair_notice(
     }
     assert ir.async_get(hass).async_get_issue(DOMAIN, "entity_id_taken_garage_door") is None
     assert garage.relay.on_commands == 0
+
+
+# --- Round 2 of the review --------------------------------------------------------------------
+
+
+async def test_a_reload_of_an_unchanged_file_changes_nothing(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    """``./cave apply`` calls the reload on every run; an unchanged file restarts nothing, so the
+    door does not wait one travel time after it (G6), and a changed one does."""
+    await garage.async_start(BASE)
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await hass.async_block_till_done()
+    await garage.open()  # at once: no start, no wait
+    assert garage.relay.on_commands == 1
+    garage.contact(closed=False)
+    await garage.advance(21)
+    garage.contact(closed=True)
+    garage.write({**BASE, "open_alert_after": 300})
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_waiting"
+    assert garage.relay.on_commands == 1
+
+
+def _gate(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[Any]]:
+    """The first state write waits for the returned event; every write is recorded."""
+    gate = threading.Event()
+    writes: list[Any] = []
+    real = storage.write
+
+    def write(path: Any, key: str, data: Any) -> None:
+        writes.append(data)
+        if len(writes) == 1 and key == "cave_garage.state":
+            gate.wait(10)
+        real(path, key, data)
+
+    monkeypatch.setattr("custom_components.cave_garage.storage.write", write)
+    return gate, writes
+
+
+async def _spin(rounds: int = 50) -> None:
+    """Let the loop run without waiting for the executor (``async_block_till_done`` would)."""
+    for _ in range(rounds):
+        await asyncio.sleep(0)
+    await asyncio.to_thread(time.sleep, 0.05)
+    for _ in range(rounds):
+        await asyncio.sleep(0)
+
+
+async def test_two_saves_close_together_store_the_newer_state(
+    hass: HomeAssistant, garage: Garage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The contact leaves closed and the relay switches on by itself in the same instant (as a
+    Shelly whose relay follows its input pushes them), the first write is the slower: the file
+    ends with the problem, not with the state before it (G2)."""
+    await garage.async_start(BASE)
+    gate, writes = _gate(monkeypatch)
+    garage.contact(closed=False)  # a save: when the door left closed
+    await _spin()
+    assert len(writes) == 1  # the first write hangs
+    garage.relay.switch_on_by_itself()  # a save: the problem
+    await _spin()
+    assert len(writes) == 1  # the second waits for the first, and does not overtake it
+    gate.set()
+    await hass.async_block_till_done()
+    assert garage.stored("cave_garage.state")["problem"]
+    assert garage.relay.on_commands == 0
+
+
+async def test_a_hanging_disk_does_not_hold_the_impulse_back(
+    hass: HomeAssistant, garage: Garage, freezer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The save of the impulse's check gets one second; then the impulse goes out (G2)."""
+    await garage.async_start(BASE)
+    gate, _writes = _gate(monkeypatch)
+    command = hass.async_create_task(garage.open())
+    await _spin()
+    assert garage.relay.on_commands == 0  # the save has its moment
+    freezer.tick(timedelta(seconds=1.1))
+    async_fire_time_changed(hass)
+    await _spin()
+    assert garage.relay.on_commands == 1  # out, although the disk still hangs
+    gate.set()
+    await command
+    await hass.async_block_till_done()
+    assert garage.stored("cave_garage.state")["check"] is not None
+
+
+async def test_an_impulse_that_waited_is_dropped_when_a_problem_arose_meanwhile(
+    hass: HomeAssistant, garage: Garage, freezer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await garage.async_start(BASE)
+    gate, _writes = _gate(monkeypatch)
+    command = hass.async_create_task(garage.open())
+    await _spin()
+    garage.relay.switch_on_by_itself()  # within the impulse's window: counted as its own...
+    garage.relay.switch_off_now()
+    garage.relay.switch_on_by_itself()  # ...but a second on is not: a problem
+    await _spin()
+    assert state(hass, PROBLEM) == "on"
+    freezer.tick(timedelta(seconds=1.1))
+    async_fire_time_changed(hass)
+    await _spin()
+    gate.set()
+    with pytest.raises(HomeAssistantError) as caught:
+        await command
+    assert caught.value.translation_key == "impulse_dropped"
+    await hass.async_block_till_done()
+    assert garage.relay.on_commands == 0  # the system's own impulse never went out
+
+
+async def test_a_state_that_cannot_be_written_is_a_standing_problem(
+    hass: HomeAssistant, garage: Garage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await garage.async_start(BASE)
+
+    def full_disk(*args: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("custom_components.cave_garage.storage.write", full_disk)
+    garage.contact(closed=False)  # a save
+    await hass.async_block_till_done()
+    problem = hass.states.get(PROBLEM)
+    assert problem is not None
+    assert problem.state == "on"
+    assert "cannot be stored" in problem.attributes["messages"][0]
+    assert len(problem.attributes["messages"]) == 1
+    assert garage.relay.on_commands == 0
+
+
+async def test_a_relay_with_automatic_on_gets_no_endless_offs(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    """A Shelly with "automatic on" and no auto-off switches on again after every off. The
+    system's regular off after its impulse is followed by one on of the Shelly's own, and
+    then no further off: two impulses in all, not one every second (G7)."""
+    garage.relay.auto_off = None
+    garage.relay.auto_on = 1.0
+    await garage.async_start(BASE)
+    await garage.open()
+    await garage.advance(120)
+    assert garage.relay.on_commands == 1
+    assert garage.relay.off_commands == 1  # the regular off at 2.5 s
+    assert garage.relay.closed == 2  # the system's impulse and the Shelly's own
+    assert state(hass, PROBLEM) == "on"
