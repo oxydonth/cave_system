@@ -90,7 +90,7 @@ class CalculatorRoom(CostsEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.runtime.calc_room = self._names()[option]
-        self.runtime.refresh()
+        self.runtime.notify()
 
 
 class CalculatorChange(CostsEntity, SelectEntity):
@@ -104,4 +104,4 @@ class CalculatorChange(CostsEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.runtime.calc_change = option
-        self.runtime.refresh()
+        self.runtime.notify()

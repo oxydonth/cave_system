@@ -3,7 +3,7 @@ model with a known truth (work package 28)."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 from functools import cache
 from typing import Any
@@ -15,8 +15,9 @@ from cave_sim.season import Schedule, Season, Weather
 from custom_components.cave_costs import calculator as calc
 from custom_components.cave_costs import counters, estimate, model
 from custom_components.cave_costs.calculator import Question
+from custom_components.cave_costs.ledger import Ledger
 
-from .seasons import ROOM, TZ, Run, config, read, winter
+from .seasons import OFFSET, ROOM, TZ, Run, config, count, monthly, read, table_outdoor, winter
 
 NOW = datetime(2026, 5, 1, 12, tzinfo=TZ)
 DEC_1 = datetime(2025, 12, 1, 10, tzinfo=TZ)
@@ -112,7 +113,8 @@ def test_the_answer_is_the_factor_times_the_changed_degree_hours_with_the_fits_r
     assert answer.basis == "raw"
     # Without a price, no euros, and it says why.
     assert answer.euros is None
-    assert answer.not_priced == f"no price covers {WINTER[0]} to {WINTER[1]}"
+    assert answer.not_priced is not None
+    assert answer.not_priced.startswith(f"no price covers {WINTER[0]} to 2026-04-")
 
 
 def test_no_change_changes_nothing() -> None:
@@ -377,3 +379,104 @@ def test_shorter_comfort_hours_are_taken_at_the_edges_of_the_comfort_time() -> N
     longer = calc._comfort_hours_change(records, keys, 1.5, TZ)
     # 05:00 (next to 06:00) whole, then half of 22:00.
     assert longer == pytest.approx(4.0 + 0.5 * 4.0)
+
+
+# --- round 1 of the review -----------------------------------------------------------------------
+
+
+def local_readings(*days: tuple[int, int, int]) -> list[datetime]:
+    return [datetime(y, m, d, 10, tzinfo=TZ) for y, m, d in days]
+
+
+def test_90_calendar_days_across_the_spring_clock_change_are_90_days() -> None:
+    """1 January to 1 April at 10:00 is 90 calendar days, though only 89 days and 23 hours pass
+    (the clock goes forward on 29 March 2026); the readings are stored in UTC as at home."""
+    run = read(
+        ordinary(), times=local_readings((2026, 1, 1), (2026, 2, 1), (2026, 3, 1), (2026, 4, 1))
+    )
+    assert run.ledger.readings[0].time.tzinfo is not None
+    assert run.ledger.readings[0].time.utcoffset() == timedelta(0)
+    answer = ask(run, calc.COMFORT_TEMPERATURE, -1, start=date(2026, 1, 1), end=date(2026, 4, 1))
+    assert answer.answered, answer.missing
+    assert answer.radiators["living_window"]["days"] == 90.0
+
+
+def test_89_calendar_days_across_the_autumn_clock_change_are_89_days() -> None:
+    """1 October to 29 December is 89 calendar days, though 89 days and an hour pass (the clock
+    goes back on 25 October 2025): refused; to 30 December, 90 days, answered."""
+    short = read(
+        ordinary(),
+        times=local_readings((2025, 10, 1), (2025, 10, 31), (2025, 11, 30), (2025, 12, 29)),
+    )
+    answer = ask(
+        short, calc.COMFORT_TEMPERATURE, -1, start=date(2025, 10, 1), end=date(2025, 12, 31)
+    )
+    assert not answer.answered
+    assert "covering 89.0 days" in answer.missing[0]
+    full = read(
+        ordinary(),
+        times=local_readings((2025, 10, 1), (2025, 10, 31), (2025, 11, 30), (2025, 12, 30)),
+    )
+    answer = ask(
+        full, calc.COMFORT_TEMPERATURE, -1, start=date(2025, 10, 1), end=date(2025, 12, 31)
+    )
+    assert answer.answered, answer.missing
+
+
+def test_an_end_without_a_start_is_refused_with_its_reason() -> None:
+    run = read(ordinary())
+    answer = calc.calculate(
+        run.config,
+        run.chains,
+        run.hours,
+        Question(calc.COMFORT_TEMPERATURE, -1, None, None, date(2026, 1, 31)),
+        NOW,
+        TZ,
+    )
+    assert not answer.answered
+    assert answer.missing == [
+        "the period ends on 2026-01-31 but has no first day: give the first day (from) too, "
+        "or neither for the default period"
+    ]
+
+
+def test_a_season_across_two_billing_periods_is_priced_day_by_day() -> None:
+    """Reference date 31 December, a bill for 2025, and the default season from 1 July 2025 to
+    30 June 2026: October to December priced at the bill as read, January to April at it
+    provisionally (rule K4), so euros of the weaker kind, provisional."""
+    season = ordinary()
+    cfg = config(
+        reference_date="12-31",
+        radiators=RATED,
+        bills=[
+            {
+                "from": "2025-01-01",
+                "to": "2025-12-31",
+                "price_per_unit": "0.09",
+                "base_share": "100",
+                "heating_total": "500",
+            }
+        ],
+    )
+    turn = datetime(2026, 1, 1, tzinfo=TZ)
+    at_turn = season.display(turn, OFFSET)
+    ledger = Ledger()
+    for instant in monthly(season):
+        after = instant > turn
+        value = season.display(instant, OFFSET) - (at_turn if after else 0)
+        extra = {"reference_value": Fraction(at_turn)} if instant.month == 1 else {}
+        stored = instant.astimezone(UTC)
+        outcome = ledger.record(
+            cfg, "living_window", stored, Fraction(value), "dashboard", now=stored, tz=TZ, **extra
+        )
+        assert outcome.status == "recorded", outcome.reason
+    chains = model.chains(cfg, ledger, TZ)
+    hours = {ROOM: count(season, table_outdoor(cfg)).hours[ROOM]}
+    later = datetime(2026, 8, 1, tzinfo=TZ)
+    answer = calc.calculate(cfg, chains, hours, Question(calc.COMFORT_TEMPERATURE, -1), later, TZ)
+    assert answer.answered, answer.missing
+    assert answer.period == (date(2025, 7, 1), date(2026, 6, 30))
+    assert answer.not_priced is None
+    assert answer.euros_kind == "provisional"
+    assert answer.units is not None
+    assert answer.euros == pytest.approx(answer.units * 0.09, abs=0.02)

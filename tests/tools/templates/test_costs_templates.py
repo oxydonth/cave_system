@@ -199,6 +199,6 @@ async def test_the_days_and_the_calculator_render_before_and_after(
         "**comfort temperature -1.0 K**, living_room rooms or room, 2025-10-01 to 2026-04-30:"
     )
     assert " rated units (from " in answered[1]
-    assert answered[2] == "No euros: no price covers 2025-10-01 to 2026-04-30."
+    assert answered[2].startswith("No euros: no price covers 2025-10-01 to 2026-04-01 (")
     assert answered[3] == "The range covers only the spread of the fit. What the model leaves out:"
     assert answered[4].startswith("- The outdoor temperature is the table's long-term")

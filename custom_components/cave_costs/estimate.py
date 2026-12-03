@@ -150,6 +150,9 @@ class Interval:
     days_raw: dict[date, int]
     days_rated: dict[date, int] | None
     problem: str | None = None
+    local_days: float = 0.0
+    """The interval's length in calendar days of the home's time zone (wall-clock time), so that
+    readings at 10:00 on 1 January and 1 April are 90 days apart across the clock change."""
 
     @property
     def fitted(self) -> bool:
@@ -158,7 +161,10 @@ class Interval:
 
     @property
     def length_days(self) -> float:
-        return (self.end - self.start) / timedelta(days=1)
+        return self.local_days
+
+
+type IntervalCache = dict[tuple[object, ...], "Interval"]
 
 
 def intervals(
@@ -166,29 +172,56 @@ def intervals(
     hours: Mapping[int, Hour] | None,
     table: Outdoor,
     tz: tzinfo,
+    *,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
 ) -> list[Interval]:
-    """Every interval between two neighbouring readings of a radiator, distributed (K7)."""
+    """Every interval between two neighbouring readings of a radiator, distributed (K7).
+
+    With ``cache``, an interval that ends at or before ``settled`` (the start of the counters'
+    running hour: no earlier hour changes again) is computed once and reused while its readings
+    and units stay the same; the cache belongs to one applied configuration."""
     found: list[Interval] = []
     for before, after in pairwise(radiator_chain.readings):
         raw, rated = radiator_chain.units(before.at, after.at)
+        key: tuple[object, ...] = (
+            radiator_chain.radiator.id,
+            before.at,
+            after.at,
+            before.value,
+            after.value,
+            raw,
+            rated,
+            id(hours),
+        )
+        stable = cache is not None and settled is not None and after.at <= settled
+        if stable and cache is not None and key in cache:
+            found.append(cache[key])
+            continue
         measured = weights(before.at, after.at, hours, table, tz)
+        local_days = (
+            after.at.astimezone(tz).replace(tzinfo=None)
+            - before.at.astimezone(tz).replace(tzinfo=None)
+        ) / timedelta(days=1)
         if raw is None:
             problems = [
                 step.problem for step in radiator_chain.between(before.at, after.at) if step.problem
             ]
-            found.append(
-                Interval(
-                    before.at,
-                    after.at,
-                    None,
-                    None,
-                    measured.total if measured.covered else 0.0,
-                    DISTRIBUTED if measured.covered else DEGREE_DAYS,
-                    {},
-                    None,
-                    problems[0] if problems else "the units of this interval are not known",
-                )
+            computed = Interval(
+                before.at,
+                after.at,
+                None,
+                None,
+                measured.total if measured.covered else 0.0,
+                DISTRIBUTED if measured.covered else DEGREE_DAYS,
+                {},
+                None,
+                problems[0] if problems else "the units of this interval are not known",
+                local_days,
             )
+            found.append(computed)
+            if stable and cache is not None:
+                cache[key] = computed
             continue
         if measured.total > 0:
             parts = measured.by_day
@@ -196,18 +229,20 @@ def intervals(
         else:
             parts = measured.time_by_day
             how = EVENLY
-        found.append(
-            Interval(
-                before.at,
-                after.at,
-                raw,
-                rated,
-                measured.total if measured.covered else 0.0,
-                how,
-                spread(raw, parts),
-                spread(rated, parts) if rated is not None else None,
-            )
+        computed = Interval(
+            before.at,
+            after.at,
+            raw,
+            rated,
+            measured.total if measured.covered else 0.0,
+            how,
+            spread(raw, parts),
+            spread(rated, parts) if rated is not None else None,
+            local_days=local_days,
         )
+        found.append(computed)
+        if stable and cache is not None:
+            cache[key] = computed
     return found
 
 
@@ -280,7 +315,9 @@ class Days:
     rated: dict[date, int] | None = field(default_factory=dict)
     how: dict[date, set[str]] = field(default_factory=dict)
     unknown: set[date] = field(default_factory=set)
-    """Days of an interval whose units are not known (a reference-date value is missing)."""
+    """Days with a part that is not estimated: in an interval whose units are not known (a
+    reference-date value is missing), or after the last reading without a factor or without the
+    heating's hours. Such a day has no figure, even where another part of it is estimated."""
     first: date | None = None
     """The day of the first reading: before it, there is no estimate."""
     fit: Fit | None = None
@@ -302,6 +339,9 @@ def radiator_days(
     table: Outdoor,
     now: datetime,
     tz: tzinfo,
+    *,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
 ) -> Days:
     """Every day of a radiator from its first reading up to ``now`` (rule K7)."""
     result = Days()
@@ -310,7 +350,7 @@ def radiator_days(
         result.rated = None
         return result
     result.first = readings[0].at.astimezone(tz).date()
-    found = intervals(radiator_chain, hours, table, tz)
+    found = intervals(radiator_chain, hours, table, tz, cache=cache, settled=settled)
     for interval in found:
         if interval.raw is None:
             day = interval.start.astimezone(tz).date()
@@ -331,6 +371,9 @@ def radiator_days(
                 "no estimate after the last reading yet: it needs an interval between two "
                 "readings with known degree-hours"
             )
+            # The days after the last reading are not estimated, so neither is the whole of the
+            # day of that reading: only its part before the reading is.
+            result.unknown.update(weights(last, now, hours, table, tz).time_by_day)
         else:
             measured = weights(last, now, hours, table, tz)
             for day in measured.time_by_day:

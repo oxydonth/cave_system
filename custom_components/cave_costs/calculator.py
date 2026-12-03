@@ -196,7 +196,11 @@ def _hour_keys(intervals: Sequence[estimate.Interval]) -> list[int]:
 
 
 def _comfort_hours_change(
-    records: Mapping[int, Hour], keys: Sequence[int], amount: float, tz: tzinfo
+    records: Mapping[int, Hour],
+    keys: Sequence[int],
+    amount: float,
+    tz: tzinfo,
+    by_day: dict[date, float] | None = None,
 ) -> float:
     """The change of degree-hours when each day's comfort hours are ``amount`` hours longer
     (eco hours next to comfort ones become comfort) or shorter (the reverse)."""
@@ -207,7 +211,7 @@ def _comfort_hours_change(
     lengthen = amount > 0
     take_from, take_to = ("eco", "comfort") if lengthen else ("comfort", "eco")
     change = 0.0
-    for day_keys in days.values():
+    for day, day_keys in days.items():
         other = [k for k in day_keys if records[k].reasons.get(take_to, (0.0, 0.0))[0] > 0]
         candidates = [k for k in day_keys if records[k].reasons.get(take_from, (0.0, 0.0))[0] > 0]
         if not other or not candidates:
@@ -228,7 +232,10 @@ def _comfort_hours_change(
             if old_target is None or new_target is None or out is None:
                 continue
             taken = min(hours, left)
-            change += taken * (_positive(new_target - out) - _positive(old_target - out))
+            step = taken * (_positive(new_target - out) - _positive(old_target - out))
+            change += step
+            if by_day is not None:
+                by_day[day] = by_day.get(day, 0.0) + step
             left -= taken
     return change
 
@@ -283,6 +290,30 @@ def _changed(
     return base, base + _away_days_change(records, keys, question.amount, tz)
 
 
+def _changes_by_day(
+    question: Question, records: Mapping[int, Hour], keys: Sequence[int], tz: tzinfo
+) -> dict[date, float]:
+    """The change of degree-hours per local day, so that each day is priced at its own price
+    (rule K4). Days away are the period's mean change of a day, spread evenly over its days."""
+    found: dict[date, float] = {}
+    change = question.change
+    if change in _TEMPERATURE_REASON:
+        shift = {_TEMPERATURE_REASON[change]: question.amount}
+        for key in keys:
+            record = records.get(key)
+            if record is not None:
+                day = hour_start(key).astimezone(tz).date()
+                difference = _hour_degree_hours(record, shift) - _hour_degree_hours(record, {})
+                found[day] = found.get(day, 0.0) + difference
+        return found
+    if change == COMFORT_HOURS:
+        _comfort_hours_change(records, keys, question.amount, tz, found)
+        return found
+    days = sorted({hour_start(key).astimezone(tz).date() for key in keys if key in records})
+    total = _away_days_change(records, keys, question.amount, tz)
+    return {day: total / len(days) for day in days} if days else {}
+
+
 def _is_setback(question: Question) -> bool:
     if question.change in (ECO_TEMPERATURE, AWAY_TEMPERATURE):
         return question.amount < 0
@@ -322,6 +353,12 @@ def calculate(
     )
     if question.start is not None and question.end is None:
         start, end = question.start, now.astimezone(tz).date()
+    if question.start is None and question.end is not None:
+        answer.missing.append(
+            f"the period ends on {question.end} but has no first day: give the first day "
+            "(from) too, or neither for the default period"
+        )
+        return answer
     if end < start:
         answer.missing.append(f"the period's end {end} lies before its start {start}")
         return answer
@@ -367,6 +404,7 @@ def calculate(
     answer.basis = "rated" if rated else "raw"
     total = low = high = read = base_all = changed_all = 0.0
     real = seen = 0.0
+    parts: list[tuple[float, float, dict[date, float]]] = []
     for radiator_chain, records, fitted, found_fit in chosen:
         factor_and_spread = found_fit.factor(rated)
         assert factor_and_spread is not None  # noqa: S101  (rated checked above)
@@ -374,6 +412,7 @@ def calculate(
         keys = _hour_keys(fitted)
         base, changed = _changed(question, records, keys, tz)
         difference = changed - base
+        parts.append((factor, spread, _changes_by_day(question, records, keys, tz)))
         units = factor * difference
         bounds = sorted(((factor - spread) * difference, (factor + spread) * difference))
         units_read = sum(float((i.rated if rated else i.raw) or 0) for i in fitted)
@@ -405,7 +444,7 @@ def calculate(
     if read > 0:
         answer.percent = _round(total / read * 100, 1)
         answer.percent_range = (_round(low / read * 100, 1), _round(high / read * 100, 1))
-    _price(config, answer, rated, rough, start, end, total, low, high)
+    _price(config, answer, rated, rough, parts)
     if seen and real < seen:
         answer.caveats.append(CAVEAT_OUTDOOR)
     answer.caveats.append(CAVEAT_SETBACK if _is_setback(question) else CAVEAT_WALLS)
@@ -418,29 +457,58 @@ def _price(
     answer: Answer,
     rated: bool,
     rough: Rough | None,
-    start: date,
-    end: date,
-    total: float,
-    low: float,
-    high: float,
+    parts: Sequence[tuple[float, float, Mapping[date, float]]],
 ) -> None:
-    """Euros of the price's kind where a price exists (rule K2: not priced while a scale or
-    factor is unknown, except by the rough scale, which spreads euros over raw units too)."""
-    source = model.consumption_price(config, start, end)
-    if source is not None and rated:
-        price, kind = source.price, source.kind
-    elif source is None and rough is not None and rough.rated == rated:
-        price, kind = rough.price, Kind.ROUGH
-    else:
+    """Euros day by day at each day's price (rule K4: its bill's, else a price whose range
+    covers it, else the newest bill before it; else the rough scale), in the weakest kind of
+    the prices used. Not priced while a scale or factor is unknown, except by the rough scale,
+    which spreads euros over raw units too (rule K2), nor while a day has no price at all."""
+    euros = low = high = Fraction(0)
+    kinds: set[Kind] = set()
+    unknown_factor = False
+    no_price: set[date] = set()
+    for factor, spread, by_day in parts:
+        for day, difference in sorted(by_day.items()):
+            if difference == 0:
+                continue
+            source = model.consumption_price(config, day, day)
+            if source is not None and rated:
+                price, kind = source.price, source.kind
+            elif source is None and rough is not None and rough.rated == rated:
+                price, kind = rough.price, Kind.ROUGH
+            elif source is not None or (rough is not None and rough.rated != rated):
+                unknown_factor = True
+                continue
+            else:
+                no_price.add(day)
+                continue
+            kinds.add(kind)
+            change = Fraction(difference)
+            euros += Fraction(factor) * change * price
+            ends = sorted(
+                (
+                    Fraction(factor - spread) * change * price,
+                    Fraction(factor + spread) * change * price,
+                )
+            )
+            low += ends[0]
+            high += ends[1]
+    if unknown_factor:
+        answer.not_priced = "the scale or rating factor of an allocator is unknown"
+        return
+    if no_price:
+        first, last = min(no_price), max(no_price)
         answer.not_priced = (
-            "the scale or rating factor of an allocator is unknown"
-            if source is not None or (rough is not None and rough.rated != rated)
-            else f"no price covers {start} to {end}"
+            f"no price covers {first}"
+            if first == last
+            else f"no price covers {first} to {last} ({len(no_price)} days with a change)"
         )
         return
-    answer.euros = cents(Fraction(total) * price) / 100
-    answer.euros_range = (
-        cents(Fraction(low) * price) / 100,
-        cents(Fraction(high) * price) / 100,
-    )
-    answer.euros_kind = kind.label
+    if not kinds:
+        answer.euros = 0.0
+        answer.euros_range = (0.0, 0.0)
+        answer.euros_kind = None
+        return
+    answer.euros = cents(euros) / 100
+    answer.euros_range = (cents(low) / 100, cents(high) / 100)
+    answer.euros_kind = max(kinds).label

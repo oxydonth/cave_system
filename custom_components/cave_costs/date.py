@@ -60,4 +60,4 @@ class PeriodEdge(CostsEntity, DateEntity):
             self.runtime.calc_from = value
         else:
             self.runtime.calc_to = value
-        self.runtime.refresh()
+        self.runtime.notify()

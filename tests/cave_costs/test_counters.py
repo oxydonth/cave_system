@@ -150,3 +150,22 @@ def test_a_new_room_begins_when_it_is_first_started() -> None:
     found.advance(T0 + timedelta(hours=3), outdoor())
     assert found.first("bedroom") == T0 + timedelta(hours=2)
     assert found.degree_hours("bedroom") == pytest.approx(20.0)
+
+
+def test_an_hour_is_stored_as_one_short_line_and_read_back_the_same() -> None:
+    """The storage holds plain strings, about 60 bytes an hour, so that a room-year is well under
+    a megabyte and Home Assistant can encode it away from the event loop."""
+    found = continuous(T0 + timedelta(hours=5))
+    stored = found.to_json()
+    lines = list(stored["hours"][ROOM].values())
+    assert all(isinstance(line, str) for line in lines)
+    assert max(len(line) for line in lines) < 100
+    again = Counters.from_json(json.loads(json.dumps(stored)))
+    for key, record in found.hours[ROOM].items():
+        assert again.hours[ROOM][key].encode() == record.encode()
+        assert again.hours[ROOM][key].reason_hours("comfort") == pytest.approx(
+            record.reason_hours("comfort")
+        )
+    # A closed hour is encoded once; the hour still running is encoded anew.
+    first = stored["hours"][ROOM][str(counters.hour_key(T0))]
+    assert found.to_json()["hours"][ROOM][str(counters.hour_key(T0))] is first

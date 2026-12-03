@@ -21,7 +21,7 @@ from typing import Any, Final
 from . import model
 from .const import BASE, HOME
 from .counters import Hour
-from .estimate import HOW_TEXT, Days, radiator_days
+from .estimate import HOW_TEXT, Days, IntervalCache, radiator_days
 from .ledger import Ledger, day_start, number_text
 from .model import Chain, Figure, Kind, Part, Rough
 from .money import cents, distribute, euros_text
@@ -498,6 +498,8 @@ def build(
     weeks: tuple[date | None, date | None] = (None, None),
     extra_problems: list[str] | None = None,
     hours: Mapping[str, Mapping[int, Hour]] | None = None,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
 ) -> Report:
     """Everything the entities show, as of ``now``; ``hours`` are the counters' records per room
     (concept section 15.7), from which the estimate's days come."""
@@ -513,7 +515,7 @@ def build(
                 report.costs[(scope, name)] = Shown(None, {"period": None, "kind": None})
             continue
         _period_report(config, chains, period, name, rough, tz, report)
-    _estimates(config, chains, hours or {}, rough, now, tz, report)
+    _estimates(config, chains, hours or {}, rough, now, tz, report, cache, settled)
     if rough is None and config.advance is not None:
         for (scope, _name), shown in report.costs.items():
             if scope == HOME:
@@ -567,12 +569,16 @@ def _day_figure(
         rated_total: Fraction | None = Fraction(0)
         day = first
         while day <= last:
-            if found is None or day not in found.raw:
+            if found is None or day not in found.raw or day in found.unknown:
                 reason = f"{names[radiator_id]} has no estimate for {day}"
                 if found is not None and found.first is None:
                     reason = f"{names[radiator_id]} has no readings yet"
                 elif found is not None and found.first is not None and day < found.first:
                     reason = f"{names[radiator_id]} has no readings before {found.first}"
+                elif found is not None and day in found.unknown:
+                    reason = f"{names[radiator_id]} has no estimate for all of {day}" + (
+                        f": {found.problems[0]}" if found.problems else ""
+                    )
                 if reason not in figure.missing:
                     figure.missing.append(reason)
                 raw_total = rated_total = None
@@ -637,6 +643,8 @@ def _estimates(
     now: datetime,
     tz: tzinfo,
     report: Report,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
 ) -> None:
     """Units and euros of today, yesterday, this week and last week, estimated (rule K7)."""
     names = {radiator.id: radiator.name for radiator in config.radiators}
@@ -644,7 +652,7 @@ def _estimates(
         room = config.room(radiator.room)
         records = None if room is None or room.own else hours.get(radiator.room)
         report.days[radiator.id] = radiator_days(
-            chains[radiator.id], records, config.outdoor, now, tz
+            chains[radiator.id], records, config.outdoor, now, tz, cache=cache, settled=settled
         )
     base_where = "per room by floor area" if config.areas_known else "for the flat only"
     today = now.astimezone(tz).date()
@@ -733,7 +741,7 @@ def _days_list(days: Mapping[str, Days], radiator_ids: list[str], today: date) -
         for radiator_id in radiator_ids:
             radiator = days[radiator_id]
             values = radiator.rated if rated and radiator.rated is not None else radiator.raw
-            if day not in values or total is None:
+            if day not in values or day in radiator.unknown or total is None:
                 total = None
                 continue
             total += values[day]

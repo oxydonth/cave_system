@@ -342,3 +342,27 @@ def test_a_missing_reference_date_value_leaves_its_days_unknown() -> None:
     assert date(2025, 12, 15) in days.unknown
     assert date(2025, 12, 15) not in days.raw
     assert days.problems
+
+
+def test_settled_intervals_are_computed_once_and_give_the_same_days() -> None:
+    """Intervals that end before the counters' running hour never change again; they are kept,
+    and the days come out the same as computed afresh."""
+    run = read(season("ordinary"))
+    now = run.times[-1] + timedelta(days=3)
+    settled = run.times[-2]
+    cache: estimate.IntervalCache = {}
+    first = estimate.radiator_days(
+        run.chain, run.records, run.config.outdoor, now, TZ, cache=cache, settled=settled
+    )
+    assert len(cache) == len(run.times) - 2  # not the last interval, which ends after settled
+    again = estimate.radiator_days(
+        run.chain, run.records, run.config.outdoor, now, TZ, cache=cache, settled=settled
+    )
+    plain = estimate.radiator_days(run.chain, run.records, run.config.outdoor, now, TZ)
+    assert first.raw == again.raw == plain.raw
+    assert first.how == plain.how
+    cached = next(iter(cache.values()))
+    found = estimate.intervals(
+        run.chain, run.records, run.config.outdoor, TZ, cache=cache, settled=settled
+    )
+    assert found[0] is cached

@@ -68,10 +68,6 @@ class Observed:
         return cls(reason, target, comfort, eco, away)
 
 
-def _round(value: float) -> float:
-    return round(value, 5)
-
-
 @dataclass(slots=True)
 class Hour:
     """One room's record of one hour; durations in hours, temperatures in °C."""
@@ -121,29 +117,38 @@ class Hour:
             entry[0] += hours
             entry[1] += state.target * hours
 
-    def to_json(self) -> list[Any]:
-        return [
-            _round(self.degree_hours),
-            _round(self.on),
-            _round(self.seen),
-            _round(self.outdoor_sum),
-            _round(self.real),
-            {key: [_round(a), _round(b)] for key, (a, b) in self.reasons.items()},
-            {key: [_round(a), _round(b)] for key, (a, b) in self.setpoints.items()},
-        ]
+    def encode(self) -> str:
+        """One compact line: ``dh on seen outdoor_sum real|reason hours target_hours,...|setpoint
+        hours value_hours,...``; a few dozen bytes an hour instead of a nested structure."""
+
+        def pairs(values: Mapping[str, list[float]]) -> str:
+            return ",".join(f"{key} {_number(a)} {_number(b)}" for key, (a, b) in values.items())
+
+        head = " ".join(
+            _number(value)
+            for value in (self.degree_hours, self.on, self.seen, self.outdoor_sum, self.real)
+        )
+        return f"{head}|{pairs(self.reasons)}|{pairs(self.setpoints)}"
 
     @classmethod
-    def from_json(cls, data: Any) -> Hour:
-        degree_hours, on, seen, outdoor_sum, real, reasons, setpoints = data
-        return cls(
-            float(degree_hours),
-            float(on),
-            float(seen),
-            float(outdoor_sum),
-            float(real),
-            {key: [float(a), float(b)] for key, (a, b) in reasons.items()},
-            {key: [float(a), float(b)] for key, (a, b) in setpoints.items()},
-        )
+    def decode(cls, text: str) -> Hour:
+        head, reasons, setpoints = text.split("|")
+        degree_hours, on, seen, outdoor_sum, real = (float(part) for part in head.split())
+
+        def pairs(part: str) -> dict[str, list[float]]:
+            found: dict[str, list[float]] = {}
+            for item in filter(None, part.split(",")):
+                key, a, b = item.split()
+                found[key] = [float(a), float(b)]
+            return found
+
+        return cls(degree_hours, on, seen, outdoor_sum, real, pairs(reasons), pairs(setpoints))
+
+
+def _number(value: float) -> str:
+    """A number in at most five decimals, without trailing zeros."""
+    text = f"{value:.5f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
 
 
 class Counters:
@@ -154,6 +159,8 @@ class Counters:
         self.last: dict[str, Observed] = {}
         self.until: datetime | None = None
         self._totals: dict[str, list[float]] = {}
+        self._encoded: dict[str, dict[int, str]] = {}
+        """Closed hours already encoded: an hour before ``until``'s hour never changes again."""
 
     # --- what the sensors show ------------------------------------------------------------------
 
@@ -215,13 +222,25 @@ class Counters:
     # --- storage --------------------------------------------------------------------------------
 
     def to_json(self) -> dict[str, Any]:
+        """A snapshot to store: plain strings only, so that Home Assistant can encode it away
+        from the event loop. Closed hours are encoded once and reused."""
+        current = hour_key(self.until) if self.until else None
+        hours: dict[str, dict[str, str]] = {}
+        for room, records in self.hours.items():
+            cache = self._encoded.setdefault(room, {})
+            encoded: dict[str, str] = {}
+            for key in sorted(records):
+                text = cache.get(key)
+                if text is None:
+                    text = records[key].encode()
+                    if current is not None and key < current:
+                        cache[key] = text
+                encoded[str(key)] = text
+            hours[room] = encoded
         return {
             "until": self.until.isoformat() if self.until else None,
             "last": {room: state.to_json() for room, state in self.last.items()},
-            "hours": {
-                room: {str(key): record.to_json() for key, record in sorted(hours.items())}
-                for room, hours in self.hours.items()
-            },
+            "hours": hours,
         }
 
     @classmethod
@@ -235,7 +254,7 @@ class Counters:
             room: Observed.from_json(state) for room, state in (data.get("last") or {}).items()
         }
         for room, hours in (data.get("hours") or {}).items():
-            records = {int(key): Hour.from_json(value) for key, value in hours.items()}
+            records = {int(key): Hour.decode(value) for key, value in hours.items()}
             counters.hours[room] = records
             counters._totals[room] = [
                 sum(record.degree_hours for record in records.values()),

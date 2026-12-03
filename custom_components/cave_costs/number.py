@@ -66,4 +66,4 @@ class CalculatorAmount(CostsEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.runtime.calc_amount = value
-        self.runtime.refresh()
+        self.runtime.notify()

@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 from typing import Any
 
@@ -147,8 +147,10 @@ def read(
     ledger = Ledger()
     for instant in chosen:
         value = season.display(instant, OFFSET) + (extra(instant) if extra else 0)
+        # Stored as the integration stores it: in UTC.
+        stored = instant.astimezone(UTC)
         outcome = ledger.record(
-            cfg, RADIATOR, instant, Fraction(value), "dashboard", now=instant, tz=TZ
+            cfg, RADIATOR, stored, Fraction(value), "dashboard", now=stored, tz=TZ
         )
         assert outcome.status == "recorded", outcome.reason
     out = (source or (lambda s, c: table_outdoor(c)))(season, cfg)
