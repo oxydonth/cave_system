@@ -247,3 +247,27 @@ def test_a_send_that_cannot_start_its_thread_does_not_raise(ctx, monkeypatch):
 
     assert not sent.delivered
     assert "no thread could be started" in (sent.error or "")
+
+
+# ------------------------------------------------------------------ the test receiver itself
+def test_the_receiver_leaves_no_thread_behind_once_closed(ctx, alert_endpoint):
+    """The receiver's handler thread still closes the connection after the client has its
+    answer. Closing the receiver waits for it: a thread left running fails the next check of
+    Home Assistant's test plugin (a teardown error in test_watch.py, December 2026). The handler
+    is slowed down after its answer, so that the thread is certainly still there when the test
+    closes the receiver."""
+    handler = alert_endpoint.server.RequestHandlerClass
+
+    class SlowToFinish(handler):  # type: ignore[misc,valid-type]
+        def finish(self) -> None:
+            super().finish()
+            time.sleep(0.5)
+
+    alert_endpoint.server.RequestHandlerClass = SlowToFinish
+    ctx.env["CAVE_ALERT_URL"] = alert_endpoint.url
+    before = set(threading.enumerate())
+
+    assert alert.send(ctx, "title", "body").delivered
+    alert_endpoint.close()
+
+    assert [thread.name for thread in set(threading.enumerate()) - before] == []
