@@ -268,6 +268,22 @@ button. A problem, and a door left open, are shown again in the bell after a res
 second push. The Shelly's device can also appear under **Device unavailable** after an hour.
 `custom_components/cave_garage/README.md` lists the notification ids.
 
+What each says, so that you recognise it (… stands for a time or the details):
+
+| When | The message starts |
+|---|---|
+| The arrival rule opened the door | "The garage door was opened because a phone arrived home (…). This system does not close it by itself." |
+| An arrival for which every condition held did not open it | "An arrival did not open the garage door: …", with the reason: a problem that has not been cleared, Home Assistant still starting, the contact or the relay that cannot be read, a running travel time or the wait after a start, a door that is not closed, or the repeat lock |
+| A problem (G2, G7), until a person clears it | What happened, for example "The command to … the garage door at … did not do what it should: …" or "The Shelly's relay switched on without a command from this system, …", then "Until a person has looked at the door and cleared the problem (the button “Clear problem” on the dashboard), no command is carried out and the door does not open on arrival." |
+| The door not closed for longer than `open_alert_after` | "The garage door has not been closed for more than … min (since …). This system never closes it by itself." |
+| The Shelly unreachable for longer than `unreachable_alert_after` | "The garage door's Shelly has not been reachable since …. While it is not, the door is not opened, neither by command nor on arrival." |
+
+Times in these messages are the server's local time. A command refused on the card is not a
+notification: the card's text shows it under **Last refused**. One message can say more than
+happened: an arrival's impulse that a problem stopped in the last moment is still reported as
+opened, while the problem's own notification says why nothing moved
+([the garage door's guide](garage-door.md#what-to-know-afterwards), its known shortcomings).
+
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
 has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so

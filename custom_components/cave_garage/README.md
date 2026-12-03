@@ -1,11 +1,11 @@
 # cave_garage
 
-> **The real door is not connected yet.** This integration is the logic for the garage door of
-> [concept section 13](../../docs/concept.md#13-garage-door). Every green `main` is released to
-> the server, so it ships before the owner's guide (work package 23) exists. Until that guide
-> has been followed, do not add the Shelly to Home Assistant and do not create
-> `cave/garage.yaml`. On a server without that file nothing of the garage door exists: no
-> entity, no card, no notification.
+> **Connect a real door only by [the garage door's guide](../../docs/garage-door.md).** This
+> integration is the logic for the garage door of
+> [concept section 13](../../docs/concept.md#13-garage-door). The guide sets the Shelly up and
+> tries it before it touches the opener, and has the checklist for the real door. Do not add the
+> Shelly to Home Assistant or create `cave/garage.yaml` before the guide says so. On a server
+> without that file nothing of the garage door exists: no entity, no card, no notification.
 
 The reference for the configuration, the entities, the services and the rules. The concept
 (section 13) says why; the guide says in which order a real door is connected.
