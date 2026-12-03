@@ -107,6 +107,8 @@ outdoor_temperatures:            # optional: overrides of the built-in table (co
   months:
     "2026-01": {mean: -2.1}      # one year and month: its real mean ...
     "2026-02": {degree_days: 512.3}   # ... or DWD's degree-days of a station
+  entity: sensor.outdoor_temperature   # optional: for the heating weight (concept 15.7), used
+                                 # while its state is a number; the table otherwise
 
 reminder:                        # optional; `reminder: false` for none
   day: 1                         # 1 to 28, default 1
@@ -181,6 +183,83 @@ configuration.
 - **The monthly information** (rule K6) in units is compared with the radiators' rated units of
   the month; in kWh it is shown beside them, and the month-to-month change of each as a ratio.
 
+## The estimate and the calculator (concept section 15.7, rules K7 and K9)
+
+In `counters.py`, `estimate.py` and `calculator.py`, pure Python like the rest.
+
+**The two counters.** Per room of `heating.yaml` that has a radiator here, the integration reads
+the heating's contracts (concept section 5.2), and nothing else: `sensor.cave_<room>_reason`, the
+target (attribute `temperature` of `climate.cave_<room>`), `number.cave_<room>_comfort_temperature`,
+`number.cave_<room>_eco_temperature` and `number.cave_away_temperature`. While the reason is
+`comfort`, `eco`, `away`, `boost` or `override`, every hour counts as **degree-hours** the target
+minus the outdoor temperature (when positive) and as **hours with radiators wanted on** its
+length; nothing during `summer`, `room_off` and `window`. The outdoor temperature is the state of
+`outdoor_temperatures.entity` while it is a number, else the mean entered for the year and month
+(`months`, a `degree_days` month as the mean it implies), else the table's long-term mean. The
+hours are kept, each with its reasons, targets, schedule temperatures and outdoor temperature, in
+the integration's own storage `.storage/cave_costs.weights`, saved every full hour and at a stop.
+After a restart the time since the last save is counted with the state last seen (the
+thermostats keep their target meanwhile), so a restart neither loses nor double-counts an hour.
+The totals are `sensor.cave_costs_<room>_degree_hours` (K·h) and
+`sensor.cave_costs_<room>_heating_hours` (h), both `total_increasing`, so Home Assistant keeps
+their long-term statistics; they change at every full hour.
+
+**Target, not reading.** The weight uses the room's target, not the thermostat's own reading,
+which sits next to the radiator and reads high while it heats (concept section 3.1). Compared on
+six synthetic winters of the simulators' room model (`sim/cave_sim/season.py`, October to April:
+an ordinary one, another, a restless one with 4 K daily departures, a heavy room, one with a
+fortnight away and a daily window, one 2 K colder than the table), with the table's monthly means
+as the outdoor temperature: the target's estimate missed the model's true daily heat by 10.0 to
+15.7 % of the season's heat (the sum of each day's error), the reading's by 10.4 to 16.4 %, on
+every season a little more; the worst single day 44 to 69 % of its month's mean day by the
+target, 47 to 73 % by the reading. So the target stays. Both are dominated by the weather: with
+the real hourly outdoor temperature (an entity) the target's error falls to 0.9 to 1.8 %, the
+worst day to 4 to 9 % (`tests/cave_costs/test_estimate.py`).
+
+**The estimate** (rule K7). Between two readings of an allocator its units are spread over the
+days by its room's degree-hours, in hundredths of a unit by the largest-remainder method, so the
+days add up to each reading exactly; an interval across an exchange is spread as one, with its
+units summed by rule K5. An interval without degree-hours (the radiators off throughout while
+the allocator counted) is spread evenly over its time and labelled so; one with hours the
+counters have no record of (before they began, or in a room of its own without a thermostat) is
+spread by the table's degree-days and labelled so. Neither enters the fit. **The factor** of an
+allocator is its units over the fitted intervals of the current heating season (1 July to 30
+June) divided by their degree-hours, or over every fitted interval while the season has fewer
+than three; its spread is the spread of the intervals' own ratios, weighted by their
+degree-hours. After the last reading each day is the factor times the day's degree-hours,
+labelled `factor`, until the next reading replaces it. A radiator without readings shows no
+estimate. Everything estimated is of the kind *estimated* (rule K2), or *rough* where the rough
+scale prices it.
+
+**The error to expect.** With the table, a single day's estimate is typically 15 to 25 % off and
+can be off by up to about three quarters of its month's mean day, because a day's heat follows
+its weather and the weight knows only the month's mean; a week much less, and the days of an
+interval add up to its reading exactly. The tests hold every day of each synthetic season within
+80 % of its month's mean day and the season's summed daily error within 18 % of its heat; with an
+outdoor entity within 12 % and 3 %.
+
+**The calculator** (rule K9). The service `cave_costs.calculate`, or the helpers on the view and
+its button, ask: a room's or every room's `comfort_temperature`, `eco_temperature` or
+`away_temperature` changed by some kelvin, `comfort_hours` a day longer or shorter by some hours
+(the eco hours next to comfort ones become comfort, or the reverse), or `away_days`, the home in
+`away` for some days (the mean change of a day, times the days). Over a period, by default the
+last complete heating season with readings, else everything since readings began, it recomputes
+each room's degree-hours hour by hour with the changed targets and the same outdoor temperatures,
+and multiplies the difference by each allocator's factor over the period's intervals. It answers
+in units (rated where every factor is known), in percent of what was read and, where a price
+exists, in euros of that price's kind; the range is the factor plus and minus its spread and
+nothing else. It answers only when every radiator it covers has at least three reading intervals
+with positive degree-hours inside the period, covering at least 90 days together, and otherwise
+says, per radiator, what is missing. A room of its own (no thermostat) is left out and named. The
+answer lists what the model leaves out, the outdoor temperature first where the table's means
+were used, and for a longer or deeper setback that it saves less than its degree-hours say. On
+the synthetic winters a cooler comfort by 1 K came out within 10 % of the room model's true
+saving, a winter 2 K colder than the table made the stated saving 8 to 18 % larger and its real
+monthly means entered made it no larger, and two comfort hours less a day saved less in the model
+than the calculator said (`tests/cave_costs/test_calculator.py`). It computes and writes
+nothing: `tests/fritz_home/test_estimate.py` counts the services the heating receives during a
+calculation, none.
+
 ## Readings (rule K3)
 
 Kept as entered, in the integration's own storage `.storage/cave_costs.readings`, which every
@@ -213,6 +292,11 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `date.cave_costs_week_a`, `date.cave_costs_week_b` | The first day of each week compared | |
 | `select.cave_costs_reading_radiator`, `number.cave_costs_reading_value`, `number.cave_costs_reading_reference_value` | The form: radiator, value, reference-date value | |
 | `button.cave_costs_record_reading`, `button.cave_costs_correct_reading`, `button.cave_costs_confirm_reading` | The form's actions | |
+| `sensor.cave_costs_home_units_<day period>`, `sensor.cave_costs_<room>_units_<day period>` (`<day period>`: `today`, `yesterday`, `this_week` from Monday, `last_week`) | Estimated units (rule K7): rated where every radiator's are known, else raw | `period`, `basis`, `kind` (estimated), `how` (how the days were estimated), `radiators`, `note`, `missing`; `today` also `days`, the last 14 days with their units and how |
+| `sensor.cave_costs_home_cost_<day period>`, `sensor.cave_costs_<room>_cost_<day period>` | Estimated euros, or unknown when not priced | as the other cost sensors; `kind` estimated, or rough by the rough scale, or the base share's where it is weaker |
+| `sensor.cave_costs_<room>_degree_hours`, `sensor.cave_costs_<room>_heating_hours` | The two counters, totals since they began; `total_increasing` | `since`, `room` |
+| `sensor.cave_costs_calculator` | The last answer's change in percent of the units read | the answer as the service returns it |
+| `select.cave_costs_calculator_room`, `select.cave_costs_calculator_change`, `number.cave_costs_calculator_amount`, `date.cave_costs_calculator_from`, `date.cave_costs_calculator_to`, `button.cave_costs_calculate` | The calculator's inputs and its button | |
 
 ## Services
 
@@ -223,6 +307,7 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `cave_costs.confirm_reading` | `radiator` | The held reading counts from now on. |
 | `cave_costs.record_monthly_information` | `month` (`YYYY-MM`), `units` and/or `kwh` | The provider's monthly figure; a second one for the month supersedes the first. |
 | `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |
+| `cave_costs.calculate` | `change` (`comfort_temperature`, `eco_temperature`, `away_temperature`, `comfort_hours`, `away_days`), `amount` (K, hours a day or days; negative is less), optional `room` (default every room), `from`, `to` (default the last complete heating season with readings) | The calculator (rule K9). Returns `status` (answered or refused), `missing`, `period`, `basis`, `units`, `units_range`, `read_units`, `percent`, `percent_range`, `euros`, `euros_range`, `euros_kind`, `not_priced`, `degree_hours`, `degree_hours_changed`, `radiators` (factor, spread, intervals, days per radiator), `excluded`, `caveats`; and shows it in `sensor.cave_costs_calculator`. Changes nothing. |
 
 ## Exchanges
 
@@ -264,5 +349,6 @@ need actions, which `script.cave_notify` does not carry, so the integration send
 
 ## Not yet
 
-The estimate for a single day and the calculator are work package 28, cooling costs work package
-29, readings by radio work package 30.
+Cooling costs are work package 29, readings by radio work package 30. The calculator's period
+helpers cannot be emptied on the view once set; they return to the default when the integration
+reloads (`./cave apply` or a restart), and the service takes any period.

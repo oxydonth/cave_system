@@ -190,17 +190,79 @@ Every figure says what it is (rule K2), from the strongest to the weakest:
 | billed | From the bill you entered. |
 | read | Readings priced at the bill of their period. |
 | provisional | Readings priced at a price that is not their period's bill: an older bill's, or the landlord's or metering company's. |
+| estimated | Units or euros of days, weeks or "today", which no reading covers: from the estimate (section 9). |
 | rough | Spread from the advance payment (section 4). |
 | not priced | No price yet, or the scale or rating factor of an allocator is not known. |
 
 A figure made of parts of different kinds is labelled with the weakest of them. Units are
-**read**: measured between two readings of the same allocator. A month on the view runs from the
-reading that opens it (the first in the ten days from the reminder day) to the one that opens the
-next; the euros of a part month after the newest reading, and of a single day, come with the
-estimate of work package 28.
+**read**: measured between two readings of the same allocator, or **estimated** for the days and
+weeks between them (section 9). A month on the view runs from the reading that opens it (the
+first in the ten days from the reminder day) to the one that opens the next.
 
 The system knows exactly each allocator's value when you read it, the units between two readings,
 the reference date and every bill you entered. It does not know the heat a radiator gave between
 two readings; how the building, the neighbours' flats, the pipes, the sun or an open window
 shared in it; how the allocator treats a lukewarm radiator; or what the price per unit of the
 running period will be (concept section 15.4). An allocator measures temperatures, not heat.
+
+## 9. Days, weeks and "what if"
+
+**What an estimate is.** Readings come once a month, so a day, a week or "today" has none. The
+system knows, from the heating, when each room's radiators were wanted on and at which target,
+and it takes the outdoor temperature from the table of monthly means (or from your entity, see
+below). From that it counts each room's **degree-hours**: per hour, the target minus the outdoor
+temperature while the radiators are wanted on. The units between two readings are then spread
+over the days in proportion to those degree-hours. The days of an interval add up to what you
+read, exactly; after your last reading, each day is estimated from how many units the allocator
+counted per degree-hour so far (its factor), and the next reading replaces that estimate. The
+view's section **Days and weeks** shows today, yesterday, this week and last week per room and
+for the flat, and the flat's last seven days, each figure labelled *estimated*.
+
+**What it is not.** A day's estimate is not a measurement. A day much colder or warmer than its
+month's mean, sun through the window, a party, the neighbours' heating: none of it is in the
+weight, so a single day can be off by half or more; on the room model the system was tested on,
+a typical day was 15 to 25 % off, the worst about 70 % of the month's mean day. A week is closer,
+a month between two readings is exact. Two radiators off for a whole interval while the
+allocator still counted (from the pipes) are spread evenly over its days and say so. A radiator
+without a thermostat of the system, and days before the system counted, are spread by the
+table's degree-days and say so.
+
+**A better outdoor temperature.** With the real values of the months, entered under
+`outdoor_temperatures.months` in `costs.yaml` (DWD's monthly station values; the reference shows
+the format), the estimate and the calculator know each month's real cold. If you add an outdoor sensor one day, name it in `costs.yaml`:
+
+```yaml
+outdoor_temperatures:
+  entity: sensor.outdoor_temperature
+```
+
+Its state is used while it is a number, the table otherwise; on the room model the daily error
+then fell to a few percent.
+
+**The calculator.** In the view's section **Calculator** choose the room (or all rooms), what
+changes and by how much, and optionally the period (left alone: the last complete heating season
+with readings, 1 July to 30 June), then *Calculate*:
+
+| Change | Amount |
+|---|---|
+| Comfort temperature, eco temperature, away temperature | Kelvin; -1 is one degree cooler |
+| Comfort hours a day | Hours; -2 is two comfort hours less a day, at the edges of the comfort time |
+| Days away | Days in `away`, for comparison |
+
+It answers with the difference to what was read, in units, in percent and, where there is a
+price, in euros of that price's kind (provisional, rough, ...), each with a range. It needs, for
+every radiator it covers, at least three reading intervals with heating in them that together
+cover 90 days of the period, so at least three monthly readings and a heating season begun;
+otherwise it says per radiator what is missing. It changes nothing in the heating.
+
+Read its answer with what it lists below it. The range covers only how well the allocator's
+counting followed the degree-hours, not what the model leaves out: the real outdoor temperature
+where the table holds means (a month 2 K colder than its mean makes the saving about 13 % too
+large; entering the real months removes most of it); heat stored in the walls, so a longer
+setback saves less than its degree-hours say, because the room is warmed again afterwards; the
+neighbours' flats; the sun, cooking and people; the allocators' start temperature; the
+building's flow temperature; and that the price per unit depends on the whole building. A
+saving reduces only the consumption share of the bill, not the base share. The often repeated
+"six percent per degree" is a rule of thumb; the calculator's figure is your flat's own.
+
+The same calculation is the service `cave_costs.calculate`, for a script.
