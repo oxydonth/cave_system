@@ -38,6 +38,9 @@ class FormButton(CostsEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         runtime = self.runtime
+        if self.planned.what == "calculate":
+            runtime.async_calculate(runtime.calculator_question())
+            return
         radiator = runtime.form_radiator
         if radiator is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_radiator")

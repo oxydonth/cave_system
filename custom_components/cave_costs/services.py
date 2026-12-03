@@ -1,5 +1,6 @@
 """The services of concept section 15.9: record, correct and confirm a reading, record the
-monthly information, and reload the applied configuration.
+monthly information, reload the applied configuration, and ask the calculator (concept section
+15.7), which answers and changes nothing (rule K1).
 
 A value that rule K3 refuses fails the call with the reason, so the dashboard's form and a
 script both see why; a held value succeeds and says so in the response.
@@ -17,8 +18,10 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+from .calculator import CHANGES, Question
 from .const import (
     DOMAIN,
+    SERVICE_CALCULATE,
     SERVICE_CONFIRM_READING,
     SERVICE_CORRECT_READING,
     SERVICE_RECORD_MONTHLY_INFORMATION,
@@ -37,6 +40,11 @@ ATTR_READING_ID = "reading_id"
 ATTR_MONTH = "month"
 ATTR_UNITS = "units"
 ATTR_KWH = "kwh"
+ATTR_CHANGE = "change"
+ATTR_AMOUNT = "amount"
+ATTR_ROOM = "room"
+ATTR_FROM = "from"
+ATTR_TO = "to"
 
 _VALUE = vol.All(vol.Coerce(float), vol.Range(min=0))
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -56,6 +64,15 @@ CORRECT_SCHEMA = vol.Schema(
         vol.Optional(ATTR_VALUE): _VALUE,
         vol.Optional(ATTR_REFERENCE_VALUE): _VALUE,
         vol.Optional(ATTR_READING_ID): vol.Coerce(int),
+    }
+)
+CALCULATE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CHANGE): vol.In(CHANGES),
+        vol.Required(ATTR_AMOUNT): vol.All(vol.Coerce(float), vol.Range(min=-366, max=366)),
+        vol.Optional(ATTR_ROOM): cv.string,
+        vol.Optional(ATTR_FROM): cv.date,
+        vol.Optional(ATTR_TO): cv.date,
     }
 )
 CONFIRM_SCHEMA = vol.Schema({vol.Required(ATTR_RADIATOR): cv.string})
@@ -173,3 +190,23 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_RECORD_MONTHLY_INFORMATION, monthly, MONTHLY_SCHEMA
     )
     hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
+
+    async def calculate(call: ServiceCall) -> ServiceResponse:
+        runtime = _runtime(hass)
+        return runtime.async_calculate(
+            Question(
+                call.data[ATTR_CHANGE],
+                call.data[ATTR_AMOUNT],
+                call.data.get(ATTR_ROOM),
+                call.data.get(ATTR_FROM),
+                call.data.get(ATTR_TO),
+            )
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_CALCULATE,
+        calculate,
+        CALCULATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )

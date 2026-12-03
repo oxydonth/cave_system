@@ -16,6 +16,11 @@ HEATING_APPLIED_PARTS: Final = ("cave", ".applied", "heating.yaml")
 STORAGE_KEY: Final = f"{DOMAIN}.readings"
 STORAGE_VERSION: Final = 1
 STORAGE_SAVE_DELAY_SECONDS: Final = 1
+# The two counters of concept section 15.7, hour by hour (work package 28): their own storage,
+# saved at least once an hour and when Home Assistant stops.
+WEIGHTS_STORAGE_KEY: Final = f"{DOMAIN}.weights"
+WEIGHTS_STORAGE_VERSION: Final = 1
+WEIGHTS_SAVE_DELAY_SECONDS: Final = 10
 
 # The scope of the figures for the whole flat; no room may take this id.
 HOME: Final = "home"
@@ -36,6 +41,7 @@ SERVICE_CORRECT_READING: Final = "correct_reading"
 SERVICE_CONFIRM_READING: Final = "confirm_reading"
 SERVICE_RECORD_MONTHLY_INFORMATION: Final = "record_monthly_information"
 SERVICE_RELOAD: Final = "reload"
+SERVICE_CALCULATE: Final = "calculate"
 
 # The companion app's notification actions: <prefix><radiator>|<month asked for>.
 ACTION_READING: Final = "CAVE_COSTS_READING:"

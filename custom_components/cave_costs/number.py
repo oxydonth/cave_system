@@ -23,7 +23,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime = entry.runtime_data
-    async_add_entities(FormNumber(runtime, planned) for planned in planned_for(runtime, "number"))
+    async_add_entities(
+        (CalculatorAmount if planned.what == "calculator_amount" else FormNumber)(runtime, planned)
+        for planned in planned_for(runtime, "number")
+    )
 
 
 class FormNumber(CostsEntity, NumberEntity):
@@ -47,3 +50,20 @@ class FormNumber(CostsEntity, NumberEntity):
         else:
             self.runtime.form_reference = value
         self.runtime.refresh()
+
+
+class CalculatorAmount(CostsEntity, NumberEntity):
+    """How much the calculator changes: kelvin, hours a day or days, by the change chosen."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = -366
+    _attr_native_max_value = 366
+    _attr_native_step = 0.5
+
+    @property
+    def native_value(self) -> float:
+        return self.runtime.calc_amount
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.runtime.calc_amount = value
+        self.runtime.notify()

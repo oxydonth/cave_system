@@ -31,6 +31,9 @@
       },
       "confirm_reading": {
         "name": "Confirm the held reading"
+      },
+      "calculate": {
+        "name": "Calculate"
       }
     },
     "date": {
@@ -39,6 +42,12 @@
       },
       "week_b": {
         "name": "Week B starts"
+      },
+      "calculator_from": {
+        "name": "Calculator: period from"
+      },
+      "calculator_to": {
+        "name": "Calculator: period to"
       }
     },
     "number": {
@@ -47,11 +56,27 @@
       },
       "reading_reference_value": {
         "name": "Reference-date value"
+      },
+      "calculator_amount": {
+        "name": "Calculator: by how much"
       }
     },
     "select": {
       "reading_radiator": {
         "name": "Radiator"
+      },
+      "calculator_room": {
+        "name": "Calculator: room"
+      },
+      "calculator_change": {
+        "name": "Calculator: what changes",
+        "state": {
+          "comfort_temperature": "Comfort temperature (K)",
+          "eco_temperature": "Eco temperature (K)",
+          "away_temperature": "Away temperature (K)",
+          "comfort_hours": "Comfort hours a day (h)",
+          "away_days": "Days away (days)"
+        }
       }
     },
     "sensor": {
@@ -109,6 +134,63 @@
       },
       "week_comparison": {
         "name": "Week B against week A"
+      },
+      "home_units_today": {
+        "name": "Units today, estimated"
+      },
+      "home_cost_today": {
+        "name": "Heating costs today, estimated"
+      },
+      "room_units_today": {
+        "name": "{room} units today, estimated"
+      },
+      "room_cost_today": {
+        "name": "{room} heating costs today, estimated"
+      },
+      "home_units_yesterday": {
+        "name": "Units yesterday, estimated"
+      },
+      "home_cost_yesterday": {
+        "name": "Heating costs yesterday, estimated"
+      },
+      "room_units_yesterday": {
+        "name": "{room} units yesterday, estimated"
+      },
+      "room_cost_yesterday": {
+        "name": "{room} heating costs yesterday, estimated"
+      },
+      "home_units_this_week": {
+        "name": "Units this week, estimated"
+      },
+      "home_cost_this_week": {
+        "name": "Heating costs this week, estimated"
+      },
+      "room_units_this_week": {
+        "name": "{room} units this week, estimated"
+      },
+      "room_cost_this_week": {
+        "name": "{room} heating costs this week, estimated"
+      },
+      "home_units_last_week": {
+        "name": "Units last week, estimated"
+      },
+      "home_cost_last_week": {
+        "name": "Heating costs last week, estimated"
+      },
+      "room_units_last_week": {
+        "name": "{room} units last week, estimated"
+      },
+      "room_cost_last_week": {
+        "name": "{room} heating costs last week, estimated"
+      },
+      "degree_hours": {
+        "name": "{room} degree-hours"
+      },
+      "heating_hours": {
+        "name": "{room} hours with radiators on"
+      },
+      "calculator": {
+        "name": "Calculator: change"
       }
     }
   },
@@ -218,6 +300,32 @@
     "reload": {
       "name": "Reload",
       "description": "Reads the applied copy of costs.yaml again. If it is not valid, the running configuration stays in effect."
+    },
+    "calculate": {
+      "name": "Calculate a change",
+      "description": "Answers what a change of the heating would have changed over a past period, in units, percent and, where a price exists, euros, with a range and what the model leaves out. Changes nothing.",
+      "fields": {
+        "change": {
+          "name": "Change",
+          "description": "comfort_temperature, eco_temperature or away_temperature (in K), comfort_hours (hours a day) or away_days (days)."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "By how much: negative is less (cooler, shorter)."
+        },
+        "room": {
+          "name": "Room",
+          "description": "A room's id; every room when left out."
+        },
+        "from": {
+          "name": "From",
+          "description": "The period's first day. Default: the last complete heating season with readings, else everything since readings began."
+        },
+        "to": {
+          "name": "To",
+          "description": "The period's last day. Default: today when only from is given."
+        }
+      }
     }
   }
 }

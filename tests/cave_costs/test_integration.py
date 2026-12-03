@@ -57,7 +57,15 @@ async def test_the_entities_of_a_configuration_and_their_ids(hass: HomeAssistant
     for radiator in ("living_window", "bedroom_wall", "bathroom_towel"):
         assert f"sensor.cave_costs_{radiator}_reading" in entities
     for scope in ("home", "living_room", "bedroom", "bathroom"):
-        for period in ("last_month", "this_period", "previous_period"):
+        for period in (
+            "last_month",
+            "this_period",
+            "previous_period",
+            "today",
+            "yesterday",
+            "this_week",
+            "last_week",
+        ):
             assert f"sensor.cave_costs_{scope}_units_{period}" in entities
             assert f"sensor.cave_costs_{scope}_cost_{period}" in entities
     assert {
@@ -73,8 +81,18 @@ async def test_the_entities_of_a_configuration_and_their_ids(hass: HomeAssistant
         "button.cave_costs_record_reading",
         "button.cave_costs_correct_reading",
         "button.cave_costs_confirm_reading",
+        "sensor.cave_costs_calculator",
+        "select.cave_costs_calculator_room",
+        "select.cave_costs_calculator_change",
+        "number.cave_costs_calculator_amount",
+        "date.cave_costs_calculator_from",
+        "date.cave_costs_calculator_to",
+        "button.cave_costs_calculate",
     } <= set(entities)
-    assert len(entities) == 3 + 4 * 3 * 2 + 12
+    for room in ("living_room", "bedroom", "bathroom"):
+        assert f"sensor.cave_costs_{room}_degree_hours" in entities
+        assert f"sensor.cave_costs_{room}_heating_hours" in entities
+    assert len(entities) == 3 + 4 * 7 * 2 + 3 * 2 + 12 + 7
     # No reading yet: the bill of 2025 cannot be compared, which is no problem.
     assert hass.states.get("sensor.cave_costs_bill_check").state == "not_compared"  # type: ignore[union-attr]
 
