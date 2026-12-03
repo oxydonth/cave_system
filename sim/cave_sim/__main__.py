@@ -112,7 +112,7 @@ async def run(config: Config) -> None:
             started.set()
         else:
             _LOGGER.info("Reconnected; republishing bridge state and device states")
-            home.zigbee.republish_states()
+            home.republish_states()
 
     transport = PahoTransport(
         config.mqtt_host,

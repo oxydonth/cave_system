@@ -42,12 +42,18 @@
         auto_off: true
         auto_off_delay: 1             # seconds
 
+    outdoor_sensor:                   # optional: an outdoor temperature sensor (cave_sim.outdoor)
+      name: Outdoor                   # its device's name; entity: sensor.<object ID>_temperature
+
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
-underscore, which for a Zigbee device is also the start of its entity IDs.
+underscore, which for a Zigbee device is also the start of its entity IDs. The outdoor sensor's
+object ID is its name in lower case, accents dropped, every other run of characters an underscore
+(``object_id_from_name``); it publishes the home's ``outdoor_temperature``.
 """
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -81,6 +87,14 @@ class HomeError(ValueError):
 def device_id_from_name(name: str) -> str:
     """The control-API ID of a device: Zigbee2MQTT's object ID rule applied to its name."""
     return re.sub(r"\s+", "_", name).lower()
+
+
+def object_id_from_name(name: str) -> str:
+    """The outdoor sensor's object ID, the start of its entity ID: the name in lower case,
+    accents dropped, every run of other characters an underscore (``Terrasse Süd`` becomes
+    ``terrasse_sud``)."""
+    text = unicodedata.normalize("NFKD", name.replace("ß", "ss")).encode("ascii", "ignore")
+    return re.sub(r"[^a-z0-9]+", "_", text.decode().lower()).strip("_")
 
 
 def _digest(name: str) -> str:
@@ -173,6 +187,18 @@ class GarageDoorSpec:
 
 
 @dataclass(frozen=True)
+class OutdoorSensorSpec:
+    """The simulated outdoor temperature sensor (concept section 5.7)."""
+
+    name: str = "Outdoor"
+
+    @property
+    def object_id(self) -> str:
+        """The start of its entity ID, ``sensor.<object ID>_temperature``."""
+        return object_id_from_name(self.name)
+
+
+@dataclass(frozen=True)
 class HomeSpec:
     """A whole simulated home."""
 
@@ -181,6 +207,7 @@ class HomeSpec:
     fritzbox: FritzBoxSpec = field(default_factory=FritzBoxSpec)
     zigbee2mqtt: Zigbee2MqttSpec = field(default_factory=Zigbee2MqttSpec)
     garage_door: GarageDoorSpec | None = None
+    outdoor_sensor: OutdoorSensorSpec | None = None
 
     def devices(self) -> list[tuple[RoomSpec, DeviceSpec]]:
         """Every device with its room."""
@@ -371,10 +398,32 @@ def _parse_garage_door(raw: Any) -> GarageDoorSpec:
     )
 
 
+def _parse_outdoor_sensor(raw: Any) -> OutdoorSensorSpec:
+    where = "outdoor_sensor"
+    data = _mapping(raw, where)
+    unknown = set(data) - {"name"}
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    spec = OutdoorSensorSpec(
+        name=_string(data.get("name", OutdoorSensorSpec.name), f"{where}.name")
+    )
+    if not spec.object_id:
+        raise HomeError(f"{where}.name: {spec.name!r} has no letter or digit for an entity ID")
+    return spec
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
-    unknown = set(data) - {"outdoor_temperature", "fritzbox", "zigbee2mqtt", "rooms", "garage_door"}
+    known = {
+        "outdoor_temperature",
+        "outdoor_sensor",
+        "fritzbox",
+        "zigbee2mqtt",
+        "rooms",
+        "garage_door",
+    }
+    unknown = set(data) - known
     if unknown:
         raise HomeError(f"home: unknown keys {sorted(unknown)}")
     rooms_raw = data.get("rooms", [])
@@ -419,6 +468,11 @@ def parse_home(raw: Any) -> HomeSpec:
         garage_door=(
             _parse_garage_door(data["garage_door"]) if data.get("garage_door") is not None else None
         ),
+        outdoor_sensor=(
+            _parse_outdoor_sensor(data["outdoor_sensor"])
+            if data.get("outdoor_sensor") is not None
+            else None
+        ),
     )
     _check_unique(home)
     return home
@@ -438,6 +492,13 @@ def _check_unique(home: HomeSpec) -> None:
     for what, values in checks.items():
         if repeated := duplicates(values):
             raise HomeError(f"{what} must be unique: {', '.join(repeated)}")
+    sensor = home.outdoor_sensor
+    if sensor is not None and sensor.object_id in {device.device_id for device in devices}:
+        # A Zigbee sensor of that name would claim sensor.<object ID>_temperature as well.
+        raise HomeError(
+            f"outdoor_sensor.name: {sensor.name!r} gives the object ID {sensor.object_id!r}, "
+            "which a device of the home has"
+        )
 
 
 def load_home(path: Path) -> HomeSpec:

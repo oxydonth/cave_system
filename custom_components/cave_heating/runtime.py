@@ -24,7 +24,7 @@ from typing import Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
     CALLBACK_TYPE,
     CoreState,
@@ -99,6 +99,7 @@ from .logic import (
     someone_home,
 )
 from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
+from .summer import DayClock, DayMeans, Notification, Outcome, SummerConfig, SummerMode
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -115,6 +116,12 @@ _FEED_STEP: Final = 0.1
 _NOT_WRITABLE: Final = "unavailable"
 # The unique ID Zigbee2MQTT gives a device's last_seen sensor.
 _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
+# The home's entities that exist only while heating.yaml configures them (concept section 5.7):
+# key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
+OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
+SEASON: Final = "season"
+# Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
+NOTIFY_SCRIPT: Final = "cave_notify"
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -287,6 +294,7 @@ class HeatingRuntime:
         self._room_adders: list[Callable[[list[RoomRuntime]], None]] = []
         self._unsub_events: list[CALLBACK_TYPE] = []
         self._unsub_started: CALLBACK_TYPE | None = None
+        self._unsub_stop: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
         self._issues: set[str] = set()
@@ -295,6 +303,15 @@ class HeatingRuntime:
         self._started = False
         self._running = False
         self._saved: dict[str, Any] | None = None
+        # Concept section 5.7: the outdoor temperature, its days and the summer mode.
+        self.outdoor: float | None = None
+        self.days: DayMeans | None = None
+        self._stored_day = stored.get("summer_day")
+        self.summer = SummerMode()
+        self.summer.restore(stored.get("summer"))
+        self.summer.restore_owner(self.home_mode, home)
+        self._home_adders: list[Callable[[set[str]], None]] = []
+        self.home_extras: set[str] = set()
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -440,6 +457,7 @@ class HeatingRuntime:
         self.away.delay = config.away_delay
         self.presence.grace = config.timing.presence_unavailable_grace
         timing = config.timing
+        self._configure_outdoor(config, now)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -469,6 +487,10 @@ class HeatingRuntime:
             self.update_devices()
             for adder in self._room_adders:
                 adder(added)
+        if self._home_adders:
+            extras = self.wanted_home_extras() - self.home_extras
+            for home_adder in self._home_adders:
+                home_adder(extras)
         if self._running:
             self._subscribe()
             self._read_all(now)
@@ -476,13 +498,57 @@ class HeatingRuntime:
                 self._write_all_settings(room, now)
             self._evaluate()
 
+    def _configure_outdoor(self, config: HeatingConfig, now: datetime) -> None:
+        """The outdoor temperature's days (concept section 5.7, S1), kept across a reload.
+
+        The running day is kept while the length of a day and the time zone stay; otherwise it
+        is begun anew. The first time, it is the running day stored before a restart (S8).
+        """
+        if config.outdoor_temperature is None:
+            self.days = None
+            self.outdoor = None
+            return
+        clock = DayClock(config.timing.summer_day, dt_util.get_default_time_zone())
+        coverage = (config.summer or SummerConfig()).min_coverage
+        old = self.days
+        if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
+            self.days = DayMeans(clock, coverage, now)
+            if self._stored_day is not None:
+                self.days.restore(self._stored_day)
+                self._stored_day = None
+        else:
+            old.min_coverage = coverage
+
+    def wanted_home_extras(self) -> set[str]:
+        """The home's entities the configuration in effect asks for (concept section 5.7)."""
+        wanted = set()
+        if self.config.outdoor_temperature is not None:
+            wanted.add(OUTDOOR_TEMPERATURE)
+        if self.config.summer is not None:
+            wanted.add(SEASON)
+        return wanted
+
+    @callback
+    def register_home_adder(self, adder: Callable[[set[str]], None]) -> None:
+        """The sensor platform adds the home's entities that a reload asks for through this."""
+        self._home_adders.append(adder)
+
     @callback
     def update_devices(self) -> None:
         """Remove the devices of rooms no longer in the file; keep the others' names current.
 
         Only called while a valid file is in effect, so a broken file never removes a room.
-        Removing a device removes its entities too.
+        Removing a device removes its entities too. The home's entities of concept section 5.7
+        are removed when the file no longer asks for them.
         """
+        entities = er.async_get(self.hass)
+        for key in (OUTDOOR_TEMPERATURE, SEASON):
+            if key in self.wanted_home_extras():
+                continue
+            entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{HOME_DEVICE_ID}_{key}")
+            if entity_id is not None:
+                entities.async_remove(entity_id)
+            self.home_extras.discard(key)
         registry = dr.async_get(self.hass)
         wanted = {f"{ROOM_DEVICE_PREFIX}{room_id}": room for room_id, room in self.rooms.items()}
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
@@ -526,6 +592,18 @@ class HeatingRuntime:
         if not self._started:
             # Kept apart from the event subscriptions, which a reload renews.
             self._unsub_started = async_at_started(self.hass, self._on_started)
+        self._unsub_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
+        )
+
+    @callback
+    def _on_home_assistant_stop(self, _event: Event) -> None:
+        """Home Assistant stops without unloading its entries: count the outdoor temperature's
+        running day up to now, so that the state file it writes last has it (S1, S8)."""
+        self._unsub_stop = None
+        if self.days is not None and self._started:
+            self.days.stop(dt_util.utcnow())
+            self._save_if_changed()
 
     @callback
     def _on_started(self, _hass: HomeAssistant) -> None:
@@ -536,9 +614,18 @@ class HeatingRuntime:
         self._evaluate()
 
     async def async_stop(self) -> None:
-        """Stop everything and write the state file."""
+        """Stop everything and write the state file.
+
+        The outdoor temperature's running day is counted up to now: the time until the next
+        start counts as without a value (S1).
+        """
+        if self.days is not None and self._started:
+            self.days.stop(dt_util.utcnow())
         self._running = False
         self._unsubscribe()
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
         if self._unsub_started is not None:
             self._unsub_started()
             self._unsub_started = None
@@ -614,6 +701,9 @@ class HeatingRuntime:
 
         for entity_id in self.config.presence:
             add(entity_id, self._presence_role(entity_id))
+        if self.config.outdoor_temperature is not None:
+            # Read in each evaluation (_step_outdoor); a change of it is a reason to evaluate.
+            add(self.config.outdoor_temperature, lambda _state, _now: None)
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
                 add(entity_id, self._existence_role(room, entity_id, field_name))
@@ -632,6 +722,9 @@ class HeatingRuntime:
             for room in self.rooms.values()
             if room.config.temperature_sensor
         }
+        if self.config.outdoor_temperature is not None:
+            # Judged by its device's reports, as a room sensor is (concept section 5.7).
+            sensors.add(self.config.outdoor_temperature)
         self._sensor_devices = {
             sensor: {entry.entity_id for entry in self._device_entries(sensor)}
             for sensor in sensors
@@ -680,7 +773,7 @@ class HeatingRuntime:
         """
         if any(
             not room.sensor_fresh and room.config.temperature_sensor for room in self.rooms.values()
-        ):
+        ) or (self.config.outdoor_temperature is not None and self.outdoor is None):
             self._evaluate_after_message()
 
     @callback
@@ -870,6 +963,11 @@ class HeatingRuntime:
         )
 
     def _evaluate_once(self, now: datetime) -> None:
+        try:
+            self._step_outdoor(now)
+        except Exception:  # the outdoor temperature must not stop the rooms
+            _LOGGER.exception("Counting the outdoor temperature failed; it counts as missing")
+            self.outdoor = None
         self.away.update(self._someone_home(now), now)
         away = self._is_away(now)
         for room in self.rooms.values():
@@ -927,6 +1025,122 @@ class HeatingRuntime:
                 del room.settings_due[entity_id]
                 self._write_settings(room, room.thermostats[entity_id], now)
         self._write_pending_settings(room, now)
+
+    # --- Concept section 5.7: the outdoor temperature and the summer mode -------------------------
+
+    def _read_outdoor(self, now: datetime) -> tuple[float | None, datetime | None]:
+        """``sensor.cave_outdoor_temperature``: the source's temperature in °C, or ``None``, and
+        until when it is valid: its newest report plus ``outdoor_stale``.
+
+        ``None`` while the source is missing, unavailable or not a number, has no unit of
+        temperature, or its newest report is older than ``outdoor_stale``. The newest report is
+        judged as a room sensor's (section 5.4): a weather entity renews it at every poll, a
+        Zigbee2MQTT device by its ``last_seen``.
+        """
+        source = self.config.outdoor_temperature
+        if source is None:
+            return None, None
+        state = self.hass.states.get(source)
+        if state is None or state.state in UNAVAILABLE_STATES:
+            return None, None
+        if source.startswith("weather."):
+            value = _float(state.attributes.get("temperature"))
+            unit = state.attributes.get("temperature_unit")
+        else:
+            value = _float(state.state)
+            unit = state.attributes.get("unit_of_measurement")
+        if value is None or unit not in _TEMPERATURE_UNITS:
+            return None, None
+        last = self._sensor_last_report(source)
+        stale = self.config.timing.outdoor_stale
+        if last is None or not sensor_fresh(last, now, stale):
+            return None, None
+        return round(_TEMPERATURE_UNITS[unit](value), 2), last + stale
+
+    def _step_outdoor(self, now: datetime) -> None:
+        """Count the outdoor temperature into its day; judge each day that has ended (S1, S4).
+
+        Nothing is counted or switched before Home Assistant has finished starting (S8): the
+        time until then counts as without a value, as the time it was stopped does. A value is
+        counted until its newest report plus ``outdoor_stale`` at the latest, even when no
+        evaluation runs at that moment. Without a ``summer:`` block in a file that was read the
+        summer mode's own ``off`` returns to ``auto``; while no file could be read at all (the
+        applied copy missing or invalid at a start), nothing of the summer mode is changed.
+        """
+        self.outdoor, valid_until = self._read_outdoor(now)
+        if not self._started:
+            return
+        summer = self.config.summer
+        if summer is None and self.loaded:
+            self._apply_summer(self.summer.unconfigured(self.home_mode))
+        if self.days is None:
+            return
+        items = self.days.observe(now, self.outdoor, valid_until)
+        if not items:
+            return
+        if summer is None:
+            self.summer.record(items)
+            return
+        self._apply_summer(self.summer.judge(items, self.home_mode, summer, now))
+
+    def _apply_summer(self, outcome: Outcome) -> None:
+        """Set the home mode the summer mode asks for, and send what it tells (S5, S9)."""
+        if outcome.mode is not None:
+            _LOGGER.info(
+                "The summer mode sets the home mode to %s (season %s)",
+                outcome.mode,
+                self.summer.season,
+            )
+            self._change_home_mode(outcome.mode)
+        for note in outcome.notifications:
+            self._notify(note)
+
+    def _notify(self, note: Notification) -> None:
+        """Through ``script.cave_notify``, or in the UI while that script does not exist (S9)."""
+        notification_id = f"{DOMAIN}_{note.key}"
+        data = {"title": note.title, "message": note.message, "notification_id": notification_id}
+
+        async def send() -> None:
+            try:
+                if self.hass.services.has_service("script", NOTIFY_SCRIPT):
+                    await self.hass.services.async_call(
+                        "script", NOTIFY_SCRIPT, data, blocking=True
+                    )
+                    return
+            except Exception as err:  # a notification never stops the heating
+                _LOGGER.warning(
+                    "script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err
+                )
+            try:
+                await self.hass.services.async_call("persistent_notification", "create", data)
+            except Exception as err:  # logged; the heating goes on
+                _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
+
+        self.entry.async_create_task(
+            self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False
+        )
+
+    def season_attributes(self) -> dict[str, Any]:
+        """The attributes of ``sensor.cave_season``."""
+        summer = self.summer
+        last = summer.days[-1] if summer.days else None
+        if last is not None and self.days is not None:
+            weather = "ok" if last.valid else "missing"
+        else:
+            weather = "ok" if self.outdoor is not None else "missing"
+        return {
+            "since": summer.since.isoformat() if summer.since else None,
+            "streak": summer.streak,
+            "held": summer.held,
+            "weather": weather,
+        }
+
+    def outdoor_attributes(self) -> dict[str, Any]:
+        """The attributes of ``sensor.cave_outdoor_temperature``."""
+        return {
+            "source": self.config.outdoor_temperature,
+            "daily_means": [day.shown() for day in self.summer.days],
+        }
 
     def _finish_settle(
         self, room: RoomRuntime, decision: Decision, now: datetime, away: bool
@@ -1159,6 +1373,12 @@ class HeatingRuntime:
         for deadline in (self.away.next_deadline(now), self.presence.next_deadline(now)):
             if deadline is not None:
                 deadlines.append(deadline)
+        if self.days is not None and self._started:
+            deadlines.append(self.days.next_boundary())
+            if self.outdoor is not None and self.config.outdoor_temperature is not None:
+                last = self._sensor_last_report(self.config.outdoor_temperature)
+                if last is not None:
+                    deadlines.append(last + self.config.timing.outdoor_stale)
         stale = self.config.timing.sensor_stale
         for room in self.rooms.values():
             if room.state.hand is not None:
@@ -1213,15 +1433,22 @@ class HeatingRuntime:
                 "window_paused": room.windows.paused,
             }
         since = self.away.nobody_home_since
-        return {
+        data: dict[str, Any] = {
             "home": {
                 "mode": self.home_mode.value,
                 "away_temperature": self.away_temperature,
                 "nobody_home_since": since.isoformat() if since else None,
                 "presence": self.presence.to_dict(),
+                **self.summer.owner_to_dict(),
             },
             "rooms": rooms,
+            "summer": self.summer.to_dict(),
         }
+        if self.days is not None:
+            data["summer_day"] = self.days.to_dict()
+        elif self._stored_day is not None:
+            data["summer_day"] = self._stored_day
+        return data
 
     def _save_if_changed(self) -> None:
         data = self._serialize()
@@ -1436,15 +1663,22 @@ class HeatingRuntime:
     def set_home_mode(self, mode: HomeMode) -> None:
         """``select.cave_home_mode`` changed by hand.
 
-        Away and off end every boost and override, and discard hand changes still settling.
+        Away and off end every boost and override, and discard hand changes still settling. A
+        change by hand holds against the summer mode until the season changes (S6).
         """
+        self.summer.on_hand(mode)
+        self._change_home_mode(mode)
+        self._evaluate()
+
+    def _change_home_mode(self, mode: HomeMode) -> None:
+        """A change of the home mode, by hand or by the summer mode, which has the same effects
+        (section 5.3; S5)."""
         if mode is not self.home_mode:
             for room in self.rooms.values():
                 room.state.on_home_mode_by_hand(mode)
                 if mode in (HomeMode.AWAY, HomeMode.OFF):
                     self._discard_settle(room)
         self.home_mode = mode
-        self._evaluate()
 
     @callback
     def set_away_temperature(self, value: float) -> None:
@@ -1489,6 +1723,9 @@ class HeatingRuntime:
             "version": self.config.version,
             "home": stored["home"],
             "occupied": self.away.occupied(now),
+            "outdoor_temperature": self.outdoor,
+            "summer": stored["summer"],
+            "summer_day": stored.get("summer_day"),
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
                 room_id: {
@@ -1525,6 +1762,12 @@ class HeatingRuntime:
 
 
 type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
+
+# The units an outdoor temperature may come in, and how each becomes °C.
+_TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
+    "°C": lambda value: value,
+    "°F": lambda value: (value - 32) * 5 / 9,
+}
 
 _STATUS_MESSAGES: Final = {
     Status.UNRESPONSIVE: "{entity} does not confirm commands",

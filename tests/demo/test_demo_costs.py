@@ -29,3 +29,9 @@ def test_the_demo_costs_are_valid_with_three_allocators_and_one_bill() -> None:
     (bill,) = config.bills
     exact = sum((line.rated_units * bill.price_per_unit for line in bill.allocators), Fraction(0))
     assert cents(exact + bill.base_share) == cents(bill.heating_total)
+
+
+def test_the_demo_costs_take_the_heatings_outdoor_temperature() -> None:
+    """Work packages 28 and 32: the counters use ``sensor.cave_outdoor_temperature``."""
+    config = load_file(REPO / COSTS, load_heating_rooms(REPO / HEATING))
+    assert config.outdoor.entity == "sensor.cave_outdoor_temperature"

@@ -97,10 +97,30 @@
           "auto": "Auto",
           "away": "Away",
           "off": "Off (summer)"
+        },
+        "state_attributes": {
+          "set_by": {
+            "name": "Set by",
+            "state": {
+              "hand": "By hand",
+              "summer": "Summer mode"
+            }
+          }
         }
       }
     },
     "sensor": {
+      "outdoor_temperature": {
+        "name": "Outdoor temperature",
+        "state_attributes": {
+          "source": {
+            "name": "Source"
+          },
+          "daily_means": {
+            "name": "Daily means"
+          }
+        }
+      },
       "reason": {
         "name": "Reason",
         "state": {
@@ -112,6 +132,32 @@
           "room_off": "Room off",
           "summer": "Summer",
           "window": "Window open"
+        }
+      },
+      "season": {
+        "name": "Season",
+        "state": {
+          "heating": "Heating season",
+          "summer": "Summer",
+          "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          },
+          "streak": {
+            "name": "Days towards the next change"
+          },
+          "held": {
+            "name": "Hand change holds"
+          },
+          "weather": {
+            "name": "Outdoor temperature",
+            "state": {
+              "ok": "OK",
+              "missing": "Missing"
+            }
+          }
         }
       }
     }

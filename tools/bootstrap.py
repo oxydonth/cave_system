@@ -27,7 +27,13 @@ nothing and a run that was interrupted is completed by the next one:
    ``input_boolean`` that stands in for presence, and the simulated Shelly of the garage door
    through the Shelly integration's config flow (setting ``shelly``; a real home's Shelly is added
    by its owner in the UI).
-8. With FRITZ!Box credentials: FRITZ!SmartHome, then FRITZ!Box Tools, through their config flows.
+8. Met.no from ``CAVE_WEATHER_LOCATION`` (setting ``weather``, rounded; concept section 5.7): its
+   own entry, titled ``cave_system Met.no``, through the integration's config flow, and its entity
+   named ``weather.cave_outdoor``. A new location replaces the entry; without the setting, its own
+   entry is removed. Entries with another title were added by hand: reported, never touched.
+   Nothing here stops the run except an error of Home Assistant's API: the heating does not need
+   the weather.
+9. With FRITZ!Box credentials: FRITZ!SmartHome, then FRITZ!Box Tools, through their config flows.
    They come last, so that a box that refuses costs none of the steps above, and a failure of one
    does not keep the other from being tried. An entry that exists is looked at on every run: one
    that is not loaded is waited for as a new one is. No entry is ever removed, because the owner
@@ -54,6 +60,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import socket
 import sys
@@ -62,6 +69,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
@@ -155,6 +163,19 @@ SMARTHOME_CAUSES: dict[str, str] = {
 # Where the guide says what to change in the box.
 FRITZ_GUIDE = 'docs/install.md, "The FRITZ!Box user"'
 
+# Met.no (concept section 5.7): the entry the bootstrap makes is the one with this title, and its
+# weather entity gets this ID.
+MET = "met"
+MET_TITLE = "cave_system Met.no"
+WEATHER_ENTITY = "weather.cave_outdoor"
+WEATHER_GUIDE = 'docs/install.md, "The weather location"'
+# The elevations the setting may have, in metres: from below the lowest land (the shore of the
+# Dead Sea, about 430 m below sea level) to above the highest mountain (Mount Everest, 8849 m).
+# `cave bootstrap` checks the same range (ops/cave_ops/commands/bootstrap.py; tests/bootstrap
+# keeps the two equal).
+ELEVATION_MIN = -500
+ELEVATION_MAX = 9000
+
 
 class BootstrapError(Exception):
     """A failure the owner can act on. The message never contains a secret."""
@@ -181,6 +202,79 @@ class ShellyDevice:
 
 
 @dataclass(frozen=True)
+class Weather:
+    """A location for Met.no: latitude and longitude in degrees, the elevation in metres."""
+
+    latitude: float
+    longitude: float
+    elevation: float
+
+    @classmethod
+    def rounded(cls, latitude: float, longitude: float, elevation: float) -> Weather:
+        """Rounded as concept section 5.7 says: two decimals and 10 m, a half away from zero.
+
+        ``cave bootstrap`` has rounded the setting already, from the text in ``.env``; rounding
+        again changes nothing then, and keeps a caller that passes more from storing it.
+        """
+        return cls(
+            _rounded(latitude, "0.01"), _rounded(longitude, "0.01"), _rounded(elevation, "10")
+        )
+
+    @property
+    def is_rounded(self) -> bool:
+        """Whether these are values the bootstrap stores (two decimals, a multiple of 10 m)."""
+        return self == Weather.rounded(self.latitude, self.longitude, self.elevation)
+
+    def form(self) -> dict[str, Any]:
+        """The answer to the Met.no form (met/config_flow.py, STEP_USER_DATA_SCHEMA)."""
+        return {
+            "location": {"latitude": self.latitude, "longitude": self.longitude},
+            "elevation": self.elevation,
+        }
+
+    @property
+    def unique_id(self) -> str:
+        """The unique ID Met.no gives its entity for this location (met/weather.py)."""
+        return f"{float(self.latitude)}-{float(self.longitude)}"
+
+    def __str__(self) -> str:
+        return f"{self.latitude:.2f}, {self.longitude:.2f}, {self.elevation:.0f} m"
+
+
+def _rounded(value: float, step: str) -> float:
+    """``value`` to the nearest multiple of ``step``, a half away from zero, on its decimal text
+    (``repr``, the shortest text that is this float), so that 52.525 gives 52.53."""
+    unit = Decimal(step)
+    multiple = (Decimal(repr(value)) / unit).quantize(Decimal(1), rounding=ROUND_HALF_UP) * unit
+    return float(multiple) + 0.0  # + 0.0 turns -0.0 into 0.0
+
+
+def _weather_setting(value: Any) -> Weather:
+    """The setting ``weather``: three numbers in range, rounded. The error never shows them."""
+    keys = ("latitude", "longitude", "elevation")
+    if not (
+        isinstance(value, dict)
+        and set(value) == set(keys)
+        and all(
+            isinstance(value[key], int | float)
+            and not isinstance(value[key], bool)
+            and math.isfinite(value[key])
+            for key in keys
+        )
+        and -90 <= value["latitude"] <= 90
+        and -180 <= value["longitude"] <= 180
+        and ELEVATION_MIN <= value["elevation"] <= ELEVATION_MAX
+    ):
+        raise BootstrapError(
+            "setting 'weather' must be an object with the numbers 'latitude' (-90 to 90), "
+            f"'longitude' (-180 to 180) and 'elevation' ({ELEVATION_MIN} to {ELEVATION_MAX} m)"
+        )
+    return Weather.rounded(
+        float(value["latitude"]), float(value["longitude"]), float(value["elevation"])
+    )
+
+
+@dataclass(frozen=True)
 class Settings:
     """What ``cave bootstrap`` passes on standard input."""
 
@@ -204,6 +298,9 @@ class Settings:
     the demo's stand-in for presence."""
     shelly: ShellyDevice | None = None
     """A Shelly to set up through the Shelly integration's config flow; the demo's garage door."""
+    weather: Weather | None = None
+    """Where Met.no is asked, rounded (``CAVE_WEATHER_LOCATION``); ``None``: no Met.no entry of
+    the bootstrap's own, and an earlier one is removed."""
     onboarding_wait: float = 60.0
     """How long to wait for the integrations onboarding sets up by itself to appear."""
     entry_timeout: float = ENTRY_TIMEOUT
@@ -267,6 +364,8 @@ class Settings:
             optional["shelly"] = ShellyDevice(
                 str(shelly["host"]), int(shelly.get("port", 80)), shelly.get("password") or None
             )
+        if data.get("weather") is not None:
+            optional["weather"] = _weather_setting(data["weather"])
         return cls(
             owner_name=text("owner_name"),
             owner=Login(text("owner_user"), text("owner_password")),
@@ -1512,6 +1611,239 @@ class Bootstrap:
             **days,
         )
 
+    # --- 8. Met.no
+    async def ensure_weather(self, ws: WebSocket, token: str) -> None:
+        """Met.no for the rounded ``weather`` setting, as concept section 5.7 says.
+
+        The bootstrap's own entry is the one titled ``MET_TITLE``. It is made through the
+        integration's config flow and then given that title; the integration keeps a title it
+        did not generate when its options change, so the entry stays recognisable. Its location
+        is never moved: the entity's unique ID comes from the location (met/weather.py), so a
+        move would register a second entity and leave ``weather.cave_outdoor`` behind. A new
+        location therefore means removing the entry, which removes its entity, and making it
+        again. Its values tell whether the bootstrap stored them (two decimals, a multiple of
+        10 m) or someone moved the entry on the map, which is left and reported. Entries with
+        another title were added by hand and are only reported. Nothing printed is more precise
+        than the rounded values.
+        """
+        wanted = self.settings.weather
+        entries = [e for e in await self.entries(token, MET) if e.get("source") != "ignore"]
+        own = [entry for entry in entries if entry.get("title") == MET_TITLE]
+        if wanted is None:
+            if not own:
+                self.out.unchanged(
+                    "no weather location in .env (CAVE_WEATHER_LOCATION): the bootstrap has no "
+                    "Met.no entry, and sends nothing to Met.no"
+                )
+            for entry in own:
+                await self.remove_met(token, entry)
+                self.out.changed(
+                    f"removed the Met.no entry {MET_TITLE!r}: CAVE_WEATHER_LOCATION is empty, so "
+                    "it no longer asks Met.no"
+                )
+        elif len(own) > 1:
+            self.out.warn(
+                f"{len(own)} Met.no entries are titled {MET_TITLE!r}, the title by which the "
+                "bootstrap knows its own, so it cannot tell which is its own and leaves them all. "
+                "Remove all but one under Settings, Devices & services, Met.no (or all, and the "
+                "next ./cave bootstrap makes its own again)"
+            )
+        elif own:
+            await self.check_met(ws, token, own[0], wanted)
+        else:
+            await self.create_met(ws, token, wanted)
+        by_hand = len(entries) - len(own)
+        if by_hand:
+            one = by_hand == 1
+            self.out.warn(
+                f"{by_hand} Met.no {'entry' if one else 'entries'} in Home Assistant "
+                f"{'was' if one else 'were'} not made by ./cave bootstrap (another title than "
+                f"{MET_TITLE!r}) and {'is' if one else 'are'} left alone: each sends the "
+                "location it was given, or Home Assistant's home location, to Met.no, not rounded "
+                "by the bootstrap. If that should not happen, remove it under Settings, Devices & "
+                f"services, Met.no ({WEATHER_GUIDE})"
+            )
+
+    async def create_met(self, ws: WebSocket, token: str, wanted: Weather) -> None:
+        """Make the bootstrap's own entry for ``wanted``, title it, and name its entity."""
+        try:
+            result = await self.run_flow(token, MET, {"user": wanted.form()})
+        except FlowError as error:
+            if error.errors.get("base") == "already_configured":
+                self.out.warn(
+                    f"Met.no is not set up for CAVE_WEATHER_LOCATION ({wanted}): Home Assistant "
+                    "refused it as already_configured, because a Met.no entry that ./cave "
+                    "bootstrap did not make sits at that rounded location. That entry is left "
+                    "alone and gives the weather instead, under its own entity ID. To have the "
+                    "bootstrap's own, remove it under Settings, Devices & services, Met.no, and "
+                    "run ./cave bootstrap again"
+                )
+                return
+            self.out.warn(
+                f"Met.no could not be set up for CAVE_WEATHER_LOCATION ({wanted}): {error}. The "
+                "heating does not need it; the next ./cave bootstrap tries again"
+            )
+            return
+        entry_id = str(result["result"]["entry_id"])
+        await ws.call("config_entries/update", entry_id=entry_id, title=MET_TITLE)
+        self.out.changed(f"set up Met.no as {MET_TITLE!r} for the rounded location {wanted}")
+        await self.name_weather_entity(ws, token, entry_id, wanted)
+
+    async def check_met(
+        self, ws: WebSocket, token: str, entry: Mapping[str, Any], wanted: Weather
+    ) -> None:
+        """The bootstrap's own entry exists: keep it, make it again for a new location, or
+        leave it when it was moved by hand."""
+        entry_id = str(entry["entry_id"])
+        stored = await self.met_location(token, entry_id)
+        if stored is None:
+            self.out.warn(
+                f"could not read the location of the Met.no entry {MET_TITLE!r} from Home "
+                "Assistant, so it is left as it is; the next ./cave bootstrap looks again"
+            )
+        elif stored == wanted:
+            self.out.unchanged(f"Met.no is set up as {MET_TITLE!r} for {wanted}")
+            await self.name_weather_entity(ws, token, entry_id, wanted)
+        elif stored.is_rounded:
+            await self.remove_met(token, entry)
+            self.out.changed(
+                f"removed the Met.no entry {MET_TITLE!r} for {stored}, because "
+                "CAVE_WEATHER_LOCATION changed; it is made again for the new location"
+            )
+            await self.create_met(ws, token, wanted)
+        else:
+            self.out.warn(
+                f"the Met.no entry {MET_TITLE!r} was moved by hand on Home Assistant's map (its "
+                "location has more than two decimals, or its elevation is not a multiple of "
+                "10 m), so it sends that location to Met.no, not rounded. The move also left "
+                f"{WEATHER_ENTITY} without its entity, so the outdoor temperature is unavailable "
+                "and the summer mode switches nothing. The bootstrap leaves it. To put it right, "
+                "remove the entry under Settings, Devices & services, Met.no, and run "
+                f"./cave bootstrap again: it makes the entry for CAVE_WEATHER_LOCATION, rounded "
+                f"({WEATHER_GUIDE})"
+            )
+
+    async def remove_met(self, token: str, entry: Mapping[str, Any]) -> None:
+        """Remove a Met.no entry; Home Assistant removes its entity and device with it."""
+        await self.api.expect(
+            "DELETE",
+            f"/api/config/config_entries/entry/{entry['entry_id']}",
+            f"removing the Met.no entry {MET_TITLE!r}",
+            token=token,
+        )
+
+    async def met_location(self, token: str, entry_id: str) -> Weather | None:
+        """The location and elevation a Met.no entry sends; ``None`` when they cannot be read.
+
+        No API returns an entry's data, and Met.no's diagnostics leave out the location. The
+        integration's options form shows the entry's own data as its suggested values
+        (met/config_flow.py, MetOptionsFlowHandler), so the form is opened and closed again
+        without an answer, which changes nothing: only an answered form moves an entry. (Home
+        Assistant's storage file has the data too, but writes a change only after a delay.)
+        """
+        reply = await self.api.request(
+            "POST",
+            "/api/config/config_entries/options/flow",
+            token=token,
+            payload={"handler": entry_id, "show_advanced_options": False},
+        )
+        if reply.status != 200 or not isinstance(reply.body, dict):
+            return None
+        if reply.body.get("flow_id"):
+            await self.api.request(
+                "DELETE",
+                f"/api/config/config_entries/options/flow/{reply.body['flow_id']}",
+                token=token,
+            )
+        fields = {
+            item.get("name"): (item.get("description") or {}).get("suggested_value")
+            for item in reply.body.get("data_schema") or []
+            if isinstance(item, dict)
+        }
+        location = fields.get("location")
+        if not isinstance(location, dict):
+            return None
+        values = [location.get("latitude"), location.get("longitude"), fields.get("elevation")]
+        numbers = [v for v in values if isinstance(v, int | float) and not isinstance(v, bool)]
+        if len(numbers) != len(values):
+            return None
+        return Weather(*(float(number) for number in numbers))
+
+    async def met_state(self, token: str, entry_id: str) -> str | None:
+        """Wait up to ``entry_timeout`` for this one Met.no entry to be loaded.
+
+        Returns ``None`` once it is, else its state then. Only this entry counts: an entry added
+        by hand that does not load is not the bootstrap's business.
+        """
+        deadline = time.monotonic() + self.settings.entry_timeout
+        while True:
+            entry = next(
+                (e for e in await self.entries(token, MET) if e.get("entry_id") == entry_id),
+                None,
+            )
+            if entry is None:
+                return "missing"
+            if entry.get("state") == "loaded":
+                return None
+            if entry.get("disabled_by"):
+                return "disabled"
+            if time.monotonic() >= deadline:
+                return str(entry.get("state"))
+            await asyncio.sleep(POLL_INTERVAL)
+
+    async def name_weather_entity(
+        self, ws: WebSocket, token: str, entry_id: str, wanted: Weather
+    ) -> None:
+        """Wait for the entry to load, then make sure its entity is ``WEATHER_ENTITY``.
+
+        Met.no names the entity after the entry's title when the entry is set up
+        (met/weather.py, the device's name): ``weather.met_no_…`` when it loads at once, before
+        the bootstrap sets the title; ``weather.cave_system_met_no`` when it loads later. Either
+        is renamed. While Met.no cannot be reached the entry is not loaded and has no entity yet;
+        that is said, and the next run names it.
+        """
+        state = await self.met_state(token, entry_id)
+        if state is not None:
+            self.out.warn(
+                f"the Met.no entry {MET_TITLE!r} is {state}, not loaded, after "
+                f"{self.settings.entry_timeout:.0f} s: Met.no cannot be reached, or does not "
+                "answer. Home Assistant keeps trying by itself; meanwhile the outdoor temperature "
+                "is unavailable. The heating does not need it"
+            )
+        registry = await ws.call("config/entity_registry/list")
+        mine = next(
+            (
+                e
+                for e in registry
+                if e.get("config_entry_id") == entry_id
+                and e.get("platform") == MET
+                and e.get("unique_id") == wanted.unique_id
+            ),
+            None,
+        )
+        if mine is None:
+            self.out.warn(
+                f"Met.no's entity does not exist yet, so it is not named {WEATHER_ENTITY}; it "
+                "appears once Met.no answers, and the next ./cave bootstrap names it"
+            )
+            return
+        current = str(mine["entity_id"])
+        if current == WEATHER_ENTITY:
+            self.out.unchanged(f"Met.no's entity is {WEATHER_ENTITY}")
+            return
+        state_reply = await self.api.request("GET", f"/api/states/{WEATHER_ENTITY}", token=token)
+        if state_reply.status == 200 or any(e.get("entity_id") == WEATHER_ENTITY for e in registry):
+            self.out.warn(
+                f"{WEATHER_ENTITY} belongs to another entity, so Met.no's entity keeps the ID "
+                f"{current}. Rename or remove the other one under Settings, Devices & services, "
+                "Entities, then run ./cave bootstrap again"
+            )
+            return
+        await ws.call(
+            "config/entity_registry/update", entity_id=current, new_entity_id=WEATHER_ENTITY
+        )
+        self.out.changed(f"named Met.no's entity {WEATHER_ENTITY} (it was {current})")
+
     # --- everything
     async def run(self) -> None:
         out = self.out
@@ -1538,6 +1870,7 @@ class Bootstrap:
                 await self.ensure_shelly(session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
                 await self.remove_onboarding_areas(ws)
+                await self.ensure_weather(ws, session.access_token)
                 await self.ensure_fritz(ws, session.access_token)
         finally:
             await self.close_session(session)

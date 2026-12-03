@@ -114,6 +114,16 @@ VARIABLES: tuple[Variable, ...] = (
         "Assistant cannot tell you. For example a topic of an ntfy server on the home network.\n"
         "Empty: nothing leaves the server. A token in it is never printed. See docs/operations.md.",
     ),
+    Variable(
+        "CAVE_WEATHER_LOCATION",
+        "",
+        "Optional: where Met.no is asked for the outdoor temperature (the summer mode, the\n"
+        "costs): <latitude>,<longitude>,<elevation in metres>, all three, for example\n"
+        "52.52,13.40,34. `./cave bootstrap` rounds it to two decimals (about a kilometre) and\n"
+        "to 10 m before Home Assistant stores it; Met.no then receives the rounded values about\n"
+        "once an hour, with this home's public IP address. Empty: no weather, nothing is sent.\n"
+        'See docs/install.md, "The weather location".',
+    ),
 )
 
 NAMES = tuple(v.name for v in VARIABLES)

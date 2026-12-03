@@ -4,8 +4,11 @@ Waits until the stack is healthy, then runs ``tools/bootstrap.py`` in a one-off 
 container against the running Home Assistant. That tool creates the owner account, sets Home
 Assistant's time zone, units, country and currency, finishes onboarding, sets up MQTT (and the
 FRITZ! integrations when ``.env`` names a FRITZ!Box), creates the rooms' schedule helpers and the
-script token. Everything it does is skipped when it is already done, so a second run changes
-nothing.
+script token, and Met.no when ``CAVE_WEATHER_LOCATION`` is set. Everything it does is skipped when
+it is already done, so a second run changes nothing.
+
+``CAVE_WEATHER_LOCATION`` is read here, before anything runs: a value that does not parse is
+refused with nothing changed, and only its rounded values go to the tool (concept section 5.7).
 
 The settings, passwords included, go to the tool as JSON on its standard input: never as
 arguments or environment options, which a process listing would show. Afterwards this command
@@ -25,6 +28,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from ..container import run_in_homeassistant
@@ -57,29 +62,46 @@ FRITZ = ("CAVE_FRITZ_HOST", "CAVE_FRITZ_USER", "CAVE_FRITZ_PASSWORD")
 # stops the tool in the middle of a flow, which would leave the flow open in Home Assistant:
 # - the one-off container's start (CONTAINER_START);
 # - the wait for onboarding's integrations (ONBOARDING_WAIT);
-# - three config flows, each its start request, its steps of up to FLOW_STEP_TIMEOUT each (MQTT
-#   two, a menu and the broker; FRITZ!SmartHome and FRITZ!Box Tools one each), and the request
-#   that removes it when it fails;
-# - three waits for an entry to load (MQTT, FRITZ!SmartHome, FRITZ!Box Tools);
+# - four config flows, each its start request, its steps of up to FLOW_STEP_TIMEOUT each (MQTT
+#   two, a menu and the broker; Met.no, FRITZ!SmartHome and FRITZ!Box Tools one each), and the
+#   request that removes it when it fails;
+# - the options form of the Met.no entry, which is opened only to read its location and closed
+#   again unanswered (READ_FLOWS): its start and the request that closes it;
+# - four waits for an entry to load (MQTT, Met.no, FRITZ!SmartHome, FRITZ!Box Tools);
 # - the name resolution for Home Assistant's discoveries, which has one budget for the whole run.
 # Not counted: the requests that only read or write Home Assistant's state (logins, the token,
-# the schedules, listing entries and flows), each bounded by REQUEST_TIMEOUT. Once Home Assistant
-# runs they take milliseconds, and none of them is inside a flow, so a run stopped there leaves
-# nothing open; adding each at its limit would make the margin hours long.
+# the schedules, listing and removing entries and flows, naming an entry or an entity), each
+# bounded by REQUEST_TIMEOUT. Once Home Assistant runs they take milliseconds, and none of them is
+# inside a flow, so a run stopped there leaves nothing open; adding each at its limit would make
+# the margin hours long.
 CONTAINER_START = 120.0
 ONBOARDING_WAIT = 60.0
 REQUEST_TIMEOUT = 60.0
 FLOW_STEP_TIMEOUT = 150.0
 ENTRY_TIMEOUT = 90.0
 RESOLVE_BUDGET = 10.0
-FLOW_STEPS = {"mqtt": 2, "fritzbox": 1, "fritz": 1}
+FLOW_STEPS = {"mqtt": 2, "met": 1, "fritzbox": 1, "fritz": 1}
+READ_FLOWS = 1
 RUN_MARGIN = (
     CONTAINER_START
     + ONBOARDING_WAIT
     + sum(2 * REQUEST_TIMEOUT + steps * FLOW_STEP_TIMEOUT for steps in FLOW_STEPS.values())
+    + READ_FLOWS * 2 * REQUEST_TIMEOUT
     + len(FLOW_STEPS) * ENTRY_TIMEOUT
     + RESOLVE_BUDGET
 )
+
+# CAVE_WEATHER_LOCATION (concept section 5.7): `<latitude>,<longitude>,<elevation>`, all three.
+WEATHER = "CAVE_WEATHER_LOCATION"
+WEATHER_GUIDE = 'docs/install.md, "The weather location"'
+# The elevations it may have, in metres: from below the lowest land (the shore of the Dead Sea,
+# about 430 m below sea level) to above the highest mountain (Mount Everest, 8849 m). The tool
+# checks the same range (tools/bootstrap.py; tests/bootstrap keeps the two equal).
+ELEVATION_MIN = -500
+ELEVATION_MAX = 9000
+# A number written in decimal notation: digits, perhaps a point and more digits. No exponent, no
+# comma, no "nan" or "inf", which Decimal would accept.
+_DECIMAL = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
 
 # The tool's exit statuses (tools/bootstrap.py; tests/bootstrap keeps the two tables equal).
 PRESENCE_MISSING: dict[int, str] = {
@@ -108,7 +130,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def settings_from_env(env: dict[str, str], timeout: float) -> dict[str, Any]:
-    """The tool's settings from ``.env``. Fails, naming the variables, when one is missing."""
+    """The tool's settings from ``.env``. Fails, naming the variables, when one is missing or
+    ``CAVE_WEATHER_LOCATION`` does not parse."""
     missing = [name for name in REQUIRED if not env.get(name)]
     if missing:
         raise CaveError(
@@ -138,7 +161,71 @@ def settings_from_env(env: dict[str, str], timeout: float) -> dict[str, Any]:
             fritz_user=env["CAVE_FRITZ_USER"],
             fritz_password=env["CAVE_FRITZ_PASSWORD"],
         )
+    weather = weather_location(env.get(WEATHER, ""))
+    if weather is not None:
+        settings["weather"] = weather
     return settings
+
+
+def weather_location(value: str) -> dict[str, Any] | None:
+    """``CAVE_WEATHER_LOCATION``, rounded as concept section 5.7 says; ``None`` when it is empty.
+
+    Latitude and longitude are rounded to two decimals and the elevation to 10 m, half away from
+    zero on the number as written, not on a float (52.525 becomes 52.53, 45 m becomes 50 m). Only
+    the rounded values leave this function. A value that does not parse, lacks one of the three
+    or is out of range raises ``CaveError``, which names the variable and what is wrong but never
+    the value: it may be the home's exact location.
+    """
+    text = value.strip()
+    if not text:
+        return None
+    parts = [part.strip() for part in text.split(",")]
+    advice = f"Correct it, or empty it to leave Met.no out ({WEATHER_GUIDE}). Nothing was changed."
+    expected = "<latitude>,<longitude>,<elevation in metres>, for example 52.52,13.40,34"
+    if len(parts) == 2:
+        raise CaveError(
+            f"{WEATHER} in .env has two values, but needs three: {expected}. The elevation is "
+            f"required: without it Met.no gives the temperature at sea level. {advice}"
+        )
+    if len(parts) != 3:
+        raise CaveError(
+            f"{WEATHER} in .env has {len(parts)} values, but needs three: {expected}, each with a "
+            f"point as its decimal separator. {advice}"
+        )
+    for name, part in zip(("latitude", "longitude", "elevation"), parts, strict=True):
+        if not part:
+            sea_level = " Without it Met.no gives the temperature at sea level." * (
+                name == "elevation"
+            )
+            raise CaveError(f"{WEATHER} in .env: the {name} is missing.{sea_level} {advice}")
+        if not _DECIMAL.fullmatch(part):
+            raise CaveError(
+                f"{WEATHER} in .env: the {name} is not a number written like 52.52 (digits, and a "
+                f"point as the decimal separator). {advice}"
+            )
+    latitude, longitude, elevation = (Decimal(part) for part in parts)
+    for name, number, low, high, unit in (
+        ("latitude", latitude, -90, 90, ""),
+        ("longitude", longitude, -180, 180, ""),
+        ("elevation", elevation, ELEVATION_MIN, ELEVATION_MAX, " m"),
+    ):
+        if not low <= number <= high:
+            raise CaveError(
+                f"{WEATHER} in .env: the {name} must be between {low}{unit} and {high}{unit}. "
+                f"{advice}"
+            )
+    return {
+        "latitude": _rounded(latitude, "0.01"),
+        "longitude": _rounded(longitude, "0.01"),
+        "elevation": int(_rounded(elevation, "10")),
+    }
+
+
+def _rounded(number: Decimal, step: str) -> float:
+    """``number`` to the nearest multiple of ``step``, a half away from zero."""
+    unit = Decimal(step)
+    multiple = (number / unit).quantize(Decimal(1), rounding=ROUND_HALF_UP) * unit
+    return float(multiple) + 0.0  # + 0.0 turns -0.0 into 0.0
 
 
 def check_token_file(ctx: Context) -> None:

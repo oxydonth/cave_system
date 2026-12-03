@@ -164,10 +164,15 @@ def test_cave_gives_the_tool_the_time_its_own_limits_add_up_to() -> None:
     # open with a menu (tests/bootstrap/test_bootstrap_tool.py), so it has two steps.
     flows = sum(
         tool.REQUEST_TIMEOUT + steps * tool.FLOW_STEP_TIMEOUT + tool.REQUEST_TIMEOUT
-        for steps in (2, 1, 1)  # MQTT, FRITZ!SmartHome, FRITZ!Box Tools
+        for steps in (2, 1, 1, 1)  # MQTT, Met.no, FRITZ!SmartHome, FRITZ!Box Tools
     )
-    worst = tool.Settings.onboarding_wait + flows + 3 * tool.ENTRY_TIMEOUT + tool.RESOLVE_BUDGET
-    assert worst + cave_bootstrap.CONTAINER_START == cave_bootstrap.RUN_MARGIN == 1420.0
+    # Met.no's options form, opened to read the entry's location and closed again unanswered
+    # (tests/bootstrap/test_weather_setup.py).
+    read = tool.REQUEST_TIMEOUT + tool.REQUEST_TIMEOUT
+    # Each waits for its entry: MQTT, Met.no, FRITZ!SmartHome, FRITZ!Box Tools.
+    entries = 4 * tool.ENTRY_TIMEOUT
+    worst = tool.Settings.onboarding_wait + flows + read + entries + tool.RESOLVE_BUDGET
+    assert worst + cave_bootstrap.CONTAINER_START == cave_bootstrap.RUN_MARGIN == 1900.0
 
 
 # -------------------------------------------------------------------- FRITZ!Box Tools fails

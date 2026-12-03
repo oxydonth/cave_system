@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
@@ -41,6 +41,12 @@ class HomeModeSelect(HomeEntity, SelectEntity):
         """The home mode."""
         return self.runtime.home_mode.value
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``set_by``: who set the mode, ``hand`` or ``summer`` (concept section 5.7, S5)."""
+        return {"set_by": self.runtime.summer.set_by.value}
+
     async def async_select_option(self, option: str) -> None:
-        """Switched by hand: away and off end every boost and override."""
+        """Switched by hand: away and off end every boost and override. A change by hand holds
+        against the summer mode until the season changes (S6)."""
         self.runtime.set_home_mode(HomeMode(option))

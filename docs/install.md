@@ -253,6 +253,7 @@ leave alone.
 | `CAVE_AUTO_UPDATE` | `1`: the nightly timer installs new releases. `0`: manual only. |
 | `CAVE_BACKUP_DIR`, `CAVE_BACKUP_KEEP`, `CAVE_BACKUP_COPY_TO` | Where backups go, how many are kept (14), and an optional second place. Set the last one: a backup on the same disk does not survive the disk. [operations.md](operations.md#backups) says how. |
 | `CAVE_ALERT_URL` | Optional, empty by default: then nothing leaves the server. Set it to a topic of an [ntfy](https://ntfy.sh) server, `http://<ntfy server>/<topic>`, and the server posts a short alert there when the stack has been down for 15 minutes (and when it is back), or an update, backup or restore needs you, also while Home Assistant is down. An ntfy server on the home network keeps everything local; a public one (ntfy.sh) receives the server's name and the stack's state, and anyone who knows the topic can read them. A token goes into the URL, `http://:<token>@<ntfy server>/<topic>`; write the value in single quotes if it contains `#` or `$`. [operations.md](operations.md#alerts-without-home-assistant) says what is sent and when. |
+| `CAVE_WEATHER_LOCATION` | Optional, empty by default: then no weather, and nothing is sent. Set it to `<latitude>,<longitude>,<elevation>` for the outdoor temperature from Met.no, which the summer mode and the costs use; `./cave bootstrap` rounds it to about a kilometre before anything is stored or sent. [The weather location](#the-weather-location), below, says how to find the three values and what goes to Met.no. |
 
 `.env.example` lists every variable with its documentation.
 
@@ -341,6 +342,104 @@ services:
       - /dev/serial/by-id/usb-EXAMPLE-if00:/dev/serial/by-id/usb-EXAMPLE-if00
 ```
 
+### The weather location
+
+`CAVE_WEATHER_LOCATION` gives the system the outdoor temperature, from Met.no, the Norwegian
+Meteorological Institute, through Home Assistant's own Met.no integration. The heating's automatic
+summer mode uses it once `heating.yaml` names it as `outdoor_temperature`, and so can the costs'
+estimate ([concept section 5.7](concept.md#57-outdoor-temperature-and-the-automatic-summer-mode)).
+It is optional, and the heating works without it. Leave it empty, the default, and no Met.no entry
+is made and nothing is sent.
+
+It is three numbers, separated by commas, each with a point as its decimal separator: the latitude
+and the longitude in degrees, and the elevation in metres above sea level. All three are required:
+
+```sh
+CAVE_WEATHER_LOCATION=52.52,13.40,34
+```
+
+(That is the centre of Berlin; write your own.)
+
+* **Latitude and longitude:** right-click your home on a map. On
+  [openstreetmap.org](https://www.openstreetmap.org) choose "Show address"; the coordinates are
+  at the top of the result, latitude first. Two decimals are enough.
+* **Elevation:** the elevation matters. Met.no corrects its temperature with it, and without it
+  would give the temperature at sea level, about 0.65 °C warmer for every 100 m that the home lies
+  higher (concept section 5.7); for most of Germany that is 1 to 3 °C, as wide as the band between
+  the summer mode's two thresholds. In a flat town the town's elevation is close enough: German
+  Wikipedia gives it for every municipality as "Höhe", in metres above sea level ("m ü. NHN"). In
+  a hilly town read it at your street on a topographic map, such as
+  [OpenTopoMap](https://opentopomap.org), whose contour lines are in metres.
+
+`./cave bootstrap` reads the variable before it changes anything. A value that is not three
+numbers (a missing elevation, a comma as decimal separator), a latitude outside -90 to 90, a
+longitude outside -180 to 180 or an elevation outside -500 to 9000 m is refused with a message
+that names the variable and what is wrong, but not the value; nothing is changed then.
+
+Before anything goes to Home Assistant, the bootstrap rounds latitude and longitude to two
+decimals, about 1.1 km north to south and 0.7 km east to west in Germany, and the elevation to
+10 m; a half is rounded away from zero, on the number as written (52.525 becomes 52.53, 45 m
+becomes 50 m). Only the rounded values are passed on, stored and printed. The value as you wrote
+it stays in `.env`, which is in every backup; write the rounded values there yourself if nothing
+more precise should be kept at all. Then the bootstrap
+
+* creates a Met.no entry titled `cave_system Met.no` through the integration's own form, with the
+  rounded values; that title is how it recognises its own entry;
+* waits for it to load, as long as it waits for every other integration (90 s), and names its
+  entity `weather.cave_outdoor`. Run again, it makes sure of that name. If the entity ID is taken
+  by another entity, the bootstrap leaves it and says so;
+* when the variable changed, removes its entry, which removes the entity, and creates it again
+  for the new location. It never moves the entry: Met.no derives the entity's unique ID from the
+  location, so a moved entry would get a second entity and leave `weather.cave_outdoor` behind.
+
+**What is sent.** Home Assistant asks Met.no for the forecast when the entry is set up or reloaded,
+and then every 55 to 65 minutes: an HTTPS request to Home Assistant's own address at Met.no,
+`https://aa015h6buqvih86i1.api.met.no/weatherapi/locationforecast/2.0/complete`, with the
+parameters `lat`, `lon` and `altitude`, the rounded values, and Home Assistant's user agent.
+Nothing else of the home. Met.no stores the request in its logs with the home's public IP
+address, so together with the coordinates it learns where the request came from; Met.no
+recommends a proxy to anyone who must not show the address, and this system builds none. The
+current temperature is Met.no's forecast for the present hour at that place and elevation: a
+model value, not a measurement.
+
+**When Met.no cannot be reached** while the bootstrap runs, the entry is made all the same, but it
+does not load and has no entity yet. The bootstrap says so in a warning and still ends without an
+error, because the heating does not need it. Home Assistant tries again by itself; once it loads,
+its entity is `weather.cave_system_met_no`, named after the entry's title, and the next
+`./cave bootstrap` renames it to `weather.cave_outdoor`.
+
+**When the bootstrap is interrupted** (the connection drops, or it is stopped) just after Home
+Assistant made the entry and before the bootstrap gave it its title, the entry keeps the title
+Home Assistant gave it, `Met.no (<latitude>, <longitude>)` with the rounded values. It sends only
+the rounded location, but the next run takes it for an entry added by hand: it leaves it, reports
+it, and reports that Home Assistant refused its own entry as `already_configured`. The weather then
+comes from that entry under its own entity ID, not `weather.cave_outdoor`, so the heating does not
+see it. To put it right, delete the entry `Met.no (…)` under Settings, Devices & services, Met.no,
+and run `./cave bootstrap` again.
+
+**What the rounding does not cover.** Home Assistant lets you move the entry on its map (Settings,
+Devices & services, Met.no, the entry's options) and add another Met.no entry by hand. Either sends
+the location as typed, not rounded, and the bootstrap cannot prevent it; it reports both on every
+run, without printing their locations. (The labels of Home Assistant's pages are not checked here.)
+
+* An entry moved on the map: its location has more than two decimals, or its elevation is not a
+  multiple of 10 m, so the bootstrap knows it was not its own values and leaves it. The move also
+  left `weather.cave_outdoor` without its entity, so the outdoor temperature is unavailable and the
+  summer mode switches nothing. To put it right, delete the entry `cave_system Met.no` under
+  Settings, Devices & services, Met.no, and run `./cave bootstrap`: it creates the entry again,
+  rounded.
+* An entry with another title was added by hand, or by Home Assistant's onboarding when that was
+  completed in the browser with a home location: then it follows the home's exact location. (The
+  bootstrap completes onboarding before any home location exists, so that this entry is never
+  made.) The bootstrap never touches such an entry. If one sits at the same rounded location as
+  `CAVE_WEATHER_LOCATION`, Home Assistant refuses the bootstrap's own as `already_configured`, and
+  the bootstrap says so and creates nothing. Delete the hand-made entry to stop it sending, and
+  run `./cave bootstrap` to have the bootstrap's own.
+
+**To leave it empty**, or to stop it later: empty the variable (`CAVE_WEATHER_LOCATION=`) and run
+`./cave bootstrap`. It removes its entry `cave_system Met.no`, and with it the requests; entries
+added by hand stay, and are reported.
+
 ## 7. Check and start
 
 ```sh
@@ -388,6 +487,9 @@ without a browser:
   `CAVE_FRITZ_PASSWORD` are set (the host as `fritz.box`, an address, or a URL), last, after
   everything else: [the FRITZ!Box user](#the-fritzbox-user) says what its last line means when the
   box refuses one of them;
+* Met.no, if `CAVE_WEATHER_LOCATION` is set, rounded to about a kilometre, with its entity
+  `weather.cave_outdoor`; [the weather location](#the-weather-location) says what it makes, what
+  is sent, and what it reports;
 * a schedule helper for every room in the applied `cave/heating.yaml` that names one, with a default
   week (Monday to Friday 06:00-08:00 and 17:00-22:00, Saturday and Sunday 08:00-22:00; on means
   comfort), which you edit in the UI under Settings, Devices & services, Helpers. It never touches a
