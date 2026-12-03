@@ -648,7 +648,16 @@ def test_no_view_without_a_cost_configuration() -> None:
 def test_the_costs_view_has_the_form_the_statistics_and_every_radiator() -> None:
     view = _costs_view()
     headings = [section["cards"][0]["heading"] for section in view["sections"]]
-    assert headings == ["Enter a reading", "Allocators", "Units", "Two weeks", "Euros", "Bills"]
+    assert headings == [
+        "Enter a reading",
+        "Allocators",
+        "Units",
+        "Two weeks",
+        "Euros",
+        "Days and weeks",
+        "Calculator",
+        "Bills",
+    ]
     form = view["sections"][0]["cards"][2]["entities"]
     assert [row["entity"] for row in form] == [
         "select.cave_costs_reading_radiator",
@@ -679,6 +688,19 @@ def test_the_costs_view_has_the_form_the_statistics_and_every_radiator() -> None
         '  ["home", "Flat"],\n  ["living_room", "Wohnzimmer"],\n  ["bedroom", "Schlafzimmer"],\n'
         '  ["hall", "Flur"]\n]'
     ) in units[1]["content"]
+    calculator = view["sections"][6]["cards"]
+    assert [row["entity"] for row in calculator[2]["entities"]] == [
+        "select.cave_costs_calculator_room",
+        "select.cave_costs_calculator_change",
+        "number.cave_costs_calculator_amount",
+        "date.cave_costs_calculator_from",
+        "date.cave_costs_calculator_to",
+        "button.cave_costs_calculate",
+    ]
+    assert calculator[3]["entity_id"] == ["sensor.cave_costs_calculator"]
+    days = view["sections"][5]["cards"][1]
+    assert "sensor.cave_costs_hall_units_today" in days["entity_id"]
+    assert "sensor.cave_costs_home_cost_last_week" in days["entity_id"]
     exchanges = view["sections"][1]["cards"][2]["content"]
     assert exchanges == (
         "**Exchanges**\n\n- Wohnzimmer Fenster: allocator 90000009 since 2025-03-10\n"

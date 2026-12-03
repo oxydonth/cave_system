@@ -15,7 +15,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, HOME
-from .report import PERIODS, scopes
+from .report import ESTIMATE_PERIODS, PERIODS, scopes
 
 if TYPE_CHECKING:
     from .runtime import CostsRuntime
@@ -64,7 +64,7 @@ def plan(config: CostsConfig | None) -> list[Planned]:
         )
     names = {room.id: room.name for room in config.rooms}
     for scope in scopes(config):
-        for period in PERIODS:
+        for period in (*PERIODS, *ESTIMATE_PERIODS):
             placeholders = {"room": names.get(scope, "")}
             planned.append(
                 Planned("sensor", f"{scope}_units_{period}", "units", scope, period, placeholders)
@@ -72,7 +72,29 @@ def plan(config: CostsConfig | None) -> list[Planned]:
             planned.append(
                 Planned("sensor", f"{scope}_cost_{period}", "cost", scope, period, placeholders)
             )
+    used = {radiator.room for radiator in config.radiators}
+    for room in config.rooms:
+        if room.own or room.id not in used:
+            continue
+        placeholders = {"room": room.name}
+        planned.append(
+            Planned(
+                "sensor", f"{room.id}_degree_hours", "degree_hours", room.id, None, placeholders
+            )
+        )
+        planned.append(
+            Planned(
+                "sensor", f"{room.id}_heating_hours", "heating_hours", room.id, None, placeholders
+            )
+        )
     planned += [
+        Planned("sensor", "calculator", "calculator"),
+        Planned("select", "calculator_room", "calculator_room"),
+        Planned("select", "calculator_change", "calculator_change"),
+        Planned("number", "calculator_amount", "calculator_amount"),
+        Planned("date", "calculator_from", "calculator_from"),
+        Planned("date", "calculator_to", "calculator_to"),
+        Planned("button", "calculate", "calculate"),
         Planned("sensor", "bill_check", "bill_check"),
         Planned("sensor", "monthly_information", "monthly_information"),
         Planned("sensor", "week_comparison", "week_comparison"),

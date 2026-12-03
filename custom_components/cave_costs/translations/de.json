@@ -31,6 +31,9 @@
       },
       "confirm_reading": {
         "name": "Zurückgehaltene Ablesung bestätigen"
+      },
+      "calculate": {
+        "name": "Berechnen"
       }
     },
     "date": {
@@ -39,6 +42,12 @@
       },
       "week_b": {
         "name": "Woche B beginnt"
+      },
+      "calculator_from": {
+        "name": "Rechner: Zeitraum ab"
+      },
+      "calculator_to": {
+        "name": "Rechner: Zeitraum bis"
       }
     },
     "number": {
@@ -47,11 +56,27 @@
       },
       "reading_reference_value": {
         "name": "Stichtagswert"
+      },
+      "calculator_amount": {
+        "name": "Rechner: um wie viel"
       }
     },
     "select": {
       "reading_radiator": {
         "name": "Heizkörper"
+      },
+      "calculator_room": {
+        "name": "Rechner: Raum"
+      },
+      "calculator_change": {
+        "name": "Rechner: was sich ändert",
+        "state": {
+          "comfort_temperature": "Komforttemperatur (K)",
+          "eco_temperature": "Absenktemperatur (K)",
+          "away_temperature": "Abwesenheitstemperatur (K)",
+          "comfort_hours": "Komfortstunden am Tag (h)",
+          "away_days": "Tage abwesend (Tage)"
+        }
       }
     },
     "sensor": {
@@ -109,6 +134,63 @@
       },
       "week_comparison": {
         "name": "Woche B gegenüber Woche A"
+      },
+      "home_units_today": {
+        "name": "Einheiten heute, geschätzt"
+      },
+      "home_cost_today": {
+        "name": "Heizkosten heute, geschätzt"
+      },
+      "room_units_today": {
+        "name": "{room} Einheiten heute, geschätzt"
+      },
+      "room_cost_today": {
+        "name": "{room} Heizkosten heute, geschätzt"
+      },
+      "home_units_yesterday": {
+        "name": "Einheiten gestern, geschätzt"
+      },
+      "home_cost_yesterday": {
+        "name": "Heizkosten gestern, geschätzt"
+      },
+      "room_units_yesterday": {
+        "name": "{room} Einheiten gestern, geschätzt"
+      },
+      "room_cost_yesterday": {
+        "name": "{room} Heizkosten gestern, geschätzt"
+      },
+      "home_units_this_week": {
+        "name": "Einheiten diese Woche, geschätzt"
+      },
+      "home_cost_this_week": {
+        "name": "Heizkosten diese Woche, geschätzt"
+      },
+      "room_units_this_week": {
+        "name": "{room} Einheiten diese Woche, geschätzt"
+      },
+      "room_cost_this_week": {
+        "name": "{room} Heizkosten diese Woche, geschätzt"
+      },
+      "home_units_last_week": {
+        "name": "Einheiten letzte Woche, geschätzt"
+      },
+      "home_cost_last_week": {
+        "name": "Heizkosten letzte Woche, geschätzt"
+      },
+      "room_units_last_week": {
+        "name": "{room} Einheiten letzte Woche, geschätzt"
+      },
+      "room_cost_last_week": {
+        "name": "{room} Heizkosten letzte Woche, geschätzt"
+      },
+      "degree_hours": {
+        "name": "{room} Gradstunden"
+      },
+      "heating_hours": {
+        "name": "{room} Stunden mit Heizkörpern an"
+      },
+      "calculator": {
+        "name": "Rechner: Änderung"
       }
     }
   },
@@ -218,6 +300,32 @@
     "reload": {
       "name": "Neu laden",
       "description": "Liest die angewendete Kopie von costs.yaml neu. Ist sie nicht gültig, bleibt die laufende Konfiguration in Kraft."
+    },
+    "calculate": {
+      "name": "Eine Änderung berechnen",
+      "description": "Beantwortet, was eine Änderung der Heizung in einem vergangenen Zeitraum geändert hätte, in Einheiten, Prozent und, wo es einen Preis gibt, Euro, mit einer Spanne und dem, was das Modell auslässt. Ändert nichts.",
+      "fields": {
+        "change": {
+          "name": "Änderung",
+          "description": "comfort_temperature, eco_temperature oder away_temperature (in K), comfort_hours (Stunden am Tag) oder away_days (Tage)."
+        },
+        "amount": {
+          "name": "Betrag",
+          "description": "Um wie viel: negativ ist weniger (kühler, kürzer)."
+        },
+        "room": {
+          "name": "Raum",
+          "description": "Die id eines Raums; ohne Angabe alle Räume."
+        },
+        "from": {
+          "name": "Ab",
+          "description": "Der erste Tag des Zeitraums. Vorgabe: die letzte vollständige Heizperiode mit Ablesungen, sonst alles seit der ersten Ablesung."
+        },
+        "to": {
+          "name": "Bis",
+          "description": "Der letzte Tag des Zeitraums. Vorgabe: heute, wenn nur der Anfang angegeben ist."
+        }
+      }
     }
   }
 }

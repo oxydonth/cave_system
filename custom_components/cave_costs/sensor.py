@@ -46,6 +46,16 @@ class CostSensor(CostsEntity, SensorEntity):
                 self._attr_state_class = SensorStateClass.MEASUREMENT
         elif what == "week_comparison":
             self._attr_native_unit_of_measurement = "%"
+        elif what == "degree_hours":
+            self._attr_native_unit_of_measurement = "K·h"
+            self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+            self._attr_suggested_display_precision = 0
+        elif what == "heating_hours":
+            self._attr_native_unit_of_measurement = "h"
+            self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+            self._attr_suggested_display_precision = 1
+        elif what == "calculator":
+            self._attr_native_unit_of_measurement = "%"
         elif what == "bill_check":
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = ["no_bill", "not_compared", "matches", "differs", "incomplete"]
@@ -61,6 +71,24 @@ class CostSensor(CostsEntity, SensorEntity):
             return current.units.get((planned.scope or "", planned.period or ""))
         if planned.what == "cost":
             return current.costs.get((planned.scope or "", planned.period or ""))
+        if planned.what in ("degree_hours", "heating_hours"):
+            counters = self.runtime.counters
+            room = planned.scope or ""
+            total = (
+                counters.degree_hours(room)
+                if planned.what == "degree_hours"
+                else counters.heating_hours(room)
+            )
+            first = counters.first(room)
+            return Shown(
+                round(total, 2),
+                {"since": first.isoformat() if first else None, "room": room},
+            )
+        if planned.what == "calculator":
+            answer = self.runtime.answer
+            if answer is None:
+                return Shown(None, {"status": "not asked"})
+            return Shown(answer.get("percent"), answer)
         shown: Shown | None = getattr(current, planned.what, None)
         return shown
 

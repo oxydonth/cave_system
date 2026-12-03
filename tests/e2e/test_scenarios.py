@@ -553,3 +553,41 @@ def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home:
     assert shown["attributes"]["basis"] == "rated"
     assert api.get_state(cost)["attributes"]["kind"] == "provisional"
     assert float(api.get_state(cost)["state"]) > 0
+
+
+def test_the_estimate_and_the_calculator_on_the_demo(home: Home) -> None:
+    """Work package 28: the demo's costs count each room's degree-hours from the heating, show
+    today as estimated, and the calculator, asked through its service as a script would, answers
+    or says what is missing; the demo has not read its allocators for 90 days, so it says what is
+    missing, per radiator, and the view's sensor shows the same."""
+    api, wait_until = home.api, home.wait_until
+    for room in ("living_room", "bedroom", "bathroom"):
+        counter = api.get_state(f"sensor.cave_costs_{room}_degree_hours")
+        assert counter is not None, room
+        assert counter["attributes"]["state_class"] == "total_increasing"
+    today = api.get_state("sensor.cave_costs_home_units_today")
+    assert today is not None
+    assert today["attributes"]["kind"] == "estimated"
+    assert len(today["attributes"]["days"]) == 14
+
+    answer = api.request(
+        "POST",
+        "/api/services/cave_costs/calculate?return_response",
+        {"change": "comfort_temperature", "amount": -1},
+    )
+    response = answer["service_response"]
+    if response["status"] == "refused":
+        assert response["missing"]
+        assert all("90 days" in line for line in response["missing"])
+    else:
+        assert response["units"] is not None
+    wait_until(
+        lambda: (
+            (api.get_state("sensor.cave_costs_calculator") or {})
+            .get("attributes", {})
+            .get("status")
+            == response["status"]
+        ),
+        "the calculator's answer on the view",
+        30,
+    )

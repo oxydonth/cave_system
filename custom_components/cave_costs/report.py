@@ -12,6 +12,7 @@ flat only, so that the parts always add up to the total shown. Every figure says
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 from fractions import Fraction
@@ -19,12 +20,23 @@ from typing import Any, Final
 
 from . import model
 from .const import BASE, HOME
+from .counters import Hour
+from .estimate import HOW_TEXT, Days, IntervalCache, radiator_days
 from .ledger import Ledger, day_start, number_text
-from .model import Chain, Figure, Kind, Rough
+from .model import Chain, Figure, Kind, Part, Rough
 from .money import cents, distribute, euros_text
 from .schema import CostsConfig
 
 PERIODS: Final = ("last_month", "this_period", "previous_period")
+# The estimate's periods (rule K7, concept section 15.7): days and weeks have no readings.
+ESTIMATE_PERIODS: Final = ("today", "yesterday", "this_week", "last_week")
+ESTIMATE_NOTE: Final = (
+    "Estimated: the units read between two readings spread over the days by the room's "
+    "degree-hours, and after the last reading the allocator's factor times the degree-hours. "
+    "The days add up to each reading exactly; a single day can be off by half or more when its "
+    "weather differs from the month's mean."
+)
+DAYS_SHOWN: Final = 14
 
 
 def _units(value: Fraction | None) -> float | None:
@@ -62,6 +74,9 @@ class Report:
     chains: dict[str, Chain] = field(default_factory=dict)
     due: list[str] = field(default_factory=list)
     """Radiators whose reading this month's reminder asks for."""
+    rough: Rough | None = None
+    days: dict[str, Days] = field(default_factory=dict)
+    """Per radiator, the estimated days (rule K7)."""
 
 
 def scopes(config: CostsConfig) -> list[str]:
@@ -482,12 +497,16 @@ def build(
     *,
     weeks: tuple[date | None, date | None] = (None, None),
     extra_problems: list[str] | None = None,
+    hours: Mapping[str, Mapping[int, Hour]] | None = None,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
 ) -> Report:
-    """Everything the entities show, as of ``now``."""
+    """Everything the entities show, as of ``now``; ``hours`` are the counters' records per room
+    (concept section 15.7), from which the estimate's days come."""
     chains = model.chains(config, ledger, tz)
     rough_or_reason = model.rough_scale(config, chains, tz)
     rough = rough_or_reason if isinstance(rough_or_reason, Rough) else None
-    report = Report(chains=chains)
+    report = Report(chains=chains, rough=rough)
     report.radiators = _radiators(config, ledger, chains, now, tz)
     for name, period in _periods(config, chains, now, tz).items():
         if period is None:
@@ -496,6 +515,7 @@ def build(
                 report.costs[(scope, name)] = Shown(None, {"period": None, "kind": None})
             continue
         _period_report(config, chains, period, name, rough, tz, report)
+    _estimates(config, chains, hours or {}, rough, now, tz, report, cache, settled)
     if rough is None and config.advance is not None:
         for (scope, _name), shown in report.costs.items():
             if scope == HOME:
@@ -507,3 +527,230 @@ def build(
     del differences
     report.due = due_radiators(config, ledger, now, tz)
     return report
+
+
+# --- The estimate's days and weeks (rule K7) ----------------------------------------------------
+
+
+def estimate_periods(now: datetime, tz: tzinfo) -> dict[str, tuple[date, date, str]]:
+    """Each estimate period's first and last day and its label."""
+    today = now.astimezone(tz).date()
+    monday = today - timedelta(days=today.weekday())
+    found = {
+        "today": (today, today),
+        "yesterday": (today - timedelta(days=1), today - timedelta(days=1)),
+        "this_week": (monday, today),
+        "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
+    }
+    return {
+        name: (first, last, first.isoformat() if first == last else f"{first} to {last}")
+        for name, (first, last) in found.items()
+    }
+
+
+def _day_figure(
+    config: CostsConfig,
+    days: Mapping[str, Days],
+    radiator_ids: list[str],
+    first: date,
+    last: date,
+    rough: Rough | None,
+    base_share: Fraction,
+    names: Mapping[str, str],
+) -> tuple[Figure, set[str]]:
+    """Estimated units and euros of some radiators over some days, like ``model.figure``: each
+    radiator-day priced at its day's price (rule K4), or by the rough scale; ``estimated``
+    euros, or ``rough`` by the rough scale (rule K2)."""
+    figure = Figure()
+    how: set[str] = set()
+    for radiator_id in radiator_ids:
+        found = days.get(radiator_id)
+        raw_total: Fraction | None = Fraction(0)
+        rated_total: Fraction | None = Fraction(0)
+        day = first
+        while day <= last:
+            if found is None or day not in found.raw or day in found.unknown:
+                reason = f"{names[radiator_id]} has no estimate for {day}"
+                if found is not None and found.first is None:
+                    reason = f"{names[radiator_id]} has no readings yet"
+                elif found is not None and found.first is not None and day < found.first:
+                    reason = f"{names[radiator_id]} has no readings before {found.first}"
+                elif found is not None and day in found.unknown:
+                    reason = f"{names[radiator_id]} has no estimate for all of {day}" + (
+                        f": {found.problems[0]}" if found.problems else ""
+                    )
+                if reason not in figure.missing:
+                    figure.missing.append(reason)
+                raw_total = rated_total = None
+                day += timedelta(days=1)
+                continue
+            how.update(found.how.get(day, set()))
+            raw = Fraction(found.raw[day], 100)
+            rated = (
+                Fraction(found.rated[day], 100)
+                if found.rated is not None and day in found.rated
+                else None
+            )
+            raw_total = None if raw_total is None else raw_total + raw
+            rated_total = None if rated_total is None or rated is None else rated_total + rated
+            source = model.consumption_price(config, day, day)
+            if source is not None and rated is not None:
+                figure.consumption.append(
+                    Part(
+                        f"{names[radiator_id]}, {source.label}",
+                        rated * source.price,
+                        max(Kind.ESTIMATED, source.kind),
+                    )
+                )
+            elif source is None and rough is not None and (rated is not None or not rough.rated):
+                units = rated if rough.rated else raw
+                assert units is not None  # noqa: S101  (checked above)
+                figure.consumption.append(
+                    Part(
+                        f"{names[radiator_id]}, the advance payment",
+                        units * rough.price,
+                        Kind.ROUGH,
+                    )
+                )
+            else:
+                reason = (
+                    f"{names[radiator_id]}: the scale or rating factor is unknown"
+                    if source is not None or rough is not None
+                    else f"{names[radiator_id]}: no price for {day}"
+                )
+                if reason not in figure.not_priced:
+                    figure.not_priced.append(reason)
+            day += timedelta(days=1)
+        figure.by_radiator[radiator_id] = (raw_total, rated_total)
+        figure.units_raw = (
+            None if raw_total is None or figure.units_raw is None else figure.units_raw + raw_total
+        )
+        figure.units_rated = (
+            None
+            if rated_total is None or figure.units_rated is None
+            else figure.units_rated + rated_total
+        )
+    if base_share:
+        model.add_base(config, first, last + timedelta(days=1), rough, figure, base_share)
+    return figure, how
+
+
+def _estimates(
+    config: CostsConfig,
+    chains: dict[str, Chain],
+    hours: Mapping[str, Mapping[int, Hour]],
+    rough: Rough | None,
+    now: datetime,
+    tz: tzinfo,
+    report: Report,
+    cache: IntervalCache | None = None,
+    settled: datetime | None = None,
+) -> None:
+    """Units and euros of today, yesterday, this week and last week, estimated (rule K7)."""
+    names = {radiator.id: radiator.name for radiator in config.radiators}
+    for radiator in config.radiators:
+        room = config.room(radiator.room)
+        records = None if room is None or room.own else hours.get(radiator.room)
+        report.days[radiator.id] = radiator_days(
+            chains[radiator.id], records, config.outdoor, now, tz, cache=cache, settled=settled
+        )
+    base_where = "per room by floor area" if config.areas_known else "for the flat only"
+    today = now.astimezone(tz).date()
+    for name, (first, last, label) in estimate_periods(now, tz).items():
+        flat, flat_how = _day_figure(
+            config,
+            report.days,
+            [radiator.id for radiator in config.radiators],
+            first,
+            last,
+            rough,
+            Fraction(1),
+            names,
+        )
+        rooms = {
+            room.id: _day_figure(
+                config,
+                report.days,
+                model.room_radiators(config, room.id),
+                first,
+                last,
+                rough,
+                model.area_share(config, room.id),
+                names,
+            )
+            for room in config.rooms
+        }
+        flat_total = flat.total()
+        flat_cents = cents(flat_total) if flat_total is not None else None
+        room_cents: dict[str, int | None] = dict.fromkeys(rooms)
+        base_cents: int | None = None
+        if flat_cents is not None:
+            keys = list(rooms)
+            exact = [rooms[key][0].total() or Fraction(0) for key in keys]
+            if not config.areas_known:
+                keys.append(BASE)
+                exact.append(flat.base_euros() or Fraction(0))
+            split = dict(zip(keys, distribute(flat_cents, exact), strict=True))
+            room_cents.update({key: split[key] for key in rooms})
+            base_cents = split.get(BASE)
+        else:
+            # The flat has no figure (a radiator without an estimate): each room that has one
+            # is rounded on its own.
+            for key, (room_figure, _how) in rooms.items():
+                room_total = room_figure.total()
+                room_cents[key] = cents(room_total) if room_total is not None else None
+        period = _Period({}, (first, last + timedelta(days=1)), label)
+        for scope in scopes(config):
+            figure, how = (flat, flat_how) if scope == HOME else rooms[scope]
+            attributes: dict[str, Any] = {
+                "period": label,
+                "basis": "raw" if figure.raw else "rated",
+                "kind": Kind.ESTIMATED.label,
+                "how": [HOW_TEXT[key] for key in sorted(how)],
+                "radiators": {
+                    radiator_id: _units(values[1] if values[1] is not None else values[0])
+                    for radiator_id, values in figure.by_radiator.items()
+                },
+                "note": ESTIMATE_NOTE,
+            }
+            if figure.missing:
+                attributes["missing"] = list(figure.missing)
+            if name == "today":
+                attributes["days"] = _days_list(
+                    report.days,
+                    [r.id for r in config.radiators if scope in (HOME, r.room)],
+                    today,
+                )
+            report.units[(scope, name)] = Shown(_units(figure.units), attributes)
+            total = flat_cents if scope == HOME else room_cents.get(scope)
+            shown = _cost_shown(figure, total, period, rough, base_where)
+            if scope == HOME and base_cents is not None:
+                shown.attributes["base_share_euros"] = _euros(base_cents)
+            report.costs[(scope, name)] = shown
+
+
+def _days_list(days: Mapping[str, Days], radiator_ids: list[str], today: date) -> list[Any]:
+    """The last days with their estimated units (rated where every radiator's are known) and
+    how they were estimated, newest first; ``None`` where a radiator has none."""
+    rated = all(days[r].rated is not None for r in radiator_ids)
+    found: list[Any] = []
+    for back in range(DAYS_SHOWN):
+        day = today - timedelta(days=back)
+        total: int | None = 0
+        how: set[str] = set()
+        for radiator_id in radiator_ids:
+            radiator = days[radiator_id]
+            values = radiator.rated if rated and radiator.rated is not None else radiator.raw
+            if day not in values or day in radiator.unknown or total is None:
+                total = None
+                continue
+            total += values[day]
+            how.update(radiator.how.get(day, set()))
+        found.append(
+            {
+                "day": day.isoformat(),
+                "units": None if total is None else total / 100,
+                "how": sorted(how),
+            }
+        )
+    return found

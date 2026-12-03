@@ -11,6 +11,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
 | Room model | Rooms whose temperature follows valve openings, open windows and the outdoor temperature | `cave_sim.room` |
+| Synthetic seasons | One room of the room model through weeks or months of weather and a heating schedule, with the heat it really got, for the tests of the heating's estimate and calculator (work package 28) | `cave_sim.season` |
 | Control API | HTTP endpoints to steer and read the simulation | `cave_sim.control_api` |
 | Home description | Which rooms and devices exist (`sim/demo/home.yaml`) | `cave_sim.home` |
 | Test interface | A simulated home inside Home Assistant's test harness | `cave_sim.testing` |
@@ -644,3 +645,19 @@ The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
   does (with a shifted magnet a closed door is not detected; that it never reads closed by chance
   on the way is assumed), `stuck_closed` reads closed whatever the door does (concept section
   13.2).
+
+## Synthetic seasons
+
+`cave_sim.season` runs one room of the room model (`cave_sim.room`) through a stretch of days in
+steps of ten minutes, without the devices: a thermostat on the radiator with a proportional valve
+that regulates on its own reading, which sits next to the radiator (`RadiatorBias`); a schedule
+of comfort and eco hours, days away, days with the home `off` and a window opened every morning
+(`Schedule`); and weather around each month's long-term mean (`Weather`: a per-month anomaly, a
+seeded day-to-day random walk whose days add up to nothing within each month, and a daily
+swing). `simulate(SeasonSpec(...))` returns what the cost integration can see, every change of
+the room's reason, target and schedule temperatures as the heating's entities show them, and the
+truth per hour: the heat the radiator gave (`heating_per_hour` times the valve's opening, in K·h),
+the room's and the thermostat's temperatures and the real outdoor temperature. An allocator counts
+`units_per_heat` units per K·h; `display()` is what its display shows. The tests of
+`custom_components/cave_costs` (`tests/cave_costs/seasons.py`) read it monthly like a flat and
+compare the estimate with the truth. Every figure is invented.

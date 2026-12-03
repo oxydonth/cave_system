@@ -6,6 +6,10 @@ keeps the ledger in Home Assistant's storage (rule K10), writes the statistics, 
 phone and to persistent notifications (rule K11, concept section 15.3). It calls no service of
 the heating, of a thermostat or of any other device (rule K1): its only service calls are the
 notify action named in ``input_text.cave_notify_service`` and ``persistent_notification``.
+
+It also feeds the two counters of concept section 15.7 (``counters.py``) from the states of the
+heating's entities (concept section 5.2), which it only reads, and answers the calculator
+(``calculator.py``), which computes and changes nothing.
 """
 
 from __future__ import annotations
@@ -25,11 +29,16 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+    async_track_utc_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import model, report
+from . import calculator, model, outdoor, report
+from .calculator import Question
 from .const import (
     ACTION_LATER,
     ACTION_READING,
@@ -42,8 +51,13 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     VIEW_PATH,
+    WEIGHTS_SAVE_DELAY_SECONDS,
+    WEIGHTS_STORAGE_KEY,
+    WEIGHTS_STORAGE_VERSION,
 )
+from .counters import Counters, Observed, hour_key, hour_start
 from .entity import plan
+from .estimate import IntervalCache
 from .ledger import Ledger, Outcome, as_fraction
 from .schema import ConfigError, CostsConfig, heating_rooms, load_file, read_file
 
@@ -56,6 +70,25 @@ NOTIFY_HELPER = "input_text.cave_notify_service"
 MOBILE_APP_ACTION = "mobile_app_notification_action"
 REMINDER_ID = "cave_costs_readings_due"
 REFERENCE_ID = "cave_costs_reference_{radiator}"
+AWAY_TEMPERATURE = "number.cave_away_temperature"
+
+
+def heating_entities(room: str) -> dict[str, str]:
+    """The heating's entities of a room that the counters read (concept section 5.2)."""
+    return {
+        "reason": f"sensor.cave_{room}_reason",
+        "climate": f"climate.cave_{room}",
+        "comfort": f"number.cave_{room}_comfort_temperature",
+        "eco": f"number.cave_{room}_eco_temperature",
+    }
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except TypeError, ValueError:
+        return None
+    return number if number == number else None  # not NaN
 
 
 def statistic_id(radiator_id: str) -> str:
@@ -139,7 +172,15 @@ async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> 
         )
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     stored = await store.async_load() or {}
+    # The counters hand Home Assistant a snapshot of plain strings (``Counters.to_json``), so it
+    # is encoded and written away from the event loop.
+    weights: Store[dict[str, Any]] = Store(
+        hass, WEIGHTS_STORAGE_VERSION, WEIGHTS_STORAGE_KEY, serialize_in_event_loop=False
+    )
+    counted = await weights.async_load()
     runtime = CostsRuntime(hass, entry, store, stored, result.config)
+    runtime.weights_store = weights
+    runtime.counters = Counters.from_json(counted)
     runtime.remove_stale_entities()
     runtime.refresh()
     return runtime
@@ -179,6 +220,20 @@ class CostsRuntime:
         self._unsubscribe: list[Callable[[], None]] = []
         self._day: date | None = None
         self._tick_lock = asyncio.Lock()
+        self.weights_store: Store[dict[str, Any]] | None = None
+        self.counters = Counters()
+        self._outdoor: float | None = None
+        self._outdoor_problem: str | None = None
+        # Intervals between readings that lie before the counters' running hour never change
+        # again; they are computed once per applied configuration (estimate.intervals).
+        self._interval_cache: IntervalCache = {}
+        # The calculator's inputs on the view, and its last answer (concept section 15.7).
+        self.calc_room: str | None = None
+        self.calc_change: str = calculator.COMFORT_TEMPERATURE
+        self.calc_amount: float = -1.0
+        self.calc_from: date | None = None
+        self.calc_to: date | None = None
+        self.answer: dict[str, Any] | None = None
 
     # --- basics ---------------------------------------------------------------------------------
 
@@ -225,8 +280,20 @@ class CostsRuntime:
                 f"{reason}"
                 for radiator, reason in self.memory.refused.items()
             ]
+            if self._outdoor_problem:
+                problems.append(self._outdoor_problem)
             self.report = report.build(
-                self.config, self.ledger, now, self.tz, weeks=self.weeks, extra_problems=problems
+                self.config,
+                self.ledger,
+                now,
+                self.tz,
+                weeks=self.weeks,
+                extra_problems=problems,
+                hours=self.counters.hours,
+                cache=self._interval_cache,
+                settled=(
+                    hour_start(hour_key(self.counters.until)) if self.counters.until else None
+                ),
             )
         for listener in list(self._listeners):
             listener()
@@ -258,6 +325,7 @@ class CostsRuntime:
     def async_start(self) -> None:
         if self.config is None:
             return
+        self._start_counters()
         self._unsubscribe.append(
             async_track_time_interval(self.hass, self._async_tick, REMINDER_CHECK_INTERVAL)
         )
@@ -285,6 +353,176 @@ class CostsRuntime:
             unsubscribe()
         self._unsubscribe.clear()
         await self._save()
+        if self.config is not None and self.weights_store is not None:
+            self.counters.advance(dt_util.utcnow(), self._outdoor_at)
+            await self.weights_store.async_save(self.counters.to_json())
+
+    # --- the two counters (concept section 15.7) ------------------------------------------------
+
+    def counted_rooms(self) -> list[str]:
+        """The rooms the heating drives: those of heating.yaml with a radiator here."""
+        if self.config is None:
+            return []
+        used = {radiator.room for radiator in self.config.radiators}
+        return [room.id for room in self.config.rooms if not room.own and room.id in used]
+
+    def _outdoor_at(self, instant: datetime) -> tuple[float, bool]:
+        """The outdoor temperature for the heating weight: the entity's while it has a number,
+        else the table's value for the year and month (concept section 15.7)."""
+        if self._outdoor is not None:
+            return self._outdoor, True
+        assert self.config is not None  # noqa: S101  (counters run only with a configuration)
+        local = instant.astimezone(self.tz)
+        return outdoor.hourly_temperature(self.config.outdoor, local.year, local.month)
+
+    def _observed(self, room: str) -> Observed:
+        """The room's state as the heating's entities show it now. While the reason or the room
+        thermostat is unavailable or unknown (the FRITZ!Box or the heating unreachable), the last
+        known reason and target hold: the thermostats keep the target they last received
+        (requirement R9), as they do while Home Assistant is down."""
+        names = heating_entities(room)
+        before = self.counters.last.get(room, Observed())
+
+        def state(entity_id: str) -> Any:
+            found = self.hass.states.get(entity_id)
+            return found.state if found is not None else None
+
+        def number(entity_id: str, held: float | None) -> float | None:
+            value = _number(state(entity_id))
+            return held if value is None else value
+
+        climate = self.hass.states.get(names["climate"])
+        reason = state(names["reason"])
+        if (
+            reason in (None, "unknown", "unavailable")
+            or climate is None
+            or climate.state in ("unknown", "unavailable")
+        ):
+            reason, target = before.reason, before.target
+        else:
+            target = _number(climate.attributes.get("temperature"))
+        return Observed(
+            reason,
+            target,
+            number(names["comfort"], before.comfort),
+            number(names["eco"], before.eco),
+            number(AWAY_TEMPERATURE, before.away),
+        )
+
+    def _read_outdoor(self) -> None:
+        """The outdoor entity's temperature in °C, or ``None`` (the table) with the reason as a
+        problem when its unit or device class is not a temperature's (concept section 15.9)."""
+        self._outdoor_problem = None
+        entity = self.config.outdoor.entity if self.config else None
+        found = self.hass.states.get(entity) if entity else None
+        value = _number(found.state) if found is not None else None
+        if found is None or value is None:
+            self._outdoor = None
+            return
+        unit = found.attributes.get("unit_of_measurement")
+        device_class = found.attributes.get("device_class")
+        if device_class not in (None, "temperature"):
+            self._outdoor_problem = (
+                f"The outdoor temperature entity {entity} is not a temperature (device class "
+                f"{device_class}); the table of monthly means is used instead"
+            )
+            value = None
+        elif unit == "°F":
+            value = (value - 32) * 5 / 9
+        elif unit != "°C":
+            self._outdoor_problem = (
+                f"The outdoor temperature entity {entity} has the unit {unit or 'none'}, not °C "
+                "or °F; the table of monthly means is used instead"
+            )
+            value = None
+        self._outdoor = value
+
+    @callback
+    def _start_counters(self) -> None:
+        rooms = self.counted_rooms()
+        now = dt_util.utcnow()
+        self._read_outdoor()
+        self.counters.start(rooms, now, self._outdoor_at)
+        for room in rooms:
+            self.counters.observe(room, self._observed(room), now, self._outdoor_at)
+        watched = [
+            *(entity for room in rooms for entity in heating_entities(room).values()),
+            AWAY_TEMPERATURE,
+        ]
+        assert self.config is not None  # noqa: S101
+        if self.config.outdoor.entity:
+            watched.append(self.config.outdoor.entity)
+        self._unsubscribe.append(
+            async_track_state_change_event(self.hass, watched, self._on_heating_change)
+        )
+        self._unsubscribe.append(
+            async_track_utc_time_change(self.hass, self._on_hour, minute=0, second=0)
+        )
+        self._save_weights()
+        # The report was built before the counters caught up with the time since they were
+        # stored: build it again, so that today is estimated at once, not from the next hour.
+        self.refresh()
+
+    @callback
+    def _on_heating_change(self, event: Event[Any]) -> None:
+        """A heating entity or the outdoor entity changed: count up to now with what held
+        before, then take the new state."""
+        now = dt_util.utcnow()
+        entity_id = event.data.get("entity_id")
+        if self.config is not None and entity_id == self.config.outdoor.entity:
+            self.counters.advance(now, self._outdoor_at)
+            problem = self._outdoor_problem
+            self._read_outdoor()
+            if problem != self._outdoor_problem:
+                self.refresh()
+            return
+        for room in self.counted_rooms():
+            if entity_id in heating_entities(room).values() or entity_id == AWAY_TEMPERATURE:
+                self.counters.observe(room, self._observed(room), now, self._outdoor_at)
+
+    @callback
+    def _on_hour(self, now: datetime) -> None:
+        """Every full hour: close the hour, store it and show the estimate anew."""
+        self.counters.advance(now, self._outdoor_at)
+        self._save_weights()
+        self.refresh()
+
+    @callback
+    def _save_weights(self) -> None:
+        if self.weights_store is not None:
+            snapshot = self.counters.to_json()
+            self.weights_store.async_delay_save(lambda: snapshot, WEIGHTS_SAVE_DELAY_SECONDS)
+
+    # --- the calculator (concept section 15.7, rule K9) -----------------------------------------
+
+    @callback
+    def async_calculate(self, question: Question) -> dict[str, Any]:
+        """Answer the calculator's question; changes nothing but the answer shown (rule K1)."""
+        config = self._require_config()
+        now = dt_util.utcnow()
+        self.counters.advance(now, self._outdoor_at)
+        if self.report is None:
+            self.refresh()
+        assert self.report is not None  # noqa: S101  (refresh keeps it with a configuration)
+        hours = {room: self.counters.hours.get(room, {}) for room in self.counted_rooms()}
+        found = calculator.calculate(
+            config, self.report.chains, hours, question, now, self.tz, self.report.rough
+        )
+        self.answer = found.as_dict()
+        for listener in list(self._listeners):
+            listener()
+        return self.answer
+
+    @callback
+    def notify(self) -> None:
+        """Show what changed without computing the report again (the calculator's inputs)."""
+        for listener in list(self._listeners):
+            listener()
+
+    def calculator_question(self) -> Question:
+        return Question(
+            self.calc_change, self.calc_amount, self.calc_room, self.calc_from, self.calc_to
+        )
 
     # --- entering readings ----------------------------------------------------------------------
 

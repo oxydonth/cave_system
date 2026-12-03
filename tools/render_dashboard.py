@@ -783,6 +783,76 @@ BILLS_TEMPLATE = """\
 """
 
 
+ESTIMATE_TEMPLATE = """\
+{% set scopes = SCOPES %}
+| | Today | Yesterday | This week | Last week |
+|:--|--:|--:|--:|--:|
+{% for id, name in scopes -%}
+| {{ name }} |
+{%- for period in ['today', 'yesterday', 'this_week', 'last_week'] %} {#
+#}{% set u = 'sensor.cave_costs_' ~ id ~ '_units_' ~ period -%}
+{% set c = 'sensor.cave_costs_' ~ id ~ '_cost_' ~ period -%}
+{{ (states(u) ~ ' units') if is_number(states(u)) else '-' }}{#
+#}{{ (', ' ~ states(c) ~ ' € ' ~ state_attr(c, 'kind')) if is_number(states(c)) else '' }} |
+{%- endfor %}
+{% endfor %}
+{% set today = 'sensor.cave_costs_home_units_today' -%}
+{% set days = state_attr(today, 'days') or [] -%}
+{% if days %}
+**The flat, day by day:** {% for d in days[:7] -%}
+{{ d.day[5:] }}: {{ d.units if d.units is not none else '-' }}{{ '; ' if not loop.last else '.' }}
+{%- endfor %}
+{% endif %}
+{% set missing = state_attr('sensor.cave_costs_home_units_yesterday', 'missing') or [] -%}
+{% if missing %}
+Not estimated: {{ missing | join('; ') }}.
+{% endif %}
+{% for how in state_attr('sensor.cave_costs_home_units_this_week', 'how') or [] -%}
+- {{ how | capitalize }}.
+{% endfor %}
+*{{ state_attr('sensor.cave_costs_home_units_yesterday', 'note') or '' }}*
+"""
+
+CALCULATOR_TEXT = """\
+**What if** the heating had been set differently over a past period? Choose the room (or all), {#
+#}what changes and by how much (kelvin, hours a day or days; negative is less), and the period {#
+#}(left empty: the last complete heating season with readings), then *Calculate*. It changes {#
+#}nothing in the heating.
+"""
+
+CALCULATOR_TEMPLATE = """\
+{% set s = 'sensor.cave_costs_calculator' -%}
+{% set status = state_attr(s, 'status') -%}
+{% if status == 'answered' -%}
+{% set r, p = state_attr(s, 'units_range'), state_attr(s, 'percent_range') -%}
+**{{ state_attr(s, 'change') | replace('_', ' ') }} {{ state_attr(s, 'amount') }} {#
+#}{{ state_attr(s, 'unit_of_change') }}**, {{ state_attr(s, 'room') }} rooms or room, {#
+#}{{ state_attr(s, 'period') | join(' to ') }}:
+**{{ state_attr(s, 'units') }}** {{ state_attr(s, 'basis') }} units (from {{ r[0] }} to {#
+#}{{ r[1] }}) against {{ state_attr(s, 'read_units') }} read{#
+#}{% if p %}, **{{ states(s) }} %** (from {{ p[0] }} to {{ p[1] }} %){% endif %}.
+{% set e = state_attr(s, 'euros_range') -%}
+{% if state_attr(s, 'euros') is not none -%}
+In euros: **{{ state_attr(s, 'euros') }} €** {{ state_attr(s, 'euros_kind') }} (from {#
+#}{{ e[0] }} to {{ e[1] }} €).
+{% else -%}
+No euros: {{ state_attr(s, 'not_priced') or 'not priced' }}.
+{% endif %}
+The range covers only the spread of the fit. What the model leaves out:
+{% for c in state_attr(s, 'caveats') or [] -%}
+- {{ c }}
+{% endfor %}
+{% elif status == 'refused' -%}
+**No answer yet**: not enough readings for this period.
+{% for m in state_attr(s, 'missing') or [] -%}
+- {{ m }}
+{% endfor %}
+{% else -%}
+No calculation yet.
+{% endif %}
+"""
+
+
 def _template(text: str, **values: str) -> str:
     for key, value in values.items():
         text = text.replace(key, value)
@@ -902,6 +972,44 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
             },
         ]
     )
+    estimate = _section(
+        [
+            {"type": "heading", "heading": "Days and weeks", "icon": "mdi:calendar-today"},
+            {
+                "type": "markdown",
+                "content": _template(ESTIMATE_TEMPLATE, SCOPES=scopes),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_{what}_{period}"
+                    for scope in ["home", *(room for room, _name in costs.rooms)]
+                    for what in ("units", "cost")
+                    for period in ("today", "yesterday", "this_week", "last_week")
+                ],
+            },
+        ]
+    )
+    calculator = _section(
+        [
+            {"type": "heading", "heading": "Calculator", "icon": "mdi:calculator-variant"},
+            {"type": "markdown", "content": CALCULATOR_TEXT},
+            {
+                "type": "entities",
+                "show_header_toggle": False,
+                "entities": [
+                    _own_name("select.cave_costs_calculator_room"),
+                    _own_name("select.cave_costs_calculator_change"),
+                    _own_name("number.cave_costs_calculator_amount"),
+                    _own_name("date.cave_costs_calculator_from"),
+                    _own_name("date.cave_costs_calculator_to"),
+                    _own_name("button.cave_costs_calculate"),
+                ],
+            },
+            {
+                "type": "markdown",
+                "content": CALCULATOR_TEMPLATE,
+                "entity_id": ["sensor.cave_costs_calculator"],
+            },
+        ]
+    )
     bills = _section(
         [
             {"type": "heading", "heading": "Bills", "icon": "mdi:file-document-check"},
@@ -920,7 +1028,7 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
         "path": "costs",
         "icon": "mdi:currency-eur",
         "type": "sections",
-        "sections": [form, readings, units, weeks, euros, bills],
+        "sections": [form, readings, units, weeks, euros, estimate, calculator, bills],
     }
 
 

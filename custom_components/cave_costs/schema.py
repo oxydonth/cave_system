@@ -220,6 +220,9 @@ class Outdoor:
 
     means: Mapping[int, Fraction] = field(default_factory=dict)
     months: Mapping[tuple[int, int], MonthValue] = field(default_factory=dict)
+    entity: str | None = None
+    """An entity whose state is the outdoor temperature in °C, used for the heating weight while
+    it has a number (concept section 15.7); the table otherwise."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1029,7 +1032,8 @@ def _check_bill_serials(
 # --- The rest ---------------------------------------------------------------------------------
 
 _ADVANCE_KEYS: Final = {"monthly", "consumption_share", "includes_hot_water"}
-_OUTDOOR_KEYS: Final = {"means", "months"}
+_OUTDOOR_KEYS: Final = {"means", "months", "entity"}
+_ENTITY_ID: Final = re.compile(r"^(sensor|input_number|number)\.[a-z0-9_]+$")
 _MONTH_VALUE_KEYS: Final = {"mean", "degree_days"}
 _REMINDER_KEYS: Final = {"day", "time"}
 _READINGS_KEYS: Final = {"by", "max_units_per_day"}
@@ -1146,7 +1150,15 @@ def _outdoor(err: _Collector, value: object) -> Outdoor:
                     months[(int(match.group(1)), int(match.group(2)))] = MonthValue(
                         degree_days=degree_days
                     )
-    return Outdoor(means, months)
+    entity = data.get("entity")
+    if entity is not None and (not isinstance(entity, str) or not _ENTITY_ID.match(entity)):
+        err.add(
+            "outdoor_temperatures.entity",
+            "must be the entity ID of a sensor, number or input_number entity, such as "
+            f"sensor.outdoor_temperature, but is {_describe(entity)}",
+        )
+        entity = None
+    return Outdoor(means, months, entity)
 
 
 def _reminder(err: _Collector, value: object) -> Reminder:

@@ -84,6 +84,12 @@ cards only:
   each with its kind (billed, read, provisional, rough, not priced), and the rough scale's
   sentence that rough euros add up to the advance payment and cannot foretell a refund or a back
   payment.
+- **Days and weeks**: per room and for the flat, today, yesterday, this week and last week,
+  estimated (rule K7), with euros where there is a price, and the flat's last seven days; how
+  the days were estimated and what is missing.
+- **Calculator**: what changes, for which room, by how much and over which period (`select`,
+  number box and dates), the button that calculates, and the answer with its range and what the
+  model leaves out, or what readings are missing (rule K9).
 - **Bills**: each bill against the readings, per allocator and for the heating total (rule K6),
   and the monthly information against the radiators.
 

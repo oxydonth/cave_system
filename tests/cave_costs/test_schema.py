@@ -342,3 +342,18 @@ def parse_with(rooms: dict[str, str], data: dict[str, Any]) -> list[str]:
     with pytest.raises(ConfigError) as caught:
         parse(data, rooms)
     return caught.value.errors
+
+
+def test_an_outdoor_temperature_entity_is_an_entity_id_of_a_number() -> None:
+    """Work package 28: ``outdoor_temperatures.entity`` names the entity whose state the heating
+    weight uses instead of the table while it has a number (concept section 15.7)."""
+    config = load(config_data(outdoor_temperatures={"entity": "sensor.outdoor_temperature"}))
+    assert config.outdoor.entity == "sensor.outdoor_temperature"
+    assert load(config_data()).outdoor.entity is None
+    for wrong in ("weather.home", "outdoor", 5, "sensor.Outdoor"):
+        assert errors(config_data(outdoor_temperatures={"entity": wrong})) == [
+            'Field "outdoor_temperatures.entity": must be the entity ID of a sensor, number or '
+            "input_number entity, such as sensor.outdoor_temperature, but is "
+            + (f'"{wrong}"' if isinstance(wrong, str) else str(wrong))
+            + "."
+        ]
