@@ -49,6 +49,13 @@ runs:
         test "$(docker compose --profile zigbee config --services | sort | tr '\n' ' ')" = \
           "homeassistant mosquitto zigbee2mqtt "
 
+    - name: Pull the images, tried again when the registry fails
+      shell: bash -e {0}
+      # Every image of the stack, the Zigbee2MQTT profile's too, before the steps below use them.
+      # Logged in to ghcr.io when the calling workflow did so (it has the token); retried in any
+      # case (.github/actions/retry.sh).
+      run: .github/actions/retry.sh docker compose --profile zigbee pull --quiet
+
     - name: The Zigbee2MQTT image has the tool its health check uses
       shell: bash -e {0}
       run: |

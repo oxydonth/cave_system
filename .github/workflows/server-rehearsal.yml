@@ -14,8 +14,9 @@ name: Server rehearsal
 # operations commands (ops/, cave), the provisioning (scripts/), what an update carries to a
 # server (compose.yaml, the Home Assistant configuration, the broker's configuration, tools/) or
 # the rehearsal itself. Only the pull_request event, never pull_request_target, and no secrets:
-# the machine's key pair is made in the job. When it ran on a pull request, it has to be green
-# before the merge (CLAUDE.md).
+# the machine's key pair is made in the job, and the machine's Docker logs in to ghcr.io with the
+# job's own read-only token (not for a pull request from a fork). When it ran on a pull request,
+# it has to be green before the merge (CLAUDE.md).
 #
 # On a pull request the part "watch", which waits about 26 minutes in real time, runs only when
 # the pull request changes a path it tests (tests/server/scope.py); otherwise it is skipped, and
@@ -68,6 +69,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Pulls from ghcr.io, logged in with the job's token (part install).
+  packages: read
 
 jobs:
   rehearsal:
@@ -130,6 +133,13 @@ jobs:
 
       - name: "Part install: init, check, up, bootstrap, apply"
         if: ${{ !cancelled() }}
+        env:
+          # The machine's Docker logs in to ghcr.io with the job's token (tests/server/03-install.sh),
+          # except for a pull request from a fork, whose pulls stay anonymous.
+          GHCR_TOKEN: >-
+            ${{ (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+            && github.token || '' }}
         run: tests/server/03-install.sh
 
       - name: "Part backup: the nightly backup by its unit"

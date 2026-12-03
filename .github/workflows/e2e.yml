@@ -48,6 +48,8 @@ on:
 
 permissions:
   contents: read
+  # The images from ghcr.io, pulled logged in.
+  packages: read
 
 jobs:
   e2e:
@@ -58,6 +60,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Pulls from ghcr.io go out logged in with the job's read-only token: anonymous pulls failed
+      # with "unauthorized" for a while on 3 December 2026. Not for a pull request from a fork,
+      # whose pulls stay anonymous; and a failed login does not fail the job: the pulls are then
+      # anonymous, and retried (.github/actions/retry.sh) as they always are.
+      - name: Log in to ghcr.io
+        if: >-
+          ${{ github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       - name: The images the runner brought, which the processor check leaves out
         # GitHub's runner images come with images of their own, some for another processor (on
@@ -142,7 +159,7 @@ jobs:
           tests/e2e/mask-secrets.sh .env
 
       - name: Pull the images
-        run: docker compose pull --quiet
+        run: .github/actions/retry.sh docker compose pull --quiet
 
       - name: Start the stack and wait until it is healthy
         run: ./cave up --timeout 420
