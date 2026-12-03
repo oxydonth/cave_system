@@ -685,6 +685,12 @@ def _estimates(
             split = dict(zip(keys, distribute(flat_cents, exact), strict=True))
             room_cents.update({key: split[key] for key in rooms})
             base_cents = split.get(BASE)
+        else:
+            # The flat has no figure (a radiator without an estimate): each room that has one
+            # is rounded on its own.
+            for key, (room_figure, _how) in rooms.items():
+                room_total = room_figure.total()
+                room_cents[key] = cents(room_total) if room_total is not None else None
         period = _Period({}, (first, last + timedelta(days=1)), label)
         for scope in scopes(config):
             figure, how = (flat, flat_how) if scope == HOME else rooms[scope]
