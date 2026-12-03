@@ -2,8 +2,9 @@
 strictly, as the markdown card does.
 
 ``sensor.cave_season`` is set by hand here with the attributes concept section 5.7 gives it
-(``since``, an ISO 8601 time or none; ``held``; ``streak``; ``weather``), as the maintenance
-templates' tests set the sensors they read.
+(``since``, an ISO 8601 time or none; ``held``; ``streak``; ``weather``), and
+``select.cave_home_mode`` with its attribute ``set_by``, as the maintenance templates' tests set
+the sensors they read.
 """
 
 from pathlib import Path
@@ -41,6 +42,14 @@ def _render(hass: HomeAssistant) -> list[str]:
 async def berlin(hass: HomeAssistant) -> None:
     """The home's time zone, so that a time is shown as the clock on the wall reads it."""
     await hass.config.async_set_time_zone("Europe/Berlin")
+
+
+HAND_OFF = "**The home mode off was set by hand**: the summer mode never switches it to auto."
+AWAY = "**The home mode is away**: the summer mode never changes it."
+
+
+def _mode(hass: HomeAssistant, mode: str, set_by: str) -> None:
+    hass.states.async_set("select.cave_home_mode", mode, {"set_by": set_by})
 
 
 def _season(hass: HomeAssistant, state: str, **attributes: Any) -> None:
@@ -94,6 +103,45 @@ async def test_a_season_not_judged_yet(hass: HomeAssistant, attributes: dict[str
         "Without a season the summer mode changes nothing.",
         "No hand change holds.",
     ]
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_an_off_set_by_hand_is_never_switched_to_auto_held_or_not(
+    hass: HomeAssistant, held: bool
+) -> None:
+    """A hand off set in summer is held until the heating season begins, and then no longer, but
+    the summer mode never switches it to auto either way (S5, S6): the text says that, not that
+    nothing holds."""
+    _mode(hass, "off", "hand")
+    _season(hass, "heating", since="2026-10-01T22:05:00+00:00", held=held)
+
+    assert _render(hass) == ["Since 2 October 2026, 00:05.", HAND_OFF]
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_away_is_never_changed_held_or_not(hass: HomeAssistant, held: bool) -> None:
+    _mode(hass, "away", "hand")
+    _season(hass, "summer", since="2026-06-03T00:01:00+02:00", held=held)
+
+    assert _render(hass) == ["Since 3 June 2026, 00:01.", AWAY]
+
+
+@pytest.mark.parametrize(
+    ("mode", "set_by", "held", "line"),
+    [
+        ("off", "summer", False, "No hand change holds."),
+        ("auto", "hand", True, HELD),
+        ("auto", "hand", False, "No hand change holds."),
+        ("auto", "summer", False, "No hand change holds."),
+    ],
+)
+async def test_the_summer_modes_own_off_and_auto_by_the_hold(
+    hass: HomeAssistant, mode: str, set_by: str, held: bool, line: str
+) -> None:
+    _mode(hass, mode, set_by)
+    _season(hass, "summer", since="2026-06-03T00:01:00+02:00", held=held)
+
+    assert _render(hass) == ["Since 3 June 2026, 00:01.", line]
 
 
 async def test_each_line_is_a_paragraph_of_its_own(hass: HomeAssistant) -> None:

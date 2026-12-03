@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.summer import SummerMode
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
 SOURCE = "sensor.outdoor"
@@ -34,13 +35,13 @@ TIMING = {"summer_day": 60, "outdoor_stale": 600, "debounce": 0}
 
 
 def heating(**fields: Any) -> dict[str, Any]:
-    """One room with one thermostat, the outdoor sensor and the summer mode."""
+    """One room with one thermostat, the outdoor sensor and the summer mode; a field given as
+    ``None`` is left out."""
+    values = {"summer": {"summer_days": 3, "heating_days": 2}, "timing": TIMING, **fields}
     return config(
         room("living_room", "climate.living_trv"),
         outdoor_temperature=SOURCE,
-        summer={"summer_days": 3, "heating_days": 2},
-        timing=TIMING,
-        **fields,
+        **{key: value for key, value in values.items() if value is not None},
     )
 
 
@@ -131,11 +132,15 @@ async def test_a_weather_entitys_temperature_attribute_is_read_and_fahrenheit_co
     ],
 )
 async def test_the_outdoor_temperature_is_unavailable_without_a_number_in_degrees(
-    home: FakeHome, state: str, attributes: dict[str, Any]
+    home: FakeHome,
+    caplog: pytest.LogCaptureFixture,
+    state: str,
+    attributes: dict[str, Any],
 ) -> None:
     outdoor(home, state, **attributes)
     await home.start(config(outdoor_temperature=SOURCE))
     assert home.state(OUTDOOR).state == "unavailable"
+    assert "Counting the outdoor temperature failed" not in caplog.text, "missing, not a fault"
 
 
 async def test_a_missing_source_makes_it_unavailable(home: FakeHome) -> None:
@@ -161,6 +166,30 @@ async def test_a_source_older_than_outdoor_stale_is_unavailable_until_it_reports
     outdoor(home, 4.0)  # the same value again: a new report
     await home.settle()
     assert home.state(OUTDOOR).state == "4.0"
+
+
+async def test_a_reading_counts_only_until_it_is_stale_when_the_clock_jumps(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The machine sleeps, the container is paused or the clock jumps: no timer fires for five
+    days. When the timers fire late, the last reading has counted only until its report plus
+    ``outdoor_stale`` (half a day here), so those days are missing and nothing is switched off
+    (S1, S7), where one reading would otherwise have made five warm days."""
+    trv = await home.thermostat("climate.living_trv", target=21.0)
+    outdoor(home, COLD)
+    await home.start(heating(timing={**TIMING, "outdoor_stale": 30}))
+    await to_day_start(home, freezer)
+    await days(home, freezer, COLD, 2)
+    await days(home, freezer, WARM, 2)
+    trv.commands.clear()
+    outdoor(home, WARM)
+    await home.settle()
+    freezer.tick(5 * DAY)  # no timer fires meanwhile
+    await home.advance(freezer, SEC)  # the timers that were due fire now, late
+    assert [day.mean for day in home.runtime().summer.days[-5:]] == [None] * 5
+    assert home.state(MODE).state == "auto"
+    assert season(home)[0] == "unknown"
+    assert trv.commands == []
 
 
 async def test_the_outdoor_temperature_changes_no_rooms_target(
@@ -322,7 +351,79 @@ async def test_without_the_script_the_notification_is_shown_in_the_ui(
     assert item["notification_id"] == "cave_heating_summer_mode"
 
 
+async def test_a_fault_in_the_summer_mode_stops_no_room(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bug in the counting of the outdoor temperature is logged, the outdoor temperature counts
+    as missing, and every room is still driven."""
+    trv = await started(home, freezer)
+
+    def broken(*_args: Any) -> None:
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(SummerMode, "judge", broken)
+    await days(home, freezer, COLD, 1)
+    assert "Counting the outdoor temperature failed" in caplog.text
+    assert home.state(OUTDOOR).state == "unavailable"
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": MODE, "option": "off"}, blocking=True
+    )
+    await home.advance(freezer, SEC)
+    assert trv.commands == [("set_hvac_mode", {"hvac_mode": "off"})]
+
+
 # --- reload and restart ---------------------------------------------------------------------------
+
+
+async def test_removing_summer_returns_its_own_off_to_auto_and_tells_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Nothing else would ever switch the summer mode's own off back. Added again, the summer
+    mode starts as at the first start: the season is unknown until a warm spell."""
+    calls: list[dict[str, Any]] = []
+
+    async def notify(call: ServiceCall) -> None:
+        calls.append(dict(call.data))
+
+    hass.services.async_register("script", "cave_notify", notify)
+    trv = await started(home, freezer)
+    await days(home, freezer, COLD, 2)
+    await days(home, freezer, WARM, 3)
+    assert home.state(MODE).state == "off"
+    trv.commands.clear()
+    calls.clear()
+    await home.reload(heating(summer=None))
+    await home.advance(freezer, SEC)
+    assert home.state(MODE).state == "auto"
+    assert home.state(MODE).attributes["set_by"] == "summer"
+    assert trv.commands == [("set_temperature", {"temperature": 21.0, "hvac_mode": "heat"})]
+    (call,) = calls
+    assert call["notification_id"] == "cave_heating_summer_mode"
+    assert "no longer configured" in call["message"]
+    await home.reload(heating())
+    assert season(home)[0] == "unknown"
+    await to_day_start(home, freezer)
+    await days(home, freezer, WARM, 3)
+    assert home.state(MODE).state == "off"
+
+
+async def test_removing_summer_leaves_an_off_set_by_hand(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await started(home, freezer)
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": MODE, "option": "off"}, blocking=True
+    )
+    await home.advance(freezer, SEC)
+    trv.commands.clear()
+    await home.reload(heating(summer=None))
+    await home.advance(freezer, 3 * DAY)
+    assert home.state(MODE).state == "off"
+    assert trv.commands == []
 
 
 async def test_a_reload_adds_and_removes_the_home_entities(
@@ -376,10 +477,14 @@ async def test_nothing_is_switched_before_home_assistant_has_started(
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
 ) -> None:
-    """Two warm days counted and a third whole one stored: it is judged only after the start."""
+    """Two warm days counted and a third whole one stored: it is judged only after the start.
+
+    The start is five seconds into the next day, so that the start does not reach the day after
+    it, whose missing time would end the streak (S7).
+    """
     trv = await home.thermostat("climate.living_trv", target=21.0)
-    now = dt_util.utcnow()
-    boundary = datetime.fromtimestamp((now.timestamp() // 60) * 60, tz=dt_util.UTC)
+    boundary = datetime.fromtimestamp((dt_util.utcnow().timestamp() // 60 + 1) * 60, tz=dt_util.UTC)
+    freezer.move_to(boundary + 5 * SEC)
     hass_storage[STORAGE_KEY] = {
         "version": 1,
         "minor_version": 1,

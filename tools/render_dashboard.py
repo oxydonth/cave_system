@@ -366,9 +366,11 @@ def _room_section(room: Room) -> dict[str, Any]:
 OUTDOOR_TEMPERATURE = "sensor.cave_outdoor_temperature"
 SEASON = "sensor.cave_season"
 
-# Since when the season is what it is, and whether a hand change of the home mode holds (rule
-# S6). Rendered in Home Assistant; tests/tools/templates renders it against a real one. The
-# tile above it shows the season itself, in the language of the integration's translations.
+# Since when the season is what it is, and what the summer mode leaves alone: an off set by hand,
+# which it never switches to auto, away, which it never changes, and a hand change that holds
+# until the season changes (rules S5 and S6). Rendered in Home Assistant; tests/tools/templates
+# renders it against a real one. The tile above it shows the season itself, in the language of
+# the integration's translations.
 # Each line is a paragraph of its own: the markdown card turns a single line break into <br>
 # inside one paragraph, whose text the browser check (tests/e2e/dashboard_browser.py), which
 # reads the text of the card's innermost elements, would not see.
@@ -387,7 +389,13 @@ SEASON_TEMPLATE = """\
 {% if season == 'unknown' -%}
 {% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
 {% endif -%}
-{% if state_attr(s, 'held') -%}
+{% set mode = states('select.cave_home_mode') -%}
+{% if mode == 'off' and state_attr('select.cave_home_mode', 'set_by') == 'hand' -%}
+{% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode never'
+   ~ ' switches it to auto.'] -%}
+{% elif mode == 'away' -%}
+{% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never changes it.'] -%}
+{% elif state_attr(s, 'held') -%}
 {% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
    ~ ' until the season changes.' -%}
 {% set ns.lines = ns.lines + [held] -%}

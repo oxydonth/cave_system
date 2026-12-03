@@ -79,11 +79,11 @@ timing: {}                      # optional; see below
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
 | `summer.summer_from` | 16.0 | Summer begins after `summer_days` valid days in a row whose mean is at or above this, in °C (-30 to 40). |
-| `summer.summer_days` | 3 | A whole number of at least 1. |
+| `summer.summer_days` | 3 | A whole number from 1 to 7 (the notification names the days, from the last seven kept). |
 | `summer.heating_below` | 14.0 | The heating season begins after `heating_days` valid days in a row whose mean is below this; lower than `summer_from`. |
-| `summer.heating_days` | 2 | A whole number of at least 1. |
+| `summer.heating_days` | 2 | A whole number from 1 to 7, as `summer_days`. |
 | `summer.min_coverage` | 0.75 | The share of a day (0.5 to 1) that must have a value for the day to count. |
-| `summer.missing_days` | 3 | Missing days in a row after which the season is `unknown`. |
+| `summer.missing_days` | 3 | Missing days in a row after which the season is `unknown`; a whole number of at least 1. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
 in quotes, or a number of seconds.
@@ -106,7 +106,7 @@ in quotes, or a number of seconds.
 | `sensor_stale` | 3 h | A room sensor counts as unavailable when its device has not been heard from for this long: by the value of its Zigbee2MQTT `last_seen` sensor where it has one, otherwise by the newest report of any entity of its device (its humidity or battery reading, say). Home Assistant does not record a repeated identical value, so in a steady room every reading can look silent; `last_seen` changes with every message. See "The room sensor's `last_seen`" below. |
 | `window_unavailable_grace` | 30 min | A window contact that goes silent while open keeps the pause this long. |
 | `presence_unavailable_grace` | 30 min | A presence entity that becomes unavailable keeps its last reading this long. |
-| `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch; the demo uses 90 seconds. |
+| `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
 
 ## Turning a dial
@@ -220,19 +220,30 @@ Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
   `sensor.cave_outdoor_temperature` is unavailable. Nothing a room does depends on it.
 - **A day's mean** (S1) is the time-weighted mean of the outdoor temperature over the time it had
   a value. A day counts when that time covers `min_coverage` of it, and is missing otherwise. The
-  time Home Assistant was stopped counts as without a value. Only completed days count.
+  time Home Assistant was stopped counts as without a value. A value counts until its source's
+  newest report plus `outdoor_stale` at the latest, also when the machine slept, the container
+  was paused or the clock jumped meanwhile. Only completed days count.
 - **The season** (S2 to S4) becomes `summer` after `summer_days` valid days in a row at or above
   `summer_from`, `heating` after `heating_days` valid days in a row below `heating_below`, and
   `unknown` after `missing_days` missing days in a row (S7). It is judged just after the end of
-  each day, and once at a start for the days that ended while Home Assistant was stopped.
+  each day, and once at a start for the days that ended while Home Assistant was stopped. In that
+  judgement a warm spell followed by a missing day does not make it `summer`: the missing day
+  ended the streak, and `off` is set only when the last `summer_days` days were all valid and
+  warm (S7).
 - **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
   change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
   When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,
   the summer mode's own `off` becomes `auto` (S7). Nothing else: never `away`, never an `off` set
-  by hand. The home mode changes at most once a day.
+  by hand. The home mode changes at most once a day. When `summer` is removed from the file while
+  the summer mode's own `off` is in effect, that `off` becomes `auto` and the owner is told, since
+  nothing else would switch it back; an `off` set by hand stays. The season and the streaks are
+  forgotten then, as the days without `summer` are not counted: `summer` added again starts as at
+  the first start, with the season `unknown`.
 - **A hand change wins** (S6): every change of `select.cave_home_mode` in the UI, the app or by a
   service holds until the season becomes different from the last season that was not `unknown`.
-  A home mode stored by a release before this one counts as set by hand, except `auto`.
+  A home mode stored by a release before this one counts as set by hand, except `auto`. The
+  season's attribute `held` is that hold; an `off` set by hand and `away` are never changed,
+  held or not, and the dashboard says so.
 - **Notifications** (S9) go through `script.cave_notify`, or as a persistent notification while
   that script does not exist, all titled "Heating": `cave_heating_summer_mode` for each change of
   the home mode it makes, with the days' means that caused it and how to undo it;

@@ -111,7 +111,32 @@ def test_heating_below_not_lower_than_summer_from_is_refused(
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "3"])
 def test_a_number_of_days_below_1_or_not_whole_is_refused(key: str, value: Any) -> None:
     (error,) = _errors(outdoor_temperature="weather.cave_outdoor", summer={key: value})
-    assert error.startswith(f'Field "summer.{key}": must be a whole number of days of at least 1')
+    span = "at least 1" if key == "missing_days" else "from 1 to 7"
+    assert error.startswith(f'Field "summer.{key}": must be a whole number of days {span}')
+
+
+@pytest.mark.parametrize("key", ["summer_days", "heating_days"])
+def test_a_streak_longer_than_the_days_kept_is_refused(key: str) -> None:
+    """The notification names the days of the streak, from the last seven days kept (S9)."""
+    (error,) = _errors(outdoor_temperature="weather.cave_outdoor", summer={key: 8})
+    assert error == f'Field "summer.{key}": must be a whole number of days from 1 to 7, but is 8.'
+    config = parse(_config(outdoor_temperature="weather.cave_outdoor", summer={key: 7}))
+    assert config.summer is not None
+    assert getattr(config.summer, key) == 7
+
+
+def test_missing_days_may_be_more_than_seven() -> None:
+    config = parse(_config(outdoor_temperature="weather.cave_outdoor", summer={"missing_days": 30}))
+    assert config.summer is not None
+    assert config.summer.missing_days == 30
+
+
+@pytest.mark.parametrize("value", [29, "00:00:29", 0.5])
+def test_a_summer_day_shorter_than_thirty_seconds_is_refused(value: Any) -> None:
+    (error,) = _errors(timing={"summer_day": value})
+    assert error.startswith('Field "timing.summer_day": must be at least 30 seconds, but is')
+    config = parse(_config(timing={"summer_day": 30}))
+    assert config.timing.summer_day == timedelta(seconds=30)
 
 
 @pytest.mark.parametrize("value", [0.49, 1.01, 0, "0.75", None, float("nan")])

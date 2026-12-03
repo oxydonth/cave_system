@@ -24,6 +24,7 @@ from custom_components.cave_heating.summer import (
     DayMeans,
     Gap,
     Notification,
+    Outcome,
     Season,
     SetBy,
     SummerConfig,
@@ -231,6 +232,66 @@ def test_the_time_home_assistant_was_stopped_counts_as_without_a_value() -> None
     home.restart(HOUR)
     home.run(5 * HOUR, 20.0)  # the next day: 18 h before, 1 h stopped, 5 h after: valid
     assert home.means() == [None, 20.0]
+
+
+def test_a_reading_counts_only_until_it_is_stale_even_when_nobody_looks() -> None:
+    """One reading, then no evaluation for three days (a suspended machine, a paused container, a
+    jump of the clock): the reading counts until its report plus ``outdoor_stale``, and no
+    longer, so the days after it are missing, not three valid days of one reading."""
+    start = MAY.astimezone(UTC)
+    days = DayMeans(DayClock(ONE_DAY, ZONE), 0.75, start)
+    days.observe(start, WARM, start + 3 * HOUR)
+    items = days.advance(start + 3 * ONE_DAY + HOUR)
+    assert [(item.mean, item.hours) for item in items if isinstance(item, Day)] == [
+        (None, 3.0),
+        (None, 0.0),
+        (None, 0.0),
+    ]
+    assert (days.value, days.covered) == (None, 0.0)
+
+
+def test_a_reading_renewed_in_time_keeps_counting() -> None:
+    start = MAY.astimezone(UTC)
+    days = DayMeans(DayClock(ONE_DAY, ZONE), 0.75, start)
+    for hour in range(24):
+        moment = start + hour * HOUR
+        days.observe(moment, WARM, moment + 3 * HOUR)  # a new report every hour
+    (day,) = days.advance(start + ONE_DAY)
+    assert isinstance(day, Day)
+    assert (day.mean, day.hours) == (WARM, 24.0)
+
+
+def test_a_reading_already_stale_when_observed_counts_nothing() -> None:
+    start = MAY.astimezone(UTC)
+    days = DayMeans(DayClock(ONE_DAY, ZONE), 0.75, start)
+    days.observe(start + HOUR, WARM, start + HOUR)
+    days.advance(start + 2 * HOUR)
+    assert (days.value, days.covered) == (None, 0.0)
+
+
+def test_a_clock_moved_back_counts_no_time_twice() -> None:
+    start = MAY.astimezone(UTC)
+    days = DayMeans(DayClock(ONE_DAY, ZONE), 0.75, start)
+    days.observe(start, 20.0)
+    days.observe(start + 2 * HOUR, 20.0)
+    days.observe(start + HOUR, 20.0)  # the clock was moved back an hour
+    days.advance(start + 3 * HOUR)
+    assert days.covered == 3 * 3600
+
+
+def test_a_stored_coverage_longer_than_the_day_so_far_is_cut_to_it() -> None:
+    start = MAY.astimezone(UTC)
+    days = DayMeans(DayClock(ONE_DAY, ZONE), 0.75, start + 5 * HOUR)
+    days.restore(
+        {
+            "day_start": start.isoformat(),
+            "weighted": 20.0 * 10 * 3600,
+            "covered": 10 * 3600,  # ten hours, stored four hours into the day
+            "at": (start + 4 * HOUR).isoformat(),
+        }
+    )
+    assert days.covered == 4 * 3600
+    assert days.weighted / days.covered == pytest.approx(20.0)
 
 
 def test_a_restored_day_of_another_length_is_begun_anew() -> None:
@@ -535,6 +596,84 @@ def test_three_warm_days_with_a_missing_one_among_them_switch_nothing_off() -> N
     assert (home.season, home.mode) == (Season.SUMMER, OFF)
 
 
+def stop_after_the_last_day(home: Home, mean: float, stopped: timedelta) -> None:
+    """A day at ``mean`` that ends while the controller does not look, and Home Assistant
+    stopping just after it for ``stopped``: the start judges that day and the missing ones after
+    it at once."""
+    home.run(home.to_boundary() - timedelta(seconds=1), mean)
+    home.now += timedelta(seconds=2)  # the controller had not looked since midnight
+    home.restart(stopped)
+
+
+@pytest.mark.parametrize("stopped_days", [1, 2])
+def test_a_stop_after_the_third_warm_day_switches_nothing_off(stopped_days: int) -> None:
+    """The third warm day and the missing days of the stop are judged together at the start: the
+    missing days end the streak, so ``off`` is not set (S7), and the season stays."""
+    home = heating_home()
+    home.spell(17.0, 17.0)
+    stop_after_the_last_day(home, 17.0, stopped_days * ONE_DAY)
+    assert home.means()[-stopped_days - 1 :] == [17.0] + [None] * stopped_days
+    assert (home.season, home.mode, home.changes) == (Season.HEATING, AUTO, [])
+    assert home.notes_of("summer_mode") == []
+    assert home.summer.warm == 0
+    # Three new warm days do switch it off, and the notification names them, not the old ones.
+    home.run(home.to_boundary(), 19.0)
+    home.spell(19.5, 20.0)
+    assert (home.season, home.mode) == (Season.SUMMER, OFF)
+    (message,) = home.notes_of("summer_mode")
+    assert "on 3 days in a row (19.0 °C, 19.5 °C, 20.0 °C)" in message
+
+
+def test_a_long_stop_after_the_third_warm_day_counted_as_a_gap_switches_nothing_off() -> None:
+    """With days of ten seconds a stop of five minutes is a run of whole days without a value,
+    counted as one gap (S1); it ends the streak as a missing day does."""
+    home = heating_home(config=SummerConfig(missing_days=100), length=timedelta(seconds=10))
+    home.spell(17.0, 17.0)
+    stop_after_the_last_day(home, 17.0, timedelta(minutes=5))
+    assert any(isinstance(item, Gap) for item in home.judged)
+    assert (home.season, home.mode, home.changes) == (Season.HEATING, AUTO, [])
+
+
+def test_a_gap_after_the_third_warm_day_ends_the_streak_as_a_missing_day_does() -> None:
+    """``judge`` takes what ``DayMeans.advance`` returns; a gap is a run of missing days."""
+    summer = SummerMode(season=Season.HEATING, last_known=Season.HEATING, warm=2)
+    start = MAY.astimezone(UTC)
+    warm = Day(start=start, label="2026-05-04", hours=24.0, length_hours=24.0, mean=WARM)
+    outcome = summer.judge([warm, Gap(2)], AUTO, SummerConfig(missing_days=10), start + ONE_DAY)
+    assert (summer.season, outcome.mode, summer.warm, summer.missing) == (
+        Season.HEATING,
+        None,
+        0,
+        2,
+    )
+
+
+def test_a_judgement_of_several_days_ending_warm_switches_off() -> None:
+    """A missing day before the warm streak, all in one judgement, does not stop it."""
+    home = heating_home()
+    home.value = None
+    home.step()
+    home.now += ONE_DAY
+    home.value = WARM
+    home.step()
+    home.now += 3 * ONE_DAY
+    home.step()
+    assert home.means()[-4:] == [None, WARM, WARM, WARM]
+    assert (home.season, home.mode) == (Season.SUMMER, OFF)
+
+
+def test_a_stop_after_the_second_cold_day_names_the_cold_days() -> None:
+    """The heating season begins on the second cold day; the missing day of the stop after it
+    does not stop the summer mode's own off from returning to auto (S5; missing data fails
+    warm), and the notification names the two cold days, not the missing one."""
+    home = summer_home()
+    home.spell(12.0)
+    stop_after_the_last_day(home, 11.0, ONE_DAY)
+    assert (home.season, home.mode) == (Season.HEATING, AUTO)
+    (message,) = home.notes_of("summer_mode")
+    assert "below 14 °C on 2 days in a row (12.0 °C, 11.0 °C)" in message
+
+
 @pytest.mark.parametrize(
     ("mode", "by_hand", "after"),
     [
@@ -591,6 +730,47 @@ def test_the_missing_days_are_configuration() -> None:
     home = summer_home(config=SummerConfig(missing_days=1))
     home.spell(None)
     assert (home.season, home.mode) == (Season.UNKNOWN, AUTO)
+
+
+# --- without a summer: block ---------------------------------------------------------------------
+
+
+def test_without_a_summer_block_its_own_off_returns_to_auto_once() -> None:
+    home = summer_home()
+    outcome = home.summer.unconfigured(home.mode)
+    assert outcome.mode is AUTO
+    (note,) = outcome.notifications
+    assert note.key == "summer_mode"
+    assert "no longer configured" in note.message
+    assert "set the home mode to off" in note.message
+    assert home.summer.set_by is SetBy.SUMMER
+    assert home.summer.unconfigured(AUTO) == Outcome()
+
+
+@pytest.mark.parametrize("mode", [OFF, AWAY, AUTO])
+def test_without_a_summer_block_a_hand_change_stays(mode: HomeMode) -> None:
+    home = summer_home()
+    home.hand(mode)
+    assert home.summer.unconfigured(mode) == Outcome()
+
+
+def test_a_summer_block_added_again_starts_as_at_the_first_start() -> None:
+    """Days without a summer block are not counted, so the season and the streaks from before
+    are forgotten: the season is unknown, and the next warm spell switches off again."""
+    home = summer_home()
+    home.spell(COLD)
+    home.mode = home.summer.unconfigured(home.mode).mode or home.mode
+    assert (
+        home.season,
+        home.summer.since,
+        home.summer.last_known,
+        home.summer.cold,
+        home.mode,
+    ) == (Season.UNKNOWN, None, None, 0, AUTO)
+    home.spell(WARM, WARM)
+    assert home.mode is AUTO
+    home.spell(WARM)
+    assert (home.season, home.mode) == (Season.SUMMER, OFF)
 
 
 # --- S8: across a restart -----------------------------------------------------------------------

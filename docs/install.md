@@ -408,6 +408,15 @@ error, because the heating does not need it. Home Assistant tries again by itsel
 its entity is `weather.cave_system_met_no`, named after the entry's title, and the next
 `./cave bootstrap` renames it to `weather.cave_outdoor`.
 
+**When the bootstrap is interrupted** (the connection drops, or it is stopped) just after Home
+Assistant made the entry and before the bootstrap gave it its title, the entry keeps the title
+Home Assistant gave it, `Met.no (<latitude>, <longitude>)` with the rounded values. It sends only
+the rounded location, but the next run takes it for an entry added by hand: it leaves it, reports
+it, and reports that Home Assistant refused its own entry as `already_configured`. The weather then
+comes from that entry under its own entity ID, not `weather.cave_outdoor`, so the heating does not
+see it. To put it right, delete the entry `Met.no (…)` under Settings, Devices & services, Met.no,
+and run `./cave bootstrap` again.
+
 **What the rounding does not cover.** Home Assistant lets you move the entry on its map (Settings,
 Devices & services, Met.no, the entry's options) and add another Met.no entry by hand. Either sends
 the location as typed, not rounded, and the bootstrap cannot prevent it; it reports both on every

@@ -54,7 +54,13 @@ views:
         {% if season == 'unknown' -%}
         {% set ns.lines = ns.lines + ['Without a season the summer mode changes nothing.'] -%}
         {% endif -%}
-        {% if state_attr(s, 'held') -%}
+        {% set mode = states('select.cave_home_mode') -%}
+        {% if mode == 'off' and state_attr('select.cave_home_mode', 'set_by') == 'hand' -%}
+        {% set ns.lines = ns.lines + ['**The home mode off was set by hand**: the summer mode never'
+           ~ ' switches it to auto.'] -%}
+        {% elif mode == 'away' -%}
+        {% set ns.lines = ns.lines + ['**The home mode is away**: the summer mode never changes it.'] -%}
+        {% elif state_attr(s, 'held') -%}
         {% set held = '**A hand change holds**: the summer mode leaves the home mode as it is'
            ~ ' until the season changes.' -%}
         {% set ns.lines = ns.lines + [held] -%}

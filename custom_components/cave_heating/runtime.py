@@ -99,7 +99,7 @@ from .logic import (
     someone_home,
 )
 from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
-from .summer import DayClock, DayMeans, Notification, SummerConfig, SummerMode
+from .summer import DayClock, DayMeans, Notification, Outcome, SummerConfig, SummerMode
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -963,7 +963,11 @@ class HeatingRuntime:
         )
 
     def _evaluate_once(self, now: datetime) -> None:
-        self._step_outdoor(now)
+        try:
+            self._step_outdoor(now)
+        except Exception:  # the outdoor temperature must not stop the rooms
+            _LOGGER.exception("Counting the outdoor temperature failed; it counts as missing")
+            self.outdoor = None
         self.away.update(self._someone_home(now), now)
         away = self._is_away(now)
         for room in self.rooms.values():
@@ -1024,8 +1028,9 @@ class HeatingRuntime:
 
     # --- Concept section 5.7: the outdoor temperature and the summer mode -------------------------
 
-    def _read_outdoor(self, now: datetime) -> float | None:
-        """``sensor.cave_outdoor_temperature``: the source's temperature in °C, or ``None``.
+    def _read_outdoor(self, now: datetime) -> tuple[float | None, datetime | None]:
+        """``sensor.cave_outdoor_temperature``: the source's temperature in °C, or ``None``, and
+        until when it is valid: its newest report plus ``outdoor_stale``.
 
         ``None`` while the source is missing, unavailable or not a number, has no unit of
         temperature, or its newest report is older than ``outdoor_stale``. The newest report is
@@ -1034,10 +1039,10 @@ class HeatingRuntime:
         """
         source = self.config.outdoor_temperature
         if source is None:
-            return None
+            return None, None
         state = self.hass.states.get(source)
         if state is None or state.state in UNAVAILABLE_STATES:
-            return None
+            return None, None
         if source.startswith("weather."):
             value = _float(state.attributes.get("temperature"))
             unit = state.attributes.get("temperature_unit")
@@ -1045,29 +1050,40 @@ class HeatingRuntime:
             value = _float(state.state)
             unit = state.attributes.get("unit_of_measurement")
         if value is None or unit not in _TEMPERATURE_UNITS:
-            return None
+            return None, None
         last = self._sensor_last_report(source)
-        if last is None or not sensor_fresh(last, now, self.config.timing.outdoor_stale):
-            return None
-        return round(_TEMPERATURE_UNITS[unit](value), 2)
+        stale = self.config.timing.outdoor_stale
+        if last is None or not sensor_fresh(last, now, stale):
+            return None, None
+        return round(_TEMPERATURE_UNITS[unit](value), 2), last + stale
 
     def _step_outdoor(self, now: datetime) -> None:
         """Count the outdoor temperature into its day; judge each day that has ended (S1, S4).
 
         Nothing is counted or switched before Home Assistant has finished starting (S8): the
-        time until then counts as without a value, as the time it was stopped does.
+        time until then counts as without a value, as the time it was stopped does. A value is
+        counted until its newest report plus ``outdoor_stale`` at the latest, even when no
+        evaluation runs at that moment. Without a ``summer:`` block the summer mode's own
+        ``off`` returns to ``auto``.
         """
-        self.outdoor = self._read_outdoor(now)
-        if self.days is None or not self._started:
-            return
-        items = self.days.observe(now, self.outdoor)
-        if not items:
+        self.outdoor, valid_until = self._read_outdoor(now)
+        if not self._started:
             return
         summer = self.config.summer
         if summer is None:
+            self._apply_summer(self.summer.unconfigured(self.home_mode))
+        if self.days is None:
+            return
+        items = self.days.observe(now, self.outdoor, valid_until)
+        if not items:
+            return
+        if summer is None:
             self.summer.record(items)
             return
-        outcome = self.summer.judge(items, self.home_mode, summer, now)
+        self._apply_summer(self.summer.judge(items, self.home_mode, summer, now))
+
+    def _apply_summer(self, outcome: Outcome) -> None:
+        """Set the home mode the summer mode asks for, and send what it tells (S5, S9)."""
         if outcome.mode is not None:
             _LOGGER.info(
                 "The summer mode sets the home mode to %s (season %s)",

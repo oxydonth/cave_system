@@ -19,7 +19,7 @@ from typing import Any, Final
 import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
-from .summer import SummerConfig
+from .summer import DAYS_SHOWN, SummerConfig
 
 CURRENT_VERSION: Final = 1
 
@@ -386,6 +386,9 @@ def _unknown_keys(err: _Collector, prefix: str, data: Mapping[str, Any], known: 
 
 
 _TIMING_DEFAULTS: Final = Timing()
+# The shortest summer_day (concept section 5.7): days of seconds are for the demo and the tests;
+# shorter ones would wake the controller more often than it has anything to count.
+_SUMMER_DAY_MIN: Final = timedelta(seconds=30)
 _TIMING_COUNTS: Final = {
     "resend_attempts": 0,
     "command_budget_per_hour": 1,
@@ -426,7 +429,12 @@ def _timing(err: _Collector, value: object) -> Timing:
                 "presence_unavailable_grace",
             }
             duration = _duration(err, path, raw, positive=positive)
-            if duration is not None:
+            if name == "summer_day" and duration is not None and duration < _SUMMER_DAY_MIN:
+                err.add(
+                    path,
+                    f"must be at least {_SUMMER_DAY_MIN.seconds} seconds, but is {_describe(raw)}",
+                )
+            elif duration is not None:
                 values[name] = duration
     timing = Timing(**values)
     if timing.feed_min_interval > timing.feed_max_interval:
@@ -644,6 +652,9 @@ def _check_unique(err: _Collector, rooms: list[tuple[int, RoomConfig]]) -> None:
 # The summer mode's thresholds (concept section 5.7): a plausible daily mean outdoor temperature.
 _SUMMER_TEMPERATURES: Final = (-30.0, 40.0)
 _SUMMER_DAYS: Final = ("summer_days", "heating_days", "missing_days")
+# A streak's days are kept for its notification (S9) with the last DAYS_SHOWN days, so a streak
+# may not be longer; missing_days only counts.
+_STREAK_DAYS: Final = ("summer_days", "heating_days")
 _SUMMER_KEYS: Final = {f.name for f in fields(SummerConfig)}
 
 
@@ -659,10 +670,15 @@ def _summer(err: _Collector, value: object) -> SummerConfig | None:
         raw = data[name]
         path = f"summer.{name}"
         if name in _SUMMER_DAYS:
-            if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
-                err.add(
-                    path, f"must be a whole number of days of at least 1, but is {_describe(raw)}"
-                )
+            most = DAYS_SHOWN if name in _STREAK_DAYS else None
+            if (
+                isinstance(raw, bool)
+                or not isinstance(raw, int)
+                or raw < 1
+                or (most is not None and raw > most)
+            ):
+                span = "at least 1" if most is None else f"from 1 to {most}"
+                err.add(path, f"must be a whole number of days {span}, but is {_describe(raw)}")
             else:
                 values[name] = raw
         elif name == "min_coverage":
