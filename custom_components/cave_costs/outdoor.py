@@ -73,3 +73,21 @@ def degree_days(outdoor: Outdoor, start: date, end: date) -> Fraction:
         total += month_degree_days(outdoor, day.year, day.month) * share
         day = until
     return total
+
+
+def hourly_temperature(outdoor: Outdoor, year: int, month: int) -> tuple[float, bool]:
+    """The outdoor temperature the heating weight uses for every hour of a month (concept
+    section 15.7), and whether it is the real value of that year and month.
+
+    The mean the owner entered for the year and month; for a month entered as DWD's degree-days,
+    the mean they imply (20 °C minus the degree-days per day, at most the heating limit of
+    15 °C); otherwise the table's long-term mean, which is not that month's real value.
+    """
+    value = outdoor.months.get((year, month))
+    if value is not None:
+        if value.mean is not None:
+            return float(value.mean), True
+        assert value.degree_days is not None  # noqa: S101  (a month has one or the other)
+        per_day = value.degree_days / calendar.monthrange(year, month)[1]
+        return float(min(ROOM_TEMPERATURE - per_day, HEATING_LIMIT)), True
+    return float(outdoor.means.get(month, DWD_MEANS_1991_2020[month])), False
