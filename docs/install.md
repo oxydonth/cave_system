@@ -455,6 +455,7 @@ applied.
 | Updates, backups, restoring, what to do when one fails | [operations.md](operations.md) |
 | The dashboard and the notifications | [dashboard-and-notifications.md](dashboard-and-notifications.md) |
 | Optional: what the heating costs, from the allocators' readings and the bill; note the readings from the first month on | [costs.md](costs.md) |
+| Optional: the garage door, opened from the dashboard and on arrival. Without `cave/garage.yaml` nothing of it exists; do not add a Shelly in Home Assistant before its guide says so | [garage-door.md](garage-door.md) |
 
 ## The other commands
 

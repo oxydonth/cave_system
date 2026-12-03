@@ -690,6 +690,30 @@ the state that was waiting is complete, so the owed start is given up for "stopp
 5. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
    `sudo -u cave ./cave up`.
 
+## The garage door during updates, backups and restores
+
+Only in a home with a garage door ([garage-door.md](garage-door.md)).
+
+- **No impulse.** An update, a rollback and a restore stop Home Assistant and start it again.
+  Nothing is sent to the door at a start, nothing asked for before it is carried out afterwards,
+  and for one travel time after every start no impulse goes out at all (concept section 13.3,
+  rule G6). The tests restart Home Assistant with the door closed and open and count no impulse;
+  an update, a rollback and a restore do nothing else to the door.
+- **What the backup contains.** `cave/garage.yaml`, its applied copy and
+  `.storage/cave_garage.state`: a standing problem, when the door left closed, when the arrival
+  rule last opened, and the check of an impulse that was not decided yet. It leaves out the switch
+  for arrival opening (`.storage/cave_garage.arrival_opening`).
+- **After a restore** arrival opening is **off**. Switch it on again on the card once you have
+  looked at the door. A problem that stood when the backup was taken stands again; a check of an
+  impulse that was running then is decided one travel time after the start, and if the contact
+  does not agree, it becomes a problem saying that what the door did is not known. Look at the
+  door, then **Clear problem**.
+- **A refused update** for the door's configuration is in the
+  [table above](#a-notification-arrived-what-now) (`it does not accept the applied garage.yaml`).
+- **A full disk** stops the door through the system: its state cannot be stored, which is a
+  problem, and clearing it has to store again. The remote and the wall button still work. Free
+  space, then clear the problem.
+
 ## The server rehearsal
 
 The tests in `tests/ops/` run every command above with real files and real Git, but with Docker

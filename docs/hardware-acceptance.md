@@ -501,6 +501,138 @@ The rehearsal installs two releases and rolls back one; your server installs man
 Covered by the rehearsal, on Debian 13's Docker from Docker's repository, which is what
 `provision-host.sh` installs on Raspberry Pi OS as well.
 
+## 7. The garage door
+
+For a home with a garage door, from part 7 of [the garage door's guide](garage-door.md#7-the-checklist)
+on, and before arrival opening is switched on. The tests prove every rule on the simulated Shelly
+and door ([devices.md](devices.md#shelly-1-gen4-garage-door)); this is what only the real ones
+show: the Shelly's settings, which Home Assistant cannot see, what the opener does, and what the
+phone reports and when. Work through it in this order. At **every** point at which the door may
+move, someone watches the door, the car is out of its way, and nobody stands under it. A point
+that turns out other than expected is a finding: stop there, and do what the point says.
+
+The door's history is the **History** of `cover.cave_garage_door`, `binary_sensor.garage_input_0`
+and `switch.garage` (sidebar, pick the entity), and the **Logbook**. The door's own words are on
+its card and in the notifications. The manual's sections named below are those of Hörmann's
+TR10A039-F, as in the guide.
+
+### 7.1 Before the system may move the door
+
+- [ ] **The Shelly's settings, tried on the table** (guide, part 3.2): auto off after about a
+  second; no auto on; the relay does not follow the input; off when power returns, with the input
+  off and with it on; off after a reboot; the page asks for the password. The system cannot see
+  any of them (concept section 13.3, G7 (1) to (7)).
+- [ ] **The device's real answers recorded** for the simulator
+  ([Recording the Shelly 1 Gen4](#recording-the-shelly-1-gen4-of-the-garage-door)).
+- [ ] **The force limit**, as the manual describes the test (8.2): hold the door with both hands
+  while it closes, moved by the remote; it stops and runs back; while it opens, it stops.
+- [ ] **The voltage at terminal 5 against 20 with the Shelly connected**, or "own supply".
+- [ ] **The Wi-Fi at the Shelly's place**: its RSSI with the door closed, on the Shelly's page.
+- [ ] **Power cut with the door closed**: pull the opener's plug (and the battery), wait 30
+  seconds, plug in. The door does not move, the relay is off on the Shelly's page, and once the
+  Shelly is back Home Assistant shows `switch.garage` off and `binary_sensor.garage_input_0` on.
+  If the door moved, the Shelly's action on power-on is wrong: pull the plug and do part 3 of the
+  guide again.
+- [ ] **The contact's two states and a pulled wire**: door closed, `binary_sensor.garage_input_0`
+  is `on` and the card says closed; door open (remote), `off` and open; door closed again and one
+  of the contact's wires loosened, `off`, which reads as not closed. Connect it again.
+- [ ] **How far the door is open when the contact turns off**, and whether a door stopped a hand's
+  width open still reads closed.
+- Result: voltage ______ V; RSSI ______ dBm; the contact turns off after ______ cm.
+
+### 7.2 Each rule once on the real door
+
+With the file of part 6 of the guide (no `arrival` block), applied. Before each point the door
+is closed and has no problem, unless the point says otherwise.
+
+- [ ] **The time Home Assistant needs to see a change.** Open the door with the remote; note when
+  it started to move and when `binary_sensor.garage_input_0` turned off in the History. It has to
+  be well within `open_check` (10 s), the time the system allows after an impulse to open.
+- [ ] **The real travel time**, open and close, with a watch. It has to be well below
+  `travel_time` (60 s, the opener's own limit, 13.1).
+- [ ] **The first impulse**: **Open** on the card, confirmed. The door opens; `switch.garage` is on
+  for about a second, once; the cover shows `opening`, then `open`. If the relay switched and the
+  door did nothing, the Shelly is on the wrong terminals; terminals 21 and 20 (guide, part 4.3)
+  are tried here, if you used them.
+- [ ] **G1, one impulse per command**: **Open** again within the travel time is refused: "An
+  impulse was sent less than one travel time ago; the next one is possible from …".
+- [ ] **G2, opening only a closed door**: with the door open, **Open** is refused: "The contact
+  says the door is not closed, so opening is not carried out (rule G2)."
+- [ ] **G3 and G9, no closing**: the card has no **Close**. Close the door with the remote.
+- [ ] **G2, a locked door**, only if the door's lock can still be used (guide, part 4.1): lock it,
+  press **Open**. The opener pushes against the lock and stops; the system raises the problem
+  "… still said closed 10 s after the impulse to open: the door may be locked, …" with a
+  notification, and refuses every command until **Clear problem**. Unlock, clear.
+- [ ] **The force limit against an obstacle, with the system's impulse**: someone holds the door
+  as it opens after **Open**; it stops (8.2). Close it with the remote and hold it: it stops and
+  runs back.
+- [ ] **G5, the Shelly unreachable**: with the door closed, unplug the opener (or the Shelly's
+  own supply). **Open** is refused: "The Shelly cannot be reached or the door's contact has not
+  reported …". After 10 minutes (`unreachable_alert_after`) the notification "The garage door's
+  Shelly has not been reachable since …". Plug in: the notification goes, and for one travel time
+  **Open** is refused: "After a start, or after the Shelly was unreachable, no impulse is sent for
+  one travel time, until … (rule G6)."
+- [ ] **The first impulse after a power cut**: after the previous point, wait out the travel time
+  and press **Open**. The opener may show "Kein Referenzpunkt" (14.1). Write down what the door
+  did; the system judges only by the contact.
+- [ ] **G6, a restart sends nothing**: with the door closed, `sudo -u cave ./cave restart
+  homeassistant`. No impulse in the History of `switch.garage`, the door still closed, and
+  `cover.cave_garage_door` has the attribute `blocked_by: start` (**Developer tools**, **States**).
+  Once more with the door open (remote).
+- [ ] **G7, the relay switched past the system**: with the door closed, switch `switch.garage` on
+  in Home Assistant directly. The door opens (an impulse of the Shelly's own); the problem "The
+  Shelly's relay switched on without a command from this system …" and its notification come, and
+  the relay is off. Close the door with the remote, clear the problem.
+- [ ] **G8, the door left open**: open it and leave it for 10 minutes (`open_alert_after`): one
+  notification "The garage door has not been closed for more than …", which goes when the
+  door is closed.
+- [ ] **G9, no phone at home**: switch the Wi-Fi of every phone in `phones` off and wait until
+  their trackers say `not_home` (minutes, with FRITZ!Box Tools' **consider home**). **Open** is
+  refused: "No phone named in the configuration is at home …". Wi-Fi on again.
+- [ ] **A light barrier**, only if the door has one: an obstacle in its beam while the door
+  closes (remote) stops it and sends it back to open (3.7.7). Only after this may
+  `light_barrier: true` be written; closing by command is then tried the same way.
+- Result: Home Assistant saw the contact after ______ s; travel time open ______ s, close
+  ______ s; the first impulse after a power cut ______ .
+
+### 7.3 The arrival
+
+With the phone and the `arrival` block of part 8 of the guide applied, and **arrival opening
+off** for the first four points: the History of the arrival entity and of the condition shows
+what the rule would have seen. Do each with the VPN connected on the phone while away, and once
+without.
+
+- [ ] **Where the phone joins the Wi-Fi**, walking and driving home: the place where the arrival
+  entity turns `home` (its time in the History against your watch), and the place from which you
+  first see the door. Joining before you see the door means the door opens before you can see it
+  (concept section 13.3, after the table).
+- [ ] **The car connection in time**: drive away for more than 10 minutes (`away_for`) and back.
+  The condition, for example `binary_sensor.<phone>_android_auto`, must have a report after you
+  left and before the decision, 30 seconds after the arrival: its `last_reported` in
+  **Developer tools**, **States**. Once with the car switched off and on again while away, and once
+  on a round trip with the car connected throughout; concept section 13.4 expects both not to
+  open without the VPN.
+- [ ] **A walk home without the car**: the condition is off, so the rule would not open.
+- [ ] **Whether the FRITZ!Box shows a phone connected through its VPN as at home**: away, on
+  mobile data with the VPN on, look at the phone's tracker. If it says `home`, connecting the VPN
+  would be an arrival: then the tracker cannot be the arrival entity for you.
+- [ ] **Arrival opening on, with someone standing at the door**: switch it on and come home by
+  car. The door opens once, with the notification "The garage door was opened because a phone
+  arrived home (…)". Drive away and back within 30 minutes: it does not open again, and the
+  notification says why ("… (the repeat lock)").
+- [ ] **A drive past the house** without stopping, arrival opening on, someone at the door.
+- [ ] **A short stop in front of the house**, long enough for the phone to join the Wi-Fi, then
+  drive on. Concept section 13.3 expects the door to open, and without a light barrier the system
+  cannot close it: someone closes it with the remote.
+- Result: the phone joins ______ m before the door comes into view; the car connection was
+  current with the VPN yes / no, without yes / no; a phone on the VPN counts as home yes / no;
+  the drive past opened yes / no; the short stop opened yes / no.
+
+**Do with it.** Arrival opening stays off until these points are as expected. A phone that joins
+the Wi-Fi where you cannot see the door, or a drive past that opens it, is a reason to keep it
+off: the system cannot tell a drive past from an arrival. Every point that went other than the
+guide or the concept says is an issue in the repository, with what you wrote down.
+
 ## The day the first heating bill arrives
 
 For the costs ([costs.md](costs.md), concept section 15.10). The bill's heating part has the
