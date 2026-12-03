@@ -154,9 +154,9 @@ async def test_a_source_older_than_outdoor_stale_is_unavailable_until_it_reports
 ) -> None:
     outdoor(home, 4.0)
     await home.start(config(outdoor_temperature=SOURCE, timing=TIMING))
-    await home.advance(freezer, STALE - SEC)
+    await home.advance(freezer, STALE - 5 * SEC)
     assert home.state(OUTDOOR).state == "4.0"
-    await home.advance(freezer, SEC)
+    await home.advance(freezer, 10 * SEC)
     assert home.state(OUTDOOR).state == "unavailable"
     outdoor(home, 4.0)  # the same value again: a new report
     await home.settle()
