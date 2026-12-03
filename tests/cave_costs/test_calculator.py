@@ -13,7 +13,7 @@ import pytest
 from cave_sim.room import RoomParameters
 from cave_sim.season import Schedule, Season, Weather
 from custom_components.cave_costs import calculator as calc
-from custom_components.cave_costs import estimate, model
+from custom_components.cave_costs import counters, estimate, model
 from custom_components.cave_costs.calculator import Question
 
 from .seasons import ROOM, TZ, Run, config, read, winter
@@ -336,3 +336,44 @@ def test_the_answer_as_a_dict_is_what_the_service_returns() -> None:
     assert refused["status"] == "refused"
     assert refused["units"] is None
     assert refused["missing"]
+
+
+def test_a_temperature_change_shifts_only_its_reasons_hours_by_the_kelvin() -> None:
+    """Eco 2 K lower, with the same outdoor temperatures: the degree-hours fall by 2 K times the
+    eco hours of the period's intervals, as long as eco stays above the outdoor temperature."""
+    run = read(ordinary())
+    answer = ask(run, calc.ECO_TEMPERATURE, -2)
+    found = estimate.intervals(run.chain, run.records, run.config.outdoor, TZ)
+    keys = {
+        key
+        for interval in found
+        for key in range(counters.hour_key(interval.start), counters.hour_key(interval.end))
+    }
+    eco_hours = sum(run.records[key].reason_hours("eco")[0] for key in keys)
+    assert answer.degree_hours is not None
+    assert answer.degree_hours_changed is not None
+    assert answer.degree_hours_changed - answer.degree_hours == pytest.approx(
+        -2 * eco_hours, rel=0.001
+    )
+
+
+def test_shorter_comfort_hours_are_taken_at_the_edges_of_the_comfort_time() -> None:
+    """One day, comfort from 06:00 to 22:00 at 21, eco at 17 otherwise, 19 °C outdoors from 10:00
+    to 18:00 and 0 °C otherwise (an outdoor entity): two comfort hours less take the hours next
+    to eco, 06:00 and 21:00, which save 4 degree-hours each; one at noon would save 2."""
+    day = datetime(2026, 1, 12, tzinfo=TZ)
+    records: dict[int, counters.Hour] = {}
+    for hour in range(24):
+        record = counters.Hour()
+        comfort = 6 <= hour < 22
+        state = counters.Observed(
+            "comfort" if comfort else "eco", 21.0 if comfort else 17.0, 21.0, 17.0, 15.0
+        )
+        record.add(state, 1.0, 19.0 if 10 <= hour < 18 else 0.0, True)
+        records[counters.hour_key(day + timedelta(hours=hour))] = record
+    keys = sorted(records)
+    shorter = calc._comfort_hours_change(records, keys, -2, TZ)
+    assert shorter == pytest.approx(-8.0)
+    longer = calc._comfort_hours_change(records, keys, 1.5, TZ)
+    # 05:00 (next to 06:00) whole, then half of 22:00.
+    assert longer == pytest.approx(4.0 + 0.5 * 4.0)
