@@ -1,0 +1,14 @@
+# The outdoor temperature and the summer mode (concept section 5.7): the home's section has the
+# outdoor temperature's tile, the season's tile and the text with since when and whether a hand
+# change holds.
+version: 1
+outdoor_temperature: weather.cave_outdoor
+summer:
+  summer_from: 16.0
+  heating_below: 14.0
+presence: person.anna
+rooms:
+  - id: office
+    name: Office
+    trvs:
+      - entity: climate.office_thermostat

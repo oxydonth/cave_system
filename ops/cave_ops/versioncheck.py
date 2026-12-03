@@ -3,12 +3,13 @@
 Home Assistant's version appears in three places that must agree: ``homeassistant`` in
 ``uv.lock``, the image tag of the ``homeassistant`` service in ``compose.yaml`` and the hassfest
 image tag in ``.github/workflows/ci.yml``. And the client libraries of Home Assistant's MQTT,
-FRITZ!, Supervisor and Shelly integrations, ``paho-mqtt``, ``pyfritzhome``, ``aiohasupervisor`` and
-``aioshelly``, and those of the integrations the Shelly integration needs that are pinned by hand
-(Bluetooth's ``bleak`` and ``dbus-fast``, camera's and stream's ``pyturbojpeg`` and ``numpy``:
-``CLIENT_LIBRARIES``), must be locked at exactly the versions those integrations ask for (the test
-library does not install them, so they are pinned by hand; the MQTT integration's config flow
-imports the Supervisor's), whenever they are locked at all. The other libraries of Bluetooth, USB
+FRITZ!, Supervisor, Shelly and Met.no integrations, ``paho-mqtt``, ``pyfritzhome``,
+``aiohasupervisor``, ``aioshelly`` and ``pymetno``, and those of the integrations the Shelly
+integration needs that are pinned by hand (Bluetooth's ``bleak`` and ``dbus-fast``, camera's and
+stream's ``pyturbojpeg`` and ``numpy``: ``CLIENT_LIBRARIES``), must be locked at exactly the
+versions those integrations ask for (the test library does not install them, so they are pinned
+by hand; the MQTT integration's config flow imports the Supervisor's), whenever they are locked
+at all. The other libraries of Bluetooth, USB
 and infrared come pinned from the test library's extras ``bluetooth`` and ``infrared``.
 ``CLIENT_LIBRARIES`` is the list of those pins by hand: tests/ops/test_versioncheck.py keeps it
 equal to the pins in ``pyproject.toml`` and to Dependabot's ignore list.
@@ -32,6 +33,7 @@ CLIENT_LIBRARIES = {
     "pyfritzhome": "fritzbox",
     "aiohasupervisor": "hassio",
     "aioshelly": "shelly",
+    "pymetno": "met",
     # What the Shelly integration needs besides its own client and the test library's extras do
     # not pin: of its dependency Bluetooth, and of the camera platform it sets up for every
     # device (camera, with stream). See pyproject.toml.

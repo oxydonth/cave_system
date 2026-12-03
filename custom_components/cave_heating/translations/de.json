@@ -97,10 +97,30 @@
           "auto": "Automatik",
           "away": "Abwesend",
           "off": "Aus (Sommer)"
+        },
+        "state_attributes": {
+          "set_by": {
+            "name": "Gesetzt",
+            "state": {
+              "hand": "Von Hand",
+              "summer": "Sommerbetrieb"
+            }
+          }
         }
       }
     },
     "sensor": {
+      "outdoor_temperature": {
+        "name": "Außentemperatur",
+        "state_attributes": {
+          "source": {
+            "name": "Quelle"
+          },
+          "daily_means": {
+            "name": "Tagesmittel"
+          }
+        }
+      },
       "reason": {
         "name": "Grund",
         "state": {
@@ -112,6 +132,32 @@
           "room_off": "Raum aus",
           "summer": "Sommer",
           "window": "Fenster offen"
+        }
+      },
+      "season": {
+        "name": "Saison",
+        "state": {
+          "heating": "Heizperiode",
+          "summer": "Sommer",
+          "unknown": "Unbekannt"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Seit"
+          },
+          "streak": {
+            "name": "Tage bis zum nächsten Wechsel"
+          },
+          "held": {
+            "name": "Handeinstellung gilt"
+          },
+          "weather": {
+            "name": "Außentemperatur",
+            "state": {
+              "ok": "OK",
+              "missing": "Fehlt"
+            }
+          }
         }
       }
     }

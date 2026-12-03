@@ -39,3 +39,9 @@ bills:
       - {serial: "90000001", rated_units: "1800.0", reading: 1500, factor: 1.2}
       - {serial: "90000002", rated_units: "720.0", reading: 900, factor: 0.8}
       - {serial: "90000003", rated_units: "300.0", reading: 600, factor: 0.5}
+
+# The outdoor temperature of the heating weight (concept section 15.7): the heating's own
+# sensor.cave_outdoor_temperature (concept section 5.7), which shows the simulator's outdoor sensor
+# here and Met.no at home; the table of monthly means for every hour it has no number.
+outdoor_temperatures:
+  entity: sensor.cave_outdoor_temperature

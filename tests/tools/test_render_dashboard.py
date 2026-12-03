@@ -37,7 +37,7 @@ from tools.render_dashboard import (
 )
 
 GOLDEN = Path(__file__).parent / "golden"
-HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs"]
+HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "weather"]
 REPO = Path(__file__).parents[2]
 
 # Written out here on purpose, apart from the generator's own allow-list: a card type added to

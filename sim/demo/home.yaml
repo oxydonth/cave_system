@@ -1,5 +1,5 @@
 # The demo home: four rooms that between them use every simulated model and both device families,
-# and a garage door.
+# a garage door and an outdoor temperature sensor.
 # The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
 # cave_sim.testing.DEMO_HOME. The device names fix the entity IDs Home Assistant creates; they are
@@ -73,3 +73,9 @@ garage_door:
     initial_state: "off"
     auto_off: true
     auto_off_delay: 1
+# The outdoor temperature sensor (concept section 5.7): it publishes outdoor_temperature above
+# through MQTT discovery as sensor.balkon_temperature, in place of Met.no, whose address cannot be
+# pointed at a fake one. sim/demo/heating.yaml names it as outdoor_temperature; change the name
+# only together with that file.
+outdoor_sensor:
+  name: Balkon

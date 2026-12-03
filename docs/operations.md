@@ -526,6 +526,12 @@ backup of everything else. Other files are copied as they are at that moment.
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time.
 
+Home Assistant's integrations are part of its state, so every backup holds them. With
+`CAVE_WEATHER_LOCATION` set, that includes the Met.no entry `cave_system Met.no` with the rounded
+location, and `.env` with the value as you wrote it ([install.md](install.md#the-weather-location)).
+A restore brings the entry back. Without a backup, `./cave bootstrap` creates it again from `.env`,
+and names its entity `weather.cave_outdoor` again.
+
 ## Restoring a backup
 
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back

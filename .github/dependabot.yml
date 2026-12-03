@@ -52,6 +52,7 @@ updates:
       - dependency-name: pyfritzhome
       - dependency-name: aiohasupervisor
       - dependency-name: aioshelly
+      - dependency-name: pymetno
       - dependency-name: bleak
       - dependency-name: dbus-fast
       - dependency-name: pyturbojpeg
