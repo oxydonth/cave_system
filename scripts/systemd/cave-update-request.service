@@ -1,0 +1,30 @@
+# Installed by scripts/provision-host.sh; started by cave-update-request.path when Home Assistant
+# leaves a request. See docs/operations.md, "The Install button in Home Assistant".
+[Unit]
+Description=cave_system: carry out a request from Home Assistant (cave update --request)
+Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/operations.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/cave/.env
+# A request that cannot be taken (a disk error) would start this again and again: after 30 starts
+# within a minute systemd stops, and cave-update-request.path fails, which `cave status` shows.
+StartLimitIntervalSec=1min
+StartLimitBurst=30
+
+[Service]
+Type=oneshot
+# Root, as cave-update.service: an install is an update. The request is taken and checked
+# before anything else (concept section 4.6); a check runs cave-release-check.service.
+User=root
+WorkingDirectory=/opt/cave
+# Root must not leave bytecode in the checkout: __pycache__ owned by root there would stop
+# the service user's Git from removing a module directory in a later release.
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/cave/cave update --request
+# However the run ended, finish an interrupted switch, so that the stack is never left stopped.
+# Returns at once when no update is in flight.
+ExecStopPost=/opt/cave/cave update --recover
+# Up to 30 minutes waiting for the lock, then the timeouts of cave-update.service.
+TimeoutStartSec=3h30min
+TimeoutStopSec=90min

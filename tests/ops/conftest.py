@@ -46,6 +46,7 @@ from typing import Any
 import pytest
 
 from cave_ops import cli
+from cave_ops.commands import _update_button
 from cave_ops.context import Context
 from cave_ops.envfile import NAMES
 from cave_ops.paths import Paths
@@ -150,6 +151,13 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """No ``CAVE_*`` setting of the developer's shell may leak into a test."""
     for name in NAMES:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_systemd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whether the Install button is set up is asked of systemd only where a test says that
+    there is one (``_update_button.has_systemd``): a Linux runner has systemd, a Mac does not."""
+    monkeypatch.setattr(_update_button, "has_systemd", lambda: False)
 
 
 @pytest.fixture

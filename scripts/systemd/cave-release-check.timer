@@ -1,0 +1,14 @@
+# Installed and enabled by scripts/provision-host.sh. See docs/operations.md, "The Install button
+# in Home Assistant".
+[Unit]
+Description=cave_system: look for a new release every hour from 06:00 to 23:00
+
+[Timer]
+# By day, away from the backup (02:30) and the nightly update (03:30), whatever CAVE_AUTO_UPDATE
+# says: it installs nothing. A run missed while the server was off is not made up.
+OnCalendar=*-*-* 06..23:00:00
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

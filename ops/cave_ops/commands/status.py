@@ -5,6 +5,11 @@ Read-only and without the lock, so it also answers while an update runs, and as 
 (``sudo -u cave ./cave status``) as well as root. It does not fetch: "newer release" means newer
 than the installed one among the releases the last ``update`` fetched. Exit status 0 when the
 stack is healthy and no update was interrupted, else 1.
+
+Three lines are about the update in Home Assistant (concept section 4.6): ``Available`` (what the
+release file offers and when it was checked), ``Install button`` (whether the server can take a
+request, asked of systemd itself) and ``Last request`` (or a request that waits). None of them
+changes the exit status: a button that is not set up leaves the home as healthy as before.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from ..health import check_health
 from ..lock import held_by
 from ..records import stopped
 from . import _archives, _releases, _server
+from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
 from .backup import settings
@@ -25,7 +31,7 @@ from .update import auto_updates_off
 
 HELP = "Show the installed release, health, the last update and backup, unapplied heating.yaml"
 
-WIDTH = 13
+WIDTH = 15
 
 
 def _line(ctx: Context, label: str, text: str) -> None:
@@ -123,9 +129,39 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         else "nightly, automatic (CAVE_AUTO_UPDATE=1)",
     )
 
+    _button_lines(ctx)
+
     _line(ctx, "heating.yaml", _heating(ctx))
     _line(ctx, "Last backup", _last_backup(ctx))
     return 0 if healthy else 1
+
+
+def _button_lines(ctx: Context) -> None:
+    release = button.read_status_file(ctx.paths, button.RELEASE_FILE)
+    if release is None:
+        _line(ctx, "Available", "not known: no release file (the release check writes it)")
+    else:
+        latest, installed = release.get("latest"), release.get("installed")
+        offered = (
+            f"{latest}, which Install in Home Assistant installs"
+            if latest and latest != installed
+            else "no newer release"
+        )
+        _line(ctx, "Available", f"{offered}; checked {release.get('checked') or 'never'}")
+    _line(ctx, "Install button", button.button_state(ctx).describe())
+    if button.request_waits(ctx.paths):
+        _line(ctx, "Request", "one waits for cave-update-request.path to take it")
+    last = button.read_status_file(ctx.paths, button.LAST_REQUEST_FILE)
+    if last is not None:
+        what = str(last.get("kind") or "a request")
+        if last.get("release"):
+            what += f" of {last.get('release')}"
+        text = f"{last.get('taken')}: {what}, {last.get('outcome')}"
+        if last.get("waiting"):
+            text += f", waiting for {last.get('waiting')}"
+        if last.get("message"):
+            text += f". {last.get('message')}"
+        _line(ctx, "Last request", text)
 
 
 def _release(ctx: Context) -> bool:

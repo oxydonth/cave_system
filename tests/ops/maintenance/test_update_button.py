@@ -1,0 +1,588 @@
+"""The update in Home Assistant on a server (concept section 4.6): the release file at every stage
+of ``cave update``, the release check (``--check``) and the request service (``--request``)."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+import uuid
+
+import pytest
+
+from cave_ops.commands import _update_button as button
+from cave_ops.commands import _update_state as state
+from cave_ops.commands import update
+from cave_ops.lock import Lock, held_by
+
+FIRST = "v2026.11.14.1"
+NEW = "v2026.11.15.1"
+NEWER = "v2026.11.16.1"
+USER = "fedcba9876543210fedcba9876543210"
+
+
+def status_file(server, name=button.RELEASE_FILE):
+    return json.loads((server.data / button.UPDATE_DIR / button.STATUS / name).read_text())
+
+
+def put_request(server, when=None, **changes):
+    """Leave a request as ``cave_update`` does: a temporary name, renamed into place."""
+    value = {
+        "format": 1,
+        "kind": "install",
+        "release": NEW,
+        "id": uuid.uuid4().hex,
+        "requested_at": button.iso(time.time() if when is None else when),
+        "user": USER,
+    }
+    value.update(changes)
+    directory = server.data / button.UPDATE_DIR / button.REQUEST
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = directory / f".request-{value['id']}.tmp"
+    temporary.write_text(json.dumps(value))
+    temporary.rename(directory / button.REQUEST_FILE)
+    return value
+
+
+def stages(written):
+    return [document["run"]["stage"] if document["run"] else None for document in written]
+
+
+@pytest.fixture
+def written(monkeypatch):
+    """Every release file written, in order."""
+    documents = []
+    real = button.write_status_file
+
+    def record(paths, name, data):
+        if name == button.RELEASE_FILE:
+            documents.append(json.loads(json.dumps(data)))
+        real(paths, name, data)
+
+    monkeypatch.setattr(button, "write_status_file", record)
+    return documents
+
+
+@pytest.fixture
+def wall(ctx):
+    """The context's wall clock, set by the test: ``wall[0]``."""
+    now = [time.time()]
+    ctx.wall = lambda: now[0]
+    return now
+
+
+def in_flight(ctx, server, phase=state.BEFORE_SWITCH):
+    record = state.load(ctx)
+    record.switch = state.Switch(phase, server.head(), FIRST, NEW, server.commit_of(NEW))
+    state.save(ctx, record)
+
+
+# ------------------------------------------------------------------------ the release file
+def test_every_stage_of_an_update_and_its_end_is_written(server, run_cave, written):
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert stages(written) == ["checking", "preparing", "switching", "starting", None]
+    assert {document["run"]["kind"] for document in written if document["run"]} == {"manual"}
+    # While the update is in flight, the release it started from; at its end, the new one.
+    assert [document["installed"] for document in written] == [FIRST] * 4 + [NEW]
+    assert written[1]["latest"] == NEW
+    end = written[-1]
+    assert (end["format"], end["latest"], end["run"], end["failed"]) == (1, NEW, None, [])
+    assert end["checked"] == end["written"] or end["checked"] < end["written"]
+    assert end["button"] == {"state": "no-systemd", "concerned": []}
+    assert end["auto_update"] is True
+    assert status_file(server) == end
+
+
+def test_a_rollback_is_written_and_the_failed_release_is_no_longer_offered(
+    server, run_cave, written
+):
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 2
+    assert stages(written) == [
+        "checking",
+        "preparing",
+        "switching",
+        "starting",
+        "rolling-back",
+        None,
+    ]
+    end = written[-1]
+    assert (end["installed"], end["latest"]) == (FIRST, FIRST)
+    assert [failure["release"] for failure in end["failed"]] == [NEW]
+
+
+def test_the_release_notes_are_the_subjects_between_installed_and_latest(server, run_cave):
+    server.release(NEW)
+    server.release(NEWER)
+    run_cave("update", "--check")
+
+    offered = status_file(server)
+
+    assert offered["latest"] == NEWER
+    assert offered["notes"] == [f"release {NEWER}", f"release {NEW}"]
+    assert offered["notes_url"] == ""  # origin is not GitHub
+
+
+def test_without_automatic_updates_the_nightly_run_writes_the_file_without_fetching(
+    server, run_cave, written, fake_runner, ctx
+):
+    ctx.env["CAVE_AUTO_UPDATE"] = "0"
+
+    result = run_cave("update", "--auto")
+
+    assert result.code == 0
+    assert not fake_runner.matching("git", "fetch")
+    assert stages(written) == ["checking", None]
+    assert written[0]["run"]["kind"] == "nightly"
+    assert written[-1]["auto_update"] is False
+
+
+def test_a_release_file_that_cannot_be_written_changes_no_outcome(server, run_cave):
+    status = server.data / button.UPDATE_DIR / button.STATUS
+    status.parent.mkdir(parents=True)
+    status.write_text("not a directory\n")
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    assert server.checked_out() == NEW
+    assert "The release file for Home Assistant was not written" in result.err
+
+
+def test_recover_with_nothing_to_finish_does_not_wait_for_the_lock(server, run_cave, ctx, clock):
+    """It runs after every request (ExecStopPost); a backup must not keep that unit waiting."""
+    with Lock(ctx.paths.lock_file, "backup"):
+        result = run_cave("update", "--recover")
+
+    assert result.code == 0
+    assert "nothing to recover" in result.out
+    assert clock.sleeps == []
+
+
+# -------------------------------------------------------------------------- the release check
+def test_the_release_check_offers_a_new_release_and_installs_nothing(
+    server, run_cave, ctx, fake_runner, notifications
+):
+    server.release(NEW)
+    holders = []
+    server.runner.git_before["fetch"] = lambda argv: holders.append(held_by(ctx.paths.lock_file))
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECKED, result.err
+    assert holders[0].startswith("release check (pid ")
+    (fetch,) = fake_runner.matching("git", "fetch")
+    assert fetch.timeout == update.CHECK_FETCH_TIMEOUT
+    offered = status_file(server)
+    assert (offered["installed"], offered["latest"], offered["run"]) == (FIRST, NEW, None)
+    assert server.checked_out() == FIRST
+    assert server.stack.ops == []
+    assert notifications() == []
+    assert held_by(ctx.paths.lock_file) is None
+    assert f"{NEW} is available" in result.out
+
+
+def test_the_release_check_does_not_wait_for_the_lock(server, run_cave, ctx, clock, written):
+    with Lock(ctx.paths.lock_file, "backup"):
+        result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_BUSY
+    assert written == []
+    assert clock.sleeps == []
+
+
+@pytest.mark.parametrize("unfinished", ["update", "restore"])
+def test_the_release_check_writes_nothing_on_a_half_done_state(
+    server, run_cave, ctx, written, fake_runner, unfinished
+):
+    server.release(NEW)
+    run_cave("update", "--check")
+    before = status_file(server)
+    if unfinished == "update":
+        in_flight(ctx, server, state.SWITCHING)
+    else:
+        ops = ctx.paths.data / ".cave" / "ops"
+        ops.mkdir(parents=True, exist_ok=True)
+        (ops / "restore.json").write_text('{"archive": "cave-backup.tar.gz"}\n')
+    fake_runner.calls.clear()
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_UNFINISHED
+    assert status_file(server) == before
+    assert not fake_runner.matching("git", "fetch")
+
+
+def test_the_release_check_ends_itself_after_its_limit(server, run_cave, ctx, monkeypatch, written):
+    monkeypatch.setattr(update, "CHECK_LIMIT", 1)
+    server.runner.git_before["fetch"] = lambda argv: time.sleep(5)
+    started = time.monotonic()
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_FAILED
+    assert time.monotonic() - started < 4
+    assert "ended itself after 1 s" in result.err
+    assert written == []
+    assert held_by(ctx.paths.lock_file) is None
+
+
+def test_a_failed_fetch_keeps_when_it_was_last_checked(server, run_cave, ctx):
+    run_cave("update", "--check")
+    checked = status_file(server)["checked"]
+    server.runner.git_fail["fetch"] = [(128, "fatal: unable to access")]
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update.CHECK_FAILED
+    assert status_file(server)["checked"] == checked
+
+
+# ---------------------------------------------------------------------- an install request
+def test_an_install_request_installs_exactly_that_release_also_without_automatic_updates(
+    server, run_cave, ctx, written, notifications, journal
+):
+    ctx.env["CAVE_AUTO_UPDATE"] = "0"  # the owner's decision 1
+    server.release(NEW)
+    asked = put_request(server)
+
+    result = run_cave("update", "--request")
+
+    assert result.code == 0, result.err
+    assert server.checked_out() == NEW
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["id"], last["kind"], last["release"], last["outcome"]) == (
+        asked["id"],
+        "install",
+        NEW,
+        "installed",
+    )
+    assert last["waiting"] is None
+    assert last["ended"] is not None
+    assert last["message"] == notifications()[-1]
+    assert last["message"].startswith(f"Installed {NEW}")
+    assert {(d["run"]["kind"], d["run"]["id"]) for d in written if d["run"]} == {
+        ("request", asked["id"])
+    }
+    assert any(
+        f"install request {asked['id']} for {NEW} from Home Assistant user {USER} accepted" in line
+        for line in journal
+    )
+    assert not (server.data / button.UPDATE_DIR / button.REQUEST / button.REQUEST_FILE).exists()
+
+
+def _side_branch_release(server):
+    """A release tag on a commit that is not on main."""
+    subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=server.origin, check=True)
+    server.release(NEW)
+    subprocess.run(["git", "checkout", "-q", "main"], cwd=server.origin, check=True)
+
+
+@pytest.mark.parametrize(
+    ("setup", "asked", "says"),
+    [
+        (lambda server, ctx: None, FIRST, "it is installed already"),
+        (
+            lambda server, ctx: (server.release(NEW), server.release(NEWER)),
+            NEW,
+            f"a newer release, {NEWER}, has appeared since the button was shown",
+        ),
+        (lambda server, ctx: _side_branch_release(server), NEW, "it is not a release on main"),
+        (lambda server, ctx: server.release(NEW), "v2027.01.01.1", "it is not a release on main"),
+    ],
+    ids=["installed", "newer", "not-on-main", "unknown"],
+)
+def test_a_request_for_another_release_than_the_choice_installs_nothing(
+    server, run_cave, ctx, notifications, setup, asked, says
+):
+    setup(server, ctx)
+    put_request(server, release=asked)
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    assert server.checked_out() == FIRST
+    assert "down" not in server.stack.names()
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["outcome"] == "not-updated"
+    assert says in last["message"]
+    assert notifications()[-1] == last["message"]
+
+
+def test_a_request_never_installs_a_release_that_failed(server, run_cave, ctx):
+    server.release(NEW)
+    record = state.load(ctx)
+    record.failed[NEW] = {"time": "2026-12-03 03:30 UTC", "reason": "did not become healthy"}
+    state.save(ctx, record)
+    put_request(server, release=NEW)
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    assert server.checked_out() == FIRST
+    assert "it failed before" in status_file(server, button.LAST_REQUEST_FILE)["message"]
+
+
+def test_an_interrupted_update_is_finished_first_and_the_request_is_not_carried_out(
+    server, run_cave, ctx
+):
+    server.release(NEW)
+    in_flight(ctx, server)
+    put_request(server, release=NEW)
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    assert server.checked_out() == FIRST
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["outcome"] == "not-updated"
+    assert "stopped before the switch" in last["message"]
+    assert f"The request for {NEW} was not carried out" in last["message"]
+
+
+def test_an_install_waits_for_a_backup_and_says_so(server, run_cave, ctx, clock):
+    server.release(NEW)
+    put_request(server)
+    backup = Lock(ctx.paths.lock_file, "backup")
+    backup.acquire()
+    seen = []
+
+    def sleep(seconds):
+        seen.append(status_file(server, button.LAST_REQUEST_FILE))
+        clock.now += seconds
+        if len(seen) == 3:
+            backup.release()
+
+    ctx.sleep = sleep
+
+    result = run_cave("update", "--request")
+
+    assert result.code == 0, result.err
+    assert [(s["outcome"], s["waiting"]) for s in seen] == [("accepted", "a backup")] * 3
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["waiting"]) == ("installed", None)
+    assert server.checked_out() == NEW
+
+
+def test_an_install_gives_up_after_thirty_minutes_naming_the_holder(
+    server, run_cave, ctx, clock, notifications
+):
+    server.release(NEW)
+    put_request(server)
+
+    with Lock(ctx.paths.lock_file, "apply"):
+        result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    assert clock.now >= update.INSTALL_WAIT
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["outcome"] == "not-updated"
+    assert "`cave apply`" in last["message"]
+    assert "30 minutes" in last["message"]
+    assert notifications()[-1] == last["message"]
+    assert server.checked_out() == FIRST
+
+
+def test_installs_come_at_most_every_five_minutes(server, run_cave, ctx, wall, fake_runner):
+    put_request(server, release=FIRST, when=wall[0])
+    run_cave("update", "--request")
+    wall[0] += 120
+    fake_runner.calls.clear()
+    put_request(server, when=wall[0])
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["outcome"] == "refused"
+    assert last["message"] == (
+        "Request refused: it came less than 5 minutes after the last install the server "
+        "accepted. Nothing was done."
+    )
+    assert not fake_runner.matching("git")
+
+
+def test_a_forged_request_is_refused_by_its_rule_and_nothing_else_happens(
+    server, run_cave, ctx, journal, fake_runner, notifications
+):
+    directory = server.data / button.UPDATE_DIR / button.REQUEST
+    directory.mkdir(parents=True)
+    (directory / button.REQUEST_FILE).write_text('{"format": 1, "kind": "install; rm -rf /"}')
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["id"], last["kind"]) == ("refused", None, None)
+    rule = "its keys were not exactly format, kind, release, id, requested_at and user"
+    assert rule in last["message"]
+    assert any(rule in line for line in journal)
+    assert not any("rm -rf" in line for line in journal)
+    assert "rm -rf" not in json.dumps(last)
+    assert not fake_runner.matching("git")
+    assert server.stack.ops == []
+    assert notifications() == []
+
+
+def test_no_request_to_take_is_nothing_to_do(server, run_cave, journal):
+    result = run_cave("update", "--request")
+
+    assert result.code == 0
+    assert "no request to take" in journal[-1]
+    assert not (server.data / button.UPDATE_DIR / button.STATUS / button.LAST_REQUEST_FILE).exists()
+
+
+# ------------------------------------------------------------------------ a check request
+@pytest.fixture
+def check_unit(server, ctx, fake_runner, wall):
+    """``cave-release-check.service``: ``systemctl start`` runs the check (as systemd would, in
+    a process of its own as the service user) for ``took`` seconds and leaves ``status``."""
+    unit = {"status": "0", "took": 0.0, "started": 0}
+
+    def start(call):
+        unit["started"] += 1
+        wall[0] += unit["took"]
+        if unit["status"] == "0":
+            offered = button.offer(ctx, update._server.git, {})
+            document = button.release_document(
+                offered,
+                written=wall[0],
+                checked=button.iso(wall[0]),
+                auto_update=True,
+                button=button.ButtonState("ready"),
+                run=None,
+            )
+            button.write_status_file(ctx.paths, button.RELEASE_FILE, document)
+
+    fake_runner.on(("systemctl", "start", button.CHECK_SERVICE), side_effect=start)
+    fake_runner.on(
+        ("systemctl", "show", button.CHECK_SERVICE, "--property=ExecMainStatus", "--value"),
+        out=lambda call: unit["status"] + "\n",
+    )
+    return unit
+
+
+def test_a_check_request_runs_the_check_unit_and_reports_a_newer_release(
+    server, run_cave, ctx, check_unit, fake_runner, notifications, wall
+):
+    """Point b of the plan's round-3 review: the request service, which runs as root, never
+    checks itself; it starts cave-release-check.service, which runs as the service user."""
+    server.release(NEW)
+    subprocess.run(["git", "fetch", "-q", "--tags", "origin"], cwd=server.root, check=True)
+    asked = put_request(server, kind="check", release=None, user=None, when=wall[0])
+
+    result = run_cave("update", "--request")
+
+    assert result.code == 0, result.err
+    assert check_unit["started"] == 1
+    assert not fake_runner.matching("git", "fetch")
+    assert held_by(ctx.paths.lock_file) is None
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["id"], last["kind"], last["outcome"], last["newer"]) == (
+        asked["id"],
+        "check",
+        "checked",
+        True,
+    )
+    assert last["message"] == f"Checked: {NEW} is available."
+    assert notifications() == []  # a check notifies nothing
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [("75", "busy"), ("76", "busy"), ("1", "failed")],
+)
+def test_a_check_that_found_the_lock_taken_is_busy_and_one_that_failed_says_so(
+    server, run_cave, check_unit, fake_runner, wall, status, outcome
+):
+    check_unit["status"] = status
+    if status == "1":
+        fake_runner.on(("systemctl", "start", button.CHECK_SERVICE), rc=1, err="Job failed")
+    put_request(server, kind="check", release=None, when=wall[0])
+
+    run_cave("update", "--request")
+
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["newer"]) == (outcome, None)
+    assert last["ended"] is not None
+
+
+def test_the_next_check_waits_a_minute_from_the_end_of_the_last(server, run_cave, check_unit, wall):
+    """Point c of the plan's round-3 review, on the server: a check that took 50 seconds."""
+    check_unit["took"] = 50.0
+    began = wall[0]
+    put_request(server, kind="check", release=None, when=began)
+    run_cave("update", "--request")
+    ended = began + 50
+
+    wall[0] = began + 80  # 80 seconds after it began, 30 after it ended
+    put_request(server, kind="check", release=None, when=wall[0])
+    run_cave("update", "--request")
+    refused = status_file(server, button.LAST_REQUEST_FILE)
+
+    wall[0] = ended + 60
+    put_request(server, kind="check", release=None, when=wall[0])
+    run_cave("update", "--request")
+
+    assert refused["outcome"] == "refused"
+    assert "less than a minute after the last check ended" in refused["message"]
+    assert status_file(server, button.LAST_REQUEST_FILE)["outcome"] == "checked"
+    assert check_unit["started"] == 2
+
+
+# ----------------------------------------------------------------- when the button is not set up
+def test_a_button_that_is_not_set_up_is_said_every_run_and_notified_once_a_release(
+    server, run_cave, monkeypatch, fake_runner, notifications, journal
+):
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
+
+    first = run_cave("update")
+    second = run_cave("update")
+    server.release(NEW)
+    third = run_cave("update")
+
+    said = [message for message in notifications() if "Install button" in message]
+    assert len(said) == 2  # once for the first release, once for the new one
+    assert button.PROVISION in said[0]
+    for result in (first, second, third):
+        assert "The Install button in Home Assistant is not set up" in result.err
+    said_in_journal = "cave update: The Install button in Home Assistant is not set up"
+    assert sum(line.startswith(said_in_journal) for line in journal) == 3
+    assert status_file(server)["button"] == {"state": "missing", "concerned": list(button.UNITS)}
+
+
+def test_status_shows_the_offer_the_button_and_the_last_request(server, run_cave, wall):
+    server.release(NEW)
+    run_cave("update", "--check")
+    put_request(server, release=FIRST, when=wall[0])
+    run_cave("update", "--request")
+    put_request(server, when=wall[0])
+
+    result = run_cave("status")
+
+    assert result.code == 0, result.out
+    assert re.search(
+        rf"^Available: +{NEW}, which Install in Home Assistant installs; checked 20\d\d-",
+        result.out,
+        re.MULTILINE,
+    )
+    assert re.search(
+        r"^Install button: not available: this machine has no systemd", result.out, re.M
+    )
+    assert re.search(r"^Request: +one waits", result.out, re.MULTILINE)
+    assert re.search(
+        rf"^Last request: +\S+: install of {FIRST}, not-updated\. Not updated: Home Assistant",
+        result.out,
+        re.MULTILINE,
+    )

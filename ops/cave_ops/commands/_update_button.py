@@ -34,7 +34,7 @@ import shutil
 import stat
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,7 +43,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
-from . import _releases
+from . import _releases, _server
 
 UPDATE_DIR = Path(".cave") / "update"
 STATUS = "status"
@@ -191,36 +191,60 @@ def put_right(paths: Paths) -> list[str]:
     directory is refused and left as it is; the messages say so. Returns them."""
     uid, gid = data_owner(paths)
     refused: list[str] = []
+
+    def opened(parent: int, path: Path, mode: int) -> int | None:
+        name = path.name
+        with suppress(FileExistsError):
+            os.mkdir(name, mode, dir_fd=parent)
+        try:
+            fd = os.open(name, _DIRECTORY, dir_fd=parent)
+        except OSError:
+            refused.append(
+                f"{path} is a symbolic link or not a directory; it must be a directory. It was "
+                "left as it is, and the Install button in Home Assistant does not work until it "
+                f"is one: remove it, then run `{PROVISION}`."
+            )
+            return None
+        info = os.fstat(fd)
+        if (info.st_uid, info.st_gid) != (uid, gid):
+            os.fchown(fd, uid, gid)
+        if stat.S_IMODE(info.st_mode) != mode:
+            os.fchmod(fd, mode)
+        return fd
+
     try:
-        parent = os.open(paths.data / ".cave", _DIRECTORY)
+        cave = os.open(paths.data / ".cave", _DIRECTORY)
     except OSError as error:
         return [f"{paths.data / '.cave'} cannot be opened as a directory ({error.strerror})"]
     try:
-        for path, mode in directories(paths):
-            name = path.name
-            try:
-                os.mkdir(name, mode, dir_fd=parent)
-            except FileExistsError:
-                pass
-            try:
-                fd = os.open(name, _DIRECTORY, dir_fd=parent)
-            except OSError:
-                refused.append(
-                    f"{path} is a symbolic link or not a directory; it must be a directory. It "
-                    "was left as it is, and the Install button in Home Assistant does not work "
-                    f"until it is one: remove it, then run `{PROVISION}`."
-                )
-                break
-            info = os.fstat(fd)
-            if (info.st_uid, info.st_gid) != (uid, gid):
-                os.fchown(fd, uid, gid)
-            if stat.S_IMODE(info.st_mode) != mode:
-                os.fchmod(fd, mode)
-            os.close(parent)
-            parent = fd
+        (_, top_mode), *below = DIRECTORIES
+        top = opened(cave, paths.data / UPDATE_DIR, top_mode)
+        if top is None:
+            return refused
+        try:
+            for relative, mode in below:
+                fd = opened(top, paths.data / relative, mode)
+                if fd is not None:
+                    os.close(fd)
+        finally:
+            os.close(top)
     finally:
-        os.close(parent)
+        os.close(cave)
     return refused
+
+
+def make_directories(ctx: Context) -> None:
+    """Create the missing directories; as root, also put them right (``put_right``). What cannot
+    be done is a warning: no command depends on the button."""
+    try:
+        if _server.is_root():
+            for message in put_right(ctx.paths):
+                ctx.warn(message)
+                ctx.journal(f"cave: {message}")
+        else:
+            create_directories(ctx.paths)
+    except OSError as error:
+        ctx.warn(f"The directories of the Install button in Home Assistant were not made: {error}.")
 
 
 def report_directories(ctx: Context) -> None:
@@ -247,10 +271,8 @@ def write_status_file(paths: Paths, name: str, data: dict[str, Any]) -> None:
     text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
     temporary = f".{name}.tmp"
     with _opened(paths.data, (*UPDATE_DIR.parts, STATUS)) as directory:
-        try:
+        with suppress(FileNotFoundError):
             os.unlink(temporary, dir_fd=directory)  # left by a writer that was killed
-        except FileNotFoundError:
-            pass
         fd = os.open(
             temporary,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -269,10 +291,8 @@ def write_status_file(paths: Paths, name: str, data: dict[str, Any]) -> None:
                 os.close(fd)
             os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
         except BaseException:
-            try:
+            with suppress(OSError):
                 os.unlink(temporary, dir_fd=directory)
-            except OSError:
-                pass
             raise
         os.fsync(directory)
 
@@ -312,21 +332,24 @@ class ButtonState:
     def as_json(self) -> dict[str, Any]:
         return {"state": self.state, "concerned": list(self.concerned)}
 
-    def describe(self) -> str:
-        """The button's state in words, with the command where one helps."""
-        if self.state == "ready":
-            return "ready"
-        if self.state == "no-systemd":
-            return "not available: this machine has no systemd, which takes the requests"
+    def problem(self) -> str:
+        """What is wrong: the units or directories concerned, and how."""
         what = {
             "missing": "missing",
             "disabled": "not enabled",
             "failed": "failed",
             "outdated": "out of date",
-            "directories": "not right",
+            "directories": "not right (owner, mode, or not a directory)",
         }.get(self.state, self.state)
-        listed = ", ".join(self.concerned)
-        return f"NOT SET UP: {listed} {what}. `{PROVISION}` sets it up."
+        return f"{', '.join(self.concerned)} {what}"
+
+    def describe(self) -> str:
+        """The button's state in words, with the command where one helps (``cave status``)."""
+        if self.state == "ready":
+            return "ready"
+        if self.state == "no-systemd":
+            return "not available: this machine has no systemd, which takes the requests"
+        return f"NOT SET UP: {self.problem()}. `{PROVISION}` sets it up."
 
 
 def has_systemd() -> bool:
@@ -408,9 +431,7 @@ def button_state(ctx: Context) -> ButtonState:
         except (OSError, ValueError):
             outdated.append(unit)
             continue
-        if not found.get("FragmentPath") or installed != unit_text(
-            released, user, ctx.paths.data
-        ):
+        if not found.get("FragmentPath") or installed != unit_text(released, user, ctx.paths.data):
             outdated.append(unit)
     if outdated:
         return ButtonState("outdated", tuple(outdated))
@@ -689,9 +710,7 @@ class Memory:
     check_ended: float | None = None
 
     def forget_old(self, now: float) -> None:
-        self.taken = {
-            key: when for key, when in self.taken.items() if now - when <= ID_MEMORY
-        }
+        self.taken = {key: when for key, when in self.taken.items() if now - when <= ID_MEMORY}
 
 
 def memory_file(ctx: Context) -> Path:
@@ -803,9 +822,7 @@ def parse_request(taken: Taken, now: float, memory: Memory) -> Request:
     if not isinstance(value, dict):
         raise Refused("it was not one JSON object")
     if set(value) != set(REQUEST_KEYS):
-        raise Refused(
-            "its keys were not exactly format, kind, release, id, requested_at and user"
-        )
+        raise Refused("its keys were not exactly format, kind, release, id, requested_at and user")
     if type(value["format"]) is not int or value["format"] != FORMAT:
         raise Refused("its format was not the JSON integer 1")
     kind = value["kind"]

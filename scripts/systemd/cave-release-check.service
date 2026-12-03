@@ -1,0 +1,21 @@
+# Installed by scripts/provision-host.sh; started by cave-release-check.timer, and by
+# cave-update-request.service for a check asked for in Home Assistant. See docs/operations.md.
+[Unit]
+Description=cave_system: look for a new release for Home Assistant (cave update --check)
+Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/operations.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/cave/.env
+
+[Service]
+Type=oneshot
+# The service user; provision-host.sh writes the name given with --user. The check writes only
+# the release file, and Git runs as the owner of the checkout anyway.
+User=cave
+WorkingDirectory=/opt/cave
+ExecStart=/opt/cave/cave update --check
+# 75: another command held the lock; 76: an interrupted update or an unfinished restore comes
+# first. The check wrote nothing then, which is no failure.
+SuccessExitStatus=75 76
+# A backstop: the check ends itself after 90 seconds.
+TimeoutStartSec=2min

@@ -186,7 +186,7 @@ def held_by(path: Path) -> str | None:
 class Lock:
     """``with Lock(path, "update"): ...``. Raises ``LockBusy`` naming the holder if it is taken.
 
-    ``name`` is what is written into the file (default ``\`cave <command>\```; the release check
+    ``name`` is what is written into the file (default: the command in backquotes; the release check
     writes ``CHECK_NAME``). ``wait_for_check`` makes ``acquire`` wait up to ``CHECK_WAIT`` seconds
     for the release check; the release check itself does not wait for anything. ``sleep`` and
     ``monotonic`` are the clock of the patience (``ctx.lock`` passes the context's, so that tests do
