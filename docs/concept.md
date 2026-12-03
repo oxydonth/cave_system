@@ -5,7 +5,7 @@
 | Status | Proposed, third revision after review. Becomes binding when this pull request is merged. |
 | Date | 2026-11-15 |
 | Owner | Max Bielka |
-| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). The Midea PortaSplit air conditioner is part of the system: it cools by room temperature, on a schedule, and not while nobody is home (1 December 2026). The system shows what heating and cooling cost: per period and per room, from the heat cost allocators' readings and the landlord's bill for heating and from the air conditioner's own reading for cooling, with a calculator for "what if" (2 December 2026). The system may take the outdoor temperature from Met.no over the internet, sending nothing but the home's location rounded to about a kilometre, and switches the heating to summer and back by itself after a sustained warm or cold spell, never against a mode set by hand and never off on missing data (3 December 2026). |
+| Owner decisions | Build on Home Assistant. Hot-water radiators only. Everything runs locally. The garage door is part of the system (30 November 2026). The Midea PortaSplit air conditioner is part of the system: it cools by room temperature, on a schedule, and not while nobody is home (1 December 2026). The system shows what heating and cooling cost: per period and per room, from the heat cost allocators' readings and the landlord's bill for heating and from the air conditioner's own reading for cooling, with a calculator for "what if" (2 December 2026). The system may take the outdoor temperature from Met.no over the internet, sending nothing but the home's location rounded to about a kilometre, and switches the heating to summer and back by itself after a sustained warm or cold spell, never against a mode set by hand and never off on missing data (3 December 2026). Home Assistant shows the installed release against the newest one under Settings › Updates, and its Install button, for administrators only, starts the same update as `cave update`, with its checks, snapshot and rollback: Home Assistant runs nothing on the server and reaches no new address on the internet, it only leaves a request that the server checks strictly (3 December 2026). |
 
 How the build is split up is in [work-packages.md](work-packages.md).
 
@@ -24,7 +24,7 @@ Requirements, referenced by ID in the work packages:
 | R5 | **Phone apps.** The official Home Assistant apps for Android and iOS work from day one. A custom app stays possible later (section 7). |
 | R6 | **Reproducible.** A fresh server becomes the same working system from this repository, one `.env` file and the latest backup. Without a backup the system still comes up, but devices have to be paired again and schedules start from defaults. |
 | R7 | **Tested before it reaches home.** Every change runs in CI against the simulated devices. |
-| R8 | **Safe self-update.** The server pulls released versions on its own and rolls back if the new version is unhealthy. |
+| R8 | **Safe self-update.** The server pulls released versions on its own and rolls back if the new version is unhealthy. Planned by work package 34: an administrator can also start that update from Home Assistant, and nothing else (section 4.6). |
 | R9 | **Fails gently.** If the server is down, radiators keep their last setpoint and their built-in frost protection. A radiator that was off at that moment, because of an open window or a room switched off, stays off with frost protection only. |
 | R10 | **The garage door, safely.** The door is shown, opened and closed from the dashboard and the phone app, and opens by itself when the owner arrives by car. The system never closes it by itself, opens it by itself only under the arrival rule, sends one impulse per command, and stops when the door does not do what was asked (section 13). |
 | R11 | **Cooling, never against the heating.** A portable air conditioner cools a room by its temperature, on a schedule, and not while nobody is home. The system never cools a room while one of its radiators is not confirmed off, uses the unit for cooling and nothing else, protects its compressor with minimum run and off times, and gives way to a change made at the unit for a bounded time (section 14). |
@@ -187,6 +187,8 @@ Because code is read-only and state lives elsewhere, moving the server to anothe
 | `CAVE_BACKUP_DIR`, `CAVE_BACKUP_KEEP`, `CAVE_BACKUP_COPY_TO` | init, defaults `/var/backups/cave`, `14`, empty | backup | Archive directory, number of archives kept, optional second location |
 | `CAVE_ALERT_URL` | owner, optional; init writes it empty | `cave watch`, update, backup, restore | Where alerts that do not depend on Home Assistant are posted (4.5). Empty: nothing leaves the server |
 
+Planned by work package 34 (section 4.6): the integration `cave_update` in the code row above; two directories below `CAVE_DATA/.cave/update/` through which Home Assistant and the server exchange the release file and the update request, mounted into the Home Assistant container and, like the lock and `.cave/ops`, in no snapshot and no backup; and `CAVE_AUTO_UPDATE=0` meaning that the timer installs nothing while the Install button and `sudo ./cave update` still do. No variable is added. Until that package is merged none of it exists; its pull request moves it into this subsection.
+
 ### 4.3 Repository layout
 
 ```
@@ -226,6 +228,8 @@ One entry point on the server and in CI. It is Python using only the standard li
 | `backup`, `restore` | Archives and restores the state. | 8 |
 | `watch` | Run every five minutes by a timer: alerts through `CAVE_ALERT_URL` when the stack has been down for 15 minutes, and when it is back (4.5). | 11 |
 
+Planned by work package 34 (section 4.6): `update` also installs a release requested from Home Assistant, and has a check-only mode that fetches the release tags and writes the release file without installing or stopping anything; `status` also shows the newest available release, whether the Install button is set up, and the last request. Until that package is merged neither exists; its pull request moves them into the table above.
+
 Whatever needs Home Assistant's own Python packages runs inside the Home Assistant container, started by the corresponding `cave` command: the bootstrap and the dashboard generator in `tools/`, and the validator that ships with the integration.
 
 ### 4.5 Contracts between components
@@ -243,6 +247,108 @@ Whatever needs Home Assistant's own Python packages runs inside the Home Assista
 | Lock | One lock file, `CAVE_DATA/.cave/lock`, held by `apply`, `bootstrap`, `update`, `backup` and `restore`, so they never overlap. Root and the service user both take it: it needs no write access, and root gives it (and `.cave`) to the owner of `CAVE_DATA`. `apply`, `bootstrap` and `backup` refuse while an update is interrupted or a restore stopped half-way. A command that finds it taken tries for two seconds before it refuses, so that `status` and `cave watch`, which read who holds it without taking it, never make a command refuse; the holder is named only while its process lives. |
 | Heating dashboard | YAML mode, URL path `cave-heating`, file `/config/dashboards/heating.yaml`. |
 | Home Assistant version | The image tag in `compose.yaml` and the hassfest image tag in the pipeline equal the `homeassistant` version locked in `uv.lock`. A check enforces it. |
+
+Planned by work package 34 (section 4.6): a contract "Release file and update request" with the two files' formats; "Lock" held also by the release check, which a command that finds it waits for instead of refusing; "Paths in the Home Assistant container" with the integration `cave_update` and the two directories; and "Notifications from scripts" for every outcome of an update requested from Home Assistant. "Healthy" does not change. Until that package is merged none of it exists; its pull request writes it into the table above.
+
+### 4.6 Updates from Home Assistant
+
+Added on 3 December 2026 by the owner's decision. Work package 34 builds it; until it is merged, nothing of this subsection exists. Its pull request moves the names below into sections 4.2, 4.4 and 4.5, where pointers stand now, and keeps this subsection as the description.
+
+The owner asked for an entry under Settings › Updates in Home Assistant that shows the installed release against the newest one, and whose Install button starts the update that `cave update` does, with its checks, snapshot and rollback (section 9). He agreed to this outline: the server, which fetches the release tags anyway, writes what is available into a file that Home Assistant reads, so that Home Assistant gets no new path to the internet; the button runs nothing on the server, it leaves a request that a systemd path unit on the server picks up, so that the update holds the same lock and takes the same snapshot as the nightly one; progress and outcome show in Home Assistant, and the usual notification arrives at the end; and only administrators can install, which Home Assistant's update entities already require. The owner's partner has an account that is not an administrator's.
+
+**The two directories.** Home Assistant and the server exchange files in two directories below `CAVE_DATA/.cave/update/`, mounted into the Home Assistant container. Directories, not files, are mounted, because a file is replaced by renaming and a mounted file would keep the old one.
+
+| On the server | In the Home Assistant container | Written by | Read by |
+|---|---|---|---|
+| `CAVE_DATA/.cave/update/status/release.json` | `/cave/update/status/release.json`, mounted read-only | `cave update` in every mode while it holds the lock, as root, and its release check, as the service user | `cave_update`, `cave status` |
+| `CAVE_DATA/.cave/update/status/last-request.json` | `/cave/update/status/last-request.json`, the same mount | the request service, as root | `cave_update`, `cave status` |
+| `CAVE_DATA/.cave/update/request/request.json` | `/cave/update/request/request.json`, mounted read-write | `cave_update` | the request service, as root |
+
+Each file has one writer at a time, so that no write undoes another: the release file only the holder of the lock, the last request only the request service, which systemd never runs twice at once.
+
+`cave init` creates both directories, and `update` and `up` create them when they are missing, so that Docker never creates them as root. Both are records of the commands, as the lock, `.cave/ops`, `stopped.json` and `watch.json` are: no snapshot, backup or restore contains or moves them. A rollback therefore never brings back an earlier progress, and a restore never brings back a request. The request directory is the only place on the server, besides `/config`, that the Home Assistant container can write.
+
+**The release file** says what is installed and what an Install would install. It is one JSON object, written to a temporary name and renamed into place, so that Home Assistant never reads half of it:
+
+| Key | Meaning |
+|---|---|
+| `format` | `1`. A reader that does not know the format shows nothing rather than guess. |
+| `written`, `checked` | When the file was written, and when the tags were last fetched. |
+| `installed` | The release that is checked out. |
+| `latest` | The release `cave update` would install now: the newest release on `main` newer than the installed one, skipping one that failed before, exactly as section 9 chooses without `--force`; the installed release when there is none. |
+| `failed` | The releases newer than the installed one that failed before and are skipped, each with when. |
+| `notes`, `notes_url` | The release notes and their link (below). |
+| `auto_update` | Whether `CAVE_AUTO_UPDATE` lets the timer install. |
+| `run` | While an update runs, `null` otherwise: its kind (`nightly`, `request`, `recover`, `manual`), the request's `id` if it has one, its `stage` and since when. |
+
+The stages, in order: `checking` (the fetch and the choice), `preparing` (export, pull and the checks before anything is touched), `switching` (stop, snapshot, check out, start), `starting` (waiting for healthy), `rolling-back`. Every run of `cave update` that holds the lock writes the file when it starts, at each stage and at its end, the way back and `--recover` included. A write that fails is a warning and changes neither what the update does nor its exit status.
+
+**The last request** (`last-request.json`) says what became of the last request the server took: its `id`, `release` and when it was taken; while it waits for the lock, `waiting` with the holder in fixed words (a backup, a restore, `apply`, `bootstrap`, another update); and its `outcome`, one of `accepted`, `refused`, `installed`, `not-updated`, `rolled-back` or `broken`, with the update's message, which is the notification's, or for a refusal the rule it broke in fixed words.
+
+**Release notes, without a new internet path.** The notes are the subjects of the commits on `main` between the installed and the latest release, which the fetch has brought to the server anyway: squash merges, so each is the title of a pull request. At most 30, each cut to 120 characters, as plain text. `notes_url` is GitHub's page of the latest release, built from the address of `origin` when that is GitHub's, and empty otherwise. Home Assistant fetches neither: it shows the notes from the file, and the link is opened by the person's browser.
+
+**The release check.** So that the button appears on the day a release is made and not only after the nightly run, `cave update` has a check-only mode: holding the lock for that time only, it fetches the tags as section 9 does, chooses as above and writes the release file. It installs nothing, stops nothing, removes no image and sends no notification. `cave-release-check.timer` runs it as the service user every hour from 06:00 to 23:00, away from the backup and the nightly update, whatever `CAVE_AUTO_UPDATE` says. It finds the lock taken: it does nothing, and the next hour tries again. A command that finds the lock held by the check waits for it, at most the check's 90 seconds, instead of refusing after two seconds; that is the change to "Lock" in section 4.5. The internet is used as before, to fetch updates (R1), and only by the server.
+
+**The request** is one JSON object with exactly these keys:
+
+| Key | Meaning |
+|---|---|
+| `format` | `1`. |
+| `action` | `install`, the only action. |
+| `release` | The release Home Assistant showed as `latest` when the button was pressed. |
+| `id` | 32 lower-case hexadecimal characters, new for every press. |
+| `requested_at` | When, in UTC, ISO 8601. |
+| `user` | The Home Assistant user ID of the person who pressed, or `null` when an automation called the action. |
+
+`cave_update` writes it under a temporary name in the request directory and renames it to `request.json`, so that the server only ever sees a whole request.
+
+**The server's side.** `cave-update-request.path` starts `cave-update-request.service` when `request.json` exists (`PathExists=`). That service runs `cave update` for the request as root, with the timeouts of `cave-update.service` and the same `ExecStopPost=` that finishes an interrupted switch, so that a request run that is killed is rolled back like the nightly one. It is a unit of its own and not `cave-update.service`, which the outline named: that unit runs `cave update --auto`, which is the nightly run and does nothing under `CAVE_AUTO_UPDATE=0`, and a run started by the path unit must never install anything without a valid request, which a run that falls back to the nightly behaviour would. Both run the same command with the same lock, checks, snapshot and rollback. The run:
+
+1. **Takes the request**, before anything else, and removes `request.json` whatever it is, so that the path unit does not start the service again for it. It reads it only if it is a regular file, opened without following a link and without blocking (no FIFO, device or directory), of at most 1 KiB, UTF-8, one JSON object with exactly the keys above, each of its type, without a key twice; `release` a release tag (`vYYYY.MM.DD.N`); an `id` the server has not taken before; `requested_at` not older than 10 minutes and not more than one minute ahead of the server's clock; and at least 5 minutes after the last request the server accepted. Anything else is refused: the journal names the rule broken, never the content; the last request says `refused` with the rule in fixed words; nothing else happens. The ids taken and the time of the last accepted request are kept in `CAVE_DATA/.cave/ops/`, in no snapshot and no backup either. An error while taking the request ends this run and nothing else; the nightly run never looks into the request directory.
+2. **Waits for the lock**, at most 30 minutes, saying `waiting` and the holder in the last request; a request pressed during a backup is installed after it. If the lock is still held then, nothing is installed and the last request says which command held it.
+3. **Updates as section 9 does**, whatever `CAVE_AUTO_UPDATE` says, to exactly the release in the request, and only if it is the release `cave update` would choose now. Otherwise nothing is installed, and the outcome says why: already installed, it failed before and is skipped, or a newer release has appeared since the button was shown, which the release file now offers. The request never forces, never installs an older release, a release that failed or anything that is not a release on `main`, and passes nothing of its content to any command: its `release` only selects one of the releases the server itself has listed. Everything else is section 9 unchanged: an interrupted update is finished first and the request is then not installed; an unfinished restore, a stack that is not healthy, local changes, a thermostat held by `cave device-check` or a check that fails stop it before anything is touched; a failed switch is rolled back and the release remembered as failed.
+4. **Reports** every outcome through the notification contract of section 4.5, also those that the nightly run writes to the journal only (up to date, skipped), because a person pressed the button and waits; and the alerts of section 4.5 as for every update.
+
+**Home Assistant's side.** A small integration of its own, `cave_update`, next to the others under `custom_components/`, mounted and enabled as `cave_heating` is, which creates its own config entry. It is not part of `cave_heating`, which is about heating, and a fault in one does not take the other down. It is not part of "Healthy" (section 4.5): the nightly update and `sudo ./cave update` do not need it, and a release whose `cave_update` fails to load is better kept than rolled back, because the home works. It has one entity, `update.cave_system`, with the features install, progress and release notes, and no others: no choice of version, because only the release the server would choose is installable, and no backup option, because every update takes its snapshot anyway (a backup in Home Assistant's own sense would be something else). It shows no picture, since a custom integration has none at Home Assistant's brands service. Its names ship in English and German.
+
+| Attribute | From the release file |
+|---|---|
+| installed version | `installed` |
+| latest version | `latest` |
+| in progress, percentage | `run` and the last request: in progress while a run is under way or a request of this integration waits; a percentage by stage (waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90), a rough guide and labelled as one; the stage itself as an attribute `stage` |
+| release summary | In at most 255 characters: whether updates are automatic at night or manual only; the releases that failed and are skipped; the outcome of the last request while it is less than a day old; and that the release file is old, when it was written more than a day ago |
+| release notes, release link | `notes`, `notes_url` |
+| automatic update | `auto_update`. While it is on, Home Assistant offers no Skip, which would only hide the entry in Home Assistant while the nightly update installs the release anyway |
+
+`cave_update` reads the two files every 30 seconds, and every 5 seconds while a run or a request is under way; Home Assistant's "check for updates" reads them at once. The entity is unavailable while the release file is missing, cannot be read, is not one JSON object of a known format, or is incomplete. A `run` that has not changed for five hours (the longest a run can last under its unit's timeouts) counts as ended without a word: not in progress, and the summary says to look at `cave status`.
+
+The Install action, for administrators only, which Home Assistant enforces itself (at 2026.11.3 the actions `update.install`, `update.skip` and `update.clear_skipped` are registered for administrators only, and so are the release notes over the WebSocket API):
+
+- refuses while a run is under way or a request is waiting to be taken, and when `latest` equals `installed`;
+- writes the request and waits up to 60 seconds until the last request names its `id`. `accepted` or later: the action returns, and the entity shows the progress from then on. `refused`: it fails with the server's reason in fixed words. Not taken in time: it removes its own request if it is still there and fails with "the server did not take the request", naming `cave-update-request.path` and `sudo /opt/cave/scripts/provision-host.sh`, which installs it; if the request was gone already, because the server took it in the last moment, it waits once more for the last request.
+
+The partner, who is not an administrator, sees the entity's state where a dashboard shows it, and can neither install, skip nor read the release notes. An automation calls the action without a user and is allowed: only an administrator can make one.
+
+**What Home Assistant shows during its own update.**
+
+| While | Home Assistant |
+|---|---|
+| The request waits for the lock; the fetch, the pull and the checks (minutes) | Runs as before: the entry is in progress, with its stage. |
+| The switch: stop, snapshot, check out, start | Stopped. The web page shows the frontend's own "connection lost" and reconnects by itself; the phone apps show that they are not connected. There is nothing else Home Assistant can show while it is not running. |
+| The new release has started and the server waits for it to be healthy | The new release reads the release file: in progress, stage `starting`. |
+| Installed | Not in progress; the installed version is the new release; the notification `Installed v…`. |
+| Rolled back | The previous release starts again with the snapshot's state, but reads the release file, which no snapshot contains: in progress at `rolling-back`, then the installed version is the previous release, the failed one is no longer offered, and the summary says it failed; the notification and the alert `update rolled back` of section 4.5. |
+| The run was killed or the power cut | The recovery (section 9) finishes the switch and writes the outcome at its end; until then, after the five hours above at the latest, the entry stops showing progress. |
+
+**`cave status` and `cave watch`.** `status` reads the two files and the systemd units without taking the lock, and adds three lines: the newest available release and when it was checked; whether the button is set up (`cave-update-request.path` enabled and not failed, `cave-release-check.timer` enabled), with the command that sets it up; and the last request with its outcome, or a request that waits. Its exit status does not change: a button that is not set up leaves the home as healthy as before. `cave watch` does not change: a request run is an update, so the watch says nothing while it holds the lock and reports whatever incident it leaves behind, as for the nightly one; a request that waits holds no lock, and the watch watches meanwhile. A path unit that has failed is not an incident of the stack; `status` shows it.
+
+**What a forged request can do.** The Home Assistant container is less trusted than root: an integration or a mistake in it can write any file into its request directory. The most such a file can do is start, at most once every 5 minutes, the update to the release that the nightly run would install anyway, at a time the owner did not choose: a few minutes without Home Assistant, as every update costs, with the rollback if it fails. It cannot choose a commit, an older or failed release, `--force`, an option, a path or a command, and the server reads at most 1 KiB of it, follows no link and opens nothing but a regular file. A request that is not taken within 10 minutes, because the path unit is missing or stopped, is refused when it is taken later, so that no forgotten press installs anything days afterwards. A request is taken once.
+
+**Fail-safe.** Whatever of this fails, the nightly update and `sudo ./cave update` work as before: they do not read the request directory, and a failure to write the release file changes no outcome. Without the path unit, the button fails after 60 seconds and installs nothing. A `request.json` that the server cannot remove (a directory it cannot delete, a disk error) would start the service again and again; systemd's limit on how often a path unit may start its unit then stops the path unit, which `cave status` shows, and nothing is installed. A release file that Home Assistant cannot read makes the entity unavailable, never a wrong offer. Home Assistant down, or the integration not loaded: there is no button, and nothing else changes.
+
+**What the owner decided** (3 December 2026), beyond the outline: an Install works with `CAVE_AUTO_UPDATE=0`, because a manual update is what that setting leaves; the button installs only the release it showed and never forces, and a release that failed stays for `sudo ./cave update --force` on the server; a request pressed during a backup or `apply` waits for it, and one pressed during an update is refused by Home Assistant. Open, with what is planned until the owner says otherwise: the release check every hour by day (planned), or only with the nightly run, which would show the button for a release only on the next morning.
+
+**Contract changes**, made by work package 34's pull request: section 4.2 (the integration in the code row, the two directories, the meaning of `CAVE_AUTO_UPDATE=0`), 4.4 (`update` and `status`), and 4.5 ("Release file and update request", "Lock", "Paths in the Home Assistant container", "Notifications from scripts"). Section 4.1 does not change: no service and no port is added. Sections 5.1 and 5.2 do not change. Sections 6, 9, 10 and 12 have their pointers now, as R8 does.
 
 ## 5. Heating logic: `cave_heating`
 
@@ -483,6 +589,7 @@ Nothing of this subsection is open. Lower thresholds for a better insulated buil
 - **The costs view**, generated by `./cave apply` when costs are configured (section 15): heating and cooling costs per period and per room, each figure marked as billed, read or estimated, the form for the allocators' readings, and the "what if" calculator.
 - **Schedules** are edited under Settings → Devices & services → Helpers, on a weekly calendar.
 - **Zigbee2MQTT's own web UI** on port 8080 is used for pairing and firmware updates.
+- **The system's own update**, planned by work package 34 (section 4.6): an entry under Settings › Updates with the installed and the newest release, its release notes and, for administrators, the Install button. Until that package is merged it does not exist.
 - **Notifications** for a low battery, a device that has gone silent, a window left open, high humidity (a prompt to air the room), a room's problem sensor, and the result of each self-update and backup. All go through one script, `script.cave_notify` (fields `title` and `message`), which always creates a persistent notification in the UI and also calls the notify action whose full name (for example `notify.mobile_app_pixel_8`) is stored in the helper `input_text.cave_notify_service`; an empty helper means no phone. The helper has no `initial` value, so what the user enters survives restarts and updates.
 
 ## 7. Phone apps and remote access
@@ -542,7 +649,7 @@ flowchart LR
   2. *The switch.* It stops the stack, takes a snapshot of the state, which is consistent because nothing is writing, checks out the release, starts the stack, and waits for it to be healthy as defined in 4.5.
   3. *If the switch fails.* It stops the stack, restores the snapshot and the previous release, and starts that. If even that is not healthy, it leaves the previous release running and says so.
 
-  Every outcome is reported as a notification. A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run. `CAVE_AUTO_UPDATE=0` switches to manual updates.
+  Every outcome is reported as a notification. A release that failed is remembered and not tried again until a newer one appears or `cave update --force` is run. `CAVE_AUTO_UPDATE=0` switches to manual updates. Planned by work package 34 (section 4.6): an administrator starts the same update from Home Assistant's Install button, through a request that the server checks, and a release check every hour by day offers a new release there before the night.
 - **Upgrades:** Dependabot proposes new versions of the Python packages, Actions and the other container images weekly. The Home Assistant image is excluded from Dependabot: it must match the Home Assistant version the tests run against (4.5), so both are raised together in one pull request, and every level of testing then runs against the same Home Assistant.
 - **Rules:** no direct pushes to `main` after the bootstrap commit. Every change is a pull request with a green pipeline and a review by an Opus-class model or better, then a squash merge. The repository is public since 23 November 2026, so GitHub offers branch protection and rulesets for it, but none is set up: these rules are conventions followed by whoever works on the repository, not something GitHub enforces. (While the repository was private, the free plan offered neither.)
 
@@ -553,6 +660,7 @@ flowchart LR
 - Secrets are generated on the server and never committed: `.env` and the state directory are outside version control. On the development machine a hook scans commits and pushes for secrets.
 - Supply chain: pinned image versions, Actions pinned to commit hashes, workflow tokens with the minimum permissions. The server reads the public repository over HTTPS and holds no key for it; it installs only release tags whose commit is on `main`.
 - Apart from the air conditioner, no vendor cloud is involved, and device data stays in the home. The air conditioner's key is fetched from Midea's cloud once when the unit is added, and the unit's own Wi-Fi module keeps its connection to Midea's cloud unless the owner blocks it (section 14).
+- Planned by work package 34 (section 4.6): Home Assistant's container can write one directory on the server besides its own state, the request directory, and what it writes there can at most start, once every five minutes, the update to the release the nightly run would install anyway. The server checks every request strictly and runs nothing named in it. Only administrators can press Install; Home Assistant enforces that itself.
 - Whoever can log in to Home Assistant can open the garage door. Home Assistant is reachable on the home network and through the VPN only. The Shelly's own web page gets a password, and its cloud connection stays off (section 13).
 - The air conditioner's local token and key are stored in Home Assistant's state and therefore in every backup: whoever has them and reaches the unit on the network controls it. They are never printed, and Home Assistant's diagnostics leave them out. The unit itself keeps the connection to Midea's cloud that its Wi-Fi module was built for, unless the owner decides otherwise (sections 14.1 and 14.6).
 - With the weather configured (section 5.7), Met.no receives the home's location rounded to two decimals and its elevation rounded to 10 m, about once an hour, from the home's public IP address, which it logs together with the coordinates; Met.no recommends a proxy to anyone who must not show it, which this plan does not build. The rounding is done by `cave bootstrap`, before the location is stored. Without `CAVE_WEATHER_LOCATION` nothing is sent. Not covered by the rounding: an entry moved on the map or a Met.no entry added by hand sends what was typed; bootstrap reports both but cannot prevent them.
@@ -596,6 +704,7 @@ flowchart LR
 | Receiving the allocators by radio may be prohibited (§ 5 TDDDG) | Not built unless the owner decides it, knowing the open legal question (section 15.3). Reading the display, prompted by a phone notification, is the default. |
 | Met.no changes or ends the endpoint that Home Assistant's integration uses, or the weather is missing for days | No control path needs it (R1): the summer mode switches nothing off on missing data, and after three days without it the season becomes `unknown` and its own `off` returns to `auto` (section 5.7, S7), the costs fall back to their table, and a notification says so. A sensor at home can replace Met.no through `outdoor_temperature`. |
 | The automatic summer mode switches at the wrong time: a building that needs heat at a higher daily mean, or a warm spell in April that ends in frost | Two thresholds with a 2 K band, several days each, the start of heating faster than its end, at most one change a day, a notification with how to undo it, and every hand change of the mode held until the season changes (S2 to S6). The thresholds are configuration. |
+| The Install button in Home Assistant (planned, section 4.6) starts an update at a bad moment, or a forged request starts one | Only the release the nightly run would install, at most once every five minutes, with the same checks, snapshot and rollback; a request older than 10 minutes is refused; administrators only. The nightly update does not depend on the button, and the button's parts failing leave it as it was. |
 | GitHub Actions minutes | Free on GitHub's runners since the repository is public (23 November 2026); until then the free plan's 2,000 minutes of a private repository applied. The pipeline is kept short and superseded runs on pull requests are cancelled, which buys time now rather than money. |
 
 ## 13. Garage door
