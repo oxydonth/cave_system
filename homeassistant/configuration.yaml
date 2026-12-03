@@ -90,6 +90,11 @@ cave_costs:
 # it (concept section 13.5).
 cave_garage:
 
+# The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
+# button that checks for a new release. Empty on purpose: it reads the files the server writes
+# into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).
+cave_update:
+
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
 lovelace:
