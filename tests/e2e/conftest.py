@@ -32,6 +32,7 @@ import pytest
 from cave_ops.commands.demo import default_data
 from cave_ops.envfile import load_env
 from cave_ops.ha import HAClient, HAError
+from tests.e2e import shard
 from tools.bootstrap import ONBOARDING_STEPS, WebSocket
 
 REPO = Path(__file__).resolve().parents[2]
@@ -40,6 +41,21 @@ URL = "http://127.0.0.1:8123"
 
 STACKS = ("home", "demo")
 CONTROL_API = "http://127.0.0.1:8481"
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With ``CAVE_E2E_SHARD=K/N``, only the K-th of N parts of the scenarios (``shard.py``)."""
+    spec = os.environ.get(shard.VARIABLE, "")
+    if not spec:
+        return
+    try:
+        scenarios = [item for item in items if item.path.name == "test_scenarios.py"]
+        _, dropped = shard.select(scenarios, spec)
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from error
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [item for item in items if item not in dropped]
 
 
 @pytest.fixture(scope="session")

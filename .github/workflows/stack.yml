@@ -5,8 +5,8 @@ name: Stack
 #
 # The check itself is the composite action .github/actions/stack: the runtime stack from a clean
 # checkout, with no interaction. The pipeline (ci.yml) does not call this file: it runs the same
-# action as the first part of the job in e2e.yml, so that the images are pulled once and one job
-# is billed instead of three (work package 16).
+# action as the first part of the job `home` in e2e.yml, which pulls the same images for the
+# first-run setup after it (work package 16).
 
 on:
   workflow_dispatch:

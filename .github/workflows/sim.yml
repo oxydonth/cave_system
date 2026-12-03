@@ -5,7 +5,7 @@ name: sim
 #
 # The check itself is the composite action .github/actions/sim: it builds the simulator image and
 # runs it against a real Mosquitto. The pipeline (ci.yml) does not call this file: it runs the same
-# action as a part of the job in e2e.yml, which builds the same image for the demo anyway.
+# action as a part of the job `home` in e2e.yml.
 
 on:
   workflow_dispatch:

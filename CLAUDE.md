@@ -57,12 +57,16 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - Dependencies live in the `dev` group of `pyproject.toml`. After editing it run `uv lock`; after a rebase
   regenerate `uv.lock` instead of merging it by hand.
 - The pipeline is `.github/workflows/ci.yml`; its jobs are listed at the top of that file and in "Shared files" of
-  `docs/work-packages.md`. GitHub bills every job rounded up to the minute, so a new check is a step in the job that
-  already has what it needs (`lint` for static checks, `test` for tests and hassfest, `e2e` for checks with
-  containers: `.github/actions/stack/`, `.github/actions/sim/` or `e2e.yml` itself), with
-  `if: ${{ !cancelled() }}` when it is not the first check of its job, except in `e2e`, whose parts depend on the
-  one before (each needs the runner the previous part left clean) and keep the default. A new job is the last resort and goes into
-  `needs` of `ci-ok`. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
+  `docs/work-packages.md`. Standard GitHub-hosted runners, `ubuntu-24.04-arm` included, are free and unlimited for a
+  public repository ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
+  read on 3 December 2026), so a job costs no money, but each spends about a minute setting up and the account runs a
+  limited number at once (20 on the Free plan, [Actions limits](https://docs.github.com/en/actions/reference/limits)).
+  So a new check is a step in the job that already has what it needs (`lint` for static checks, `test` for tests and
+  hassfest, `e2e` for checks with containers: `.github/actions/stack/`, `.github/actions/sim/` or a job of `e2e.yml`),
+  with `if: ${{ !cancelled() }}` when it is not the first check of its job, except in `e2e.yml`, whose parts depend on
+  the one before (each needs the runner the previous part left clean) and keep the default. A new job is the last
+  resort, for wall time only (as `e2e.yml`'s two demo jobs, which run the scenarios in halves beside the home's
+  stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
   when it should have run. `stack.yml` and `sim.yml` run one check alone on demand (`gh workflow run`).
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
   other jobs. So no test outside `tests/docs` may read a Markdown file. A push to `main` runs everything.
