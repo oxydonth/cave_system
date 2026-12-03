@@ -15,6 +15,13 @@ service user's again. That also repairs a server where an earlier version left t
 
 The name in the file is the last one written. A holder that could not write it leaves its
 predecessor's there, so a name is believed only while the process it names is alive.
+
+**The release check** (``cave update --check``, concept section 4.6) holds the lock under a name of
+its own, ``release check``, which no other command writes, for at most 90 seconds. A command that
+finds the lock held by it waits for it, at most ``CHECK_WAIT`` seconds, and then refuses naming it;
+for every other holder it tries for ``PATIENCE`` seconds as before. It reads the holder again at
+every try, so that a command that waited for the check and then finds another holder gives up after
+``PATIENCE`` seconds counted from that change.
 """
 
 from __future__ import annotations
@@ -33,6 +40,13 @@ PATIENCE = 2.0
 """Seconds a command keeps trying to take a lock that is held, before it gives up. Covers an
 instant probe by ``held_by``; a command that really holds the lock takes far longer."""
 RETRY = 0.05
+CHECK_NAME = "release check"
+"""The lock's name for the release check: no command name in backquotes, so that no other command
+can be taken for it."""
+CHECK_WAIT = 130.0
+"""Seconds a command waits for the release check: its unit's backstop (``TimeoutStartSec=2min``)
+and a margin."""
+CHECK_RETRY = 0.5
 UNKNOWN_HOLDER = "another cave command"
 _PID = re.compile(r"\(pid (\d+)[,)]")
 _SINCE = re.compile(r"since (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
@@ -40,6 +54,35 @@ _SINCE = re.compile(r"since (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
 
 class LockBusy(CaveError):
     """Another ``cave`` command holds the lock."""
+
+    def __init__(self, holder: str) -> None:
+        super().__init__(f"{holder} is running; try again when it has finished")
+        self.holder = holder
+
+
+def is_release_check(holder: str | None) -> bool:
+    """Whether the holder ``_holder`` or ``held_by`` named is the release check."""
+    return bool(holder) and str(holder).startswith(f"{CHECK_NAME} (pid ")
+
+
+HOLDER_WORDS = (
+    ("`cave backup`", "a backup"),
+    ("`cave restore`", "a restore"),
+    ("`cave apply`", "apply"),
+    ("`cave bootstrap`", "bootstrap"),
+    ("`cave update`", "another update"),
+)
+
+
+def holder_words(holder: str | None) -> str:
+    """The holder in the fixed words of the last request's ``waiting`` (concept section 4.6)."""
+    text = str(holder or "")
+    if is_release_check(text):
+        return "the release check"
+    for name, words in HOLDER_WORDS:
+        if text.startswith(f"{name} (pid "):
+            return words
+    return "another command"
 
 
 def _euid() -> int:
@@ -143,8 +186,11 @@ def held_by(path: Path) -> str | None:
 class Lock:
     """``with Lock(path, "update"): ...``. Raises ``LockBusy`` naming the holder if it is taken.
 
-    ``sleep`` and ``monotonic`` are the clock of the short patience (``ctx.lock`` passes the
-    context's, so that tests do not wait).
+    ``name`` is what is written into the file (default ``\`cave <command>\```; the release check
+    writes ``CHECK_NAME``). ``wait_for_check`` makes ``acquire`` wait up to ``CHECK_WAIT`` seconds
+    for the release check; the release check itself does not wait for anything. ``sleep`` and
+    ``monotonic`` are the clock of the patience (``ctx.lock`` passes the context's, so that tests do
+    not wait).
     """
 
     def __init__(
@@ -152,16 +198,67 @@ class Lock:
         path: Path,
         command: str,
         *,
+        name: str | None = None,
+        wait_for_check: bool = True,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._path = path
         self._command = command
+        self._name = name or f"`cave {command}`"
+        self._wait_for_check = wait_for_check
         self._sleep = sleep
         self._monotonic = monotonic
         self._fd: int | None = None
 
     def acquire(self) -> None:
+        fd, writable = self._open()
+        try:
+            self._wait(fd)
+        except BaseException:
+            os.close(fd)
+            raise
+        self._took(fd, writable)
+
+    def try_acquire(self) -> str | None:
+        """One try, without any patience: ``None`` when the lock is now held, else who holds it.
+        For a caller that waits on its own terms (an install requested from Home Assistant)."""
+        fd, writable = self._open()
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = _holder(fd)
+            os.close(fd)
+            return holder
+        self._took(fd, writable)
+        return None
+
+    def _wait(self, fd: int) -> None:
+        """Take the lock on ``fd``, trying as the holder at each try allows, else ``LockBusy``."""
+        other_since: float | None = self._monotonic()
+        check_until: float | None = None
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                holder = _holder(fd)
+                now = self._monotonic()
+                if self._wait_for_check and is_release_check(holder):
+                    other_since = None
+                    if check_until is None:
+                        check_until = now + CHECK_WAIT
+                    if now >= check_until:
+                        raise LockBusy(holder) from None
+                    self._sleep(CHECK_RETRY)
+                    continue
+                if other_since is None:
+                    other_since = now
+                if now >= other_since + PATIENCE:
+                    raise LockBusy(holder) from None
+                self._sleep(RETRY)
+
+    def _open(self) -> tuple[int, bool]:
         directory = self._path.parent
         root = _euid() == 0
         directory.mkdir(parents=True, exist_ok=True)
@@ -188,24 +285,18 @@ class Lock:
                     "nightly backup, or `sudo ./cave backup`) gives it back, or run "
                     f"`sudo chown -R <service user>: {directory}`."
                 ) from error
-        deadline = self._monotonic() + PATIENCE
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if self._monotonic() >= deadline:
-                    holder = _holder(fd)
-                    os.close(fd)
-                    raise LockBusy(f"{holder} is running; try again when it has finished") from None
-                self._sleep(RETRY)
-        if root:
-            _hand_over(self._path, _owner_of(directory), fd)
+        return fd, writable
+
+    def _took(self, fd: int, writable: bool) -> None:
+        """The lock is held on ``fd``: as root give the file to the owner of its directory, and
+        write the holder's name."""
+        if _euid() == 0:
+            _hand_over(self._path, _owner_of(self._path.parent), fd)
             os.fchmod(fd, 0o644)
         if writable:
             stamp = time.strftime("%Y-%m-%d %H:%M:%S")
             os.ftruncate(fd, 0)
-            text = f"`cave {self._command}` (pid {os.getpid()}, since {stamp})\n"
+            text = f"{self._name} (pid {os.getpid()}, since {stamp})\n"
             os.pwrite(fd, text.encode(), 0)
         self._fd = fd
 
