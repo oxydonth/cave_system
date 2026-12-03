@@ -190,7 +190,12 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
     assert settings["fritz_password"] == env["CAVE_FRITZ_PASSWORD"]
     assert settings["fritz_tools"] is False
     assert settings["switches"] == [
-        {"entity_id": "input_boolean.demo_someone_home", "name": "Demo: someone is home"}
+        {"entity_id": "input_boolean.demo_someone_home", "name": "Demo: someone is home"},
+        {"entity_id": "input_boolean.demo_phone_home", "name": "Demo: the phone is home"},
+        {
+            "entity_id": "input_boolean.demo_phone_in_car",
+            "name": "Demo: the phone is connected to the car",
+        },
     ]
     # The simulated Shelly of the garage door, at the port compose.sim.yaml publishes.
     assert settings["shelly"] == {"host": "127.0.0.1", "port": 8482}
@@ -361,3 +366,46 @@ def test_invalid_demo_costs_stop_the_demo_before_it_starts(
     assert result.code == 1
     assert 'Radiator "bad", field "room": nope.' in result.err
     assert not fake_runner.ran(*COMPOSE, "up")
+
+
+@pytest.fixture
+def checkout_with_garage(checkout_with_demo, repo_root):
+    target = checkout_with_demo / "sim" / "demo" / "garage.yaml"
+    shutil.copyfile(repo_root / "sim" / "demo" / "garage.yaml", target)
+    return checkout_with_demo
+
+
+def test_the_demos_garage_door_is_validated_stored_and_on_the_dashboard(
+    run_cave, fake_runner, fake_ha, docker_works, demo_data, checkout_with_garage
+):
+    fake_ha.components.append("cave_garage")  # "Healthy" asks for it once a door is applied
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    demo_garage = (checkout_with_garage / "sim" / "demo" / "garage.yaml").read_bytes()
+    applied = demo_data / "homeassistant" / "cave" / ".applied" / "garage.yaml"
+    assert applied.read_bytes() == demo_garage
+    assert (demo_data / "homeassistant" / "cave" / "garage.yaml").read_bytes() == demo_garage
+    validations = fake_runner.matching(*VALIDATE)
+    assert [
+        next(arg for arg in call.args if arg.startswith("custom_components."))
+        for call in validations
+    ] == ["custom_components.cave_heating.validate", "custom_components.cave_garage.validate"]
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert generate.args[-2:] == ("--garage", "/config/cave/.applied/garage.yaml")
+
+
+def test_an_invalid_demo_garage_door_stops_before_anything_starts(
+    run_cave, fake_runner, docker_works, demo_data, checkout_with_garage
+):
+    fake_runner.on(
+        list(VALIDATE),
+        sequence=[(0, "valid\n", ""), (1, "", 'Field "relay": bad.\n')],
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert 'Field "relay": bad.' in result.err
+    assert not fake_runner.ran(*COMPOSE, "up")
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "garage.yaml").exists()

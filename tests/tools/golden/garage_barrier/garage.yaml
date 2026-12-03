@@ -1,0 +1,5 @@
+# A door with a light barrier and no arrival rule: closing is offered, no switch.
+version: 1
+relay: switch.garage
+contact: binary_sensor.garage_input_0
+light_barrier: true

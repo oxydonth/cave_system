@@ -1,0 +1,193 @@
+# cave_garage
+
+> **The real door is not connected yet.** This integration is the logic for the garage door of
+> [concept section 13](../../docs/concept.md#13-garage-door). Every green `main` is released to
+> the server, so it ships before the owner's guide (work package 23) exists. Until that guide
+> has been followed, do not add the Shelly to Home Assistant and do not create
+> `cave/garage.yaml`. On a server without that file nothing of the garage door exists: no
+> entity, no card, no notification.
+
+The reference for the configuration, the entities, the services and the rules. The concept
+(section 13) says why; the guide says in which order a real door is connected.
+
+## What it does
+
+A Shelly 1 Gen4 is wired to the opener's push-button input; its relay gives the impulse, a reed
+contact on its input says whether the door is closed. Home Assistant's own Shelly integration
+makes the relay `switch.garage` and the contact `binary_sensor.garage_input_0` (on while the
+door is closed). `cave_garage` sits on top: it opens the door on a person's command, closes it
+only with a light barrier, opens it by itself only on arrival, and refuses everything the rules
+below do not allow, saying why.
+
+`configuration.yaml` holds an empty `cave_garage:`; the integration creates its config entry
+itself and reads only the applied copy `cave/.applied/garage.yaml`, at start-up and on
+`cave_garage.reload`. `./cave apply` validates `cave/garage.yaml` and writes that copy
+(concept sections 4.4 and 4.5). An invalid applied copy means no door and a repair notice; it
+never stops Home Assistant.
+
+## The file `cave/garage.yaml`
+
+```yaml
+version: 1
+relay: switch.garage                      # the Shelly's relay
+contact: binary_sensor.garage_input_0     # the Shelly's input: on while the door is closed
+travel_time: 20                           # seconds, at least the door's real travel
+light_barrier: false                      # true only once the checklist verified one
+phones:                                   # a command opens only while one of these is home
+  - device_tracker.max_phone              # the FRITZ!Box's tracker of the phone
+arrival:                                  # optional: opening by itself on arrival
+  entity: device_tracker.max_phone
+  conditions:
+    - binary_sensor.max_phone_android_auto
+  accept_without_light_barrier: true      # the owner's acceptance, see rule G9
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `version` | required | `1`. |
+| `relay` | required | The Shelly's relay, a `switch`. |
+| `contact` | required | The Shelly's input with the door's contact, a `binary_sensor`: on means closed. |
+| `travel_time` | `60` | Seconds; at most 120. No impulse follows another within it (G1), none is sent for it after a start or a reconnection (G6), and the door has to be closed at its end after closing (G2). The opener stops any travel after about 60 s (Hörmann TR10A039-F, section 13.1), which is why 60 s is the default: a longer value only makes the system wait longer, a value shorter than the door's real travel is unsafe. |
+| `light_barrier` | `false` | Whether the door has a light barrier that the checklist verified on the door. Without one, closing is not offered and only the two kinds of entity below may say that a phone is at home (G9). |
+| `phones` | required without a light barrier | One entity or a list. A command is carried out only while at least one is at home; unknown or unavailable is not at home (G9). With a light barrier it is optional and, when given, applies the same way. |
+| `arrival.entity` | required in `arrival` | The entity whose change to home (or on) is an arrival. |
+| `arrival.conditions` | required in `arrival` | At least one entity that has to be on and current, such as the phone app's sensor for the car connection. |
+| `arrival.accept_without_light_barrier` | required without a light barrier | Must be `true`: the door then opens on arrival without anyone seeing it (concept section 13.3). |
+| `arrival.settle_time` | `30` | Seconds after the change to home at which the rule decides, once. At most 10 minutes. |
+| `arrival.away_for` | `"00:10:00"` | How long the running system must have seen the entity away before. |
+| `arrival.repeat_lock` | `"00:30:00"` | No second opening by the rule within this time after the last. |
+| `arrival.max_accuracy` | `50` | Metres; only with a light barrier, for an arrival from the phone's location. |
+| `open_alert_after` | `"00:10:00"` | Notify when the door has not been closed for longer, once per opening (G8). |
+| `unreachable_alert_after` | `"00:10:00"` | Notify when the Shelly has not been reachable for longer (G8). |
+| `open_check` | `10` | Seconds within which the contact has to leave closed after an impulse to open (G2). At most `travel_time`. |
+| `relay_on_max` | `5` | Seconds after which a relay still on raises the problem (G7). From 2 to 60. |
+
+A duration is a number of seconds or `"HH:MM:SS"` (or `"HH:MM"`) in quotes. Every error names
+its field; nothing changes while the file is invalid.
+
+**Which entities may say that a phone is at home (rule G9).** Without a light barrier, `phones`
+and `arrival.entity` may only be:
+
+- a **device tracker whose source is the router**: the FRITZ!Box's tracker of the phone, from
+  FRITZ!Box Tools. Its attribute `source_type` must be `router`; a tracker of the phone app
+  (`gps`) is refused.
+- the **helper for the phone app's Wi-Fi connection**: a template binary sensor created as a
+  helper in Home Assistant's UI (Settings, Devices and services, Helpers, Template, Binary
+  sensor), whose state template names exactly one entity, in quotes, and reads nothing else,
+  and that entity is the phone app's Wi-Fi sensor (Android: Wi-Fi connection or Wi-Fi BSSID;
+  iOS: SSID or BSSID). For example `{{ is_state('sensor.pixel_8_wifi_connection', 'Home') }}`.
+
+The validator checks the domain (a person entity is refused with its reason); the running
+system checks the rest every time it asks, and an entity it refuses counts as not at home and
+gets a repair notice naming it. With a light barrier, a person entity, a tracker of the phone's
+location and a plain switch are allowed too.
+
+## Entities
+
+All belong to one device, "Garage door". The entity IDs are fixed (concept section 13.5).
+
+| Entity | What it is |
+|---|---|
+| `cover.cave_garage_door` | The door, device class `garage`. `closed` while the contact says closed, `open` for anything else (open, stopped on the way, moving: the contact cannot tell), `opening` or `closing` only within the travel time of this system's own impulse, unknown while the contact is not known. Offers open; close only with a light barrier; never stop. Attributes `light_barrier`, `blocked_until` and `blocked_by` (`travel_time`, `start` or `reconnected`) while no impulse can be sent, `last_command`, `last_command_by` (`person` or `arrival`), `last_command_at`, `last_refusal` and `last_refusal_at`. |
+| `switch.cave_garage_arrival_opening` | Arrival opening. Only with an `arrival` block. Off after the install, stored in `.storage/cave_garage.arrival_opening` at every change before it takes effect, off whenever that file cannot be read, and off after `cave restore`, because `cave backup` leaves the file out. |
+| `binary_sensor.cave_garage_problem` | On while a problem stands (G2, G7); attributes `messages` and `since`. While it is on, nothing is carried out and the door does not open on arrival. It stays on across a restart until a person clears it. |
+| `button.cave_garage_clear_problem` | A person has looked at the door and clears the problem. |
+
+A command that is refused fails with its reason, which the dashboard shows as the frontend's
+message and in the card; the reasons are in `translations/en.json` under `exceptions`.
+
+## Services
+
+| Service | Does |
+|---|---|
+| `cover.open_cover`, `cover.close_cover` on `cover.cave_garage_door` | A person's command, under the rules below. |
+| `cave_garage.clear_problem` | What the button does. |
+| `cave_garage.reload` | Reads the applied copy again; an invalid one fails the call and the running configuration stays. A reload is a start: no impulse for one travel time (G6). `./cave apply` calls it. |
+
+## The rules
+
+The rules of concept section 13.3, as this integration keeps them (`logic.py`, tested in
+`tests/cave_garage/test_logic.py` with simulated time and on the simulated Shelly in
+`tests/devices/test_garage_rules.py`):
+
+- **G1** An impulse, sent or only tried, blocks every further impulse for the travel time,
+  whoever asks. A refused command is forgotten. Nothing is repeated.
+- **G2** Opening only for a closed door, closing only for one that is not closed. After an
+  impulse to open, the contact has to leave closed within `open_check`; after one to close, it
+  has to be closed at the end of the travel time. If not, or if it cannot be read then, the
+  problem sensor goes on and a notification says what happened.
+- **G3** Nothing of this system closes the door: closing is only `cover.close_cover`, and only
+  with a light barrier.
+- **G4** The only impulse without a person's command is the arrival rule's.
+- **G5** No impulse while the relay or the contact is unknown or unavailable.
+- **G6** After a start of Home Assistant or of the integration, and after every time the Shelly
+  became reachable again, no impulse for one travel time. Nothing asked before is carried out.
+- **G7** A relay that switches on without this system's command, or stays on longer than
+  `relay_on_max`, raises the problem. After each impulse the system sends the relay's off
+  itself, one second later. What this cannot see: a relay that the Shelly switches on at its
+  own start and off again within a second while Home Assistant is not connected (the setting
+  "power on: turn ON" with the auto-off); that is why the guide has the settings tried on the
+  table.
+- **G8** The notifications below.
+- **G9** Closing only with a light barrier; a command only while a named phone is at home; only
+  the two kinds of entity above without a light barrier; arrival opening only with the owner's
+  acceptance.
+
+**The arrival rule** (concept section 13.4). The door opens by itself when the arrival entity
+changed to home (or on) and, `settle_time` later, all of this holds: arrival opening is on; the
+running system saw the entity away for at least `away_for` before, counted from a change from
+home to away that it saw itself (a state found at a start, a change from unknown or
+unavailable, and anything unknown or unavailable in between do not count); every condition is
+on and current; the entity is still home; the contact says closed, no problem stands and no
+travel time runs; the rule has not opened within `repeat_lock`; and, for a location, the fix is
+accurate enough. Then one impulse, and a notification.
+
+**When a condition counts as current.** Only when Home Assistant received a report of it,
+changed or not (the state's `last_reported`), after the running system saw the arrival entity
+leave. A car connection that was on when the phone left, and whose end the phone could not
+report, proves nothing. The phone apps decide what that means for a round trip in which the
+phone stayed connected to the car:
+
+- The Android app sends a sensor only when its state or icon changed since the last successful
+  send (`SensorUpdater.kt`, home-assistant/android at `d99cc257`, lines 341 to 349), also at
+  its start, on its 15-minute worker and when the Wi-Fi changes. Its Android Auto sensor stays
+  on through the round trip and is not sent again, so the round trip **does not open**. A stale
+  connection is corrected by the same rule: when the phone joins the Wi-Fi the app sends the
+  change to off together with the Wi-Fi's.
+- The iOS app sends every sensor at every update (`HAAPI.swift`, home-assistant/iOS at
+  `d4c62704`, lines 1083 to 1116), which would count as current; but it has no sensor for a car
+  connection (CarPlay shows only in the audio output sensor).
+
+Concept section 13.4 says what wins when both cannot be had: a stale condition does not open
+the door, even if a round trip then does not open it either.
+
+## Notifications
+
+Through `script.cave_notify` (title "Garage door"), or a persistent notification while that
+script does not exist. None carries a button. The notification ids are `cave_garage_<key>`:
+
+| Key | When |
+|---|---|
+| `problem` | A command did not do what it should (G2), or the Shelly did something of its own (G7). Removed when the problem is cleared. After a restart it is shown again in the UI, without a second copy to the phone. |
+| `arrival` | The door was opened by the arrival rule; or an arrival for which every condition held did not open it, with the reason (a problem, the contact not known or not closed, a running travel time, the repeat lock). |
+| `open` | The door has not been closed for longer than `open_alert_after`, once per opening, counted from when the contact left closed, also across a restart. Removed when it closes. |
+| `unreachable` | The Shelly has not been reachable for longer than `unreachable_alert_after`. Removed when it is back. |
+
+The notifications package does not treat `binary_sensor.cave_garage_problem` as a room's
+problem: this integration notifies it at once itself.
+
+## What is stored
+
+`.storage/cave_garage.state`: a standing problem, when the door left closed and whether that
+was notified, when the arrival rule last opened. `.storage/cave_garage.arrival_opening`: the
+switch. Both are written at every change.
+
+## Files
+
+| File | |
+|---|---|
+| `schema.py` | The file's format and validation; no Home Assistant imports. |
+| `logic.py` | The rules; no Home Assistant imports. |
+| `kinds.py` | Rule G9's check of an entity's kind in the running system. |
+| `runtime.py` | Follows the entities, feeds the rules, carries out what they answer. |
+| `validate.py` | `python -m custom_components.cave_garage.validate <file>`, as `./cave apply` and `./cave update` run it. |

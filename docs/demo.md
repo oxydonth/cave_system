@@ -92,11 +92,20 @@ simulated Hörmann SupraMatic of series 2, with the Shelly's settings that conce
 asks for (rule G7). The first run sets up Home Assistant's Shelly integration for it, at
 `127.0.0.1:8482`, as you would add a real Shelly in Home Assistant's UI. It shows up as the device
 **Garage** with `switch.garage`, the relay that gives the opener its impulse, and
-`binary_sensor.garage_input_0`, the reed contact, which is on while the door is closed. Switching
-the relay on gives one impulse: the door opens in 10 s, the contact goes off, and the relay
-switches itself off after a second. The next impulse would close the door (the opener's sequence
-is open, stop, close, stop). Nothing of the garage door's own logic exists yet: work package 22
-builds it on top of this. The simulators' control API has a remote and the faults a door can have:
+`binary_sensor.garage_input_0`, the reed contact, which is on while the door is closed. The
+garage door's logic, `cave_garage`, runs on top with the demo's `sim/demo/garage.yaml`: the card
+**Garage door** on the heating dashboard opens the door after a confirmation, one impulse, and the
+door opens in 10 s while the contact goes off. The demo's door has a light barrier in its
+configuration, so it can also be closed by command; a real door counts as having none until it is
+checked, and is then not closed by command (concept section 13.3, rule G9). For the arrival rule
+the first run creates two switches: `input_boolean.demo_phone_home` ("Demo: the phone is home")
+and `input_boolean.demo_phone_in_car` ("Demo: the phone is connected to the car"). Switch
+**Arrival opening** on in the card, turn the phone off, wait more than five seconds, turn the car
+connection on again (which reports it anew) and the phone on: three seconds later the door opens, and a
+notification says so; a second arrival within two minutes does not open it again. Switching the
+relay `switch.garage` on directly, past `cave_garage`, is something the system did not command:
+the door's problem goes on (rule G7), and **Clear problem** in the card clears it. The
+simulators' control API has a remote and the faults a door can have:
 
 ```sh
 # the remote, which the Shelly does not see: the door moves, only the contact tells

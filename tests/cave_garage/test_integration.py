@@ -1,0 +1,520 @@
+"""cave_garage in Home Assistant, with a fake relay: the entities, the commands and their refusals,
+the notifications, the storage, rule G9's kinds and the conditions' reports (concept 13).
+
+Every test in which an impulse could be sent counts the relay's ``turn_on`` commands exactly.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.cave_garage.const import DOMAIN
+from tests.cave_garage.fakes import (
+    BASE,
+    CAR,
+    CONTACT,
+    PHONE,
+    RELAY,
+    ROUTER,
+    WITH_ARRIVAL,
+    Garage,
+)
+
+COVER = "cover.cave_garage_door"
+SWITCH = "switch.cave_garage_arrival_opening"
+PROBLEM = "binary_sensor.cave_garage_problem"
+BUTTON = "button.cave_garage_clear_problem"
+
+
+@pytest.fixture
+async def garage(hass: HomeAssistant, freezer: Any) -> AsyncGenerator[Garage]:
+    rig = Garage(hass, freezer)
+    await rig.async_setup()
+    yield rig
+    rig.relay.cancel_timer()
+
+
+def state(hass: HomeAssistant, entity_id: str) -> str | None:
+    found = hass.states.get(entity_id)
+    return None if found is None else found.state
+
+
+def ours(hass: HomeAssistant) -> list[str]:
+    return sorted(
+        entry.entity_id
+        for entry in er.async_get(hass).entities.values()
+        if entry.platform == DOMAIN
+    )
+
+
+# --- A home without a garage door -------------------------------------------------------------
+
+
+async def test_a_home_without_a_garage_door_has_nothing_of_it(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(None)
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert [entry.state for entry in entries] == [ConfigEntryState.LOADED]
+    assert ours(hass) == []
+    assert hass.states.async_entity_ids("cover") == []
+    assert garage.notified == []
+    assert garage.relay.on_commands == 0
+
+
+async def test_a_door_removed_from_the_configuration_leaves_nothing(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(WITH_ARRIVAL)
+    assert ours(hass) == [PROBLEM, BUTTON, COVER, SWITCH]
+    garage.write(None)
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await hass.async_block_till_done()
+    assert ours(hass) == []
+    assert hass.states.get(COVER) is None
+    assert garage.relay.on_commands == 0
+
+
+# --- The entities -----------------------------------------------------------------------------
+
+
+async def test_the_entities_and_their_ids(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(WITH_ARRIVAL)
+    assert ours(hass) == [PROBLEM, BUTTON, COVER, SWITCH]
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.state == "closed"
+    assert cover.attributes["device_class"] == "garage"
+    assert cover.attributes["supported_features"] == 1  # open only: no light barrier
+    assert cover.attributes["light_barrier"] is False
+    assert state(hass, SWITCH) == "off"  # off after the install
+    assert state(hass, PROBLEM) == "off"
+    registry = er.async_get(hass)
+    assert {registry.async_get(e).unique_id for e in ours(hass)} == {  # type: ignore[union-attr]
+        "garage_door",
+        "arrival_opening",
+        "problem",
+        "clear_problem",
+    }
+    assert garage.relay.on_commands == 0
+
+
+async def test_the_switch_exists_only_with_an_arrival_block(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    assert SWITCH not in ours(hass)
+    assert garage.relay.on_commands == 0
+
+
+async def test_with_a_light_barrier_closing_is_offered(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start({**BASE, "light_barrier": True})
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.attributes["supported_features"] == 3
+    assert garage.relay.on_commands == 0
+
+
+async def test_the_cover_follows_the_contact(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(BASE)
+    garage.contact(closed=False)
+    await hass.async_block_till_done()
+    assert state(hass, COVER) == "open"
+    garage.contact(closed=None)
+    await hass.async_block_till_done()
+    assert state(hass, COVER) == "unknown"
+    assert garage.relay.on_commands == 0
+
+
+# --- Commands ---------------------------------------------------------------------------------
+
+
+async def test_opening_sends_one_impulse_and_the_relays_off(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    garage.relay.on_impulse = lambda: garage.contact(closed=False)
+    await garage.open()
+    assert garage.relay.on_commands == 1
+    assert state(hass, COVER) == "opening"
+    await garage.advance(2)
+    assert garage.relay.off_commands == 1  # sent by the system itself (G7)
+    await garage.advance(19)
+    assert state(hass, COVER) == "open"
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.attributes["last_command"] == "open"
+    assert cover.attributes["last_command_by"] == "person"
+    assert garage.relay.on_commands == 1
+
+
+async def test_a_refused_command_fails_with_its_reason_and_sends_nothing(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    garage.contact(closed=False)
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_not_closed"
+    assert "not closed" in str(caught.value)
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert "not closed" in cover.attributes["last_refusal"]
+    assert garage.relay.on_commands == 0
+
+
+async def test_closing_is_refused_by_home_assistant_without_a_light_barrier(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    garage.contact(closed=False)
+    with pytest.raises(HomeAssistantError):
+        await garage.close()
+    assert garage.relay.on_commands == 0
+
+
+async def test_no_phone_at_home_refuses_the_command(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(BASE)
+    hass.states.async_set(PHONE, "not_home", ROUTER)
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_no_phone_home"
+    hass.states.async_set(PHONE, "unavailable")
+    with pytest.raises(ServiceValidationError):
+        await garage.open()
+    assert garage.relay.on_commands == 0
+
+
+async def test_a_command_right_after_the_start_waits_one_travel_time(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    garage.write(BASE)
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_waiting"
+    await garage.advance(20)
+    await garage.open()
+    assert garage.relay.on_commands == 1
+
+
+async def test_an_impulse_that_fails_counts_as_sent(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(BASE)
+    garage.relay.fail = "the connection dropped"
+    with pytest.raises(HomeAssistantError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "impulse_failed"
+    garage.relay.fail = None
+    with pytest.raises(ServiceValidationError) as refused:
+        await garage.open()
+    assert refused.value.translation_key == "refused_travel_time"
+    assert garage.relay.on_commands == 0
+    # The door did not move, so the check raises the problem (G2).
+    await garage.advance(10)
+    assert state(hass, PROBLEM) == "on"
+
+
+# --- The problem ------------------------------------------------------------------------------
+
+
+async def test_a_problem_is_notified_kept_across_a_restart_and_cleared_by_a_person(
+    hass: HomeAssistant, garage: Garage, hass_storage: dict[str, Any]
+) -> None:
+    await garage.async_start(BASE)
+    await garage.open()  # the fake door does not move: the contact stays closed
+    await garage.advance(10)
+    assert state(hass, PROBLEM) == "on"
+    problem = hass.states.get(PROBLEM)
+    assert problem is not None
+    assert "still said closed" in problem.attributes["messages"][0]
+    (message,) = garage.messages("cave_garage_problem")
+    assert "rule G2" in message
+    assert hass_storage["cave_garage.state"]["data"]["problem"]
+    # A notification carries a text and nothing that could move the door.
+    for call in garage.notified:
+        assert set(call.data) == {"title", "message", "notification_id", "copy"}
+    # A reload is a start: the problem stays, and the UI is shown it again without a phone copy.
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await garage.advance(21)
+    assert state(hass, PROBLEM) == "on"
+    assert garage.notified[-1].data["copy"] is False
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_problem"
+    await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
+    await hass.async_block_till_done()
+    assert state(hass, PROBLEM) == "off"
+    assert hass_storage["cave_garage.state"]["data"]["problem"] == []
+    await garage.open()
+    assert garage.relay.on_commands == 2
+
+
+async def test_the_relay_on_by_itself_raises_the_problem(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    garage.relay.switch_on_by_itself()
+    await hass.async_block_till_done()
+    assert state(hass, PROBLEM) == "on"
+    assert garage.relay.on_commands == 0
+
+
+# --- The switch for arrival opening -----------------------------------------------------------
+
+
+async def test_the_switch_is_stored_at_every_change(
+    hass: HomeAssistant, garage: Garage, hass_storage: dict[str, Any]
+) -> None:
+    await garage.async_start(WITH_ARRIVAL)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
+    assert hass_storage["cave_garage.arrival_opening"]["data"] == {"on": True}
+    assert state(hass, SWITCH) == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
+    assert hass_storage["cave_garage.arrival_opening"]["data"] == {"on": False}
+    assert garage.relay.on_commands == 0
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [({"on": True}, "on"), ({"on": "yes"}, "off"), (None, "off"), ("garbage", "off")],
+)
+async def test_the_switch_is_off_unless_its_stored_value_says_on(
+    hass: HomeAssistant,
+    garage: Garage,
+    hass_storage: dict[str, Any],
+    stored: Any,
+    expected: str,
+) -> None:
+    if stored is not None:
+        hass_storage["cave_garage.arrival_opening"] = {
+            "version": 1,
+            "minor_version": 1,
+            "key": "cave_garage.arrival_opening",
+            "data": stored,
+        }
+    await garage.async_start(WITH_ARRIVAL)
+    assert state(hass, SWITCH) == expected
+    assert garage.relay.on_commands == 0
+
+
+async def test_the_switch_is_off_when_its_file_cannot_be_read(
+    hass: HomeAssistant, garage: Garage, hass_storage: dict[str, Any]
+) -> None:
+    # Not a document of Home Assistant's storage at all: loading it raises.
+    hass_storage["cave_garage.arrival_opening"] = "{ not json"
+    await garage.async_start(WITH_ARRIVAL)
+    assert state(hass, SWITCH) == "off"
+    assert garage.relay.on_commands == 0
+
+
+# --- The arrival through Home Assistant -------------------------------------------------------
+
+
+async def arrive(hass: HomeAssistant, garage: Garage, *, report_car: bool = True) -> None:
+    hass.states.async_set(CAR, "on")
+    await garage.advance(5)
+    hass.states.async_set(PHONE, "not_home", ROUTER)
+    await garage.advance(15 * 60, step=60)
+    if report_car:
+        # The app reports the car connection again, unchanged: Home Assistant moves only its
+        # last_reported, and fires state_reported.
+        hass.states.async_set(CAR, "on")
+        await hass.async_block_till_done()
+    hass.states.async_set(PHONE, "home", ROUTER)
+    await garage.advance(30)
+
+
+async def test_an_arrival_opens_once_and_says_so(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(WITH_ARRIVAL)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
+    await arrive(hass, garage)
+    assert garage.relay.on_commands == 1
+    assert "opened because a phone arrived" in garage.messages("cave_garage_arrival")[-1]
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.attributes["last_command_by"] == "arrival"
+    await garage.advance(3600, step=60)
+    assert garage.relay.on_commands == 1
+
+
+async def test_an_unchanged_report_before_the_departure_is_stale(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(WITH_ARRIVAL)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
+    await arrive(hass, garage, report_car=False)
+    assert garage.relay.on_commands == 0
+    assert garage.messages("cave_garage_arrival") == []
+
+
+async def test_a_gps_tracker_is_refused_without_a_light_barrier(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    hass.states.async_set(PHONE, "home", {"source_type": "gps", "gps_accuracy": 5})
+    await garage.async_start(WITH_ARRIVAL)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"refused_kind_{PHONE}")
+    assert issue is not None
+    assert issue.translation_placeholders is not None
+    assert "gps" in issue.translation_placeholders["reason"]
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert caught.value.translation_key == "refused_no_phone_home"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
+    hass.states.async_set(CAR, "on")
+    hass.states.async_set(PHONE, "not_home", {"source_type": "gps"})
+    await garage.advance(15 * 60, step=60)
+    hass.states.async_set(CAR, "on")
+    hass.states.async_set(PHONE, "home", {"source_type": "gps", "gps_accuracy": 5})
+    await garage.advance(30)
+    assert garage.relay.on_commands == 0
+    # Corrected (a router's tracker): the issue goes, and the phone counts.
+    hass.states.async_set(PHONE, "home", ROUTER)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"refused_kind_{PHONE}") is None
+    await garage.open()
+    assert garage.relay.on_commands == 1
+
+
+async def _wifi_helper(hass: HomeAssistant, template: str, sensor_unique: str) -> str:
+    """A mobile_app Wi-Fi sensor in the registry and a template helper reading it."""
+    registry = er.async_get(hass)
+    sensor = registry.async_get_or_create(
+        "sensor", "mobile_app", f"webhook123_{sensor_unique}", suggested_object_id="max_phone_wifi"
+    )
+    hass.states.async_set(sensor.entity_id, "Home")
+    entry = MockConfigEntry(
+        domain="template",
+        options={
+            "name": "Max phone home wifi",
+            "template_type": "binary_sensor",
+            "state": template,
+        },
+        title="Max phone home wifi",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    helpers = er.async_entries_for_config_entry(registry, entry.entry_id)
+    assert len(helpers) == 1
+    return helpers[0].entity_id
+
+
+@pytest.mark.parametrize(
+    ("template", "sensor_unique", "accepted"),
+    [
+        ("{{ is_state('sensor.max_phone_wifi', 'Home') }}", "wifi_connection", True),
+        ("{{ states('sensor.max_phone_wifi') == 'Home' }}", "connectivity_ssid", True),
+        ("{{ is_state('sensor.max_phone_wifi', 'Home') }}", "battery_level", False),
+        (
+            "{{ is_state('sensor.max_phone_wifi', 'Home') or is_state('person.max', 'home') }}",
+            "wifi_connection",
+            False,
+        ),
+        ("{{ states.sensor.max_phone_wifi.state == 'Home' }}", "wifi_connection", False),
+    ],
+)
+async def test_the_wifi_helper_is_recognised_and_nothing_else(
+    hass: HomeAssistant,
+    garage: Garage,
+    template: str,
+    sensor_unique: str,
+    accepted: bool,
+) -> None:
+    helper = await _wifi_helper(hass, template, sensor_unique)
+    config = {**BASE, "phones": [helper]}
+    await garage.async_start(config)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"refused_kind_{helper}")
+    if accepted:
+        assert issue is None
+        await garage.open()
+        assert garage.relay.on_commands == 1
+    else:
+        assert issue is not None
+        with pytest.raises(ServiceValidationError):
+            await garage.open()
+        assert garage.relay.on_commands == 0
+
+
+async def test_an_input_boolean_is_not_the_wifi_helper(hass: HomeAssistant, garage: Garage) -> None:
+    hass.states.async_set("binary_sensor.someone_home", "on")
+    await garage.async_start({**BASE, "phones": ["binary_sensor.someone_home"]})
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "refused_kind_binary_sensor.someone_home")
+    with pytest.raises(ServiceValidationError):
+        await garage.open()
+    assert garage.relay.on_commands == 0
+
+
+# --- The applied file -------------------------------------------------------------------------
+
+
+async def test_an_invalid_applied_file_means_no_door_and_a_repair_notice(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start({**BASE, "relay": "light.garage"})
+    assert ours(hass) == []
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_invalid")
+    assert issue is not None
+    assert garage.relay.on_commands == 0
+
+
+async def test_a_reload_with_an_invalid_file_keeps_the_running_door(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    await garage.async_start(BASE)
+    garage.write({**BASE, "travel_time": 0})
+    with pytest.raises(ServiceValidationError) as caught:
+        await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    assert "travel_time" in str(caught.value)
+    assert state(hass, COVER) == "closed"
+    await garage.open()
+    assert garage.relay.on_commands == 1
+
+
+async def test_the_flow_from_the_ui_explains_the_file(hass: HomeAssistant, garage: Garage) -> None:
+    await garage.async_start(None)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "abort"
+    assert result["reason"] == "configured_by_file"
+    assert garage.relay.on_commands == 0
+
+
+def test_the_translations_have_every_refusal() -> None:
+    root = Path(__file__).resolve().parents[2] / "custom_components" / "cave_garage"
+    for language in ("en", "de"):
+        exceptions = json.loads((root / "translations" / f"{language}.json").read_text())[
+            "exceptions"
+        ]
+        for key in (
+            "problem",
+            "no_close",
+            "starting",
+            "contact_unknown",
+            "travel_time",
+            "waiting",
+            "not_closed",
+            "closed",
+            "no_phone_home",
+        ):
+            assert f"refused_{key}" in exceptions, (language, key)
+
+
+async def test_relay_and_contact_names(hass: HomeAssistant, garage: Garage) -> None:
+    """The fake devices stand where the Shelly's entities stand (WP21's recorded IDs)."""
+    assert RELAY == "switch.garage"
+    assert CONTACT == "binary_sensor.garage_input_0"
+    assert state(hass, CONTACT) == "on"
+    assert CAR.startswith("binary_sensor.")
+    assert garage.relay.on_commands == 0

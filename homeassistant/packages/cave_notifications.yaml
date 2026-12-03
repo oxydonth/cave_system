@@ -68,6 +68,8 @@ template:
       humidity_clear_default: 65
       # A room's problem sensor (binary_sensor.cave_<room>_problem) on for this long raises
       # "heating problem". A thermostat that is still being confirmed is no reason to say anything.
+      # The garage door's (binary_sensor.cave_garage_problem) is not a room's: cave_garage
+      # notifies it at once itself, as "Garage door" (concept section 13.3, G8).
       problem_minutes_default: 10
       # More than this many new entries of one kind in one minute are sent to the phone as one
       # summary; the persistent notifications stay one per entry. A coordinator that goes
@@ -209,7 +211,8 @@ template:
         {% set before = before if before is mapping else {} %}
         {% set ns = namespace(found={}) %}
         {% for s in states.binary_sensor
-           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_problem$') %}
+           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_problem$')
+           | rejectattr('entity_id', 'eq', 'binary_sensor.cave_garage_problem') %}
         {% if s.state == 'on'
            and (s.entity_id in before
                 or (now() - s.last_changed).total_seconds() >= problem_minutes * 60) %}

@@ -1,5 +1,5 @@
-"""``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml`` if there is one,
-take effect.
+"""``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml`` and
+``cave/garage.yaml`` where they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -7,23 +7,26 @@ the other has just replaced), and ``apply`` cannot change the applied copy betwe
 check of it against the new release and the restart that follows. When the lock is taken it says
 who holds it and changes nothing.
 
-Three steps, in this order (concept sections 4.4, 5.1 and 15.9):
+Three steps, in this order (concept sections 4.4, 5.1, 13.5 and 15.9):
 
-1. Validate the edited file, and the cost configuration against it when ``cave/costs.yaml``
-   exists, then store both as the applied copies. An invalid file stops here and changes
-   nothing: the messages name the room, radiator or bill and the field, and the applied copies,
-   the dashboard and Home Assistant stay as they were. Without ``cave/costs.yaml`` the costs'
-   applied copy is removed, if there was one: the costs were taken out.
+1. Validate the edited file, the cost configuration against it when ``cave/costs.yaml`` exists,
+   and the garage door's configuration when ``cave/garage.yaml`` exists; then store them as the
+   applied copies. An invalid file stops here and changes nothing: the messages name the room,
+   radiator, bill or field, and the applied copies, the dashboard and Home Assistant stay as they
+   were. Without ``cave/costs.yaml`` or ``cave/garage.yaml`` that file's applied copy is removed,
+   if there was one: the costs or the door were taken out.
 2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
-   which is there); with costs it has a costs view.
-3. Tell Home Assistant to reload ``cave_heating``, and ``cave_costs`` while costs are or were
-   configured. Without a script token (before ``cave bootstrap``) it says that Home Assistant
-   has to be restarted instead.
+   which is there); with costs it has a costs view, with a garage door the door's card.
+3. Tell Home Assistant to reload ``cave_heating``, ``cave_costs`` while costs are or were
+   configured, and ``cave_garage`` when the door's applied copy changed or was removed. A reload
+   of ``cave_garage`` is a start for the door (no impulse for one travel time, rule G6), so an
+   apply that changes only the heating leaves it alone. Without a script token (before
+   ``cave bootstrap``) it says that Home Assistant has to be restarted instead.
 
-The two applied copies are written one after the other, each atomically. An interruption
-between the two (Ctrl-C, a full disk) can leave a new heating with the old costs; running
-``./cave apply`` again stores both from the edited files, and until then ``cave_costs``
+The applied copies are written one after the other, each atomically. An interruption between
+them (Ctrl-C, a full disk) can leave a new heating with the old costs; running
+``./cave apply`` again stores them all from the edited files, and until then ``cave_costs``
 raises its repair notice if the old costs name a room the new heating dropped, and
 ``cave update`` refuses to update.
 
@@ -44,7 +47,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from .. import costs
+from .. import costs, garage
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -55,14 +58,15 @@ from ..paths import (
     APPLIED_IN_CONTAINER,
     COSTS_APPLIED_IN_CONTAINER,
     DASHBOARD_IN_CONTAINER,
+    GARAGE_APPLIED_IN_CONTAINER,
     GENERATOR,
 )
 from ._common import require_initialised
 from ._update_state import maintenance_pending
 
 HELP = (
-    "Validate cave/heating.yaml (and cave/costs.yaml), then use them: regenerate the dashboard "
-    "and reload cave_heating (and cave_costs)"
+    "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml), then use them: "
+    "regenerate the dashboard and reload cave_heating (and cave_costs, cave_garage)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"
@@ -74,6 +78,7 @@ class _Outcome:
 
     applied: str = ""
     costs: str = ""
+    garage: str = ""
     dashboard: str = ""
     home_assistant: str = ""
     needs_attention: bool = False
@@ -84,6 +89,8 @@ def _regenerate_dashboard(ctx: Context, outcome: _Outcome) -> None:
     arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
     if ctx.paths.costs_applied.is_file():
         arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
+    if ctx.paths.garage_applied.is_file():
+        arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
     result = run_in_homeassistant(ctx, arguments)
     if result.ok:
         outcome.dashboard = "regenerated (dashboards/heating.yaml, shown at /cave-heating)"
@@ -178,6 +185,7 @@ def _apply(ctx: Context) -> int:
     # Each file is read once: the bytes that are validated are the bytes that are stored.
     heating = paths.heating.read_bytes()
     cost_bytes = paths.costs.read_bytes() if paths.costs.is_file() else None
+    garage_bytes = paths.garage.read_bytes() if paths.garage.is_file() else None
     checked, messages = validate_bytes(ctx, heating, str(paths.heating))
     if not checked.ok:
         ctx.warn(f"{paths.heating} is not valid:")
@@ -200,6 +208,18 @@ def _apply(ctx: Context) -> int:
                 "are as they were."
             )
             return 1
+    garage_messages: tuple[str, ...] = ()
+    if garage_bytes is not None:
+        garage_checked, garage_messages = garage.validate(ctx, garage_bytes, str(paths.garage))
+        if not garage_checked.ok:
+            ctx.warn(f"{paths.garage} is not valid:")
+            for line in garage_messages:
+                ctx.warn(f"  {line}")
+            ctx.warn(
+                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
+                "are as they were."
+            )
+            return 1
 
     ctx.say(f"{paths.heating} is valid.")
     for line in messages:
@@ -208,7 +228,12 @@ def _apply(ctx: Context) -> int:
         ctx.say(f"{paths.costs} is valid.")
         for line in cost_messages:
             ctx.say(f"  {line}")
+    if garage_bytes is not None:
+        ctx.say(f"{paths.garage} is valid.")
+        for line in garage_messages:
+            ctx.say(f"  {line}")
     had_costs = paths.costs_applied.is_file()
+    had_garage = paths.garage_applied.is_file()
     changed = store_applied(ctx, heating)
     outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
     if cost_bytes is not None:
@@ -217,15 +242,31 @@ def _apply(ctx: Context) -> int:
     elif had_costs:
         costs.store_applied(ctx, None)
         outcome.costs = "removed: there is no cave/costs.yaml any more"
+    garage_changed = False
+    if garage_bytes is not None:
+        garage_changed = garage.store_applied(ctx, garage_bytes)
+        outcome.garage = "updated" if garage_changed else "unchanged (already up to date)"
+    elif had_garage:
+        garage_changed = garage.store_applied(ctx, None)
+        outcome.garage = "removed: there is no cave/garage.yaml any more"
 
     _regenerate_dashboard(ctx, outcome)
     outcome.home_assistant = _reload(ctx, outcome)
     if cost_bytes is not None or had_costs:
         outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_costs")
+    if garage_changed:
+        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_garage")
+    elif garage_bytes is not None:
+        outcome.home_assistant += (
+            "; cave_garage not reloaded, its applied copy is unchanged (a reload would make the "
+            "door wait one travel time)"
+        )
 
     ctx.say(f"Applied copy:    {outcome.applied}")
     if outcome.costs:
         ctx.say(f"Applied costs:   {outcome.costs}")
+    if outcome.garage:
+        ctx.say(f"Applied garage:  {outcome.garage}")
     ctx.say(f"Dashboard:       {outcome.dashboard}")
     ctx.say(f"Home Assistant:  {outcome.home_assistant}")
     return 1 if outcome.needs_attention else 0

@@ -78,7 +78,7 @@ class FakeStack:
     ``running`` is the release whose containers run, or ``None``. Make things fail with
     ``unhealthy`` (releases that start but never become healthy), ``fail`` (operation to exit
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
-    cost configuration's validator), and ``config`` for the
+    cost configuration's validator), ``validate_garage`` (the garage door's), and ``config`` for the
     check of a release's Compose files), ``fail_times`` (operation to a number of failures
     before it works), ``fail_up`` (releases whose ``up`` fails), ``starting`` (releases that
     report "starting" for a number of polls), and run code at an operation with
@@ -165,13 +165,21 @@ class FakeStack:
                 op = "validate"
             elif "custom_components.cave_costs.validate" in rest:
                 op = "validate_costs"
+            elif "custom_components.cave_garage.validate" in rest:
+                op = "validate_garage"
             else:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
             op = command
         if project != "cave":
             assert project == "cave-update", project
-            assert op in ("pull", "check_config", "validate", "validate_costs"), op
+            assert op in (
+                "pull",
+                "check_config",
+                "validate",
+                "validate_costs",
+                "validate_garage",
+            ), op
         else:
             assert op in ("down", "up"), op
 

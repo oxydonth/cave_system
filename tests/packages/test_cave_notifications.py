@@ -649,8 +649,11 @@ async def test_a_problem_without_messages_still_says_something(
     [
         lambda hass: hass.states.async_set("binary_sensor.window_problem", "on"),
         lambda hass: hass.states.async_set("binary_sensor.cave_home_occupied", "on"),
+        lambda hass: hass.states.async_set(
+            "binary_sensor.cave_garage_problem", "on", {"messages": ["the door did not open"]}
+        ),
     ],
-    ids=["other_problem_sensor", "other_cave_entity"],
+    ids=["other_problem_sensor", "other_cave_entity", "garage_door_notifies_itself"],
 )
 async def test_only_the_rooms_problem_sensors_count(
     hass: HomeAssistant,

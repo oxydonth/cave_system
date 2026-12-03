@@ -13,6 +13,7 @@ readings of the demo's heat cost allocators (``sim/demo/costs.yaml``) and looks 
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -22,7 +23,8 @@ from typing import Any
 import pytest
 import pytest_socket
 
-from cave_ops.commands.demo import PRESENCE_SWITCH
+from cave_ops.commands.demo import ARRIVAL_SWITCHES, OVERLAY, PRESENCE_SWITCH, PROJECT
+from custom_components.cave_garage.schema import load_file as load_garage
 from custom_components.cave_heating.schema import load_file
 
 COMFORT, ECO, AWAY, BOOST = 21.0, 17.5, 16.0, 25.0
@@ -405,60 +407,170 @@ def test_a_fritz_thermostat_that_goes_offline_is_brought_in_line_when_it_returns
     home.devices_at("bathroom", COMFORT, timeout=90)
 
 
-# --- the garage door (work package 21) --------------------------------------------------------
+# --- the garage door (work packages 21 and 22) ------------------------------------------------
+
+GARAGE = load_garage(Path(__file__).parents[2] / "sim" / "demo" / "garage.yaml")
+TRAVEL = GARAGE.travel_time.total_seconds()
+COVER = "cover.cave_garage_door"
+ARRIVAL_SWITCH = "switch.cave_garage_arrival_opening"
+GARAGE_PROBLEM = "binary_sensor.cave_garage_problem"
+PHONE_HOME, PHONE_IN_CAR = (entity for entity, _ in ARRIVAL_SWITCHES)
+CONTACT = "binary_sensor.garage_input_0"
 
 
-def test_the_demos_garage_door_is_set_up_and_an_impulse_through_home_assistant_moves_it(
-    home: Home,
-) -> None:
-    """The first run set up the simulated Shelly; its relay moves the door and the contact follows.
+def garage(home: Home) -> dict[str, Any]:
+    result: dict[str, Any] = home.stack.control("GET", "/api/garage")
+    return result
 
-    The entity IDs are the ones the device tests record (tests/devices/test_garage_door.py).
-    """
+
+def sent(home: Home) -> tuple[int, int]:
+    """Impulses the door got through the relay, and commands the Shelly received at all."""
+    found = garage(home)
+    return int(found["door"]["impulses"]["relay"]), int(found["shelly"]["set_commands"])
+
+
+def door_is(home: Home, wanted: str) -> None:
+    """Bring the simulated door to ``wanted`` (closed or open) with the remote, which the
+    system does not see, and wait until cave_garage shows it and takes commands again. A door
+    still moving is let finish first: an impulse would stop it on the way."""
+    home.wait_until(
+        lambda: garage(home)["door"]["state"] in ("closed", "open"),
+        "the door to finish its travel",
+        TRAVEL + 10,
+    )
+    if garage(home)["door"]["state"] != wanted:
+        home.stack.control("POST", "/api/garage/remote", {})
+    home.wait_until(
+        lambda: garage(home)["door"]["state"] == wanted, f"the door to be {wanted}", TRAVEL + 10
+    )
+    home.wait_until(
+        lambda: (
+            home.state(COVER)["state"] == wanted
+            and home.state(COVER)["attributes"].get("blocked_until") is None
+        ),
+        f"cave_garage to show the door {wanted} and to take commands",
+        TRAVEL + 30,
+    )
+    assert home.state(GARAGE_PROBLEM)["state"] == "off"
+
+
+def pause(home: Home, seconds: float, why: str) -> None:
+    """Let time pass that a rule counts (an away time, a settle time): the one wait for a time."""
+    until = time.monotonic() + seconds
+    home.wait_until(lambda: time.monotonic() >= until, why, seconds + 5)
+
+
+def test_the_demos_garage_door_opens_through_home_assistant(home: Home) -> None:
+    """The first run set up the simulated Shelly; cave_garage opens the door through it with one
+    impulse, and the contact follows. The entity IDs are the ones the device tests record."""
     entries = home.api.request("GET", "/api/config/config_entries/entry?domain=shelly")
     assert [(entry["title"], entry["state"]) for entry in entries] == [("Garage", "loaded")]
-    garage = home.stack.control("GET", "/api/garage")
-    assert garage["door"]["state"] == "closed"
-    home.wait_until(
-        lambda: home.state("binary_sensor.garage_input_0")["state"] == "on",
-        "the contact to show the door closed",
-        30,
-    )
-    assert home.state("switch.garage")["state"] == "off"
-    relay_before = garage["door"]["impulses"]["relay"]
+    door_is(home, "closed")
+    assert home.state(CONTACT)["state"] == "on"
+    impulses, commands = sent(home)
 
-    home.call("switch", "turn_on", entity_id="switch.garage")
+    home.call("cover", "open_cover", entity_id=COVER)
     home.wait_until(
-        lambda: home.stack.control("GET", "/api/garage")["door"]["state"] in ("opening", "open"),
-        "the simulated door to open",
-        10,
+        lambda: garage(home)["door"]["state"] in ("opening", "open"), "the door to open", 10
     )
-    home.wait_until(
-        lambda: home.state("binary_sensor.garage_input_0")["state"] == "off",
-        "the contact to show the door not closed",
-        10,
-    )
-    # auto_off (1 s in the demo home) switches the relay off by itself: one impulse.
-    home.wait_until(
-        lambda: home.state("switch.garage")["state"] == "off", "the relay to be off again", 10
-    )
-    garage = home.stack.control("GET", "/api/garage")
-    assert garage["door"]["impulses"]["relay"] == relay_before + 1
-    travel = float(garage["door"]["travel_time"])
-    home.wait_until(
-        lambda: home.stack.control("GET", "/api/garage")["door"]["state"] == "open",
-        "the door to be open",
-        travel + 10,
-    )
+    home.wait_until(lambda: home.state(CONTACT)["state"] == "off", "the contact to open", 10)
+    home.wait_until(lambda: home.state("switch.garage")["state"] == "off", "the relay off", 10)
+    # One impulse; two commands: the relay's on and this system's off a second later (G7).
+    home.wait_until(lambda: sent(home) == (impulses + 1, commands + 2), "the system's own off", 10)
+    home.wait_until(lambda: garage(home)["door"]["state"] == "open", "the door open", TRAVEL + 10)
+    assert home.state(COVER)["attributes"]["last_command_by"] == "person"
 
     # The remote closes it again, which the Shelly does not see; only the contact tells.
-    home.stack.control("POST", "/api/garage/remote", {})
-    home.wait_until(
-        lambda: home.state("binary_sensor.garage_input_0")["state"] == "on",
-        "the contact to show the door closed again",
-        travel + 10,
+    door_is(home, "closed")
+    assert sent(home) == (impulses + 1, commands + 2)
+
+
+def test_the_arrival_rule_opens_once_and_not_twice(home: Home) -> None:
+    arrival = GARAGE.arrival
+    assert arrival is not None
+    away = arrival.away_for.total_seconds()
+    settle = arrival.settle_time.total_seconds()
+    door_is(home, "closed")
+    home.call("input_boolean", "turn_on", entity_id=PHONE_HOME)
+    home.call("switch", "turn_on", entity_id=ARRIVAL_SWITCH)
+    impulses, _ = sent(home)
+
+    def arrive() -> None:
+        home.call("input_boolean", "turn_off", entity_id=PHONE_HOME)
+        pause(home, away + 1, "the phone to have been away long enough")
+        home.call("input_boolean", "turn_on", entity_id=PHONE_IN_CAR)  # reported on the way
+        home.call("input_boolean", "turn_on", entity_id=PHONE_HOME)
+
+    try:
+        arrive()
+        home.wait_until(
+            lambda: garage(home)["door"]["state"] in ("opening", "open"),
+            "the arrival to open the door",
+            settle + 10,
+        )
+        assert sent(home)[0] == impulses + 1
+        assert home.state(COVER)["attributes"]["last_command_by"] == "arrival"
+        door_is(home, "closed")
+        # A second arrival within the repeat lock does not open again.
+        arrive()
+        pause(home, settle + 5, "the second arrival's settle time")
+        assert garage(home)["door"]["state"] == "closed"
+        assert sent(home)[0] == impulses + 1
+    finally:
+        home.call("switch", "turn_off", entity_id=ARRIVAL_SWITCH)
+        home.call("input_boolean", "turn_on", entity_id=PHONE_HOME)
+
+
+def restart_home_assistant(home: Home) -> None:
+    """``docker compose restart homeassistant`` in the demo's project, then wait until Home
+    Assistant runs again with cave_garage set up."""
+    subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(home.stack.env_file),
+            "-p",
+            PROJECT,
+            "-f",
+            "compose.yaml",
+            "-f",
+            OVERLAY,
+            "restart",
+            "homeassistant",
+        ],
+        cwd=home.stack.root,
+        check=True,
+        timeout=300,
     )
-    assert home.stack.control("GET", "/api/garage")["door"]["impulses"]["relay"] == relay_before + 1
+
+    def running() -> bool:
+        config = home.api.config()
+        return config.get("state") == "RUNNING" and "cave_garage" in config.get("components", [])
+
+    home.wait_until(running, "Home Assistant to run again with cave_garage", 300)
+
+
+@pytest.mark.parametrize("door", ["closed", "open"])
+def test_a_restart_of_home_assistant_sends_no_impulse(home: Home, door: str) -> None:
+    """Rule G6, with everything an arrival would need in place, but no arrival."""
+    door_is(home, door)
+    home.call("input_boolean", "turn_on", entity_id=PHONE_IN_CAR)
+    home.call("switch", "turn_on", entity_id=ARRIVAL_SWITCH)
+    before = sent(home)
+    try:
+        restart_home_assistant(home)
+        home.wait_until(
+            lambda: home.state(COVER)["state"] == door, f"the door to show {door} again", 120
+        )
+        # The wait after a start (G6) and well beyond: nothing reached the Shelly.
+        pause(home, TRAVEL + 10, "one travel time after the start, and more")
+        assert sent(home) == before
+        assert garage(home)["door"]["state"] == door
+        assert home.state(ARRIVAL_SWITCH)["state"] == "on"  # stored at every change
+    finally:
+        home.call("switch", "turn_off", entity_id=ARRIVAL_SWITCH)
+    door_is(home, "closed")
 
 
 # --------------------------------------------------------------------------------------- costs

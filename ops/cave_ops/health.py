@@ -6,7 +6,8 @@ initialized" in its log, so it is not healthy while it is still starting; it can
 mode from normal operation without a login. If the script token exists, additionally
 ``GET /api/config`` returns 200 and reports ``state`` RUNNING, neither ``recovery_mode`` nor
 ``safe_mode``, and ``cave_heating`` among its ``components``; while costs are configured (the
-applied ``cave/.applied/costs.yaml`` exists), ``cave_costs`` as well.
+applied ``cave/.applied/costs.yaml`` exists), ``cave_costs`` as well, and while a garage door
+is configured (the applied ``cave/.applied/garage.yaml`` exists), ``cave_garage``.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 HEATING_COMPONENT = "cave_heating"
 COSTS_COMPONENT = "cave_costs"
+GARAGE_COMPONENT = "cave_garage"
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
 
@@ -128,6 +130,8 @@ def _check_api(ctx: Context) -> list[str]:
         problems.append(f"Home Assistant has not set up {HEATING_COMPONENT}")
     if ctx.paths.costs_applied.is_file() and COSTS_COMPONENT not in components:
         problems.append(f"Home Assistant has not set up {COSTS_COMPONENT}")
+    if ctx.paths.garage_applied.is_file() and GARAGE_COMPONENT not in components:
+        problems.append(f"Home Assistant has not set up {GARAGE_COMPONENT}")
     return problems
 
 

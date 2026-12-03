@@ -1,0 +1,29 @@
+# The garage door of the demo home (sim/demo/home.yaml), in the format of concept section 13.5 and
+# custom_components/cave_garage/README.md. `./cave demo` validates it and stores it as the demo's
+# applied copy; the end-to-end tests run their scenarios against it.
+#
+# NOT AN EXAMPLE FOR A REAL HOME. The light barrier below belongs to the simulated door: the demo
+# names one because its arrival entity is a plain switch, which rule G9 allows only with a light
+# barrier. A real door counts as having none until the checklist has verified one on the door
+# itself; without one, closing is not offered and the arrival comes only from the FRITZ!Box's
+# tracker of a phone or the helper for the phone app's Wi-Fi connection.
+#
+# The relay and the contact are the entities Home Assistant's Shelly integration creates for the
+# simulated Shelly named "Garage" (sim/README.md). The two switches are created by `cave demo`'s
+# first-run setup; turn "Demo: the phone is home" off and on again to arrive. Timings are in
+# seconds, so that a scenario takes seconds; the defaults suit a real door.
+version: 1
+relay: switch.garage
+contact: binary_sensor.garage_input_0
+travel_time: 12  # the simulated door travels 10 s
+light_barrier: true  # the simulated door's; see above
+arrival:
+  entity: input_boolean.demo_phone_home
+  conditions:
+    - input_boolean.demo_phone_in_car
+  settle_time: 3
+  away_for: 5
+  repeat_lock: 120
+open_alert_after: 300
+unreachable_alert_after: 60
+open_check: 5
