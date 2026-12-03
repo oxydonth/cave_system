@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import stat
+from pathlib import PurePosixPath
 
 import pytest
 
 from cave_ops import lock as lock_module
+from cave_ops.commands import _server
 from cave_ops.commands import _update_button as button
 from cave_ops.lock import CHECK_NAME, Lock, LockBusy, holder_words
 
@@ -96,6 +99,7 @@ WITH_KEYS = (
         (request(release="v2026.12.03.0"), "its release was not a whole release tag"),
         (request(release="v2026.13.03.1"), "its release was not a whole release tag"),
         (request(release="main"), "its release was not a whole release tag"),
+        (request(release="--force"), "its release was not a whole release tag"),
         (request(release=None), "its release was not a whole release tag"),
         (request(kind="check"), "a check names no release"),
         (request(id=ID.upper()), "its id was not 32 lower-case hexadecimal characters"),
@@ -111,7 +115,7 @@ WITH_KEYS = (
         (request(requested_at=NOW), "its time was not ISO 8601 with a UTC offset"),
         (request(requested_at=button.iso(NOW - 601)), "it was older than 10 minutes"),
         (
-            request(requested_at=button.iso(NOW + 61)),
+            request(requested_at=button.iso(NOW + 120)),
             "its time was more than a minute ahead of the server's clock",
         ),
         (request(user="Max"), "its user was neither null nor a Home Assistant user id"),
@@ -141,14 +145,18 @@ def test_an_id_is_taken_once_within_ten_minutes():
     button.parse_request(request(kind="check", release=None), NOW, memory)
 
     with pytest.raises(button.Refused, match="its id was taken in the last 10 minutes"):
-        button.parse_request(request(requested_at=button.iso(NOW + 30)), NOW + 30, memory)
+        button.parse_request(request(requested_at=button.iso(NOW + 540)), NOW + 540, memory)
     # An id is remembered even when a later rule refuses its request.
     other = "1" * 32
     with pytest.raises(button.Refused, match="older than 10 minutes"):
         button.parse_request(request(id=other, requested_at=button.iso(NOW - 700)), NOW, memory)
     assert other in memory.taken
-    # After ten minutes it is forgotten: its request would be refused by its age anyway.
-    button.parse_request(request(requested_at=button.iso(NOW + 601)), NOW + 601, memory)
+    # After ten minutes it is forgotten, and the record does not grow: a request with it would
+    # be refused by its age anyway.
+    later = NOW + 660
+    button.parse_request(request(id="4" * 32, requested_at=button.iso(later)), later, memory)
+    assert memory.taken == {"4" * 32: later}
+    button.parse_request(request(requested_at=button.iso(later)), later, memory)
 
 
 def test_an_install_comes_at_most_every_five_minutes_after_the_last_accepted_one():
@@ -170,6 +178,12 @@ def test_the_minute_between_checks_counts_from_the_end_of_the_last_one():
 
     with pytest.raises(button.Refused, match="less than a minute after the last check ended"):
         button.parse_request(check, NOW, memory)
+    with pytest.raises(button.Refused, match="less than a minute after the last check ended"):
+        button.parse_request(
+            request(kind="check", release=None, id="5" * 32, requested_at=button.iso(ended + 59)),
+            ended + 59,
+            memory,
+        )
 
     assert NOW - began > button.CHECK_SPACING
     later = request(kind="check", release=None, id="2" * 32, requested_at=button.iso(ended + 60))
@@ -234,6 +248,43 @@ def test_a_link_is_not_followed_and_what_it_points_at_stays(ctx, paths, tmp_path
     assert taken == button.Taken(None, "a symbolic link")
     assert secret.read_text() == "root's file\n"
     assert not os.path.lexists(request_path(paths))
+
+
+def test_a_socket_is_never_opened(ctx, paths, monkeypatch):
+    monkeypatch.chdir(request_path(paths).parent)  # a socket's address is short
+    with socket.socket(socket.AF_UNIX) as listening:
+        listening.bind(button.REQUEST_FILE)
+
+        taken = button.take_request(ctx)
+
+    assert taken == button.Taken(None, "a socket")
+    assert not os.path.lexists(request_path(paths))
+
+
+def test_a_character_device_is_never_opened(ctx, paths, monkeypatch):
+    """Opening a serial device resets many USB adapters. Only root can make a device, so the test
+    makes the request look like one and watches every ``open``."""
+    request_path(paths).write_text("{}")
+    real_stat, real_open = os.stat, os.open
+    opened = []
+
+    def device_stat(path, *args, **kwargs):
+        found = real_stat(path, *args, **kwargs)
+        if str(path).startswith("request-"):
+            return os.stat_result((stat.S_IFCHR | 0o600, *tuple(found)[1:]))
+        return found
+
+    def watched_open(path, *args, **kwargs):
+        opened.append(str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(button.os, "stat", device_stat)
+    monkeypatch.setattr(button.os, "open", watched_open)
+
+    taken = button.take_request(ctx)
+
+    assert taken == button.Taken(None, "a character device")
+    assert not [name for name in opened if name.startswith("request-")]
 
 
 def test_a_directory_is_removed_with_what_it_holds_following_no_link(ctx, paths, tmp_path):
@@ -311,6 +362,29 @@ def test_a_link_in_place_of_a_directory_is_refused_and_left(ctx, paths, tmp_path
     with pytest.raises(OSError):  # noqa: PT011 - ELOOP or ENOTDIR, as the system says
         button.write_status_file(paths, button.RELEASE_FILE, {"format": 1})
     assert list(elsewhere.iterdir()) == []
+
+
+def test_as_root_every_run_puts_the_directories_right_with_the_same_inodes(ctx, paths, monkeypatch):
+    """As Docker leaves them after the first update to this release: mode 0755 (and root's, which
+    a test cannot make)."""
+    request_dir = paths.data / button.UPDATE_DIR / button.REQUEST
+    request_dir.chmod(0o755)
+    inodes = [path.stat().st_ino for path, _ in button.directories(paths)]
+    monkeypatch.setattr(_server, "current_uid", lambda: 0)
+
+    button.make_directories(ctx)
+
+    assert button.directory_problems(paths) == []
+    assert [path.stat().st_ino for path, _ in button.directories(paths)] == inodes
+
+
+def test_no_snapshot_backup_or_restore_contains_the_directories(ctx, paths):
+    (paths.data / "homeassistant").mkdir()
+    entries = _server.state_entries(paths.data)
+
+    assert "homeassistant" in entries
+    assert not [entry for entry in entries if entry.startswith(".cave/update")]
+    assert _server.touches_reserved(PurePosixPath(".cave/update/request")) == (".cave/update")
 
 
 def test_up_and_init_say_what_is_wrong_and_the_command(ctx, paths):
@@ -559,3 +633,22 @@ def test_up_makes_a_missing_directory_before_compose_would(run_cave, ctx, fake_r
     assert result.code == 0, result.err
     assert made_before_compose == [True]
     assert stat.S_IMODE(request_dir.stat().st_mode) == 0o700
+
+
+# ------------------------------------------------- apply, backup and restore wait for the check
+@pytest.mark.parametrize(
+    ("holder", "waited"),
+    [(CHECK_NAME, lock_module.CHECK_WAIT), (None, lock_module.PATIENCE)],
+    ids=["release check", "cave update"],
+)
+def test_apply_waits_for_the_release_check_and_refuses_naming_it(
+    run_cave, ctx, clock, holder, waited
+):
+    assert run_cave("init").code == 0
+
+    with Lock(ctx.paths.lock_file, "update", name=holder):
+        result = run_cave("apply")
+
+    assert result.code == 1
+    assert ("release check" if holder else "`cave update`") in result.err
+    assert waited <= clock.now < waited + 1
