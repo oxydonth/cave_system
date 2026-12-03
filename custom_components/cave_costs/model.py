@@ -477,7 +477,7 @@ def _price_steps(
         )
 
 
-def _add_base(
+def add_base(
     config: CostsConfig,
     first: date,
     end: date,
@@ -540,7 +540,7 @@ def figure(
         )
         _price_steps(config, radiator, radiator_chain.between(*window), rough, result, tz)
     if days is not None and base_share:
-        _add_base(config, days[0], days[1], rough, result, base_share)
+        add_base(config, days[0], days[1], rough, result, base_share)
     return result
 
 
