@@ -141,15 +141,9 @@ check "the alerts of this part: not healthy, then healthy again" \
     "cave-server: healthy again (token: true)")" \
   alert_titles_after "${alerts_before}"
 check "the URL's token is in no journal" equals 0 token_in_the_journal
-check "every alert of the rehearsal, in order" \
-  equals "$(printf '%s\n' \
-    "cave-server: update rolled back (token: true)" \
-    "cave-server: restore stopped half-way (token: true)" \
-    "cave-server: no backup: a restore is unfinished (token: true)" \
-    "cave-server: no backup: a restore is unfinished (token: true)" \
-    "cave-server: healthy again (token: true)" \
-    "cave-server: update rolled back (token: true)" \
-    "cave-server: the stack is not healthy (token: true)" \
-    "cave-server: healthy again (token: true)")" \
-  alert_titles_after 0
+# Every alert of the parts before is checked, in order, at the end of the part down-up, which runs
+# whenever this part does and also when a pull request skips this one; here only that none came
+# in between.
+check "no alert came between the part down-up and this part" \
+  equals "$(recall alerts-after-down-up)" echo "${alerts_before}"
 echo "The all-clear came $(( $(alerts | tail -n 1 | jq -r '.time | floor') - up_at )) s after cave up."

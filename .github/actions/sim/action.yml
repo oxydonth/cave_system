@@ -36,6 +36,17 @@ runs:
         # service, so that an update of it in compose.yaml is tested here as well.
         jq -er '.services.mosquitto.image' <<< "${merged}" > "${RUNNER_TEMP}/sim-mosquitto-image"
 
+    - name: Pull the base images and the broker, tried again when the registry fails
+      shell: bash -e {0}
+      # The build then takes its base images (pinned by digest) from the local store instead of
+      # the registry. Logged in to ghcr.io when the calling workflow did so; retried in any case
+      # (.github/actions/retry.sh).
+      run: |
+        broker=$(cat "${RUNNER_TEMP}/sim-mosquitto-image")
+        for image in $(sed -nE 's/^FROM ([^ ]+).*/\1/p' sim/Dockerfile) "${broker}"; do
+          .github/actions/retry.sh docker pull --quiet "${image}"
+        done
+
     - name: Build the image
       shell: bash -e {0}
       run: docker build -f sim/Dockerfile -t cave-sim:ci .

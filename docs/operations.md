@@ -714,8 +714,8 @@ long it took:
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost; `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), no alert. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
-| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart. |
-| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes, no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, every alert of the whole run in order. |
+| `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
+| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes, no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
 
 **How to start it**: it runs once a week, on every push to `main` and every pull request that
 changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose.yaml`,
@@ -731,11 +731,24 @@ gh run watch                                               # follow it
 each part with its outcome and duration, every failed assertion and every known finding; the
 artifact `server-rehearsal-logs` holds the machine's journals, `cave status` and the alerts.
 
-**How long it takes**: about 40 to 45 minutes in all. The watch's real-time wait is about 27 of
-them (the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows,
-the all-clear within five minutes), the restore about 4 to 6 (it waits for the watch's all-clear
-too), and everything else, every start of Home Assistant included, about 10 to 15, depending on
-how fast the runner installs QEMU. The job stops after 90 minutes.
+**When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
+pull request only when it changes a path the part tests; otherwise the part is skipped, its step
+is named `(skipped: no path it tests changed)`, and the job summary lists it as `skipped` with the
+reason. The paths are those of `tests/server/scope.py`: the `cave` script, `ops/cave_ops/cli.py`
+and every module that `cave watch` and `cave up` import, directly or through others (read from
+their imports, so a new import counts at once), `scripts/systemd/cave-watch.service` and
+`cave-watch.timer`, `scripts/provision-host.sh`, which installs them, and of the rehearsal its
+helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which starts the receiver),
+`11-watch.sh`, `known-findings.tsv`, `scope.py` itself and the workflow. A change elsewhere, to
+another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
+and the pipeline, and the watch with it on the next push to `main`.
+
+**How long it takes**: about 40 minutes in all. The watch's real-time wait is about 26 of them
+(the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
+all-clear within five minutes), the restore about 4 to 6 (it waits for the watch's all-clear too),
+and everything else, every start of Home Assistant included, about 10 to 15, depending on how fast
+the runner installs QEMU; a pull request that skips the watch takes those 15 or so. The job stops
+after 90 minutes.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line
@@ -774,7 +787,7 @@ read on 28 November 2026: 4 processors, 16 GB of memory).
 | Part | What it asserts |
 |---|---|
 | `runner and provisioning` | What the runner offers (processor, Docker, `/dev/kvm`), in the job summary. `provision-host.sh --dry-run` names Docker's repository for `arm64`. In a Debian 13 container for ARM64 the script's dry run takes the system for Debian 13, the base packages install from Debian's repository, Docker's key matches the script's fingerprint, and Docker's five packages are in Docker's `trixie` repository for `arm64` and their installation resolves. |
-| `e2e` | The same job as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list its parts): the stack check, the simulator image built and run, first-run setup, the dashboard in a browser and the scenarios on the demo. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
+| `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run and first-run setup in one job; the scenarios on the demo in two halves side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
 | `arm64` | The one check of the run: both parts succeeded. Its summary lists what the run does not cover, with the reason, and how long each step took. |
 
 **How to start it**: it runs on every push to `main`, so each release has an ARM64 result, once a
@@ -790,7 +803,7 @@ gh run watch
 
 It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge.
 
-**How long it takes**: about seven minutes, as long as the pipeline's `e2e` job. On the runner
+**How long it takes**: about as long as the pipeline's `e2e`, whose three jobs run side by side (about seven minutes while they were one job). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
 stack check took about two minutes (x86-64: about one and a half). A runner is not a Raspberry Pi:
 on a Pi's processor and an SD card or USB disk the first start takes several minutes

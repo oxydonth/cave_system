@@ -9,6 +9,20 @@
 . "$(dirname "$0")/lib.sh"
 part install
 
+# The machine's Docker, for root (the nightly update) and the service user, logs in to ghcr.io
+# with the job's token when the workflow gives it (GHCR_TOKEN; not for a pull request from a
+# fork): ghcr.io has failed anonymous pulls with "unauthorized" for a while (December 2026). It
+# is the pipeline's, not the server's: the guide's server pulls anonymously, and the token expires
+# with the job. The token goes in on standard input, never on a command line.
+log_in_to_ghcr() {
+  local user
+  for user in root cave; do
+    printf '%s\n' "${GHCR_TOKEN}" |
+      vm "sudo -u ${user} -H docker login ghcr.io --username ${GITHUB_ACTOR:-github-actions} --password-stdin" ||
+      return 1
+  done
+}
+
 # The alert receiver, as a service of its own that comes back after a reboot or a power cut. The
 # token in the URL is made here; the receiver refuses a request without it.
 start_the_alert_receiver() {
@@ -69,8 +83,12 @@ check "init recorded that the stack was not started yet (stopped on purpose)" \
   vm 'sudo test -f /var/lib/cave/.cave/stopped.json'
 check "a second init changes nothing" contains '^Nothing to do: already initialised\.$' cave init
 step "fill in .env: CAVE_ALERT_URL" set_the_alert_url
-step "pull the images (docker compose pull, as the service user)" \
-  vm 'cd /opt/cave && time sudo -u cave docker compose pull --quiet'
+if [ -n "${GHCR_TOKEN:-}" ]; then
+  # Not a step: a failed login leaves the pulls anonymous, as on a real server.
+  log_in_to_ghcr || echo "::warning::the machine's Docker could not log in to ghcr.io; its pulls stay anonymous"
+fi
+step "pull the images (docker compose pull, as the service user; tried again when the registry fails)" \
+  retried vm 'cd /opt/cave && time sudo -u cave docker compose pull --quiet'
 step "cave check" cave check
 step "cave up" cave up
 step "cave ps" cave ps
