@@ -37,7 +37,7 @@ instructions [H2 11]. Decide that knowingly.
 | Wire | Hörmann's terminals take 0.5 to 2.5 mm² [H2 3.6.1]. The Shelly's printed guide gives 0.5 to 4 mm² in its current edition [SG] and 0.2 to 2.5 mm² in an edition of 2025 [SG-2025]; the edition in your box wins. A solid conductor of 0.8 mm diameter is about 0.5 mm² (0.4 mm × 0.4 mm × π, arithmetic, not a quote): measure your red single-core wire with a caliper, and do not put a thinner one into the opener. Shelly recommends solid wire, or stranded wire with ferrules [SG-2025] | as named |
 | Tape or labels | Your wire is all red. Mark the end of each wire before you connect it: the supply has a polarity (part 4) | — |
 | A multimeter | DC volts and continuity | — |
-| A power supply for the table | **12 V DC stabilised** on the Shelly's `12V` terminal, or **24 to 48 V DC** on its `+` terminal, the ground on `Ʇ` in both cases [SG, figures II and III]. Without one, see part 3 | [SG] |
+| A power supply for the table | **12 V DC stabilised** on the Shelly's `12V` terminal, or **24 to 48 V DC** on its `+` terminal, the ground on `Ʇ` in both cases [SG-2025 figures 2 and 3]. Without one, see part 3 | [SG] |
 | A non-magnetic spacer, about 5 mm (plastic or wood) | Goes under the magnet on a steel door (part 5) | [UTC] |
 | A small surface-mounted box for the Shelly | The Shelly is for indoor use only, away from dirt and moisture, at −20 °C to 40 °C [SG]. Do not put it inside the opener's housing | [SG] |
 | Lever connectors (for example WAGO 221) | The opener's 0 V goes to the Shelly and to the contact. Hörmann's terminals take several wires ("Alle Anschlussklemmen sind mehrfach belegbar") [H2 3.6.1]; the Shelly's do not ("Do not connect multiple wires into a single terminal") [SG-2025]. So the split is made in a connector | as named |
@@ -114,8 +114,8 @@ openings, not safety; the checklist records how often it drops.
 **Before the Shelly touches the opener.** Its relay is connected to nothing, so whatever it does,
 no door moves. Power it from the table supply of part 1: with 12 V stabilised, `+` to the
 Shelly's `12V` and the ground to `Ʇ`; with 24 to 48 V, `+` to `+` and the ground to `Ʇ`
-[SG, figures II and III]. On the Shelly's row of terminals `O  I  SW  12V  L  N`, the terminal
-`L` is also `Ʇ` (ground) and `N` is also `+` (24 to 48 V) [SG figure I legend]. Leave `I` and `O`
+[SG-2025 figures 2 and 3]. On the Shelly's row of terminals `O  I  SW  12V  L  N`, the terminal
+`L` is also `Ʇ` (ground) and `N` is also `+` (24 to 48 V) [SG-2025 figure 1 and its legend]. Leave `I` and `O`
 empty.
 
 *Without a table supply* you can power it from the opener instead, after part 4.2's measurement:
@@ -221,12 +221,18 @@ Do these with the door as it is, before you change anything:
    **22, 5, 21, 20**, in the picture with the external receiver's wires (yellow, brown, white,
    green). If you see a long row of numbered terminals instead, among them 12, 13, 14, 15, 17, 20
    and 21, you have the board of the older SupraMatic E/P (manual TR10A013-A), whose section 3.4
-   connects buttons and switches to these [H1 3.3.3, 3.4]. **If it matches neither, stop**: do not guess at a board you cannot identify.
+   connects buttons and switches to these [H1 3.3.3, 3.4]. **If it matches neither, stop**: do
+   not guess at a board you cannot identify.
 4. Look where your existing wall button is connected, if there is one: on the push-button pair
    (series 2: "Ein oder mehrere Taster mit Schließerkontakten (potentialfrei) … können parallel
    angeschlossen werden" [H2 3.7.2, Bild 11]), or on 21 and 20 (the older board [H1 3.4.1]).
 5. **Measure terminal 5 against 20**, with the opener plugged in for this measurement only,
-   probes on these two terminals, nothing else touched: red probe on 5, black on 20.
+   probes on these two terminals, nothing else touched: red probe on 5, black on 20. A voltage
+   can only be measured with the plug in, which Hörmann's rule to pull the plug before all work
+   [H2 3.6] does not foresee; the terminals carry 24 V DC safety extra-low voltage [H2 13.1] and
+   the mains parts stay behind the closed housing. A probe that bridges two terminals can short
+   the supply or give an impulse, so the door is closed and someone watches it. If you would rather not measure live,
+   skip this step and power the Shelly from its own supply.
    - The older manual: "an der Klemme 5 eine Spannung von ca. + 24 V DC (gegen die Klemme 20 =
      0 V) …, wobei der insgesamt entnommene Strom an der Klemmen 5 max. 100 mA betragen darf"
      [H1 3.4.3, Hinweis].
@@ -251,12 +257,12 @@ Do these with the door as it is, before you change anything:
 
 | # | From | To | What it is | Source |
 |---|---|---|---|---|
-| 1 | Opener **5** | Shelly **N / +** | Supply + (only after the decision above) | [SG figure II], [H1 3.4.3] |
-| 2 | Opener **20** (0 V) | a lever connector, from there to Shelly **L / Ʇ** | Supply ground | [SG figure II], [H1 3.4.1] ("Klemme 20 (0 V)") |
+| 1 | Opener **5** | Shelly **N / +** | Supply + (only after the decision above) | [SG-2025 figure 2], [H1 3.4.3] |
+| 2 | Opener **20** (0 V) | a lever connector, from there to Shelly **L / Ʇ** | Supply ground | [SG-2025 figure 2], [H1 3.4.1] ("Klemme 20 (0 V)") |
 | 3 | The same lever connector | the reed contact's first wire | The contact against ground | [SG-2025] |
 | 4 | The reed contact's second wire | Shelly **SW** | The contact's input | [SG-2025] |
 | 5 | Shelly **I** and **O** | **The push-button pair** of the series 2 board (the plugs marked with the push-button's symbol), in parallel with any wall button already there | The impulse: the relay is a potential-free contact, like the button the manual connects there | [H2 3.7.2, Bild 11], [SG] |
-| — | Shelly **12V** | nothing | Only for a 12 V supply | [SG figure III] |
+| — | Shelly **12V** | nothing | Only for a 12 V supply | [SG-2025 figure 3] |
 
 Notes:
 
@@ -264,7 +270,7 @@ Notes:
   which only connects its two terminals; the pair itself is marked `−` and `+` because an
   illuminated button (IT 1b) takes its light from it [H2 Bild 11]. The voltage across `I` and `O`
   must not exceed 30 V DC [SG-2025], [SG] (switching rating 30 V DC).
-- **The supply has a polarity**: `+` to `N / +`, ground to `L / Ʇ` [SG figure II]. Shelly's
+- **The supply has a polarity**: `+` to `N / +`, ground to `L / Ʇ` [SG-2025 figure 2]. Shelly's
   documents do not say whether the device survives it reversed. With one colour of wire, the
   labels of part 1 decide: check twice.
 - **Terminals 21 and 20 instead of the push-button pair: not confirmed for series 2.** In the
@@ -400,8 +406,8 @@ through its VPN as at home is a line of the checklist.
 
 **The helper for the phone app's Wi-Fi connection.** The app's sensor for the Wi-Fi network:
 on Android **Wi-Fi Connection**, `sensor.<phone>_wifi_connection` (the network's name), on iOS
-**SSID**, `sensor.<phone>_ssid`; "When off Wi-Fi, this sensor will report Not Connected"
-[HA-APP]. Most Android sensors are off until you switch them on in the app: **Settings**,
+**SSID**, `sensor.<phone>_ssid`, of which the documentation says "When off Wi-Fi, this sensor will
+report Not Connected" [HA-APP]. Most Android sensors are off until you switch them on in the app: **Settings**,
 **Companion app**, **Manage sensors** [HA-APP]. Then, in Home Assistant, **Settings**,
 **Devices & services**, **Helpers**, **Create helper**, **Template**, **Binary sensor**, with a
 state template that names that one sensor and nothing else, your network's name in place of
