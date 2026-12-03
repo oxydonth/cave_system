@@ -111,7 +111,9 @@ class Home:
         state = found["state"]
         if found["family"] == "fritz":
             return state["target_temperature"]
-        if state.get("system_mode") == "off":
+        # Sonoff: system_mode off. Bosch BTH-RA: operating_mode pause, from which Home Assistant's
+        # climate mode off comes (sim/cave_sim/zigbee/devices.py, BoschTrv).
+        if state.get("system_mode") == "off" or state.get("operating_mode") == "pause":
             return "off"
         return state["occupied_heating_setpoint"]
 
