@@ -348,6 +348,154 @@ def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> Non
     assert closing.startswith(quoted.group(1))
 
 
+# --- the garage door's guide against cave_garage (work package 23)
+
+GARAGE = ROOT / "custom_components" / "cave_garage"
+# Where the documents quote what cave_garage says, and the part of each that is about the door.
+GARAGE_DOCUMENTS: dict[str, tuple[str, str] | None] = {
+    "docs/garage-door.md": None,
+    "docs/hardware-acceptance.md": ("## 7. The garage door", "\n## "),
+    "docs/dashboard-and-notifications.md": (
+        "**The garage door**",
+        "**A home with FRITZ! thermostats only**",
+    ),
+}
+# A quote is one of the system's messages when it starts so; the guide also quotes Hörmann and
+# Shelly, in German and English, and those quotes are sourced, not checked here.
+MESSAGE_STARTS = (
+    "The garage door",
+    "The Shelly",
+    "An arrival",
+    "An impulse",
+    "The contact",
+    "The command",
+    "No phone",
+    "After a start",
+    "Until a person",
+    "Home Assistant is still",
+    "Closing is not",
+)
+GARAGE_ENTITY = re.compile(r"\b(?:cover|switch|binary_sensor|button)\.cave_garage_\w+")
+
+
+def garage_part(path: str) -> str:
+    """The part of a document that is about the garage door: from its start to its end, or the
+    whole document."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    bounds = GARAGE_DOCUMENTS[path]
+    if bounds is None:
+        return text
+    start, end = bounds
+    _, found, rest = text.partition(start)
+    assert found, f"{path} has no {start!r}"
+    assert end in rest, f"{path} has no {end!r} after {start!r}"
+    return found + rest.split(end, 1)[0]
+
+
+def quoted_messages(text: str) -> list[str]:
+    """The system's messages quoted in prose ("…"), across line breaks, outside code."""
+    prose, _ = split_document(text)
+    joined = " ".join(line.strip() for _, line in prose)
+    return [q for q in re.findall(r'"([^"]+)"', joined) if q.startswith(MESSAGE_STARTS)]
+
+
+def message_pieces(quote: str) -> list[str]:
+    """The literal pieces of a quoted message: an ellipsis stands for a time, a number or the
+    details the code fills in."""
+    pieces = [piece.strip() for piece in re.split(r"\(…\)|…", quote)]
+    return [piece for piece in pieces if len(piece) >= 8]
+
+
+def string_constants(path: Path) -> list[str]:
+    """Every string literal of a Python file, the literal parts of f-strings included, with
+    adjacent literals joined as Python joins them."""
+    import ast
+
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def garage_texts() -> list[str]:
+    import json
+
+    texts = string_constants(GARAGE / "logic.py") + string_constants(GARAGE / "runtime.py")
+
+    def strings(value: object) -> None:
+        if isinstance(value, str):
+            texts.extend(re.split(r"\{[a-z_]+\}", value))
+        elif isinstance(value, dict):
+            for item in value.values():
+                strings(item)
+
+    strings(json.loads((GARAGE / "translations" / "en.json").read_text(encoding="utf-8")))
+    return texts
+
+
+def missing_pieces(quotes: list[str], texts: list[str]) -> list[str]:
+    return [
+        f"{piece!r} (from {quote!r})"
+        for quote in quotes
+        for piece in message_pieces(quote)
+        if not any(piece in text for text in texts)
+    ]
+
+
+def test_the_garage_documents_quote_cave_garages_messages_as_they_are() -> None:
+    """Every message of the garage door that the guide, the checklist and the notifications page
+    quote is one that cave_garage writes, piece by piece around the parts it fills in."""
+    texts = garage_texts()
+    found = 0
+    problems: list[str] = []
+    for path in GARAGE_DOCUMENTS:
+        quotes = quoted_messages(garage_part(path))
+        found += len(quotes)
+        problems += [f"{path}: {problem}" for problem in missing_pieces(quotes, texts)]
+    assert not problems, "\n" + "\n".join(problems)
+    assert found >= 15, found
+
+
+def test_the_garage_documents_name_cave_garages_entities() -> None:
+    """Every entity of the garage door a document names is one of concept section 13.5."""
+    const = (GARAGE / "const.py").read_text(encoding="utf-8")
+    entities = set(re.findall(r'_ENTITY: Final = "([^"]+)"', const))
+    assert len(entities) == 4, entities
+    named: set[str] = set()
+    for path in GARAGE_DOCUMENTS:
+        named |= set(GARAGE_ENTITY.findall(garage_part(path)))
+    assert named, "no entity of cave_garage is named"
+    assert named <= entities, sorted(named - entities)
+
+
+def test_the_garage_guides_files_are_valid() -> None:
+    """Each garage.yaml of the guide passes the validator that `./cave apply` runs, and is one
+    for a door without a light barrier, which is how a real door starts (rule G9)."""
+    import yaml
+
+    from custom_components.cave_garage import schema
+
+    blocks = yaml_blocks((ROOT / "docs" / "garage-door.md").read_text(encoding="utf-8"))
+    assert len(blocks) == 2
+    for block in blocks:
+        config = schema.parse(yaml.safe_load(block))
+        assert config.light_barrier is False
+        assert config.phones
+    assert schema.parse(yaml.safe_load(blocks[1])).arrival is not None
+
+
+def test_the_garage_checks_find_what_is_wrong() -> None:
+    texts = ["The garage door was opened because a phone arrived home (", "). This system "]
+    good = ["The garage door was opened because a phone arrived home (…). This system"]
+    assert missing_pieces(good, texts) == []
+    bad = ["The garage door was opened because the phone came home (…)."]
+    assert len(missing_pieces(bad, texts)) == 1
+    text = 'Say "The Shelly is\ngone", not `"The Shelly x"`, and "Das Tor".\n'
+    assert quoted_messages(text) == ["The Shelly is gone"]
+
+
 def test_yaml_blocks_are_found_whole() -> None:
     text = "x\n```yaml\na: 1\nb: 2\n```\n\n```sh\nls\n```\n```yaml\nc: 3\n```\n"
     assert yaml_blocks(text) == ["a: 1\nb: 2\n", "c: 3\n"]
