@@ -101,7 +101,8 @@ Asks the server for a check now, for a dashboard and the phone app.
 - refused at once, without writing a request, while the release file is missing or says that
   the button is not set up, with the command that sets it up;
 - otherwise writes the request and waits up to 60 seconds until the server names it in the last
-  request. Accepted: the action returns, and the entry shows the progress from then on, the
+  request, and up to 150 seconds more while the server runs a check, which it finishes before it
+  takes the next request. Accepted: the action returns, and the entry shows the progress from then on, the
   server's notification at the end. Refused: the action fails with the server's reason. Not
   taken: the request is withdrawn, so that nothing will be installed, and the action fails
   naming the path unit `cave-update-request.path` and
@@ -111,6 +112,8 @@ Asks the server for a check now, for a dashboard and the phone app.
 During the update's switch Home Assistant is stopped; the new release, once started, reads the
 release file and shows the stage `starting`. After a rollback the previous release shows the
 stage `rolling-back`, then the failed release in the summary and no longer as the latest.
+A request the server's run did not finish, because it was killed or the power failed, ends
+`interrupted` when the server's recovery runs; the summary says so, and Install is possible again.
 
 At every start the integration removes a `request.json` older than 10 minutes, which the server
 would refuse anyway, so that a request left behind by a restart never blocks Install.

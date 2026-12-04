@@ -29,6 +29,9 @@ this file, because ``--import-mode=importlib`` does not allow it. Later work pac
 ``alert_endpoint``
     A local HTTP receiver for ``CAVE_ALERT_URL`` (``AlertEndpoint``): ``url``, ``mode`` (``ok``,
     ``error``, ``hang``, ``redirect``), ``refusing_url``, and ``received``.
+``deep_tree``
+    ``deep_tree(top)`` makes a directory deeper than Python can recurse, with few descriptors
+    allowed for the rest of the test.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ import io
 import json
 import os
 import re
+import resource
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -161,6 +165,41 @@ def no_systemd() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_update_button, "has_systemd", lambda: False)
         yield
+
+
+DEEP_TREE = 1200
+"""Levels of ``deep_tree``: more than Python's recursion limit (1000) allows, and few enough
+that making it takes no more than a second or two on a Mac, which slows down with every level."""
+FEW_DESCRIPTORS = 256
+
+
+@pytest.fixture
+def deep_tree() -> Iterator[Callable[[Path], None]]:
+    """``deep_tree(top)`` makes the directory ``top`` with ``DEEP_TREE`` levels of directories
+    below it and a file at the bottom, through descriptors, because its path is far longer than a
+    path may be: a tree the Home Assistant container can make. Until the test ends this process
+    may open at most ``FEW_DESCRIPTORS`` descriptors, so that a removal that holds one for each
+    level fails here as it would on a server with a low limit."""
+
+    def make(top: Path) -> None:
+        os.mkdir(top)
+        fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for _ in range(DEEP_TREE):
+                os.mkdir("d", dir_fd=fd)
+                inner = os.open("d", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+                os.close(fd)
+                fd = inner
+            os.close(os.open("bottom", os.O_WRONLY | os.O_CREAT, 0o644, dir_fd=fd))
+        finally:
+            os.close(fd)
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (FEW_DESCRIPTORS, hard))
+    try:
+        yield make
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 @pytest.fixture

@@ -401,13 +401,16 @@ nightly update's messages do, and so also to the phone when a notify service is 
   the command that sets it up, once per installed release. Settings › Repairs shows the same as a
   repair, which goes away by itself once the server is provisioned.
 * **A check notifies nothing.** The entry's summary says what it found ("Checked at …"), or that
-  the server was busy or the check failed.
+  the server was busy, the check failed or it was interrupted.
+* **A request cut off** by a kill or a power cut notifies nothing either: the entry's summary says
+  `Install of v… at … was interrupted` once the server's recovery has run, and Install can be
+  pressed again.
 
 An Install or a check that Home Assistant or the server refuses at once is an error in the dialog
 where it was pressed, not a notification: while an update runs or a request waits, within the
 minute after a check, when nothing is newer, or when the button is not set up. An Install that the
-server does not take within 60 seconds fails the same way, with the message that names its path
-unit, and nothing is installed later.
+server does not take within 60 seconds (150 more while the server runs a check) fails the same way,
+with the message that names its path unit, and nothing is installed later.
 
 ### The reading reminder of the costs
 

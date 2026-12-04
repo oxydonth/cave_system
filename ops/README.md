@@ -140,6 +140,9 @@ runs anything, and ends after 90 seconds at most), and `--request`, which only
 `cave-update-request.service` runs as root, for the request Home Assistant left (concept section
 4.6, "Taking a request"). Both write the release file at their start, at each stage and at their
 end, as every run that holds the lock does; a failed write is a warning and changes no outcome.
+A request run holds `CAVE_DATA/.cave/ops/request-run.lock` (an `flock`) for its whole life, so
+that `--recover` can tell a request a kill or a power cut left under way, which it ends as
+`interrupted`, from one that waits for the lock.
 
 ## Recipes
 

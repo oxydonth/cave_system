@@ -106,6 +106,12 @@ WITH_KEYS = (
         (request(release="v2026.13.03.1"), "its release was not a whole release tag"),
         (request(release="main"), "its release was not a whole release tag"),
         (request(release="--force"), "its release was not a whole release tag"),
+        # Digits of other scripts, which ``\d`` and ``int`` would take (review N5).
+        (
+            request(release="v\uff12\uff10\uff12\uff16.12.03.2"),
+            "its release was not a whole release tag",
+        ),
+        (request(release="v2026.12.03.2\u0662"), "its release was not a whole release tag"),
         (request(release=None), "its release was not a whole release tag"),
         (request(kind="check"), "a check names no release"),
         (request(id=ID.upper()), "its id was not 32 lower-case hexadecimal characters"),
@@ -146,23 +152,44 @@ def test_a_refusal_never_repeats_the_content():
     assert (refused.value.id, refused.value.kind, refused.value.release) == (ID, "install", RELEASE)
 
 
-def test_an_id_is_taken_once_within_ten_minutes():
+def test_an_id_is_taken_once_within_eleven_minutes():
     memory = button.Memory()
     button.parse_request(request(kind="check", release=None), NOW, memory)
 
-    with pytest.raises(button.Refused, match="its id was taken in the last 10 minutes"):
+    with pytest.raises(button.Refused, match="its id was taken in the last 11 minutes"):
         button.parse_request(request(requested_at=button.iso(NOW + 540)), NOW + 540, memory)
     # An id is remembered even when a later rule refuses its request.
     other = "1" * 32
     with pytest.raises(button.Refused, match="older than 10 minutes"):
         button.parse_request(request(id=other, requested_at=button.iso(NOW - 700)), NOW, memory)
     assert other in memory.taken
-    # After ten minutes it is forgotten, and the record does not grow: a request with it would
+    # After eleven minutes it is forgotten, and the record does not grow: a request with it would
     # be refused by its age anyway.
-    later = NOW + 660
+    later = NOW + 661
     button.parse_request(request(id="4" * 32, requested_at=button.iso(later)), later, memory)
     assert memory.taken == {"4" * 32: later}
     button.parse_request(request(requested_at=button.iso(later)), later, memory)
+
+
+@pytest.mark.parametrize(
+    ("after", "rule"),
+    [
+        (601, "its id was taken in the last 11 minutes"),
+        (660, "its id was taken in the last 11 minutes"),
+        (661, "it was older than 10 minutes"),
+    ],
+)
+def test_a_request_a_minute_ahead_is_not_taken_twice(after, rule):
+    """Review N2: a request whose time is a minute ahead is young enough until 11 minutes after
+    it was taken; with its id kept for 10, the same bytes were taken again at 601 seconds."""
+    memory = button.Memory()
+    ahead = request(requested_at=button.iso(NOW + 60))
+    button.parse_request(ahead, NOW, memory)
+
+    with pytest.raises(button.Refused) as refused:
+        button.parse_request(ahead, NOW + after, memory)
+
+    assert refused.value.rule == rule
 
 
 def test_an_install_comes_at_most_every_five_minutes_after_the_last_accepted_one():
@@ -344,6 +371,66 @@ def test_what_a_killed_run_left_in_taken_is_cleared_first(ctx, paths):
 
     assert button.take_request(ctx) is None
     assert os.listdir(button.taken_dir(ctx)) == []
+
+
+def test_a_tree_deeper_than_python_can_recurse_is_taken_and_removed(ctx, paths, deep_tree):
+    """Review N1: ``shutil.rmtree`` raised ``RecursionError`` (Python 3.11) or ran out of
+    descriptors (3.14) on such a tree, and then every later run failed on the leftover."""
+    deep_tree(request_path(paths))
+
+    taken = button.take_request(ctx)
+
+    assert taken == button.Taken(None, "a directory")
+    assert os.listdir(button.taken_dir(ctx)) == []
+
+
+def _writable_again(folder):
+    for directory, _, _ in os.walk(folder):
+        os.chmod(directory, 0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes what it may not write")
+def test_a_leftover_that_cannot_be_removed_stops_neither_the_rest_nor_the_next_request(
+    ctx, paths, journal
+):
+    """Review N1: a leftover is said, without the names the container chose, and left; the
+    others go, and the request is taken."""
+    folder = button.taken_dir(ctx)
+    stuck = folder / "request-1"
+    (stuck / "secret-name").mkdir(parents=True)
+    (folder / "request-2").write_text("old")
+    stuck.chmod(0o500)
+    request_path(paths).write_bytes(b'{"format": 1}')
+    try:
+        taken = button.take_request(ctx)
+    finally:
+        _writable_again(folder)
+
+    assert taken == button.Taken(b'{"format": 1}')
+    assert os.listdir(folder) == ["request-1"]
+    assert journal == [
+        "cave update: What was taken could not all be removed (Permission denied); it is left in "
+        f"{folder}, and the next request tries again."
+    ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes what it may not write")
+def test_a_taken_tree_that_cannot_be_removed_is_still_judged(ctx, paths, journal):
+    """Review N1: what was taken is judged although it could not all be removed."""
+    inner = request_path(paths) / "inner"
+    (inner / "deeper").mkdir(parents=True)
+    inner.chmod(0o500)
+    try:
+        taken = button.take_request(ctx)
+    finally:
+        _writable_again(button.taken_dir(ctx))
+
+    assert taken == button.Taken(None, "a directory")
+    assert len(journal) == 1
+    assert "could not all be removed (Permission denied)" in journal[0]
+    assert "inner" not in journal[0]
+    assert "deeper" not in journal[0]
+    assert os.listdir(button.taken_dir(ctx)) != []
 
 
 # ----------------------------------------------------------------------------- the directories

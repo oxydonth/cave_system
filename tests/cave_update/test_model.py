@@ -110,6 +110,8 @@ def test_a_complete_release_file_is_read_with_every_key() -> None:
         (json.dumps(release_data(button={"state": "fine"})).encode(), "incomplete"),
         (json.dumps(release_data(installed="main")).encode(), "incomplete"),
         (json.dumps(release_data(latest="v2026.12.03.2\n")).encode(), "incomplete"),
+        # Digits of another script, which ``\d`` would take (review N5).
+        (json.dumps(release_data(latest="v2026.12.03.2\u0662")).encode(), "incomplete"),
         (json.dumps(release_data(notes=[1])).encode(), "incomplete"),
         (json.dumps(release_data(notes_url=None)).encode(), "incomplete"),
         (json.dumps(release_data(failed=["v2026.12.03.3"])).encode(), "incomplete"),
@@ -309,6 +311,38 @@ def test_a_run_unchanged_for_five_hours_has_ended_without_a_word() -> None:
 def test_an_accepted_install_older_than_five_hours_has_ended() -> None:
     files = model.Files(release(), last=last(taken=(NOW - timedelta(hours=6)).isoformat()))
     assert model.update_running(files, model.Memory(), NOW) is False
+
+
+def test_an_interrupted_install_has_ended_at_once_and_says_so() -> None:
+    """Review N3: the server's ``--recover`` ends a request a kill left ``accepted``; Install is
+    possible again at once, not after five hours."""
+    ended = (NOW - timedelta(minutes=1)).isoformat()
+    files = model.Files(release(), last=last(outcome="interrupted", ended=ended))
+    memory = model.Memory()
+    assert model.update_running(files, memory, NOW) is False
+    assert model.in_progress(files, memory, NOW) is False
+    assert model.summary(files, memory, NOW, utc) == (
+        "Automatic updates at night. Install of v2026.12.03.2 at 09:59 was interrupted: press "
+        "Install again if it is still offered."
+    )
+
+
+def test_an_interrupted_check_answers_an_own_check_and_says_so() -> None:
+    ended = NOW - timedelta(seconds=30)
+    memory = model.Memory(pending_check="e" * 32, check_written=NOW - timedelta(minutes=2))
+    files = model.Files(
+        release(),
+        last=last(
+            id="e" * 32, kind="check", release=None, outcome="interrupted", ended=ended.isoformat()
+        ),
+    )
+    model.remember(files, memory, NOW)
+    assert memory.pending_check is None
+    assert model.check_under_way(files, memory, NOW) is False
+    assert model.next_check(files, memory) == ended + timedelta(minutes=1)
+    assert model.summary(files, memory, NOW, utc) == (
+        "Automatic updates at night. Check at 09:59 was interrupted."
+    )
 
 
 # --- the check's spacing ----------------------------------------------------------------------

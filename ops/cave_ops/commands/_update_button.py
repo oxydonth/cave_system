@@ -26,11 +26,11 @@ fixed words, never with the content.
 from __future__ import annotations
 
 import datetime
+import fcntl
 import json
 import os
 import pwd
 import re
-import shutil
 import stat
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -78,15 +78,23 @@ NOTE_LENGTH = 120
 REQUEST_MAX = 1024
 REQUEST_MAX_AGE = 600.0
 REQUEST_MAX_AHEAD = 60.0
-ID_MEMORY = 600.0
+ID_MEMORY = REQUEST_MAX_AGE + REQUEST_MAX_AHEAD
+"""How long an id is remembered: a request whose time is a minute ahead is not too old until 11
+minutes after it was taken, so an id kept for 10 would let its request be taken twice."""
 INSTALL_SPACING = 300.0
 CHECK_SPACING = 60.0
 NESTING_MAX = 16
 REQUEST_KEYS = ("format", "kind", "release", "id", "requested_at", "user")
-_TAG = re.compile(r"v\d{4}\.\d{2}\.\d{2}\.[1-9]\d*")
+_TAG = re.compile(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*")
 _HEX32 = re.compile(r"[0-9a-f]{32}")
 TAKEN = "taken"
+TREE = "tree-"
+"""The start of the name a directory gets in ``taken/`` when it is moved up out of a taken tree."""
 MEMORY_FILE = "requests.json"
+RUN_FILE = "request-run.lock"
+"""``CAVE_DATA/.cave/ops/request-run.lock``: its ``flock`` is held by a request run for its whole
+life, and the kernel lets go of it however the run ends, a kill or a power cut included."""
+RUN_RETRY = 0.05
 NOTIFIED_FILE = "button.json"
 
 
@@ -613,23 +621,62 @@ def taken_dir(ctx: Context) -> Path:
 
 
 def _remove_at(name: str, directory: int) -> None:
-    """Remove ``name`` in ``directory``: a directory with all it holds, through descriptors and
-    following no link; anything else by unlinking it (a link, not what it points to)."""
-    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    if stat.S_ISDIR(info.st_mode):
-        shutil.rmtree(name, dir_fd=directory)
-    else:
-        os.unlink(name, dir_fd=directory)
+    """Remove ``name`` in ``directory`` (``taken/``) through descriptors, following no link and
+    without recursion: anything but a directory is unlinked (a link, not what it points to); a
+    directory's own directories are first moved up into ``directory``, under names of their own,
+    and removed in turn. So a tree as deep as the container cares to make costs at most three
+    descriptors and no recursion (``shutil.rmtree`` raises ``RecursionError`` on Python 3.11 and
+    runs out of descriptors on 3.14)."""
+    stamp = time.time_ns()
+    pending = [name]
+    moved = 0
+    while pending:
+        current = pending.pop()
+        info = os.stat(current, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode):
+            os.unlink(current, dir_fd=directory)
+            continue
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(current, flags, dir_fd=directory)
+        try:
+            for entry in os.listdir(fd):
+                if stat.S_ISDIR(os.stat(entry, dir_fd=fd, follow_symlinks=False).st_mode):
+                    moved += 1
+                    hoisted = f"{TREE}{stamp}-{moved}"
+                    os.rename(entry, hoisted, src_dir_fd=fd, dst_dir_fd=directory)
+                    pending.append(hoisted)
+                else:
+                    os.unlink(entry, dir_fd=fd)
+        finally:
+            os.close(fd)
+        os.rmdir(current, dir_fd=directory)
+
+
+def _remove_or_leave(ctx: Context, name: str, directory: int) -> None:
+    """``_remove_at``; what cannot be removed now is said and left for the next run. The names in
+    ``taken/`` are unique, so a leftover never stands in the way of the next request. The error
+    is said without its file name, which the container chose."""
+    try:
+        _remove_at(name, directory)
+    except OSError as error:
+        reason = os.strerror(error.errno) if error.errno else type(error).__name__
+        message = (
+            f"What was taken could not all be removed ({reason}); it is left in "
+            f"{taken_dir(ctx)}, and the next request tries again."
+        )
+        ctx.warn(message)
+        ctx.journal(f"cave update: {message}")
 
 
 def clear_taken(ctx: Context) -> None:
-    """Remove whatever a request service that was killed left in ``taken/``."""
+    """Remove whatever an earlier run left in ``taken/``: a request service that was killed, or a
+    removal that failed. One entry that cannot be removed stops neither the others nor the run."""
     folder = taken_dir(ctx)
     if not folder.is_dir():
         return
     with _opened(folder.parent, (TAKEN,)) as directory:
         for name in os.listdir(directory):
-            _remove_at(name, directory)
+            _remove_or_leave(ctx, name, directory)
 
 
 def take_request(ctx: Context) -> Taken | None:
@@ -674,7 +721,32 @@ def take_request(ctx: Context) -> Taken | None:
             finally:
                 os.close(fd)
         finally:
-            _remove_at(name, target)
+            _remove_or_leave(ctx, name, target)
+
+
+@contextmanager
+def request_run(ctx: Context, *, wait: float) -> Iterator[bool]:
+    """Hold the ``flock`` of ``RUN_FILE`` while the block runs; whether it was taken within
+    ``wait`` seconds. A request run holds it for its whole life; ``--recover`` takes it for an
+    instant to know that no request run is alive (``end_interrupted_request`` in ``update``)."""
+    path = ctx.paths.data / ".cave" / "ops" / RUN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        deadline = ctx.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if ctx.monotonic() < deadline:
+                    ctx.sleep(RUN_RETRY)
+                    continue
+                yield False
+            else:
+                yield True
+            return
+    finally:
+        os.close(fd)
 
 
 # ------------------------------------------------------------------------ checking a request
@@ -857,7 +929,7 @@ def parse_request(taken: Taken, now: float, memory: Memory) -> Request:
     known = {"id": request_id, "kind": kind, "release": release}
     memory.forget_old(now)
     if request_id in memory.taken:
-        raise Refused("its id was taken in the last 10 minutes", **known)
+        raise Refused("its id was taken in the last 11 minutes", **known)
     memory.taken[request_id] = now
     requested_at = value["requested_at"]
     moment = _when(requested_at) if isinstance(requested_at, str) else None

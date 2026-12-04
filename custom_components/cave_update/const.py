@@ -25,5 +25,9 @@ BUSY_READ_INTERVAL: Final = timedelta(seconds=5)
 # How long Install waits for the server to take its request, and how often it looks, in seconds.
 TAKE_TIMEOUT: Final = 60.0
 TAKE_POLL: Final = 1.0
+# How much longer Install waits while the server runs a check, in seconds: the request service
+# takes the next request only once the check has ended, and the check's unit ends it after two
+# minutes at most (the server waits 150 seconds for it).
+CHECK_TAKE_WAIT: Final = 150.0
 
 ISSUE_NOT_SET_UP: Final = "button_not_set_up"

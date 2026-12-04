@@ -29,6 +29,7 @@ from homeassistant.util import dt as dt_util
 from . import model
 from .const import (
     BUSY_READ_INTERVAL,
+    CHECK_TAKE_WAIT,
     DOMAIN,
     ISSUE_NOT_SET_UP,
     PATH_UNIT,
@@ -217,7 +218,8 @@ class UpdateRuntime:
 
     async def async_install(self, user: str | None) -> None:
         """Install (concept 4.6): write the request for the release shown and wait up to 60
-        seconds until the last request names it; withdraw it if the server did not take it."""
+        seconds until the last request names it, longer while the server runs a check; withdraw
+        it if the server did not take it."""
         shown = self.files.release.latest if self.files.release is not None else None
         async with self._write_lock:
             files = await self.async_refresh()
@@ -268,12 +270,21 @@ class UpdateRuntime:
             raise refusal("refused", message=last.message or "no reason given")
 
     async def _await_answer(self, ident: str) -> model.LastRequest | None:
-        """Wait up to ``TAKE_TIMEOUT`` seconds for the last request to name ``ident``."""
-        for _ in range(max(1, math.ceil(TAKE_TIMEOUT / TAKE_POLL))):
+        """Wait up to ``TAKE_TIMEOUT`` seconds for the last request to name ``ident``. A look
+        while the server runs a check does not count, for up to ``CHECK_TAKE_WAIT`` seconds: the
+        request service takes the next request only once the check has ended."""
+        left = max(1, math.ceil(TAKE_TIMEOUT / TAKE_POLL))
+        during_check = math.ceil(CHECK_TAKE_WAIT / TAKE_POLL)
+        while left > 0:
             await asyncio.sleep(TAKE_POLL)
-            last = (await self.async_refresh()).last
+            files = await self.async_refresh()
+            last = files.last
             if last is not None and last.id == ident:
                 return last
+            if during_check > 0 and model.check_under_way(files, self.memory, self.now()):
+                during_check -= 1
+            else:
+                left -= 1
         return None
 
     async def async_check(self, user: str | None) -> None:

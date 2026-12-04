@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Final
 
 FORMAT: Final = 1
-TAG: Final = re.compile(r"v\d{4}\.\d{2}\.\d{2}\.[1-9]\d*")
+TAG: Final = re.compile(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*")
 HEX32: Final = re.compile(r"[0-9a-f]{32}")
 
 BUTTON_STATES: Final = (
@@ -55,7 +55,7 @@ STAGE_PERCENT: Final = {
 WAITING: Final = "waiting"
 """The stage of an install request that waits to be taken or for the lock: 0 percent."""
 CHECKING: Final = "checking"
-CHECK_FINAL: Final = ("checked", "busy", "failed", "refused")
+CHECK_FINAL: Final = ("checked", "busy", "failed", "refused", "interrupted")
 
 STALE: Final = timedelta(hours=5)
 """A run, an accepted install or a check that has not changed for longer has ended without a
@@ -639,6 +639,8 @@ def _check_text(last: LastRequest, release: Release | None, now: datetime, when:
         return f"Check at {when}: the server was busy, try again later."
     if last.outcome == "failed":
         return f"Check at {when} failed: {last.message}".rstrip(": ")
+    if last.outcome == "interrupted":
+        return f"Check at {when} was interrupted."
     return None
 
 
@@ -658,6 +660,8 @@ def _install_text(
         "rolled-back": f"Install of {name} at {when} failed and was rolled back.",
         "broken": f"Install of {name} at {when} failed and the way back did not end healthy: "
         "see the notification.",
+        "interrupted": f"Install of {name} at {when} was interrupted: press Install again if it "
+        "is still offered.",
     }
     found = texts.get(last.outcome)
     return found.strip() if found else None

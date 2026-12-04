@@ -15,6 +15,7 @@
 # 5. The path unit stopped: Install fails after 60 seconds and leaves nothing behind.
 # 6. Install of release 6, which does not become healthy: rolled back.
 # 7. Install of release 7, stopped in its switch with `systemctl stop`: rolled back.
+# 8. A request run cut off: the last request as a kill leaves it, ended by the boot's recovery.
 #
 # The spacing of 5 minutes between installs is the server's own: the refusals of scenarios 3 to 5
 # lie between the first two installs, and the part waits only for what is left of it, if anything.
@@ -74,7 +75,7 @@ last_says() {
 # The last request has its final outcome.
 last_ended() {
   case "$(last_field .outcome 2> /dev/null)" in
-    installed | rolled-back | broken | not-updated | refused) return 0 ;;
+    installed | rolled-back | broken | not-updated | refused | interrupted) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -126,6 +127,15 @@ runs_after_a_while() {
 
 checkout() {
   vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
+}
+
+# The last request as a request run leaves it when it is killed while it waits for the lock:
+# accepted, waiting, not ended. Written as the service user, who owns the directory.
+cut_off_request() {
+  last_request |
+    jq -c '.outcome = "accepted" | .waiting = "a backup" | .ended = null | .message = "Accepted."' |
+    vm "sudo -u cave tee ${STATUS}/.cut-off.json > /dev/null &&
+        sudo -u cave mv ${STATUS}/.cut-off.json ${STATUS}/last-request.json"
 }
 
 # ---------------------------------------------------------------------------- Home Assistant
@@ -369,6 +379,9 @@ check "a link to /etc/shadow" refused 'it was a symbolic link, not a regular fil
 check "a FIFO" refused 'it was a FIFO, not a regular file' put_in_ha 'mkfifo .forged && mv .forged request.json'
 check "a directory with a file in it" refused 'it was a directory, not a regular file' \
   put_in_ha "mkdir .forged && echo '${MARKER}' > .forged/request.json && mv .forged request.json"
+check "a directory 1500 levels deep, deeper than Python recurses" \
+  refused 'it was a directory, not a regular file' \
+  put_in_ha 'mkdir .forged && cd .forged && i=0 && while [ $i -lt 1500 ]; do mkdir d && cd d; i=$((i + 1)); done && cd /cave/update/request && mv .forged request.json'
 check "--force as the release" refused 'its release was not a whole release tag' \
   put_file "$(request_text --force "$(new_id)")"
 # Still within the 5 minutes, the spacing comes first; after them, release 1 is not newer.
@@ -377,11 +390,12 @@ check "release 1 as the release" \
   put_file "$(request_text "$(recall tag1)" "${id_1}")"
 check "requested_at 11 minutes old" refused 'it was older than 10 minutes' \
   put_file "$(request_text "$(recall tag5)" "$(new_id)" 660)"
-check "an id used twice" refused 'its id was taken in the last 10 minutes' \
+check "an id used twice" refused 'its id was taken in the last 11 minutes' \
   put_file "$(request_text "$(recall tag5)" "${id_1}")"
 check "mknod in the container fails: it has no CAP_MKNOD" \
   contains 'Operation not permitted' put_in_ha 'mknod request.json c 1 3'
 check "and left nothing" equals "" requests_left
+check "nothing is left in taken/ either" equals "" vm "sudo ls -A ${DATA}/.cave/ops/taken"
 check "a character device placed by root on the server is refused without the service blocking" \
   refused 'it was a character device, not a regular file' vm "sudo mknod ${REQUESTS}/request.json c 1 3"
 check "the request service is not left running" \
@@ -482,6 +496,23 @@ check "Home Assistant is back on release 5, with nothing to offer" \
 check "the part's alerts: two rollbacks" \
   equals "$(printf '%s\n' "cave-server: update rolled back (token: true)" "cave-server: update rolled back (token: true)")" \
   alert_titles_after "${alerts_before}"
+
+# --- 8. A request run cut off
+started_8=$(machine_time)
+step "the last request as a request run killed while it waited for the lock leaves it" \
+  cut_off_request
+check "Home Assistant shows the install under way" wait_until 60 2 ha_shows in_progress true
+step "the boot's recovery: systemctl start cave-recover.service" \
+  vm 'sudo systemctl start cave-recover.service'
+check "the last request says interrupted" equals "install interrupted" last_field '"\(.kind) \(.outcome)"'
+check "the recovery said so in the journal" \
+  contains '^cave update: request [0-9a-f]{32}: interrupted\. The request service was stopped before it ended' \
+  vm "sudo journalctl -u cave-recover.service --since @${started_8} -o cat --no-pager"
+check "Home Assistant no longer shows it under way" wait_until 30 2 ha_shows in_progress false
+check "and its summary says so" \
+  wait_until 30 2 contains "Install of $(recall tag7) at [0-9:]+ was interrupted: press Install again if it is still offered\." \
+  ha_attribute release_summary
+
 step "CAVE_AUTO_UPDATE in .env as it was" set_auto_update "$(recall auto-update)"
 check "cave status exits 0" exits 0 cave status
 check "the service user can apply" exits 0 cave apply

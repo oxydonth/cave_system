@@ -63,10 +63,12 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 @pytest.fixture
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock) -> FakeServer:
     """The two directories, with nothing in them, where the integration looks for them; and
-    Install's 60 seconds shortened to a fraction of a second."""
+    Install's 60 seconds, and its 150 more while the server runs a check, shortened to fractions of
+    a second."""
     fake = FakeServer(tmp_path / "update", clock)
     monkeypatch.setattr(custom_components.cave_update, "STATUS_DIR", fake.status)
     monkeypatch.setattr(custom_components.cave_update, "REQUEST_DIR", fake.request)
     monkeypatch.setattr(runtime_module, "TAKE_TIMEOUT", 0.3)
     monkeypatch.setattr(runtime_module, "TAKE_POLL", 0.02)
+    monkeypatch.setattr(runtime_module, "CHECK_TAKE_WAIT", 0.6)
     return fake

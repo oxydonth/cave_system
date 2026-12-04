@@ -351,7 +351,7 @@ the result.
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)). Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
-| `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish. Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
+| `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
 | `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every hour by day ([The Install button](#the-install-button-in-home-assistant)). |
 | `cave update --request` | Only for `cave-update-request.service`: carries out the request Home Assistant left. |
 | `sudo ./cave update --timeout SECONDS` | How long a started release may take to become healthy (default 900). |
@@ -427,8 +427,8 @@ two files the server writes, and leaves a request that the server checks strictl
 | Part | What it is |
 |---|---|
 | `cave-update-request.path` | Watches `request.json` in the request directory below and starts the request service when it appears. It names the state directory of `.env`, which the provisioning puts in. |
-| `cave-update-request.service` | `cave update --request`, as root: takes the request, checks it, and installs, or starts a check. After every run, `cave update --recover` finishes a switch that was cut off. |
-| `cave-release-check.timer`, `cave-release-check.service` | `cave update --check`, as the service user, every hour from 06:00 to 23:00 (plus up to 5 minutes) and at once for a check request: fetches the release tags and writes the release file. Installs nothing, notifies nothing, holds the lock at most 90 seconds. |
+| `cave-update-request.service` | `cave update --request`, as root: takes the request, checks it, and installs, or starts a check. After every run, `cave update --recover` finishes a switch that was cut off, and says `interrupted` for a request that a kill left under way. |
+| `cave-release-check.timer`, `cave-release-check.service` | `cave update --check`, as the service user (with `NoNewPrivileges=` and a `/tmp` of its own), every hour from 06:00 to 23:00 (plus up to 5 minutes) and at once for a check request: fetches the release tags and writes the release file. Installs nothing, notifies nothing, holds the lock at most 90 seconds. |
 | `/var/lib/cave/.cave/update/status/` | `release.json` (what is installed and offered, whether the button is set up, the stage of an update under way) and `last-request.json` (what became of the last request). The service user's, mode 755; Home Assistant reads it as `/cave/update/status`. |
 | `/var/lib/cave/.cave/update/request/` | Where Home Assistant leaves `request.json`. The service user's, mode 700; Home Assistant writes it as `/cave/update/request`, the only place on the server it can write besides its own state. |
 
@@ -437,7 +437,8 @@ right and runs one release check. Like the lock and `.cave/ops`, the two directo
 snapshot and no backup.
 
 **Install.** Home Assistant writes the request for the release it shows and waits up to 60 seconds
-for the server to take it. The server then refuses it if it breaks a rule below; waits for the
+for the server to take it, and up to 150 seconds more while the server runs a check, which it
+finishes before it takes the next request. The server then refuses it if it breaks a rule below; waits for the
 lock, at most 30 minutes, while a backup, `apply` or another command holds it (the entry says
 `waits for a backup`); and updates exactly as `sudo ./cave update` does, whatever
 `CAVE_AUTO_UPDATE` says, if the release is still the one it would choose. If a newer release has
@@ -446,14 +447,23 @@ Install again. Every outcome of a request the server accepted is a notification 
 request is an error in Home Assistant's dialog instead), `Not updated: Home Assistant asked for …`
 included (the release is installed already, failed before, or is no longer the newest),
 because someone pressed and waits; a rollback also sends its alert. While the update runs, the
-entry shows its stage; during the switch Home Assistant is stopped, as in every update.
+entry shows its stage; during the switch Home Assistant is stopped, as in every update. A request
+run that is killed, or cut off by a power cut, is ended by the recovery that follows it (or by the
+next boot's): the entry says `Install of v… at … was interrupted`, and Install can be pressed again
+at once.
+
+Only administrators can press Install, but an automation or a script an administrator made that
+calls `update.install` runs for whoever starts it, a user who is not an administrator included
+(from a dashboard button, for example). Make one only if everyone who can start it may install.
 
 **What a request must be.** The server refuses anything else, and the last request and the journal
 say `Request refused: <rule>. Nothing was done.`, with the rule in these words, never the
 request's content:
 
 * `it was a symbolic link, not a regular file` (or `a FIFO`, `a character device`, `a block
-  device`, `a socket`, `a directory`): only a regular file is opened; anything else is removed.
+  device`, `a socket`, `a directory`): only a regular file is opened; anything else is removed,
+  a directory however deep. What cannot be removed is said in the journal (`What was taken could
+  not all be removed …`) and left in `.cave/ops/taken/`; the next request tries again.
   `it was replaced between being looked at and being opened`: what was opened is checked again,
   and read only if it is the regular file that was looked at.
 * `it was larger than 1 KiB`, `it was not UTF-8`, `it was nested too deeply`, `a key occurred
@@ -463,7 +473,8 @@ request's content:
   release tag`, `a check names no release`, `its id was not 32 lower-case hexadecimal characters`,
   `its time was not ISO 8601 with a UTC offset`, `its user was neither null nor a Home Assistant
   user id`.
-* `its id was taken in the last 10 minutes`: a request is taken once.
+* `its id was taken in the last 11 minutes`: a request is taken once (its time may be a minute
+  ahead, so it is not too old until 11 minutes after it was taken).
 * `it was older than 10 minutes`, `its time was more than a minute ahead of the server's clock`:
   a request left while the path unit was stopped is never carried out later.
 * `it came less than 5 minutes after the last install the server accepted`, `it came less than a
@@ -478,8 +489,8 @@ minute counted from the end of the last check, and skipped without a word while 
 an install waits for the lock (its end writes the release file anyway). The server starts
 `cave-release-check.service`, and the entry then says `Checked at …: v… is available` or `no newer
 release`, `the server was busy` (an update, backup or restore held the lock, or an interrupted
-update or an unfinished restore comes first) or that the check failed (no internet, or it took
-longer than 90 seconds). Every user may check; only administrators may install, skip, or read the
+update or an unfinished restore comes first), that the check failed (no internet, or it took
+longer than 90 seconds) or that it was interrupted (the request service was killed). Every user may check; only administrators may install, skip, or read the
 full release notes.
 
 **Skip** in Home Assistant hides an offered release in Home Assistant only. While automatic updates

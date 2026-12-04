@@ -13,6 +13,9 @@ Type=oneshot
 # the release file, and Git runs as the owner of the checkout anyway.
 User=cave
 WorkingDirectory=/opt/cave
+# It needs no more rights than the service user's, and no /tmp of the machine's.
+NoNewPrivileges=yes
+PrivateTmp=yes
 ExecStart=/opt/cave/cave update --check
 # 75: another command held the lock; 76: an interrupted update or an unfinished restore comes
 # first. The check wrote nothing then, which is no failure.

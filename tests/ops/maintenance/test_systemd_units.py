@@ -155,6 +155,9 @@ def test_the_release_check_runs_as_the_service_user_hourly_by_day(repo_root):
     assert service["Service"]["User"] == "cave"
     assert service["Service"]["WorkingDirectory"] == CHECKOUT
     assert service["Unit"]["ConditionPathExists"] == f"{CHECKOUT}/.env"
+    # Review N5: no setuid program gives it more, and it has a /tmp of its own.
+    assert service["Service"]["NoNewPrivileges"] == "yes"
+    assert service["Service"]["PrivateTmp"] == "yes"
     # Busy and a half-done state are no failures of the check.
     assert service["Service"]["SuccessExitStatus"].split() == [
         str(update.CHECK_BUSY),

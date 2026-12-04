@@ -199,6 +199,100 @@ def test_recover_with_nothing_to_finish_does_not_wait_for_the_lock(server, run_c
     assert clock.sleeps == []
 
 
+def test_recover_with_nothing_to_finish_still_puts_the_directories_right(server, run_cave, ctx):
+    """Review N5: concept section 4.6 has every run of ``cave update`` prepare the button,
+    ``--recover`` included, also when it has nothing to finish."""
+    for path, _ in reversed(button.directories(ctx.paths)):
+        if path.exists():
+            path.rmdir()
+
+    result = run_cave("update", "--recover")
+
+    assert "nothing to recover" in result.out
+    assert [path for path, _ in button.directories(ctx.paths) if not path.is_dir()] == []
+
+
+def leave_last_request(ctx, **fields):
+    """``last-request.json`` as a request run left it when it was killed."""
+    value = {
+        "format": 1,
+        "id": "c" * 32,
+        "kind": "install",
+        "release": NEW,
+        "taken": "2026-12-04T09:00:00+00:00",
+        "waiting": "a backup",
+        "outcome": "accepted",
+        "message": f"Accepted: installing {NEW}.",
+        "newer": None,
+        "ended": None,
+        "written": "2026-12-04T09:00:05+00:00",
+    }
+    value.update(fields)
+    button.create_directories(ctx.paths)
+    button.write_status_file(ctx.paths, button.LAST_REQUEST_FILE, value)
+    return value
+
+
+@pytest.mark.parametrize(
+    ("kind", "outcome"), [("install", "accepted"), ("check", "checking")], ids=["install", "check"]
+)
+def test_recover_ends_a_request_that_a_kill_left_under_way(
+    server, run_cave, ctx, journal, wall, kind, outcome
+):
+    """Review N3: after a kill or a power cut the last request said ``accepted`` or ``checking``
+    for hours, and Home Assistant showed it waiting and refused Install. ``--recover``, which
+    runs after every request run and at boot, ends it."""
+    left = leave_last_request(ctx, kind=kind, outcome=outcome)
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == 0
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last == {
+        **left,
+        "outcome": "interrupted",
+        "waiting": None,
+        "message": update.INTERRUPTED[kind],
+        "ended": button.iso(wall[0]),
+        "written": button.iso(wall[0]),
+    }
+    assert f"cave update: request {'c' * 32}: interrupted. {update.INTERRUPTED[kind]}" in journal
+
+
+@pytest.mark.parametrize("outcome", ["installed", "refused", "checked"])
+def test_recover_leaves_a_request_that_ended(server, run_cave, ctx, outcome):
+    left = leave_last_request(ctx, outcome=outcome, ended="2026-12-04T09:10:00+00:00")
+
+    run_cave("update", "--recover")
+
+    assert status_file(server, button.LAST_REQUEST_FILE) == left
+
+
+def test_recover_leaves_the_request_of_a_request_run_that_is_alive(server, run_cave, ctx):
+    """The nightly unit's ``ExecStopPost=`` runs ``--recover`` while a request run may wait for
+    the lock: its request is under way, not interrupted."""
+    left = leave_last_request(ctx)
+
+    with button.request_run(ctx, wait=0) as alone:
+        assert alone
+        result = run_cave("update", "--recover")
+
+    assert result.code == 0
+    assert status_file(server, button.LAST_REQUEST_FILE) == left
+
+
+def test_a_second_request_run_takes_nothing_while_the_first_is_alive(server, run_cave, ctx, clock):
+    put_request(server)
+
+    with button.request_run(ctx, wait=0):
+        result = run_cave("update", "--request")
+
+    assert result.code != 0
+    assert "Another `cave update --request` is under way. Nothing was taken" in result.err
+    assert button.request_waits(ctx.paths)
+    assert sum(clock.sleeps) == pytest.approx(update.REQUEST_RUN_WAIT, abs=0.1)
+
+
 # -------------------------------------------------------------------------- the release check
 def test_the_release_check_offers_a_new_release_and_installs_nothing(
     server, run_cave, ctx, fake_runner, notifications
@@ -624,7 +718,7 @@ def _remembered(kind, *, taken=None, install=None, check_ended=None, **changes):
     def put(directory, ctx, outside):
         now = time.time()
         memory = button.Memory(
-            taken={taken: now - 540} if taken else {},
+            taken={taken: now - 630} if taken else {},
             install=None if install is None else now - install,
             check_ended=None if check_ended is None else now - check_ended,
         )
@@ -660,7 +754,7 @@ FORGED = [
     (_valid(kind="check"), "a check names no release"),
     (_valid(id=uuid.uuid4().hex.upper()), "its id was not 32 lower-case hexadecimal characters"),
     (_valid(id=uuid.uuid4().hex[:31]), "its id was not 32 lower-case hexadecimal characters"),
-    (_remembered("install", taken=REUSED), "its id was taken in the last 10 minutes"),
+    (_remembered("install", taken=REUSED), "its id was taken in the last 11 minutes"),
     (_valid(requested_at="2026-12-03T09:00:00"), "its time was not ISO 8601 with a UTC offset"),
     (_valid(requested_at=-601), "it was older than 10 minutes"),
     (_valid(requested_at=120), "its time was more than a minute ahead of the server's clock"),
@@ -705,6 +799,33 @@ def test_a_forged_request_is_refused_by_its_rule_and_nothing_else_happens(
     assert not fake_runner.matching("systemctl", "start")
     assert server.stack.ops == []
     assert notifications() == []
+
+
+def test_a_tree_deeper_than_python_can_recurse_never_denies_the_button(
+    server, run_cave, ctx, journal, deep_tree, monkeypatch
+):
+    """Review N1: such a tree was refused, then left in ``taken/`` by an error, and every later
+    request failed on it, even after ``provision-host.sh``. Now it goes, and so does the next."""
+    # As root, as the service runs: a user's check of the state directory walks every path, and
+    # this tree's are longer than a path may be.
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    directory = server.data / button.UPDATE_DIR / button.REQUEST
+    directory.mkdir(parents=True)
+    deep_tree(directory / button.REQUEST_FILE)
+
+    first = run_cave("update", "--request")
+    refused = status_file(server, button.LAST_REQUEST_FILE)
+    put_request(server, kind="check", release=NEW)
+    second = run_cave("update", "--request")
+
+    assert (first.code, second.code) == (update.NOT_UPDATED, update.NOT_UPDATED)
+    assert refused["message"] == (
+        "Request refused: it was a directory, not a regular file. Nothing was done."
+    )
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["message"] == "Request refused: a check names no release. Nothing was done."
+    assert os.listdir(button.taken_dir(ctx)) == []
+    assert not [line for line in journal if "could not" in line]
 
 
 def test_no_request_to_take_is_nothing_to_do(server, run_cave, journal):

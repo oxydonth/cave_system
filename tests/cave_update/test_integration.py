@@ -26,6 +26,7 @@ from pytest_homeassistant.common import MockUser, async_fire_time_changed
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.cave_update import model
+from custom_components.cave_update import runtime as runtime_module
 from custom_components.cave_update.const import DOMAIN, ISSUE_NOT_SET_UP
 from custom_components.cave_update.runtime import UpdateRuntime
 from tests.cave_update.conftest import Clock
@@ -632,6 +633,50 @@ async def test_install_is_possible_during_a_check(hass: HomeAssistant, server: F
     assert attributes(hass)["stage"] == "checking"
     request = await install_answered(hass, server, "accepted")
     assert request["kind"] == "install"
+
+
+async def test_install_during_a_long_check_waits_for_the_check_to_end(
+    hass: HomeAssistant, server: FakeServer
+) -> None:
+    """Review N4: the request service takes the next request only once its check has ended. An
+    Install pressed during a check that took longer than Install waits was withdrawn, and the
+    refusal blamed the path unit."""
+    server.release()
+    await set_up(hass)
+    await press(hass)
+    check = server.take()
+    server.answer(check, "checking")
+    await reread(hass)
+    task = hass.async_create_task(install(hass))
+    await waiting_request(server)
+
+    await asyncio.sleep(runtime_module.TAKE_TIMEOUT * 1.5)  # longer than Install waits otherwise
+    assert not task.done()
+    server.answer(check, "checked", newer=True)
+    request = server.take()
+    server.answer(request, "accepted")
+    await task
+
+    assert request["kind"] == "install"
+    assert server.files() == []
+    assert attributes(hass)["in_progress"] is True
+
+
+async def test_install_during_a_check_that_never_ends_is_withdrawn_in_the_end(
+    hass: HomeAssistant, server: FakeServer
+) -> None:
+    """Install's longer wait during a check has its limit, after which it is withdrawn."""
+    server.release()
+    await set_up(hass)
+    await press(hass)
+    server.answer(server.take(), "checking")
+    await reread(hass)
+
+    with pytest.raises(ServiceValidationError) as caught:
+        await asyncio.wait_for(install(hass), timeout=10)
+
+    assert caught.value.translation_key == "not_taken"
+    assert server.files() == []
 
 
 async def test_a_check_request_not_taken_is_withdrawn(

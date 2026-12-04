@@ -38,7 +38,9 @@ Two modes serve Home Assistant:
     Started by ``cave-update-request.path`` as root: take ``request.json`` and check it
     (``_update_button``); a check starts ``cave-release-check.service``, an install waits for the
     lock and installs exactly the requested release if it is the one an update would choose now,
-    whatever ``CAVE_AUTO_UPDATE`` says. ``last-request.json`` says what became of it.
+    whatever ``CAVE_AUTO_UPDATE`` says. ``last-request.json`` says what became of it. The run
+    holds ``request-run.lock`` for its whole life; ``--recover`` ends as ``interrupted`` a last
+    request still under way while no run holds that lock.
 
 docs/operations.md explains every outcome to the owner. Exit status: 0 installed or nothing to
 do; 1 not updated, the previous release runs as before; 2 the release failed and was rolled
@@ -117,6 +119,8 @@ CHECKED, CHECK_FAILED, CHECK_BUSY, CHECK_UNFINISHED = 0, 1, 75, 76
 INSTALL_WAIT = 1800.0
 """How long an install requested from Home Assistant waits for the lock."""
 LOCK_POLL = 5.0
+REQUEST_RUN_WAIT = 2.0
+"""Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
 CHECK_UNIT_TIMEOUT = 150.0
 """How long the request service waits for ``cave-release-check.service``, whose own backstop is
 two minutes."""
@@ -150,7 +154,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     modes.add_argument(
         "--recover",
         action="store_true",
-        help="only finish an interrupted update (systemd runs this at boot and after the update)",
+        help="only finish an interrupted update or request (systemd runs this at boot and after "
+        "every update and request)",
     )
     modes.add_argument(
         "--check",
@@ -260,6 +265,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if args.request:
         with _terminate_as_exit():
             return _RequestRun(ctx, args).run()
+    found: button.ButtonState | None = None
+    if args.recover:
+        # Without the lock, as the request service does before it takes a request.
+        found = prepare_button(ctx)
+        end_interrupted_request(ctx)
     if args.recover and nothing_to_recover(ctx):
         # Without waiting for the lock: after every run of the update units (ExecStopPost) a
         # backup may hold it for an hour, and the unit would wait with it.
@@ -279,7 +289,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     kind = "recover" if args.recover else "nightly" if args.auto else "manual"
     try:
         with _terminate_as_exit():
-            found = prepare_button(ctx)
+            if found is None:
+                found = prepare_button(ctx)
             update = _Update(ctx, args, kind=kind, button_state=found)
             try:
                 status = update.run()
@@ -300,6 +311,40 @@ def nothing_to_recover(ctx: Context) -> bool:
         return False
     record = state.load(ctx)
     return record.switch is None and not record.problem
+
+
+INTERRUPTED = {
+    "install": (
+        "The request service was stopped before it ended (killed, or a power cut). `cave update "
+        "--recover` finishes whatever it had begun; press Install again if the release is still "
+        "offered."
+    ),
+    "check": "The request service was stopped before the check ended (killed, or a power cut).",
+}
+"""The message of a last request that ``--recover`` finds ``accepted`` or ``checking``."""
+
+
+def end_interrupted_request(ctx: Context) -> None:
+    """``--recover`` (after every request run, and at boot): a last request still ``accepted`` or
+    ``checking`` while no request run is alive was interrupted by a kill or a power cut. It ends
+    ``interrupted``, so that Home Assistant neither waits for it nor refuses Install for hours.
+    Never raises: the recovery does not depend on it."""
+    try:
+        with button.request_run(ctx, wait=0) as alone:
+            if not alone:
+                return
+            last = button.read_status_file(ctx.paths, button.LAST_REQUEST_FILE)
+            if last is None or last.get("outcome") not in ("accepted", "checking"):
+                return
+            message = INTERRUPTED["check" if last.get("kind") == "check" else "install"]
+            now = button.iso(ctx.wall())
+            last.update(outcome="interrupted", waiting=None, message=message, ended=now)
+            last["written"] = now
+            button.write_status_file(ctx.paths, button.LAST_REQUEST_FILE, last)
+            ctx.say(f"The last request was interrupted: {message}")
+            ctx.journal(f"{TITLE}: request {last.get('id')}: interrupted. {message}")
+    except OSError as error:
+        ctx.warn(f"Whether the last request was interrupted could not be found out: {error}.")
 
 
 def prepare_button(ctx: Context) -> button.ButtonState:
@@ -454,6 +499,15 @@ class _RequestRun:
         self.last: dict[str, Any] = {}
 
     def run(self) -> int:
+        with button.request_run(self.ctx, wait=REQUEST_RUN_WAIT) as alone:
+            if not alone:
+                raise CaveError(
+                    "Another `cave update --request` is under way. Nothing was taken; it takes "
+                    "the next request when it has ended."
+                )
+            return self.take()
+
+    def take(self) -> int:
         ctx = self.ctx
         found = prepare_button(ctx)
         try:
