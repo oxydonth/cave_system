@@ -14,6 +14,7 @@ import argparse
 from ..context import Context
 from ..health import wait_healthy
 from ..records import clear_stopped
+from . import _update_button as button
 from ._common import require_initialised
 
 HELP = "Create and start the containers of the active profiles, then wait until healthy"
@@ -34,6 +35,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    # Before Compose, which would make a missing bind-mount source itself, as root.
+    button.make_directories(ctx)
     # Always recreate: the code is bind-mounted, so Compose cannot see that a checkout changed
     # (concept section 4.2: "a changed checkout takes effect when the containers are recreated").
     started = ctx.compose("up", "--detach", "--force-recreate", capture=False)
@@ -47,6 +50,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             "may still say so, and `cave watch` removes it once the containers have run five "
             "minutes."
         )
+    button.report_directories(ctx)
     if args.no_wait:
         return 0
     ctx.say("Waiting until healthy ...")

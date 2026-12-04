@@ -52,6 +52,7 @@ from ..paths import (
     Paths,
 )
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
+from ._update_button import create_directories
 from .bootstrap import set_up_home_assistant, settings_from_env
 
 HELP = "Start (or `down`: stop) a demo with simulated devices in a stack of its own"
@@ -180,6 +181,7 @@ def prepare_state(ctx: Context) -> None:
         *(paths.ha_config / relative for relative in MOUNT_DIRS),
     ):
         directory.mkdir(parents=True, exist_ok=True)
+    create_directories(paths)  # the update's two directories (concept section 4.6)
     paths.token.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     for name, content in HA_FILES.items():
         _write_if_missing(

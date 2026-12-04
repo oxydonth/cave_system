@@ -1,0 +1,14 @@
+# Installed and enabled by scripts/provision-host.sh. See docs/operations.md, "The Install button
+# in Home Assistant".
+[Unit]
+Description=cave_system: take a request from Home Assistant (Install, check for updates)
+Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/operations.md
+
+[Path]
+# The request directory, mounted into the Home Assistant container. provision-host.sh puts the
+# state directory of /opt/cave/.env (CAVE_DATA) in place of /var/lib/cave.
+PathExists=/var/lib/cave/.cave/update/request/request.json
+Unit=cave-update-request.service
+
+[Install]
+WantedBy=paths.target

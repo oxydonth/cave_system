@@ -35,7 +35,18 @@ services:
       # The garage door (concept section 13). Always mounted and enabled; without
       # cave/garage.yaml it creates nothing.
       - ./custom_components/cave_garage:/config/custom_components/cave_garage:ro
+      # The update in Home Assistant (concept section 4.6): the release file and the last request,
+      # which the server writes, read-only; the request directory, the one place on the server
+      # besides /config that this container can write. Directories, not files, because the
+      # server replaces a file by renaming. `cave init`, `up` and `update` create them.
+      - ${CAVE_DATA:?run ./cave init first}/.cave/update/status:/cave/update/status:ro
+      - ${CAVE_DATA:?run ./cave init first}/.cave/update/request:/cave/update/request
+      - ./custom_components/cave_update:/config/custom_components/cave_update:ro
       - ./tools:/cave/tools:ro
+    # No device nodes: the container writes into the request directory, and the server opens
+    # nothing there but a regular file anyway (concept section 4.6). Home Assistant needs none.
+    cap_drop:
+      - MKNOD
     depends_on:
       mosquitto:
         condition: service_healthy

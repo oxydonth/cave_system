@@ -111,7 +111,7 @@ skipped() {
   done
   return 1
 }
-PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot power-cut down-up watch"
+PARTS_IN_ORDER="runner machine provision install backup update update-broken restore reboot power-cut update-button down-up watch"
 
 part_end() {
   local status=$?

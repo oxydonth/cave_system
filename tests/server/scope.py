@@ -39,7 +39,7 @@ FILES = (
     "scripts/systemd/cave-watch.service",
     "scripts/systemd/cave-watch.timer",
     "tests/server/03-install.sh",
-    "tests/server/11-watch.sh",
+    "tests/server/12-watch.sh",
     "tests/server/alert_receiver.py",
     "tests/server/known-findings.tsv",
     "tests/server/lib.sh",

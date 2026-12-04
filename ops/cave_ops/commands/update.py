@@ -20,6 +20,28 @@ that a run after a kill or a power cut (``cave update --recover``, which systemd
 after the update service stops) finishes the job: an update interrupted before the snapshot was
 complete starts the previous release again; one interrupted later is rolled back.
 
+Every run that holds the lock also writes the release file for Home Assistant (concept section
+4.6, ``_update_button``): when it starts, at each stage (``checking``, ``preparing``,
+``switching``, ``starting``, ``rolling-back``) and at its end. A write that fails is a warning and
+changes nothing else. Run as root, every run first puts the two directories of section 4.6 right,
+and says, once per installed release, when the Install button is not set up.
+
+Two modes serve Home Assistant:
+
+``--check``
+    The release check, as the service user (``cave-release-check.service``): fetch the tags,
+    choose as an update would, write the release file. It installs, stops and removes nothing,
+    sends no notification, holds the lock as "release check" for at most ``CHECK_LIMIT`` seconds
+    and writes nothing on a half-done state. Exit status 0 checked, 1 failed, 75 the lock was
+    taken, 76 an interrupted update or an unfinished restore comes first.
+``--request``
+    Started by ``cave-update-request.path`` as root: take ``request.json`` and check it
+    (``_update_button``); a check starts ``cave-release-check.service``, an install waits for the
+    lock and installs exactly the requested release if it is the one an update would choose now,
+    whatever ``CAVE_AUTO_UPDATE`` says. ``last-request.json`` says what became of it. The run
+    holds ``request-run.lock`` for its whole life; ``--recover`` ends as ``interrupted`` a last
+    request still under way while no run holds that lock.
+
 docs/operations.md explains every outcome to the owner. Exit status: 0 installed or nothing to
 do; 1 not updated, the previous release runs as before; 2 the release failed and was rolled
 back, the previous release runs healthy; 3 the previous release could not be brought back
@@ -38,6 +60,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 from .. import alert, costs, garage
 from ..container import run_in_homeassistant
@@ -46,12 +69,13 @@ from ..errors import CaveError
 from ..ha import read_token
 from ..health import Health, check_health, wait_healthy
 from ..heating import validation_result
-from ..lock import Lock, LockBusy
+from ..lock import CHECK_NAME, Lock, LockBusy, holder_words
 from ..notify import notify
 from ..paths import CONTAINER_CONFIG
 from ..records import clear_stopped, stopped
 from ..runner import Result
 from . import _images, _releases, _server
+from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -88,6 +112,18 @@ WARNINGS = {
 fixed words, never the message itself."""
 
 FETCH_TIMEOUT = 300.0
+CHECK_FETCH_TIMEOUT = 60.0
+CHECK_LIMIT = 90
+"""Seconds after which the release check ends itself, whatever it is doing (an alarm)."""
+CHECKED, CHECK_FAILED, CHECK_BUSY, CHECK_UNFINISHED = 0, 1, 75, 76
+INSTALL_WAIT = 1800.0
+"""How long an install requested from Home Assistant waits for the lock."""
+LOCK_POLL = 5.0
+REQUEST_RUN_WAIT = 2.0
+"""Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
+CHECK_UNIT_TIMEOUT = 150.0
+"""How long the request service waits for ``cave-release-check.service``, whose own backstop is
+two minutes."""
 PULL_TIMEOUT = 3600.0
 DOWN_TIMEOUT = 300.0
 UP_TIMEOUT = 900.0
@@ -95,7 +131,6 @@ RECOVER_WAIT = 4 * 3600.0
 """How long ``--recover`` waits for the lock (a backup may hold it at boot)."""
 DISK_MARGIN = 256 * 1024 * 1024
 OPERATIONS = "docs/operations.md"
-MAIN = "refs/remotes/origin/main"
 DOCKER_TIMEOUT = 120.0
 COULD_NOT_RUN = {
     124: "it timed out",
@@ -109,16 +144,30 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--force", action="store_true", help="also install the newest release if it failed before"
     )
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--auto",
         action="store_true",
-        help="started by the timer: do nothing when CAVE_AUTO_UPDATE=0 "
-        "(an interrupted update is still finished)",
+        help="started by the timer: install nothing when CAVE_AUTO_UPDATE=0, only tell Home "
+        "Assistant what is installed (an interrupted update is still finished)",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--recover",
         action="store_true",
-        help="only finish an interrupted update (systemd runs this at boot and after the update)",
+        help="only finish an interrupted update or request (systemd runs this at boot and after "
+        "every update and request)",
+    )
+    modes.add_argument(
+        "--check",
+        action="store_true",
+        help="the release check: fetch the release tags and tell Home Assistant what an update "
+        "would install; installs nothing (cave-release-check.service, as the service user)",
+    )
+    modes.add_argument(
+        "--request",
+        action="store_true",
+        help="take the request Home Assistant left and carry it out "
+        "(cave-update-request.service, as root)",
     )
     parser.add_argument(
         "--timeout",
@@ -208,7 +257,24 @@ def _shielded() -> Iterator[None]:
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    if args.force and (args.check or args.request):
+        raise CaveError("--force goes with neither --check nor --request. Nothing was changed.")
+    if args.check:
+        return run_check(ctx)
     _server.require_state_access(ctx, "update")
+    if args.request:
+        with _terminate_as_exit():
+            return _RequestRun(ctx, args).run()
+    found: button.ButtonState | None = None
+    if args.recover:
+        # Without the lock, as the request service does before it takes a request.
+        found = prepare_button(ctx)
+        end_interrupted_request(ctx)
+    if args.recover and nothing_to_recover(ctx):
+        # Without waiting for the lock: after every run of the update units (ExecStopPost) a
+        # backup may hold it for an hour, and the unit would wait with it.
+        ctx.say("No interrupted update: nothing to recover.")
+        return OK
     lock = ctx.lock("update")
     try:
         if args.recover:
@@ -220,14 +286,457 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         ctx.warn(message)
         notify(ctx, TITLE, message)
         return NOT_UPDATED
+    kind = "recover" if args.recover else "nightly" if args.auto else "manual"
     try:
         with _terminate_as_exit():
-            status = _Update(ctx, args).run()
+            if found is None:
+                found = prepare_button(ctx)
+            update = _Update(ctx, args, kind=kind, button_state=found)
+            try:
+                status = update.run()
+            finally:
+                update.tell(None)
+            tell_about_button(ctx, found, update.offered)
         if not args.recover and not (args.auto and auto_updates_off(ctx.env)):
             _remove_old_images(ctx)
         return status
     finally:
         lock.release()
+
+
+def nothing_to_recover(ctx: Context) -> bool:
+    """No update in flight and no restore marker: ``--recover`` has nothing to finish. Read without
+    the lock; a command that starts a switch later finishes it itself."""
+    if (_server.ops_dir(ctx) / _server.RESTORE_MARKER).exists():
+        return False
+    record = state.load(ctx)
+    return record.switch is None and not record.problem
+
+
+INTERRUPTED = {
+    "install": (
+        "The request service was stopped before it ended (killed, or a power cut). `cave update "
+        "--recover` finishes whatever it had begun; press Install again if the release is still "
+        "offered."
+    ),
+    "check": "The request service was stopped before the check ended (killed, or a power cut).",
+}
+"""The message of a last request that ``--recover`` finds ``accepted`` or ``checking``."""
+
+
+def end_interrupted_request(ctx: Context) -> None:
+    """``--recover`` (after every request run, and at boot): a last request still ``accepted`` or
+    ``checking`` while no request run is alive was interrupted by a kill or a power cut. It ends
+    ``interrupted``, so that Home Assistant neither waits for it nor refuses Install for hours.
+    Never raises: the recovery does not depend on it."""
+    try:
+        with button.request_run(ctx, wait=0) as alone:
+            if not alone:
+                return
+            last = button.read_status_file(ctx.paths, button.LAST_REQUEST_FILE)
+            if last is None or last.get("outcome") not in ("accepted", "checking"):
+                return
+            message = INTERRUPTED["check" if last.get("kind") == "check" else "install"]
+            now = button.iso(ctx.wall())
+            last.update(outcome="interrupted", waiting=None, message=message, ended=now)
+            last["written"] = now
+            button.write_status_file(ctx.paths, button.LAST_REQUEST_FILE, last)
+            ctx.say(f"The last request was interrupted: {message}")
+            ctx.journal(f"{TITLE}: request {last.get('id')}: interrupted. {message}")
+    except OSError as error:
+        ctx.warn(f"Whether the last request was interrupted could not be found out: {error}.")
+
+
+def prepare_button(ctx: Context) -> button.ButtonState:
+    """Before a run's first write of the release file: as root, put the two directories right
+    (concept section 4.6); then find out whether the Install button is set up. Never raises: the
+    update does not depend on the button."""
+    button.make_directories(ctx)
+    try:
+        return button.button_state(ctx)
+    except Exception as error:  # the update goes on, whatever this finds
+        ctx.warn(f"Whether the Install button is set up could not be found out: {error}.")
+        return button.ButtonState("missing", button.UNITS)
+
+
+def tell_about_button(
+    ctx: Context, found: button.ButtonState, offered: button.Offer | None
+) -> None:
+    """When the Install button is not set up, say so with the command that sets it up, in the
+    output and the journal, and notify it once per installed release (concept section 4.6, the
+    owner's decision 5). A notification, not an alert: the home works."""
+    try:
+        if not found.needs_provisioning:
+            if found.ready and button.notified_release(ctx) is not None:
+                button.remember_notified(ctx, None)
+            return
+        message = (
+            f"The Install button in Home Assistant is not set up: {found.problem()}. "
+            f"`{button.PROVISION}` sets it up; until then Home Assistant refuses Install and the "
+            "check for updates, and the nightly update and `sudo ./cave update` work as before."
+        )
+        ctx.warn(message)
+        release = (offered.installed if offered else None) or "no release"
+        if button.notified_release(ctx) == release:
+            ctx.journal(f"{TITLE}: {message}")
+            return
+        notify(ctx, TITLE, message)  # which writes the journal line too
+        button.remember_notified(ctx, release)
+    except OSError as error:
+        ctx.warn(f"Whether the Install button was reported could not be recorded: {error}.")
+
+
+class _CheckTooLong(Exception):
+    """The release check's alarm: it ran for ``CHECK_LIMIT`` seconds."""
+
+
+@contextmanager
+def _alarm(seconds: int) -> Iterator[None]:
+    """Raise ``_CheckTooLong`` in this process after ``seconds``, whatever it is doing."""
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise _CheckTooLong
+
+    try:
+        previous = signal.signal(signal.SIGALRM, handler)
+    except ValueError:  # not the main thread
+        yield
+        return
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def run_check(ctx: Context) -> int:
+    """``cave update --check``: the release check of concept section 4.6, as the service user.
+
+    It does not wait for the lock: whoever holds it writes the release file anyway, and the next
+    check comes within the hour. Holding it, it knows that no update runs, so it writes ``run``
+    as ``null``."""
+    lock = ctx.lock("update", name=CHECK_NAME, wait_for_check=False)
+    holder = lock.try_acquire()
+    if holder is not None:
+        ctx.say(f"Release check skipped: {holder} holds the lock and tells Home Assistant itself.")
+        return CHECK_BUSY
+    try:
+        with _alarm(CHECK_LIMIT):
+            return _check_releases(ctx)
+    except _CheckTooLong:
+        ctx.warn(
+            f"The release check ended itself after {CHECK_LIMIT} s; the release file is as the "
+            "last run left it."
+        )
+        return CHECK_FAILED
+    finally:
+        lock.release()
+
+
+def _check_releases(ctx: Context) -> int:
+    pending = state.maintenance_pending(ctx) or _server.restore_start_owed(ctx)
+    if pending is not None:
+        ctx.say(
+            f"Release check: nothing was written, because {pending}. The run that finishes it "
+            "writes the release file."
+        )
+        return CHECK_UNFINISHED
+    record = state.load(ctx)
+    fetched = _server.git(
+        ctx,
+        "fetch",
+        "--prune",
+        "--prune-tags",
+        "--force",
+        "--tags",
+        "origin",
+        timeout=CHECK_FETCH_TIMEOUT,
+    )
+    now = ctx.wall()
+    if not fetched.ok:
+        ctx.warn(f"Release check: could not fetch the releases: {_tail(fetched)}.")
+    try:
+        offered = button.offer(ctx, _server.git, record.failed)
+    except CaveError as error:
+        ctx.warn(f"Release check: could not list the releases: {error}. Nothing was written.")
+        return CHECK_FAILED
+    try:
+        button.create_directories(ctx.paths)
+    except OSError as error:
+        ctx.warn(f"Release check: the directories for Home Assistant could not be made: {error}.")
+    document = button.release_document(
+        offered,
+        written=now,
+        checked=button.iso(now) if fetched.ok else button.last_checked(ctx.paths),
+        auto_update=not auto_updates_off(ctx.env),
+        button=button.button_state(ctx),
+        run=None,
+    )
+    try:
+        button.write_status_file(ctx.paths, button.RELEASE_FILE, document)
+    except OSError as error:
+        ctx.warn(f"Release check: the release file could not be written: {error}.")
+        return CHECK_FAILED
+    if not fetched.ok:
+        return CHECK_FAILED
+    if offered.latest != offered.installed:
+        ctx.say(f"Release check: {offered.latest} is available ({offered.installed} is installed).")
+    else:
+        ctx.say(
+            f"Release check: no newer release ({offered.installed or 'no release'} is installed)."
+        )
+    return CHECKED
+
+
+class _RequestRun:
+    """``cave update --request``, as root: steps 1 to 6 of concept section 4.6. ``last`` is what
+    ``last-request.json`` says; the request service is its only writer."""
+
+    def __init__(self, ctx: Context, args: argparse.Namespace) -> None:
+        self.ctx = ctx
+        self.args = args
+        self.last: dict[str, Any] = {}
+
+    def run(self) -> int:
+        with button.request_run(self.ctx, wait=REQUEST_RUN_WAIT) as alone:
+            if not alone:
+                raise CaveError(
+                    "Another `cave update --request` is under way. Nothing was taken; it takes "
+                    "the next request when it has ended."
+                )
+            return self.take()
+
+    def take(self) -> int:
+        ctx = self.ctx
+        found = prepare_button(ctx)
+        try:
+            taken = button.take_request(ctx)
+        except OSError as error:
+            message = f"The request could not be taken: {error}. Nothing was done."
+            ctx.warn(message)
+            ctx.journal(f"{TITLE}: {message}")
+            return NOT_UPDATED
+        if taken is None:
+            ctx.say("No request to take: nothing was done.")
+            ctx.journal(f"{TITLE}: no request to take")
+            return OK
+        now = ctx.wall()
+        self.last = {
+            "format": button.FORMAT,
+            "id": None,
+            "kind": None,
+            "release": None,
+            "taken": button.iso(now),
+            "waiting": None,
+            "outcome": None,
+            "message": "",
+            "newer": None,
+            "ended": None,
+        }
+        memory = button.load_memory(ctx)
+        try:
+            request = button.parse_request(taken, now, memory)
+            if request.kind == "install":
+                judge_release(ctx, request)
+        except button.Refused as refused:
+            self.remember(memory)
+            # The rule in fixed words, never the content.
+            message = f"Request refused: {refused.rule}. Nothing was done."
+            self.write(
+                id=refused.id,
+                kind=refused.kind,
+                release=refused.release,
+                outcome="refused",
+                message=message,
+                ended=button.iso(now),
+            )
+            ctx.warn(message)
+            ctx.journal(f"{TITLE}: {message}")
+            return NOT_UPDATED
+        self.last.update(id=request.id, kind=request.kind, release=request.release)
+        who = f"Home Assistant user {request.user}" if request.user else "an automation (no user)"
+        try:
+            if request.kind == "check":
+                return self.check(request, memory, who)
+            return self.install(request, memory, found, who)
+        except BaseException as error:
+            if self.last.get("ended") is None:
+                self.write(
+                    outcome="failed" if request.kind == "check" else "not-updated",
+                    waiting=None,
+                    message=(
+                        f"The request service ended before it was done ({type(error).__name__}: "
+                        f"{error}). `journalctl -u {button.REQUEST_SERVICE}` says more."
+                    ),
+                    ended=button.iso(ctx.wall()),
+                )
+            raise
+
+    def remember(self, memory: button.Memory) -> None:
+        try:
+            button.save_memory(self.ctx, memory)
+        except OSError as error:
+            self.ctx.warn(f"What the request service remembers could not be written: {error}.")
+
+    def write(self, **changes: Any) -> None:
+        self.last.update(changes)
+        self.last["written"] = button.iso(self.ctx.wall())
+        try:
+            button.write_status_file(self.ctx.paths, button.LAST_REQUEST_FILE, self.last)
+        except OSError as error:
+            self.ctx.warn(f"The last request for Home Assistant could not be written: {error}.")
+
+    # ------------------------------------------------------------------------------- a check
+    def check(self, request: button.Request, memory: button.Memory, who: str) -> int:
+        """Step 3: run the release check through its own unit, as the service user, and wait."""
+        ctx = self.ctx
+        self.remember(memory)
+        self.write(outcome="checking")
+        ctx.journal(f"{TITLE}: check request {request.id} from {who} accepted")
+        started = ctx.runner.run(
+            ["systemctl", "start", button.CHECK_SERVICE], timeout=CHECK_UNIT_TIMEOUT
+        )
+        shown = ctx.runner.run(
+            ["systemctl", "show", button.CHECK_SERVICE, "--property=ExecMainStatus", "--value"],
+            timeout=30.0,
+        )
+        status = shown.stdout.strip() if shown.ok else ""
+        newer: bool | None = None
+        if started.ok and status == str(CHECKED):
+            current = button.read_status_file(ctx.paths, button.RELEASE_FILE) or {}
+            latest = current.get("latest")
+            newer = latest is not None and latest != current.get("installed")
+            outcome = "checked"
+            message = f"Checked: {latest} is available." if newer else "Checked: no newer release."
+        elif started.ok and status in (str(CHECK_BUSY), str(CHECK_UNFINISHED)):
+            outcome = "busy"
+            message = (
+                "Not checked: another command held the lock, or an interrupted update or an "
+                "unfinished restore must be finished first. That run tells Home Assistant itself."
+            )
+        else:
+            outcome = "failed"
+            message = (
+                f"The check failed ({button.CHECK_SERVICE}: exit status {status or 'unknown'}); "
+                f"`journalctl -u {button.CHECK_SERVICE}` says why."
+            )
+        memory.check_ended = ctx.wall()
+        self.remember(memory)
+        self.write(outcome=outcome, newer=newer, message=message, ended=button.iso(ctx.wall()))
+        ctx.journal(f"{TITLE}: check request {request.id}: {outcome}. {message}")
+        (ctx.warn if outcome == "failed" else ctx.say)(message)
+        return NOT_UPDATED if outcome == "failed" else OK
+
+    # ----------------------------------------------------------------------------- an install
+    def install(
+        self,
+        request: button.Request,
+        memory: button.Memory,
+        found: button.ButtonState,
+        who: str,
+    ) -> int:
+        """Steps 4 to 6: wait for the lock at most ``INSTALL_WAIT``, then update to exactly the
+        requested release if it is the one an update would choose now."""
+        ctx = self.ctx
+        release = str(request.release)
+        memory.install = ctx.wall()
+        self.remember(memory)
+        self.write(outcome="accepted", message=f"Accepted: installing {release}.")
+        ctx.journal(f"{TITLE}: install request {request.id} for {release} from {who} accepted")
+        lock = ctx.lock("update")
+        deadline = ctx.monotonic() + INSTALL_WAIT
+        while (holder := lock.try_acquire()) is not None:
+            if ctx.monotonic() >= deadline:
+                message = (
+                    f"Not updated: {holder} held the lock for {INSTALL_WAIT / 60:.0f} minutes, so "
+                    f"{release} was not installed. Nothing was changed; press Install again."
+                )
+                ctx.warn(message)
+                notify(ctx, TITLE, message)
+                self.write(
+                    outcome="not-updated",
+                    waiting=None,
+                    message=message,
+                    ended=button.iso(ctx.wall()),
+                )
+                return NOT_UPDATED
+            words = holder_words(holder)
+            if words != self.last.get("waiting"):
+                ctx.say(f"Waiting for {holder} to finish ...")
+                self.write(waiting=words)
+            ctx.sleep(LOCK_POLL)
+        try:
+            if self.last.get("waiting") is not None:
+                self.write(waiting=None)
+            update = _Update(
+                ctx,
+                self.args,
+                kind="request",
+                request_id=request.id,
+                target=release,
+                button_state=found,
+            )
+            try:
+                status = update.run()
+            finally:
+                update.tell(None)
+            tell_about_button(ctx, found, update.offered)
+            message = update.message
+            if not update.judged:
+                message += (
+                    f" The request for {release} was not carried out and is not tried again: "
+                    "press Install again."
+                )
+            self.write(
+                outcome=request_outcome(update, status),
+                message=message,
+                ended=button.iso(ctx.wall()),
+            )
+            _remove_old_images(ctx)
+            return status
+        finally:
+            lock.release()
+
+
+def judge_release(ctx: Context, request: button.Request) -> None:
+    """The last rules of a request to install, when it is taken: its release is compared with the
+    releases this server has listed (no fetch, no lock), and one that is not newer than the
+    installed release, failed before, or is not a release on main is refused (concept section 4.6,
+    step 5). Whether it is still the one to choose is decided once the lock is held."""
+    release = str(request.release)
+    known = {"id": request.id, "kind": request.kind, "release": request.release}
+    record = state.load(ctx)
+    head = record.switch.from_commit if record.switch is not None else "HEAD"
+    try:
+        installed = _releases.newest(
+            button.git_lines(
+                ctx, _server.git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head
+            )
+        )
+        asked = _releases.parse_tag(release)
+        if installed is not None and asked is not None and asked <= installed:
+            raise button.Refused("its release is not newer than the installed one", **known)
+        if release in record.failed:
+            raise button.Refused("its release failed before and is skipped", **known)
+        listed = [version.tag for version in button.newer_on_main(ctx, _server.git, installed)]
+    except CaveError:
+        raise button.Refused(
+            "its release could not be compared with the releases listed here", **known
+        ) from None
+    if release not in listed:
+        raise button.Refused("its release is not a release on main that is listed here", **known)
+
+
+def request_outcome(update: _Update, status: int) -> str:
+    """The last request's final outcome of an install run."""
+    if status == BROKEN:
+        return "broken"
+    if update.attempted and status == OK:
+        return "installed"
+    if update.attempted and status == ROLLED_BACK:
+        return "rolled-back"
+    return "not-updated"
 
 
 def _remove_old_images(ctx: Context) -> None:
@@ -271,18 +780,79 @@ def _tail(result: Result, lines: int = 5) -> str:
 
 
 class _Update:
-    def __init__(self, ctx: Context, args: argparse.Namespace) -> None:
+    def __init__(
+        self,
+        ctx: Context,
+        args: argparse.Namespace,
+        *,
+        kind: str = "manual",
+        request_id: str | None = None,
+        target: str | None = None,
+        button_state: button.ButtonState | None = None,
+    ) -> None:
         self.ctx = ctx
         self.args = args
         self.record = state.load(ctx)
         self.notes: list[str] = []
         self.cleanup: Callable[[], None] | None = None
+        # What Home Assistant is told (concept section 4.6): the kind of this run, the request
+        # that started it and the release it asked for, the stage and what is offered.
+        self.kind = kind
+        self.request_id = request_id
+        self.target = target
+        self.button = button_state if button_state is not None else prepare_button(ctx)
+        self.checked = button.last_checked(ctx.paths)
+        self.offered: button.Offer | None = None
+        self.stage: str | None = None
+        self.since = ctx.wall()
+        # How it ended, for the last request: the outcome and message of ``conclude``, whether
+        # the requested release was compared with the choice, and whether the switch began.
+        self.outcome: str | None = None
+        self.message = ""
+        self.judged = False
+        self.attempted = False
+
+    def tell(self, stage: str | None) -> None:
+        """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
+        is in flight, ``installed`` is the release it started from, never a half-switched
+        checkout. A failure is a warning and changes nothing else."""
+        ctx = self.ctx
+        now = ctx.wall()
+        if stage != self.stage:
+            self.stage, self.since = stage, now
+        try:
+            if stage is None or self.offered is None:
+                switch = self.record.switch
+                head = switch.from_commit if switch is not None else "HEAD"
+                self.offered = button.offer(ctx, _server.git, self.record.failed, head=head)
+            run = (
+                None
+                if stage is None
+                else {
+                    "kind": self.kind,
+                    "id": self.request_id,
+                    "stage": stage,
+                    "since": button.iso(self.since),
+                }
+            )
+            document = button.release_document(
+                self.offered,
+                written=now,
+                checked=self.checked,
+                auto_update=not auto_updates_off(ctx.env),
+                button=self.button,
+                run=run,
+            )
+            button.write_status_file(ctx.paths, button.RELEASE_FILE, document)
+        except (CaveError, OSError) as error:
+            ctx.warn(f"The release file for Home Assistant was not written: {error}.")
 
     # ---------------------------------------------------------------------------- the run
     def run(self) -> int:
         ctx, args, record = self.ctx, self.args, self.record
         if record.problem:
             ctx.warn(record.problem)
+        self.tell("checking")
         if state.complete_undo(ctx):
             # A `restore --undo` was cut off after it had put the state from before back; the
             # update it had superseded (if any) is in flight again and is finished below.
@@ -331,6 +901,8 @@ class _Update:
                 f"Could not fetch releases: {_tail(fetched)}. Nothing was changed; the next run "
                 "tries again.",
             )
+        self.checked = button.iso(ctx.wall())
+        self.offered = None  # the fetch may have brought new releases
         try:
             installed = _releases.newest(
                 self.git_lines("tag", "--list", _releases.TAG_PATTERN, "--merged", "HEAD")
@@ -338,6 +910,11 @@ class _Update:
             newer = self.newer_on_main(installed)
         except CaveError as error:
             return self.not_updated(None, "fetch-failed", f"Could not list the releases: {error}.")
+        if self.target is not None:
+            self.judged = True
+            other = self.not_the_request(self.target, installed, newer)
+            if other is not None:
+                return self.not_updated(self.target, "not-the-request", other)
         if not newer:
             return self.no_op(
                 f"Up to date: {installed or 'no release'} is installed, there is no newer release."
@@ -377,25 +954,46 @@ class _Update:
         Only the pipeline creates release tags, and only for commits on ``main``; a tag that
         matches the pattern on any other commit (pushed by hand, on a branch) is ignored.
         """
-        candidates = _releases.releases(self.git_lines("tag", "--list", _releases.TAG_PATTERN))
-        found: list[_releases.Version] = []
-        for version in reversed(candidates):
-            if installed is not None and version <= installed:
-                break
-            on_main = _server.git(
-                self.ctx, "merge-base", "--is-ancestor", f"{version.tag}^{{commit}}", MAIN
+        return button.newer_on_main(
+            self.ctx,
+            _server.git,
+            installed,
+            ignored=lambda version: self.ctx.say(f"Ignoring {version}: its commit is not on main."),
+        )
+
+    def not_the_request(
+        self, target: str, installed: _releases.Version | None, newer: list[_releases.Version]
+    ) -> str | None:
+        """Why the release a request names is not the one this run would install, or ``None``
+        when it is (concept section 4.6, step 5). The request's release is only compared with
+        the releases listed here; it is never passed to a command."""
+        failed = self.record.failed
+        chosen = next((version for version in newer if version.tag not in failed), None)
+        if chosen is not None and chosen.tag == target:
+            return None
+        head = f"Not updated: Home Assistant asked for {target}, but"
+        listed = [version.tag for version in newer]
+        if installed is not None and target == installed.tag:
+            return f"{head} it is installed already. Nothing was changed."
+        if target in listed and target in failed:
+            return (
+                f"{head} it failed before ({failed[target].get('time')}) and is skipped. Nothing "
+                "was changed; `sudo ./cave update --force` on the server tries it again."
             )
-            if on_main.returncode == 0:
-                found.append(version)
-            elif on_main.returncode == 1:
-                self.ctx.say(f"Ignoring {version}: its commit is not on main.")
-            else:
-                raise CaveError(f"cannot tell whether {version} is on main: {_tail(on_main)}")
-        return found
+        if target not in listed:
+            return (
+                f"{head} it is not a release on main newer than the installed "
+                f"{installed or 'checkout'}. Nothing was changed."
+            )
+        return (
+            f"{head} a newer release, {chosen}, has appeared since the button was shown. Nothing "
+            f"was changed; Home Assistant offers {chosen} now: press Install again."
+        )
 
     # ---------------------------------------------------------------- before anything is touched
     def install(self, tag: str) -> int:
         ctx = self.ctx
+        self.tell("preparing")
         try:
             to_commit = self.git_value("rev-parse", "--verify", f"{tag}^{{commit}}")
             from_commit = self.git_value("rev-parse", "--verify", "HEAD")
@@ -423,11 +1021,12 @@ class _Update:
                 "check cannot tell a Home Assistant in recovery mode from a working one, and a "
                 "broken release could pass as healthy"
             )
-            if self.args.auto:
+            if self.args.auto or self.kind == "request":
+                how = "automatically" if self.args.auto else "from Home Assistant"
                 return self.not_updated(
                     tag,
                     "refused",
-                    f"Not updating to {tag} automatically: {message}. Nothing was changed. Run "
+                    f"Not updating to {tag} {how}: {message}. Nothing was changed. Run "
                     "`sudo ./cave update` by hand to update anyway.",
                 )
             ctx.warn(f"Warning: {message}.")
@@ -661,6 +1260,7 @@ class _Update:
     # ------------------------------------------------------------------------------ the switch
     def switch(self, tag: str, to_commit: str, from_commit: str, from_label: str) -> int:
         ctx, record = self.ctx, self.record
+        self.attempted = True
         switch = state.Switch(state.BEFORE_SWITCH, from_commit, from_label, tag, to_commit)
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
@@ -689,6 +1289,7 @@ class _Update:
         """Stop, snapshot, check out, start, wait. ``None`` on success, else what went wrong;
         ``switch.phase`` then says whether the snapshot is complete."""
         ctx, tag = self.ctx, switch.to_release
+        self.tell("switching")
         ctx.say(f"Stopping the stack to switch from {switch.from_label} to {tag} ...")
         down = ctx.compose("down", timeout=DOWN_TIMEOUT)
         if not down.ok:
@@ -711,6 +1312,7 @@ class _Update:
         started = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
         if not started.ok:
             return f"{tag} could not be started: {_tail(started)}"
+        self.tell("starting")
         ctx.say("Waiting until healthy ...")
         health = wait_healthy(ctx, timeout=self.args.timeout)
         if not health.healthy:
@@ -728,6 +1330,7 @@ class _Update:
 
     def _restart_previous(self, reason: str) -> int:
         ctx, switch = self.ctx, self._switch()
+        self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} stopped: {reason}. Starting {switch.from_label}.")
         try:
             state.remove_partial_snapshots(ctx)
@@ -753,6 +1356,7 @@ class _Update:
 
     def _roll_back(self, reason: str) -> int:
         ctx, record, switch = self.ctx, self.record, self._switch()
+        self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
         switch.phase = state.ROLLING_BACK
         if switch.to_release not in record.failed:
@@ -862,6 +1466,7 @@ class _Update:
         """A restore or ``--undo`` put the state in place but was cut off before it started the
         stack: start it now, and only then remove the marker."""
         ctx = self.ctx
+        self.tell("starting")
         ctx.warn(f"{what[0].upper()}{what[1:]} was cut off before it started the stack.")
         with _shielded():
             started, health = self.start()
@@ -1024,6 +1629,7 @@ class _Update:
                 self.cleanup()
             except OSError as error:
                 self.ctx.warn(f"The used-up snapshot could not be removed: {error}")
+        self.outcome, self.message = outcome, message
         (self.ctx.say if status == OK else self.ctx.warn)(message)
         notify(self.ctx, TITLE, message)
         if status in (ROLLED_BACK, BROKEN):
@@ -1044,6 +1650,7 @@ class _Update:
         """Nothing to do: the journal and the record, but no notification (docs/operations.md)."""
         self.record.last_check = {"time": state.now(), "message": message}
         state.save(self.ctx, self.record)
+        self.outcome, self.message = "no-op", message
         self.ctx.say(message)
         self.ctx.journal(f"{TITLE}: {message}")
         return OK

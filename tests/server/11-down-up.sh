@@ -39,7 +39,7 @@ check "a lock holder whose process started before its name was written is named"
 check "the service user can apply once the holder has ended" exits 0 cave apply
 
 # Every alert of the rehearsal so far, in order: those of update, restore and backup, from the parts
-# update-broken, restore and power-cut. Checked here, not in the part watch, which a pull request
+# update-broken, restore, power-cut and update-button. Checked here, not in the part watch, which a pull request
 # skips when it changes nothing the watch tests (tests/server/scope.py): a reworded or an added
 # alert of those commands fails this part, which always runs. The part watch adds its own two and
 # checks that nothing came in between (the count remembered below).
@@ -50,6 +50,8 @@ check "every alert of the rehearsal so far, in order" \
     "cave-server: no backup: a restore is unfinished (token: true)" \
     "cave-server: no backup: a restore is unfinished (token: true)" \
     "cave-server: healthy again (token: true)" \
+    "cave-server: update rolled back (token: true)" \
+    "cave-server: update rolled back (token: true)" \
     "cave-server: update rolled back (token: true)")" \
   alert_titles_after 0
 remember alerts-after-down-up "$(alert_count)"

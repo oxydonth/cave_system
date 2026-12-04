@@ -31,6 +31,7 @@ from ..mosquitto import accepts, password_line
 from ..paths import Paths, default_data_dir
 from ..records import note_stopped
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
+from . import _update_button as button
 
 HELP = "Create the state directories, secrets and .env (changes nothing when run again)"
 
@@ -204,6 +205,12 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     ):
         _make_dir(report, directory)
     _make_dir(report, paths.token.parent, 0o700)
+    # The directories Home Assistant and the update exchange files in (concept section 4.6).
+    try:
+        for made in button.create_directories(paths):
+            report.made(made)
+    except OSError as error:
+        ctx.warn(f"The directories of the Install button in Home Assistant were not made: {error}.")
     if fresh:
         note_stopped(
             paths, "`./cave init` created the state, and it has not been started yet", ctx.wall()
@@ -229,6 +236,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         report.made(paths.z2m_config)
 
     _ensure_broker_password(ctx, report, paths, values)
+    button.report_directories(ctx)
 
     if report.changes == 0:
         ctx.say("Nothing to do: already initialised.")

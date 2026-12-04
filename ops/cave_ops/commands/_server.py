@@ -239,10 +239,13 @@ def give_to_checkout_owner(ctx: Context, path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------- files with owners
-NOT_STATE = ("lock", OPS_DIR, "stopped.json", "watch.json")
+NOT_STATE = ("lock", OPS_DIR, "stopped.json", "watch.json", "update")
 """Entries of ``CAVE_DATA/.cave`` that are records of the commands, not state: the lock, the
-``ops`` directory, the record of a stack stopped on purpose and what ``cave watch`` has said
-(``records.py``, ``alert.py``). No snapshot, backup or restore moves them."""
+``ops`` directory, the record of a stack stopped on purpose, what ``cave watch`` has said
+(``records.py``, ``alert.py``) and the directories Home Assistant and the update exchange files in
+(``_update_button``, concept section 4.6). No snapshot, backup or restore moves them: a rollback
+never brings back an earlier progress, a restore never a request, and the inodes the running
+container's bind mounts hold stay."""
 
 
 def state_entries(data: Path) -> list[str]:
@@ -401,9 +404,10 @@ def check_members(
     return checked
 
 
-RESERVED = (f".cave/{OPS_DIR}", ".cave/lock")
+RESERVED = (f".cave/{OPS_DIR}", ".cave/lock", ".cave/update")
 """No state link may point at or below these, nor at a directory that contains them (``.cave``,
-the state directory itself): the commands' own records, snapshots and lock."""
+the state directory itself): the commands' own records, snapshots and lock, and the directories
+Home Assistant and the update exchange files in."""
 
 
 def touches_reserved(lands: PurePosixPath, reserved: tuple[str, ...] = RESERVED) -> str | None:
