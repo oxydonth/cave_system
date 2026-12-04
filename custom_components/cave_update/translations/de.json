@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Update",
+        "description": "Cave Update richtet sich beim Start von Home Assistant selbst ein."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Update ist bereits eingerichtet.",
+      "configured_by_file": "Cave Update richtet sich beim Start von Home Assistant über configuration.yaml selbst ein; hier ist nichts hinzuzufügen."
+    }
+  },
+  "entity": {
+    "button": {
+      "check_for_updates": {
+        "name": "Nach Updates suchen"
+      }
+    },
+    "update": {
+      "cave_system": {
+        "state_attributes": {
+          "stage": {
+            "name": "Schritt",
+            "state": {
+              "waiting": "Wartet",
+              "checking": "Prüft",
+              "preparing": "Bereitet vor",
+              "switching": "Wechselt",
+              "starting": "Startet",
+              "rolling-back": "Rollt zurück"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unreadable": {
+      "message": "Die Release-Datei des Servers ist nicht verwendbar ({problem})."
+    },
+    "not_set_up": {
+      "message": "Der Installieren-Knopf ist auf dem Server nicht eingerichtet ({reason}). Führe auf dem Server {command} aus, das ihn einrichtet."
+    },
+    "no_systemd": {
+      "message": "Installieren und die Suche nach Updates brauchen die systemd-Units des Servers, die dieses Gerät nicht hat."
+    },
+    "update_running": {
+      "message": "Auf dem Server läuft ein Update; warte, bis es beendet ist."
+    },
+    "request_waits": {
+      "message": "Eine Anfrage wartet darauf, dass der Server sie annimmt; versuche es in einer Minute erneut."
+    },
+    "too_soon": {
+      "message": "Höchstens eine Suche pro Minute: versuche es ab {time} erneut."
+    },
+    "nothing_newer": {
+      "message": "Es gibt kein neueres Release zum Installieren."
+    },
+    "refused": {
+      "message": "Der Server hat die Anfrage abgelehnt: {message}"
+    },
+    "not_taken": {
+      "message": "Der Server hat die Anfrage nicht innerhalb von 60 Sekunden angenommen, daher wird nichts installiert. Seine Path-Unit {path_unit} fehlt oder ist gestoppt: führe auf dem Server {command} aus, das sie installiert."
+    },
+    "no_answer": {
+      "message": "Der Server hat die Anfrage angenommen, aber nicht gemeldet, was aus ihr wurde: siehe cave status auf dem Server."
+    },
+    "write_failed": {
+      "message": "Die Anfrage konnte nicht geschrieben werden: {error}"
+    }
+  },
+  "issues": {
+    "button_not_set_up": {
+      "title": "Der Update-Knopf ist auf dem Server nicht eingerichtet",
+      "description": "Installieren und die Suche nach Updates unter Einstellungen › Updates brauchen die Units des Servers dafür, und der Server meldet, dass sie nicht eingerichtet sind ({reason}). Führe auf dem Server aus, was sie installiert und startet:\n\n`{command}`\n\nDiese Meldung verschwindet, sobald der Server meldet, dass der Knopf bereit ist."
+    }
+  }
+}

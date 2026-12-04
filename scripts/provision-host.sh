@@ -7,6 +7,10 @@
 #   * the systemd units of scripts/systemd: the nightly update and backup, which run as root, the
 #     recovery of an interrupted update at boot, and the watch that alerts through CAVE_ALERT_URL
 #     every five minutes, which runs as the service user (docs/operations.md)
+#   * the Install button in Home Assistant (concept section 4.6): the path unit that takes a request,
+#     its service, the hourly release check, and the two directories it uses in the state directory,
+#     put right as the owner of the state directory; then one release check, so that Home Assistant
+#     shows the button at once
 #
 # Idempotent: every step first looks whether it is already done. Run it as root:
 #
@@ -30,8 +34,10 @@ DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 DOCKER_SOURCES=/etc/apt/sources.list.d/docker.sources
 # The units next to this script; absent when the script was copied to the server on its own.
 UNITS_DIR=$(cd "$(dirname "$0")" && pwd)/systemd
-UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backup.timer cave-recover.service cave-watch.service cave-watch.timer"
-ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer"
+UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backup.timer cave-recover.service cave-watch.service cave-watch.timer cave-update-request.path cave-update-request.service cave-release-check.service cave-release-check.timer"
+ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer cave-update-request.path cave-release-check.timer"
+# The Install button's directories below the state directory, with their modes (concept 4.6).
+UPDATE_DIRS=".cave/update:755 .cave/update/status:755 .cave/update/request:700"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 DRY_RUN=0
 APT_CAPTURE=""
@@ -272,13 +278,70 @@ for entry in "$APP_DIR:0755" "$DATA_DIR:0750" "$BACKUP_DIR:0750"; do
   fi
 done
 
+# The state directory: CAVE_DATA of $APP_DIR/.env (read by the cave command's own parser), else
+# /var/lib/cave. The Install button's path unit watches a file in it.
+STATE_DIR=$DATA_DIR
+if [ -r "$APP_DIR/.env" ] && [ -d "$APP_DIR/ops/cave_ops" ] && command -v python3 >/dev/null 2>&1; then
+  configured=$(python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[2])
+from pathlib import Path
+from cave_ops.envfile import load_env
+value = load_env(Path(sys.argv[1])).get("CAVE_DATA", "")
+print(Path(value) if value else "")
+' "$APP_DIR/.env" "$APP_DIR/ops") || die "$APP_DIR/.env could not be read"
+  STATE_DIR=${configured:-$DATA_DIR}
+fi
+case "$STATE_DIR" in
+  /*) ;;
+  *) die "CAVE_DATA in $APP_DIR/.env is not an absolute path: $STATE_DIR" ;;
+esac
+case "$STATE_DIR" in
+  *[[:space:]\\]*) die "CAVE_DATA in $APP_DIR/.env contains a space or a backslash, which a systemd path unit cannot name: $STATE_DIR" ;;
+esac
+# For systemd a % starts a specifier; for sed's replacement & and | are special.
+STATE_IN_UNIT=$(printf '%s' "${STATE_DIR//%/%%}" | sed -e 's/[&|]/\\&/g')
+
 # A unit as it is installed: one that runs as the service user (cave-watch.service names `cave`)
-# names the one given with --user.
+# names the one given with --user; the path unit names the state directory.
 unit_text() {
-  sed "s/^User=cave\$/User=$SERVICE_USER/" "$UNITS_DIR/$1"
+  sed -e "s/^User=cave\$/User=$SERVICE_USER/" \
+    -e "s|^PathExists=/var/lib/cave/|PathExists=$STATE_IN_UNIT/|" "$UNITS_DIR/$1"
 }
 
-say "[6/6] systemd units for the nightly update and backup, and the watch"
+# The Install button's directories (concept section 4.6), once `./cave init` has made the state
+# directory: Docker makes a missing bind-mount source itself, as root. Each is given to the owner
+# of the state directory with its mode, on the directory itself and never on anything inside; a
+# path that is a link or not a directory is left alone and reported.
+UPDATE_DIRS_RIGHT=1
+update_dirs() {
+  local owner entry dir mode
+  if [ ! -d "$STATE_DIR/.cave" ]; then
+    say "  $STATE_DIR/.cave: not there yet; ./cave init makes the Install button's directories"
+    return 0
+  fi
+  owner=$(stat -c '%u:%g' "$STATE_DIR")
+  for entry in $UPDATE_DIRS; do
+    dir=$STATE_DIR/${entry%%:*}
+    mode=${entry##*:}
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
+      say "  $dir is a symbolic link or not a directory: left as it is. The Install button does"
+      say "  not work until it is a directory: remove it, then run this script again."
+      UPDATE_DIRS_RIGHT=0
+      return 0
+    fi
+    if [ ! -e "$dir" ]; then
+      run install -d -o "${owner%%:*}" -g "${owner##*:}" -m "$mode" "$dir"
+    elif [ "$(stat -c '%u:%g %a' "$dir")" = "$owner $mode" ]; then
+      say "  $dir: ready"
+    else
+      run chown -h "$owner" "$dir"
+      run chmod "$mode" "$dir"
+    fi
+  done
+}
+
+say "[6/6] systemd units for the nightly update and backup, the watch and the Install button"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
   say "  skipped: $UNITS_DIR does not exist (the script was copied on its own)."
@@ -311,13 +374,33 @@ else
     if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
       say "  $unit: enabled"
     else
-      # Timers are started as well; the recovery runs at every boot and after every update.
+      # Timers and the path unit are started as well; the recovery runs at every boot and after
+      # every update.
       case "$unit" in
-        *.timer) run systemctl enable --now "$unit" ;;
+        *.timer | *.path) run systemctl enable --now "$unit" ;;
         *) run systemctl enable "$unit" ;;
       esac
     fi
   done
+  # A path unit that systemd stopped (too many starts) or that watches an old path: afresh.
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "  would run: systemctl reset-failed cave-update-request.path cave-update-request.service"
+    say "  would run: systemctl restart cave-update-request.path"
+  elif [ "$changed" -eq 1 ] || ! systemctl is-active --quiet cave-update-request.path; then
+    systemctl reset-failed cave-update-request.path cave-update-request.service 2>/dev/null || true
+    run systemctl restart cave-update-request.path
+  else
+    say "  cave-update-request.path: watching $STATE_DIR/.cave/update/request"
+  fi
+  update_dirs
+  # One release check now, so that Home Assistant shows the button at once and not in an hour.
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "  would run: systemctl start cave-release-check.service"
+  elif [ ! -f "$APP_DIR/.env" ]; then
+    say "  the release check runs once ./cave init has run (cave-release-check.timer)"
+  elif ! systemctl start cave-release-check.service; then
+    say "  the release check failed; journalctl -u cave-release-check.service says why"
+  fi
   UNITS_INSTALLED=1
 fi
 
@@ -325,6 +408,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   say "Dry run finished: nothing was changed."
   exit 0
 fi
+[ "$UPDATE_DIRS_RIGHT" -eq 1 ] ||
+  die "a directory of the Install button is a symbolic link or not a directory (above)"
 
 # --- verify what the rest of the system relies on
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||

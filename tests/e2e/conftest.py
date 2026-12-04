@@ -137,8 +137,15 @@ class Stack:
     def token(self) -> str:
         return self.token_file.read_text(encoding="utf-8").strip()
 
-    def api(self) -> HAClient:
-        return HAClient(self.token(), base_url=URL, timeout=30)
+    @property
+    def url(self) -> str:
+        """Home Assistant's address, for a client that logs in as another user."""
+        return URL
+
+    def api(self, timeout: float = 30) -> HAClient:
+        """Home Assistant's REST API with the script token; ``timeout`` for an action that
+        takes long, such as an Install that waits 60 seconds for the server."""
+        return HAClient(self.token(), base_url=URL, timeout=timeout)
 
     def ws(self, *commands: tuple[str, dict[str, Any]]) -> list[Any]:
         """Run WebSocket commands with the script token; return their results in order."""

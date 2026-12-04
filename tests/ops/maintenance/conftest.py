@@ -461,10 +461,17 @@ def tree(path: Path) -> dict[str, bytes]:
 @pytest.fixture
 def state_tree() -> Callable[[Path], dict[str, bytes]]:
     """``state_tree(data)``: the state entries' files, without the commands' own records: the
-    lock, ``.cave/ops``, the record of a stack stopped on purpose and the watch's memory."""
+    lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory and the
+    files Home Assistant and the update exchange (``.cave/update``)."""
 
     def read(data: Path) -> dict[str, bytes]:
-        records = (".cave/ops/", ".cave/lock", ".cave/stopped.json", ".cave/watch.json")
+        records = (
+            ".cave/ops/",
+            ".cave/lock",
+            ".cave/stopped.json",
+            ".cave/watch.json",
+            ".cave/update/",
+        )
         return {
             name: content for name, content in tree(data).items() if not name.startswith(records)
         }

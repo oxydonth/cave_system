@@ -6,6 +6,9 @@ would, through Home Assistant's API or the simulators' control API, and waits fo
 with a limit, never for a fixed time. Outcomes are checked at both ends: what the room thermostat
 in Home Assistant decides, and what the simulated device then has, Zigbee and FRITZ! alike.
 
+The scenarios of the update in Home Assistant (concept section 4.6) write the server's files
+themselves, since the demo has no systemd to take a request.
+
 The tests run in the order written; each leaves the home as it found it. The last one enters
 readings of the demo's heat cost allocators (``sim/demo/costs.yaml``) and looks at the costs.
 """
@@ -13,9 +16,14 @@ readings of the demo's heat cost allocators (``sim/demo/costs.yaml``) and looks 
 from __future__ import annotations
 
 import json
+import re
+import secrets
 import subprocess
 import time
-from collections.abc import Callable
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,8 +32,11 @@ import pytest
 import pytest_socket
 
 from cave_ops.commands.demo import ARRIVAL_SWITCHES, OVERLAY, PRESENCE_SWITCH, PROJECT
+from cave_ops.ha import HAClient, HAError
 from custom_components.cave_garage.schema import load_file as load_garage
 from custom_components.cave_heating.schema import load_file
+
+FORM = "application/x-www-form-urlencoded"
 
 COMFORT, ECO, AWAY, BOOST = 21.0, 17.5, 16.0, 25.0
 TIMING = load_file(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml").timing
@@ -573,6 +584,319 @@ def test_a_restart_of_home_assistant_sends_no_impulse(home: Home, door: str) -> 
     finally:
         home.call("switch", "turn_off", entity_id=ARRIVAL_SWITCH)
     door_is(home, "closed")
+
+
+# ------------------------------------------------------------------- the update in Home Assistant
+# Concept section 4.6. The demo has no systemd, so nothing takes a request: the scenarios write
+# the server's release file themselves and play its part where they need an answer.
+UPDATE = "update.cave_system"
+CHECK_BUTTON = "button.cave_system_check_for_updates"
+INSTALLED_RELEASE, OFFERED_RELEASE = "v2026.12.03.1", "v2026.12.03.2"
+PATH_UNIT = "cave-update-request.path"
+SET_UP_COMMAND = "sudo /opt/cave/scripts/provision-host.sh"
+REQUEST_KEYS = ["format", "kind", "release", "id", "requested_at", "user"]
+HEX32 = re.compile(r"[0-9a-f]{32}")
+
+
+class UpdateFiles:
+    """The demo's ``CAVE_DATA/.cave/update/status`` and ``request``, as the server sees them."""
+
+    def __init__(self, data: Path) -> None:
+        self.root = data / ".cave" / "update"
+        self.status = self.root / "status"
+        self.request = self.root / "request"
+
+    def _write(self, name: str, content: dict[str, Any]) -> None:
+        temporary = self.status / f".{name}.tmp"
+        temporary.write_text(json.dumps(content), encoding="utf-8")
+        temporary.rename(self.status / name)
+
+    def write_release(self) -> None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        self._write(
+            "release.json",
+            {
+                "format": 1,
+                "written": now,
+                "checked": now,
+                "installed": INSTALLED_RELEASE,
+                "latest": OFFERED_RELEASE,
+                "failed": [],
+                "notes": ["WP34: the update in Home Assistant"],
+                "notes_url": "",
+                "auto_update": False,
+                "button": {"state": "ready", "concerned": []},
+                "run": None,
+            },
+        )
+
+    def requests(self) -> list[str]:
+        return sorted(path.name for path in self.request.iterdir())
+
+    def waiting(self) -> dict[str, Any] | None:
+        try:
+            found: dict[str, Any] = json.loads((self.request / "request.json").read_bytes())
+        except FileNotFoundError:
+            return None
+        return found
+
+    def take(self) -> dict[str, Any]:
+        """Take the request as the request service does: one rename out of the directory."""
+        taken = self.root / "taken.json"
+        (self.request / "request.json").rename(taken)
+        request: dict[str, Any] = json.loads(taken.read_bytes())
+        taken.unlink()
+        return request
+
+    def answer(self, request: dict[str, Any], outcome: str, **fields: Any) -> None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        self._write(
+            "last-request.json",
+            {
+                "format": 1,
+                "id": request["id"],
+                "kind": request["kind"],
+                "release": request["release"],
+                "taken": now,
+                "waiting": None,
+                "outcome": outcome,
+                "message": "",
+                "newer": None,
+                "ended": now,
+                "written": now,
+                **fields,
+            },
+        )
+
+    def clear(self) -> None:
+        for path in (
+            self.status / "release.json",
+            self.status / "last-request.json",
+            self.request / "request.json",
+        ):
+            path.unlink(missing_ok=True)
+
+
+@pytest.fixture(scope="module")
+def update_files(home: Home) -> Iterator[UpdateFiles]:
+    """A release file with the button ready, shown by ``update.cave_system`` (read every 30 s)."""
+    files = UpdateFiles(home.stack.data)
+    files.clear()
+    files.write_release()
+    home.wait_until(
+        lambda: home.state(UPDATE)["attributes"].get("latest_version") == OFFERED_RELEASE,
+        "update.cave_system to show the release file",
+        45,
+    )
+    yield files
+    files.clear()
+
+
+def summary(home: Home) -> str:
+    return str(home.state(UPDATE)["attributes"].get("release_summary") or "")
+
+
+def ask_until_written(home: Home, files: UpdateFiles, ask: Callable[[], None]) -> dict[str, Any]:
+    """Ask for a check until a request is there: at most one a minute, counted from the end of a
+    check an earlier scenario may have asked for."""
+    deadline = time.monotonic() + 90
+    while True:
+        ask()
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            request = files.waiting()
+            if request is not None:
+                return request
+            time.sleep(0.2)
+        if time.monotonic() > deadline:
+            pytest.fail("no check request within 90 seconds")
+
+
+def test_the_update_entry_shows_the_servers_release_file(
+    home: Home, update_files: UpdateFiles
+) -> None:
+    state = home.state(UPDATE)
+    attributes = state["attributes"]
+    assert state["state"] == "on"
+    assert attributes["installed_version"] == INSTALLED_RELEASE
+    assert attributes["latest_version"] == OFFERED_RELEASE
+    assert attributes["in_progress"] is False
+    assert "Manual updates only." in attributes["release_summary"]
+    assert "entity_picture" not in attributes
+    assert home.state(CHECK_BUTTON)["state"] is not None
+
+
+def test_an_install_that_nobody_takes_ends_after_60_seconds(
+    home: Home, update_files: UpdateFiles
+) -> None:
+    """The demo has no path unit: an administrator's Install writes one well-formed request, and
+    then withdraws it and fails with the message that names the unit."""
+    api = home.stack.api(timeout=150)
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pressed = pool.submit(api.call_service, "update", "install", {"entity_id": UPDATE})
+        request = home.wait_until(update_files.waiting, "the install request", 30)
+        assert list(request) == REQUEST_KEYS
+        assert request["format"] == 1
+        assert request["kind"] == "install"
+        assert request["release"] == OFFERED_RELEASE
+        assert HEX32.fullmatch(request["id"])
+        assert datetime.fromisoformat(request["requested_at"]).utcoffset() == timedelta(0)
+        assert HEX32.fullmatch(request["user"])  # the owner, whose token the tests use
+        assert update_files.requests() == ["request.json"]
+        assert home.state(UPDATE)["attributes"]["in_progress"] is True
+        with pytest.raises(HAError) as refused:
+            pressed.result(timeout=150)
+    assert time.monotonic() - started >= 55
+    assert refused.value.status == 400
+    assert "did not take the request" in str(refused.value)
+    assert PATH_UNIT in str(refused.value)
+    assert SET_UP_COMMAND in str(refused.value)
+    assert update_files.requests() == []
+    assert home.state(UPDATE)["attributes"]["in_progress"] is False
+
+
+def test_home_assistants_check_for_updates_writes_one_check_request(
+    home: Home, update_files: UpdateFiles
+) -> None:
+    """The frontend's "Check for updates": ``homeassistant.update_entity`` on every update
+    entity. The test then answers as the server would."""
+    updates = [
+        state["entity_id"]
+        for state in home.api.request("GET", "/api/states")
+        if state["entity_id"].startswith("update.")
+    ]
+    assert UPDATE in updates
+    request = ask_until_written(
+        home,
+        update_files,
+        lambda: home.call("homeassistant", "update_entity", entity_id=updates),
+    )
+    assert list(request) == REQUEST_KEYS
+    assert request["kind"] == "check"
+    assert request["release"] is None
+    assert update_files.requests() == ["request.json"]
+    home.wait_until(
+        lambda: home.state(UPDATE)["attributes"].get("stage") == "checking", "the stage checking"
+    )
+    assert home.state(UPDATE)["attributes"]["in_progress"] is False
+    update_files.answer(update_files.take(), "checked", newer=False)
+    home.wait_until(lambda: "no newer release" in summary(home), "the check's answer", 30)
+    assert update_files.requests() == []
+
+
+def log_in(url: str, username: str, password: str) -> str:
+    """Home Assistant's own login, as the browser does it; the user's access token."""
+    client_id = f"{url}/"
+
+    def post(path: str, body: bytes, content_type: str) -> dict[str, Any]:
+        request = urllib.request.Request(  # noqa: S310 - a fixed http://127.0.0.1 URL
+            url + path, data=body, headers={"Content-Type": content_type}, method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+            found: dict[str, Any] = json.loads(response.read())
+            return found
+
+    def post_json(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return post(path, json.dumps(payload).encode(), "application/json")
+
+    flow = post_json(
+        "/auth/login_flow",
+        {
+            "client_id": client_id,
+            "handler": ["homeassistant", None],
+            "redirect_uri": f"{url}/?auth_callback=1",
+        },
+    )
+    result = post_json(
+        f"/auth/login_flow/{flow['flow_id']}",
+        {"client_id": client_id, "username": username, "password": password},
+    )
+    assert result["type"] == "create_entry", result
+    form = {"grant_type": "authorization_code", "code": result["result"], "client_id": client_id}
+    tokens = post("/auth/token", urllib.parse.urlencode(form).encode(), FORM)
+    return str(tokens["access_token"])
+
+
+def test_a_user_who_is_not_an_administrator_may_check_but_not_install(
+    home: Home, update_files: UpdateFiles
+) -> None:
+    username = f"e2e-partner-{secrets.token_hex(4)}"
+    password = secrets.token_urlsafe(16)
+    (created,) = home.stack.ws(
+        (
+            "config/auth/create",
+            {"name": "Partner (end-to-end test)", "group_ids": ["system-users"]},
+        )
+    )
+    user_id = created["user"]["id"]
+    try:
+        home.stack.ws(
+            (
+                "config/auth_provider/homeassistant/create",
+                {"user_id": user_id, "username": username, "password": password},
+            )
+        )
+        token = log_in(home.stack.url, username, password)
+        partner = HAClient(token, base_url=home.stack.url, timeout=30)
+        assert partner.get_state(UPDATE) is not None
+        with pytest.raises(HAError) as refused:
+            partner.call_service("update", "install", {"entity_id": UPDATE})
+        assert refused.value.status == 401
+        assert update_files.requests() == []
+
+        def press() -> None:
+            try:
+                partner.call_service("button", "press", {"entity_id": CHECK_BUTTON})
+            except HAError as error:
+                if error.status != 400:  # 400: within the minute of an earlier check
+                    raise
+
+        request = ask_until_written(home, update_files, press)
+        assert request["kind"] == "check"
+        assert request["user"] == user_id
+        update_files.answer(update_files.take(), "checked", newer=False)
+        # Home Assistant's own "Check for updates" is allowed too; within the minute it does
+        # nothing, and says nothing.
+        partner.call_service("homeassistant", "update_entity", {"entity_id": UPDATE})
+        assert update_files.requests() == []
+    finally:
+        home.stack.ws(("config/auth/delete", {"user_id": user_id}))
+        (update_files.request / "request.json").unlink(missing_ok=True)
+
+
+def test_home_assistant_cannot_make_a_device_node(home: Home) -> None:
+    """``cap_drop: [MKNOD]``: the container that writes into the request directory cannot make
+    a device node there or anywhere."""
+    done = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(home.stack.env_file),
+            "-p",
+            PROJECT,
+            "-f",
+            "compose.yaml",
+            "-f",
+            OVERLAY,
+            "exec",
+            "-T",
+            "homeassistant",
+            "mknod",
+            "/tmp/cave-e2e-device",  # noqa: S108 - inside the container
+            "c",
+            "1",
+            "3",
+        ],
+        cwd=home.stack.root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "Operation not permitted" in done.stdout + done.stderr
 
 
 # --------------------------------------------------------------------------------------- costs

@@ -25,9 +25,12 @@ BEFORE_THE_RESTORE=/var/lib/cave/homeassistant/written-before-the-half-way-resto
 TRANSIENT='home-assistant\.log(\.[0-9]+)?$|\.db-(shm|wal|journal)$|^\.cave/(watch|stopped)\.json$'
 
 # The owners and modes of a state directory, relative paths, without the commands' own records
-# (hardware-acceptance 6.2), into a file in the machine.
+# (hardware-acceptance 6.2): .cave/ops, and .cave/update, which Home Assistant and the update
+# exchange files in, which no backup holds and which Docker makes root's when the stack starts on
+# a directory without it (docs/operations.md, "The Install button in Home Assistant"). Into a
+# file in the machine.
 owners() {
-  vm "sudo find $1 -path '*/.cave/ops' -prune -o -printf '%u:%g %m %P\n' | sort -k3 > $2 && wc -l < $2"
+  vm "sudo find $1 \( -path '*/.cave/ops' -o -path '*/.cave/update' \) -prune -o -printf '%u:%g %m %P\n' | sort -k3 > $2 && wc -l < $2"
 }
 
 # owner_changes BEFORE AFTER: the paths in both lists whose owner or mode differ.

@@ -202,17 +202,24 @@ Now the second run of the script, this time from the checkout. It finds the unit
 `scripts/systemd/` and installs and starts the timers: the backup at 02:30 and the update at 03:30
 (each with a few minutes of random delay), the recovery of an interrupted update at every
 boot, and the watch every five minutes, which alerts you when the stack is down once you set
-`CAVE_ALERT_URL` (step 6) and does nothing until then. The watch runs as the service user (the one
-given with `--user`), the others as root. The units do nothing until `.env` exists, which [creating the configuration](#5-create-the-configuration) does. [operations.md](operations.md) explains
+`CAVE_ALERT_URL` (step 6) and does nothing until then. It also installs the two parts of the
+Install button in Home Assistant: the release check every hour from 06:00 to 23:00, which tells
+Home Assistant what an update would install and installs nothing, and the path unit
+`cave-update-request.path`, which takes the requests Home Assistant leaves
+([operations.md](operations.md#the-install-button-in-home-assistant)). The watch and the release
+check run as the service user (the one given with `--user`), the others as root. The units do nothing until `.env` exists, which [creating the configuration](#5-create-the-configuration) does. [operations.md](operations.md) explains
 what they do and what to do when one reports a failure.
 
 ```sh
 sudo /opt/cave/scripts/provision-host.sh
-systemctl list-timers 'cave-*'       # cave-backup.timer, cave-update.timer and cave-watch.timer
+systemctl list-timers 'cave-*'       # cave-backup, cave-release-check, cave-update and cave-watch
+systemctl is-active cave-update-request.path   # active
 ```
 
-A server installed before the watch existed gets it the same way: run the script again from the
-checkout after an update; it installs only what is missing.
+A server installed before the watch or the Install button existed gets them the same way: run the
+script again from the checkout after an update; it installs only what is missing. Until then
+`./cave status` says `Install button: NOT SET UP` with what is missing, and Home Assistant shows a
+repair with the same command.
 
 The nightly update starts to install releases only after [the first-run setup](#8-first-run-setup): it needs the script token that
 the first-run setup creates, and says so in the journal until then.

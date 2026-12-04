@@ -29,7 +29,7 @@ each part (`tests/ops/conftest.py`).
 | `records.py` | `write_atomic(path, data, mode, writer=)` (`writer` gives each of several writers its own temporary file), and the record of a stack stopped on purpose (`CAVE_DATA/.cave/stopped.json`): `note_stopped(paths, what, at)`, `stopped(paths)`, `clear_stopped(paths, at)`, and `read_stopped` / `restore_stopped` for a command that must put it back after a failure. |
 | `container.py` | `run_in_homeassistant(ctx, command, entrypoint=, workdir=, capture=)`: a one-off command in the pinned Home Assistant image with the service's mounts (`/config`, `/cave/tools`); for everything that needs Home Assistant's own Python packages. |
 | `heating.py` | `validate_and_store(ctx, source=None) -> ApplyResult`: reads the file **once**, validates a staged copy of exactly those bytes in a one-off container, and only if it passes stores those same bytes as the applied copy. Also `validate()`, `validation_result()` (the validator's `Result` itself, to tell a rejection from a validator that could not run) and `store_applied(ctx, path_or_bytes)`. |
-| `lock.py` | `Lock(path, command, sleep=, monotonic=)` and `ctx.lock(command)`: the one lock of concept section 4.5, `with ctx.lock("update"): ...`. Raises `LockBusy` naming the holder after trying for `PATIENCE` (2) seconds; the holder is named only while its process lives. Root and the service user take it in either order: it needs no write access to the file (a read-only holder only cannot write its name), and root gives `.cave` and the lock file to the owner of `CAVE_DATA` (a linked `.cave` is refused). `held_by(path)` says who holds it without taking it (for `status` and `cave watch`): an instant's shared lock, which the patience covers. |
+| `lock.py` | `Lock(path, command, sleep=, monotonic=)` and `ctx.lock(command)`: the one lock of concept section 4.5, `with ctx.lock("update"): ...`. Raises `LockBusy` naming the holder after trying for `PATIENCE` (2) seconds; the holder is named only while its process lives. Root and the service user take it in either order: it needs no write access to the file (a read-only holder only cannot write its name), and root gives `.cave` and the lock file to the owner of `CAVE_DATA` (a linked `.cave` is refused). `held_by(path)` says who holds it without taking it (for `status` and `cave watch`): an instant's shared lock, which the patience covers. The release check (`cave update --check`) holds it under `CHECK_NAME`, `release check`, for at most 90 seconds: a command that finds it there waits up to `CHECK_WAIT` (130) seconds, reading the holder again at every try, and then refuses naming it (`ctx.lock(command, name=, wait_for_check=)`). `holder_words()` turns a holder into the fixed words of the Install button's last request. |
 | `mosquitto.py` | `password_line(user, password)`: a line of the broker's password file; `accepts(text, user, password)`: whether a password file lets that login in. |
 | `versioncheck.py` | The version check behind `make versions`. |
 | `errors.py` | `CaveError`: raise it for failures the user can act on. |
@@ -124,10 +124,25 @@ every archive that root unpacks), `commands/_update_state.py` (the update record
 and the snapshots), `commands/_archives.py` (backup archives, SQLite's online backup) and
 `commands/_releases.py` (release tags; also run by the pipeline's release job) and
 `commands/_images.py` (removing the images of releases no longer needed, at the end of an update
-run). Their working files live in `CAVE_DATA/.cave/ops/`, which neither a snapshot nor a backup
-contains, and neither contains the lock, `stopped.json` nor `watch.json`. Every other entry of
+run) and `commands/_update_button.py` (the Install button in Home Assistant, concept section 4.6:
+its two directories and how root puts them right without following a link, the release file and
+the last request, the button's state from systemd that `update` and `status` share, the release
+notes, and taking and checking a request). Their working files live in `CAVE_DATA/.cave/ops/`,
+which neither a snapshot nor a backup contains, and neither contains the lock, `stopped.json`,
+`watch.json` nor the button's directories, `CAVE_DATA/.cave/update/`. Every other entry of
 `CAVE_DATA`, including the rest of `CAVE_DATA/.cave/`, is in both. docs/operations.md
 explains them to the owner; their tests are in `tests/ops/maintenance/`.
+
+`update` has two modes besides the nightly run (`--auto`), the owner's run and `--recover`:
+`--check`, the release check that `cave-release-check.timer` and a check request run as the
+service user (it fetches the release tags and writes the release file, installs nothing, never
+runs anything, and ends after 90 seconds at most), and `--request`, which only
+`cave-update-request.service` runs as root, for the request Home Assistant left (concept section
+4.6, "Taking a request"). Both write the release file at their start, at each stage and at their
+end, as every run that holds the lock does; a failed write is a warning and changes no outcome.
+A request run holds `CAVE_DATA/.cave/ops/request-run.lock` (an `flock`) for its whole life, so
+that `--recover` can tell a request a kill or a power cut left under way, which it ends as
+`interrupted`, from one that waits for the lock.
 
 ## Recipes
 

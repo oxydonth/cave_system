@@ -193,6 +193,15 @@ class Context:
         return HAClient(token, base_url=self.ha_url, transport=self.transport)
 
     # --- the lock of concept section 4.5
-    def lock(self, command: str) -> Lock:
-        """``with ctx.lock("update"):`` raises ``LockBusy`` if another command holds it."""
-        return Lock(self.paths.lock_file, command, sleep=self.sleep, monotonic=self.monotonic)
+    def lock(self, command: str, *, name: str | None = None, wait_for_check: bool = True) -> Lock:
+        """``with ctx.lock("update"):`` raises ``LockBusy`` if another command holds it, after
+        waiting for the release check (``lock.CHECK_WAIT``) or trying for ``lock.PATIENCE``
+        seconds. ``name`` and ``wait_for_check`` are for the release check itself."""
+        return Lock(
+            self.paths.lock_file,
+            command,
+            name=name,
+            wait_for_check=wait_for_check,
+            sleep=self.sleep,
+            monotonic=self.monotonic,
+        )
