@@ -48,7 +48,9 @@ VARIABLES: tuple[Variable, ...] = (
     Variable(
         "COMPOSE_PROFILES",
         "",
-        "Empty, or `zigbee` once a coordinator is connected: whether Zigbee2MQTT runs.",
+        "Empty, or `zigbee` once a coordinator is connected: whether Zigbee2MQTT runs.\n"
+        "Add `radio` (`zigbee,radio` with both) for wmbusmeters, the allocators by radio\n"
+        '(docs/costs.md, "Readings by radio").',
     ),
     Variable(
         "CAVE_MQTT_USER",

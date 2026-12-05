@@ -39,8 +39,26 @@ def test_the_demo_homes_shelly_has_every_setting_of_rule_g7() -> None:
     assert garage.mac_address.startswith("02")  # locally administered: no real device's address
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """SafeLoader that reads Compose's merge tags ``!reset`` and ``!override`` as plain values
+    (compose.sim.yaml uses ``!reset`` since work package 30)."""
+
+
+def _untagged(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    return loader.construct_scalar(node)  # type: ignore[arg-type]
+
+
+for _tag in ("!reset", "!override"):
+    ComposeLoader.add_constructor(_tag, _untagged)
+
+
 def test_the_port_agrees_between_compose_the_simulator_and_cave_demo() -> None:
-    compose = yaml.safe_load((REPO / "compose.sim.yaml").read_text(encoding="utf-8"))
+    text = (REPO / "compose.sim.yaml").read_text(encoding="utf-8")
+    compose = yaml.load(text, Loader=ComposeLoader)  # noqa: S506 - a SafeLoader with two tags
     published = compose["services"]["sim"]["ports"]
     assert f"127.0.0.1:{SHELLY['port']}:{SHELLY['port']}" in published
     assert Config.from_env({"CAVE_FRITZ_PASSWORD": "x"}).shelly_port == SHELLY["port"]

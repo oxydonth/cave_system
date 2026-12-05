@@ -370,14 +370,20 @@ def create_app(home: SimulatedHome) -> web.Application:
     @routes.get("/api/wmbus/rtlwmbus")
     async def rtlwmbus(request: web.Request) -> web.StreamResponse:
         """The telegrams as rtl_wmbus prints them, one per line, for as long as the client
-        reads: wmbusmeters' ``rtlwmbus:CMD(curl ...)`` in the simulated home."""
+        reads: wmbusmeters' ``rtlwmbus:CMD(curl ...)`` in the simulated home. Between telegrams
+        it looks once a second whether the client has gone, so that the handler ends with it."""
         queue: asyncio.Queue[str] = asyncio.Queue()
         stop = home.listen_telegrams(queue.put_nowait)
         response = web.StreamResponse(headers={"Content-Type": "text/plain; charset=utf-8"})
         try:
             await response.prepare(request)
             while True:
-                line = await queue.get()
+                try:
+                    line = await asyncio.wait_for(queue.get(), 1)
+                except TimeoutError:
+                    if request.transport is None or request.transport.is_closing():
+                        break
+                    continue
                 await response.write(f"{line}\n".encode())
         except ConnectionResetError, asyncio.CancelledError:
             pass

@@ -47,6 +47,7 @@ HEATING_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/heating.yaml"
 CONFIG_NAME = "wmbusmeters.conf"
 METERS_DIR = "wmbusmeters.d"
 TOPIC = "cave/radio/telegram"
+PROBLEM_TOPIC = "cave/radio/problem"
 MANUFACTURER = "QDS"
 DEVICE_TYPE = "08"
 # What the validator says of a cost configuration with a radio block; apply runs the export only
@@ -60,6 +61,8 @@ CONFIG = (
     "format=json\n"
     "ignoreduplicates=true\n"
     f'shell=mosquitto_pub -t "{TOPIC}/$METER_ID" -m "$METER_JSON"\n'
+    # A telegram decoded: the allocator's retained problem, if any, is over (concept 15.9).
+    f'shell=mosquitto_pub -r -t "{PROBLEM_TOPIC}/$METER_ID" -m ""\n'
 )
 
 
