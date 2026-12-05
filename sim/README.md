@@ -8,7 +8,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Part | What it stands in for | Module |
 |---|---|---|
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
-| Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats | `cave_sim.fritz` |
+| Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors and FRITZ!Smart Control 350 window contacts | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
 | Outdoor temperature sensor | Met.no's weather entity, in the demo and the end-to-end tests: an MQTT-discovery sensor with the home's outdoor temperature (concept section 5.7) | `cave_sim.outdoor` |
 | Room model | Rooms whose temperature follows valve openings, open windows and the outdoor temperature | `cave_sim.room` |
@@ -73,10 +73,15 @@ rooms:
     loss_per_hour: 0.1
     window_loss_per_hour: 2.0
     devices:
-      - model: TRV-ZBT            # TRV-ZBT, TRVZB, BTH-RA, SNZB-02P, SNZB-04P or "FRITZ!Smart Thermo 302"
+      - model: TRV-ZBT            # TRV-ZBT, TRVZB, BTH-RA, SNZB-02P, SNZB-04P, "FRITZ!Smart Thermo 302",
+                                  # "FRITZ!Smart Control 440" or "FRITZ!Smart Control 350"
         name: Wohnzimmer Heizung Fenster   # the Zigbee2MQTT friendly name or the FRITZ! device name
         ieee: "0x00158d0000000101"         # optional (Zigbee); derived from the name otherwise
         ain: "13979 0000001"               # optional (FRITZ!); derived from the name otherwise
+        external_sensor: Wohnzimmer        # optional (FRITZ!Smart Thermo 302): a 440 of this room, by name,
+                                           # as the box's automatic offset; default none
+        sensor_bias: 1.5                   # optional (FRITZ!Smart Thermo 302): K its own sensor reads
+                                           # above the room besides the radiator's warmth; default 0
 garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann SupraMatic E series 2
   name: Garage                    # the Shelly's device name; Home Assistant's entity IDs follow it
   mac: "02CA0E000021"             # optional, 12 hex digits; derived from the name otherwise
@@ -99,6 +104,17 @@ outdoor_sensor:                   # optional: an outdoor temperature sensor, see
 ```
 
 `outdoor_sensor: null`, or no key, means no outdoor sensor; `outdoor_sensor: {}` one named `Outdoor`.
+
+A FRITZ!Smart Control 440 reads its room's temperature and humidity; a FRITZ!Smart Control 350 is
+the window it sits on, which the control API opens and closes (`window`), as for a SNZB-04P. Both
+have an AIN of their own; the 350's alarm is its unit `<AIN>-1`. `external_sensor` and
+`sensor_bias` are accepted only on a FRITZ!Smart Thermo 302, and `external_sensor` only with the
+name of a 440 in the same room; anything else is refused with the field's path. Home Assistant's
+entity IDs for a 440 named `Wohnzimmer` are `sensor.wohnzimmer_temperature`, `_humidity` and
+`_battery`, and for a 350 named `Wohnzimmer Fenster` `binary_sensor.wohnzimmer_fenster_alarm`
+and `sensor.wohnzimmer_fenster_battery`. The tests' homes with them are
+`tests/fritz_home/home_with_sensors.yaml` and those of `tests/devices/rig.py`; the demo home has
+none.
 
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
 comes: `in_mode: follow`, `initial_state: match_input`, `auto_off: false` (assumed, see "The
@@ -284,7 +300,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `GET /api/devices/{id}` | | One device (see below) |
 | `POST /api/devices/{id}/window` | `{"open": true}` | Open or close the window a contact sensor sits on |
 | `POST /api/devices/{id}/silent` | `{"silent": true}` | A Zigbee device stops answering (dead battery, out of range): it stays available until `passive_timeout_minutes` after its last message, commands to it fail without a trace, and what changes on it meanwhile is reported when it answers again (`"silent": false`) |
-| `POST /api/devices/{id}/availability` | `{"online": false}` | A shortcut: the device stops answering and shows as unavailable at once; `true` brings it back. FRITZ!: `present` 0 or 1 |
+| `POST /api/devices/{id}/availability` | `{"online": false}` | A shortcut: the device stops answering and shows as unavailable at once; `true` brings it back. FRITZ!: `present` 0 or 1; a 350 out of reach tells the box nothing of its window until it is back |
 | `POST /api/devices/{id}/mode` | `{"mode": "off"}` | Change a Zigbee thermostat's mode on the device: `system_mode` (`off`, `auto`, `heat`) for TRV-ZBT and TRVZB, `operating_mode` (`schedule`, `manual`, `pause`) for BTH-RA |
 | `POST /api/devices/{id}/window-detection` | `{"minutes": 15}` | A FRITZ! thermostat's own window detection starts its window open mode |
 | `POST /api/devices/{id}/dial` | `{"target": 22.5}`; FRITZ! also `"off"`, `"on"` | Turn a thermostat's dial |
@@ -340,7 +356,8 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `ain` | FRITZ! | Actor identification number |
 | `answering` | all | The device receives commands and its messages arrive (`false` while silent or unavailable; FRITZ!: `present`) |
 | `available` | all | What Zigbee2MQTT publishes on `<name>/availability` (FRITZ!: `present`) |
-| `state` | all | Zigbee: the device's own registers, keyed like Zigbee2MQTT's properties. FRITZ!: `target_temperature` (°C, `"off"` or `"on"`), `reported_target_temperature` (what the box reports), `comfort_temperature`, `eco_temperature`, `temperature`, `battery`, `battery_low`, `lock` (as reported, including summer and holiday), `device_lock`, `window_open_until` (Unix time or `null`) |
+| `state` | all | Zigbee: the device's own registers, keyed like Zigbee2MQTT's properties. FRITZ! thermostat: `target_temperature` (°C, `"off"` or `"on"`), `reported_target_temperature` (what the box reports), `comfort_temperature`, `eco_temperature`, `temperature` (with the offset), `offset` (K), `external_sensor` (the 440's control-API ID or `null`), `battery`, `battery_low`, `lock` (as reported, including summer and holiday), `device_lock`, `window_open_until` (Unix time or `null`). 440: `temperature`, `humidity`, `battery`, `battery_low`. 350: `window_open` (the window), `reported_open` (what the box knows), `battery`, `battery_low` |
+| `unit_ain` | 350 | The AIN of its unit, which carries the alarm |
 | `zigbee2mqtt_state` | Zigbee | What Zigbee2MQTT has cached and publishes on `zigbee2mqtt/<name>`, without `last_seen`, `linkquality` and `update`. It differs from `state` while the device is silent, and after a value the device ignored or rounded |
 | `valve_opening` | thermostats | 0 to 1 |
 | `set_commands` | FRITZ! thermostats | How many `sethkrtsoll` requests the box has received for it since the simulator started, refused ones included; a dial turn is not one. The end-to-end tests use it to tell one command from a resent one. |
@@ -520,7 +537,9 @@ device on the result.
 | Sonoff fallback after two hours, return on the next value | zigbee-herdsman-converters pull request 8873 (comments of its author), and the `temperature_sensor_select` description in sonoff.ts |
 | Bosch remote temperature at least every 30 min, boost 5 min, window mode | `src/lib/bosch.ts` descriptions |
 | FRITZ! login | FRITZ! "HTTP_Session-ID_EN.pdf" (via fritz.com/en/pages/interfaces), whose worked examples are tests |
-| FRITZ! smart-home API | FRITZ! "AHA-HTTP-Interface.pdf", 05.08.25 |
+| FRITZ! smart-home API | FRITZ! "AHA-HTTP-Interface.pdf", 05.08.25 (`fritz.support/resources/AHA-HTTP-Interface.pdf`, read on 5 December 2026 for the 440 and 350: the `functionbitmask` bits, `<humidity><rel_humidity>`, `etsiunitinfo` and its unit type 514, the alert's `state` and `lastalertchgtimestamp`) |
+| The FRITZ!Smart Control 440 and 350 as the box lists them | `pyfritzhome` 0.6.21's test data for a 440 (`functionbitmask` 1048864, four buttons); Home Assistant core issue 142506 (a real 350 on FRITZ!OS 8.02: a main device with `functionbitmask` 1 and the battery, a unit `<AIN>-1` with 8208 and the alarm) |
+| The automatic offset from a 440 | AVM knowledge base article 3422, "Am Smart-Home-Gerät gemessene Temperatur anpassen", section 3, read on 5 December 2026 |
 | What Home Assistant asks of the box | Home Assistant 2026.11.3 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
 | The Shelly 1 Gen4 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 2 December 2026: `Devices/Gen4/Shelly1G4` (the components: `input:0`, `switch:0`, Sys, WiFi, BLE, Cloud, MQTT, Ws, Script and others), `ComponentsAndServices/Shelly` (`Shelly.GetDeviceInfo` and `/shelly`, `GetConfig`, `GetStatus`, `ListMethods`, `GetComponents`, `SetAuth`), `ComponentsAndServices/Switch` (`in_mode`, `initial_state`, `auto_off`, `auto_off_delay`, `Switch.Set` with `toggle_after`, the status fields), `ComponentsAndServices/Input` (`type`, `invert`, `state` `null` for a button, the push events) |
 | RPC frames, authentication, notifications | The same documentation, `General/Authentication` (digest with SHA-256, user `admin`, realm the device ID, `ha2` of `dummy_method:dummy_uri`, the 401 challenge, what needs no authentication) and `General/Notifications` (`NotifyStatus`, `NotifyEvent` with `config_changed`, notifications only to a client that has sent a request with `src`) |
@@ -635,6 +654,28 @@ FRITZ!Smart Thermo 302 and the FRITZ!Box:
   while it is 1. The timetable is neutral: no next change (`endperiod` 0, `tchange` 255).
 - The measured temperature is reported live; a real thermostat reports every few minutes. There
   are no statistics (`getbasicdevicestats`), switches, templates or triggers.
+- `sensor_bias` makes the thermostat's own sensor read a fixed amount above the room, as in a
+  cove, on top of the radiator's warmth that every simulated thermostat has.
+
+FRITZ!Smart Control 440 and 350 (work package 19; no real one has been seen, concept section 12):
+
+- The 440 reports its room's temperature in 0.1 K and its humidity in whole percent, at once and
+  every time it is asked; its buttons are never pressed, and their names are assumed. Its
+  firmware (05.10) is that of `pyfritzhome`'s test data.
+- The 350's alarm `state` is 1 while the window is open and 0 while it is closed: FRITZ!'s
+  document calls it the last alarm state sent and does not say which value is open (assumed). The
+  box learns of a change at once, with `lastalertchgtimestamp` the time of the change.
+- Out of reach (`availability`), a 440 or 350 is not present at once, with empty values, the 350's
+  main device and its unit together; a real box waits a time it does not document. A window
+  opened or closed meanwhile is unknown to the box until the 350 is back, which then reports it.
+- **The automatic offset**: a thermostat with an `external_sensor` gets, at each step of the
+  simulator, an offset of the 440's reading minus its own, rounded to 0.5 K, while the 440 is
+  present (kept while it is not); it regulates on, and reports, its own reading plus the offset,
+  and `<offset>` in its `<hkr>` shows it in tenths of a kelvin. So the offset also takes in the
+  radiator's warmth while the valve is open. How often and in which steps a real box changes the
+  offset, and whether the thermostat reports its reading with it, AVM does not say. The box's own
+  link from a 350 to a thermostat ("Fenster-auf-Erkennung für Heizkörperregler") is not played:
+  this project leaves it unset (`docs/pairing.md`).
 
 The simulated Shelly 1 Gen4 (no real one has been seen; concept section 12):
 

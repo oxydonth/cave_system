@@ -22,14 +22,18 @@ sensor, no contact. Zigbee2MQTT then never starts. Buy:
 | FRITZ!Smart Thermo 302 | One per radiator. Check the box and the valves first (the table and "Will it fit your valve?" below) |
 | A FRITZ!Box with a DECT base | The one you have, if it has one: see the FRITZ!Smart Thermo 302 row below for what to check |
 | The server | One, as for every home ([below](#the-server)) |
+| FRITZ!Smart Control 440 (optional) | One per room whose thermostat reads wrong, for instance in a cove or right above the radiator, or where you want the humidity. Needs FRITZ!OS 7.50 or later |
+| FRITZ!Smart Control 350 (optional) | One per window or balcony door you open, in the rooms that should pause the heating while you air. Needs FRITZ!OS 7.50 or later |
 
-What such a home does without, and what each would take later:
+The two FRITZ!Smart Control devices give a room what a Zigbee sensor and contact give it, through
+the FRITZ!Box, without a coordinator; [pairing.md](pairing.md#with-a-fritz-room-sensor-and-window-contacts)
+says what each does there. Without them, such a home does without the following:
 
 | Without | What it means | What it would take |
 |---|---|---|
-| Regulation on a room sensor | Each room shows, and each thermostat regulates on, the thermostat's own reading next to the radiator, which reads higher than the middle of the room while the radiator is hot. The FRITZ!Box's own offset corrects a steady difference ([pairing.md](pairing.md#the-rooms-temperature-without-a-room-sensor)) | A FRITZ!Smart Thermo 302 accepts no room temperature from Home Assistant, so a Zigbee room sensor would show the room's temperature on the dashboard but not change the regulation (that is the later [work package 13](work-packages.md#wp13--room-sensor-regulation-for-fritz-thermostats)). A FRITZ! room sensor is [work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact); nothing about it is tested or claimed here |
-| Humidity warnings | No room has a humidity reading, so the prompt to air a room never comes ([dashboard-and-notifications.md](dashboard-and-notifications.md#what-notifies-and-when)) | A Zigbee SNZB-02P per room, with the coordinator; or a FRITZ! sensor (work package 19) |
-| The window pause from a contact | The heating's window pause never starts. The thermostat's own window detection closes its valve when the temperature falls fast, and stays on ([pairing.md](pairing.md#the-window-pause-without-a-window-contact)) | A Zigbee SNZB-04P per window, with the coordinator; or a FRITZ! contact (work package 19) |
+| Regulation on a room sensor | Each room shows, and each thermostat regulates on, the thermostat's own reading next to the radiator, which reads higher than the middle of the room while the radiator is hot. The FRITZ!Box's own offset corrects a steady difference ([pairing.md](pairing.md#the-rooms-temperature-without-a-room-sensor)) | A FRITZ!Smart Control 440 in the room, which the FRITZ!Box uses for the thermostat's automatic offset. A FRITZ!Smart Thermo 302 accepts no room temperature from Home Assistant, so a Zigbee room sensor would show the room's temperature on the dashboard but not change the regulation (that would be the later [work package 13](work-packages.md#wp13--room-sensor-regulation-for-fritz-thermostats), not built) |
+| Humidity warnings | No room has a humidity reading, so the prompt to air a room never comes ([dashboard-and-notifications.md](dashboard-and-notifications.md#what-notifies-and-when)) | A FRITZ!Smart Control 440 in the room; or a Zigbee SNZB-02P, with the coordinator |
+| The window pause from a contact | The heating's window pause never starts. The thermostat's own window detection closes its valve when the temperature falls fast; it is always on ([pairing.md](pairing.md#the-window-pause-without-a-window-contact)) | A FRITZ!Smart Control 350 per window; or a Zigbee SNZB-04P, with the coordinator |
 
 Adding Zigbee later is the coordinator, then the sensors: the rest of this guide, unchanged.
 
@@ -38,7 +42,7 @@ Adding Zigbee later is the coordinator, then the sensors: the rest of this guide
 | Item | How many |
 |---|---|
 | Radiator thermostat | One per radiator. A room with two radiators gets two; the system treats the room as one unit. |
-| Room temperature and humidity sensor | One per room, placed away from the radiator. The thermostat's own sensor sits next to the hot radiator and reads too high; the room sensor is what makes regulation accurate. A FRITZ! thermostat cannot use it. |
+| Room temperature and humidity sensor | One per room, placed away from the radiator. The thermostat's own sensor sits next to the hot radiator and reads too high; the room sensor is what makes regulation accurate. A FRITZ! thermostat cannot use a Zigbee one; it can use a FRITZ!Smart Control 440, through the FRITZ!Box. |
 | Window contact | One per window or balcony door that you open. The heating pauses while it is open, so you do not heat the street while airing (Stoßlüften). |
 | Zigbee coordinator | One for the whole flat. |
 | Server | One. |
@@ -55,6 +59,8 @@ Check the last column before you order.
 | **FRITZ!Smart Thermo 302** (or the older 301) | Radiator thermostat that talks to your FRITZ!Box over DECT, with no Zigbee involved. For a room Zigbee does not reach, or if you would rather not run Zigbee. Regulates on its own sensor only. | €45–55 | Your FRITZ!Box must have a DECT base station (not every model has one: look for DECT in its specification), must not be a 7312 or 7412, and needs FRITZ!OS 6.83 or later. A new setpoint reaches the valve after about three minutes, up to fifteen on the 301. Prefer the 302. |
 | **Sonoff SNZB-02P** | Room temperature and humidity. | €10–12 | Nothing special. |
 | **Sonoff SNZB-04P** | Window and door contact. | €10–12 | Nothing special. |
+| **FRITZ!Smart Control 440** | Room temperature and humidity over DECT, for a home with FRITZ! thermostats: the FRITZ!Box makes a FRITZ! thermostat regulate on it (automatic offset), and the room shows it. Its four buttons and display are the box's business; Home Assistant sees no button press. | about €45–60 | A FRITZ!Box with DECT and FRITZ!OS 7.50 or later. Not for a Zigbee thermostat: use the SNZB-02P there. |
+| **FRITZ!Smart Control 350** | Window and door contact over DECT, for a home without a coordinator. Starts the room's window pause as a Zigbee contact does, up to 30 seconds later. | about €26–40 | A FRITZ!Box with DECT and FRITZ!OS 7.50 or later. |
 | **SMLIGHT SLZB-06MG24** | Zigbee coordinator, connected by Ethernet (PoE capable). | €40–45 | You need an Ethernet socket, or a PoE switch (power and network through one cable), at the place where you mount it. |
 
 Why the Gen2 is the main pick: heise chose it as its pick for Home Assistant (4.5 of 5 points on 1 November 2026). It has PID regulation, an input for the external room temperature, and on-device weekly plans. It needs Zigbee2MQTT 2.12.1 or newer, which the version this project pins satisfies. The Bosch costs twice as much and is worth it where motor noise matters. The FRITZ!Smart Thermo 302 was rated "gut (1.9)" and price tip by Stiftung Warentest in 2023, under its earlier name FRITZ!DECT 302.
@@ -167,6 +173,7 @@ Adapters
 - [FRITZ!Smart Thermo 302, package contents and requirements](https://fritz.com/en/products/fritz-smart-thermo-302): "Adapter for Danfoss RA radiator valve"; "FRITZ!Box with DECT base station (except FRITZ!Box 7312/7412) and FRITZ!OS 6.83 or later"
 
 Sensors and coordinators
+- FRITZ!Smart Control [440](https://geizhals.de/fritz-fritz-smart-control-440-20003121-a3674305.html) and [350](https://geizhals.de/fritz-fritz-smart-control-350-fenstersensor-20003119-a3715575.html) prices at Geizhals, read on 5 December 2026, and their requirements from AVM's manuals ([440](https://assets.avm.de/files/docs/fritzsmart/fritzsmart-control-440/fritzsmart-control-440_qig_de_DE.pdf); 350 in [a copy Amazon hosts](https://m.media-amazon.com/images/I/C132OwW8JRL.pdf)): a FRITZ!Box with DECT and FRITZ!OS 7.50 or later
 - [Sonoff SNZB-02P](https://www.berrybase.de/en/sonoff-snzb-02p-temperature-humidity-sensor-temperatur-luftfeuchte-sensor-zigbee-rund) and [SNZB-04P](https://www.berrybase.de/en/sonoff-snzb-04p-door-window-sensor-tuer-und-fensterkontakt-zigbee) at BerryBase
 - [Twelve Zigbee sensors tested](https://smarthome-assistant.info/12-zigbee-sensoren-im-test-marktfuehrer-im-vergleich/)
 - [Best Zigbee coordinators for Home Assistant 2026](https://smarthomescene.com/top-picks/best-zigbee-coordinators-for-home-assistant/)

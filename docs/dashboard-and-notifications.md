@@ -317,16 +317,22 @@ thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome 
 has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so
 it plays no part unless you enable it); **Device unavailable**, for a thermostat the FRITZ!Box has
 lost for an hour, which also turns its room's problem sensor on and so gives **Heating problem**
-after ten minutes; and **Heating problem** for anything else the controller reports. It never gets
-**Window left open** (no room has a contact, so no window pause starts) nor **High humidity** (no
-room has a humidity sensor). The thermostat's own window detection notifies nothing. A restart of
+after ten minutes; and **Heating problem** for anything else the controller reports. Without
+FRITZ!Smart Control devices it never gets **Window left open** (no room has a contact, so no window
+pause starts) nor **High humidity** (no room has a humidity sensor). A FRITZ!Smart Control 350
+under a room's `windows:` brings **Window left open**, and a FRITZ!Smart Control 440 as its
+`humidity_sensor` brings **High humidity**, as their Zigbee counterparts do; both also report a
+**Low battery** from `sensor.<name>_battery`, and **Device unavailable** after an hour out of reach
+(a 350 that is unavailable while its window is closed turns no problem sensor on). The thermostat's
+own window detection notifies nothing. A restart of
 the FRITZ!Box makes every thermostat unavailable for its length, and longer: if the box refuses
 connections while it restarts, or does not accept them in time, Home Assistant connects again by
 itself within up to ten minutes after it is back; if it accepts them and answers with errors, or
 not at all, Home Assistant gives FRITZ!SmartHome up until it is reloaded (which of the two a real box does is not confirmed; [point 1.8 of the hardware
 acceptance](hardware-acceptance.md#18-the-fritzbox-restarting) says how to reload it). Either way
 that is **Heating problem** for every room after ten minutes, and **Device unavailable** for every
-thermostat after an hour; both end by themselves once the thermostats are back. The tests in `tests/fritz_home/test_notifications.py` run the package on such a home.
+thermostat after an hour; both end by themselves once the thermostats are back. The tests in `tests/fritz_home/test_notifications.py` run the package on such a home, and those
+at the end of `tests/fritz_home/test_sensors.py` on such a home with a 440 and 350s.
 
 **Changing the limits.** Under **Settings, Devices & services, Helpers** there is one helper per
 number, named `Notify: ...`, with the default in its name. Type a number to change it; leave it
