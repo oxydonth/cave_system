@@ -258,18 +258,29 @@ class MideaServer:
 
     def _network_changed(self) -> None:
         refusing = self.unit.network == "refused"
-        if refusing and self._server is not None:
-            server, self._server = self._server, None
-            server.close()
-            for transport in list(self.transports):
-                transport.abort()
-        elif not refusing and self._server is None and self._relisten is None:
+        if refusing:
+            self._refuse()
+        elif self._server is None and self._relisten is None:
             with contextlib.suppress(RuntimeError):
                 self._relisten = asyncio.get_running_loop().create_task(self._listen_again())
 
+    def _refuse(self) -> None:
+        """Close the port and every connection on it."""
+        server, self._server = self._server, None
+        if server is not None:
+            server.close()
+        for transport in list(self.transports):
+            transport.abort()
+
     async def _listen_again(self) -> None:
+        # The network may have changed again since this was scheduled (refused, online and
+        # refused again in one turn of the loop), or while the port opened: it opens only for a
+        # unit still online, and closes again for one that refuses by now.
         try:
-            await self._listen()
+            if self.unit.network != "refused":
+                await self._listen()
+            if self.unit.network == "refused":
+                self._refuse()
         finally:
             self._relisten = None
 

@@ -615,6 +615,9 @@ CAPABILITIES.update(
         "portasplit_connection_refused": _cooling(
             "The unit closes the connection and refuses new ones for a while, and back"
         ),
+        "portasplit_contacts_only_the_unit": _cooling(
+            "The config flow and a setup with the unit unreachable send discovery only to it"
+        ),
     }
 )
 

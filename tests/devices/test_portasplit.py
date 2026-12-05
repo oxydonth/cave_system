@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -407,3 +408,43 @@ async def test_portasplit_connection_refused(rig: Rig, device: str) -> None:
     assert noticed == 0  # the connection closed at once, and a new one was refused
     back = await rig.until(lambda: rig.state() != STATE_UNAVAILABLE, "back", limit=1200)
     assert 300 <= back <= 610
+
+
+@pytest.mark.parametrize("device", devices("portasplit_contacts_only_the_unit"))
+async def test_portasplit_contacts_only_the_unit(
+    hass: HomeAssistant, rig: Rig, device: str
+) -> None:
+    """Every discovery message ``midea-local`` sends, in the config flow and in a setup with the
+    unit unreachable (which searches the whole network for a unit that moved), goes to 127.0.0.1.
+    A message to any other address is recorded and not sent."""
+    sent: list[tuple[str, int]] = []
+    send = hass.loop.sock_sendto
+
+    async def sock_sendto(sock: Any, data: bytes, address: tuple[str, int]) -> int:
+        sent.append(address)
+        if address[0] != "127.0.0.1":
+            return len(data)
+        return await send(sock, data, address)
+
+    with patch.object(hass.loop, "sock_sendto", sock_sendto):
+        await rig.start(device)
+        # The flow discovered the unit on its address.
+        assert ("127.0.0.1", 6445) in sent
+        flow = len(sent)
+
+        entry = rig.sim.midea_entry
+        assert entry is not None
+        server = rig.sim.midea_server
+        assert server is not None
+        rig.unit.set_network("refused")
+        await server.async_settle()
+        # Not one of Home Assistant's tasks: serving the sockets waits for those, and this one
+        # waits for time to pass (midea-local's discovery listens five seconds).
+        reload = asyncio.ensure_future(hass.config_entries.async_reload(entry.entry_id))
+        await rig.until(reload.done, "the setup to give up", limit=60)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        # The setup searched the network for the unit: only 127.0.0.1.
+        assert len(sent) > flow
+
+    assert {host for host, _ in sent} == {"127.0.0.1"}
+    assert {port for _, port in sent} == {6445, 20086}

@@ -593,7 +593,9 @@ reach), and Home Assistant's `fritzbox` integration is set up through its config
 are the test library's mocks. The simulated PortaSplit serves its TCP port on `127.0.0.1`, and
 Home Assistant's `midea` integration, with the real `midea-local`, is set up through its manual
 flow; its discovery needs the fixed UDP port 6445, held one test at a time
-(`midea_discovery`). `midea-local` keeps its time with the event loop's clock, which the `freezer`
+(`midea_discovery`). That port has to be free on 127.0.0.1: while `cave demo` runs on the same
+machine, its simulator holds it and every test that sets up the Midea integration fails with
+"address already in use"; stop the demo first (`cave demo down`). `midea-local` keeps its time with the event loop's clock, which the `freezer`
 fixture freezes too, so its heartbeat, its 30 s query and its read timeouts move with
 `async_advance` like everything else. The simulators run on Home Assistant's clock. On start, after
 Home Assistant has processed discovery, every device's state (and the outdoor sensor's temperature)

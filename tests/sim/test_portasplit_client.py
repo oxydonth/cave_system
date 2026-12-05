@@ -199,7 +199,9 @@ async def test_whole_degrees_when_the_capabilities_say_so(rig: Rig) -> None:
     assert device.temperature_step == 1.0
 
 
-@pytest.mark.parametrize(("token", "key"), [(b"\x00" * 64, KEY), (TOKEN, b"\x00" * 32)])
+@pytest.mark.parametrize(
+    ("token", "key"), [(b"\x00" * 64, KEY), (TOKEN, b"\x00" * 32)], ids=["token", "key"]
+)
 async def test_a_wrong_token_or_key_does_not_connect(rig: Rig, token: bytes, key: bytes) -> None:
     # A wrong token: the unit refuses the handshake. A wrong key: the client cannot read the
     # unit's handshake reply and gives up.
@@ -298,6 +300,23 @@ async def test_a_refusing_unit_closes_the_connection_and_takes_none(rig: Rig) ->
     rig.clock.advance(600)
     await rig.server.async_settle()
     assert rig.unit.network == "online"
+    assert await rig.client().connect(check_protocol=True)
+
+
+async def test_refused_online_and_refused_again_at_once_leaves_the_port_closed(rig: Rig) -> None:
+    # Back online, the unit opens its port again a moment later; refused once more before that
+    # moment, it must not open it: a client is refused, not left waiting on a silent unit.
+    await rig.start()
+    rig.unit.set_network("refused")
+    rig.unit.set_network("online")
+    rig.unit.set_network("refused")
+    await rig.server.async_settle()
+    await asyncio.sleep(0.05)
+    with pytest.raises(ConnectionRefusedError):
+        await asyncio.open_connection("127.0.0.1", rig.server.port)
+
+    rig.unit.set_network("online")
+    await rig.server.async_settle()
     assert await rig.client().connect(check_protocol=True)
 
 

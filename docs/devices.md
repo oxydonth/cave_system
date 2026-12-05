@@ -225,7 +225,11 @@ over its encrypted version 3 connection as to a unit on the network; nothing of 
 mocked. The integration is set up with its manual config flow, with the unit's appliance ID,
 address, port, token and key, as the demo's first run does it; its search of the whole network,
 which it runs when it cannot reach a unit at setup, is pointed at 127.0.0.1 in the tests, so
-nothing reaches beyond the simulator. The tests are `tests/devices/test_portasplit.py`; each row
+nothing reaches beyond the simulator; a test records every discovery message, in the flow and in
+a setup with the unit unreachable, and fails on one to any other address. The discovery needs
+UDP port 6445 on 127.0.0.1 free, the port a running `cave demo` publishes: while the demo runs on
+the same machine, every PortaSplit test fails with "address already in use", so stop it first
+(`cave demo down`). The tests are `tests/devices/test_portasplit.py`; each row
 runs for the PortaSplit and for the PortaSplit Cool, which has no heat. The heating's and the
 garage door's rows are `n/a` for both. Time is simulated, `midea-local`'s own timers included
 (its heartbeat every 10 s, its query every 30 s, its read timeout of 12 times 10 s), so the times
@@ -248,13 +252,15 @@ below are what a real installation would see from the same unit behaviour:
 - **A change at the remote** reaches Home Assistant at once when the unit pushes it, and at the
   next query, here after 25 s and never more than 30 s, when it does not.
 - **Unreachable and back.** A Wi-Fi outage shorter than two minutes is not noticed at all: the
-  unit shows as before throughout, and a command meanwhile is lost without an error. A longer one
+  unit shows as before throughout. A longer one
   is noticed after 127 s (twelve read timeouts of 10 s, then a connection attempt that is not
   answered); after 30 minutes away the unit is seen again 245 s after it is back, because
   `midea-local` waits 5, 10, 20 ... up to 600 s between attempts. The same for a power cut.
 - **A connection closed and refused** for 300 s shows as unavailable at once and as back about
   317 s later.
-- **A restart of Home Assistant while the unit cools** sends it nothing and shows it cooling.
+- **A restart of Home Assistant while the unit cools** sends it nothing and shows it cooling. The
+  test reloads the config entry, which is what a restart does to the integration; it does not
+  restart Home Assistant itself.
 - **A target kept or rounded up** (core issue 194444): what Home Assistant shows is what the unit
   reports, 23 °C for a 22.5 it took as 23. The range the capabilities give bounds what Home
   Assistant sends.

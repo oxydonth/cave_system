@@ -522,6 +522,7 @@ def test_the_demos_portasplit_cools_the_bedroom_through_home_assistant(home: Hom
     def bedroom() -> float:
         return float(home.stack.control("GET", "/api/state")["rooms"]["bedroom"]["temperature"])
 
+    before = bedroom()
     try:
         home.call(
             "climate",
@@ -545,6 +546,8 @@ def test_the_demos_portasplit_cools_the_bedroom_through_home_assistant(home: Hom
     finally:
         home.call("climate", "set_hvac_mode", entity_id=AIR_CONDITIONER, hvac_mode="off")
         home.wait_until(lambda: portasplit(home)["mode"] == "off", "the unit off again", 10)
+        # The scenarios after this one find the bedroom as warm as before.
+        home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": before})
 
 
 def test_the_arrival_rule_opens_once_and_not_twice(home: Home) -> None:
