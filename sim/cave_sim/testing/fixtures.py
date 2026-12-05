@@ -13,7 +13,8 @@ the loopback address, and uses the test library's ``mock_hass_config`` (an empty
 which the MQTT integration reads), as its own ``mqtt_mock`` fixture does. A home with a garage
 door, whose Shelly is set up, also gets the test library's ``mock_bluetooth`` and
 ``mock_async_zeroconf``: Home Assistant's Shelly integration depends on Bluetooth, and its config
-flow looks for devices with zeroconf.
+flow looks for devices with zeroconf. A home with a PortaSplit has its Midea integration set up
+only with ``setup_midea=True`` or :meth:`~cave_sim.testing.SimulatedHomeHandle.async_setup_midea`.
 """
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -46,6 +47,7 @@ async def simulated_home(
         *,
         setup_fritzbox: bool = True,
         setup_shelly: bool = True,
+        setup_midea: bool = False,
     ) -> SimulatedHomeHandle:
         if handles:
             raise RuntimeError("one simulated home per test: Home Assistant has one MQTT entry")
@@ -60,6 +62,7 @@ async def simulated_home(
             mqtt_mock_entry=mqtt_mock_entry,
             setup_fritzbox=setup_fritzbox,
             setup_shelly=setup_shelly,
+            setup_midea=setup_midea,
         )
         handles.append(handle)
         return handle

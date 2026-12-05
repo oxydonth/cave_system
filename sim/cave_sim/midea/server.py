@@ -98,6 +98,7 @@ class _UnitProtocol(asyncio.Protocol):
         identity = self._server.identity
         if len(token) != TOKEN_LENGTH or token != identity.token:
             _LOGGER.info("Refusing a handshake with a token this unit does not have")
+            self._server.handshakes_refused += 1
             self._transport.write(self._session.handshake_error())
             self._transport.close()
             return
@@ -189,6 +190,8 @@ class MideaServer:
         self.discovery_port = discovery_port
         self.announced_port = announced_port
         self.transports: set[asyncio.Transport] = set()
+        self.handshakes_refused = 0
+        """How many handshakes came with a token other than the unit's."""
         self._server: asyncio.Server | None = None
         self._discovery: asyncio.DatagramTransport | None = None
         self._relisten: asyncio.Task[None] | None = None
@@ -212,16 +215,27 @@ class MideaServer:
 
     async def start(self) -> None:
         """Listen; with ``port`` 0 the port taken is in :attr:`port` afterwards."""
-        loop = asyncio.get_running_loop()
         if self.unit.network != "refused":
             await self._listen()
         if self.discovery_port is not None:
-            transport, _ = await loop.create_datagram_endpoint(
-                lambda: _DiscoveryProtocol(self),
-                local_addr=(self.discovery_host, self.discovery_port),
-                reuse_port=False,
-            )
-            self._discovery = transport
+            await self.start_discovery(self.discovery_port)
+
+    async def start_discovery(self, port: int) -> None:
+        """Answer discovery on UDP ``port`` (the client sends to 6445) of the discovery host."""
+        if self._discovery is not None:
+            return
+        loop = asyncio.get_running_loop()
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: _DiscoveryProtocol(self), local_addr=(self.discovery_host, port)
+        )
+        self.discovery_port = port
+        self._discovery = transport
+
+    def stop_discovery(self) -> None:
+        """Stop answering discovery and free its port."""
+        if self._discovery is not None:
+            self._discovery.close()
+            self._discovery = None
 
     async def _listen(self) -> None:
         if self._server is not None:
@@ -260,13 +274,13 @@ class MideaServer:
         """Close everything."""
         if self._relisten is not None:
             await asyncio.shield(self._relisten)
-        if self._discovery is not None:
-            self._discovery.close()
-            self._discovery = None
-        if self._server is not None:
-            server, self._server = self._server, None
+        self.stop_discovery()
+        server, self._server = self._server, None
+        if server is not None:
             server.close()
         for transport in list(self.transports):
             transport.abort()
-        if self._server is None:
+        if server is not None:
+            await server.wait_closed()
+        else:
             await asyncio.sleep(0)

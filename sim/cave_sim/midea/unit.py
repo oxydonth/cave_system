@@ -118,7 +118,10 @@ class UnitSettings:
     """How the simulated unit behaves; every behaviour that is not known is a setting."""
 
     modes: tuple[str, ...] = VARIANT_MODES["portasplit"]
-    """The modes besides off and fan only that its capabilities offer."""
+    """The modes besides off and fan only that it has."""
+    capability_modes: tuple[str, ...] | None = None
+    """The modes its capabilities offer, when they omit some it has (Midea AC LAN issue 1008);
+    ``None``: exactly :attr:`modes`."""
     half_degree: bool = True
     """Whether its capabilities say it takes half degrees (the client's step then is 0.5 K)."""
     target_range: tuple[float, float] = (16.0, 30.0)
@@ -164,6 +167,8 @@ class UnitSettings:
 
     def __post_init__(self) -> None:
         b5_mode_value(self.modes)
+        if self.capability_modes is not None:
+            b5_mode_value(self.capability_modes)
         low, high = self.target_range
         if not 16.0 <= low <= high <= 31.5:
             raise ValueError("target_range must lie within 16 to 31.5 °C, low before high")
@@ -268,6 +273,7 @@ class PortaSplit:
         self._refuse_timer = Timer(clock, lambda: self.set_network("online"))
         room.extra_inputs.append(self.room_input)
         self._schedule_drop()
+        self.regulate()
 
     # --- what it reports ------------------------------------------------------------------------
 
@@ -318,6 +324,13 @@ class PortaSplit:
         if not self.running:
             return 0.0
         return self.settings.power_fan + (self.settings.power_cooling if self.compressor else 0.0)
+
+    @property
+    def offered_modes(self) -> tuple[str, ...]:
+        """The modes its capability reply offers."""
+        if self.settings.capability_modes is not None:
+            return self.settings.capability_modes
+        return self.settings.modes
 
     @property
     def reachable(self) -> bool:
@@ -828,7 +841,7 @@ class PortaSplit:
         """The capability reply (``XB5MessageBody``): parameters packed as tag, length, value."""
         low, high = self.settings.target_range
         params: list[tuple[int, bytes]] = [
-            (TAG_B5_MODE, bytes([b5_mode_value(self.settings.modes)])),
+            (TAG_B5_MODE, bytes([b5_mode_value(self.offered_modes)])),
             # 0: vertical swing only (B5_SWING_HORIZONTAL_VALUES, B5_LOW_VALUE_MAX).
             (TAG_B5_WIND_SWING, bytes([0x00])),
             # 6: silent, low, medium, high and auto (B5_FAN_SILENT_VALUES and the rest).
@@ -923,6 +936,9 @@ def settings_to_dict(settings: UnitSettings) -> dict[str, Any]:
     """The settings as the control API and ``home.yaml`` write them."""
     return {
         "modes": list(settings.modes),
+        "capability_modes": (
+            list(settings.capability_modes) if settings.capability_modes is not None else None
+        ),
         "half_degree": settings.half_degree,
         "target_range": list(settings.target_range),
         "target_handling": settings.target_handling,
@@ -989,6 +1005,13 @@ def settings_from_dict(raw: dict[str, Any], base: UnitSettings | None = None) ->
         if not isinstance(modes, list) or not all(isinstance(m, str) for m in modes):
             raise ValueError("modes must be a list of mode names")
         changes["modes"] = tuple(modes)
+    if "capability_modes" in raw:
+        modes = raw["capability_modes"]
+        if modes is not None and (
+            not isinstance(modes, list) or not all(isinstance(m, str) for m in modes)
+        ):
+            raise ValueError("capability_modes must be a list of mode names, or null")
+        changes["capability_modes"] = tuple(modes) if modes is not None else None
     for key in _FLOAT_SETTINGS:
         if key in raw:
             value = raw[key]
@@ -1019,12 +1042,7 @@ def settings_from_dict(raw: dict[str, Any], base: UnitSettings | None = None) ->
         ):
             raise ValueError("groups must be a list of group numbers")
         changes["groups"] = tuple(value)
-    try:
-        return replace(base, **changes)
-    except ValueError:
-        raise
-    except TypeError as error:  # pragma: no cover - guarded by the checks above
-        raise ValueError(str(error)) from None
+    return replace(base, **changes)
 
 
 # --- encodings ----------------------------------------------------------------------------------
