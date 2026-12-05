@@ -52,6 +52,9 @@ the heating costs](docs/costs.md), from the heat cost allocators' readings and t
 bill; a home without a cost configuration has none of it. Optional, after step 6: [the garage
 door](docs/garage-door.md), a Hörmann opener driven by a Shelly 1 Gen4, opened from the dashboard
 and on arrival, with its own checklist; a home without a garage door configuration has none of it.
+Optional, after step 4: [Bluetooth room sensors](docs/bluetooth-sensors.md), cheap thermometers
+with custom firmware, read through the server's own Bluetooth or an ESP32, which show a room's real
+temperature and humidity; a server not told to install Bluetooth has nothing of it.
 
 ## The demo
 
