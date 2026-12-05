@@ -11,6 +11,10 @@
 #     its service, the hourly release check, and the two directories it uses in the state directory,
 #     put right as the owner of the state directory; then one release check, so that Home Assistant
 #     shows the button at once
+#   * for every server, and so for one on Wi-Fi or with a battery (docs/operations.md): Docker
+#     waits at boot for a nameserver in /etc/resolv.conf (cave-wait-for-dns and a drop-in of
+#     docker.service), and cave-power-guard.timer shuts a machine that runs on its battery down
+#     cleanly before the battery is empty; on a machine without a battery the guard does nothing
 #
 # Idempotent: every step first looks whether it is already done. Run it as root:
 #
@@ -34,8 +38,18 @@ DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 DOCKER_SOURCES=/etc/apt/sources.list.d/docker.sources
 # The units next to this script; absent when the script was copied to the server on its own.
 UNITS_DIR=$(cd "$(dirname "$0")" && pwd)/systemd
-UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backup.timer cave-recover.service cave-watch.service cave-watch.timer cave-update-request.path cave-update-request.service cave-release-check.service cave-release-check.timer"
-ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer cave-update-request.path cave-release-check.timer"
+UNIT_FILES="cave-update.service cave-update.timer cave-backup.service cave-backup.timer cave-recover.service cave-watch.service cave-watch.timer cave-update-request.path cave-update-request.service cave-release-check.service cave-release-check.timer cave-power-guard.service cave-power-guard.timer"
+ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer cave-update-request.path cave-release-check.timer cave-power-guard.timer"
+# The host's own scripts, scripts/host/NAME.sh installed as /usr/local/sbin/NAME, and the drop-in
+# of docker.service that runs one of them (docs/operations.md, "Name resolution at boot").
+HOST_DIR=$(cd "$(dirname "$0")" && pwd)/host
+HOST_SCRIPTS="cave-wait-for-dns cave-power-guard"
+SBIN_DIR=/usr/local/sbin
+DOCKER_DROP_IN=docker.service.d/cave-wait-for-dns.conf
+# The owner the host's files must have: root runs them, the guard every minute.
+HOST_OWNER=root:root
+# The name of the drop-in made by hand on the owner's server before work package 35.
+HAND_DROP_IN=/etc/systemd/system/docker.service.d/wait-for-dns.conf
 # The Install button's directories below the state directory, with their modes (concept 4.6).
 UPDATE_DIRS=".cave/update:755 .cave/update/status:755 .cave/update/request:700"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
@@ -341,7 +355,20 @@ update_dirs() {
   done
 }
 
-say "[6/6] systemd units for the nightly update and backup, the watch and the Install button"
+# install_file SOURCE TARGET MODE: put a file of the checkout in place as it is, root's with its
+# mode, unless it is there already; sets `changed` when it acts. A file with the right text that
+# another user owns is put back too: root runs it, and its owner could change it.
+install_file() {
+  if [ "$(cat "$1")" = "$(cat "$2" 2>/dev/null)" ] &&
+    [ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]; then
+    say "  $2: up to date"
+  else
+    run install -D -m "$3" "$1" "$2"
+    changed=1
+  fi
+}
+
+say "[6/6] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
   say "  skipped: $UNITS_DIR does not exist (the script was copied on its own)."
@@ -350,6 +377,20 @@ elif ! command -v systemctl >/dev/null 2>&1; then
   say "  skipped: this system has no systemd"
 else
   changed=0
+  for name in $HOST_SCRIPTS; do
+    install_file "$HOST_DIR/$name.sh" "$SBIN_DIR/$name" 0755
+  done
+  install_file "$UNITS_DIR/$DOCKER_DROP_IN" "/etc/systemd/system/$DOCKER_DROP_IN" 0644
+  if [ -e "$HAND_DROP_IN" ]; then
+    say "  Note: $HAND_DROP_IN, made by hand for the same wait, is still"
+    say "  there, so Docker waits twice. Remove it: sudo rm $HAND_DROP_IN, then"
+    say "  sudo systemctl daemon-reload"
+  fi
+  # What the battery guard sees on this machine, so that a battery the firmware lists but the
+  # machine does not have shows now and not at a shutdown (docs/operations.md).
+  guard_says=$(env -u JOURNAL_STREAM sh "$HOST_DIR/cave-power-guard.sh" --dry-run 2>&1) ||
+    guard_says="its dry run failed: $guard_says"
+  say "  battery guard: $guard_says"
   for unit in $UNIT_FILES; do
     if [ "$(unit_text "$unit")" = "$(cat "/etc/systemd/system/$unit" 2>/dev/null)" ]; then
       say "  $unit: up to date"

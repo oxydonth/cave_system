@@ -1,0 +1,13 @@
+# Installed and enabled by scripts/provision-host.sh. See docs/operations.md, "A server with a
+# battery".
+[Unit]
+Description=cave_system: look at the battery every minute
+
+[Timer]
+# On a machine without a battery the guard returns at once and says nothing.
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

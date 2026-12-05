@@ -205,7 +205,7 @@ homeassistant/
 custom_components/cave_heating/   the heating integration
 sim/                      simulator package, demo home, Dockerfile
 tools/                    bootstrap and dashboard generator; run inside the Home Assistant container
-scripts/                  provision-host.sh and systemd units
+scripts/                  provision-host.sh, systemd units and the host's own scripts (host/)
 tests/                    unit, integration and end-to-end tests
 docs/
 .github/workflows/
@@ -723,6 +723,8 @@ flowchart LR
 ## 11. Operations and extension points
 
 **Installing:** provision the host with `scripts/provision-host.sh`, clone the repository, run `./cave init`, add the FRITZ!Box credentials and the coordinator address to `.env`, then `./cave up` and `./cave bootstrap`. Pair the devices, describe the rooms in `cave/heating.yaml`, and run `./cave apply`.
+
+**The host** is prepared by the same script for what a server meets at home, whatever the machine (work package 35). At boot, Docker waits up to five minutes for a nameserver in `/etc/resolv.conf`, because a container on the host's network, as Home Assistant's, keeps the copy of that file it got at its start: a server on Wi-Fi, or one that starts before the FRITZ!Box after a power cut, would otherwise run Home Assistant without name resolution until it is restarted. A machine with a battery of its own, such as a laptop, is shut down cleanly once it runs on its battery at 8 % or less, so that a long power cut ends in a shutdown and not in a crash; afterwards it stays off until someone presses its power button, unless its firmware starts it when the adapter gets power. On a machine without a battery the guard does nothing. [operations.md](operations.md#the-host-name-resolution-at-boot-and-the-battery) describes both.
 
 **Backup:** `cave backup` runs nightly. It archives `CAVE_DATA` and `.env` without stopping anything, using the database's own online backup so the copy is consistent, keeps a set number of archives, and can copy them to a second location such as storage attached to the FRITZ!Box. `cave restore` is the documented way back, including onto a new server.
 
