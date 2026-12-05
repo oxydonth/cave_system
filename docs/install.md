@@ -222,7 +222,9 @@ boot on, Docker waits up to five minutes for a nameserver before it starts the s
 Assistant does not start without name resolution on a server whose Wi-Fi comes up late or that
 starts before the FRITZ!Box after a power cut; and `cave-power-guard.timer` looks every minute
 whether the machine runs on its battery at 8 % or less, and if so shuts it down cleanly. On a
-machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing.
+machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing. The script's
+line `battery guard: …` says what the guard sees: on a mini PC or a Pi it should not say `On
+battery`; if it does, read [operations.md](operations.md#a-server-with-a-battery) before you go on.
 
 ```sh
 sudo /opt/cave/scripts/provision-host.sh

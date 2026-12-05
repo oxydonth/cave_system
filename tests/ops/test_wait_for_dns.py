@@ -179,5 +179,8 @@ def test_docker_waits_for_the_network_and_then_for_a_nameserver(repo_root):
     assert unit["Unit"]["After"] == "network-online.target"
     # "-": a failed or missing script never keeps Docker from starting.
     assert unit["Service"]["ExecStartPre"] == "-/usr/local/sbin/cave-wait-for-dns"
+    # Review of WP35: the start, which includes the wait, has no limit, whatever Docker's
+    # package sets.
+    assert unit["Service"]["TimeoutStartSec"] == "infinity"
     # A drop-in adds to docker.service; it must not replace its own ExecStart.
     assert "ExecStart" not in unit["Service"]

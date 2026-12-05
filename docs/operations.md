@@ -852,7 +852,27 @@ Only in a home with a garage door ([garage-door.md](garage-door.md)).
 `scripts/provision-host.sh` installs two things for the machine itself, on every server, from
 the checkout (its second run, [install.md](install.md#4-get-the-code-and-install-the-timers)):
 Docker's wait for a nameserver at boot and the battery guard. Running the script again puts back
-whatever differs from the release's files and leaves the rest.
+whatever differs from the release's files, in text, mode or owner (each is root's), and leaves the
+rest.
+
+**A server installed before this release** gets both the same way: after its update to this
+release, run the provisioning once from the checkout,
+
+```sh
+sudo /opt/cave/scripts/provision-host.sh
+```
+
+and then remove a drop-in made by hand for the same wait, if the server has one, as the owner's
+had (`/etc/systemd/system/docker.service.d/wait-for-dns.conf`; the script names it when it finds
+it):
+
+```sh
+sudo rm /etc/systemd/system/docker.service.d/wait-for-dns.conf
+sudo systemctl daemon-reload
+```
+
+Left in place it does no harm, as long as it cannot fail: Docker then only waits twice for the
+same file.
 
 ### Name resolution at boot
 
@@ -873,8 +893,10 @@ minutes without one at the latest; it never fails, so Docker always starts: the 
 wait for the internet. Any nameserver counts, also `127.0.0.53` of systemd-resolved or another one
 on the machine itself: such a resolver follows the network as it changes, and Home Assistant,
 on the host's network, reaches it. A missing file, a link into `/run` that is not there yet, and
-a file with only comments do not count. Provisioning does not restart Docker, which would stop
-the stack: the wait applies from Docker's next start, which is the next boot.
+a file with only comments do not count. The drop-in also sets `TimeoutStartSec=infinity`, as
+Docker's own unit does today, so that a Docker package with a shorter limit cannot end its start
+during the wait. Provisioning does not restart Docker, which would stop the stack: the wait
+applies from Docker's next start, which is the next boot.
 
 **How to check it**, after a boot:
 
@@ -889,11 +911,6 @@ network is there, restart Home Assistant, which then copies the file again:
 ```sh
 cd /opt/cave && sudo -u cave ./cave restart homeassistant
 ```
-
-A server made before this existed may have a drop-in made by hand for the same purpose, such as
-`/etc/systemd/system/docker.service.d/wait-for-dns.conf`. Remove it once provisioning has
-installed its own (`sudo rm` it, then `sudo systemctl daemon-reload`); both together only wait
-twice for the same file.
 
 ### A server with a battery
 
@@ -910,8 +927,13 @@ reads the power supplies the kernel lists in `/sys/class/power_supply` and runs
 - the machine has a battery of its own: one of the type `Battery`, present, and not marked as a
   device's (the battery of a wireless mouse or keyboard has the scope `Device` and does not
   count);
-- no supply of the type `Mains` is online, and a battery says `Discharging` (a laptop on its
-  adapter that holds its battery at 60 % says `Not charging`, and counts as on mains);
+- the machine lists an adapter, a supply of the type `Mains` or `USB`, beside the battery. The
+  firmware of some cheap mini PCs lists a battery that is not there (0 %, `Discharging`), and the
+  battery of a UPS or a peripheral may lack the scope; without an adapter beside it, a battery is
+  not taken for the machine's own, or such a machine would shut down two minutes after every
+  boot;
+- no adapter is online, and a battery says `Discharging` (a laptop on its adapter that holds its
+  battery at 60 % says `Not charging`, and counts as on mains);
 - every battery of the machine is at 8 % or less (its `capacity`, or else `energy_now` against
   `energy_full`, or `charge_now` against `charge_full`), or says `Critical` where no percentage can
   be read; a battery whose charge cannot be read at all keeps the machine running;
@@ -919,7 +941,9 @@ reads the power supplies the kernel lists in `/sys/class/power_supply` and runs
   can log in and stop the timer (`sudo systemctl stop cave-power-guard.timer`).
 
 On a machine without a battery of its own, a Raspberry Pi, a mini PC or a desktop, it finds none
-and does nothing. A minute with nothing to do leaves no line in the journal: the unit keeps only
+and does nothing. Provisioning prints what the guard sees on the machine, in a line
+`battery guard: …` of its last step: on a mini PC it should say `No battery of this machine's
+own` or `No adapter (Mains or USB)`; on a laptop on its adapter, `Not on battery`. A minute with nothing to do leaves no line in the journal: the unit keeps only
 messages of the level notice and above (`LogLevelMax=notice`). The shutdown is a warning:
 
 ```text
@@ -977,8 +1001,8 @@ as above, pull the adapter, and wait a minute; afterwards remove the drop-in:
 
 A server made before this existed may have a guard made by hand. Provisioning puts its own in the
 same places, `/usr/local/sbin/cave-power-guard`, `cave-power-guard.service` and
-`cave-power-guard.timer`, and replaces what differs; a guard by hand under other names has to be
-removed by hand.
+`cave-power-guard.timer`, and replaces what differs, an owner other than root included; a guard
+by hand under other names has to be removed by hand.
 
 ## The server rehearsal
 

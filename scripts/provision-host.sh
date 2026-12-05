@@ -46,6 +46,10 @@ HOST_DIR=$(cd "$(dirname "$0")" && pwd)/host
 HOST_SCRIPTS="cave-wait-for-dns cave-power-guard"
 SBIN_DIR=/usr/local/sbin
 DOCKER_DROP_IN=docker.service.d/cave-wait-for-dns.conf
+# The owner the host's files must have: root runs them, the guard every minute.
+HOST_OWNER=root:root
+# The name of the drop-in made by hand on the owner's server before work package 35.
+HAND_DROP_IN=/etc/systemd/system/docker.service.d/wait-for-dns.conf
 # The Install button's directories below the state directory, with their modes (concept 4.6).
 UPDATE_DIRS=".cave/update:755 .cave/update/status:755 .cave/update/request:700"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
@@ -351,11 +355,12 @@ update_dirs() {
   done
 }
 
-# install_file SOURCE TARGET MODE: put a file of the checkout in place as it is, with its mode,
-# unless it is there already; sets `changed` when it acts.
+# install_file SOURCE TARGET MODE: put a file of the checkout in place as it is, root's with its
+# mode, unless it is there already; sets `changed` when it acts. A file with the right text that
+# another user owns is put back too: root runs it, and its owner could change it.
 install_file() {
   if [ "$(cat "$1")" = "$(cat "$2" 2>/dev/null)" ] &&
-    [ "$(stat -c '%a' "$2" 2>/dev/null)" = "${3#0}" ]; then
+    [ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]; then
     say "  $2: up to date"
   else
     run install -D -m "$3" "$1" "$2"
@@ -376,6 +381,16 @@ else
     install_file "$HOST_DIR/$name.sh" "$SBIN_DIR/$name" 0755
   done
   install_file "$UNITS_DIR/$DOCKER_DROP_IN" "/etc/systemd/system/$DOCKER_DROP_IN" 0644
+  if [ -e "$HAND_DROP_IN" ]; then
+    say "  Note: $HAND_DROP_IN, made by hand for the same wait, is still"
+    say "  there, so Docker waits twice. Remove it: sudo rm $HAND_DROP_IN, then"
+    say "  sudo systemctl daemon-reload"
+  fi
+  # What the battery guard sees on this machine, so that a battery the firmware lists but the
+  # machine does not have shows now and not at a shutdown (docs/operations.md).
+  guard_says=$(env -u JOURNAL_STREAM sh "$HOST_DIR/cave-power-guard.sh" --dry-run 2>&1) ||
+    guard_says="its dry run failed: $guard_says"
+  say "  battery guard: $guard_says"
   for unit in $UNIT_FILES; do
     if [ "$(unit_text "$unit")" = "$(cat "/etc/systemd/system/$unit" 2>/dev/null)" ]; then
       say "  $unit: up to date"

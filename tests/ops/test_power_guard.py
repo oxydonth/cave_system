@@ -123,8 +123,9 @@ def test_with_the_adapter_online_it_does_nothing_however_low(machine, status):
 
 
 @pytest.mark.parametrize("status", ["Charging", "Not charging", "Full", "Unknown"])
-def test_without_a_mains_supply_only_a_discharging_battery_counts(machine, status):
-    """A laptop charged over USB-C may have no supply of the type Mains at all."""
+def test_beside_an_offline_usb_supply_only_a_discharging_battery_counts(machine, status):
+    """A laptop charged over USB-C may list no supply of the type Mains, only USB ones."""
+    machine.supply("ucsi-source-psy-USBC000:001", type="USB", online="0")
     machine.supply("BAT1", type="Battery", status=status, capacity="4")
 
     done = machine.run()
@@ -133,7 +134,8 @@ def test_without_a_mains_supply_only_a_discharging_battery_counts(machine, statu
     assert "Not on battery" in done.stdout
 
 
-def test_without_a_mains_supply_a_discharging_battery_shuts_down(machine):
+def test_beside_an_offline_usb_supply_a_discharging_battery_shuts_down(machine):
+    machine.supply("ucsi-source-psy-USBC000:001", type="USB", online="0")
     machine.supply("BAT1", type="Battery", status="Discharging", capacity="4")
 
     machine.run()
@@ -141,23 +143,45 @@ def test_without_a_mains_supply_a_discharging_battery_shuts_down(machine):
     assert machine.shut_down
 
 
-def test_any_mains_supply_online_counts(machine):
+@pytest.mark.parametrize("kind", ["Mains", "USB"])
+def test_any_adapter_online_counts(machine, kind):
     machine.laptop(4)
-    machine.supply("AC", type="Mains", online="1")
+    machine.supply("AC", type=kind, online="1")
+
+    done = machine.run()
+
+    assert not machine.systemctl_called
+    assert "Not on battery" in done.stdout
+
+
+@pytest.mark.parametrize(
+    "battery",
+    [
+        # Firmware of cheap mini PCs: an ACPI battery that is not there.
+        {"status": "Discharging", "capacity": "0"},
+        # A UPS's or a peripheral's battery whose driver writes no scope.
+        {"status": "Discharging", "capacity": "3", "model_name": "Back-UPS"},
+    ],
+)
+def test_a_discharging_low_battery_without_any_adapter_does_nothing(machine, battery):
+    """Found in the review of WP35: without an adapter beside it, the battery is not taken for
+    the machine's own, or the machine would shut down two minutes after every boot."""
+    machine.supply("BAT0", type="Battery", **battery)
+
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert not machine.systemctl_called
+    assert "No adapter (Mains or USB)" in done.stdout
+
+
+def test_an_adapter_of_another_type_is_no_adapter(machine):
+    machine.supply("wireless-charger", type="Wireless", online="0")
+    machine.supply("BAT0", type="Battery", status="Discharging", capacity="3")
 
     machine.run()
 
     assert not machine.systemctl_called
-
-
-def test_a_usb_supply_alone_does_not_count_as_mains(machine):
-    """Only the battery's own status tells whether a USB port feeds the machine."""
-    machine.laptop(4)
-    machine.supply("ucsi-source-psy-USBC000:001", type="USB", online="1")
-
-    machine.run()
-
-    assert machine.shut_down
 
 
 # ----------------------------------------------------------------- machines without a battery
@@ -229,6 +253,7 @@ def test_in_the_first_two_minutes_after_the_boot_it_does_nothing(machine, uptime
 @pytest.mark.parametrize("kind", ["energy", "charge"])
 def test_without_capacity_the_charge_is_now_against_full(machine, kind):
     charge = {f"{kind}_now": "3000000", f"{kind}_full": "40000000"}
+    machine.supply("ADP0", **ADAPTER)
     machine.supply("BAT0", type="Battery", status="Discharging", **charge)
 
     done = machine.run()
@@ -238,6 +263,7 @@ def test_without_capacity_the_charge_is_now_against_full(machine, kind):
 
 
 def test_energy_above_the_threshold_does_nothing(machine):
+    machine.supply("ADP0", **ADAPTER)
     machine.supply("BAT0", type="Battery", status="Discharging", energy_now="9", energy_full="100")
 
     machine.run()
@@ -250,6 +276,7 @@ def test_energy_above_the_threshold_does_nothing(machine):
     [{}, {"capacity": ""}, {"capacity": "n/a"}, {"energy_now": "5", "energy_full": "0"}],
 )
 def test_a_charge_that_cannot_be_read_does_nothing(machine, attributes):
+    machine.supply("ADP0", **ADAPTER)
     machine.supply("BAT0", type="Battery", status="Discharging", **attributes)
 
     done = machine.run()
@@ -259,6 +286,7 @@ def test_a_charge_that_cannot_be_read_does_nothing(machine, attributes):
 
 
 def test_a_critical_level_counts_when_the_charge_is_unknown(machine):
+    machine.supply("ADP0", **ADAPTER)
     machine.supply("BAT0", type="Battery", status="Discharging", capacity_level="Critical")
 
     machine.run()

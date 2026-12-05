@@ -8,8 +8,12 @@
 #   * on a machine without a battery of its own (a Raspberry Pi, a mini PC, a desktop). The
 #     battery of a wireless mouse or keyboard is not one: its kernel driver marks it with the
 #     scope "Device";
-#   * while a supply of the type "Mains" is online, or while no battery is discharging (a
-#     laptop on its adapter, also one that holds its battery at 60 % and reports "Not charging");
+#   * on a machine that lists no adapter, no supply of the type "Mains" or "USB": a battery is
+#     taken for the machine's own only beside the adapter that feeds it. Firmware of cheap mini PCs
+#     may list a battery that is not there (0 %, "Discharging"), and a UPS's or a peripheral's
+#     battery may lack the scope; without this they would shut the machine down after every boot;
+#   * while any adapter is online, or while no battery is discharging (a laptop on its adapter,
+#     also one that holds its battery at 60 % and reports "Not charging");
 #   * while any battery is above the threshold, or its charge cannot be read;
 #   * in the first 120 seconds after the boot, so that someone who switched the machine on during
 #     a power cut can log in and stop the timer.
@@ -105,6 +109,7 @@ if ! is_number "$LOW" || [ "${#LOW}" -gt 2 ] || [ "$LOW" -lt 1 ]; then
 fi
 
 mains=""
+adapters=0
 batteries=0
 discharging=0
 low=0
@@ -113,7 +118,8 @@ for supply in "$SUPPLIES"/*; do
   [ -r "$supply/type" ] || continue
   name=${supply##*/}
   case "$(value "$supply/type")" in
-    Mains)
+    Mains | USB)
+      adapters=$((adapters + 1))
       [ "$(value "$supply/online")" = 1 ] && mains="$mains $name"
       ;;
     Battery)
@@ -141,6 +147,10 @@ if [ "$batteries" -eq 0 ]; then
   exit 0
 fi
 seen="mains:${mains:- none online}$seen; threshold $LOW %"
+if [ "$adapters" -eq 0 ]; then
+  log 6 "$seen. No adapter (Mains or USB) among the power supplies, so the battery is not taken for this machine's own: nothing to do."
+  exit 0
+fi
 if [ -n "$mains" ] || [ "$discharging" -eq 0 ]; then
   log 6 "$seen. Not on battery: nothing to do."
   exit 0

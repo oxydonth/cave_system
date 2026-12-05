@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import configparser
+import grp
 import os
+import pwd
 import shlex
 import shutil
 import stat
@@ -281,6 +283,10 @@ def test_provisioning_installs_and_enables_the_units(repo_root, stubs):
         f"/etc/systemd/system/{DROP_IN}" in done.stdout
     )
     assert "would run: systemctl daemon-reload" in done.stdout
+    # What the guard sees on this machine, at install time (a battery the firmware lists shows).
+    guard = [line for line in done.stdout.splitlines() if line.startswith("  battery guard: ")]
+    assert len(guard) == 1, done.stdout
+    assert "dry run failed" not in guard[0]
     # The drop-in counts from Docker's next start: provisioning never restarts Docker, which
     # would stop the stack.
     assert not [line for line in done.stdout.splitlines() if "restart docker" in line]
@@ -335,21 +341,25 @@ def test_a_script_copied_alone_says_to_run_it_again_from_the_checkout(repo_root,
     assert "Run /opt/cave/scripts/provision-host.sh again" in done.stdout
 
 
-def _install_file(repo_root, tmp_path, source, target, mode):
+def _install_file(repo_root, tmp_path, source, target, mode, owner):
     """``install_file`` of provision-host.sh, run by bash on its own for real (not a dry run),
-    with ``install`` replaced by a function that records its arguments."""
+    with ``install`` replaced by a function that records its arguments, and ``owner`` as the
+    owner it requires (root:root in the script; a test does not run as root)."""
     script = (repo_root / "scripts/provision-host.sh").read_text()
     body = script[script.index("install_file() {") :]
     body = body[: body.index("\n}\n") + 3]
     record = tmp_path / "install-calls"
     prelude = (
-        "DRY_RUN=0\nchanged=0\n"
+        f"DRY_RUN=0\nchanged=0\nHOST_OWNER={owner}\n"
         "say() { printf '%s\\n' \"$*\"; }\n"
         'run() { "$@"; }\n'
         f'install() {{ echo "install $*" >> "{record}"; }}\n'
-        # macOS's stat has no -c; GNU's, which the server has, prints the mode in octal.
+        # macOS's stat has no -c: GNU's format (the server's) translated to BSD's, field by field.
         "if ! command stat -c %a / >/dev/null 2>&1; then\n"
-        '  stat() { command stat -f %Lp "$3"; }\n'
+        "  stat() {\n"
+        "    local format=${2//%U/%Su}; format=${format//%G/%Sg}; format=${format//%a/%Lp}\n"
+        '    command stat -f "$format" "$3"\n'
+        "  }\n"
         "fi\n"
     )
     done = subprocess.run(
@@ -370,6 +380,11 @@ def _install_file(repo_root, tmp_path, source, target, mode):
     return done.stdout, calls
 
 
+def _owner(path):
+    info = path.stat()
+    return f"{pwd.getpwuid(info.st_uid).pw_name}:{grp.getgrgid(info.st_gid).gr_name}"
+
+
 @pytest.mark.parametrize("name", HOST_SCRIPTS)
 def test_a_host_script_in_place_is_left_and_another_put_right(repo_root, tmp_path, name):
     """Run again, provisioning changes nothing that is in place, and puts back a script whose
@@ -377,22 +392,48 @@ def test_a_host_script_in_place_is_left_and_another_put_right(repo_root, tmp_pat
     source = repo_root / "scripts/host" / f"{name}.sh"
     target = tmp_path / name
     install = f"install -D -m 0755 {source} {target}"
+    mine = _owner(tmp_path)
 
-    output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    output, calls = _install_file(repo_root, tmp_path, source, target, "0755", mine)
     assert (calls, output.splitlines()[-1]) == ([install], "changed=1")  # missing
 
     target.write_text(source.read_text())
     target.chmod(0o755)
-    output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    assert _owner(target) == mine
+    output, calls = _install_file(repo_root, tmp_path, source, target, "0755", mine)
     assert calls == [install]  # nothing more
     assert f"  {target}: up to date" in output
     assert output.splitlines()[-1] == "changed=0"
 
     target.chmod(0o644)
-    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755", mine)
     assert calls == [install, install]
 
     target.chmod(0o755)
     target.write_text("#!/bin/sh\nrtcwake -m no -s 1800\n")
-    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755", mine)
     assert calls == [install, install, install]
+
+
+@pytest.mark.parametrize("name", HOST_SCRIPTS)
+def test_a_host_script_of_another_owner_is_put_back(repo_root, tmp_path, name):
+    """Review of WP35: the same text and mode, but a file another user owns, which root runs
+    (the guard every minute), is not up to date."""
+    source = repo_root / "scripts/host" / f"{name}.sh"
+    target = tmp_path / name
+    target.write_text(source.read_text())
+    target.chmod(0o755)
+    other = "root:root" if _owner(target) != "root:root" else "nobody:nogroup"
+
+    output, calls = _install_file(repo_root, tmp_path, source, target, "0755", other)
+
+    assert calls == [f"install -D -m 0755 {source} {target}"]
+    assert "up to date" not in output
+    assert output.splitlines()[-1] == "changed=1"
+
+
+def test_the_script_requires_root_as_the_owner_of_the_host_files(repo_root):
+    script = (repo_root / "scripts/provision-host.sh").read_text()
+
+    assert "\nHOST_OWNER=root:root\n" in script
+    assert """[ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]""" in script

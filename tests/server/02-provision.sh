@@ -131,8 +131,11 @@ check "the host's scripts are root's, mode 755, in /usr/local/sbin" \
 check "Docker's unit has the drop-in, which runs the wait for a nameserver before dockerd" \
   equals "/etc/systemd/system/docker.service.d/cave-wait-for-dns.conf yes" \
   vm 'echo $(systemctl show -p DropInPaths --value docker.service | tr " " "\n" | grep cave-wait-for-dns) $(systemctl show -p ExecStartPre --value docker.service | grep -q "path=/usr/local/sbin/cave-wait-for-dns ;.*ignore_errors=yes" && echo yes)'
-check "Docker's start has no time limit that would cut the five minutes' wait short" \
+check "Docker's start has no time limit that would cut the five minutes' wait short (the drop-in pins it)" \
   equals "infinity" vm 'systemctl show -p TimeoutStartUSec --value docker.service'
+check "the provisioning says what the battery guard sees on this machine" \
+  contains "^  battery guard: No battery of this machine's own: nothing to do\.$" \
+  vm 'cat provision-2.log'
 check "the battery guard's timer is enabled and runs within a minute" \
   vm 'n=$(systemctl show -p NextElapseUSecRealtime --value cave-power-guard.timer); systemctl is-enabled cave-power-guard.timer && [ $(( $(date -d "$n" +%s) - $(date +%s) )) -le 60 ]'
 check "the guard sees no battery of the machine's own here (a virtual machine, like a mini PC)" \
