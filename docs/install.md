@@ -144,6 +144,11 @@ Then restart with `reboot`, and check that Wi-Fi came up by itself (`ip -4 addr`
 write the same files. Other laptops may name their flight-mode key and battery setting
 differently.
 
+**Bluetooth.** Many laptops' Wi-Fi cards have Bluetooth too, on the same antenna. The system does
+not use it unless you set up [Bluetooth room sensors](bluetooth-sensors.md), and the provisioning
+installs nothing for it until then. Before you use it, read [Wi-Fi and Bluetooth on one
+card](bluetooth-sensors.md#7-wi-fi-and-bluetooth-on-one-card).
+
 ## 2. Give the server a fixed address
 
 Everything reaches the server by its address: your browser, the phone app, and later the
@@ -225,6 +230,13 @@ whether the machine runs on its battery at 8 % or less, and if so shuts it down 
 machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing. The script's
 line `battery guard: …` says what the guard sees: on a mini PC or a Pi it should not say `On
 battery`; if it does, read [operations.md](operations.md#a-server-with-a-battery) before you go on.
+
+Bluetooth it leaves alone. Its last part, `[7/7] Bluetooth`, says `adapter hci0: left alone` on a
+machine with a Bluetooth adapter and `no adapter: nothing to do` on one without, and installs
+nothing for it: Bluetooth is set up only for [Bluetooth room
+sensors](bluetooth-sensors.md#2-bluetooth-on-the-server), when you run the script with
+`--bluetooth`. It installs the command `cave-bluetooth` on every server, which says what the
+machine has of Bluetooth.
 
 ```sh
 sudo /opt/cave/scripts/provision-host.sh

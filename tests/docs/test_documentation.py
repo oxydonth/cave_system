@@ -49,6 +49,7 @@ REPOSITORY_ROOTS = (
 REPOSITORY_FILES = {
     "compose.yaml",
     "compose.sim.yaml",
+    "compose.bluetooth.yaml",
     "Makefile",
     "CLAUDE.md",
     "README.md",

@@ -853,7 +853,7 @@ Only in a home with a garage door ([garage-door.md](garage-door.md)).
 the checkout (its second run, [install.md](install.md#4-get-the-code-and-install-the-timers)):
 Docker's wait for a nameserver at boot and the battery guard. Running the script again puts back
 whatever differs from the release's files, in text, mode or owner (each is root's), and leaves the
-rest.
+rest. Bluetooth it sets up only when asked ([below](#bluetooth-only-when-asked)).
 
 **A server installed before this release** gets both the same way: after its update to this
 release, run the provisioning once from the checkout,
@@ -1004,6 +1004,26 @@ same places, `/usr/local/sbin/cave-power-guard`, `cave-power-guard.service` and
 `cave-power-guard.timer`, and replaces what differs, an owner other than root included; a guard
 by hand under other names has to be removed by hand.
 
+### Bluetooth, only when asked
+
+Bluetooth is for [Bluetooth room sensors](bluetooth-sensors.md) only, and the guide says why it
+is not set up by itself: the Wi-Fi of a laptop may share its antenna with it, and Home Assistant's
+container needs more rights for it. Without the option `--bluetooth`, provisioning installs
+nothing for it and says so in its last step (`adapter hci0: left alone`, or `no adapter: nothing
+to do`). With it, it installs Debian's `bluez`, the drop-in
+`/etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf` (from `scripts/systemd/`),
+which starts `bluetoothd` with `--experimental` so that Home Assistant can scan passively, and
+enables `bluetooth.service`. From then on every run keeps the drop-in as the release has it, with
+the option or without, and restarts the service when it changed. It never removes Bluetooth; the
+guide's [ways back](bluetooth-sensors.md#7-wi-fi-and-bluetooth-on-one-card) do.
+
+`/usr/local/sbin/cave-bluetooth` (from `scripts/host/cave-bluetooth.sh`), installed on every
+server, says what the machine has: its adapters, rfkill, BlueZ, the service, passive scanning,
+whether Home Assistant's container is given Bluetooth (`compose.override.yaml` linked to
+`compose.bluetooth.yaml`) and the Wi-Fi's band. It changes nothing and needs no root. An update
+carries `compose.bluetooth.yaml` like every file of the release; the link to it, which is
+`compose.override.yaml`, stays, and `cave update` starts the new release with it.
+
 ## The server rehearsal
 
 The tests in `tests/ops/` run every command above with real files and real Git, but with Docker
@@ -1021,8 +1041,8 @@ long it took:
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included), the clone, the second run from the checkout. | The service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal. |
-| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker. |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included), the clone, the second run from the checkout. | The service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
+| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | A newer release; `cave-update.service`. | `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, `apply` works, no alert. |
 | `update-broken` | An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
