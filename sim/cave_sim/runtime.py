@@ -27,8 +27,11 @@ from cave_sim.home import (
     FRITZ_CONTROL_440,
     HomeSpec,
     LockedCommand,
+    PortaSplitSpec,
     WindowTarget,
 )
+from cave_sim.midea.server import Identity
+from cave_sim.midea.unit import MODES, PortaSplit, UnitState, settings_from_dict
 from cave_sim.mqtt import MqttTransport
 from cave_sim.outdoor import OutdoorSensor
 from cave_sim.room import Room
@@ -148,6 +151,17 @@ class SimulatedHome:
                 settings=garage.shelly,
             )
             self.shelly_powered_by_opener = garage.shelly_powered_by_opener
+        self.portasplit: PortaSplit | None = None
+        self.portasplit_identity: Identity | None = None
+        if (unit := spec.portasplit) is not None:
+            self.portasplit = PortaSplit(
+                clock,
+                self.rooms[unit.room],
+                outdoor_temperature=lambda: self.outdoor_temperature,
+                settings=unit.settings,
+                state=UnitState(power=unit.power, mode=MODES[unit.mode], target=unit.target),
+            )
+            self.portasplit_identity = portasplit_identity(unit)
         self.outdoor_sensor: OutdoorSensor | None = None
         if spec.outdoor_sensor is not None:
             self.outdoor_sensor = OutdoorSensor(
@@ -192,8 +206,10 @@ class SimulatedHome:
         return True, "ok"
 
     def stop(self) -> None:
-        """Stop the room model."""
+        """Stop the room model and the PortaSplit's timers."""
         self._ticker.stop()
+        if self.portasplit is not None:
+            self.portasplit.stop()
 
     def republish_states(self) -> None:
         """Every state again, as after Home Assistant's birth message: the Zigbee2MQTT stand-in's
@@ -204,8 +220,12 @@ class SimulatedHome:
 
     def step(self) -> None:
         """One step of the room model, after which every device measures and reports."""
+        if self.portasplit is not None:
+            self.portasplit.account_energy()
         for room in self.rooms.values():
             room.step(self.step_seconds, self.outdoor_temperature)
+        if self.portasplit is not None:
+            self.portasplit.tick()
         self.fritzbox.tick()
         for device in self.zigbee.devices.values():
             device.tick()
@@ -214,6 +234,8 @@ class SimulatedHome:
 
     def _refresh(self, room: Room) -> None:
         """Let the devices of ``room`` see a change at once instead of at the next step."""
+        if self.portasplit is not None and self.portasplit.room is room:
+            self.portasplit.regulate()
         self.fritzbox.tick()
         for device in self.zigbee.devices.values():
             if device.room is room:
@@ -509,6 +531,80 @@ class SimulatedHome:
             "shelly_powered_by_opener": self.shelly_powered_by_opener,
         }
 
+    # --- the PortaSplit ---------------------------------------------------------------------
+
+    def _portasplit(self) -> PortaSplit:
+        if self.portasplit is None:
+            raise UnknownTarget("this home has no PortaSplit")
+        return self.portasplit
+
+    def portasplit_remote(
+        self,
+        *,
+        power: bool | None = None,
+        mode: str | None = None,
+        target: float | None = None,
+        fan: str | None = None,
+        swing: str | None = None,
+        preset: str | None = None,
+        out_silent: bool | None = None,
+    ) -> None:
+        """A change at the unit's remote, its panel or the app: the system sees only the report."""
+        try:
+            self._portasplit().person(
+                power=power,
+                mode=mode,
+                target=target,
+                fan=fan,
+                swing=swing,
+                preset=preset,
+                out_silent=out_silent,
+            )
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def configure_portasplit(self, settings: dict[str, Any]) -> None:
+        """Change the unit's behaviour (``cave_sim.midea.unit.UnitSettings``); a setting left out
+        stays as it is."""
+        unit = self._portasplit()
+        try:
+            unit.configure(settings_from_dict(settings, unit.settings))
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def set_portasplit_tank(self, full: bool) -> None:
+        """Fill the unit's water tank (it stops) or empty it."""
+        self._portasplit().set_tank_full(full)
+
+    def set_portasplit_power(self, on: bool) -> None:
+        """Cut the unit's mains, or bring it back."""
+        self._portasplit().set_powered(on)
+
+    def set_portasplit_network(self, network: str) -> None:
+        """The unit's Wi-Fi: ``online``, ``silent`` or ``refused``."""
+        try:
+            self._portasplit().set_network(network)  # type: ignore[arg-type]
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def portasplit_refuse_for(self, seconds: float) -> None:
+        """Close the unit's connections and refuse new ones for ``seconds``."""
+        try:
+            self._portasplit().refuse_for(seconds)
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def portasplit_state(self) -> dict[str, Any]:
+        """The unit and who it is on the network, as the control API shows it."""
+        unit = self._portasplit()
+        spec = self.spec.portasplit
+        return {
+            **unit.snapshot(),
+            "device_id": spec.appliance_id if spec is not None else None,
+            "model": spec.model if spec is not None else None,
+            "subtype": spec.subtype if spec is not None else None,
+        }
+
     # --- state ------------------------------------------------------------------------------
 
     def device_state(self, device_id: str) -> dict[str, Any]:
@@ -613,4 +709,18 @@ class SimulatedHome:
             "outdoor_sensor": (
                 self.outdoor_sensor.snapshot() if self.outdoor_sensor is not None else None
             ),
+            "portasplit": self.portasplit_state() if self.portasplit is not None else None,
         }
+
+
+def portasplit_identity(spec: PortaSplitSpec) -> Identity:
+    """Who the unit of ``spec`` is on the network."""
+    return Identity(
+        device_id=spec.appliance_id,
+        serial_number=spec.serial_number,
+        ssid=f"net_ac_{spec.mac_address[-4:].upper()}",
+        subtype=spec.subtype,
+        mac=bytes.fromhex(spec.mac_address),
+        token=bytes.fromhex(spec.token_hex),
+        key=bytes.fromhex(spec.key_hex),
+    )

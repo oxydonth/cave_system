@@ -16,8 +16,12 @@ Variable                   Meaning                                      Default
 ``CAVE_SIM_FRITZ_PORT``    Fake FRITZ!Box port                          ``8480``
 ``CAVE_SIM_CONTROL_PORT``  Control API port                             ``8481``
 ``CAVE_SIM_SHELLY_PORT``   Simulated Shelly's port (with a garage door) ``8482``
+``CAVE_SIM_MIDEA_PORT``    Simulated PortaSplit's TCP port              ``6444``
 ``CAVE_SIM_LOG_LEVEL``     Python log level                             ``INFO``
 =========================  ===========================================  ==========================
+
+With a PortaSplit in the home, the simulator also answers Midea discovery on UDP port 6445 of
+``CAVE_SIM_BIND``: the client always sends it there.
 
 Nothing here imports Home Assistant or pytest; ``cave_sim.testing`` is not used at run time.
 """
@@ -36,6 +40,8 @@ from cave_sim import control_api
 from cave_sim.clock import AsyncioClock
 from cave_sim.fritz import server as fritz_server
 from cave_sim.home import load_home
+from cave_sim.midea.protocol import DISCOVERY_PORT
+from cave_sim.midea.server import MideaServer
 from cave_sim.mqtt import PahoTransport
 from cave_sim.runtime import SimulatedHome
 from cave_sim.shelly import server as shelly_server
@@ -65,6 +71,7 @@ class Config:
     fritz_port: int
     control_port: int
     shelly_port: int
+    midea_port: int
     log_level: str
 
     @classmethod
@@ -92,6 +99,7 @@ class Config:
             fritz_port=port("CAVE_SIM_FRITZ_PORT", 8480),
             control_port=port("CAVE_SIM_CONTROL_PORT", 8481),
             shelly_port=port("CAVE_SIM_SHELLY_PORT", 8482),
+            midea_port=port("CAVE_SIM_MIDEA_PORT", 6444),
             log_level=env.get("CAVE_SIM_LOG_LEVEL", "INFO").upper(),
         )
 
@@ -160,6 +168,24 @@ async def run(config: Config) -> None:
             config.shelly_port,
         )
 
+    midea: MideaServer | None = None
+    if home.portasplit is not None and home.portasplit_identity is not None:
+        midea = MideaServer(
+            home.portasplit,
+            home.portasplit_identity,
+            host=config.bind,
+            port=config.midea_port,
+            discovery_port=DISCOVERY_PORT,
+        )
+        await midea.start()
+        _LOGGER.info(
+            "Simulated PortaSplit %d on %s:%s, discovery on UDP port %s",
+            home.portasplit_identity.device_id,
+            config.bind,
+            config.midea_port,
+            DISCOVERY_PORT,
+        )
+
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
@@ -181,6 +207,8 @@ async def run(config: Config) -> None:
     started_or_stopped.cancel()
 
     home.stop()
+    if midea is not None:
+        await midea.stop()
     await asyncio.to_thread(
         transport.stop, (f"{settings.base_topic}/bridge/state", '{"state":"offline"}')
     )
