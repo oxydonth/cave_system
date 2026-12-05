@@ -286,7 +286,10 @@ def test_paths_of_the_repository_exist(path: Path) -> None:
 
 # --- examples that tests run against
 
-FRITZ_HOME_EXAMPLE = ROOT / "tests" / "fritz_home" / "heating.yaml"
+FRITZ_HOME_EXAMPLES = (
+    ROOT / "tests" / "fritz_home" / "heating.yaml",
+    ROOT / "tests" / "fritz_home" / "heating_with_sensors.yaml",
+)
 
 
 def yaml_blocks(text: str) -> list[str]:
@@ -294,15 +297,17 @@ def yaml_blocks(text: str) -> list[str]:
     return [match.group(1) for match in re.finditer(r"^```yaml\n(.*?)^```$", text, re.M | re.S)]
 
 
-def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run() -> None:
-    """docs/pairing.md shows the heating.yaml of a home with FRITZ! thermostats only; the tests of
-    tests/fritz_home run against tests/fritz_home/heating.yaml. This is the one test that keeps the
-    two the same (tests outside tests/docs read no Markdown, see CLAUDE.md)."""
+@pytest.mark.parametrize("path", FRITZ_HOME_EXAMPLES, ids=lambda path: path.name)
+def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run(path: Path) -> None:
+    """docs/pairing.md shows the heating.yaml of a home with FRITZ! thermostats only, and of the
+    same home with a FRITZ!Smart Control 440 and 350s (work package 19); the tests of
+    tests/fritz_home run against these two files. This is the one test that keeps each example
+    and its file the same (tests outside tests/docs read no Markdown, see CLAUDE.md)."""
     guide = (ROOT / "docs" / "pairing.md").read_text(encoding="utf-8")
-    example = FRITZ_HOME_EXAMPLE.read_text(encoding="utf-8")
+    example = path.read_text(encoding="utf-8")
 
     assert example in yaml_blocks(guide), (
-        "docs/pairing.md has no yaml block equal to tests/fritz_home/heating.yaml"
+        f"docs/pairing.md has no yaml block equal to tests/fritz_home/{path.name}"
     )
 
 

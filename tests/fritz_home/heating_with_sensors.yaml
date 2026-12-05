@@ -1,0 +1,49 @@
+# The whole cave/heating.yaml of a home with three FRITZ!Smart Thermo 302, a FRITZ!Smart Control
+# 440 room sensor in the living room and a FRITZ!Smart Control 350 window contact in the living
+# room and the bedroom; no Zigbee. Use your rooms' names and your devices' and phone's entity IDs,
+# then run ./cave apply.
+version: 1
+
+# Someone is home while this phone is in the FRITZ!Box's Wi-Fi (FRITZ!Box Tools' tracker; see
+# docs/phone-and-remote.md). Without presence the home is always occupied.
+presence:
+  - device_tracker.phone
+away_delay: "00:30:00"
+away_temperature: 16.0
+
+defaults:
+  comfort_temperature: 21.0
+  eco_temperature: 17.5
+  boost_temperature: 25.0
+  boost_duration: "00:30:00"
+  override_max: "06:00:00"
+
+# One FRITZ!Smart Thermo 302 per room, named in the FRITZ!Box "<Room> Heizung"; the 440 is named
+# "<Room>", each 350 "<Room> Fenster".
+rooms:
+  # The thermostat regulates on the 440: it is chosen in the FRITZ!Box as the thermostat's
+  # external sensor (automatic offset). Here the 440 gives the room's temperature and humidity,
+  # and the 350 the window pause; the 350 is not linked to the thermostat in the FRITZ!Box.
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    temperature_sensor: sensor.wohnzimmer_temperature
+    humidity_sensor: sensor.wohnzimmer_humidity
+    windows:
+      - binary_sensor.wohnzimmer_fenster_alarm
+    schedule: schedule.living_room_heating
+  # No room sensor: the room shows its thermostat's own reading.
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    windows:
+      - binary_sensor.schlafzimmer_fenster_alarm
+    schedule: schedule.bedroom_heating
+  # Neither: no window pause; the thermostat's own window detection closes its valve.
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    schedule: schedule.bathroom_heating
