@@ -16,6 +16,7 @@ import pytest
 
 from custom_components.cave_heating.insights import (
     DAYS_KEPT,
+    DAYS_SHOWN,
     HEAT_CALL,
     HOME,
     NOT_ENERGY,
@@ -332,10 +333,11 @@ def test_weeks_of_nothing_known_keep_the_last_days_and_do_not_visit_every_day() 
     stored = home.stop()
     home.restart(stored, after=timedelta(days=60))
     days = home.insights.days(LIVING)
-    assert len(days) == DAYS_KEPT
+    assert len(days) == DAYS_KEPT == 21
     assert all(day.hours is None for day in days)
     assert days[-1].label == "2027-01-28"
-    assert days[0].label == "2027-01-15"
+    assert days[0].label == "2027-01-08"
+    assert home.insights.shown_days(LIVING)[0].label == "2027-01-15"
 
 
 def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
@@ -351,16 +353,19 @@ def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
 
     labels = [home.clock.label(start) for start in completed]
     assert len(labels) == 1 + DAYS_KEPT, "the stored day, then only the days that are kept"
-    assert labels[:2] == ["2026-11-30", "2027-01-15"]
+    assert labels[:2] == ["2026-11-30", "2027-01-08"]
     assert labels[-1] == "2027-01-28"
 
 
-def test_no_more_than_the_kept_days_are_kept() -> None:
+def test_no_more_than_the_kept_days_are_kept_and_the_last_14_are_shown() -> None:
     home = Home()
-    home.run(20 * ONE_DAY, step=6 * HOUR, living=True)
+    home.run(30 * ONE_DAY, step=6 * HOUR, living=True)
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT
-    assert days[-1].label == "2026-12-19"
+    assert days[-1].label == "2026-12-29"
+    shown = home.insights.shown_days(LIVING)
+    assert len(shown) == DAYS_SHOWN == 14
+    assert [day.label for day in shown] == [day.label for day in days[-14:]]
 
 
 def test_a_clock_moved_back_counts_no_time_twice() -> None:
@@ -442,6 +447,51 @@ def test_a_summary_due_while_stopped_is_sent_at_the_next_start_in_that_week() ->
     home.restart(stored, after=timedelta(days=2))  # Wednesday 07:00
     assert len(home.notes) == 1
     assert "Wohnzimmer: called for heat 168.0 h;" in home.notes[0].message
+
+
+@pytest.mark.parametrize("weekday", range(1, 7), ids=lambda d: f"day {d} of the week")
+def test_a_summary_sent_late_in_its_week_still_has_the_week_before_whole(weekday: int) -> None:
+    """Home Assistant stopped on Monday before the summary's time and started again on a later
+    day of that week: the two weeks it compares are still kept, every hour of them known."""
+    home = Home(start=MONDAY - timedelta(days=14))
+    home.run(14 * ONE_DAY + 7 * HOUR, step=6 * HOUR, living=True)
+    assert len(home.notes) == 1, "the first week's, of which nothing was known before the start"
+    stored = home.stop()
+    home.restart(stored, after=timedelta(days=weekday, hours=2))
+    assert len(home.notes) == 2
+    assert home.notes[1].message.splitlines()[:3] == [
+        "From 2026-11-23 to 2026-11-29.",
+        "Wohnzimmer: called for heat 168.0 h (the week before 168.0 h); windows open 0.0 h.",
+        "Bad: called for heat 0.0 h (the week before 0.0 h).",
+    ]
+
+
+def test_a_clock_moved_back_across_a_monday_sends_no_summary_again() -> None:
+    home = Home(start=MONDAY - timedelta(days=14))
+    two_weeks(home)
+    home.run(9 * HOUR)
+    assert len(home.notes) == 2
+    home.now -= 2 * ONE_DAY  # to Saturday, the week before
+    home.step()
+    home.now += 2 * ONE_DAY
+    home.run(ONE_DAY)
+    assert len(home.notes) == 2
+
+
+def test_after_a_start_across_midnight_today_is_not_yesterday() -> None:
+    """A stored running day of the day before, restored after midnight: until the next count,
+    today shows what is known of today (nothing), not yesterday's hours."""
+    home = Home()
+    home.run(20 * HOUR, living=True)
+    stored = home.stop()
+    later = home.now + 6 * HOUR  # 02:00 on Tuesday
+    insights = Insights(home.clock, later)
+    insights.configure(home.insights.tracks)
+    insights.restore(stored)
+    assert insights.today_start(later) == (MONDAY + ONE_DAY).astimezone(UTC)
+    assert insights.today(LIVING, later) == (None, 2.0)
+    insights.observe(later, {LIVING: True})
+    assert insights.today(LIVING, later + HOUR) == (1.0, 2.0)
 
 
 def test_a_summary_missed_for_a_whole_week_is_not_sent_later() -> None:

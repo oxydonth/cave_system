@@ -158,6 +158,9 @@ class InsightSensor(RoomEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.HOURS
     _attr_state_class = SensorStateClass.TOTAL
+    # The 14 days change once a day and are in the state file; the recorder would store
+    # them again with every change of today's hours.
+    _unrecorded_attributes = frozenset({"days"})
     _attr_suggested_display_precision = 1
 
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime, measure: str) -> None:

@@ -311,7 +311,8 @@ The state file keeps each room's mode, temperatures, boost and override (with th
 it was set under), whether its window pause is in effect, since when nobody has been home, and the
 presence entities' last readings, and for the summer mode the season and since when, the
 streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
-the home mode and the hold, and for the insights the running day's counts, the last 14 days and
+the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
+shown, the rest serve a summary sent late in its week) and
 the week last summarised, stored at the end of each day, every hour and when Home Assistant
 stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it

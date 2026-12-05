@@ -135,6 +135,8 @@ SEASON: Final = "season"
 NOTIFY_SCRIPT: Final = "cave_notify"
 # How often the insights' figures are stored at the latest (concept section 5.8, I7).
 INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
+# After the insights failed, none of their moments is due again before this long.
+INSIGHTS_RETRY: Final = timedelta(minutes=5)
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -335,6 +337,7 @@ class HeatingRuntime:
         )
         self._insights_restore = self._insights_saved
         self._insights_checkpoint: datetime | None = None
+        self._insights_retry: datetime | None = None  # after a failure, not before
         self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
         self.insight_entities: set[tuple[str, str]] = set()
 
@@ -1088,6 +1091,10 @@ class HeatingRuntime:
             self._step_insights(now)
         except Exception:  # the insights must not stop the heating
             _LOGGER.exception("Counting the heating insights failed")
+            # Their moments may now lie in the past; the timer must not fire again at once.
+            self._insights_retry = now + INSIGHTS_RETRY
+        else:
+            self._insights_retry = None
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)
@@ -1189,7 +1196,9 @@ class HeatingRuntime:
 
     def insight_day_start(self) -> datetime | None:
         """Where today began for the insights: the sensors' ``last_reset``."""
-        return self.insights.day_start if self.insights is not None else None
+        if self.insights is None:
+            return None
+        return self.insights.today_start(dt_util.utcnow())
 
     def insight_attributes(self, room: RoomRuntime, measure: str) -> dict[str, Any]:
         """The attributes of a room's insights sensor (concept section 5.2)."""
@@ -1202,7 +1211,7 @@ class HeatingRuntime:
         else:
             attributes["sources"] = [*room.config.windows, *room.config.window_detection]
         attributes["days"] = [
-            day.shown() for day in self.insights.days(key_of(room.config.id, measure))
+            day.shown() for day in self.insights.shown_days(key_of(room.config.id, measure))
         ]
         return attributes
 
@@ -1554,12 +1563,14 @@ class HeatingRuntime:
             if deadline is not None:
                 deadlines.append(deadline)
         if self.insights is not None and self.config.insights is not None and self._started:
-            deadlines.append(self.insights.next_boundary())
+            moments = [self.insights.next_boundary()]
             if self._insights_checkpoint is not None:
-                deadlines.append(self._insights_checkpoint + INSIGHTS_CHECKPOINT)
+                moments.append(self._insights_checkpoint + INSIGHTS_CHECKPOINT)
             due = self.insights.summary_due(now, self.config.insights.summary_time)
             if due is not None:
-                deadlines.append(due)
+                moments.append(due)
+            retry = self._insights_retry
+            deadlines.extend(moments if retry is None else (max(m, retry) for m in moments))
         if self.days is not None and self._started:
             deadlines.append(self.days.next_boundary())
             if self.outdoor is not None and self.config.outdoor_temperature is not None:

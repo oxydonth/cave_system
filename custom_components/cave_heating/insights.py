@@ -8,7 +8,8 @@ the room's sensors, stores them at the checkpoints of I7 and sends the weekly su
 
 * :func:`heat_call` and :func:`windows_open` read one moment (I1, I2).
 * :class:`Insights` counts the time of each figure into its day, completes the days (I3, I4),
-  keeps the last ``DAYS_KEPT`` of them, and writes the weekly summary (I6).
+  keeps the last ``DAYS_KEPT`` of them (``DAYS_SHOWN`` shown), and writes the weekly
+  summary (I6).
 
 Nothing here is energy: the figures are durations (I4).
 """
@@ -30,9 +31,12 @@ MEASURES: Final = (HEAT_CALL, WINDOW_OPEN)
 # The home's own figure: the time the home mode was off (I6). Not an entity.
 HOME: Final = "home"
 OFF: Final = "off"
-# How many completed days are kept and shown in the attribute ``days`` (concept section 5.2).
-DAYS_KEPT: Final = 14
 WEEK: Final = 7
+# How many completed days are shown in the attribute ``days`` (concept section 5.2).
+DAYS_SHOWN: Final = 14
+# How many are kept: a summary sent late, up to the Sunday of its week (I6), still has the
+# week before the one it covers: two whole weeks and six days, and the day running.
+DAYS_KEPT: Final = 3 * WEEK
 # The weekday the summary is sent on, and the weekday of the Unix epoch's first day (a Thursday).
 MONDAY: Final = 0
 EPOCH_WEEKDAY: Final = 3
@@ -307,24 +311,41 @@ class Insights:
         for track in self.tracks.values():
             track.value = None
 
+    def today_start(self, now: datetime) -> datetime:
+        """Where the day that ``now`` lies in began; the running day's start until it ends."""
+        if now < self.next_boundary():
+            return self.day_start
+        return self.clock.start_of(now)
+
     def today(self, key: str, now: datetime) -> tuple[float | None, float]:
-        """The running day's hours of a figure up to ``now`` and its hours not known, without
-        counting anything; the hours are ``None`` while nothing of the day is known."""
+        """The hours of a figure in the day that ``now`` lies in, up to ``now``, and its hours not
+        known, without counting anything; the hours are ``None`` while nothing of the day is known.
+
+        Until the next count, a day that has ended since (a start after midnight with a stored
+        running day of the day before) shows as ended: today has only what is held from its start.
+        """
         track = self.tracks.get(key)
-        end = min(max(now, self.counted), self.next_boundary())
-        elapsed = max((end - self.day_start).total_seconds(), 0.0)
+        start = self.today_start(now)
+        ended = start != self.day_start
+        end = max(now, self.counted) if ended else min(max(now, self.counted), self.next_boundary())
+        elapsed = max((end - start).total_seconds(), 0.0)
         if track is None:
             return None, elapsed / 3600
-        held = max((end - self.counted).total_seconds(), 0.0)
-        known = track.known + (held if track.value is not None else 0.0)
-        on = track.on + (held if track.value else 0.0)
+        held = max((end - max(self.counted, start)).total_seconds(), 0.0)
+        before_on, before_known = (0.0, 0.0) if ended else (track.on, track.known)
+        known = before_known + (held if track.value is not None else 0.0)
+        on = before_on + (held if track.value else 0.0)
         shown = known > 0 or track.value is not None  # known from now on: zero so far
         return (on / 3600 if shown else None), max(elapsed - known, 0.0) / 3600
 
     def days(self, key: str) -> list[DayFigure]:
-        """The completed days of a figure, oldest first."""
+        """The completed days of a figure that are kept, oldest first."""
         track = self.tracks.get(key)
         return list(track.days) if track else []
+
+    def shown_days(self, key: str) -> list[DayFigure]:
+        """The last ``DAYS_SHOWN`` completed days of a figure, oldest first."""
+        return self.days(key)[-DAYS_SHOWN:]
 
     # --- I6: the weekly summary ----------------------------------------------------------------
 
@@ -336,8 +357,8 @@ class Insights:
     def summary_due(self, now: datetime, at: time) -> datetime | None:
         """When this week's summary of the week before is due; ``None`` once it was handled."""
         monday = self.this_monday(now)
-        if self.summarised == monday:
-            return None
+        if self.summarised is not None and self.summarised >= monday:
+            return None  # handled, also when the clock was moved back across a Monday
         return summary_moment(self.clock, monday, at)
 
     def summarise(

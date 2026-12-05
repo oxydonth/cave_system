@@ -335,3 +335,52 @@ async def test_the_weekly_summary_goes_through_script_cave_notify(
     assert lines[-1].startswith("These are durations, not energy")
     await home.advance(freezer, timedelta(seconds=60 * 6))
     assert len(calls) == 1, "once a week"
+
+
+# --- what the sensors keep and what happens when the insights fail --------------------------------
+
+
+async def test_the_sensor_shows_the_last_14_days_and_the_recorder_does_not_store_them(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Three weeks are kept for a summary sent late (I6); ``days`` shows the last 14, and is
+    left out of what the recorder stores with each change of today's hours."""
+    await started(home, freezer)
+    await home.advance(freezer, 20 * DAY, step=DAY / 4)
+    assert len(home.runtime().insights.days("living_room.heat_call")) == 21
+    _state, attributes = figure(home, HEAT)
+    assert len(attributes["days"]) == 14
+    sensor = hass.data["sensor"].get_entity(HEAT)
+    assert "days" in sensor._unrecorded_attributes
+    assert "unknown_hours" not in sensor._unrecorded_attributes
+
+
+async def test_a_failure_of_the_insights_does_not_make_the_timer_fire_at_once(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counting that fails leaves the insights' moments in the past (here the hourly store):
+    the timer is set at least ``INSIGHTS_RETRY`` ahead, not at once, again and again."""
+    await started(home, freezer)
+    runtime = home.runtime()
+    calls: list[Any] = []
+
+    def broken(*_args: Any) -> None:
+        calls.append(dt_util.utcnow())
+        raise RuntimeError("broken on purpose")
+
+    monkeypatch.setattr(runtime.insights, "observe", broken)
+    runtime._insights_checkpoint = dt_util.utcnow() - 2 * timedelta(hours=1)
+    runtime._evaluate()
+    now = dt_util.utcnow()
+    assert calls == [now]
+    assert runtime._timer_at is not None
+    assert runtime._timer_at >= now + timedelta(minutes=5)
+
+    await home.advance(freezer, 30 * MIN)
+    assert len(calls) <= 30 / 5 + 3, "at most once every five minutes, besides the room's changes"
+    monkeypatch.undo()
+    await home.advance(freezer, 6 * MIN)
+    assert runtime._insights_checkpoint >= now + 30 * MIN, "counting and storing again"
