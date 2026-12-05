@@ -809,17 +809,19 @@ def cooling_template(room: CooledRoom) -> str:
                 "{% else -%}",
                 "{% set temperature = state_attr(climate, 'current_temperature') -%}",
                 "{% set source = state_attr(climate, 'source') -%}",
+                # Each bullet spans several lines of the template, so that the dashboard's
+                # lines stay short; "{%-" joins a line to the one before.
                 "- **Deciding temperature**: "
-                "{% if temperature is number %}{{ temperature }} °C{% else %}none{% endif %}"
-                f"{{% if source == {json.dumps(room.unit)} %}}, the air conditioner's own reading"
-                "{% elif source %}, {{ state_attr(source, 'friendly_name') or source }}"
-                "{% endif %}",
+                "{% if temperature is number %}{{ temperature }} °C{% else %}none{% endif %}",
+                f"{{%- if source == {json.dumps(room.unit)} %}}, the air conditioner's own reading",
+                "{%- elif source %}, {{ state_attr(source, 'friendly_name') or source }}",
+                "{%- endif %}",
                 "{% set sent = state_attr(climate, 'unit_target') -%}",
                 "{% set shown = state_attr(climate, 'unit_reported_target') -%}",
                 "{% if state_attr(climate, 'cooling') -%}",
-                "- **The air conditioner cools**"
-                "{% if sent is number %} at {{ sent }} °C{% endif %}"
-                "{% if shown is number and shown != sent %} (it shows {{ shown }} °C){% endif %}",
+                "- **The air conditioner cools**",
+                "{%- if sent is number %} at {{ sent }} °C{% endif %}",
+                "{%- if shown is number and shown != sent %} (it shows {{ shown }} °C){% endif %}",
                 "{% else -%}",
                 "- **The air conditioner does not cool**",
                 "{% endif -%}",

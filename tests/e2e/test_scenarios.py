@@ -1313,14 +1313,6 @@ COOLING_TIMING = (
     .rooms[0]
     .timing
 )
-# Work package 24 adds the Midea integration to the demo's first run and publishes the simulated
-# unit's ports in compose.sim.yaml; until it is merged, the demo has no air conditioner to cool
-# with, and these scenarios say so instead of failing. Once its compose.sim.yaml publishes the
-# unit's port 6444, they run, and fail if the demo has no unit.
-MIDEA_IN_DEMO = "6444" in (Path(__file__).parents[2] / OVERLAY).read_text(encoding="utf-8")
-needs_the_unit = pytest.mark.skipif(
-    not MIDEA_IN_DEMO, reason="the demo's PortaSplit comes with work package 24 (pull request #79)"
-)
 
 
 def unit(home: Home) -> dict[str, Any]:
@@ -1362,7 +1354,9 @@ def cooling_is(home: Home, reason: str, timeout: float) -> None:
 
 def summer_in_the_bedroom(home: Home) -> None:
     """The heating off by hand with the bedroom's radiator confirmed off, someone home, the
-    cooling schedule on and quiet hours off, the unit off, and a warm room: it starts cooling."""
+    cooling schedule on and quiet hours off, the unit off, and a warm room: it starts cooling.
+    The resume button first ends what a person, or another scenario, left set at the unit."""
+    home.call("button", "press", entity_id=COOLING_RESUME)
     home.call("select", "select_option", entity_id=HOME_MODE, option="off")
     home.devices_at("bedroom", "off", timeout=120)
     home.call("input_boolean", "turn_on", entity_id=PRESENCE_SWITCH[0])
@@ -1380,7 +1374,6 @@ def back_to_winter(home: Home) -> None:
         home.room_at(room, COMFORT, "comfort", timeout=60)
 
 
-@needs_the_unit
 def test_the_demos_air_conditioner_is_cooled_by_the_rules(home: Home) -> None:
     """C1, C4, C6, C7 and C9 on the demo: cooling starts with the room warm and the radiator
     confirmed off, quiet hours set the silent fan and switch and back, the schedule and presence
@@ -1454,7 +1447,6 @@ def test_the_demos_air_conditioner_is_cooled_by_the_rules(home: Home) -> None:
         back_to_winter(home)
 
 
-@needs_the_unit
 def test_a_restart_of_home_assistant_sends_nothing_to_a_cooling_unit(home: Home) -> None:
     """C11 end to end: Home Assistant restarted while the unit cools under a change at the
     remote. The unit keeps cooling; after the restart nothing is sent to it, during C8's waiting
