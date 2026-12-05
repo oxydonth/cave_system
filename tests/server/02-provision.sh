@@ -4,6 +4,8 @@
 # server on its own and run for real (its check of the operating system included), the code is
 # cloned from the stand-in for GitHub, and the script runs a second time from the checkout, which
 # installs the timers, the battery guard and the drop-in that makes Docker wait for a nameserver.
+# Then Bluetooth (work package 36): nothing of it without --bluetooth, and with it BlueZ on a
+# machine without an adapter, as a server is before its USB adapter is plugged in.
 
 . "$(dirname "$0")/lib.sh"
 part provision
@@ -47,11 +49,12 @@ third_run_does_nothing() {
     "  installed" "  docker service: enabled"
     "  exists" "  is in the docker group"
     "  /opt/cave: ready" "  /var/lib/cave: ready" "  /var/backups/cave: ready"
+    "  no adapter: nothing to do"
   )
   for line in cave-update.service cave-update.timer cave-backup.service cave-backup.timer \
     cave-recover.service cave-watch.service cave-watch.timer cave-power-guard.service \
     cave-power-guard.timer /usr/local/sbin/cave-wait-for-dns /usr/local/sbin/cave-power-guard \
-    /etc/systemd/system/docker.service.d/cave-wait-for-dns.conf; do
+    /usr/local/sbin/cave-bluetooth /etc/systemd/system/docker.service.d/cave-wait-for-dns.conf; do
     expected+=("  ${line}: up to date")
   done
   for line in cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer \
@@ -145,3 +148,32 @@ check "the guard's service, started as its timer starts it, exits 0 and the mach
   equals "success 0" unit_and_still_up
 check "a minute with nothing to do leaves no line in the journal (LogLevelMax=notice)" \
   equals "" vm 'sudo journalctl -q -b -u cave-power-guard.service --no-pager -o cat'
+
+# Work package 36: Bluetooth only when asked. The machine has no adapter, as a mini PC without
+# one, or a server before its USB adapter is plugged in.
+bluetooth_drop_in_and_option() {
+  vm 'echo $(systemctl show -p DropInPaths --value bluetooth.service | tr " " "\n" | grep cave-passive-scanning) $(systemctl show -p ExecStart --value bluetooth.service | grep -o "argv\[\]=/usr/libexec/bluetooth/bluetoothd --experimental ;")'
+}
+
+check "without --bluetooth, no BlueZ is installed and the run says there is no adapter" \
+  vm '! dpkg -s bluez > /dev/null 2>&1 && grep -qxF "  no adapter: nothing to do" provision-2.log'
+step "run the provisioning script with --bluetooth" \
+  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh --bluetooth 2>&1 | tee provision-bt.log'
+check "BlueZ is installed, and its bluetoothd takes the option --experimental" \
+  contains '--experimental' vm 'dpkg -s bluez > /dev/null && /usr/libexec/bluetooth/bluetoothd --help 2>&1'
+check "bluetooth.service has the drop-in, which starts bluetoothd with --experimental" \
+  equals "/etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf argv[]=/usr/libexec/bluetooth/bluetoothd --experimental ;" \
+  bluetooth_drop_in_and_option
+check "the drop-in is root's, mode 644" \
+  equals "root:root 644" owner_mode /etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf
+check "bluetooth.service is enabled and has not failed without an adapter" \
+  vm 'systemctl is-enabled --quiet bluetooth.service && ! systemctl is-failed --quiet bluetooth.service'
+check "the run says that bluetooth.service starts once an adapter is there" \
+  contains '^  no adapter: bluetooth\.service starts once one is there' vm 'cat provision-bt.log'
+check "cave-bluetooth says that bluetoothd offers passive scanning" \
+  contains '^Passive scanning: +offered \(bluetoothd --experimental\)$' vm /usr/local/sbin/cave-bluetooth
+check "cave-bluetooth says that Home Assistant's container is not given Bluetooth yet" \
+  contains "^Home Assistant's container: +not given Bluetooth" vm /usr/local/sbin/cave-bluetooth
+check "a run without --bluetooth keeps Bluetooth set up and has nothing to do for it" \
+  contains '^  /etc/systemd/system/bluetooth\.service\.d/cave-passive-scanning\.conf: up to date$' \
+  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh 2>&1 | sed -n "/\[7\/7\]/,\$p"'

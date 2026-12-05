@@ -35,8 +35,11 @@ UNITS = (
 )
 # Beside the units: the drop-in of docker.service (work package 35).
 DROP_IN = "docker.service.d/cave-wait-for-dns.conf"
+# The drop-in of bluetooth.service, installed only with --bluetooth (work package 36,
+# tests/ops/test_bluetooth.py).
+BLUETOOTH_DROP_IN = "bluetooth.service.d/cave-passive-scanning.conf"
 # scripts/host/NAME.sh, installed as /usr/local/sbin/NAME.
-HOST_SCRIPTS = ("cave-wait-for-dns", "cave-power-guard")
+HOST_SCRIPTS = ("cave-wait-for-dns", "cave-power-guard", "cave-bluetooth")
 CHECKOUT = "/opt/cave"
 
 
@@ -57,7 +60,7 @@ def cave_arguments(command_line):
 def test_every_unit_exists_and_nothing_else(repo_root):
     systemd = repo_root / "scripts/systemd"
     files = sorted(p.relative_to(systemd).as_posix() for p in systemd.rglob("*") if p.is_file())
-    assert files == sorted((*UNITS, DROP_IN))
+    assert files == sorted((*UNITS, DROP_IN, BLUETOOTH_DROP_IN))
     host = sorted(p.name for p in (repo_root / "scripts/host").iterdir())
     assert host == sorted(f"{name}.sh" for name in HOST_SCRIPTS)
 
@@ -283,6 +286,10 @@ def test_provisioning_installs_and_enables_the_units(repo_root, stubs):
         f"/etc/systemd/system/{DROP_IN}" in done.stdout
     )
     assert "would run: systemctl daemon-reload" in done.stdout
+    # Bluetooth only when asked (work package 36).
+    assert BLUETOOTH_DROP_IN not in done.stdout
+    assert "bluez" not in done.stdout
+    assert "bluetooth.service" not in done.stdout
     # What the guard sees on this machine, at install time (a battery the firmware lists shows).
     guard = [line for line in done.stdout.splitlines() if line.startswith("  battery guard: ")]
     assert len(guard) == 1, done.stdout
