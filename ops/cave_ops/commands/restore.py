@@ -230,7 +230,13 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
 
 SERVICE_ENTRIES = ("homeassistant", "mosquitto", "zigbee2mqtt")
-STEERING = ("CAVE_BACKUP_DIR", "CAVE_BACKUP_COPY_TO", "CAVE_Z2M_SERIAL_PORT", "COMPOSE_PROFILES")
+STEERING = (
+    "CAVE_BACKUP_DIR",
+    "CAVE_BACKUP_COPY_TO",
+    "CAVE_Z2M_SERIAL_PORT",
+    "CAVE_WMBUS_DEVICE",
+    "COMPOSE_PROFILES",
+)
 """Restored settings that decide where the nightly backup writes or what is passed to a
 container; the restore names them so that the owner can check them."""
 RESERVED = _server.RESERVED

@@ -124,6 +124,20 @@ VARIABLES: tuple[Variable, ...] = (
         "once an hour, with this home's public IP address. Empty: no weather, nothing is sent.\n"
         'See docs/install.md, "The weather location".',
     ),
+    Variable(
+        "CAVE_WMBUS_RECEIVER",
+        "",
+        "Optional: the receiver of the allocators' radio telegrams, for the profile `radio`\n"
+        '(docs/costs.md, "Readings by radio"): `im871a`, `iu891a`, `amb8465` or `cul` for a\n'
+        "wireless M-Bus USB stick, or `rtlwmbus` for an RTL-SDR stick. Empty: no radio.",
+    ),
+    Variable(
+        "CAVE_WMBUS_DEVICE",
+        "",
+        "Optional: the receiver's device on the server, passed into wmbusmeters' container:\n"
+        "a /dev/serial/by-id/... path for a wireless M-Bus stick, /dev/bus/usb for an RTL-SDR\n"
+        "stick.",
+    ),
 )
 
 NAMES = tuple(v.name for v in VARIABLES)

@@ -7,6 +7,9 @@ without costs has neither. The validator is
 one-off Home Assistant container with ``/config`` as the working directory, because a radiator
 must belong to a room of the heating's file it is applied with. This module only runs it
 through the runner and never imports it.
+
+The applied and the staged copies are 0600: with allocators received by radio, the file holds
+their keys (work package 30). Home Assistant's container reads them as root.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ def _stage(directory: Path, content: bytes) -> Path:
     fd, name = tempfile.mkstemp(dir=directory, prefix=STAGED_PREFIX, suffix=".yaml")
     with os.fdopen(fd, "wb") as handle:
         handle.write(content)
-    os.chmod(name, 0o644)
+    os.chmod(name, 0o600)
     return Path(name)
 
 
@@ -96,7 +99,7 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(content)
-        os.chmod(tmp_name, 0o644)
+        os.chmod(tmp_name, 0o600)
         os.replace(tmp_name, target)
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
