@@ -8,6 +8,7 @@ test_render_dashboard.py. The table's template is rendered in tests/tools/templa
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -97,7 +98,7 @@ def test_a_home_without_any_window_source_has_no_window_graph() -> None:
         room.pop("window_detection", None)
     view = _view(_dashboard(data))
     assert list(_graphs(view)) == ["Called for heat"]
-    assert "window_open_time" not in yaml.safe_dump(view)
+    assert not re.search(r"sensor\.cave_\w+_window_open_time", yaml.safe_dump(view))
 
 
 def test_the_view_says_these_are_durations_and_not_energy() -> None:

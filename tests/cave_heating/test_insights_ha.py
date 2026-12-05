@@ -176,7 +176,7 @@ async def test_the_summer_modes_off_counts_as_not_calling(
     assert figure(home, HEAT)[1]["unknown_hours"] == 0.0
 
 
-# --- windows ---------------------------------------------------------------------------------------
+# --- windows -------------------------------------------------------------------------------------
 
 
 async def test_window_detection_counts_as_windows_open_and_pauses_nothing(
@@ -226,7 +226,7 @@ async def test_a_source_that_is_unavailable_makes_the_windows_not_known(
     home.set(DETECTION, "unavailable")
     await home.settle()
     await home.advance(freezer, 30 * MIN)
-    assert figure(home, WINDOW) [0] == "unknown"
+    assert figure(home, WINDOW)[0] == "unknown"
     assert figure(home, WINDOW)[1]["unknown_hours"] == 0.5
 
 

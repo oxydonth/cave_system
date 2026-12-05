@@ -1311,13 +1311,14 @@ def window_open_sensor(room: Room) -> str:
     return f"sensor.cave_{room.id}_window_open_time"
 
 
+# Lines of a paragraph, which Markdown joins, so that the generated file stays readable.
 INSIGHTS_TEXT = (
-    "These are **durations, not energy**: how much heat a radiator gave is not known. A room "
-    "calls for heat while one of its thermostats says it heats, or, where none says what it does "
-    "(a FRITZ! thermostat), while the room's temperature is below its target; a thermostat's own "
-    "reading sits next to the radiator. Windows are open while a window contact, or a "
-    "thermostat's own window detection, says so; a detection lasts as long as the thermostat's "
-    "window mode, not as long as the window was open.\n\n"
+    "These are **durations, not energy**: how much heat a radiator gave is not known.\n"
+    "A room calls for heat while one of its thermostats says it heats, or, where none says\n"
+    "what it does (a FRITZ! thermostat), while the room's temperature is below its target;\n"
+    "a thermostat's own reading sits next to the radiator. Windows are open while a window\n"
+    "contact, or a thermostat's own window detection, says so; a detection lasts as long as\n"
+    "the thermostat's window mode, not as long as the window was open.\n\n"
     "\\* means that some hours of the day or week were not known.\n"
 )
 
@@ -1354,17 +1355,18 @@ def insights_template(rooms: Sequence[Room]) -> str:
     """The table of the last days, one row per room in the order of the file."""
     lines = [INSIGHTS_MACROS.rstrip("\n"), "{% set rooms = ["]
     for room in rooms:
-        heat = json.dumps(heat_call_sensor(room))
-        window = json.dumps(window_open_sensor(room)) if room.window_sources else "none"
+        windows = "true" if room.window_sources else "false"
         name = json.dumps(markdown_text(room.name), ensure_ascii=False)
-        lines.append(f"  [{heat}, {window}, {name}],")
+        lines.append(f"  [{json.dumps(room.id)}, {windows}, {name}],")
     lines += [
         "] -%}",
         "| Room | Today | Yesterday | Last 7 days | Windows, last 7 days |",
         "|---|---|---|---|---|",
-        "{% for heat, window, name in rooms -%}",
-        "| {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} | "
-        "{{ week(window) if window else 'no source' }} |",
+        "{% for id, windows, name in rooms -%}",
+        "{%- set heat = 'sensor.cave_' ~ id ~ '_heat_call_time' -%}",
+        "{%- set window = 'sensor.cave_' ~ id ~ '_window_open_time' -%}",
+        "| {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} |",
+        "{{- ' ' ~ (week(window) if windows else 'no source') }} |",
         "{% endfor %}",
     ]
     return "\n".join(lines) + "\n"

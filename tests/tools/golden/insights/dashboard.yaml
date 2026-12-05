@@ -748,14 +748,17 @@ views:
         {%- else -%}not known{%- endif -%}
         {%- endmacro -%}
         {% set rooms = [
-          ["sensor.cave_living_room_heat_call_time", "sensor.cave_living_room_window_open_time", "Wohnzimmer"],
-          ["sensor.cave_bedroom_heat_call_time", none, "Schlafzimmer"],
-          ["sensor.cave_bathroom_heat_call_time", "sensor.cave_bathroom_window_open_time", "Bad"],
+          ["living_room", true, "Wohnzimmer"],
+          ["bedroom", false, "Schlafzimmer"],
+          ["bathroom", true, "Bad"],
         ] -%}
         | Room | Today | Yesterday | Last 7 days | Windows, last 7 days |
         |---|---|---|---|---|
-        {% for heat, window, name in rooms -%}
-        | {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} | {{ week(window) if window else 'no source' }} |
+        {% for id, windows, name in rooms -%}
+        {%- set heat = 'sensor.cave_' ~ id ~ '_heat_call_time' -%}
+        {%- set window = 'sensor.cave_' ~ id ~ '_window_open_time' -%}
+        | {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} |
+        {{- ' ' ~ (week(window) if windows else 'no source') }} |
         {% endfor %}
       entity_id:
       - sensor.cave_living_room_heat_call_time
@@ -765,6 +768,11 @@ views:
       - sensor.cave_bathroom_window_open_time
     - type: markdown
       content: |
-        These are **durations, not energy**: how much heat a radiator gave is not known. A room calls for heat while one of its thermostats says it heats, or, where none says what it does (a FRITZ! thermostat), while the room's temperature is below its target; a thermostat's own reading sits next to the radiator. Windows are open while a window contact, or a thermostat's own window detection, says so; a detection lasts as long as the thermostat's window mode, not as long as the window was open.
+        These are **durations, not energy**: how much heat a radiator gave is not known.
+        A room calls for heat while one of its thermostats says it heats, or, where none says
+        what it does (a FRITZ! thermostat), while the room's temperature is below its target;
+        a thermostat's own reading sits next to the radiator. Windows are open while a window
+        contact, or a thermostat's own window detection, says so; a detection lasts as long as
+        the thermostat's window mode, not as long as the window was open.
 
         \* means that some hours of the day or week were not known.

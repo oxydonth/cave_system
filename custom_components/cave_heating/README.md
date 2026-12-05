@@ -54,8 +54,14 @@ rooms:
     humidity_sensor: sensor.wohnzimmer_humidity
     windows: [binary_sensor.wohnzimmer_fenster]
     schedule: schedule.living_room_heating
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
+insights: {}                    # optional; see "The heating insights" below
 timing: {}                      # optional; see below
 ```
 
@@ -75,6 +81,7 @@ timing: {}                      # optional; see below
 | `trvs[].slow` | `true` for the FRITZ!Box integration, else `false` | Slow thermostats get `confirm_timeout_slow`. |
 | `temperature_sensor`, `humidity_sensor` | none | Without a fresh room sensor (see `sensor_stale`) the room shows the average of its thermostats' readings and the feed stops. |
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
+| `window_detection` | none | Needs `insights`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
@@ -84,6 +91,9 @@ timing: {}                      # optional; see below
 | `summer.heating_days` | 2 | A whole number from 1 to 7, as `summer_days`. |
 | `summer.min_coverage` | 0.75 | The share of a day (0.5 to 1) that must have a value for the day to count. |
 | `summer.missing_days` | 3 | Missing days in a row after which the season is `unknown`; a whole number of at least 1. |
+| `insights` | none | The heating insights (below): per room and day the hours it called for heat and had its windows open, and a weekly summary. Without it none of their entities, view or notification exists. Its keys: |
+| `insights.summary` | `true` | Whether the weekly summary is sent. |
+| `insights.summary_time` | `"08:00"` | When on Monday the summary of the week before is sent, local time, `"HH:MM"` in quotes. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
 in quotes, or a number of seconds.
@@ -108,6 +118,7 @@ in quotes, or a number of seconds.
 | `presence_unavailable_grace` | 30 min | A presence entity that becomes unavailable keeps its last reading this long. |
 | `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
+| `insights_day` | 24 h | The insights' day, as `summer_day`: 24 hours is a local calendar day; anything else, at least 30 seconds, days of exactly that length from the Unix epoch. The demo uses an hour. |
 
 ## Turning a dial
 
@@ -158,6 +169,8 @@ home). Each room is a device in the area named like the room.
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. |
 | `select.cave_home_mode`, attribute `set_by` | `hand` or `summer`: who set the home mode. |
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
+| `sensor.cave_<room>_heat_call_time` | Only while `insights` is configured. Today's hours during which the room called for heat (device class `duration`, unit `h`, state class `total`, `last_reset` the start of today), to a tenth of an hour; unknown while nothing of today is known. Attributes `unknown_hours` (today's hours not known), `basis` (`thermostat` while a thermostat of the room reports what it does, else `temperature`) and `days` (the last 14 completed days, oldest first: `date`, `hours` or null when nothing of the day is known, `unknown_hours`). Named "Called for heat today" ("Wärme angefordert heute"). |
+| `sensor.cave_<room>_window_open_time` | Only while `insights` is configured and the room has `windows` or `window_detection`. Today's hours with a window open, as above; attribute `sources` (the entities counted) instead of `basis`. Named "Windows open today" ("Fenster offen heute"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 ## Services
@@ -253,12 +266,53 @@ Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
   it (not for the first day after the first start); `cave_heating_heating_season` once when a
   heating season begins under an `off` set by hand. A hand change is not notified.
 
+## The heating insights
+
+Concept section 5.8 has the rules I1 to I7 and the reasons; in short:
+
+- **Calling for heat** (I1): while the room's radiators are wanted on and a thermostat of the room
+  reports `heating`, or, where none of its thermostats reports what it does (a FRITZ!
+  thermostat), while the room's temperature is below its target. While the radiators are off
+  (`summer`, `room_off`, `window`) it does not call. Not known while no thermostat of the room is
+  available or its temperature is unknown.
+- **Windows open** (I2): while any entity of `windows` or `window_detection` is `on`; closed while
+  all are `off`; not known otherwise. A room with neither has no window figure at all.
+- **Days** (I3): local calendar days, 23 or 25 hours when the clocks change. The time Home
+  Assistant is stopped or starting is not known, and is shown as such: the hours not known
+  (`unknown_hours`) stand beside every figure, and a day of which nothing is known has no figure
+  (`hours: null`), never zero (I4).
+- **They change nothing** (I5): no command is sent for them, and `window_detection` pauses
+  nothing.
+- **The weekly summary** (I6), titled "Heating last week", goes through `script.cave_notify` (or as
+  a persistent notification while that script does not exist) with the id
+  `cave_heating_insights_week`, on Monday at `summary_time` for Monday to Sunday: per room the
+  hours it called for heat, beside the week before, and the hours its windows were open; the hours
+  the home mode was `off`. Not for a week of which nothing is known or which the home mode spent
+  entirely `off` (the summer), and once only; one missed while Home Assistant was stopped comes at
+  the next start in the same week.
+- **Long-term statistics**: the sensors have the state class `total` with `last_reset`, so Home
+  Assistant keeps hourly statistics of them past the recorder's purge. The insights view of the
+  dashboard shows a day's hours as the day's change in them.
+
+**How far the durations can be trusted.** They are durations, not energy: how much heat a radiator
+gave while its room called for heat is not known, and nothing here is in kWh. A FRITZ! thermostat
+is judged by its own reading next to the radiator, in steps of 0.5 K, as Home Assistant polls the
+FRITZ!Box (every 30 seconds): it is the time the thermostat would open its valve, not a
+measurement of it, and a thermostat that reads high, in a cove or behind a curtain, calls for
+less time than the room needs. Its window detection guesses an open window from a falling
+temperature and stays on for the window mode's minutes set in the FRITZ!Box: it tells when and how
+often, not how long. The state is rounded to a tenth of an hour and updated every minute, so a
+day's change in the statistics can differ from its figure in `days` by a few minutes; `days` is
+the figure.
+
 ## Restarts
 
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
 it was set under), whether its window pause is in effect, since when nobody has been home, and the
 presence entities' last readings, and for the summer mode the season and since when, the
 streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
-the home mode and the hold. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
+the home mode and the hold, and for the insights the running day's counts, the last 14 days and
+the week last summarised, stored at the end of each day, every hour and when Home Assistant
+stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
 should be.

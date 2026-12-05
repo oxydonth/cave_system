@@ -68,9 +68,7 @@ def test_every_key_is_read() -> None:
 
 def test_window_detection_takes_a_list_and_input_booleans() -> None:
     config = parse(
-        _config(
-            room=_room(window_detection=[DETECTION, "input_boolean.bad_lueften"]), insights={}
-        )
+        _config(room=_room(window_detection=[DETECTION, "input_boolean.bad_lueften"]), insights={})
     )
     assert config.rooms[0].window_detection == (DETECTION, "input_boolean.bad_lueften")
 
@@ -112,7 +110,7 @@ def test_window_detection_takes_a_list_and_input_booleans() -> None:
         (
             {"insights": {}, "timing": {"insights_day": "soon"}},
             'Field "timing.insights_day": must be a duration such as "00:05:00" '
-            "(hours:minutes:seconds) or a number of seconds, but is \"soon\".",
+            '(hours:minutes:seconds) or a number of seconds, but is "soon".',
         ),
     ],
 )

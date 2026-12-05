@@ -301,6 +301,18 @@ def test_home_assistant_stopped_over_midnight_is_not_known_on_either_day() -> No
     assert (hours(tuesday), round(tuesday.unknown_hours, 6)) == (22.0, 2.0)
 
 
+def test_nothing_is_counted_after_a_stop() -> None:
+    """Home Assistant stopping: the sensors may still be read while it shuts down, and the time
+    from the stop on is not known."""
+    home = Home()
+    home.run(2 * HOUR, living=True)
+    home.insights.stop(home.now)
+    later = home.now + HOUR
+    assert home.insights.today(LIVING, later) == (2.0, 1.0)
+    home.insights.advance(later)
+    assert home.insights.today(LIVING, later) == (2.0, 1.0)
+
+
 def test_a_stop_that_was_not_clean_loses_the_time_since_the_last_checkpoint() -> None:
     """The controller stores at its checkpoints (I7); after a power cut the time since the last
     one is not known, and not counted as calling."""
@@ -324,6 +336,23 @@ def test_weeks_of_nothing_known_keep_the_last_days_and_do_not_visit_every_day() 
     assert all(day.hours is None for day in days)
     assert days[-1].label == "2027-01-28"
     assert days[0].label == "2027-01-15"
+
+
+def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
+    home = Home()
+    home.run(10 * HOUR, living=True)
+    stored = home.stop()
+    later = home.now + timedelta(days=60)
+    insights = Insights(home.clock, later)
+    insights.configure(home.insights.tracks)
+    insights.restore(stored)
+
+    completed = insights.advance(later)
+
+    labels = [home.clock.label(start) for start in completed]
+    assert len(labels) == 1 + DAYS_KEPT, "the stored day, then only the days that are kept"
+    assert labels[:2] == ["2026-11-30", "2027-01-15"]
+    assert labels[-1] == "2027-01-28"
 
 
 def test_no_more_than_the_kept_days_are_kept() -> None:
@@ -376,6 +405,21 @@ def test_the_summary_comes_on_monday_at_its_time_for_monday_to_sunday() -> None:
         NOT_ENERGY,
     ]
     assert home.insights.summary_due(home.now, home.config.summary_time) is None
+
+
+def test_a_week_with_the_clocks_going_back_has_all_its_seven_days() -> None:
+    home = Home(start=datetime(2026, 10, 19, 0, 0, tzinfo=ZONE))
+    for _ in range(7):  # Sunday the 25th has 25 hours
+        home.run(2 * HOUR, living=True, bath=False, window=False)
+        home.run(home.insights.next_boundary() - home.now, living=False)
+    assert home.insights.days(LIVING)[-1].length == 25 * 3600
+    home.run(8 * HOUR)
+    (note,) = home.notes
+    assert note.message.splitlines()[:3] == [
+        "From 2026-10-19 to 2026-10-25.",
+        "Wohnzimmer: called for heat 14.0 h; windows open 0.0 h.",
+        "Bad: called for heat 0.0 h.",
+    ]
 
 
 def test_the_summary_is_sent_once_a_week() -> None:

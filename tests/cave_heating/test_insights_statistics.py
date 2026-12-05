@@ -57,7 +57,9 @@ async def test_a_days_hours_are_the_change_of_its_statistics(
     freezer.move_to("2026-11-30 06:50:00+00:00")
     trv = await home.thermostat("climate.living_trv", target=21.0, current=20.0)
     await home.start(
-        config(room("living_room", "climate.living_trv"), insights={}, timing={"insights_day": 3600})
+        config(
+            room("living_room", "climate.living_trv"), insights={}, timing={"insights_day": 3600}
+        )
     )
     first = datetime(2026, 11, 30, 7, 0, tzinfo=dt_util.UTC)
     await home.advance(freezer, first - dt_util.utcnow())

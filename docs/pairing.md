@@ -512,6 +512,30 @@ A room may have the 440 without a 350 or the other way round, and several 350s (
 or door) under its `windows:`. Name the 440 in the FRITZ!Box before Home Assistant has settled on
 its entity IDs, as for the thermostat.
 
+**Where the sensor does go: `window_detection:`**, if you want the heating insights (concept
+section 5.8, [the insights view](dashboard-and-notifications.md#the-insights-view)) to count how
+often each room's windows were opened. The insights count an entity listed there as a window open
+while it is on, and nothing pauses for it, so the thermostat's own detection stays the only thing
+that acts. Add `insights: {}` once, and the sensor to each room:
+
+```yaml
+insights: {}                  # the heating insights, with their defaults
+
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    schedule: schedule.living_room_heating
+    window_detection:
+      - binary_sensor.wohnzimmer_heizung_open_window_detected
+```
+
+The detection stays on for the window mode's minutes set in the FRITZ!Box, however long the
+window was open, so the figure says when and how often a room was aired, not for how long. An
+entity goes under `windows:` or under `window_detection:`, never both; a window contact added
+later goes under `windows:`, and the insights count both.
+
 ### The `settings` entries, per model
 
 The controller sets these on the thermostat, so that the thermostat obeys the room's one brain
