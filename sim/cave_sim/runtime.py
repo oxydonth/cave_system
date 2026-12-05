@@ -107,6 +107,7 @@ class SimulatedHome:
                 room_spec.parameters,
             )
             self.rooms[room.room_id] = room
+            room_devices: list[Device] = []
             for device_spec in room_spec.devices:
                 device: Device
                 if device_spec.model == FRITZ_CONTROL_440:
@@ -124,13 +125,8 @@ class SimulatedHome:
                     )
                     self.zigbee.add(device)
                 self.devices[device_spec.device_id] = device
-        # The box's automatic offset, once every 440 exists (the home checked each name).
-        names = {device.spec.name: device for device in self.fritzbox.room_sensors.values()}
-        for thermostat in self.fritzbox.thermostats.values():
-            if thermostat.spec.external_sensor:
-                self.fritzbox.use_external_sensor(
-                    thermostat, names[thermostat.spec.external_sensor]
-                )
+                room_devices.append(device)
+            self._link_external_sensors(room_devices)
         self.garage_door: GarageDoor | None = None
         self.shelly: ShellyOne | None = None
         self.shelly_powered_by_opener = False
@@ -162,6 +158,19 @@ class SimulatedHome:
                 discovery_prefix=self.zigbee.settings.discovery_topic,
             )
         self._ticker = PeriodicTask(clock, step_seconds, self.step)
+
+    def _link_external_sensors(self, room_devices: list[Device]) -> None:
+        """The box's automatic offset: each thermostat of a room with an ``external_sensor`` to
+        the 440 of that name among the devices of its own room (the home checked that it is
+        there), never to one of another room."""
+        sensors = {
+            device.spec.name: device
+            for device in room_devices
+            if isinstance(device, FritzRoomSensor)
+        }
+        for device in room_devices:
+            if isinstance(device, FritzThermostat) and device.spec.external_sensor:
+                self.fritzbox.use_external_sensor(device, sensors[device.spec.external_sensor])
 
     # --- running ----------------------------------------------------------------------------
 

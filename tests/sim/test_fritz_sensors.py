@@ -18,8 +18,17 @@ from pyfritzhome.devicetypes.fritzhomedevicefeatures import FritzhomeDeviceFeatu
 from cave_sim.clock import ManualClock
 from cave_sim.fritz import server
 from cave_sim.fritz.box import FakeFritzBox
-from cave_sim.home import FRITZ_CONTROL_350, FRITZ_CONTROL_440, FRITZ_THERMO_302, DeviceSpec
+from cave_sim.home import (
+    FRITZ_CONTROL_350,
+    FRITZ_CONTROL_440,
+    FRITZ_THERMO_302,
+    DeviceSpec,
+    HomeSpec,
+    RoomSpec,
+)
+from cave_sim.mqtt import InMemoryBroker
 from cave_sim.room import Room
+from cave_sim.runtime import SimulatedHome
 
 USER = "cave-test"
 PASSWORD = "not-a-real-password"  # an obviously fake login for the fake box
@@ -217,3 +226,42 @@ async def test_the_automatic_offset_makes_the_thermostat_read_and_regulate_on_th
     fritz.room.temperature = 19.0
     fritz.box.tick()
     assert thermostat.offset == -1.5, "kept while the 440 is out of reach"
+
+
+def test_each_thermostat_regulates_on_the_440_of_its_own_room() -> None:
+    """The automatic offset links a thermostat to the 440 of its ``external_sensor`` name among
+    the devices of its own room. Two rooms whose 440s have the same name (which ``parse_home``
+    refuses, since Home Assistant would give both the same entity IDs, so the description is
+    built here directly) each regulate on their own room's 440, not on the other's."""
+    rooms = tuple(
+        RoomSpec(
+            room_id=room_id,
+            name=room_id,
+            temperature=temperature,
+            devices=(
+                DeviceSpec(
+                    model=FRITZ_THERMO_302,
+                    name=f"{room_id} Heizung",
+                    ain=f"13979 00001{index}1",
+                    external_sensor="Raumsensor",
+                    sensor_bias=1.5,
+                ),
+                DeviceSpec(model=FRITZ_CONTROL_440, name="Raumsensor", ain=f"13979 00001{index}2"),
+            ),
+        )
+        for index, (room_id, temperature) in enumerate((("cold", 17.0), ("warm", 22.0)))
+    )
+    simulated = SimulatedHome(
+        HomeSpec(rooms=rooms),
+        ManualClock(),
+        InMemoryBroker().client("sim"),
+        fritz_username=USER,
+        fritz_password=PASSWORD,
+    )
+    simulated.fritzbox.tick()
+    for index, room_id in enumerate(("cold", "warm")):
+        thermostat = simulated.fritzbox.thermostats[f"13979 00001{index}1"]
+        sensor = simulated.fritzbox.room_sensors[f"13979 00001{index}2"]
+        assert thermostat.external_sensor is sensor
+        assert sensor.room is thermostat.room is simulated.rooms[room_id]
+        assert abs(thermostat.measured() - simulated.rooms[room_id].temperature) <= 0.25

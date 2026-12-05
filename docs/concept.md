@@ -64,8 +64,8 @@ These are the products the system must connect to (R3). The last column says how
 | **FRITZ!Smart Thermo 302** (and the older 301) | Radiator thermostat without an extra radio | €45–55 | DECT ULE → FRITZ!Box → "FRITZ!SmartHome" integration | Fake FRITZ!Box |
 | **Sonoff SNZB-02P** | Room temperature and humidity | €10–12 | Zigbee → Zigbee2MQTT | Simulator model `SNZB-02P` |
 | **Sonoff SNZB-04P** | Window and door contact | €10–12 | Zigbee → Zigbee2MQTT | Simulator model `SNZB-04P` |
-| **FRITZ!Smart Control 440** | Room temperature and humidity without Zigbee; the FRITZ!Box's external sensor for a FRITZ! thermostat | about €45–60 (Geizhals, 5 December 2026) | DECT ULE → FRITZ!Box → "FRITZ!SmartHome" integration | Fake FRITZ!Box (work package 19) |
-| **FRITZ!Smart Control 350** | Window and door contact without Zigbee | about €26–40 (Geizhals, 5 December 2026) | same | Fake FRITZ!Box (work package 19) |
+| **FRITZ!Smart Control 440** | Room temperature and humidity without Zigbee; the FRITZ!Box's external sensor for a FRITZ! thermostat | about €58–66 (Geizhals, 5 December 2026) | DECT ULE → FRITZ!Box → "FRITZ!SmartHome" integration | Fake FRITZ!Box (work package 19) |
+| **FRITZ!Smart Control 350** | Window and door contact without Zigbee | about €37–50 (Geizhals, 5 December 2026) | same | Fake FRITZ!Box (work package 19) |
 | **SMLIGHT SLZB-06MG24** (Ethernet/PoE) | Zigbee coordinator | €40–45 | TCP → Zigbee2MQTT | Not simulated; Zigbee2MQTT itself is replaced by the simulator |
 | **FRITZ!Box** (already owned) | Router, presence, VPN, DECT base | — | "FRITZ!Box Tools" and "FRITZ!SmartHome" integrations | Smart-home API faked; presence replaced by a test entity |
 | **Shelly 1 Gen4** | Presses the garage door opener's push-button input with its relay; its input reads the door contact | €16–20 (the owner's research, 29 November 2026) | Wi-Fi → "Shelly" integration, on the home network | Simulated Shelly (work package 21) |

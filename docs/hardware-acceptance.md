@@ -288,16 +288,21 @@ assumed). Four things are not confirmed without real devices (concept section 12
   (4): before enabling the automatic offset, note the thermostat's and the 440's readings for an
   hour; enable it, and for a day watch the **History** of `climate.<name>` (its current
   temperature) beside `sensor.<name>_temperature` of the 440, and the offset in the thermostat's
-  profile in the FRITZ!Box now and then. `sensor.cave_<room>_reason` must not show `override`
-  through any of it.
+  profile in the FRITZ!Box now and then. Note whether the room (the 440) still stays below its
+  target while the radiator is hot, and whether `binary_sensor.<name>_open_window_detected`
+  turns on when the offset changes, with no window opened. `sensor.cave_<room>_reason` must not
+  show `override` through any of it.
 - **Result:** alarm on when open: yes / no; open ______ s, closed ______ s; 350 unavailable after
   ______ , back after ______ ; 440 unavailable after ______ ; the offset changed every ______ in
-  steps of ______ ; the thermostat reports with the offset: yes / no; `override` seen: yes / no.
+  steps of ______ ; the thermostat reports with the offset: yes / no; below target while the
+  radiator is hot: yes / no, by ______ ; window detection on an offset change: yes / no;
+  `override` seen: yes / no.
 - **Do with it.** The alarm the other way round (on while closed) is a defect in the fake box and
   in this guide: report it as an issue at once, and until it is fixed do not list the 350 under
   `windows:`. Delays of more than a minute, a device that stays available for hours after it
-  stopped answering, an offset that does not follow the 440, or `override` without a hand at the
-  thermostat: report each as an issue with the numbers, so that the fake FRITZ!Box and
+  stopped answering, an offset that does not follow the 440, a room that stays clearly below its
+  target with it, an offset change that sets off the window detection (meanwhile set its
+  sensitivity to `niedrig`, point 1.2), or `override` without a hand at the thermostat: report each as an issue with the numbers, so that the fake FRITZ!Box and
   concept section 12 say what the real one does. Everything as expected: nothing to change.
 
 ## 2. Radio range
