@@ -1366,8 +1366,10 @@ def summer_in_the_bedroom(home: Home) -> None:
 
 
 def back_to_winter(home: Home) -> None:
-    """The heating back in auto: C1 ends any cooling at once, and the unit stays off."""
+    """The heating back in auto: C1 ends any cooling at once, and the unit stays off. The resume
+    button ends a change at the unit first, which C1 does not end (C9)."""
     home.call("select", "select_option", entity_id=HOME_MODE, option="auto")
+    home.call("button", "press", entity_id=COOLING_RESUME)
     home.wait_until(lambda: unit(home)["mode"] == "off", "the unit off", 60)
     home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 20.0})
     for room in ROOMS:

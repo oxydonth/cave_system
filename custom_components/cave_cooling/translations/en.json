@@ -110,7 +110,7 @@
       "message": "Cave Cooling is not loaded."
     },
     "no_target": {
-      "message": "Name the cooled rooms (climate.cave_cooling_<room>) to resume."
+      "message": "Name the cooled rooms by their climate entities, climate.cave_cooling_ and the room id, to resume."
     },
     "not_a_cooled_room": {
       "message": "{entity_id} is not a cooled room of Cave Cooling."

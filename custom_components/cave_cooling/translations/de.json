@@ -110,7 +110,7 @@
       "message": "Cave Cooling ist nicht geladen."
     },
     "no_target": {
-      "message": "Bitte die gekühlten Räume (climate.cave_cooling_<Raum>) angeben."
+      "message": "Bitte die gekühlten Räume über ihre Klima-Entitäten angeben, climate.cave_cooling_ und die Raum-ID."
     },
     "not_a_cooled_room": {
       "message": "{entity_id} ist kein gekühlter Raum von Cave Cooling."
