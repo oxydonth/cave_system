@@ -114,3 +114,18 @@ def test_the_summer_mode_runs_on_the_simulators_outdoor_sensor_in_days_of_second
     assert timing.summer_day * (1 - config.summer.min_coverage) >= timedelta(seconds=45)
     # The sensor reports every 60 seconds: it is stale only when it has stopped.
     assert timing.outdoor_stale > timedelta(seconds=60)
+
+
+def test_the_insights_count_the_fritz_window_detection_in_days_that_end_while_it_runs() -> None:
+    """Concept section 5.8: the FRITZ! rooms' thermostats' own window detection counts as
+    windows, and days end while the demo runs but are long enough for a window opened for a
+    few minutes to reach a tenth of an hour (tests/e2e)."""
+    config = load_file(REPO / HEATING)
+    assert config.insights is not None
+    assert {room.id: room.window_detection for room in config.rooms} == {
+        "living_room": (),
+        "bedroom": (),
+        "bathroom": ("binary_sensor.bad_heizung_open_window_detected",),
+        "hall": ("binary_sensor.flur_heizung_open_window_detected",),
+    }
+    assert timedelta(minutes=30) <= config.timing.insights_day <= timedelta(hours=2)

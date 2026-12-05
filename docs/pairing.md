@@ -414,6 +414,31 @@ Switch the room off on the dashboard for a long airing, or add a window contact:
 needs the coordinator ([hardware.md](hardware.md#a-home-with-fritz-thermostats-only)), a
 FRITZ!Smart Control 350 does not ([below](#with-a-fritz-room-sensor-and-window-contacts)).
 
+**Where the sensor does go: `window_detection:`**, if you want the heating insights (concept
+section 5.8, [the insights view](dashboard-and-notifications.md#the-insights-view)) to count how
+often each room's windows were opened. The insights count an entity listed there as a window open
+while it is on, and nothing pauses for it, so the thermostat's own detection stays the only thing
+that acts. Add `insights: {}` once, and the sensor to each room:
+
+```yaml
+insights: {}                  # the heating insights, with their defaults
+
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    schedule: schedule.living_room_heating
+    window_detection:
+      - binary_sensor.wohnzimmer_heizung_open_window_detected
+```
+
+The detection stays on for as long as the valve stays closed (**Ventil geschlossen**, above),
+however long the window was open, so the figure says when and how often a room was aired, not for
+how long. An entity goes under `windows:` or under `window_detection:`, never both; a window
+contact added later, such as a FRITZ!Smart Control 350, goes under `windows:`, and the insights
+count both.
+
 #### With a FRITZ! room sensor and window contacts
 
 A FRITZ!Smart Control 440 gives a room what a Zigbee room sensor gives it, and a FRITZ!Smart

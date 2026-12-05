@@ -8,7 +8,8 @@ concept (section 6) says what they contain; this page says how to use and change
 
 ### What it shows
 
-The dashboard has two views.
+The dashboard has two views, **Rooms** and **Maintenance**; with a cost configuration a third,
+**Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below).
 
 **Rooms** has one section for the home and one per room, in the order of `cave/heating.yaml`.
 
@@ -107,6 +108,34 @@ cards only:
   model leaves out, or what readings are missing (rule K9).
 - **Bills**: each bill against the readings, per allocator and for the heating total (rule K6),
   and the monthly information against the radiators.
+
+### The insights view
+
+With `insights:` in `cave/heating.yaml` (concept section 5.8; `insights: {}` takes the defaults)
+the dashboard's last view, after the costs view where there is one, is **Insights**, at
+`/cave-heating/insights`; without it there is no such view. It is generated from the applied
+`heating.yaml` by the same `./cave apply`, with built-in cards only:
+
+- **Called for heat**: a statistics graph with a bar per day and room for the last 14 days, the
+  hours each room called for heat, from the long-term statistics of
+  `sensor.cave_<room>_heat_call_time`.
+- **Windows open**: the same for the hours with a window open, for the rooms that have `windows`
+  or `window_detection` only (`sensor.cave_<room>_window_open_time`); a home where no room has
+  either has no such section.
+- **Last days**: a table per room of today so far, yesterday, the last seven days and the hours
+  with windows open in the last seven days. A figure that is not known says "not known", never 0;
+  a star marks a figure for which some hours were not known (Home Assistant stopped, a
+  thermostat unavailable); a room without a window source says "no source". Below it, what the
+  figures mean.
+
+These are **durations, not energy**: no figure here is in kWh, because how much heat a radiator
+gave while its room called for heat is not known. A room calls for heat while one of its
+thermostats says it heats, or, where none says what it does (a FRITZ! thermostat), while the room's
+temperature is below its target; a FRITZ! thermostat's own reading sits next to the radiator, so a
+thermostat that reads high counts less time than the room needs. Windows are open while a contact
+says so, or a thermostat's own window detection: that one stays on for the window mode's minutes
+set in the FRITZ!Box, so it counts how often a window was opened rather than how long.
+`custom_components/cave_heating/README.md`, "The heating insights", has the details.
 
 ### Generating it
 
@@ -311,6 +340,17 @@ not through these sensors (concept section 5.7, rule S9):
 
 A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
 appears as a persistent notification in the UI only.
+
+**The weekly summary of the heating insights** (only with `insights:` in `heating.yaml`, and not
+with `summary: false`) comes from `cave_heating` through the same script, titled "Heating last
+week", with the id `cave_heating_insights_week`, on Monday at `summary_time` (08:00 unless
+configured; concept section 5.8, rule I6). It covers Monday to Sunday: per room the hours it called
+for heat, beside the week before, and the hours its windows were open, each with the hours not
+known; the hours the home mode was `off`; and the sentence "These are durations, not energy: how
+much heat a radiator gave while its room called for heat is not known." It is sent once per week,
+the next one replacing it in the bell; one that fell due while Home Assistant was stopped comes at
+the next start within the same week. There is none for a week of which nothing is known, nor for a
+week that the home mode spent entirely `off`, as in summer.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

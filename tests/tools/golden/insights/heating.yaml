@@ -1,0 +1,28 @@
+# The insights view (concept section 5.8): a home with FRITZ! thermostats, a window contact in the
+# living room, the bathroom thermostat's own window detection counted as windows, no window source
+# in the bedroom, and a costs view before the insights view.
+version: 1
+
+presence:
+  - device_tracker.phone
+
+insights:
+  summary_time: "07:30"
+
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    windows:
+      - binary_sensor.wohnzimmer_fenster
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    window_detection:
+      - binary_sensor.bad_heizung_open_window_detected

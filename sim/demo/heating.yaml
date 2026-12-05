@@ -32,6 +32,13 @@ summer:
   min_coverage: 0.5
   missing_days: 2
 
+# The heating insights (concept section 5.8), with days of an hour (timing.insights_day): per room
+# the hours it called for heat and its windows were open, on the dashboard's insights view, and a
+# summary every seven days, at 08:00 of the day's 24 hours, that is after 20 minutes of the hour.
+# The FRITZ! rooms count their thermostat's own window detection under window_detection.
+insights:
+  summary_time: "08:00"
+
 defaults:
   comfort_temperature: 21.0
   eco_temperature: 17.5
@@ -83,15 +90,20 @@ rooms:
       - entity: climate.bad_heizung
     temperature_sensor: sensor.bad_temperature
     humidity_sensor: sensor.bad_humidity
+    window_detection:
+      - binary_sensor.bad_heizung_open_window_detected
     schedule: schedule.bathroom_heating
 
   # A FRITZ!Smart Thermo 302 and nothing else: no room sensor, no window contact, no schedule. The
   # room shows the thermostat's own reading, has no window pause, and is at comfort while someone
-  # is home. Its card on the dashboard is the one a home with FRITZ! thermostats only has.
+  # is home. Its card on the dashboard is the one a home with FRITZ! thermostats only has; its
+  # thermostat's window detection counts for the insights only, as docs/pairing.md suggests.
   - id: hall
     name: Flur
     trvs:
       - entity: climate.flur_heizung
+    window_detection:
+      - binary_sensor.flur_heizung_open_window_detected
 
 timing:
   debounce: 1
@@ -113,3 +125,6 @@ timing:
   # The simulator's outdoor sensor reports every 60 seconds.
   summer_day: 90
   outdoor_stale: 150
+  # An hour, so that the insights' days end while the demo runs and a window opened for a few
+  # minutes still shows as a tenth of an hour or more.
+  insights_day: 3600

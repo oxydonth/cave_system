@@ -12,13 +12,14 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
-from datetime import timedelta
+from datetime import time, timedelta
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
+from .insights import InsightsConfig
 from .summer import DAYS_SHOWN, SummerConfig
 
 CURRENT_VERSION: Final = 1
@@ -28,6 +29,8 @@ _ENTITY_ID: Final = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?
 # A room id becomes part of entity IDs, so it follows the same rule as their object part.
 _ROOM_ID: Final = re.compile(r"^(?!.*__)[a-z0-9](?:[a-z0-9_]*[a-z0-9])?$")
 _DURATION: Final = re.compile(r"^(\d+):([0-5]?\d)(?::([0-5]?\d))?$")
+# A time of day, HH:MM (concept section 5.8, summary_time).
+_TIME_OF_DAY: Final = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 type SettingValue = str | float
 
@@ -54,6 +57,8 @@ class Timing:
     # temperature's source counts as stale.
     summer_day: timedelta = timedelta(hours=24)
     outdoor_stale: timedelta = timedelta(hours=3)
+    # Concept section 5.8: the length of the insights' day.
+    insights_day: timedelta = timedelta(hours=24)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +83,8 @@ class RoomConfig:
     humidity_sensor: str | None = None
     windows: tuple[str, ...] = ()
     schedule: str | None = None
+    # Concept section 5.8: entities that say a window is open and pause nothing.
+    window_detection: tuple[str, ...] = ()
     comfort_temperature: float = 21.0
     eco_temperature: float = 17.5
     boost_temperature: float = 25.0
@@ -100,6 +107,8 @@ class RoomConfig:
             yield self.humidity_sensor, "humidity_sensor"
         for index, window in enumerate(self.windows):
             yield window, f"windows[{index}]"
+        for index, window in enumerate(self.window_detection):
+            yield window, f"window_detection[{index}]"
         if self.schedule:
             yield self.schedule, "schedule"
 
@@ -117,6 +126,8 @@ class HeatingConfig:
     # Concept section 5.7: a weather entity or a temperature sensor, and the summer mode.
     outdoor_temperature: str | None = None
     summer: SummerConfig | None = None
+    # Concept section 5.8: the heating insights.
+    insights: InsightsConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -389,6 +400,8 @@ _TIMING_DEFAULTS: Final = Timing()
 # The shortest summer_day (concept section 5.7): days of seconds are for the demo and the tests;
 # shorter ones would wake the controller more often than it has anything to count.
 _SUMMER_DAY_MIN: Final = timedelta(seconds=30)
+# The timing values that are the length of a day (concept sections 5.7 and 5.8).
+_DAY_LENGTHS: Final = ("summer_day", "insights_day")
 _TIMING_COUNTS: Final = {
     "resend_attempts": 0,
     "command_budget_per_hour": 1,
@@ -429,7 +442,7 @@ def _timing(err: _Collector, value: object) -> Timing:
                 "presence_unavailable_grace",
             }
             duration = _duration(err, path, raw, positive=positive)
-            if name == "summer_day" and duration is not None and duration < _SUMMER_DAY_MIN:
+            if name in _DAY_LENGTHS and duration is not None and duration < _SUMMER_DAY_MIN:
                 err.add(
                     path,
                     f"must be at least {_SUMMER_DAY_MIN.seconds} seconds, but is {_describe(raw)}",
@@ -459,6 +472,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "humidity_sensor",
     "windows",
     "schedule",
+    "window_detection",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -471,8 +485,10 @@ _TOP_KEYS: Final = {
     "timing",
     "outdoor_temperature",
     "summer",
+    "insights",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
+_WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
 
 
 def _room_defaults(err: _Collector, path: str, data: Mapping[str, Any]) -> dict[str, Any]:
@@ -604,9 +620,20 @@ def _room(
             if data.get(key) is not None:
                 optional[key] = _entity(err, key, data[key], domains)
         if data.get("windows") is not None:
-            optional["windows"] = _entity_list(
-                err, "windows", data["windows"], ("binary_sensor", "input_boolean")
+            optional["windows"] = _entity_list(err, "windows", data["windows"], _WINDOW_DOMAINS)
+        if data.get("window_detection") is not None:
+            detection = _entity_list(
+                err, "window_detection", data["window_detection"], _WINDOW_DOMAINS
             )
+            for index, entity in enumerate(detection):
+                if entity in optional.get("windows", ()):
+                    err.add(
+                        f"window_detection[{index}]",
+                        f'"{entity}" is listed under windows already: an entity under windows '
+                        "pauses the heating, one under window_detection only counts for the "
+                        "insights, so name it in one of the two",
+                    )
+            optional["window_detection"] = detection
         values = {**defaults, **_room_defaults(err, "", data)}
         if room_id is None or name is None or not trvs or len(trvs) != len(raw_trvs or []):
             return None
@@ -710,6 +737,37 @@ def _summer(err: _Collector, value: object) -> SummerConfig | None:
     return summer
 
 
+_INSIGHTS_KEYS: Final = {"summary", "summary_time"}
+
+
+def _insights(err: _Collector, value: object) -> InsightsConfig | None:
+    """The ``insights:`` block (concept section 5.8); an empty mapping means every default."""
+    data = _mapping(err, "insights", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "insights.", data, _INSIGHTS_KEYS)
+    values: dict[str, Any] = {}
+    if "summary" in data:
+        if not isinstance(data["summary"], bool):
+            err.add(
+                "insights.summary", f"must be true or false, but is {_describe(data['summary'])}"
+            )
+        else:
+            values["summary"] = data["summary"]
+    if "summary_time" in data:
+        raw = data["summary_time"]
+        match = _TIME_OF_DAY.match(raw.strip()) if isinstance(raw, str) else None
+        if match is None:
+            err.add(
+                "insights.summary_time",
+                f'must be a time of day such as "08:00" (hours:minutes, from 00:00 to 23:59), but '
+                f"is {_describe(raw)}",
+            )
+        else:
+            values["summary_time"] = time(int(match.group(1)), int(match.group(2)))
+    return InsightsConfig(**values)
+
+
 def parse(data: object) -> HeatingConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -753,6 +811,10 @@ def parse(data: object) -> HeatingConfig:
                 "temperature, so name a weather entity or a temperature sensor there",
             )
 
+    insights: InsightsConfig | None = None
+    if data.get("insights") is not None:
+        insights = _insights(err, data["insights"])
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -761,6 +823,13 @@ def parse(data: object) -> HeatingConfig:
         room = _room(err, index, raw, defaults)
         if room is not None:
             rooms.append((index, room))
+            if room.window_detection and data.get("insights") is None:
+                with err.room(f'room "{room.id}" (rooms[{index}])'):
+                    err.add(
+                        "window_detection",
+                        "is counted by the heating insights only, which are not configured: add "
+                        '"insights: {}" or remove window_detection',
+                    )
     _check_unique(err, rooms)
 
     if err.errors:
@@ -772,5 +841,6 @@ def parse(data: object) -> HeatingConfig:
         timing=timing,
         outdoor_temperature=outdoor,
         summer=summer,
+        insights=insights,
         **{key: value for key, value in top.items() if value is not None},
     )
