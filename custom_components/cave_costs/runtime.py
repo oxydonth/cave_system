@@ -400,7 +400,7 @@ class CostsRuntime:
         async with self._radio_lock:
             before = self.radio.problems()
             if topic.startswith(f"{radio.TOPIC_PREFIX}/problem/"):
-                if self.radio.on_problem(serial, payload):
+                if self.radio.on_problem(serial, payload, dt_util.utcnow()):
                     self.refresh()
                 return
             await self._async_on_telegram(serial, payload, before)

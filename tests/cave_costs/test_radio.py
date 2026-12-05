@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ import pytest
 import yaml
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_mqtt_message
 from pytest_homeassistant.typing import MqttMockHAClient
 
@@ -538,6 +539,24 @@ async def test_a_telegram_that_cannot_be_decrypted_turns_the_problem_sensor_on_u
 
     assert problems(hass) == []
     assert hass.states.get("binary_sensor.cave_costs_problem").state == "off"  # type: ignore[union-attr]
+
+
+async def test_a_problem_in_the_second_of_a_decoded_telegram_is_not_hidden_by_it(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """The entry point stamps a problem in whole seconds; a telegram decoded half a second
+    before it, in the same second, came first and must not make the problem look old."""
+    await start_radio(hass)
+    second = dt_util.utcnow().replace(microsecond=0)
+    freezer.move_to(second + timedelta(milliseconds=400))
+    await receive(hass, LIVING, payload(LIVING, 150))
+    freezer.move_to(second + timedelta(milliseconds=600))
+    stamp = second.isoformat().replace("+00:00", "Z")
+
+    await receive(hass, LIVING, json.dumps({"reason": "key_wrong", "time": stamp}), "problem")
+
+    assert len(problems(hass)) == 1
+    assert "the key in costs.yaml does not decrypt them" in problems(hass)[0]
 
 
 async def test_a_telegram_without_values_is_a_problem_of_decoding(

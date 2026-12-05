@@ -247,13 +247,18 @@ class RadioReceiver:
     def _allocator(self, serial: str) -> _Allocator:
         return self.allocators.setdefault(serial, _Allocator())
 
-    def on_problem(self, serial: str, payload: str | bytes) -> bool:
-        """A message on the problem topic. Returns whether the problems changed."""
+    def on_problem(self, serial: str, payload: str | bytes, now: datetime | None = None) -> bool:
+        """A message on the problem topic, received at ``now``. Returns whether the problems
+        changed. The problem counts from when it was received: the time in the message has
+        whole seconds only, and a telegram decoded earlier in the same second must not hide it."""
         if not any(radiator.device_by_serial(serial) for radiator in self.config.radiators):
             return False
         allocator = self._allocator(serial)
         before = allocator.problem
-        allocator.problem = parse_problem(payload)
+        problem = parse_problem(payload)
+        if problem is not None and now is not None:
+            problem = (problem[0], max(problem[1], now))
+        allocator.problem = problem
         return before != allocator.problem
 
     def on_telegram(
