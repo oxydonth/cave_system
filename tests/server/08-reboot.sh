@@ -2,7 +2,8 @@
 # shellcheck disable=SC1091,SC2016 # lib.sh is found at run time; commands for the machine are in single quotes, to expand there
 # Part "reboot": `sudo reboot` while the stack runs normally. Afterwards the stack runs again by
 # itself, the recovery unit ran after Docker and found nothing to do, the timers are back with
-# their next runs at night, and nothing was alerted (hardware-acceptance 6.3).
+# their next runs at night, Docker waited for a nameserver before it started, the battery guard
+# ran and left the machine up, and nothing was alerted (hardware-acceptance 6.3).
 
 . "$(dirname "$0")/lib.sh"
 part reboot
@@ -53,6 +54,15 @@ within() {
   [[ "${got}" > "${first}" || "${got}" == "${first}" ]] && [[ "${got}" < "${last}" || "${got}" == "${last}" ]]
 }
 
+# The guard's timer started its service in this boot, and that run succeeded.
+guard_ran_since_the_boot() {
+  local started outcome
+  started=$(vm 'systemctl show -p ExecMainStartTimestampMonotonic --value cave-power-guard.service')
+  outcome=$(unit_outcome cave-power-guard.service)
+  echo "started at ${started:-?} us since the boot: ${outcome}"
+  [ "${started:-0}" -gt 0 ] && [ "${outcome}" = "success 0" ]
+}
+
 alerts_before=$(alert_count)
 boot=$(boot_id)
 step "sudo reboot" reboot_the_machine
@@ -79,4 +89,9 @@ check "the watch's next run is at most five minutes away" \
 check "the watch, run now, finds the stack healthy" \
   contains 'The stack is healthy\.' \
   vm 'sudo systemctl start cave-watch.service; sudo journalctl -b -u cave-watch.service -n 3 --no-pager -o cat'
+check "Docker waited for a nameserver before it started (the drop-in, at boot)" \
+  contains '^cave-wait-for-dns: /etc/resolv\.conf names a nameserver \(waited [0-9]+ s\)$' \
+  vm 'sudo journalctl -b -u docker.service --no-pager -o cat'
+check "the battery guard ran after the boot, exited 0, and the machine is up" \
+  wait_until 120 5 guard_ran_since_the_boot
 check "the reboot sent no alert" equals "${alerts_before}" alert_count

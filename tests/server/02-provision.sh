@@ -3,7 +3,7 @@
 # Part "provision": docs/install.md, steps 3 and 4. The provisioning script is copied to the
 # server on its own and run for real (its check of the operating system included), the code is
 # cloned from the stand-in for GitHub, and the script runs a second time from the checkout, which
-# installs the timers.
+# installs the timers, the battery guard and the drop-in that makes Docker wait for a nameserver.
 
 . "$(dirname "$0")/lib.sh"
 part provision
@@ -49,10 +49,13 @@ third_run_does_nothing() {
     "  /opt/cave: ready" "  /var/lib/cave: ready" "  /var/backups/cave: ready"
   )
   for line in cave-update.service cave-update.timer cave-backup.service cave-backup.timer \
-    cave-recover.service cave-watch.service cave-watch.timer; do
+    cave-recover.service cave-watch.service cave-watch.timer cave-power-guard.service \
+    cave-power-guard.timer /usr/local/sbin/cave-wait-for-dns /usr/local/sbin/cave-power-guard \
+    /etc/systemd/system/docker.service.d/cave-wait-for-dns.conf; do
     expected+=("  ${line}: up to date")
   done
-  for line in cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer; do
+  for line in cave-update.timer cave-backup.timer cave-recover.service cave-watch.timer \
+    cave-power-guard.timer; do
     expected+=("  ${line}: enabled")
   done
   echo "---"
@@ -63,6 +66,12 @@ third_run_does_nothing() {
     fi
   done
   [ "${missing}" -eq 0 ] && echo "every step said it had nothing to do"
+}
+
+# The guard's service started by hand; then, after a pause, its outcome, which only a machine that
+# is still up can report.
+unit_and_still_up() {
+  vm 'sudo systemctl start cave-power-guard.service' && sleep 5 && unit_outcome cave-power-guard.service
 }
 
 owner_mode() {
@@ -113,3 +122,26 @@ check "the watch runs as the service user, update, backup and recovery as root" 
   equals "cave root root root" \
   vm 'for u in watch update backup recover; do systemctl show -p User --value cave-$u.service; done | xargs'
 check "a third run finds everything done, and says so for every step" third_run_does_nothing
+# Work package 35: Docker waits for a nameserver at boot, and the battery guard runs every minute.
+# Docker is not restarted by the provisioning; the drop-in counts from its next start, which the
+# part reboot shows.
+check "the host's scripts are root's, mode 755, in /usr/local/sbin" \
+  equals "root:root 755 root:root 755" \
+  vm "stat -c '%U:%G %a' /usr/local/sbin/cave-wait-for-dns /usr/local/sbin/cave-power-guard | xargs"
+check "Docker's unit has the drop-in, which runs the wait for a nameserver before dockerd" \
+  equals "/etc/systemd/system/docker.service.d/cave-wait-for-dns.conf yes" \
+  vm 'echo $(systemctl show -p DropInPaths --value docker.service | tr " " "\n" | grep cave-wait-for-dns) $(systemctl show -p ExecStartPre --value docker.service | grep -q "path=/usr/local/sbin/cave-wait-for-dns ;.*ignore_errors=yes" && echo yes)'
+check "Docker's start has no time limit that would cut the five minutes' wait short (the drop-in pins it)" \
+  equals "infinity" vm 'systemctl show -p TimeoutStartUSec --value docker.service'
+check "the provisioning says what the battery guard sees on this machine" \
+  contains "^  battery guard: No battery of this machine's own: nothing to do\.$" \
+  vm 'cat provision-2.log'
+check "the battery guard's timer is enabled and runs within a minute" \
+  vm 'n=$(systemctl show -p NextElapseUSecRealtime --value cave-power-guard.timer); systemctl is-enabled cave-power-guard.timer && [ $(( $(date -d "$n" +%s) - $(date +%s) )) -le 60 ]'
+check "the guard sees no battery of the machine's own here (a virtual machine, like a mini PC)" \
+  contains "^No battery of this machine's own: nothing to do\.$" \
+  vm '/usr/local/sbin/cave-power-guard --dry-run'
+check "the guard's service, started as its timer starts it, exits 0 and the machine stays up" \
+  equals "success 0" unit_and_still_up
+check "a minute with nothing to do leaves no line in the journal (LogLevelMax=notice)" \
+  equals "" vm 'sudo journalctl -q -b -u cave-power-guard.service --no-pager -o cat'
