@@ -26,6 +26,8 @@ HEATING_DEVICES: Final[dict[str, str]] = {
     "FRITZ-302": "FRITZ!Smart Thermo 302",
     "SNZB-02P": "Sonoff SNZB-02P",
     "SNZB-04P": "Sonoff SNZB-04P",
+    "FRITZ-440": "FRITZ!Smart Control 440",
+    "FRITZ-350": "FRITZ!Smart Control 350",
 }
 SHELLY: Final = "SHELLY-1G4"
 DEVICES: Final[dict[str, str]] = {**HEATING_DEVICES, SHELLY: "Shelly 1 Gen4 (garage door)"}
@@ -34,12 +36,21 @@ NOT_THE_GARAGE: Final = "a heating device; the garage door's Shelly has rows of 
 THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA", "FRITZ-302")
 ZIGBEE_THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA")
 SONOFF: Final = ("TRV-ZBT", "TRVZB")
-SENSORS: Final = ("SNZB-02P", "SNZB-04P")
+SENSORS: Final = ("SNZB-02P", "SNZB-04P", "FRITZ-440", "FRITZ-350")
+FRITZ_SENSORS: Final = ("FRITZ-440", "FRITZ-350")
 
 NOT_A_THERMOSTAT: Final = "a sensor, not a thermostat"
 NOT_A_SENSOR: Final = "a thermostat; the room sensors have rows of their own"
 ROOM_ROW: Final = (
     "the room's sensor and contact take part in every room scenario; the rows are per thermostat"
+)
+FRITZ_ROOM_ROW: Final = (
+    "the room scenarios run with the Zigbee sensor and contact; a FRITZ! home with a 440 and "
+    "350s runs them in tests/fritz_home/test_sensors.py"
+)
+NO_LAST_SEEN: Final = (
+    "not judged by age: every poll of the box is a report, so it counts as fresh while the box "
+    "reports it present (see sensor_stays_fresh_while_it_reports and sensor_not_present_and_back)"
 )
 FRITZ_OWN_SENSOR: Final = (
     "regulates on its own sensor; it has no external temperature input (concept 3.1)"
@@ -146,12 +157,31 @@ _CLAMP = {
     "BTH-RA": "its range, 5 to 30 °C, is the room's: no room target lies outside it",
     **dict.fromkeys(SENSORS, NOT_A_THERMOSTAT),
 }
-_ROOMS = dict.fromkeys(SENSORS, ROOM_ROW)
+_ROOMS = {
+    **dict.fromkeys(("SNZB-02P", "SNZB-04P"), ROOM_ROW),
+    **dict.fromkeys(FRITZ_SENSORS, FRITZ_ROOM_ROW),
+}
 _CONTACT_ONLY = {
     **dict.fromkeys(THERMOSTATS, NOT_A_SENSOR),
     "SNZB-02P": "a climate sensor, no contact",
+    "FRITZ-440": "a climate sensor, no contact",
 }
-_SENSOR_ONLY = {**dict.fromkeys(THERMOSTATS, NOT_A_SENSOR), "SNZB-04P": "a contact, no temperature"}
+_SENSOR_ONLY = {
+    **dict.fromkeys(THERMOSTATS, NOT_A_SENSOR),
+    "SNZB-04P": "a contact, no temperature",
+    "FRITZ-350": "a contact, no temperature",
+}
+_FRITZ_SENSORS_ONLY = {
+    **dict.fromkeys(THERMOSTATS, NOT_A_SENSOR),
+    **dict.fromkeys(("SNZB-02P", "SNZB-04P"), "Zigbee2MQTT discovery, covered by the rows above"),
+}
+_440_ONLY = {
+    **dict.fromkeys(THERMOSTATS, NOT_A_SENSOR),
+    "SNZB-02P": "the box's own correction from a FRITZ! sensor; a Zigbee sensor feeds the "
+    "external input (feed_reaches_external_input)",
+    "SNZB-04P": "a contact, no temperature",
+    "FRITZ-350": "a contact, no temperature",
+}
 
 CAPABILITIES: Final[dict[str, Capability]] = {
     # --- every thermostat model -------------------------------------------------------------
@@ -297,42 +327,75 @@ CAPABILITIES: Final[dict[str, Capability]] = {
         variants={"FRITZ-302": ("target-unchanged", "target-off")},
     ),
     # --- sensors ----------------------------------------------------------------------------
+    "fritz_sensor_entities": _only(
+        "Entities and entity IDs as Home Assistant creates them; one device per 350",
+        "Sensors",
+        FRITZ_SENSORS,
+        _FRITZ_SENSORS_ONLY,
+    ),
     "room_temperature_and_humidity": _only(
-        "Supplies the room's temperature and humidity", "Sensors", ("SNZB-02P",), _SENSOR_ONLY
+        "Supplies the room's temperature and humidity",
+        "Sensors",
+        ("SNZB-02P", "FRITZ-440"),
+        _SENSOR_ONLY,
     ),
     "sensor_going_stale": _only(
         "Going stale: the room falls back to the thermostats and the feed stops, then resumes",
         "Sensors",
         ("SNZB-02P",),
-        _SENSOR_ONLY,
+        {**_SENSOR_ONLY, "FRITZ-440": NO_LAST_SEEN},
+    ),
+    "sensor_not_present_and_back": _only(
+        "Reported not present by the box: the room falls back to the thermostats, then returns",
+        "Sensors",
+        ("FRITZ-440",),
+        {
+            **_SENSOR_ONLY,
+            "SNZB-02P": "Zigbee2MQTT keeps a silent sensor available for 25 hours; covered by "
+            "sensor_going_stale",
+        },
     ),
     "sensor_stays_fresh_while_it_reports": _only(
         "A sensor that keeps reporting in a steady room stays fresh: the feed goes on",
         "Sensors",
-        ("SNZB-02P",),
+        ("SNZB-02P", "FRITZ-440"),
         _SENSOR_ONLY,
-        variants={"SNZB-02P": ("humidity-changing", "everything-steady")},
+        variants={
+            "SNZB-02P": ("humidity-changing", "everything-steady"),
+            "FRITZ-440": ("everything-steady",),
+        },
     ),
     "sensor_last_seen_enabled_after_an_upgrade": _only(
         "A last_seen sensor registered disabled before the upgrade is enabled; the MQTT reload "
         "that follows costs nothing",
         "Sensors",
         ("SNZB-02P",),
-        _SENSOR_ONLY,
+        {**_SENSOR_ONLY, "FRITZ-440": "a FRITZ! device has no last_seen sensor"},
+    ),
+    "box_regulates_on_the_440": _only(
+        "The box's automatic offset from the 440: the room comes within the thermostat's "
+        "proportional band of its target as the 440 measures it, without a command or an "
+        "override from the offset",
+        "Sensors",
+        ("FRITZ-440",),
+        _440_ONLY,
     ),
     "contact_starts_and_ends_window_pause": _only(
-        "Starts and ends the window pause", "Sensors", ("SNZB-04P",), _CONTACT_ONLY
+        "Starts and ends the window pause",
+        "Sensors",
+        ("SNZB-04P", "FRITZ-350"),
+        _CONTACT_ONLY,
     ),
     "contact_silent_while_open": _only(
         "Going silent while open: the pause ends after the grace, the problem sensor turns on",
         "Sensors",
-        ("SNZB-04P",),
+        ("SNZB-04P", "FRITZ-350"),
         _CONTACT_ONLY,
     ),
     "contact_returns_closed_after_grace": _only(
         "Answering again closed after the grace: nothing changes, nothing is sent",
         "Sensors",
-        ("SNZB-04P",),
+        ("SNZB-04P", "FRITZ-350"),
         _CONTACT_ONLY,
     ),
     # --- rooms built from each thermostat model ---------------------------------------------
