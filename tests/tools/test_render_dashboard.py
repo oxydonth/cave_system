@@ -37,7 +37,7 @@ from tools.render_dashboard import (
 )
 
 GOLDEN = Path(__file__).parent / "golden"
-HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "weather"]
+HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "weather", "insights"]
 REPO = Path(__file__).parents[2]
 
 # Written out here on purpose, apart from the generator's own allow-list: a card type added to
@@ -530,6 +530,11 @@ def test_umlauts_are_written_as_they_are(tmp_path: Path) -> None:
         ("rooms:\n  - {id: a, name: A, windows: [1]}\n", "room a, windows: 1 is not an entity ID"),
         ("rooms:\n  - {id: a, name: A, windows: {x: 1}}\n", "expected an entity ID or a list"),
         ("presence: [Person.Max]\n", "presence: 'Person.Max' is not an entity ID"),
+        ("insights: []\n", "insights: expected a mapping"),
+        (
+            "rooms:\n  - {id: a, name: A, window_detection: [1]}\n",
+            "room a, window_detection: 1 is not an entity ID",
+        ),
     ],
 )
 def test_a_file_it_cannot_use_is_refused_with_one_clear_line(

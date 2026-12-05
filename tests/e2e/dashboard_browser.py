@@ -1,10 +1,10 @@
 """The heating dashboard in a real browser (concept section 8, level "Browser").
 
 Opens Home Assistant in headless Chromium, logs in through the login form, opens the heating
-dashboard at ``/cave-heating`` (rooms view, maintenance view, then the costs view of the demo's
-cost configuration, concept section 15.8), waits until it has rendered
-and fails if any card shows an error or a configuration problem. Each view is checked at a
-desktop width and at a phone width, and each is photographed.
+dashboard at ``/cave-heating`` (rooms view, maintenance view, the costs view of the demo's
+cost configuration, concept section 15.8, then the insights view, section 5.8), waits until it
+has rendered and fails if any card shows an error or a configuration problem. Each view is
+checked at a desktop width and at a phone width, and each is photographed.
 
 What counts as a failed card was read from the frontend this project pins
 (``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 requires):
@@ -48,7 +48,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 DASHBOARD = "cave-heating"
-VIEWS = ("rooms", "maintenance", "costs")
+VIEWS = ("rooms", "maintenance", "costs", "insights")
 
 #: The two widths: a desktop window and a phone. The heights are only the first guess: the
 #: window is made as tall as the dashboard before the screenshot, so that every room is on it.

@@ -38,6 +38,8 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         for card in section["cards"]
     ]
     assert "Garage door" in headings
+    # The demo configures the costs and the heating insights (concept sections 15.8 and 5.8).
+    assert [view["path"] for view in dashboard["views"]] == list(check.VIEWS)
     # The demo configures the outdoor temperature and the summer mode (concept section 5.7), so
     # the header shows both, and the check below renders them with every other card.
     tiles = {
@@ -60,9 +62,11 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     names = sorted(path.name for path in report.screenshots)
     assert names == [
         "desktop-costs.png",
+        "desktop-insights.png",
         "desktop-maintenance.png",
         "desktop-rooms.png",
         "phone-costs.png",
+        "phone-insights.png",
         "phone-maintenance.png",
         "phone-rooms.png",
     ]

@@ -318,7 +318,8 @@ class Insights:
         held = max((end - self.counted).total_seconds(), 0.0)
         known = track.known + (held if track.value is not None else 0.0)
         on = track.on + (held if track.value else 0.0)
-        return (on / 3600 if known > 0 else None), max(elapsed - known, 0.0) / 3600
+        shown = known > 0 or track.value is not None  # known from now on: zero so far
+        return (on / 3600 if shown else None), max(elapsed - known, 0.0) / 3600
 
     def days(self, key: str) -> list[DayFigure]:
         """The completed days of a figure, oldest first."""
@@ -419,6 +420,7 @@ class Insights:
         if not self.clock.is_start(start):
             return
         running = start <= self.day_start
+        before = min(start, self.day_start)
         elapsed = (min(max(at, start), self.clock.next_start(start)) - start).total_seconds()
         for key, track in self.tracks.items():
             item = stored.get(key)
@@ -427,7 +429,7 @@ class Insights:
             days = item.get("days")
             for raw in days if isinstance(days, list) else []:
                 day = DayFigure.from_dict(raw)
-                if day is not None and self.clock.is_start(day.start) and day.start < start:
+                if day is not None and self.clock.is_start(day.start) and day.start < before:
                     track.days.append(day)
             del track.days[:-DAYS_KEPT]
             if running:
