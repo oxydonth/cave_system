@@ -364,7 +364,7 @@ async def async_start_simulated_home(
         await handle.async_flush_subscriptions()
         simulated.republish_states()
         await hass.async_block_till_done()
-        if setup_fritzbox and simulated.fritzbox.thermostats:
+        if setup_fritzbox and simulated.fritzbox.has_devices():
             await handle.async_setup_fritzbox()
         if setup_shelly and simulated.shelly is not None:
             await handle.async_setup_shelly()

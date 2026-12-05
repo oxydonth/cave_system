@@ -98,6 +98,91 @@ def test_invalid_homes_are_refused(raw: Any, message: str) -> None:
         parse_home(raw)
 
 
+_FRITZ_ROOM: dict[str, Any] = {
+    "id": "a",
+    "devices": [
+        {"model": "FRITZ!Smart Thermo 302", "name": "A Heizung"},
+        {"model": "FRITZ!Smart Control 440", "name": "A"},
+        {"model": "FRITZ!Smart Control 350", "name": "A Fenster"},
+    ],
+}
+
+
+def _fritz_room(**thermostat: Any) -> dict[str, Any]:
+    devices = [dict(device) for device in _FRITZ_ROOM["devices"]]
+    devices[0] |= thermostat
+    return {"rooms": [{**_FRITZ_ROOM, "devices": devices}]}
+
+
+def test_a_fritz_room_with_a_room_sensor_and_a_window_contact() -> None:
+    """Work package 19: the 440 and the 350 are FRITZ! devices with AINs of their own, and a
+    thermostat may name the room's 440 for the box's automatic offset and read high by itself."""
+    home = parse_home(_fritz_room(external_sensor="A", sensor_bias=1.5))
+    thermostat, sensor, contact = home.rooms[0].devices
+    assert {device.family for device in (thermostat, sensor, contact)} == {"fritz"}
+    assert len({device.ain_or_default for device in (thermostat, sensor, contact)}) == 3
+    assert (thermostat.external_sensor, thermostat.sensor_bias) == ("A", 1.5)
+    assert (sensor.external_sensor, sensor.sensor_bias) == ("", 0.0)
+    assert parse_home(_fritz_room()).rooms[0].devices[0].external_sensor == ""
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (_fritz_room(external_sensor="Elsewhere"), r"devices\[0\]\.external_sensor: 'Elsewhere'"),
+        (_fritz_room(external_sensor="A Fenster"), "not the name of a FRITZ!Smart Control 440"),
+        (_fritz_room(sensor_bias="high"), r"devices\[0\]\.sensor_bias: expected a number"),
+        (
+            {
+                "rooms": [
+                    {"id": "a", "devices": [{"model": "TRVZB", "name": "x", "sensor_bias": 1}]}
+                ]
+            },
+            r"devices\[0\]\.sensor_bias: only for a FRITZ!Smart Thermo 302",
+        ),
+        (
+            {
+                "rooms": [
+                    {
+                        "id": "a",
+                        "devices": [
+                            {"model": "FRITZ!Smart Control 440", "name": "A"},
+                            {
+                                "model": "FRITZ!Smart Control 350",
+                                "name": "B",
+                                "external_sensor": "A",
+                            },
+                        ],
+                    }
+                ]
+            },
+            r"devices\[1\]\.external_sensor: only for a FRITZ!Smart Thermo 302",
+        ),
+        (
+            {
+                "rooms": [
+                    {"id": "a", "devices": [{"model": "FRITZ!Smart Control 440", "name": "A"}]},
+                    {
+                        "id": "b",
+                        "devices": [
+                            {
+                                "model": "FRITZ!Smart Thermo 302",
+                                "name": "B Heizung",
+                                "external_sensor": "A",
+                            }
+                        ],
+                    },
+                ]
+            },
+            "in this room",
+        ),
+    ],
+)
+def test_wrong_fritz_sensor_keys_are_refused(raw: Any, message: str) -> None:
+    with pytest.raises(HomeError, match=message):
+        parse_home(raw)
+
+
 def test_defaults_are_derived_from_the_name() -> None:
     home = parse_home({"rooms": [{"id": "a", "devices": [{"model": "TRVZB", "name": "A  B"}]}]})
     device = home.rooms[0].devices[0]
