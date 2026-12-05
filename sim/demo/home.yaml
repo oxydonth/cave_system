@@ -93,3 +93,21 @@ portasplit:
   power: false
   mode: cool
   target: 24
+# The allocators received by radio (work package 30): the hall's QUNDIS Q caloric 5.5, encrypted
+# with the demo's key of sim/demo/costs.yaml, and two neighbours in range whose telegrams must
+# leave no trace: another flat's allocator, and a device of another make with the same number as
+# ours. Every serial number and the key are invented. One telegram of each every 450 seconds.
+allocators:
+  interval: 450
+  devices:
+    - serial: "90000004"
+      installed: 2026-01-01
+      reference_date: "12-31"
+      units_per_day: 12
+      key: "0123456789ABCDEF0123456789ABCDEF"
+  neighbours:
+    - serial: "91000001"
+      installed: 2020-10-01
+    - serial: "90000004"
+      manufacturer: LSE
+      installed: 2020-10-01

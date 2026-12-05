@@ -1,11 +1,17 @@
 # The cost configuration of the demo home (sim/demo/heating.yaml), in the format of concept
 # section 15.9 and custom_components/cave_costs/README.md. `./cave demo` validates it against the
 # demo's heating.yaml and stores it as the demo's applied copy, so the heating dashboard has its
-# costs view. Three allocators, one per room, and one bill; every serial number and figure is
+# costs view. Four allocators, one per room, and one bill; every serial number, key and figure is
 # invented. Readings are not configured: they are entered on the dashboard or answered to the
-# phone notification, as at home.
+# phone notification, as at home, except the hall's, which arrive by radio (work package 30).
 version: 1
 reference_date: "12-31"
+
+# The allocators are received by radio: `./cave demo` writes wmbusmeters' meter files from this
+# file, and wmbusmeters reads the simulator's telegrams (sim/demo/home.yaml, "allocators"). Only the
+# hall's allocator sends; the others are read by hand, as at home beside the radio.
+radio:
+  driver: qcaloric
 
 radiators:
   - id: living_window
@@ -26,6 +32,14 @@ radiators:
     allocator: {serial: "90000003", from: 2020-10-01}
     ratings:
       - {from: 2020-10-01, scale: unit, factor: 0.5}
+  # Installed after the 2025 bill. Its telegrams are encrypted with the demo's own key, which is
+  # also in sim/demo/home.yaml; a real key comes from the metering company and is a secret.
+  - id: hall_radiator
+    name: Flur
+    room: hall
+    allocator: {serial: "90000004", from: 2026-01-01, key: "0123456789ABCDEF0123456789ABCDEF"}
+    ratings:
+      - {from: 2026-01-01, scale: unit, factor: 0.7}
 
 # The heating part of the bill for 2025: 2820 rated units at 0.0873 EUR plus a base share of
 # 108.77 EUR make 354.96 EUR. Its price prices the readings of the years after it provisionally.
