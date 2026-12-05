@@ -1,0 +1,10 @@
+version: 1
+rooms:
+  - id: office
+    name: Office
+    trvs:
+      - entity: climate.office_thermostat
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.bedroom_thermostat

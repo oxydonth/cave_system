@@ -622,6 +622,88 @@ CAPABILITIES.update(
 )
 
 
+def _cooled(title: str, **extra: Any) -> Capability:
+    variants = extra.pop("variants", None)
+    return Capability(
+        title,
+        "Cooling",
+        tuple(COOLING_DEVICES),
+        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
+        **extra,
+    )
+
+
+# cave_cooling on the PortaSplit through Home Assistant's Midea integration, beside cave_heating
+# on a FRITZ! thermostat (work package 25, concept section 14.3), in both variants.
+CAPABILITIES.update(
+    {
+        "cooling_unit_entities": _cooled(
+            "The Midea integration's entities that cave_cooling uses, and cave_cooling's own"
+        ),
+        "cooling_c1_heating_entities": _cooled(
+            "cave_cooling: cools only when the heating's thermostat reports off; ends at once"
+            " when that stops (C1)",
+            variants=("home-mode-off-and-back", "summer-mode", "room-off", "room-in-auto"),
+        ),
+        "cooling_c1_off_not_yet_confirmed": _cooled(
+            "cave_cooling: an off command pending, in the heating's debounce or held by its"
+            " budget keeps the room from cooling (C1)",
+            variants=("pending", "debounce", "budget"),
+        ),
+        "cooling_c1_thermostat_attention": _cooled(
+            "cave_cooling: a blocked or unavailable thermostat in summer, notified by name"
+            " (C1, C12)",
+            variants=("blocked", "unavailable"),
+        ),
+        "cooling_remote_change": _cooled(
+            "cave_cooling: a target or power change at the remote is an override, a fan change"
+            " is not (C9)",
+            variants=("target", "power", "fan"),
+        ),
+        "cooling_tank_full": _cooled(
+            "cave_cooling: the unit stops with a full tank, reporting off or unchanged (C9, C12)",
+            variants=("off", "unchanged"),
+        ),
+        "cooling_power_lost_and_back": _cooled(
+            "cave_cooling: the unit's power lost and back, off or restored (C5, C8, C11)",
+            variants=("off", "restore"),
+        ),
+        "cooling_wifi_lost": _cooled(
+            "cave_cooling: the unit's Wi-Fi lost for a minute and for an hour (C8, C12)",
+            variants=("minute", "hour"),
+        ),
+        "cooling_quick_commands_kept_apart": _cooled(
+            "cave_cooling: commands in quick succession, which the unit loses, are not sent (C10)"
+        ),
+        "cooling_protection_after_a_stop": _cooled(
+            "cave_cooling: started again after min_off; the unit's own protection holds (C5)"
+        ),
+        "cooling_quiet_hours": _cooled(
+            "cave_cooling: quiet hours with and without the outdoor unit's silent switch (C6)",
+            variants=("with-switch", "without-switch"),
+        ),
+        "cooling_target_adjusted_by_the_unit": _cooled(
+            "cave_cooling: a target rounded up or clamped by the unit counts as confirmed (C10)",
+            variants=("round-up", "clamp"),
+        ),
+        "cooling_preset_at_the_remote": _cooled(
+            "cave_cooling: ECO or sleep at the remote; no override and no target sent (C4, C9)",
+            variants=("eco", "sleep"),
+        ),
+        "cooling_unit_without_cool": _cooled(
+            "cave_cooling: a unit whose entity stops offering cool raises the problem (14.5)"
+        ),
+        "cooling_room_sensor_stale": _cooled(
+            "cave_cooling: a stale room sensor hands over to the unit's reading (C3, C12)"
+        ),
+        "cooling_reload_sends_nothing": _cooled(
+            "cave_cooling: reloaded while cooling under an override, nothing is sent (C11)"
+        ),
+    }
+)
+
+
 def devices(capability: str) -> list[Any]:
     """The parameters of ``test_<capability>``: every device, the inapplicable ones skipped.
 

@@ -4,14 +4,18 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
 
     python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml \\
         /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml] \\
-        [--garage /config/cave/.applied/garage.yaml]
+        [--garage /config/cave/.applied/garage.yaml] \\
+        [--cooling /config/cave/.applied/cooling.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view with
 one section per room, a maintenance view, and with ``--costs`` the costs view of concept section
 15.8, generated from the applied cost configuration. With ``--garage`` the room view has the
 garage door's card after the home's controls (concept section 13): its state, opening behind a
 confirmation with the sentence that it is for a person who sees the door, closing only with a
-light barrier, the switch for arrival opening, and the problem with how to clear it. The home's
+light barrier, the switch for arrival opening, and the problem with how to clear it. With
+``--cooling`` it has after that a card per cooled room (concept section 14): the deciding
+temperature and its source, the cooling target, whether the air conditioner cools, the reason,
+the switch that turns the room's cooling off, the resume button and the problem. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
 with since when and whether a hand change holds while ``summer`` is (concept section 5.7). The
 same input always gives the same bytes, with the rooms in the order of the file. While
@@ -699,6 +703,180 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
         {"type": "markdown", "content": garage_template()},
     ]
     return _section(cards)
+
+
+# ---------------------------------------------------------------------------------------------
+# Cooling (concept section 14)
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CooledRoom:
+    """What the cooling card needs to know about one cooled room."""
+
+    id: str
+    name: str
+    unit: str
+    """The air conditioner's climate entity: when it is the source, its own reading decides."""
+
+
+@dataclass(frozen=True)
+class Cooling:
+    """The cooled rooms, in the order of the file."""
+
+    rooms: tuple[CooledRoom, ...] = ()
+
+
+def _parse_cooled_room(raw: Any, index: int) -> CooledRoom:
+    where = f"rooms[{index}]"
+    if not isinstance(raw, Mapping):
+        raise DashboardError(f"{where}: expected a mapping with id, name and unit")
+    room_id = raw.get("id")
+    if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+        raise DashboardError(f"{where}: id {room_id!r} must be a lower-case ASCII slug")
+    where = f"cooled room {room_id}"
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise DashboardError(f"{where}: name must be a non-empty text")
+    return CooledRoom(room_id, name, _entity_id(raw.get("unit"), f"{where}, unit"))
+
+
+def parse_cooling(data: Any) -> Cooling:
+    """Read the keys the cooling card uses from a parsed ``cooling.yaml``."""
+    if not isinstance(data, Mapping):
+        raise DashboardError("the cooling's file must be a mapping with a `rooms` list")
+    version = data.get("version", SUPPORTED_VERSION)
+    if version != SUPPORTED_VERSION:
+        raise DashboardError(
+            f"cooling.yaml version {version!r} is not supported by this dashboard generator "
+            f"(it reads version {SUPPORTED_VERSION})"
+        )
+    raw_rooms = data.get("rooms")
+    if raw_rooms is None:
+        raw_rooms = []
+    if not isinstance(raw_rooms, list):
+        raise DashboardError("`rooms` must be a list")
+    rooms = tuple(_parse_cooled_room(raw, index) for index, raw in enumerate(raw_rooms))
+    seen: set[str] = set()
+    for room in rooms:
+        if room.id in seen:
+            raise DashboardError(f"cooled room id {room.id} is used twice")
+        seen.add(room.id)
+    return Cooling(rooms)
+
+
+def load_cooling(path: Path) -> Cooling:
+    """Read and parse a ``cooling.yaml``."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {err}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    try:
+        return parse_cooling(data)
+    except DashboardError as err:
+        raise DashboardError(f"{path}: {err}") from None
+
+
+# The entity IDs of concept section 14.5.
+def cooling_entities(room: str) -> dict[str, str]:
+    """A cooled room's climate, reason, problem and resume entities."""
+    prefix = f"cave_cooling_{room}"
+    return {
+        "climate": f"climate.{prefix}",
+        "reason": f"sensor.{prefix}_reason",
+        "problem": f"binary_sensor.{prefix}_problem",
+        "resume": f"button.{prefix}_resume",
+    }
+
+
+def cooling_template(room: CooledRoom) -> str:
+    """The deciding temperature and its source, whether the unit cools and at which target,
+    how long a change at the unit or the compressor's protection holds, and the problem with its
+    messages, or that there is none. Never empty, so that the card is always shown."""
+    entities = cooling_entities(room.id)
+    climate, problem = json.dumps(entities["climate"]), json.dumps(entities["problem"])
+    return (
+        "\n".join(
+            [
+                f"{{% set climate = {climate} -%}}",
+                f"{{% set problem = {problem} -%}}",
+                "{% if states(climate) in ['unknown', 'unavailable'] -%}",
+                "Not known yet.",
+                "{% else -%}",
+                "{% set temperature = state_attr(climate, 'current_temperature') -%}",
+                "{% set source = state_attr(climate, 'source') -%}",
+                "- **Deciding temperature**: "
+                "{% if temperature is number %}{{ temperature }} °C{% else %}none{% endif %}"
+                f"{{% if source == {json.dumps(room.unit)} %}}, the air conditioner's own reading"
+                "{% elif source %}, {{ state_attr(source, 'friendly_name') or source }}"
+                "{% endif %}",
+                "{% set sent = state_attr(climate, 'unit_target') -%}",
+                "{% set shown = state_attr(climate, 'unit_reported_target') -%}",
+                "{% if state_attr(climate, 'cooling') -%}",
+                "- **The air conditioner cools**"
+                "{% if sent is number %} at {{ sent }} °C{% endif %}"
+                "{% if shown is number and shown != sent %} (it shows {{ shown }} °C){% endif %}",
+                "{% else -%}",
+                "- **The air conditioner does not cool**",
+                "{% endif -%}",
+                # Times as the heating gives them: ISO 8601 texts (as_datetime takes a datetime
+                # and a timestamp as well).
+                "{% set until = as_datetime(state_attr(climate, 'override_until'), none) -%}",
+                "{% if until -%}",
+                "- A change at the air conditioner holds until "
+                "{{ (until | as_local).strftime('%H:%M') }}",
+                "{% endif -%}",
+                "{% set until = as_datetime(state_attr(climate, 'protection_until'), none) -%}",
+                "{% if until -%}",
+                "- The compressor rests until {{ (until | as_local).strftime('%H:%M') }}",
+                "{% endif %}",
+                # A blank line ends the list; without it Markdown reads the problem as a
+                # continuation of the last bullet.
+                "{% endif %}",
+                "{% if is_state(problem, 'on') -%}",
+                "**Problem:**",
+                "{% for message in state_attr(problem, 'messages') or [] -%}",
+                "- {{ message }}",
+                "{% endfor %}",
+                "{% else -%}",
+                "No problem.",
+                "{% endif -%}",
+            ]
+        )
+        + "\n"
+    )
+
+
+def _cooling_section(room: CooledRoom) -> dict[str, Any]:
+    """A cooled room's card: the cooling target, the deciding temperature and the switch to
+    turn the room's cooling off (the thermostat card on the room's climate entity), the reason
+    and the resume button, and the rest in a template."""
+    entities = cooling_entities(room.id)
+    return _section(
+        [
+            {
+                "type": "heading",
+                "heading": f"Cooling: {room.name}",
+                "icon": "mdi:snowflake",
+                "badges": [_entity_badge(entities["problem"])],
+            },
+            {
+                "type": "thermostat",
+                "entity": entities["climate"],
+                "features": [{"type": "climate-hvac-modes", "style": "icons"}],
+            },
+            {"type": "markdown", "content": cooling_template(room)},
+            {
+                "type": "entities",
+                "show_header_toggle": False,
+                "entities": [_own_name(entities["reason"]), _own_name(entities["resume"])],
+            },
+        ]
+    )
 
 
 def markdown_text(text: str) -> str:
@@ -1443,10 +1621,13 @@ def _daily_hours(title: str, entities: list[str]) -> Card:
 
 
 def build_dashboard(
-    home: Home, costs: Costs | None = None, garage: Garage | None = None
+    home: Home,
+    costs: Costs | None = None,
+    garage: Garage | None = None,
+    cooling: Cooling | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
-    ``garage`` the garage door's card."""
+    ``garage`` the garage door's card, with ``cooling`` a card per cooled room."""
     dashboard: dict[str, Any] = {
         "title": "Heating",
         "views": [
@@ -1458,6 +1639,7 @@ def build_dashboard(
                 "sections": [
                     _home_section(home),
                     *([_garage_section(garage)] if garage is not None else []),
+                    *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
                     *(_room_section(room) for room in home.rooms),
                 ],
             },
@@ -1602,13 +1784,19 @@ def render(dashboard: Mapping[str, Any]) -> str:
     return HEADER + body
 
 
-def render_file(source: Path, costs: Path | None = None, garage: Path | None = None) -> str:
-    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``) and return the
-    dashboard text."""
+def render_file(
+    source: Path,
+    costs: Path | None = None,
+    garage: Path | None = None,
+    cooling: Path | None = None,
+) -> str:
+    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``)
+    and return the dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
-    return render(build_dashboard(home, cost_view, door))
+    cooled = load_cooling(cooling) if cooling is not None else None
+    return render(build_dashboard(home, cost_view, door, cooled))
 
 
 def _write_atomically(target: Path, text: str) -> None:
@@ -1642,12 +1830,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--garage", type=Path, help="the garage door's garage.yaml, for the door's card"
     )
+    parser.add_argument(
+        "--cooling",
+        type=Path,
+        help="the applied cooling.yaml: adds a card per cooled room (concept section 14)",
+    )
     args = parser.parse_args(argv)
     try:
         text = render_file(
             cast(Path, args.source),
             cast(Path | None, args.costs),
             cast(Path | None, args.garage),
+            cast(Path | None, args.cooling),
         )
         if str(args.output) == "-":
             sys.stdout.write(text)

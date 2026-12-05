@@ -15,16 +15,17 @@ home's stack use the same ports and cannot run at the same time.
 2. builds the simulator image;
 3. validates ``sim/demo/heating.yaml`` and stores it as the demo's applied copy through the shared
    ``validate_and_store``, before Home Assistant starts, then ``sim/demo/costs.yaml`` against it
-   (concept section 15.9) and the garage door's ``sim/demo/garage.yaml`` (section 13.5), and
-   generates the heating dashboard, with its costs view and the door's card, from them with
+   (concept section 15.9), the garage door's ``sim/demo/garage.yaml`` (section 13.5) and the
+   cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5), and generates the
+   heating dashboard, with its costs view, the door's card and the cooling card, from them with
    ``tools/render_dashboard.py``;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
-   have), the switches that stand in for presence and for the phone's arrival and car
-   connection, the Shelly integration for the simulated Shelly of the garage door, through
-   its config flow with the device's address and port, and the Midea integration for the
-   simulated PortaSplit, through its manual config flow with the unit's appliance ID, address,
-   port, token and key.
+   have), the switches that stand in for presence, for the phone's arrival and car
+   connection and for the cooled room's schedule and quiet hours, the Shelly integration for
+   the simulated Shelly of the garage door, through its config flow with the device's address
+   and port, and the Midea integration for the simulated PortaSplit, through its manual config
+   flow with the unit's appliance ID, address, port, token and key.
 
 Run again, it starts the demo afresh with the same state. ``cave demo down`` stops the demo's
 containers and keeps the state.
@@ -39,7 +40,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import costs, garage
+from .. import cooling, costs, garage
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
@@ -48,6 +49,7 @@ from ..heating import validate_and_store
 from ..mosquitto import password_line
 from ..paths import (
     APPLIED_IN_CONTAINER,
+    COOLING_APPLIED_IN_CONTAINER,
     COSTS_APPLIED_IN_CONTAINER,
     DASHBOARD_IN_CONTAINER,
     GARAGE_APPLIED_IN_CONTAINER,
@@ -66,6 +68,7 @@ OVERLAY = "compose.sim.yaml"
 HEATING = Path("sim") / "demo" / "heating.yaml"
 COSTS = Path("sim") / "demo" / "costs.yaml"
 GARAGE = Path("sim") / "demo" / "garage.yaml"
+COOLING = Path("sim") / "demo" / "cooling.yaml"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
@@ -92,6 +95,12 @@ PRESENCE_SWITCH = ("input_boolean.demo_someone_home", "Demo: someone is home")
 ARRIVAL_SWITCHES = (
     ("input_boolean.demo_phone_home", "Demo: the phone is home"),
     ("input_boolean.demo_phone_in_car", "Demo: the phone is connected to the car"),
+)
+# The cooled room's schedule and quiet hours (sim/demo/cooling.yaml), as switches: the first-run
+# setup creates them switched on.
+COOLING_SWITCHES = (
+    ("input_boolean.demo_cooling_schedule", "Demo: cooling schedule"),
+    ("input_boolean.demo_quiet_hours", "Demo: quiet hours"),
 )
 ENV_HEADER = (
     "# The demo's settings and generated secrets, written by `./cave demo` (mode 0600). Only the\n"
@@ -227,6 +236,10 @@ def prepare_state(ctx: Context) -> None:
         door = (paths.root / GARAGE).read_bytes()
         if not paths.garage.is_file() or paths.garage.read_bytes() != door:
             paths.garage.write_bytes(door)
+    if (paths.root / COOLING).is_file():
+        rooms = (paths.root / COOLING).read_bytes()
+        if not paths.cooling.is_file() or paths.cooling.read_bytes() != rooms:
+            paths.cooling.write_bytes(rooms)
 
 
 def home_stack_running(ctx: Context) -> bool:
@@ -240,7 +253,8 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
     settings = settings_from_env(env, timeout)
     settings["fritz_tools"] = False  # the fake FRITZ!Box has no TR-064
     settings["switches"] = [
-        {"entity_id": entity, "name": name} for entity, name in (PRESENCE_SWITCH, *ARRIVAL_SWITCHES)
+        {"entity_id": entity, "name": name}
+        for entity, name in (PRESENCE_SWITCH, *ARRIVAL_SWITCHES, *COOLING_SWITCHES)
     ]
     settings["shelly"] = dict(SHELLY)  # only the demo: a real home adds its Shelly in the UI
     settings["midea"] = dict(MIDEA)  # only the demo: a real home adds its unit in the UI
@@ -264,6 +278,26 @@ def _apply_costs(demo: Context) -> bool:
     if not result.ok:
         return False
     costs.store_applied(demo, content)
+    return True
+
+
+def _apply_cooling(demo: Context) -> bool:
+    """Validate ``sim/demo/cooling.yaml`` against the demo's heating and store it as the demo's
+    applied copy; a checkout without it gives a demo without cooling."""
+    source = demo.paths.root / COOLING
+    if not source.is_file():
+        cooling.store_applied(demo, None)
+        return True
+    demo.say(f"Validating {COOLING} and storing it as the demo's applied copy ...")
+    content = source.read_bytes()
+    result, messages = cooling.validate(
+        demo, content, (demo.paths.root / HEATING).read_bytes(), str(COOLING)
+    )
+    for line in messages:
+        (demo.say if result.ok else demo.warn)(line)
+    if not result.ok:
+        return False
+    cooling.store_applied(demo, content)
     return True
 
 
@@ -308,6 +342,8 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
         door_stored = True
     else:
         garage.store_applied(demo, None)
+    if not _apply_cooling(demo):
+        return 1
 
     # The heating dashboard for the demo home, generated from the applied copies as `apply` does
     # for the home; `apply` itself works on the home's state only.
@@ -317,6 +353,8 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
         arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
     if door_stored:
         arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
+    if demo.paths.cooling_applied.is_file():
+        arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
     dashboard = run_in_homeassistant(demo, arguments)
     if not dashboard.ok:
         for line in dashboard.output.splitlines():

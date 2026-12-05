@@ -78,10 +78,11 @@ class FakeStack:
     ``running`` is the release whose containers run, or ``None``. Make things fail with
     ``unhealthy`` (releases that start but never become healthy), ``fail`` (operation to exit
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
-    cost configuration's validator), ``validate_garage`` (the garage door's), and ``config`` for the
-    check of a release's Compose files), ``fail_times`` (operation to a number of failures
-    before it works), ``fail_up`` (releases whose ``up`` fails), ``starting`` (releases that
-    report "starting" for a number of polls), and run code at an operation with
+    cost configuration's validator), ``validate_garage`` (the garage door's), ``validate_cooling``
+    (the cooling's), and ``config`` for the check of a release's Compose files), ``fail_times``
+    (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
+    fails), ``starting`` (releases that report "starting" for a number of polls), and run code
+    at an operation with
     ``before``/``after`` (for example a ``SimulatedKill``). ``ops`` lists
     ``(operation, release)`` in order.
     """
@@ -167,6 +168,8 @@ class FakeStack:
                 op = "validate_costs"
             elif "custom_components.cave_garage.validate" in rest:
                 op = "validate_garage"
+            elif "custom_components.cave_cooling.validate" in rest:
+                op = "validate_cooling"
             else:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
@@ -179,6 +182,7 @@ class FakeStack:
                 "validate",
                 "validate_costs",
                 "validate_garage",
+                "validate_cooling",
             ), op
         else:
             assert op in ("down", "up"), op

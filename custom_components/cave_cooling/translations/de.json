@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Cooling",
+        "description": "Cave Cooling richtet sich selbst aus der Datei cave/cooling.yaml auf dem Server ein."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Cooling ist bereits eingerichtet.",
+      "configured_by_file": "Cave Cooling wird über die Datei cave/cooling.yaml auf dem Server konfiguriert und mit ./cave apply übernommen. Es richtet sich beim Start von Home Assistant selbst ein; hier gibt es nichts hinzuzufügen."
+    }
+  },
+  "entity": {
+    "climate": {
+      "cooling": {
+        "name": "Kühlung",
+        "state_attributes": {
+          "reason": {
+            "name": "Grund",
+            "state": {
+              "override": "Am Gerät geändert",
+              "room_off": "Raum ausgeschaltet",
+              "unreachable": "Gerät nicht erreichbar",
+              "starting": "Start",
+              "cannot_cool": "Gerät kann nicht kühlen",
+              "heating": "Heizkörper nicht bestätigt aus",
+              "away": "Niemand zu Hause",
+              "schedule": "Zeitplan aus",
+              "no_temperature": "Keine Temperatur",
+              "protection": "Kompressorschutz",
+              "cooling": "Kühlt",
+              "start_delay": "Startverzögerung",
+              "idle": "Kühl genug"
+            }
+          },
+          "source": {
+            "name": "Temperatur von"
+          },
+          "cooling": {
+            "name": "Gerät kühlt"
+          },
+          "unit_target": {
+            "name": "Gesendetes Geräteziel"
+          },
+          "unit_reported_target": {
+            "name": "Gemeldetes Geräteziel"
+          },
+          "override_until": {
+            "name": "Änderung am Gerät gilt bis"
+          },
+          "protection_until": {
+            "name": "Kompressorschutz bis"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "reason": {
+        "name": "Kühlung Grund",
+        "state": {
+          "override": "Am Gerät geändert",
+          "room_off": "Raum ausgeschaltet",
+          "unreachable": "Gerät nicht erreichbar",
+          "starting": "Start",
+          "cannot_cool": "Gerät kann nicht kühlen",
+          "heating": "Heizkörper nicht bestätigt aus",
+          "away": "Niemand zu Hause",
+          "schedule": "Zeitplan aus",
+          "no_temperature": "Keine Temperatur",
+          "protection": "Kompressorschutz",
+          "cooling": "Kühlt",
+          "start_delay": "Startverzögerung",
+          "idle": "Kühl genug"
+        }
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Kühlung Problem",
+        "state_attributes": {
+          "messages": {
+            "name": "Meldungen"
+          },
+          "unit": {
+            "name": "Gerät",
+            "state": {
+              "ok": "OK",
+              "pending": "Wartet auf Bestätigung",
+              "unresponsive": "Reagiert nicht",
+              "refused": "Abgelehnt",
+              "held": "Zurückgehalten (Budget)",
+              "unreachable": "Nicht erreichbar"
+            }
+          },
+          "radiators": {
+            "name": "Heizkörper"
+          }
+        }
+      }
+    },
+    "button": {
+      "resume": {
+        "name": "Kühlregeln fortsetzen"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Cooling ist nicht geladen."
+    },
+    "no_target": {
+      "message": "Bitte die gekühlten Räume (climate.cave_cooling_<Raum>) angeben."
+    },
+    "not_a_cooled_room": {
+      "message": "{entity_id} ist kein gekühlter Raum von Cave Cooling."
+    },
+    "reload_failed": {
+      "message": "Die übernommene cooling.yaml ist ungültig; die laufende Konfiguration bleibt: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "Die übernommene cooling.yaml ist ungültig",
+      "description": "Die Kühlung ist aus, bis eine gültige Datei mit ./cave apply übernommen wird:\n{errors}"
+    },
+    "entity_id_taken": {
+      "title": "Eine Entität von Cave Cooling hat ihre ID nicht bekommen",
+      "description": "{expected} ist von einer anderen Entität belegt, daher heißt diese {actual}. Dashboard und Benachrichtigungen verwenden {expected}: die andere Entität entfernen oder umbenennen, dann Home Assistant neu starten."
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Neu laden",
+      "description": "Liest die übernommene cooling.yaml neu."
+    },
+    "resume": {
+      "name": "Fortsetzen",
+      "description": "Beendet eine Änderung am Gerät, sodass die Regeln wieder gelten."
+    }
+  }
+}
