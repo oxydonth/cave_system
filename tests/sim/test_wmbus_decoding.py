@@ -174,3 +174,16 @@ def test_the_broker_login_is_in_the_options_file_never_on_the_command_line(seaso
         assert PASSWORD not in " ".join(args)
         assert options.split() == ["-h", "mosquitto", "-p", "1883", "-u", "cave", "-P", PASSWORD]
     assert PASSWORD not in run.log
+
+
+def test_without_a_meter_file_the_service_refuses_to_start_and_lists_nobody(tmp_path):
+    """wmbusmeters without a meter prints the number of every device it hears; the entry point
+    never lets it run so."""
+    neighbour = device("91000001")
+    lines = [neighbour.telegram(datetime(2026, 1, 20, 12, tzinfo=BERLIN))]
+
+    run = run_wmbusmeters(tmp_path, [], lines)
+
+    assert "no allocator is configured for radio" in run.log
+    assert "91000001" not in run.log
+    assert run.published == []

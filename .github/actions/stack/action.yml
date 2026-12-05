@@ -6,7 +6,8 @@ description: >-
 # The Compose file and the Home Assistant configuration are valid, the stack boots healthy in the
 # pinned images, the broker lets in exactly those who know the generated password, Home Assistant
 # set up `cave_heating` without logging errors, and `./cave apply` validates, stores and generates
-# the dashboard in the pinned image. The pipeline runs this as the first part of the job in
+# the dashboard in the pinned image, and writes wmbusmeters' meter files that the service of the
+# profile radio starts with. The pipeline runs this as the first part of the job in
 # e2e.yml; stack.yml runs it on its own, on demand.
 #
 # Every step of a composite action must name its shell. `bash -e {0}` is what a workflow's run
@@ -40,21 +41,37 @@ runs:
         snapshot > "${RUNNER_TEMP}/after"
         diff "${RUNNER_TEMP}/before" "${RUNNER_TEMP}/after"
 
-    - name: The Compose file is valid with and without the zigbee profile
+    - name: The Compose file is valid with and without the zigbee and radio profiles
       shell: bash -e {0}
+      # Without a profile the stack is the home's of before work package 30: no wmbusmeters.
       run: |
         docker compose config --quiet
         docker compose --profile zigbee config --quiet
+        docker compose --profile radio config --quiet
         test "$(docker compose config --services | sort | tr '\n' ' ')" = "homeassistant mosquitto "
         test "$(docker compose --profile zigbee config --services | sort | tr '\n' ' ')" = \
           "homeassistant mosquitto zigbee2mqtt "
+        test "$(docker compose --profile radio config --services | sort | tr '\n' ' ')" = \
+          "homeassistant mosquitto wmbusmeters "
 
     - name: Pull the images, tried again when the registry fails
       shell: bash -e {0}
-      # Every image of the stack, the Zigbee2MQTT profile's too, before the steps below use them.
-      # Logged in to ghcr.io when the calling workflow did so (it has the token); retried in any
-      # case (.github/actions/retry.sh).
-      run: .github/actions/retry.sh docker compose --profile zigbee pull --quiet
+      # Every image of the stack, the Zigbee2MQTT and radio profiles' too, before the steps below
+      # use them. Logged in to ghcr.io when the calling workflow did so (it has the token);
+      # retried in any case (.github/actions/retry.sh).
+      run: .github/actions/retry.sh docker compose --profile zigbee --profile radio pull --quiet
+
+    - name: The wmbusmeters image has the tools its entry point uses
+      shell: bash -e {0}
+      # wmbusmeters/entrypoint.sh runs in the image's BusyBox shell; the shell command of
+      # wmbusmeters.conf publishes with mosquitto_pub; the simulated home streams with curl.
+      run: |
+        image=$(docker compose --profile radio config --images | grep wmbusmeters)
+        docker run --rm --entrypoint sh "${image}" -c '
+          for tool in mosquitto_pub mkfifo mktemp grep curl rtl_sdr rtl_wmbus; do
+            command -v "${tool}" || { echo "missing: ${tool}"; exit 1; }
+          done
+          /wmbusmeters/wmbusmeters --version'
 
     - name: The Zigbee2MQTT image has the tool its health check uses
       shell: bash -e {0}
@@ -207,6 +224,58 @@ runs:
           echo "::error::the dashboard still says there are no rooms"
           exit 1
         fi
+
+    - name: apply writes wmbusmeters' meter files, and the radio service starts with them
+      shell: bash -e {0}
+      # Work package 30: the real validator and the integration's list of meters in the pinned
+      # image, the files with the key readable by their owner only and the key never printed,
+      # and the service of the profile radio started on them, with a command for a receiver.
+      # Taking the radio block out removes the files and stops the service. Invented serial
+      # number and key.
+      run: |
+        cat > data/homeassistant/cave/costs.yaml <<'YAML'
+        version: 1
+        reference_date: "12-31"
+        radio:
+          driver: qcaloric
+        radiators:
+          - id: desk
+            room: office
+            allocator: {serial: "20000001", from: 2026-01-01, key: "00112233445566778899AABBCCDDEEFF"}
+        YAML
+        ./cave apply | tee "${RUNNER_TEMP}/apply-radio.txt"
+        grep -q 'Received by radio: 1 allocators in service, 1 with a key' "${RUNNER_TEMP}/apply-radio.txt"
+        grep -q 'Radio:           written for 1 allocator' "${RUNNER_TEMP}/apply-radio.txt"
+        if grep -q '00112233445566778899' "${RUNNER_TEMP}/apply-radio.txt"; then
+          echo "::error::apply printed the key"
+          exit 1
+        fi
+        test "$(stat -c '%a' data/wmbusmeters)" = 700
+        test "$(stat -c '%a' data/wmbusmeters/wmbusmeters.d/desk)" = 600
+        test "$(stat -c '%a' data/homeassistant/cave/.applied/costs.yaml)" = 600
+        grep -qx 'id=20000001.M=QDS.T=08' data/wmbusmeters/wmbusmeters.d/desk
+
+        radio() { docker compose --profile radio "$@"; }
+        logs() { radio logs --no-color --no-log-prefix wmbusmeters; }
+        CAVE_WMBUS_RECEIVER='rtlwmbus:CMD(sleep 600)' radio up --detach wmbusmeters
+        for _ in $(seq 1 30); do
+          if logs | grep -q 'Started config rtlwmbus'; then
+            break
+          fi
+          sleep 1
+        done
+        logs | tee "${RUNNER_TEMP}/wmbusmeters.log"
+        grep -q 'Started config rtlwmbus' "${RUNNER_TEMP}/wmbusmeters.log"
+        test "$(radio ps --quiet --status running wmbusmeters)" != ""
+
+        rm data/homeassistant/cave/costs.yaml
+        ./cave apply | tee "${RUNNER_TEMP}/apply-no-radio.txt"
+        grep -q 'Radio:           configuration removed' "${RUNNER_TEMP}/apply-no-radio.txt"
+        grep -q 'wmbusmeters stopped' "${RUNNER_TEMP}/apply-no-radio.txt"
+        test ! -e data/wmbusmeters/wmbusmeters.conf
+        test -z "$(ls data/wmbusmeters/wmbusmeters.d)"
+        test "$(radio ps --quiet --status running wmbusmeters)" = ""
+        radio rm --force wmbusmeters
 
     - name: apply refuses a well-formed invalid file, names the problem, and changes nothing
       shell: bash -e {0}
