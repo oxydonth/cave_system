@@ -313,6 +313,56 @@ def create_app(home: SimulatedHome) -> web.Application:
         home.set_shelly_password(password)
         return garage_response()
 
+    def portasplit_response() -> web.Response:
+        return _json(home.portasplit_state())
+
+    @routes.get("/api/portasplit")
+    async def portasplit(_request: web.Request) -> web.Response:
+        return portasplit_response()
+
+    @routes.post("/api/portasplit/remote")
+    async def portasplit_remote(request: web.Request) -> web.Response:
+        data = await _body(request)
+        unknown = set(data) - {"power", "mode", "target", "fan", "swing", "preset", "out_silent"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        if not data:
+            raise BadRequest("the remote needs at least one field")
+        home.portasplit_remote(
+            power=_optional_flag(data, "power"),
+            mode=_field(data, "mode", str, required=False),
+            target=_optional_number(data, "target"),
+            fan=_field(data, "fan", str, required=False),
+            swing=_field(data, "swing", str, required=False),
+            preset=_field(data, "preset", str, required=False),
+            out_silent=_optional_flag(data, "out_silent"),
+        )
+        return portasplit_response()
+
+    @routes.post("/api/portasplit/settings")
+    async def portasplit_settings(request: web.Request) -> web.Response:
+        home.configure_portasplit(await _body(request))
+        return portasplit_response()
+
+    @routes.post("/api/portasplit/tank")
+    async def portasplit_tank(request: web.Request) -> web.Response:
+        home.set_portasplit_tank(_flag(await _body(request), "full"))
+        return portasplit_response()
+
+    @routes.post("/api/portasplit/power")
+    async def portasplit_power(request: web.Request) -> web.Response:
+        home.set_portasplit_power(_flag(await _body(request), "on"))
+        return portasplit_response()
+
+    @routes.post("/api/portasplit/network")
+    async def portasplit_network(request: web.Request) -> web.Response:
+        data = await _body(request)
+        if "refuse_for" in data:
+            home.portasplit_refuse_for(_number(data, "refuse_for"))
+        else:
+            home.set_portasplit_network(_field(data, "network", str))
+        return portasplit_response()
+
     app = web.Application(middlewares=[_errors])
     app[HOME_KEY] = home
     app.add_routes(routes)

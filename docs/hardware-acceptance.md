@@ -435,6 +435,41 @@ make check
 - Result: firmware ______ ; application name ______ ; components the documentation did not list
   ______ .
 
+### Recording the PortaSplit's messages
+
+No real PortaSplit has been seen: the simulated one speaks what `midea-local`, the client of Home
+Assistant's Midea integration, sends and reads, and assumes the rest; `sim/README.md`
+([the PortaSplit's messages](../sim/README.md#simulated-portasplit-tcp-port-6444-udp-port-6445-with-a-portasplit))
+marks every message and behaviour as taken from the client, from reports, or assumed. Record the
+real unit once it is on your Wi-Fi and set up in Home Assistant, by turning on the Midea
+integration's debug log (Settings → Devices & services → Midea → Enable debug logging), which
+logs every message the unit sends, decrypted, as hexadecimal. Then, with the log on:
+
+- [ ] Reload the integration (it discovers, connects and queries the capabilities, the status,
+  the new-protocol properties and every group): note which group queries the unit leaves
+  unanswered ("Does not supports the protocol") and copy the capability reply (`B5`) and the
+  power query's reply (`C1 21 01 44`).
+- [ ] Change the target and the fan at the unit's remote, and at the panel: note whether a status
+  arrives at once (a pushed `A0`/`notify`), and whether it carries the outdoor silent mode.
+- [ ] Fill or simulate a full water tank, if the unit shows it, and cut and restore its power:
+  note what it reports while the tank is full (off, or as before), and whether it comes back
+  off or as before after power returns.
+- [ ] Set a half degree from Home Assistant: note the target the unit reports back (kept, or the
+  whole degree above, core issue 194444).
+- [ ] Two commands within a second (the target, then the fan): note whether the second one takes.
+- [ ] Turn the logging off again and download the log. **Before you share any of it, remove the
+  appliance ID, the serial number, the MAC address and the addresses**, which the log names in
+  every line; and never copy the unit's token or key from Home Assistant (they are in the
+  integration's entry, not in the log): they open the unit to anyone on your network.
+
+Bring the notes to a pull request that corrects the simulator (`sim/cave_sim/midea/unit.py`, its
+default settings, and the source column in `sim/README.md`), with no line of the log copied
+unredacted. `make check` then shows where the device tests (`tests/devices/test_portasplit.py`)
+assumed differently.
+
+- Result: groups unanswered ______ ; capability modes ______ ; half degrees ______ ; power format
+  ______ ; pushes a remote change ______ ; full tank reports ______ ; after a power cut ______ .
+
 ## 6. The server
 
 The update, backup, restore and watch are tested with real files and real Git, but with Docker

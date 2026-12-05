@@ -2,11 +2,13 @@
 
 The room temperature ``T`` follows
 
-    dT/dt = heating * sum(openings) - (loss + window_loss * open_windows) * (T - T_out)
+    dT/dt = heating * sum(openings) + units - (loss + window_loss * open_windows) * (T - T_out)
 
-with rates per hour. Between two steps the valve openings and windows are held constant, which makes
-the equation linear, so each step is integrated exactly rather than with Euler steps: the result
-does not depend on the step length. Humidity is not modelled; it stays where it was set.
+with rates per hour; ``units`` is what an air conditioner in the room adds (negative while it
+cools; ``cave_sim.midea.unit``). Between two steps the valve openings, the windows and the units
+are held constant, which makes the equation linear, so each step is integrated exactly rather
+than with Euler steps: the result does not depend on the step length. Humidity is not modelled;
+it stays where it was set.
 
 This is deliberately crude. It exists so that temperatures move in the right direction and at a
 plausible speed when a valve opens or a window is opened, not to predict a real flat.
@@ -45,6 +47,8 @@ class Room:
     parameters: RoomParameters = field(default_factory=RoomParameters)
     valve_openings: list[Callable[[], float]] = field(default_factory=list)
     window_states: list[Callable[[], bool]] = field(default_factory=list)
+    extra_inputs: list[Callable[[], float]] = field(default_factory=list)
+    """K/h added by other devices, such as an air conditioner: negative while it cools."""
 
     def open_windows(self) -> int:
         """How many of the room's windows are open."""
@@ -58,7 +62,9 @@ class Room:
         """Advance the temperature by ``seconds`` with the current valves and windows."""
         hours = seconds / 3600.0
         params = self.parameters
-        heating = params.heating_per_hour * self.heating_input()
+        heating = params.heating_per_hour * self.heating_input() + sum(
+            extra() for extra in self.extra_inputs
+        )
         loss = params.loss_per_hour + params.window_loss_per_hour * self.open_windows()
         if loss <= 0:
             self.temperature += heating * hours

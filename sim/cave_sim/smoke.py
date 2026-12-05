@@ -6,7 +6,9 @@ Used by the pipeline's ``sim`` job against the image and a real Mosquitto. It ch
   and its availability;
 * a command sent the way Home Assistant sends it changes the device, which reports the new state;
 * the control API answers and the fake FRITZ!Box accepts the PBKDF2 login;
-* with a garage door, the simulated Shelly identifies itself at ``/shelly`` as a Shelly 1 Gen4.
+* with a garage door, the simulated Shelly identifies itself at ``/shelly`` as a Shelly 1 Gen4;
+* with a PortaSplit, the unit answers Midea discovery on UDP port 6445 with its appliance ID and
+  the TCP port it listens on (``cave_sim.midea.probe``).
 
 Configured through the same environment variables as ``python -m cave_sim``. Exits non-zero with a
 message on the first failure.
@@ -25,6 +27,7 @@ from xml.etree import ElementTree
 from cave_sim.__main__ import Config
 from cave_sim.fritz.box import pbkdf2_response
 from cave_sim.home import load_home
+from cave_sim.midea.probe import ProbeError, probe
 from cave_sim.mqtt import PahoTransport
 
 _LOGGER = logging.getLogger("cave_sim.smoke")
@@ -125,6 +128,18 @@ def check_shelly(config: Config, host: str) -> None:
     _LOGGER.info("HTTP: Shelly 1 Gen4 %s answers", info.get("id"))
 
 
+def check_midea(config: Config, host: str) -> None:
+    """The simulated PortaSplit answers Midea discovery, if the home has one."""
+    unit = load_home(config.home).portasplit
+    if unit is None:
+        _LOGGER.info("Midea: no PortaSplit in this home")
+        return
+    found = probe(host)
+    if found != {"device_id": unit.appliance_id, "port": config.midea_port}:
+        raise SmokeError(f"the PortaSplit's discovery reply names something else: {found}")
+    _LOGGER.info("Midea: PortaSplit %d answers discovery", unit.appliance_id)
+
+
 def main() -> int:
     """Run the checks against ``CAVE_SIM_MQTT_HOST`` and ``CAVE_SIM_SMOKE_HTTP_HOST``."""
     logging.basicConfig(level=logging.INFO)
@@ -133,8 +148,9 @@ def main() -> int:
     try:
         check_http(config, http_host)
         check_shelly(config, http_host)
+        check_midea(config, http_host)
         check_mqtt(config, config.mqtt_host)
-    except (SmokeError, OSError) as error:
+    except (SmokeError, ProbeError, OSError) as error:
         _LOGGER.error("Smoke test failed: %s", error)
         return 1
     _LOGGER.info("Smoke test passed")

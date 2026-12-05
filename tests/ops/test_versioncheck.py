@@ -113,6 +113,17 @@ def test_the_shelly_client_is_held_to_the_shelly_manifest():
     assert "shelly integration asks for exactly 13.34.1" in problems[0]
 
 
+def test_the_midea_client_is_held_to_the_midea_manifest():
+    lock = lock_with(**{"midea-local": "15.2.1"})
+
+    assert check(lock, COMPOSE, CI, manifest(**{"midea-local": "15.2.1"})) == []
+
+    problems = check(lock, COMPOSE, CI, manifest(**{"midea-local": "12.2.0"}))
+    assert len(problems) == 1
+    assert "midea-local is locked at 15.2.1" in problems[0]
+    assert "midea integration asks for exactly 12.2.0" in problems[0]
+
+
 def test_the_libraries_of_the_shellys_dependencies_are_held_to_their_manifests():
     asked = {
         "bleak": ("bluetooth", "3.0.2"),

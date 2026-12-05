@@ -50,6 +50,10 @@ dev = [
     # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
     # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
     "aioshelly==14.0.1",
+    # The client library of Home Assistant's Midea integration, pinned the same way
+    # (homeassistant/components/midea/manifest.json). The simulator tests drive it against the
+    # simulated Midea PortaSplit, and the device tests set up the real Midea integration with it.
+    "midea-local==15.2.1",
     # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
     # library's extra does not pin, so they are pinned the same way
     # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)
@@ -67,10 +71,12 @@ dev = [
     "playwright==1.64.1",
     { include-group = "sim" },
 ]
-# What the simulator image (sim/Dockerfile) installs, from uv.lock. All three are pinned by
-# Home Assistant itself, so they move only together with Home Assistant.
+# What the simulator image (sim/Dockerfile) installs, from uv.lock. All four are pinned by
+# Home Assistant itself, so they move only together with Home Assistant. cryptography does the
+# simulated PortaSplit's AES; the simulator imports nothing of midea-local, the client it answers.
 sim = [
     "aiohttp",
+    "cryptography",
     "paho-mqtt",
     "pyyaml",
 ]

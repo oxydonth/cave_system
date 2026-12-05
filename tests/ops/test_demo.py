@@ -199,6 +199,18 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
     ]
     # The simulated Shelly of the garage door, at the port compose.sim.yaml publishes.
     assert settings["shelly"] == {"host": "127.0.0.1", "port": 8482}
+    # The simulated PortaSplit, at the port compose.sim.yaml publishes, with its invented token
+    # and key (sim/demo/home.yaml; tests/demo checks that the two agree).
+    midea = settings["midea"]
+    assert {key: midea[key] for key in ("device_id", "host", "port", "model", "subtype")} == {
+        "device_id": 150673205697265,
+        "host": "127.0.0.1",
+        "port": 6444,
+        "model": "00000Q16",
+        "subtype": 44204,
+    }
+    assert len(midea["token"]) == 128
+    assert len(midea["key"]) == 64
     assert settings["owner_password"] == env["CAVE_HA_OWNER_PASSWORD"]
     # The secrets travel on standard input only.
     for secret in (env["CAVE_HA_OWNER_PASSWORD"], env["CAVE_FRITZ_PASSWORD"]):

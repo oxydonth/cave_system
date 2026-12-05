@@ -16,6 +16,14 @@ wires a :class:`~cave_sim.runtime.SimulatedHome` into a Home Assistant instance 
   its config flow, so ``aioshelly`` talks to it as to a device. The integration needs Bluetooth and
   zeroconf, which the test library's ``mock_bluetooth`` and ``mock_async_zeroconf`` fixtures stand
   in for.
+* With a PortaSplit, the simulated unit serves its TCP port on ``127.0.0.1``, and Home Assistant's
+  real ``midea`` integration is set up against it with its manual config flow
+  (:meth:`SimulatedHomeHandle.async_setup_midea`, not by default). That flow discovers the unit
+  first, on UDP port 6445, which ``midea-local`` fixes; the simulator answers there only during
+  the flow, and one test at a time across the pipeline's parallel test processes
+  (:func:`midea_discovery`). ``midea-local``'s search of the whole network, which the
+  integration runs when it cannot reach the unit at setup, is pointed at ``127.0.0.1``
+  (:data:`MIDEA_BROADCAST`), so that no test sends anything into the network it runs in.
 * The simulators run on :class:`HassClock`, Home Assistant's clock. Move time with
   :func:`async_advance`, or with ``freezer.tick`` and ``async_fire_time_changed`` yourself.
 
@@ -36,13 +44,16 @@ This module imports Home Assistant and its test library. Nothing in the simulato
 """
 
 import asyncio
+import contextlib
+import fcntl
 import itertools
-from collections.abc import Awaitable, Callable
+import tempfile
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final, Protocol
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from aiohttp import web
 from homeassistant.config_entries import ConfigEntry
@@ -57,6 +68,8 @@ from pytest_homeassistant.common import (
 from cave_sim.clock import TimerHandle
 from cave_sim.fritz import server as fritz_server
 from cave_sim.home import HomeSpec, load_home
+from cave_sim.midea.protocol import DISCOVERY_PORT
+from cave_sim.midea.server import MideaServer
 from cave_sim.mqtt import InMemoryBroker
 from cave_sim.runtime import SimulatedHome
 from cave_sim.shelly import server as shelly_server
@@ -67,6 +80,14 @@ SIMULATOR_CLIENT: Final = "cave-sim"
 # Obviously fake credentials for the fake FRITZ!Box.
 FRITZ_USERNAME: Final = "cave-test"
 FRITZ_PASSWORD: Final = "not-a-real-password"  # noqa: S105
+# The title the Midea integration gives an air conditioner set up by hand, which its entity IDs
+# start with: climate.air_conditioner and so on (sim/README.md).
+MIDEA_TITLE: Final = "Air Conditioner"
+# Where midea-local's search of the whole network goes in these tests: nowhere but here.
+MIDEA_BROADCAST: Final = ("127.0.0.1",)
+# Held while a test's simulator answers Midea discovery on UDP port 6445, which every test
+# process shares.
+MIDEA_DISCOVERY_LOCK: Final = Path(tempfile.gettempdir()) / "cave-sim-midea-discovery.lock"
 
 
 _VERSION_NOTE = (
@@ -201,8 +222,64 @@ class SimulatedHomeHandle:
     fritz_entry: ConfigEntry | None = None
     shelly_port: int | None = None
     shelly_entry: ConfigEntry | None = None
+    midea_server: MideaServer | None = None
+    midea_entry: ConfigEntry | None = None
     _runner: web.AppRunner | None = field(default=None, repr=False)
     _shelly_runner: web.AppRunner | None = field(default=None, repr=False)
+    _broadcast: Any = field(default=None, repr=False)
+
+    def midea_input(self) -> dict[str, Any]:
+        """What a person types into the Midea integration's manual step for this unit."""
+        spec = self.home.spec.portasplit
+        if spec is None or self.midea_server is None:
+            raise RuntimeError("this home has no PortaSplit, so there is no Midea unit to set up")
+        return {
+            "device_id": spec.appliance_id,
+            "type": 0xAC,
+            "ip_address": "127.0.0.1",
+            "port": self.midea_server.port,
+            "protocol": 3,
+            "model": spec.model,
+            "subtype": spec.subtype,
+            "token": spec.token_hex,
+            "key": spec.key_hex,
+        }
+
+    async def async_setup_midea(self, **changes: Any) -> ConfigEntry:
+        """Set up Home Assistant's ``midea`` integration with its manual config flow, once.
+
+        The flow is the one a person goes through in the UI: the menu's "manually", then the
+        unit's appliance ID, address, port, protocol, model, subtype, token and key
+        (:meth:`midea_input`, with ``changes`` applied). The flow discovers the unit on the
+        address before it connects; the simulator answers for the flow's duration only.
+        """
+        if self.midea_entry is not None:
+            return self.midea_entry
+        result = await self.async_midea_flow(**changes)
+        if result.get("type") != "create_entry":
+            raise RuntimeError(f"midea config flow did not create an entry: {result}")
+        await self.hass.async_block_till_done()
+        self.midea_entry = result["result"]
+        return self.midea_entry
+
+    async def async_midea_flow(self, **changes: Any) -> dict[str, Any]:
+        """Go through the Midea integration's manual step and return its result, whatever it is."""
+        server = self.midea_server
+        if server is None:
+            raise RuntimeError("this home has no PortaSplit, so there is no Midea unit to set up")
+        result: Any = await self.hass.config_entries.flow.async_init(
+            "midea", context={"source": "user"}
+        )
+        if result.get("type") != "menu" or "manually" not in result.get("menu_options", ()):
+            raise RuntimeError(f"midea config flow did not offer the manual step: {result}")
+        result = await self.hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "manually"}
+        )
+        async with midea_discovery(server, self.hass.async_add_executor_job):
+            result = await self.hass.config_entries.flow.async_configure(
+                result["flow_id"], {**self.midea_input(), **changes}
+            )
+        return dict(result)
 
     async def async_setup_shelly(self, password: str | None = None) -> ConfigEntry:
         """Set up Home Assistant's ``shelly`` integration with its config flow, once.
@@ -296,9 +373,15 @@ class SimulatedHomeHandle:
                 # Home Assistant did not install its handler, so this is not the client we know.
                 raise RuntimeError(_VERSION_NOTE.format("the MQTT client's on_socket_close"))
             on_socket_close(self.mqtt_client_mock, None, Mock(fileno=Mock(return_value=-1)))
-        if self.shelly_entry is not None and self.shelly_entry.state.recoverable:
-            await self.hass.config_entries.async_unload(self.shelly_entry.entry_id)
-            await self.hass.async_block_till_done()
+        for entry in (self.shelly_entry, self.midea_entry):
+            if entry is not None and entry.state.recoverable:
+                await self.hass.config_entries.async_unload(entry.entry_id)
+                await self.hass.async_block_till_done()
+        if self.midea_server is not None:
+            await self.midea_server.stop()
+        if self._broadcast is not None:
+            self._broadcast.stop()
+            self._broadcast = None
         for runner in (self._runner, self._shelly_runner):
             if runner is not None:
                 await runner.cleanup()
@@ -313,6 +396,7 @@ async def async_start_simulated_home(
     mqtt_mock_entry: MqttEntrySetup,
     setup_fritzbox: bool = True,
     setup_shelly: bool = True,
+    setup_midea: bool = False,
 ) -> SimulatedHomeHandle:
     """Start a simulated home and connect Home Assistant's MQTT and FRITZ! integrations to it.
 
@@ -320,7 +404,9 @@ async def async_start_simulated_home(
     integration is set up through ``mqtt_mock_entry``; the ``fritzbox`` integration is set up when
     the home has a FRITZ! thermostat and ``setup_fritzbox`` is true, and the ``shelly``
     integration when the home has a garage door and ``setup_shelly`` is true (which needs the test
-    library's ``mock_bluetooth`` and ``mock_async_zeroconf``). When this returns, every
+    library's ``mock_bluetooth`` and ``mock_async_zeroconf``). The ``midea`` integration is set up
+    when the home has a PortaSplit and ``setup_midea`` is true; without it the unit listens, and a
+    test sets it up with :meth:`SimulatedHomeHandle.async_setup_midea`. When this returns, every
     entity exists and shows the devices' current state: the states are published once more after
     Home Assistant has processed discovery, as Zigbee2MQTT does 30 s after Home Assistant's birth
     message (and the outdoor sensor, if the home has one).
@@ -357,6 +443,13 @@ async def async_start_simulated_home(
         await shelly_site.start()
         handle._shelly_runner = shelly_runner
         handle.shelly_port = shelly_runner.addresses[0][1]
+    if simulated.portasplit is not None and simulated.portasplit_identity is not None:
+        handle.midea_server = MideaServer(simulated.portasplit, simulated.portasplit_identity)
+        await handle.midea_server.start()
+        handle._broadcast = patch(
+            "midealocal.discover.enum_all_broadcast", return_value=list(MIDEA_BROADCAST)
+        )
+        handle._broadcast.start()
     try:
         simulated.start()
         await mqtt_mock_entry()
@@ -368,10 +461,34 @@ async def async_start_simulated_home(
             await handle.async_setup_fritzbox()
         if setup_shelly and simulated.shelly is not None:
             await handle.async_setup_shelly()
+        if setup_midea and simulated.portasplit is not None:
+            await handle.async_setup_midea()
     except BaseException:
         await handle.async_stop()
         raise
     return handle
+
+
+@contextlib.asynccontextmanager
+async def midea_discovery(
+    server: MideaServer,
+    run_blocking: Callable[..., Awaitable[Any]] = asyncio.to_thread,
+) -> AsyncIterator[None]:
+    """Let ``server`` answer Midea discovery on ``127.0.0.1``, UDP port 6445, while the body runs.
+
+    ``midea-local`` always sends discovery to that port, so the test processes that run in
+    parallel take turns, through a lock on :data:`MIDEA_DISCOVERY_LOCK`. ``run_blocking`` waits
+    for the lock off the event loop: ``hass.async_add_executor_job`` in a test with Home
+    Assistant, whose clean-up check counts threads.
+    """
+    with MIDEA_DISCOVERY_LOCK.open("a") as lock:
+        await run_blocking(fcntl.flock, lock.fileno(), fcntl.LOCK_EX)
+        try:
+            await server.start_discovery(DISCOVERY_PORT)
+            yield
+        finally:
+            await server.stop_discovery()
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 async def async_advance(

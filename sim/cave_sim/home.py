@@ -52,6 +52,20 @@
     outdoor_sensor:                   # optional: an outdoor temperature sensor (cave_sim.outdoor)
       name: Outdoor                   # its device's name; entity: sensor.<object ID>_temperature
 
+    portasplit:                       # optional: a Midea PortaSplit (cave_sim.midea)
+      room: bedroom                   # the room it stands in and cools
+      device_id: 151732606125024      # optional; the appliance ID, derived from the room otherwise
+      mac: "02CA0E000024"             # optional; derived from the appliance ID otherwise
+      token: "<128 hex digits>"       # optional; derived from the appliance ID otherwise
+      key: "<64 hex digits>"          # optional; derived from the appliance ID otherwise
+      model: "00000Q16"               # optional; the model code its serial number carries
+      subtype: 44204                  # optional
+      power: false                    # how it starts: on or off, its mode and its target
+      mode: cool
+      target: 24
+      settings:                       # its behaviour: cave_sim.midea.unit.UnitSettings
+        variant: portasplit           # portasplit, or portasplit_cool (no heat)
+
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
 underscore, which for a Zigbee device is also the start of its entity IDs. The outdoor sensor's
 object ID is its name in lower case, accents dropped, every other run of characters an underscore
@@ -68,6 +82,7 @@ from typing import Any, Final, Literal, cast
 
 import yaml
 
+from cave_sim.midea.unit import MODES, UnitSettings, settings_from_dict
 from cave_sim.room import RoomParameters
 from cave_sim.shelly.device import ShellySettings
 from cave_sim.shelly.door import (
@@ -213,6 +228,56 @@ class OutdoorSensorSpec:
         return object_id_from_name(self.name)
 
 
+DEFAULT_PORTASPLIT_MODEL: Final = "00000Q16"
+DEFAULT_PORTASPLIT_SUBTYPE: Final = 44204
+
+
+@dataclass(frozen=True)
+class PortaSplitSpec:
+    """A Midea PortaSplit: who it is on the network, where it stands and how it behaves.
+
+    The identity is invented. Without ``device_id``, ``mac``, ``token`` or ``key`` they are
+    derived from the room, so that one home's unit keeps them.
+    """
+
+    room: str
+    device_id: int = 0
+    mac: str = ""
+    token: str = ""
+    key: str = ""
+    model: str = DEFAULT_PORTASPLIT_MODEL
+    subtype: int = DEFAULT_PORTASPLIT_SUBTYPE
+    power: bool = False
+    mode: str = "cool"
+    target: float = 24.0
+    settings: UnitSettings = field(default_factory=UnitSettings)
+
+    @property
+    def appliance_id(self) -> int:
+        """The appliance ID: what discovery reports and the config flow asks for."""
+        return self.device_id or 150_000_000_000_000 + int(_digest(f"midea:{self.room}")[:10], 16)
+
+    @property
+    def mac_address(self) -> str:
+        """12 lower-case hex digits, as the client reports a MAC address."""
+        return (self.mac or "02" + _digest(f"midea-mac:{self.appliance_id}")[:10]).lower()
+
+    @property
+    def token_hex(self) -> str:
+        """The unit's 64-byte token, as the config flow takes it."""
+        return self.token or hashlib.sha512(f"token:{self.appliance_id}".encode()).hexdigest()
+
+    @property
+    def key_hex(self) -> str:
+        """The unit's 32-byte key, as the config flow takes it."""
+        return self.key or hashlib.sha256(f"key:{self.appliance_id}".encode()).hexdigest()
+
+    @property
+    def serial_number(self) -> str:
+        """32 characters: a manufacturer code, the model at positions 9 to 16, the MAC address."""
+        return f"0000AC000{self.model}{self.mac_address.upper()}000"
+
+
 @dataclass(frozen=True)
 class HomeSpec:
     """A whole simulated home."""
@@ -223,6 +288,7 @@ class HomeSpec:
     zigbee2mqtt: Zigbee2MqttSpec = field(default_factory=Zigbee2MqttSpec)
     garage_door: GarageDoorSpec | None = None
     outdoor_sensor: OutdoorSensorSpec | None = None
+    portasplit: PortaSplitSpec | None = None
 
     def devices(self) -> list[tuple[RoomSpec, DeviceSpec]]:
         """Every device with its room."""
@@ -444,6 +510,69 @@ def _parse_outdoor_sensor(raw: Any) -> OutdoorSensorSpec:
     return spec
 
 
+def _hex(value: Any, length: int, where: str) -> str:
+    text = "" if value is None else str(value)
+    if text and not re.fullmatch(rf"[0-9A-Fa-f]{{{length}}}", text):
+        raise HomeError(f"{where}: expected {length} hex digits")
+    return text.lower()
+
+
+def _whole(value: Any, low: int, high: int, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise HomeError(f"{where}: a whole number from {low} to {high}, got {value!r}")
+    return value
+
+
+def parse_portasplit(raw: Any) -> PortaSplitSpec:
+    """The ``portasplit:`` block."""
+    where = "portasplit"
+    data = _mapping(raw, where)
+    keys = {
+        "room",
+        "device_id",
+        "mac",
+        "token",
+        "key",
+        "model",
+        "subtype",
+        "power",
+        "mode",
+        "target",
+        "settings",
+    }
+    unknown = set(data) - keys
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    model = _string(data.get("model", DEFAULT_PORTASPLIT_MODEL), f"{where}.model")
+    if len(model) != 8 or not model.isascii():
+        raise HomeError(f"{where}.model: eight ASCII characters")
+    try:
+        settings = settings_from_dict(_mapping(data.get("settings", {}), f"{where}.settings"))
+    except ValueError as error:
+        raise HomeError(f"{where}.settings: {error}") from None
+    mode = _choice(data.get("mode", "cool"), tuple(MODES), f"{where}.mode")
+    if mode != "fan_only" and mode not in settings.modes:
+        raise HomeError(f"{where}.mode: this unit has no mode {mode!r}")
+    target = _number(data.get("target", 24.0), f"{where}.target")
+    if not 16.0 <= target <= 31.5:
+        raise HomeError(f"{where}.target: from 16 to 31.5")
+    return PortaSplitSpec(
+        room=_string(data.get("room"), f"{where}.room"),
+        device_id=_whole(data.get("device_id", 0), 0, 2**48 - 1, f"{where}.device_id"),
+        mac=_hex(data.get("mac"), 12, f"{where}.mac"),
+        token=_hex(data.get("token"), 128, f"{where}.token"),
+        key=_hex(data.get("key"), 64, f"{where}.key"),
+        model=model,
+        subtype=_whole(
+            data.get("subtype", DEFAULT_PORTASPLIT_SUBTYPE), 0, 65535, f"{where}.subtype"
+        ),
+        power=_flag(data.get("power", False), f"{where}.power"),
+        mode=mode,
+        target=target,
+        settings=settings,
+    )
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
@@ -454,6 +583,7 @@ def parse_home(raw: Any) -> HomeSpec:
         "zigbee2mqtt",
         "rooms",
         "garage_door",
+        "portasplit",
     }
     unknown = set(data) - known
     if unknown:
@@ -505,6 +635,9 @@ def parse_home(raw: Any) -> HomeSpec:
             if data.get("outdoor_sensor") is not None
             else None
         ),
+        portasplit=(
+            parse_portasplit(data["portasplit"]) if data.get("portasplit") is not None else None
+        ),
     )
     _check_unique(home)
     return home
@@ -524,6 +657,9 @@ def _check_unique(home: HomeSpec) -> None:
     for what, values in checks.items():
         if repeated := duplicates(values):
             raise HomeError(f"{what} must be unique: {', '.join(repeated)}")
+    unit = home.portasplit
+    if unit is not None and unit.room not in {room.room_id for room in home.rooms}:
+        raise HomeError(f"portasplit.room: no room {unit.room!r}")
     sensor = home.outdoor_sensor
     if sensor is not None and sensor.object_id in {device.device_id for device in devices}:
         # A Zigbee sensor of that name would claim sensor.<object ID>_temperature as well.
