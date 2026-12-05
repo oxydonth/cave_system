@@ -1169,3 +1169,67 @@ def test_a_missing_outdoor_temperature_switches_nothing_off_and_a_hand_off_survi
             assert home.reason(room) == "summer"
     finally:
         in_the_heating_season(home)
+
+
+# ------------------------------------------------------------------------- the heating insights
+# Concept section 5.8 on the demo: sim/demo/heating.yaml makes the insights' days an hour long
+# (timing.insights_day); a figure is shown to a tenth of an hour and updated every minute.
+WINDOW_OPEN_TIME = "sensor.cave_living_room_window_open_time"
+
+
+def window_open_hours(home: Home) -> tuple[float | None, str, list[dict[str, Any]]]:
+    """Today's hours with the living room's windows open, the start of today and the days."""
+    state = home.state(WINDOW_OPEN_TIME)
+    attributes = state["attributes"]
+    try:
+        hours: float | None = float(state["state"])
+    except ValueError:
+        hours = None
+    return hours, str(attributes["last_reset"]), list(attributes["days"])
+
+
+def test_a_window_opened_in_the_living_room_shows_as_minutes_open(home: Home) -> None:
+    """The window contact counts for the insights as it pauses the room, and the insights'
+    sensors are long-term statistics in hours; each room's figure says what it is judged by."""
+    attributes = home.state(WINDOW_OPEN_TIME)["attributes"]
+    assert (attributes["state_class"], attributes["device_class"]) == ("total", "duration")
+    assert attributes["unit_of_measurement"] == "h"
+    assert attributes["sources"] == ["binary_sensor.wohnzimmer_fenster_contact"]
+    basis = {
+        room: home.state(f"sensor.cave_{room}_heat_call_time")["attributes"]["basis"]
+        for room in ROOMS
+    }
+    assert basis == {
+        "living_room": "thermostat",
+        "bedroom": "thermostat",
+        "bathroom": "temperature",
+    }
+    before, day, _ = window_open_hours(home)
+
+    def counted() -> bool:
+        """A tenth of an hour more than before the window was opened, in today's figure or,
+        once the day has ended, in the day it ended with."""
+        hours, today, days = window_open_hours(home)
+        if today == day:
+            return hours is not None and hours >= (before or 0.0) + 0.1
+        ended = days[-1]["hours"] if days else None
+        return (hours or 0.0) >= 0.1 or (ended or 0.0) >= (before or 0.0) + 0.1
+
+    home.stack.control("POST", "/api/devices/wohnzimmer_fenster/window", {"open": True})
+    try:
+        home.wait_until(
+            lambda: home.state("binary_sensor.cave_living_room_window_open")["state"] == "on",
+            "the window pause to start",
+            30,
+        )
+        # From 3 minutes on the figure rounds up to a tenth; the sensor is polled every minute.
+        home.wait_until(counted, "a tenth of an hour with the window open", 8 * 60)
+    finally:
+        home.stack.control("POST", "/api/devices/wohnzimmer_fenster/window", {"open": False})
+    home.wait_until(
+        lambda: home.state("binary_sensor.cave_living_room_window_open")["state"] == "off",
+        "the window pause to end",
+        30,
+    )
+    home.room_at("living_room", COMFORT, "comfort")
+    home.devices_at("living_room", COMFORT)

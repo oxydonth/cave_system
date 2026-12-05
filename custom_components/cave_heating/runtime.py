@@ -74,6 +74,17 @@ from .driver import (
     setting_call,
     setting_matches,
 )
+from .insights import (
+    HEAT_CALL,
+    HOME,
+    MEASURES,
+    OFF,
+    WINDOW_OPEN,
+    Insights,
+    heat_call,
+    key_of,
+    windows_open,
+)
 from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
@@ -122,6 +133,10 @@ OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
+# How often the insights' figures are stored at the latest (concept section 5.8, I7).
+INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
+# After the insights failed, none of their moments is due again before this long.
+INSIGHTS_RETRY: Final = timedelta(minutes=5)
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -312,6 +327,19 @@ class HeatingRuntime:
         self.summer.restore_owner(self.home_mode, home)
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
+        # Concept section 5.8: the heating insights. What the state file holds of them is taken
+        # at the checkpoints of I7 only, so that the counting does not write the file at every
+        # evaluation; it is kept as stored until a valid file says whether insights are wanted.
+        self.insights: Insights | None = None
+        stored_insights = stored.get("insights")
+        self._insights_saved: Mapping[str, Any] | None = (
+            stored_insights if isinstance(stored_insights, Mapping) else None
+        )
+        self._insights_restore = self._insights_saved
+        self._insights_checkpoint: datetime | None = None
+        self._insights_retry: datetime | None = None  # after a failure, not before
+        self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
+        self.insight_entities: set[tuple[str, str]] = set()
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -458,6 +486,7 @@ class HeatingRuntime:
         self.presence.grace = config.timing.presence_unavailable_grace
         timing = config.timing
         self._configure_outdoor(config, now)
+        self._configure_insights(config, now)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -491,6 +520,10 @@ class HeatingRuntime:
             extras = self.wanted_home_extras() - self.home_extras
             for home_adder in self._home_adders:
                 home_adder(extras)
+        if self._insight_adders:
+            figures = self.wanted_insight_entities() - self.insight_entities
+            for insight_adder in self._insight_adders:
+                insight_adder(figures)
         if self._running:
             self._subscribe()
             self._read_all(now)
@@ -518,6 +551,58 @@ class HeatingRuntime:
                 self._stored_day = None
         else:
             old.min_coverage = coverage
+
+    def _configure_insights(self, config: HeatingConfig, now: datetime) -> None:
+        """The insights' figures (concept section 5.8, I7), kept across a reload.
+
+        Without ``insights`` nothing is counted and what was stored is forgotten. A changed length
+        of the day or time zone begins every figure anew. The first time, the figures stored
+        before a restart are continued, the time since then not known.
+        """
+        if config.insights is None:
+            self.insights = None
+            self._insights_saved = None
+            self._insights_restore = None
+            self._insights_checkpoint = None
+            return
+        keys = {key_of(HOME, OFF)}
+        for room in config.rooms:
+            keys.add(key_of(room.id, HEAT_CALL))
+            if room.windows or room.window_detection:
+                keys.add(key_of(room.id, WINDOW_OPEN))
+        clock = DayClock(config.timing.insights_day, dt_util.get_default_time_zone())
+        old = self.insights
+        if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
+            self.insights = Insights(clock, now)
+            self.insights.configure(keys)
+            if self._insights_restore is not None:
+                self.insights.restore(self._insights_restore)
+                self._insights_restore = None
+        else:
+            old.configure(keys)
+        self._checkpoint_insights(now)
+
+    def _checkpoint_insights(self, now: datetime) -> None:
+        """Take the insights' figures for the state file (I7)."""
+        if self.insights is not None:
+            self._insights_saved = self.insights.to_dict()
+            self._insights_checkpoint = now
+
+    def wanted_insight_entities(self) -> set[tuple[str, str]]:
+        """The rooms' insights sensors the configuration in effect asks for (section 5.8)."""
+        if self.config.insights is None:
+            return set()
+        wanted = set()
+        for room in self.rooms.values():
+            wanted.add((room.config.id, HEAT_CALL))
+            if room.config.windows or room.config.window_detection:
+                wanted.add((room.config.id, WINDOW_OPEN))
+        return wanted
+
+    @callback
+    def register_insight_adder(self, adder: Callable[[set[tuple[str, str]]], None]) -> None:
+        """The sensor platform adds the insights sensors that a reload asks for through this."""
+        self._insight_adders.append(adder)
 
     def wanted_home_extras(self) -> set[str]:
         """The home's entities the configuration in effect asks for (concept section 5.7)."""
@@ -549,6 +634,16 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.home_extras.discard(key)
+        figures = self.wanted_insight_entities()
+        for room_id in self.rooms:
+            for measure in MEASURES:
+                if (room_id, measure) in figures:
+                    continue
+                unique_id = f"{room_id}_{measure}_time"
+                entity_id = entities.async_get_entity_id("sensor", DOMAIN, unique_id)
+                if entity_id is not None:
+                    entities.async_remove(entity_id)
+        self.insight_entities &= figures
         registry = dr.async_get(self.hass)
         wanted = {f"{ROOM_DEVICE_PREFIX}{room_id}": room for room_id, room in self.rooms.items()}
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
@@ -601,9 +696,15 @@ class HeatingRuntime:
         """Home Assistant stops without unloading its entries: count the outdoor temperature's
         running day up to now, so that the state file it writes last has it (S1, S8)."""
         self._unsub_stop = None
-        if self.days is not None and self._started:
-            self.days.stop(dt_util.utcnow())
-            self._save_if_changed()
+        if not self._started:
+            return
+        now = dt_util.utcnow()
+        if self.days is not None:
+            self.days.stop(now)
+        if self.insights is not None:
+            self.insights.stop(now)
+            self._checkpoint_insights(now)
+        self._save_if_changed()
 
     @callback
     def _on_started(self, _hass: HomeAssistant) -> None:
@@ -619,8 +720,13 @@ class HeatingRuntime:
         The outdoor temperature's running day is counted up to now: the time until the next
         start counts as without a value (S1).
         """
-        if self.days is not None and self._started:
-            self.days.stop(dt_util.utcnow())
+        if self._started:
+            now = dt_util.utcnow()
+            if self.days is not None:
+                self.days.stop(now)
+            if self.insights is not None:
+                self.insights.stop(now)
+                self._checkpoint_insights(now)
         self._running = False
         self._unsubscribe()
         if self._unsub_stop is not None:
@@ -711,6 +817,9 @@ class HeatingRuntime:
                 add(driver.entity_id, self._thermostat_role(room, driver))
             for window in room.config.windows:
                 add(window, self._window_role(room, window))
+            for window in room.config.window_detection:
+                # Read by the insights in each evaluation; a change is a reason to evaluate.
+                add(window, lambda _state, _now: None)
             if room.config.schedule:
                 add(room.config.schedule, self._schedule_role(room))
         if self._roles:
@@ -978,6 +1087,14 @@ class HeatingRuntime:
                 room.error = str(err) or type(err).__name__
             else:
                 room.error = None
+        try:
+            self._step_insights(now)
+        except Exception:  # the insights must not stop the heating
+            _LOGGER.exception("Counting the heating insights failed")
+            # Their moments may now lie in the past; the timer must not fire again at once.
+            self._insights_retry = now + INSIGHTS_RETRY
+        else:
+            self._insights_retry = None
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)
@@ -1025,6 +1142,78 @@ class HeatingRuntime:
                 del room.settings_due[entity_id]
                 self._write_settings(room, room.thermostats[entity_id], now)
         self._write_pending_settings(room, now)
+
+    # --- Concept section 5.8: the heating insights ---------------------------------------------
+
+    def _step_insights(self, now: datetime) -> None:
+        """Count what each room did up to now and take what it does now (I1 to I3); store the
+        figures at the checkpoints of I7; send the weekly summary when it is due (I6).
+
+        Nothing is counted before Home Assistant has finished starting: that time is not known.
+        The insights read and never send (I5).
+        """
+        insights = self.insights
+        config = self.config.insights
+        if insights is None or config is None or not self._started:
+            return
+        values: dict[str, bool | None] = {key_of(HOME, OFF): self.home_mode is HomeMode.OFF}
+        for room in self.rooms.values():
+            decision = room.decision
+            values[key_of(room.config.id, HEAT_CALL)] = heat_call(
+                heating=None if decision is None or room.error else decision.heating,
+                available=room.available,
+                action=room.heating_action,
+                temperature=room.temperature,
+                target=decision.target if decision else None,
+            )
+            sources = room.config.windows + room.config.window_detection
+            if sources:
+                states = (self.hass.states.get(entity_id) for entity_id in sources)
+                values[key_of(room.config.id, WINDOW_OPEN)] = windows_open(
+                    state.state if state else None for state in states
+                )
+        completed = insights.observe(now, values)
+        summarised = insights.summarised
+        note = insights.summarise(
+            now, config, [(room.config.id, room.config.name) for room in self.rooms.values()]
+        )
+        checkpoint = self._insights_checkpoint
+        if (
+            completed
+            or summarised != insights.summarised
+            or checkpoint is None
+            or now >= checkpoint + INSIGHTS_CHECKPOINT
+        ):
+            self._checkpoint_insights(now)
+        if note is not None:
+            self._notify(note)
+
+    def insight_today(self, room_id: str, measure: str) -> tuple[float | None, float]:
+        """A room's figure of today up to now, and today's hours not known."""
+        if self.insights is None:
+            return None, 0.0
+        return self.insights.today(key_of(room_id, measure), dt_util.utcnow())
+
+    def insight_day_start(self) -> datetime | None:
+        """Where today began for the insights: the sensors' ``last_reset``."""
+        if self.insights is None:
+            return None
+        return self.insights.today_start(dt_util.utcnow())
+
+    def insight_attributes(self, room: RoomRuntime, measure: str) -> dict[str, Any]:
+        """The attributes of a room's insights sensor (concept section 5.2)."""
+        if self.insights is None:
+            return {}
+        _hours, unknown = self.insight_today(room.config.id, measure)
+        attributes: dict[str, Any] = {"unknown_hours": round(unknown, 1)}
+        if measure == HEAT_CALL:
+            attributes["basis"] = "thermostat" if room.heating_action is not None else "temperature"
+        else:
+            attributes["sources"] = [*room.config.windows, *room.config.window_detection]
+        attributes["days"] = [
+            day.shown() for day in self.insights.shown_days(key_of(room.config.id, measure))
+        ]
+        return attributes
 
     # --- Concept section 5.7: the outdoor temperature and the summer mode -------------------------
 
@@ -1373,6 +1562,15 @@ class HeatingRuntime:
         for deadline in (self.away.next_deadline(now), self.presence.next_deadline(now)):
             if deadline is not None:
                 deadlines.append(deadline)
+        if self.insights is not None and self.config.insights is not None and self._started:
+            moments = [self.insights.next_boundary()]
+            if self._insights_checkpoint is not None:
+                moments.append(self._insights_checkpoint + INSIGHTS_CHECKPOINT)
+            due = self.insights.summary_due(now, self.config.insights.summary_time)
+            if due is not None:
+                moments.append(due)
+            retry = self._insights_retry
+            deadlines.extend(moments if retry is None else (max(m, retry) for m in moments))
         if self.days is not None and self._started:
             deadlines.append(self.days.next_boundary())
             if self.outdoor is not None and self.config.outdoor_temperature is not None:
@@ -1448,6 +1646,8 @@ class HeatingRuntime:
             data["summer_day"] = self.days.to_dict()
         elif self._stored_day is not None:
             data["summer_day"] = self._stored_day
+        if self._insights_saved is not None:
+            data["insights"] = self._insights_saved
         return data
 
     def _save_if_changed(self) -> None:

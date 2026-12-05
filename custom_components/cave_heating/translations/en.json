@@ -159,6 +159,38 @@
             }
           }
         }
+      },
+      "heat_call_time": {
+        "name": "Called for heat today",
+        "state_attributes": {
+          "unknown_hours": {
+            "name": "Hours not known"
+          },
+          "basis": {
+            "name": "Judged by",
+            "state": {
+              "thermostat": "Thermostat",
+              "temperature": "Temperature"
+            }
+          },
+          "days": {
+            "name": "Days"
+          }
+        }
+      },
+      "window_open_time": {
+        "name": "Windows open today",
+        "state_attributes": {
+          "unknown_hours": {
+            "name": "Hours not known"
+          },
+          "sources": {
+            "name": "Sources"
+          },
+          "days": {
+            "name": "Days"
+          }
+        }
       }
     }
   },

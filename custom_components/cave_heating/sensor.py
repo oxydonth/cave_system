@@ -1,12 +1,14 @@
-"""``sensor.cave_<room>_reason`` (concept section 5.2), and for the home the outdoor temperature
-and the season (section 5.7), each only while ``heating.yaml`` configures it."""
+"""``sensor.cave_<room>_reason`` (concept section 5.2), for the home the outdoor temperature and
+the season (section 5.7), and per room the insights' figures (section 5.8), each only while
+``heating.yaml`` configures it."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -19,6 +21,9 @@ if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
 
 PARALLEL_UPDATES = 0
+# The insights' sensors show today's hours up to now (concept section 5.8): Home Assistant asks
+# them once a minute, the others never.
+SCAN_INTERVAL = timedelta(minutes=1)
 
 
 async def async_setup_entry(
@@ -41,10 +46,21 @@ async def async_setup_entry(
         runtime.home_extras |= keys
         async_add_entities(entities)
 
+    def add_insights(figures: set[tuple[str, str]]) -> None:
+        entities = [
+            InsightSensor(runtime, runtime.rooms[room_id], measure)
+            for room_id, measure in sorted(figures)
+            if room_id in runtime.rooms
+        ]
+        runtime.insight_entities |= figures
+        async_add_entities(entities)
+
     add(list(runtime.rooms.values()))
     add_home(runtime.wanted_home_extras())
+    add_insights(runtime.wanted_insight_entities())
     runtime.register_room_adder(add)
     runtime.register_home_adder(add_home)
+    runtime.register_insight_adder(add_insights)
 
 
 class ReasonSensor(RoomEntity, SensorEntity):
@@ -127,3 +143,54 @@ class SeasonSensor(_HomeExtra):
     def extra_state_attributes(self) -> dict[str, Any]:
         """``since``, ``streak``, ``held`` and ``weather``."""
         return self.runtime.season_attributes()
+
+
+class InsightSensor(RoomEntity, SensorEntity):
+    """``sensor.cave_<room>_heat_call_time`` and ``sensor.cave_<room>_window_open_time``.
+
+    Today's hours of calling for heat, or with windows open (concept section 5.8, I1 and I2),
+    within the time known; unknown while nothing of today is known. The state class ``total``
+    with ``last_reset`` at the start of the day makes Home Assistant keep long-term statistics,
+    whose daily change is a day's hours.
+    """
+
+    _attr_should_poll = True
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_state_class = SensorStateClass.TOTAL
+    # The 14 days change once a day and are in the state file; the recorder would store
+    # them again with every change of today's hours.
+    _unrecorded_attributes = frozenset({"days"})
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime, measure: str) -> None:
+        """Set ``sensor.cave_<room>_<measure>_time``."""
+        super().__init__(runtime, room, "sensor", f"{measure}_time")
+        self.measure = measure
+        self._attr_translation_key = f"{measure}_time"
+
+    @property
+    def available(self) -> bool:
+        """Gone from the file: unavailable until the registry entry is removed."""
+        return super().available and (self.room_id, self.measure) in (
+            self.runtime.wanted_insight_entities()
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        """Today's hours, to a tenth of an hour (rule I4)."""
+        hours, _unknown = self.runtime.insight_today(self.room_id, self.measure)
+        return None if hours is None else round(hours, 1)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """The start of today."""
+        return self.runtime.insight_day_start()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``unknown_hours``, ``basis`` or ``sources``, and ``days``."""
+        room = self.room
+        if room is None:
+            return {}
+        return self.runtime.insight_attributes(room, self.measure)

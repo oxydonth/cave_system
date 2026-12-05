@@ -14,7 +14,10 @@ confirmation with the sentence that it is for a person who sees the door, closin
 light barrier, the switch for arrival opening, and the problem with how to clear it. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
 with since when and whether a hand change holds while ``summer`` is (concept section 5.7). The
-same input always gives the same bytes, with the rooms in the order of the file.
+same input always gives the same bytes, with the rooms in the order of the file. While
+``insights`` is configured the last view is the insights view of concept section 5.8: per room
+and day the hours it called for heat and its windows were open, as statistics graphs, and a table
+of the last days with what is not known.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -152,6 +155,14 @@ class Room:
     humidity_sensor: str | None = None
     windows: tuple[str, ...] = ()
     schedule: str | None = None
+    window_detection: tuple[str, ...] = ()
+    """Entities counted as windows by the insights only (concept section 5.8)."""
+
+    @property
+    def window_sources(self) -> bool:
+        """Whether the insights count this room's windows (``sensor.cave_<room>_window_open_time``
+        exists)."""
+        return bool(self.windows or self.window_detection)
 
 
 @dataclass(frozen=True)
@@ -164,6 +175,8 @@ class Home:
     """The source the heating reads the outdoor temperature from (concept section 5.7)."""
     summer: bool = False
     """Whether the summer mode is configured (``summer:``, possibly empty)."""
+    insights: bool = False
+    """Whether the heating insights are configured (``insights:``, possibly empty)."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -206,6 +219,7 @@ def _parse_room(raw: Any, index: int) -> Room:
         humidity_sensor=_optional_entity(raw.get("humidity_sensor"), f"{where}, humidity_sensor"),
         windows=_entity_list(raw.get("windows"), f"{where}, windows"),
         schedule=_optional_entity(raw.get("schedule"), f"{where}, schedule"),
+        window_detection=_entity_list(raw.get("window_detection"), f"{where}, window_detection"),
     )
 
 
@@ -233,6 +247,9 @@ def parse_home(data: Any) -> Home:
     summer = data.get("summer")
     if summer is not None and not isinstance(summer, Mapping):
         raise DashboardError("summer: expected a mapping of the summer mode's settings, or {}")
+    insights = data.get("insights")
+    if insights is not None and not isinstance(insights, Mapping):
+        raise DashboardError("insights: expected a mapping of the insights' settings, or {}")
     return Home(
         presence=_entity_list(data.get("presence"), "presence"),
         rooms=rooms,
@@ -240,6 +257,7 @@ def parse_home(data: Any) -> Home:
             data.get("outdoor_temperature"), "outdoor_temperature"
         ),
         summer=summer is not None,
+        insights=insights is not None,
     )
 
 
@@ -1277,6 +1295,153 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------------------------
+# The insights view (concept section 5.8), from the applied heating.yaml
+# ---------------------------------------------------------------------------------------------
+
+
+def heat_call_sensor(room: Room) -> str:
+    """``sensor.cave_<room>_heat_call_time`` (concept section 5.2)."""
+    return f"sensor.cave_{room.id}_heat_call_time"
+
+
+def window_open_sensor(room: Room) -> str:
+    """``sensor.cave_<room>_window_open_time``, which exists only for a room with a window
+    source (concept section 5.2)."""
+    return f"sensor.cave_{room.id}_window_open_time"
+
+
+# Lines of a paragraph, which Markdown joins, so that the generated file stays readable.
+INSIGHTS_TEXT = (
+    "These are **durations, not energy**: how much heat a radiator gave is not known.\n"
+    "A room calls for heat while one of its thermostats says it heats, or, where none says\n"
+    "what it does (a FRITZ! thermostat), while the room's temperature is below its target;\n"
+    "a thermostat's own reading sits next to the radiator. Windows are open while a window\n"
+    "contact, or a thermostat's own window detection, says so; a detection lasts as long as\n"
+    "the thermostat's window mode, not as long as the window was open.\n\n"
+    "\\* means that some hours of the day or week were not known.\n"
+)
+
+# The table of the last days, rendered in Home Assistant: per room today so far, yesterday, the
+# last seven completed days and the windows' last seven days, from the sensors' state and their
+# attribute ``days``. A figure that is not known says so, never 0 (rule I4); one with hours not
+# known has a star. tests/tools/templates renders it against a real Home Assistant.
+INSIGHTS_MACROS = """\
+{% macro mark(unknown) -%}{{ '\\\\*' if unknown >= 0.1 else '' }}{%- endmacro -%}
+{% macro today(e) -%}
+{%- set s = states(e) -%}
+{%- if is_number(s) -%}
+{{ s | float | round(1) }} h{{ mark(state_attr(e, 'unknown_hours') or 0) }}
+{%- else -%}not known{%- endif -%}
+{%- endmacro -%}
+{% macro yesterday(e) -%}
+{%- set days = state_attr(e, 'days') or [] -%}
+{%- if days and days[-1].hours is not none -%}
+{{ days[-1].hours }} h{{ mark(days[-1].unknown_hours) }}
+{%- else -%}not known{%- endif -%}
+{%- endmacro -%}
+{% macro week(e) -%}
+{%- set days = (state_attr(e, 'days') or [])[-7:] -%}
+{%- set known = days | rejectattr('hours', 'none') | list -%}
+{%- if known -%}
+{%- set unknown = (7 - days | count) * 24 + days | sum(attribute='unknown_hours') -%}
+{{ known | sum(attribute='hours') | round(1) }} h{{ mark(unknown) }}
+{%- else -%}not known{%- endif -%}
+{%- endmacro -%}
+"""
+
+
+def insights_template(rooms: Sequence[Room]) -> str:
+    """The table of the last days, one row per room in the order of the file."""
+    lines = [INSIGHTS_MACROS.rstrip("\n"), "{% set rooms = ["]
+    for room in rooms:
+        windows = "true" if room.window_sources else "false"
+        name = json.dumps(markdown_text(room.name), ensure_ascii=False)
+        lines.append(f"  [{json.dumps(room.id)}, {windows}, {name}],")
+    lines += [
+        "] -%}",
+        "| Room | Today | Yesterday | Last 7 days | Windows, last 7 days |",
+        "|---|---|---|---|---|",
+        "{% for id, windows, name in rooms -%}",
+        "{%- set heat = 'sensor.cave_' ~ id ~ '_heat_call_time' -%}",
+        "{%- set window = 'sensor.cave_' ~ id ~ '_window_open_time' -%}",
+        "| {{ name }} | {{ today(heat) }} | {{ yesterday(heat) }} | {{ week(heat) }} |",
+        "{{- ' ' ~ (week(window) if windows else 'no source') }} |",
+        "{% endfor %}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _insights_view(home: Home) -> dict[str, Any]:
+    """The hours each room called for heat and had its windows open (concept section 5.8)."""
+    if not home.rooms:
+        sections = [
+            _section(
+                [
+                    {"type": "heading", "heading": "Insights", "icon": "mdi:chart-timeline"},
+                    {"type": "markdown", "content": "No rooms are configured yet.\n"},
+                ]
+            )
+        ]
+    else:
+        heat = [heat_call_sensor(room) for room in home.rooms]
+        windowed = [window_open_sensor(room) for room in home.rooms if room.window_sources]
+        sections = [
+            _section(
+                [
+                    {"type": "heading", "heading": "Called for heat", "icon": "mdi:radiator"},
+                    _daily_hours("Hours per day and room", heat),
+                ]
+            )
+        ]
+        if windowed:
+            sections.append(
+                _section(
+                    [
+                        {
+                            "type": "heading",
+                            "heading": "Windows open",
+                            "icon": "mdi:window-open-variant",
+                        },
+                        _daily_hours("Hours per day and room", windowed),
+                    ]
+                )
+            )
+        sections.append(
+            _section(
+                [
+                    {"type": "heading", "heading": "Last days", "icon": "mdi:table"},
+                    {
+                        "type": "markdown",
+                        "content": insights_template(home.rooms),
+                        "entity_id": [*heat, *windowed],
+                    },
+                    {"type": "markdown", "content": INSIGHTS_TEXT},
+                ]
+            )
+        )
+    return {
+        "title": "Insights",
+        "path": "insights",
+        "icon": "mdi:chart-timeline",
+        "type": "sections",
+        "sections": sections,
+    }
+
+
+def _daily_hours(title: str, entities: list[str]) -> Card:
+    """A bar per day and sensor from Home Assistant's long-term statistics: the day's change."""
+    return {
+        "type": "statistics-graph",
+        "title": title,
+        "entities": entities,
+        "period": "day",
+        "stat_types": ["change"],
+        "chart_type": "bar",
+        "days_to_show": 14,
+    }
+
+
 def build_dashboard(
     home: Home, costs: Costs | None = None, garage: Garage | None = None
 ) -> dict[str, Any]:
@@ -1301,6 +1466,8 @@ def build_dashboard(
     }
     if costs is not None:
         dashboard["views"].append(_costs_view(costs))
+    if home.insights:
+        dashboard["views"].append(_insights_view(home))
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(

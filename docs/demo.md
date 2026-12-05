@@ -173,6 +173,23 @@ phone by firing the event the app would send, in Developer tools, Events:
 `mobile_app_notification_action` with `{"action": "CAVE_COSTS_READING:living_window|2026-12",
 "reply_text": "123"}`.
 
+### The heating insights
+
+The demo's `heating.yaml` has `insights:` (concept section 5.8) with days of an hour
+(`insights_day`), so the dashboard's last view, **Insights**, fills while you watch: per room the
+hours it called for heat, and, for the living room and bedroom with their window contacts and the
+bathroom and hall with their FRITZ! thermostat's window detection under `window_detection`, the
+hours with a window open. A figure is shown to a tenth of an hour, so a window has to be open
+about three minutes before it shows. The weekly summary comes every seven of these days, on the
+demo's Mondays, 20 minutes into the hour (08:00 of a 24-hour day).
+
+```sh
+# open the living room's window for a few minutes: sensor.cave_living_room_window_open_time grows
+curl -X POST localhost:8481/api/devices/wohnzimmer_fenster/window -d '{"open": true}'
+# the bathroom's FRITZ! thermostat detects an open window for 10 minutes: counted, nothing pauses
+curl -X POST localhost:8481/api/devices/bad_heizung/window-detection -d '{"minutes": 10}'
+```
+
 ## The demo's timings
 
 `sim/demo/heating.yaml` sets the timings of concept section 5 to seconds: window delays 3 s, away
@@ -180,7 +197,8 @@ delay 5 s, boost 30 s, `confirm_timeout` 20 s, `confirm_timeout_slow` 90 s (long
 poll of 30 s plus a slow box's delay), `manual_settle` 5 s, the temperature feed every 10 to 60 s,
 and for the summer mode a day of 90 s (`summer_day`), the outdoor sensor stale after 150 s, two warm
 days to stop the heating, one cold day to start it, two missing days to make the season unknown,
-and half a day with values for a day's mean, so that a restart of Home Assistant keeps the day.
+and half a day with values for a day's mean, so that a restart of Home Assistant keeps the day,
+and for the heating insights a day of an hour (`insights_day`).
 The defaults, in hours and minutes, suit real devices; never copy the demo's timings home.
 
 ## The end-to-end tests
@@ -206,8 +224,9 @@ FRITZ!Box's reporting delay is set back to none.
 
 Before the scenarios, the `e2e` job opens the demo's heating dashboard in a real browser
 (`tests/e2e/test_dashboard_browser.py`, with the code in `tests/e2e/dashboard_browser.py`): it logs
-in through the login form as the demo's owner, opens `/cave-heating/rooms` and
-`/cave-heating/maintenance`, at a desktop width (1440 pixels) and at a phone width (390), and
+in through the login form as the demo's owner, opens `/cave-heating/rooms`,
+`/cave-heating/maintenance`, `/cave-heating/costs` and `/cave-heating/insights`, at a desktop
+width (1440 pixels) and at a phone width (390), and
 fails if any card shows an error. It first waits until the page has rendered: every card of the
 dashboard configuration is on the page, each room's thermostat card shows the live state of its
 room thermostat with a temperature, and the maintenance cards show their results. Then it looks
@@ -226,8 +245,8 @@ uv run python tests/e2e/dashboard_browser.py --user owner --password "<CAVE_HA_O
 
 It prints each screenshot it took and every problem it found, and exits non-zero if there was one.
 
-**The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days), four
-PNG files: `desktop-rooms`, `desktop-maintenance`, `phone-rooms`, `phone-maintenance`. The
+**The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days), eight
+PNG files: `desktop-` and `phone-` each with `rooms`, `maintenance`, `costs` and `insights`. The
 artifact storage of the account may be full; then the upload step fails without failing the job,
 and the next step prints a smaller copy of each screenshot into the job log between
 `-----BEGIN SCREENSHOT name-----` and `-----END SCREENSHOT name-----` lines. Get them back with the
