@@ -28,7 +28,9 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components import persistent_notification
+# mqtt is imported with the module, which Home Assistant does in an executor: imported later, in
+# the event loop, its client library reads files there (work package 30).
+from homeassistant.components import mqtt, persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
@@ -369,8 +371,6 @@ class CostsRuntime:
 
     async def _async_subscribe_radio(self) -> None:
         """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT."""
-        from homeassistant.components import mqtt
-
         if "mqtt" not in self.hass.config.components or not (
             await mqtt.async_wait_for_mqtt_client(self.hass)
         ):

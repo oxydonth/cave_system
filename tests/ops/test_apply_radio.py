@@ -106,6 +106,7 @@ def test_apply_writes_the_configuration_and_one_meter_file_per_radiator(
         "logtelegrams=false",
         "format=json",
         'shell=mosquitto_pub -t "cave/radio/telegram/$METER_ID" -m "$METER_JSON"',
+        'shell=mosquitto_pub -r -t "cave/radio/problem/$METER_ID" -m ""',
     ):
         assert line in conf.splitlines()
     assert "device=" not in conf

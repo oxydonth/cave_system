@@ -13,7 +13,9 @@
 #    the simulator's telegrams (compose.sim.yaml).
 # 3. It gives mosquitto_pub the broker login (CAVE_MQTT_USER and CAVE_MQTT_PASSWORD) in its options
 #    file, $XDG_CONFIG_HOME/mosquitto_pub, never on a command line, where any process listing on
-#    the server would show the password.
+#    the server would show the password. XDG_CONFIG_HOME is /tmp/cave, on the container's tmpfs,
+#    readable by root only; mosquitto_sub's options file there lets the owner watch the topics
+#    (docs/hardware-acceptance.md, "The allocators by radio").
 # 4. It passes wmbusmeters' log through and turns its warnings about a telegram of one of our
 #    allocators that could not be decrypted into a retained message on
 #    cave/radio/problem/<serial>, so that the costs' problem sensor names the reason (concept
@@ -60,9 +62,13 @@ im871a | iu891a | amb8465 | cul)
 esac
 
 umask 077
-private=$(mktemp -d)
-printf -- '-h mosquitto\n-p 1883\n-u %s\n-P %s\n' "${CAVE_MQTT_USER:?}" "${CAVE_MQTT_PASSWORD:?}" \
-	>"$private/mosquitto_pub"
+private=/tmp/cave
+rm -rf "$private"
+mkdir -m 700 "$private"
+for tool in mosquitto_pub mosquitto_sub; do
+	printf -- '-h mosquitto\n-p 1883\n-u %s\n-P %s\n' "${CAVE_MQTT_USER:?}" "${CAVE_MQTT_PASSWORD:?}" \
+		>"$private/$tool"
+done
 export XDG_CONFIG_HOME="$private"
 
 ours() {

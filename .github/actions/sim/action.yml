@@ -28,6 +28,9 @@ runs:
           COMPOSE_PROFILES="${profile}" docker compose -f compose.yaml -f compose.sim.yaml config --quiet
         done
         merged="$(docker compose -f compose.yaml -f compose.sim.yaml config --format json)"
+        # The overlay's wmbusmeters runs without a profile (work package 30).
+        COMPOSE_PROFILES="" docker compose -f compose.yaml -f compose.sim.yaml config --services |
+          grep -qx wmbusmeters
         jq -e '.services.sim.depends_on.mosquitto.condition == "service_healthy"' <<< "${merged}" > /dev/null
         ports='["127.0.0.1:6444/tcp", "127.0.0.1:6445/udp",
           "127.0.0.1:8480/tcp", "127.0.0.1:8481/tcp", "127.0.0.1:8482/tcp"]'

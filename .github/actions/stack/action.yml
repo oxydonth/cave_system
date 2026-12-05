@@ -68,7 +68,7 @@ runs:
       run: |
         image=$(docker compose --profile radio config --images | grep wmbusmeters)
         docker run --rm --entrypoint sh "${image}" -c '
-          for tool in mosquitto_pub mkfifo mktemp grep curl rtl_sdr rtl_wmbus; do
+          for tool in mosquitto_pub mosquitto_sub mkfifo grep curl rtl_sdr rtl_wmbus; do
             command -v "${tool}" || { echo "missing: ${tool}"; exit 1; }
           done
           /wmbusmeters/wmbusmeters --version'
@@ -267,6 +267,12 @@ runs:
         logs | tee "${RUNNER_TEMP}/wmbusmeters.log"
         grep -q 'Started config rtlwmbus' "${RUNNER_TEMP}/wmbusmeters.log"
         test "$(radio ps --quiet --status running wmbusmeters)" != ""
+        # The broker login is in the entry point's options files, readable by root only; the
+        # owner watches the topics with them (docs/hardware-acceptance.md).
+        test "$(radio exec -T wmbusmeters stat -c '%a' /tmp/cave /tmp/cave/mosquitto_sub | tr '\n' ' ')" = \
+          "700 600 "
+        radio exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters \
+          mosquitto_sub -t "\$SYS/broker/version" -C 1 -W 10 | grep -q '^mosquitto version'
 
         rm data/homeassistant/cave/costs.yaml
         ./cave apply | tee "${RUNNER_TEMP}/apply-no-radio.txt"

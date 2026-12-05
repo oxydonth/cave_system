@@ -170,7 +170,9 @@ services:
     environment:
       TZ: ${TZ:-Europe/Berlin}
       CAVE_MQTT_USER: ${CAVE_MQTT_USER:-cave}
-      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first}
+      # Worded unlike the broker's line, which the server rehearsal's releases edit by its text
+      # (tests/server/releases.sh).
+      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first; wmbusmeters needs it}
       CAVE_WMBUS_RECEIVER: ${CAVE_WMBUS_RECEIVER:-}
       CAVE_WMBUS_DEVICE: ${CAVE_WMBUS_DEVICE:-}
     # The receiver: a wireless M-Bus stick's /dev/serial/by-id/... path, or /dev/bus/usb for an

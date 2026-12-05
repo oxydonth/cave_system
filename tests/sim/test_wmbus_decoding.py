@@ -148,6 +148,22 @@ def test_a_telegram_that_cannot_be_decrypted_publishes_no_value_but_the_reason(
     assert all("-r" in args for args in retained)
 
 
+@pytest.mark.parametrize("serial", ["10000001", "10000002"])
+def test_a_decoded_telegram_clears_the_allocators_retained_problem(season, serial):
+    """After a key was corrected, the problem left on the broker must not come back with every
+    start of Home Assistant: each decoded telegram empties it."""
+    run, shown = season
+    clears = [
+        args
+        for args, _ in run.published
+        if "-t" in args and args[args.index("-t") + 1] == f"cave/radio/problem/{serial}"
+    ]
+
+    assert len(clears) == len(shown[serial])
+    assert all("-r" in args and args[args.index("-m") + 1] == "" for args in clears)
+    assert radio.parse_problem("") is None
+
+
 def test_the_neighbours_leave_no_trace(season):
     run, shown = season
     topics = {args[args.index("-t") + 1] for args, _ in run.published}
@@ -155,6 +171,8 @@ def test_the_neighbours_leave_no_trace(season):
     assert topics == {
         "cave/radio/telegram/10000001",
         "cave/radio/telegram/10000002",
+        "cave/radio/problem/10000001",
+        "cave/radio/problem/10000002",
         "cave/radio/problem/10000003",
         "cave/radio/problem/10000004",
         "cave/radio/problem/10000005",

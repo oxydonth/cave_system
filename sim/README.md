@@ -11,6 +11,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors and FRITZ!Smart Control 350 window contacts | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
 | Simulated PortaSplit | A Midea PortaSplit air conditioner, or the PortaSplit Cool without heat, on the local network: discovery, the encrypted version 3 connection and its air-conditioner messages, the unit's own regulation and its faults (concept section 14) | `cave_sim.midea` |
+| Allocators by radio | QUNDIS Q caloric 5.5 heat cost allocators in C mode and neighbours in range: their wireless M-Bus telegrams as `rtl_wmbus` prints them, which the real wmbusmeters reads (concept section 15.3, work package 30) | `cave_sim.wmbus` |
 | Outdoor temperature sensor | Met.no's weather entity, in the demo and the end-to-end tests: an MQTT-discovery sensor with the home's outdoor temperature (concept section 5.7) | `cave_sim.outdoor` |
 | Room model | Rooms whose temperature follows valve openings, open windows, an air conditioner and the outdoor temperature | `cave_sim.room` |
 | Synthetic seasons | One room of the room model through weeks or months of weather and a heating schedule, with the heat it really got, for the tests of the heating's estimate and calculator (work package 28) | `cave_sim.season` |
@@ -126,6 +127,18 @@ portasplit:                       # optional: a Midea PortaSplit (cave_sim.midea
   target: 24
   settings:                       # its behaviour; every key optional (see below)
     variant: portasplit           # portasplit, or portasplit_cool: no heat
+allocators:                       # optional: heat cost allocators received by radio, see below
+  interval: 450                   # seconds between two telegrams of each device
+  devices:                        # ours: the costs' allocators
+    - serial: "90000004"          # eight digits, invented
+      installed: 2026-01-01       # it counts from this day
+      reference_date: "12-31"     # MM-DD, default 12-31
+      units_per_day: 12           # on a day of January; other months by their share, see below
+      key: "0123456789ABCDEF0123456789ABCDEF"   # optional: encrypted (OMS mode 5) with this key
+      manufacturer: QDS           # optional, three letters, default QDS
+  neighbours:                     # devices in range that are not ours, with the same keys
+    - serial: "91000001"
+      installed: 2020-10-01
 ```
 
 `outdoor_sensor: null`, or no key, means no outdoor sensor; `outdoor_sensor: {}` one named `Outdoor`.
@@ -140,6 +153,16 @@ entity IDs for a 440 named `Wohnzimmer` are `sensor.wohnzimmer_temperature`, `_h
 and `sensor.wohnzimmer_fenster_battery`. The tests' homes with them are
 `tests/fritz_home/home_with_sensors.yaml` and those of `tests/devices/rig.py`; the demo home has
 none.
+
+`allocators` left out means none, and `GET /api/allocators` answers 404. An allocator counts
+`units_per_day` on a day of January and a share of it on other days (`SEASON` in
+`cave_sim/wmbus/allocator.py`: 0.9 in February down to 0.15 in May, nothing from June to August,
+0.1 in September up to 0.9 in December), spread evenly over the day, plus what the control API
+adds. Its display, and so each telegram, shows the current value (since the end of the last
+reference date, or since it was installed), the reference-date value with its date and last
+month's value with the month's last day, as concept section 15.2 describes; a value it has not
+reached yet is sent as zero with the date `FFFF`. A neighbour of the same make must not have the
+serial number of one of ours; one of another make may, as a real one can.
 
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
 comes: `in_mode: follow`, `initial_state: match_input`, `auto_off: false` (assumed, see "The
@@ -210,6 +233,13 @@ what the cooling work packages (25 and 29) rely on:
 The demo home's outdoor sensor is named `Balkon`: its entity is `sensor.balkon_temperature` (device
 `Balkon`, unique ID `cave_sim_outdoor_balkon_temperature`), which `sim/demo/heating.yaml` names as
 `outdoor_temperature`. See "The outdoor temperature sensor" below.
+
+The demo home's allocator by radio is the hall's, `90000004`, installed on 1 January 2026,
+encrypted with the demo's key `0123456789ABCDEF0123456789ABCDEF`; `sim/demo/costs.yaml` names
+the same number and key for its radiator `hall_radiator`, so the demo's wmbusmeters decodes it
+and its readings have the source `radio`. Its neighbours are `91000001`, another flat's, and a
+device of the make `LSE` with the number `90000004`; neither may leave a trace. All of them are
+invented.
 
 Settings entries for `heating.yaml` (concept sections 5.1 and 5.6), with the option names the
 devices show:
@@ -417,6 +447,10 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/outdoor/availability` | `{"online": false}` | Take the outdoor sensor offline (unavailable in Home Assistant, no more values), or bring it back (`true`), when it reports the temperature at once. Answers with the sensor as in `/api/state`; 404 in a home without an outdoor sensor |
 | `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none"}` | Change the FRITZ!Box's behaviour; omitted fields stay. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
 | `POST /api/zigbee2mqtt` | `{"passive_timeout_minutes": 5}` | Zigbee2MQTT's `availability.passive.timeout`, in minutes, counted from each device's last message; answers with the Zigbee2MQTT part of `/api/state`, `device_options` included |
+| `GET /api/wmbus/rtlwmbus` | | A stream of text lines for as long as the client reads: one telegram of every allocator and neighbour at once, then every telegram sent, in the format of `rtl_wmbus` (`C1;1;1;<time>;97;102;<serial>;0x<telegram>`). The demo's wmbusmeters reads it with `rtlwmbus:CMD(curl ...)` (`compose.sim.yaml`) |
+| `GET /api/allocators` | | The allocators and neighbours with what their displays show now (see below); 404 in a home without allocators, as every `/api/allocators` path |
+| `POST /api/allocators/send` | `{"serial": "90000004"}` or `{}` | One telegram of that allocator now, or of every device in range, instead of waiting for the interval |
+| `POST /api/allocators/{serial}` | `{"add_units": 30, "key": "<32 hexadecimal digits>"}` | One of ours (not a neighbour) counts more units from now on, as if its radiator heated; and encrypts from its next telegram with the key, or sends plain with `null`. Either field or both |
 | `GET /api/garage` | | The garage door and its Shelly (see below); 404 in a home without a garage door, as every `/api/garage` path |
 | `POST /api/garage/remote` | `{}` | An impulse from the opener's remote or wall button, which the Shelly does not see |
 | `POST /api/garage/door` | `{"locked": true, "contact": "wire_broken", "travel_time": 20, "opens_after_power_cut": false}` | Lock the door (it does not move), make the contact wrong (`none`, `wire_broken`, `stuck_closed`, `magnet_shifted`), change the travel time; omitted fields stay |
@@ -454,7 +488,13 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 }
 ```
 
-`outdoor_sensor` is `null` in a home without one.
+`outdoor_sensor` is `null` in a home without one, and `allocators`, as `GET /api/allocators`,
+too.
+
+`GET /api/allocators` and every answer of a `POST /api/allocators/...`: `interval`, and lists
+`allocators` and `neighbours` of objects with `serial`, `manufacturer`, `neighbour`, `encrypted`
+(never the key), `current`, `reference_date` and `reference_value`, `month_date` and
+`month_value` (the dates ISO, `null` and 0 while not reached), and `telegrams_sent`.
 
 `GET /api/devices/{id}` (the same object as `SimulatedHome.device_state(id)`) and every answer of a
 `POST /api/devices/{id}/...`:
@@ -704,6 +744,7 @@ device on the result.
 | What Home Assistant asks of the PortaSplit | Home Assistant 2026.11.3 `homeassistant/components/midea`: `config_flow.py` (`async_step_user` menu, `async_step_manually`, `_async_create_midea_entry`), `__init__.py` (`async_setup_entry`, `_async_discover_current_ip`), `climate.py`, `switch.py`, `sensor.py`, `entity.py` |
 | The PortaSplit's reported behaviour | Home Assistant core issues 194444 (a half degree taken as the whole degree above) and 195799 (a command in quick succession lost); Midea AC LAN issue 1008 (capabilities that leave out modes); the Midea Smart AC project's README (connections dropped and refused for a while) |
 | What Home Assistant asks of the Shelly | Home Assistant 2026.11.3 `homeassistant/components/shelly`: `manifest.json` (`aioshelly==14.0.1`; depends on `bluetooth`, `http`, `network`), `config_flow.py` (`async_step_user`, `user_manual`, `credentials`), `__init__.py` (`_async_setup_rpc_entry`), `coordinator.py` (`ShellyRpcCoordinator`: reconnect every `RPC_RECONNECT_INTERVAL` = 60 s and at once after a disconnect; a `config_changed` event reloads the entry after `ENTRY_RELOAD_COOLDOWN` = 60 s), `binary_sensor.py` and `utils.py` (`is_rpc_momentary_input`: no binary sensor for a `button` input), `event.py` (an event entity for it instead), `switch.py` |
+| The allocators' telegrams | wmbusmeters at tag 3.1.1: `drivers/src/qcaloric.xmq` (the driver, `mvt = QDS,3a,08`, and its test telegram `HCA5_3a`, whose fields `cave_sim/wmbus/telegram.py` follows), `src/wmbus_utils.cc` (`decrypt_TPL_AES_CBC_IV`: OMS security mode 5), `src/wmbus_rtlwmbus.cc` (the line format of `rtl_wmbus`), and its README (`stdin:rtlwmbus`, `rtlwmbus:CMD(...)`). What the display shows and how often it sends: QUNDIS's data sheet of the Q caloric 5.5 of 7 May 2026 (concept section 15.2) |
 | The opener's sequence | Hörmann, "Anleitung für Montage, Betrieb und Wartung, Garagentor-Antrieb", TR10A039-F RE / 06.2010 (SupraMatic, series 2, internal receiver), sections 1.3 ("Impulsfolgesteuerung": "Bei jeder Tastenbetätigung wird das Tor entgegen der letzten Fahrtrichtung gestartet, oder eine Torfahrt wird gestoppt."), 3.1 (mechanical locks of the door out of service), 3.7.2 (external push-button, potential-free closing contacts in parallel), 6.3 and 8.3.1 (1st impulse to an end position, 2nd stop, 3rd the other way, 4th stop), 6.3.1 (thermal protection), 13.1 (run-time limit of about 60 s), 14.1 ("Kein Referenzpunkt", cause "Netzausfall"). The same sections in TR10A019-D RE / 07.2010 (series 2, external receiver), which hoermann.de serves |
 
 ## Known differences from the real devices
@@ -918,6 +959,19 @@ The outdoor temperature sensor (`cave_sim.outdoor`) stands for Met.no, which it 
   The Zigbee2MQTT stand-in's discovery, like Zigbee2MQTT 2.14.3's, has no `force_update`, so a
   Zigbee sensor's `last_reported` stays while its value does; for such a sensor the device's
   `last_seen` is the newest report (concept section 5.4).
+
+The allocators (`cave_sim.wmbus`) are QUNDIS's as far as wmbusmeters' driver and test telegram
+show them:
+
+- Only the C-mode telegram every `interval` seconds; the walk-by telegram between 8 and 18 h,
+  which adds the values of the previous 12 months, is not sent. The telegram's layout follows
+  the driver's single test telegram of version 0x3a; a real device may send other records in
+  other telegrams (issue 766 of wmbusmeters saw partly undecoded long telegrams).
+- It counts evenly through each day, by a fixed share per month, not from a radiator's
+  temperature; it has no start temperature and no summer suppression of its own. Its clock is
+  exact, and its status shows no error.
+- The `rtl_wmbus` line carries fixed signal strengths and no CRC bytes, as a frame whose checks
+  passed.
 
 ## Synthetic seasons
 
