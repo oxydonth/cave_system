@@ -15,9 +15,11 @@ home's stack use the same ports and cannot run at the same time.
 2. builds the simulator image;
 3. validates ``sim/demo/heating.yaml`` and stores it as the demo's applied copy through the shared
    ``validate_and_store``, before Home Assistant starts, then ``sim/demo/costs.yaml`` against it
-   (concept section 15.9), the garage door's ``sim/demo/garage.yaml`` (section 13.5) and the
-   cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5), and generates the
-   heating dashboard, with its costs view, the door's card and the cooling card, from them with
+   (concept section 15.9), writing wmbusmeters' meter files for its allocator received by
+   radio from the simulator (work package 30), the garage door's ``sim/demo/garage.yaml``
+   (section 13.5) and the cooling's ``sim/demo/cooling.yaml`` against the heating (section
+   14.5), and generates the heating dashboard, with its costs view, the door's card and the
+   cooling card, from them with
    ``tools/render_dashboard.py``;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
@@ -40,7 +42,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, garage
+from .. import cooling, costs, garage, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
@@ -278,6 +280,17 @@ def _apply_costs(demo: Context) -> bool:
     if not result.ok:
         return False
     costs.store_applied(demo, content)
+    # The demo's allocator is received by radio from the simulator (work package 30): its meter
+    # files are written as `apply` writes the home's, before wmbusmeters starts.
+    if any(line.startswith(radio.VALIDATOR_MARK) for line in messages):
+        try:
+            driver, meters = radio.export(demo)
+        except radio.RadioError as error:
+            raise CaveError(f"the demo's radio configuration: {error}") from None
+        if driver is not None:
+            radio.write_files(demo.paths.wmbusmeters, radio.render(driver, meters))
+    else:
+        radio.remove_files(demo.paths.wmbusmeters)
     return True
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 
+from .. import radio
 from ..context import Context
 from ..health import wait_healthy
 from ..records import clear_stopped
@@ -37,6 +38,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     # Before Compose, which would make a missing bind-mount source itself, as root.
     button.make_directories(ctx)
+    if radio.PROFILE in ctx.env.get("COMPOSE_PROFILES", "").split(","):
+        # wmbusmeters' configuration, which apply writes as the user who runs it (work package 30).
+        radio.make_directory(ctx.paths.wmbusmeters)
     # Always recreate: the code is bind-mounted, so Compose cannot see that a checkout changed
     # (concept section 4.2: "a changed checkout takes effect when the containers are recreated").
     started = ctx.compose("up", "--detach", "--force-recreate", capture=False)

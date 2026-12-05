@@ -153,3 +153,41 @@ services:
       start_period: 60s
       start_interval: 5s
     logging: *logging
+
+  wmbusmeters:
+    # The allocators by radio (concept sections 4.1 and 15.3, work package 30). Only with a
+    # receiver: set COMPOSE_PROFILES=radio in .env (docs/costs.md, "Readings by radio"). The tag
+    # 3.1.1 is the first whose qcaloric driver decodes the QUNDIS Q caloric 5.5 (version 0x3a);
+    # the digest is that of the multi-platform image (x86-64, ARM64). `make versions` checks
+    # that it is pinned by digest at 3.1.1 or newer; Dependabot proposes newer releases.
+    image: wmbusmeters/wmbusmeters:release-3.1.1@sha256:bc36af48c90c2823d66faa09637343bd0a39947efa0dfd6ab4b098424c3c633d
+    profiles: [radio]
+    restart: unless-stopped
+    # Our entry point instead of the image's, which would write a configuration that listens to
+    # every device in range (wmbusmeters/entrypoint.sh says what it does).
+    entrypoint: ["/bin/sh", "/cave/bin/entrypoint.sh"]
+    command: []
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      CAVE_MQTT_USER: ${CAVE_MQTT_USER:-cave}
+      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first}
+      CAVE_WMBUS_RECEIVER: ${CAVE_WMBUS_RECEIVER:-}
+      CAVE_WMBUS_DEVICE: ${CAVE_WMBUS_DEVICE:-}
+    # The receiver: a wireless M-Bus stick's /dev/serial/by-id/... path, or /dev/bus/usb for an
+    # RTL-SDR stick. /dev/null while none is set, so that the stack can still be started.
+    devices:
+      - ${CAVE_WMBUS_DEVICE:-/dev/null}:${CAVE_WMBUS_DEVICE:-/dev/null}
+    volumes:
+      # The configuration and meter files `./cave apply` writes from cave/costs.yaml, with the
+      # keys: read-only, and nothing else of the state directory.
+      - ${CAVE_DATA:?run ./cave init first}/wmbusmeters:/cave/wmbusmeters:ro
+      - ./wmbusmeters:/cave/bin:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    # No health check: wmbusmeters ends when its receiver fails, and the container with it, so
+    # `cave status` sees it restarting.
+    logging: *logging
