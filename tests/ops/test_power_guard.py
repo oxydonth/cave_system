@@ -1,0 +1,367 @@
+"""``scripts/host/cave-power-guard.sh``: a machine on its battery shuts down cleanly before the
+battery is empty, and nothing else does (work package 35; docs/operations.md, "A server with a
+battery").
+
+Each test builds a fake ``/sys/class/power_supply`` and ``/proc/uptime`` and runs the guard as
+its timer does, with ``systemctl`` replaced by a stub that records its arguments.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ADAPTER = {"type": "Mains", "online": "0"}
+UPTIME_PAST_GRACE = "300.27 512.40"
+
+
+class Machine:
+    """A fake power supply tree, an uptime, and a recording ``systemctl``."""
+
+    def __init__(self, root: Path, guard: Path) -> None:
+        self.guard = guard
+        self.supplies = root / "power_supply"
+        self.supplies.mkdir()
+        self.uptime = root / "uptime"
+        self.uptime.write_text(UPTIME_PAST_GRACE)
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.calls = root / "systemctl-calls"
+        stub = self.bin / "systemctl"
+        stub.write_text(f'#!/bin/sh\necho "$*" >> "{self.calls}"\n')
+        stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    def supply(self, name: str, **attributes: str) -> None:
+        directory = self.supplies / name
+        directory.mkdir()
+        for key, value in attributes.items():
+            (directory / key).write_text(f"{value}\n")
+
+    def laptop(self, percent: int, status: str = "Discharging", online: str = "0") -> None:
+        """An IdeaPad as the owner's: ADP0 and BAT0."""
+        self.supply("ADP0", type="Mains", online=online)
+        self.supply(
+            "BAT0", type="Battery", present="1", status=status, capacity=str(percent), scope=""
+        )
+
+    def run(self, *args: str, low: str | None = None, journal: bool = False):
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ("JOURNAL_STREAM", "CAVE_POWER_GUARD_LOW")
+        }
+        env |= {
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "CAVE_POWER_SUPPLY_DIR": str(self.supplies),
+            "CAVE_UPTIME_FILE": str(self.uptime),
+        }
+        if low is not None:
+            env["CAVE_POWER_GUARD_LOW"] = low
+        if journal:
+            env["JOURNAL_STREAM"] = "8:12345"
+        return subprocess.run(
+            ["sh", str(self.guard), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=30,
+        )
+
+    @property
+    def shut_down(self) -> bool:
+        return self.calls.exists() and self.calls.read_text() == "poweroff\n"
+
+    @property
+    def systemctl_called(self) -> bool:
+        return self.calls.exists()
+
+
+@pytest.fixture
+def machine(tmp_path, repo_root):
+    return Machine(tmp_path, repo_root / "scripts/host/cave-power-guard.sh")
+
+
+# ----------------------------------------------------------------------------- the decision
+@pytest.mark.parametrize("percent", [8, 7, 1, 0])
+def test_on_battery_at_or_below_the_threshold_it_shuts_down(machine, percent):
+    machine.laptop(percent)
+
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert machine.shut_down
+    assert f"battery BAT0: {percent} % (Discharging)" in done.stdout
+    assert "shutting down" in done.stdout
+
+
+def test_on_battery_above_the_threshold_it_does_nothing(machine):
+    machine.laptop(9)
+
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert not machine.systemctl_called
+    assert "not down to the threshold" in done.stdout
+
+
+@pytest.mark.parametrize("status", ["Not charging", "Charging", "Full", "Discharging"])
+def test_with_the_adapter_online_it_does_nothing_however_low(machine, status):
+    """The owner's IdeaPad holds its battery at 60 % and reports "Not charging" on its adapter;
+    a battery near empty that is charging must not shut the machine down either."""
+    machine.laptop(3, status=status, online="1")
+
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert not machine.systemctl_called
+    assert "Not on battery" in done.stdout
+
+
+@pytest.mark.parametrize("status", ["Charging", "Not charging", "Full", "Unknown"])
+def test_without_a_mains_supply_only_a_discharging_battery_counts(machine, status):
+    """A laptop charged over USB-C may have no supply of the type Mains at all."""
+    machine.supply("BAT1", type="Battery", status=status, capacity="4")
+
+    done = machine.run()
+
+    assert not machine.systemctl_called
+    assert "Not on battery" in done.stdout
+
+
+def test_without_a_mains_supply_a_discharging_battery_shuts_down(machine):
+    machine.supply("BAT1", type="Battery", status="Discharging", capacity="4")
+
+    machine.run()
+
+    assert machine.shut_down
+
+
+def test_any_mains_supply_online_counts(machine):
+    machine.laptop(4)
+    machine.supply("AC", type="Mains", online="1")
+
+    machine.run()
+
+    assert not machine.systemctl_called
+
+
+def test_a_usb_supply_alone_does_not_count_as_mains(machine):
+    """Only the battery's own status tells whether a USB port feeds the machine."""
+    machine.laptop(4)
+    machine.supply("ucsi-source-psy-USBC000:001", type="USB", online="1")
+
+    machine.run()
+
+    assert machine.shut_down
+
+
+# ----------------------------------------------------------------- machines without a battery
+def test_a_machine_without_power_supplies_does_nothing(machine):
+    """A Raspberry Pi or a mini PC: the directory is empty."""
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert not machine.systemctl_called
+    assert "No battery" in done.stdout
+
+
+def test_a_machine_without_the_directory_does_nothing(machine):
+    machine.supplies.rmdir()
+
+    done = machine.run()
+
+    assert done.returncode == 0, done.stderr
+    assert not machine.systemctl_called
+
+
+def test_a_desktop_with_a_wireless_mouse_does_nothing(machine):
+    """A desktop has no Mains supply in sysfs; the mouse's empty battery is a Device's."""
+    machine.supply(
+        "hidpp_battery_0", type="Battery", scope="Device", status="Discharging", capacity="2"
+    )
+
+    done = machine.run()
+
+    assert not machine.systemctl_called
+    assert "No battery" in done.stdout
+
+
+def test_a_bay_without_its_battery_does_not_count(machine):
+    machine.supply("BAT1", type="Battery", present="0", status="Discharging", capacity="0")
+
+    done = machine.run()
+
+    assert not machine.systemctl_called
+    assert "No battery" in done.stdout
+
+
+def test_a_battery_of_the_machine_beside_a_device_battery_counts(machine):
+    machine.laptop(5)
+    machine.supply("hid-mouse", type="Battery", scope="Device", status="Discharging", capacity="90")
+
+    machine.run()
+
+    assert machine.shut_down
+
+
+# ------------------------------------------------------------------------- the boot's grace
+@pytest.mark.parametrize(
+    ("uptime", "shuts_down"),
+    [("0.51 0.10", False), ("119.99 100.00", False), ("120.00 100.00", True), ("86400.00 1", True)],
+)
+def test_in_the_first_two_minutes_after_the_boot_it_does_nothing(machine, uptime, shuts_down):
+    machine.laptop(5)
+    machine.uptime.write_text(uptime)
+
+    done = machine.run()
+
+    assert machine.shut_down is shuts_down
+    if not shuts_down:
+        assert "nothing to do in its first 120 s" in done.stdout
+
+
+# --------------------------------------------------------------------- reading the charge
+@pytest.mark.parametrize("kind", ["energy", "charge"])
+def test_without_capacity_the_charge_is_now_against_full(machine, kind):
+    charge = {f"{kind}_now": "3000000", f"{kind}_full": "40000000"}
+    machine.supply("BAT0", type="Battery", status="Discharging", **charge)
+
+    done = machine.run()
+
+    assert "battery BAT0: 7 %" in done.stdout
+    assert machine.shut_down
+
+
+def test_energy_above_the_threshold_does_nothing(machine):
+    machine.supply("BAT0", type="Battery", status="Discharging", energy_now="9", energy_full="100")
+
+    machine.run()
+
+    assert not machine.systemctl_called
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [{}, {"capacity": ""}, {"capacity": "n/a"}, {"energy_now": "5", "energy_full": "0"}],
+)
+def test_a_charge_that_cannot_be_read_does_nothing(machine, attributes):
+    machine.supply("BAT0", type="Battery", status="Discharging", **attributes)
+
+    done = machine.run()
+
+    assert not machine.systemctl_called
+    assert "charge unknown" in done.stdout
+
+
+def test_a_critical_level_counts_when_the_charge_is_unknown(machine):
+    machine.supply("BAT0", type="Battery", status="Discharging", capacity_level="Critical")
+
+    machine.run()
+
+    assert machine.shut_down
+
+
+def test_two_batteries_shut_down_only_when_both_are_low(machine):
+    """A laptop with two batteries drains one after the other."""
+    machine.laptop(5)
+    machine.supply("BAT1", type="Battery", status="Unknown", capacity="40")
+
+    machine.run()
+    assert not machine.systemctl_called
+
+    (machine.supplies / "BAT1" / "capacity").write_text("6\n")
+    machine.run()
+    assert machine.shut_down
+
+
+# --------------------------------------------------------------------------- the threshold
+@pytest.mark.parametrize(("low", "percent", "shuts_down"), [("15", 15, True), ("15", 16, False)])
+def test_the_threshold_comes_from_the_environment(machine, low, percent, shuts_down):
+    machine.laptop(percent)
+
+    done = machine.run(low=low)
+
+    assert machine.shut_down is shuts_down
+    assert "threshold 15 %" in done.stdout
+
+
+@pytest.mark.parametrize("low", ["0", "100", "-5", "8.5", "abc", " 9"])
+def test_a_threshold_that_is_no_percentage_is_reported_and_8_is_used(machine, low):
+    machine.laptop(9)
+
+    done = machine.run(low=low, journal=True)
+
+    assert f"<4>CAVE_POWER_GUARD_LOW={low} is not a whole number from 1 to 99" in done.stdout
+    assert "threshold 8 %" in done.stdout
+    assert not machine.systemctl_called
+
+
+def test_an_empty_threshold_is_the_default(machine):
+    machine.laptop(8)
+
+    machine.run(low="")
+
+    assert machine.shut_down
+
+
+# --------------------------------------------------------------- what it says, and where
+def test_in_the_journal_a_quiet_minute_is_info_and_the_shutdown_a_warning(machine):
+    """The unit keeps only notice and above (LogLevelMax=notice)."""
+    machine.laptop(50)
+    quiet = machine.run(journal=True)
+    assert quiet.stdout.startswith("<6>")
+
+    (machine.supplies / "BAT0" / "capacity").write_text("8\n")
+    acting = machine.run(journal=True)
+    assert acting.stdout.startswith("<4>")
+    assert "Press the power button once the power is back." in acting.stdout
+
+
+def test_in_a_terminal_it_prints_no_level(machine):
+    machine.laptop(50)
+
+    done = machine.run()
+
+    assert not done.stdout.startswith("<")
+
+
+def test_the_dry_run_says_what_it_would_do_and_never_shuts_down(machine):
+    machine.laptop(3)
+
+    done = machine.run("--dry-run")
+
+    assert done.returncode == 0, done.stderr
+    assert "would run systemctl poweroff" in done.stdout
+    assert not machine.systemctl_called
+
+
+def test_an_unknown_option_is_refused(machine):
+    machine.laptop(3)
+
+    done = machine.run("--now")
+
+    assert done.returncode == 2
+    assert "unknown option" in done.stderr
+    assert not machine.systemctl_called
+
+
+def test_help_describes_the_guard(machine):
+    done = machine.run("--help")
+
+    assert done.returncode == 0
+    assert "CAVE_POWER_GUARD_LOW" in done.stdout
+    assert not done.stdout.startswith("#")
+
+
+def test_a_failing_poweroff_fails_the_run(machine):
+    machine.laptop(3)
+    (machine.bin / "systemctl").write_text("#!/bin/sh\nexit 1\n")
+
+    done = machine.run()
+
+    assert done.returncode == 1

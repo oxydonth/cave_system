@@ -847,6 +847,139 @@ Only in a home with a garage door ([garage-door.md](garage-door.md)).
   problem, and clearing it has to store again. The remote and the wall button still work. Free
   space, then clear the problem.
 
+## The host: name resolution at boot and the battery
+
+`scripts/provision-host.sh` installs two things for the machine itself, on every server, from
+the checkout (its second run, [install.md](install.md#4-get-the-code-and-install-the-timers)):
+Docker's wait for a nameserver at boot and the battery guard. Running the script again puts back
+whatever differs from the release's files and leaves the rest.
+
+### Name resolution at boot
+
+**What it is for.** Docker starts the stack when it starts, early in the boot. A container on the
+host's network, as Home Assistant's is, gets a copy of `/etc/resolv.conf` at its start and keeps
+it until it is started again. On a server on Wi-Fi the boot can reach the point where Docker
+starts before the Wi-Fi has an address and its DHCP client has written that file; Home Assistant
+then started with an empty copy, and for as long as it ran, every name failed: Met.no, for
+example, logged `ClientConnectorDNSError` (found on the owner's laptop on 5 December 2026, until
+the container was restarted). After a power cut the FRITZ!Box starts again too, and a mini PC or
+a Raspberry Pi can be up before the box hands out addresses.
+
+**What it does.** The drop-in `/etc/systemd/system/docker.service.d/cave-wait-for-dns.conf`
+orders Docker after `network-online.target` (Docker's own unit asks for that too) and runs
+`/usr/local/sbin/cave-wait-for-dns` (from `scripts/host/cave-wait-for-dns.sh`) before Docker
+itself. That script returns as soon as `/etc/resolv.conf` has a `nameserver` line, and after five
+minutes without one at the latest; it never fails, so Docker always starts: the heating must not
+wait for the internet. Any nameserver counts, also `127.0.0.53` of systemd-resolved or another one
+on the machine itself: such a resolver follows the network as it changes, and Home Assistant,
+on the host's network, reaches it. A missing file, a link into `/run` that is not there yet, and
+a file with only comments do not count. Provisioning does not restart Docker, which would stop
+the stack: the wait applies from Docker's next start, which is the next boot.
+
+**How to check it**, after a boot:
+
+```sh
+journalctl -b -u docker.service | grep cave-wait-for-dns
+```
+
+`… names a nameserver (waited 0 s)` is the normal case; a few seconds are a Wi-Fi that came up
+late. `no nameserver in /etc/resolv.conf after 300 s` means Docker started without one: once the
+network is there, restart Home Assistant, which then copies the file again:
+
+```sh
+cd /opt/cave && sudo -u cave ./cave restart homeassistant
+```
+
+A server made before this existed may have a drop-in made by hand for the same purpose, such as
+`/etc/systemd/system/docker.service.d/wait-for-dns.conf`. Remove it once provisioning has
+installed its own (`sudo rm` it, then `sudo systemctl daemon-reload`); both together only wait
+twice for the same file.
+
+### A server with a battery
+
+**What it is for.** A laptop on its battery keeps running through a power cut, the owner's for
+about an hour and a half, and then goes off without shutting down: a crash, in the middle of
+whatever Home Assistant's database or an update was writing. The guard shuts it down cleanly
+before that.
+
+**What it does.** `cave-power-guard.timer` starts `cave-power-guard.service` every minute, which
+runs `/usr/local/sbin/cave-power-guard` (from `scripts/host/cave-power-guard.sh`) as root. It
+reads the power supplies the kernel lists in `/sys/class/power_supply` and runs
+`systemctl poweroff` only when all of this holds:
+
+- the machine has a battery of its own: one of the type `Battery`, present, and not marked as a
+  device's (the battery of a wireless mouse or keyboard has the scope `Device` and does not
+  count);
+- no supply of the type `Mains` is online, and a battery says `Discharging` (a laptop on its
+  adapter that holds its battery at 60 % says `Not charging`, and counts as on mains);
+- every battery of the machine is at 8 % or less (its `capacity`, or else `energy_now` against
+  `energy_full`, or `charge_now` against `charge_full`), or says `Critical` where no percentage can
+  be read; a battery whose charge cannot be read at all keeps the machine running;
+- the machine started more than two minutes ago, so that someone who switched it on during a cut
+  can log in and stop the timer (`sudo systemctl stop cave-power-guard.timer`).
+
+On a machine without a battery of its own, a Raspberry Pi, a mini PC or a desktop, it finds none
+and does nothing. A minute with nothing to do leaves no line in the journal: the unit keeps only
+messages of the level notice and above (`LogLevelMax=notice`). The shutdown is a warning:
+
+```text
+mains: none online; battery BAT0: 8 % (Discharging); threshold 8 %. On battery at or below the threshold: shutting down (systemctl poweroff). Press the power button once the power is back.
+```
+
+A shutdown during an update is an interruption like any other: `cave-recover.service` finishes it
+at the next boot ([Interrupted updates](#interrupted-updates)).
+
+**What it does not do: switch the machine on again.** Once the power is back, the machine stays
+off until someone presses its power button. Many laptops have no setting that starts them when
+the adapter gets power, and the owner's Lenovo IdeaPad has none. Look in the firmware's settings
+(often called "Power on AC attach" or "AC power recovery"); if yours has one, switch it on, and
+the server starts by itself when the power returns. A wake alarm in the machine's clock
+(`rtcwake`) is not set, on purpose: the owner's laptop does not start from off by that alarm,
+and on one that does, the alarm would start the machine while the power may still be cut, on a
+battery that is already at its threshold, where it would run down to the crash that the guard is
+there to prevent. So after a long cut, press the power button. Nothing tells you that the server
+is off: `cave watch` ([Alerts](#alerts-without-home-assistant)) runs on the server itself.
+
+**The threshold.** 8 % gives the owner's laptop several minutes for a shutdown that takes less
+than one. An older battery whose percentage falls quickly at the end needs more. Set it in
+percent, a whole number from 1 to 99, in a drop-in of the service, which provisioning leaves
+alone:
+
+```sh
+sudo systemctl edit cave-power-guard.service
+```
+
+and write
+
+```ini
+[Service]
+Environment=CAVE_POWER_GUARD_LOW=15
+```
+
+A value that is not a whole number from 1 to 99 is reported in the journal every minute, and 8 is
+used.
+
+**How to check it.** On the adapter and with the adapter pulled (wait a few seconds after pulling
+it; it needs no root):
+
+```sh
+/usr/local/sbin/cave-power-guard --dry-run
+systemctl list-timers cave-power-guard.timer          # a next run within a minute
+journalctl -u cave-power-guard.service --since today  # empty, until it shut down or failed
+```
+
+The dry run says what it sees and what it would do: `Not on battery: nothing to do` on the
+adapter; `On battery, not down to the threshold` without it; `would run systemctl poweroff` once
+the battery is at the threshold; `No battery of this machine's own` on a machine without one. To
+see a real shutdown without waiting for the battery, set the threshold above the battery's charge
+as above, pull the adapter, and wait a minute; afterwards remove the drop-in:
+`sudo rm -r /etc/systemd/system/cave-power-guard.service.d`, then `sudo systemctl daemon-reload`.
+
+A server made before this existed may have a guard made by hand. Provisioning puts its own in the
+same places, `/usr/local/sbin/cave-power-guard`, `cave-power-guard.service` and
+`cave-power-guard.timer`, and replaces what differs; a guard by hand under other names has to be
+removed by hand.
+
 ## The server rehearsal
 
 The tests in `tests/ops/` run every command above with real files and real Git, but with Docker
@@ -864,13 +997,13 @@ long it took:
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included), the clone, the second run from the checkout. | The service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing. |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included), the clone, the second run from the checkout. | The service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal. |
 | `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | A newer release; `cave-update.service`. | `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, `apply` works, no alert. |
 | `update-broken` | An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
-| `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), no alert. |
+| `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no alert. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases: the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
@@ -930,6 +1063,14 @@ is removed.
   registries. A check of the same run clones the public repository over HTTPS as the service user.
 * A real power cut: QEMU is killed, so whatever the machine had not written to its disk is lost,
   but the disk itself does not fail half-way through a write, as a card or a cheap SSD can.
+* A battery and Wi-Fi: the machine has neither, and its network is up before Docker starts. The
+  rehearsal shows that the battery guard and Docker's wait are installed and run at boot, and
+  that the guard leaves a machine without a battery alone; what the guard decides on a laptop
+  (on the adapter, on battery, at the threshold, two batteries, a mouse's battery) and how long
+  Docker waits for which file are shown by `tests/ops/test_power_guard.py` and
+  `tests/ops/test_wait_for_dns.py` on a fake `/sys/class/power_supply` and a fake
+  `/etc/resolv.conf`. A real battery running down stays for the server
+  ([A server with a battery](#a-server-with-a-battery), "How to check it").
 * The receiver is a few lines of Python in the machine, not ntfy on the home network, and the
   timers' nightly times are read, not waited for.
 * The owner's `sudo` asks for no password in the machine. Debian's daily apt timers stay on, as

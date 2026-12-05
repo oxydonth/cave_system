@@ -1,0 +1,17 @@
+# Installed by scripts/provision-host.sh; started by cave-power-guard.timer. See
+# docs/operations.md, "A server with a battery".
+[Unit]
+Description=cave_system: shut down cleanly before the battery is empty (cave-power-guard)
+Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/operations.md
+
+[Service]
+Type=oneshot
+# Root: it runs systemctl poweroff. It reads /sys and /proc and writes nothing.
+User=root
+ExecStart=/usr/local/sbin/cave-power-guard
+# Every minute, a minute with nothing to do would leave two lines of systemd's in the journal.
+# Keep only notice and above: the guard's warning when it shuts down, a wrong threshold, and a
+# failure. The threshold: sudo systemctl edit cave-power-guard.service, then
+# [Service] and Environment=CAVE_POWER_GUARD_LOW=15 (default 8, in percent).
+LogLevelMax=notice
+TimeoutStartSec=30s

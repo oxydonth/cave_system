@@ -28,7 +28,13 @@ UNITS = (
     "cave-update-request.service",
     "cave-release-check.service",
     "cave-release-check.timer",
+    "cave-power-guard.service",
+    "cave-power-guard.timer",
 )
+# Beside the units: the drop-in of docker.service (work package 35).
+DROP_IN = "docker.service.d/cave-wait-for-dns.conf"
+# scripts/host/NAME.sh, installed as /usr/local/sbin/NAME.
+HOST_SCRIPTS = ("cave-wait-for-dns", "cave-power-guard")
 CHECKOUT = "/opt/cave"
 
 
@@ -47,7 +53,11 @@ def cave_arguments(command_line):
 
 
 def test_every_unit_exists_and_nothing_else(repo_root):
-    assert sorted(p.name for p in (repo_root / "scripts/systemd").iterdir()) == sorted(UNITS)
+    systemd = repo_root / "scripts/systemd"
+    files = sorted(p.relative_to(systemd).as_posix() for p in systemd.rglob("*") if p.is_file())
+    assert files == sorted((*UNITS, DROP_IN))
+    host = sorted(p.name for p in (repo_root / "scripts/host").iterdir())
+    assert host == sorted(f"{name}.sh" for name in HOST_SCRIPTS)
 
 
 @pytest.mark.parametrize(
@@ -109,6 +119,23 @@ def test_the_watch_runs_every_five_minutes_as_the_service_user(repo_root):
     assert service["Service"]["WorkingDirectory"] == CHECKOUT
     assert service["Unit"]["ConditionPathExists"] == f"{CHECKOUT}/.env"
     assert timer["Timer"]["OnCalendar"] == "*:0/5"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+# ------------------------------------------------------------ the battery guard (work package 35)
+def test_the_power_guard_runs_every_minute_as_root_and_quietly(repo_root):
+    service = unit(repo_root, "cave-power-guard.service")
+    timer = unit(repo_root, "cave-power-guard.timer")
+
+    assert service["Service"]["ExecStart"] == "/usr/local/sbin/cave-power-guard"
+    assert service["Service"]["Type"] == "oneshot"
+    assert service["Service"]["User"] == "root"  # systemctl poweroff
+    # A minute with nothing to do leaves no line: systemd's own Started and Finished are info.
+    assert service["Service"]["LogLevelMax"] == "notice"
+    # Nothing to do before init: the guard needs no .env, it works on a bare server.
+    assert "ConditionPathExists" not in service["Unit"]
+    assert timer["Timer"]["OnCalendar"] == "*-*-* *:*:00"
+    assert timer["Timer"]["Persistent"] == "false"
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 
@@ -244,7 +271,20 @@ def test_provisioning_installs_and_enables_the_units(repo_root, stubs):
             f"would run: install -m 0644 {repo_root}/scripts/systemd/{name} "
             f"/etc/systemd/system/{name}" in done.stdout
         )
+    for name in HOST_SCRIPTS:
+        assert (
+            f"would run: install -D -m 0755 {repo_root}/scripts/host/{name}.sh "
+            f"/usr/local/sbin/{name}" in done.stdout
+        )
+    assert (
+        f"would run: install -D -m 0644 {repo_root}/scripts/systemd/{DROP_IN} "
+        f"/etc/systemd/system/{DROP_IN}" in done.stdout
+    )
     assert "would run: systemctl daemon-reload" in done.stdout
+    # The drop-in counts from Docker's next start: provisioning never restarts Docker, which
+    # would stop the stack.
+    assert not [line for line in done.stdout.splitlines() if "restart docker" in line]
+    assert "would run: systemctl enable --now cave-power-guard.timer" in done.stdout
     assert "would run: systemctl enable --now cave-update.timer" in done.stdout
     assert "would run: systemctl enable --now cave-backup.timer" in done.stdout
     assert "would run: systemctl enable cave-recover.service" in done.stdout
@@ -293,3 +333,66 @@ def test_a_script_copied_alone_says_to_run_it_again_from_the_checkout(repo_root,
     assert done.returncode == 0, done.stderr
     assert "skipped" in done.stdout
     assert "Run /opt/cave/scripts/provision-host.sh again" in done.stdout
+
+
+def _install_file(repo_root, tmp_path, source, target, mode):
+    """``install_file`` of provision-host.sh, run by bash on its own for real (not a dry run),
+    with ``install`` replaced by a function that records its arguments."""
+    script = (repo_root / "scripts/provision-host.sh").read_text()
+    body = script[script.index("install_file() {") :]
+    body = body[: body.index("\n}\n") + 3]
+    record = tmp_path / "install-calls"
+    prelude = (
+        "DRY_RUN=0\nchanged=0\n"
+        "say() { printf '%s\\n' \"$*\"; }\n"
+        'run() { "$@"; }\n'
+        f'install() {{ echo "install $*" >> "{record}"; }}\n'
+        # macOS's stat has no -c; GNU's, which the server has, prints the mode in octal.
+        "if ! command stat -c %a / >/dev/null 2>&1; then\n"
+        '  stat() { command stat -f %Lp "$3"; }\n'
+        "fi\n"
+    )
+    done = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'{prelude}{body}install_file "$1" "$2" "$3"\necho "changed=$changed"\n',
+            "bash",
+            str(source),
+            str(target),
+            mode,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    calls = record.read_text().splitlines() if record.exists() else []
+    return done.stdout, calls
+
+
+@pytest.mark.parametrize("name", HOST_SCRIPTS)
+def test_a_host_script_in_place_is_left_and_another_put_right(repo_root, tmp_path, name):
+    """Run again, provisioning changes nothing that is in place, and puts back a script whose
+    text or mode differs, such as one made by hand before work package 35."""
+    source = repo_root / "scripts/host" / f"{name}.sh"
+    target = tmp_path / name
+    install = f"install -D -m 0755 {source} {target}"
+
+    output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    assert (calls, output.splitlines()[-1]) == ([install], "changed=1")  # missing
+
+    target.write_text(source.read_text())
+    target.chmod(0o755)
+    output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    assert calls == [install]  # nothing more
+    assert f"  {target}: up to date" in output
+    assert output.splitlines()[-1] == "changed=0"
+
+    target.chmod(0o644)
+    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    assert calls == [install, install]
+
+    target.chmod(0o755)
+    target.write_text("#!/bin/sh\nrtcwake -m no -s 1800\n")
+    _output, calls = _install_file(repo_root, tmp_path, source, target, "0755")
+    assert calls == [install, install, install]

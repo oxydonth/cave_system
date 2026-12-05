@@ -67,7 +67,13 @@ of the next step waits for the lock by itself.
 ### A laptop
 
 An old laptop you already own is a good server: a 64-bit processor (`uname -m` says `x86_64`),
-4 GB of memory or more, and its battery bridges short power cuts. An SSD is better than a hard
+4 GB of memory or more, and its battery bridges short power cuts. For a long one, the provisioning
+of [step 4](#4-get-the-code-and-install-the-timers) installs a guard that shuts the laptop down
+cleanly at 8 % instead of letting it crash when the battery is empty. It does not switch it on
+again: after a long cut, press the power button, unless the laptop's firmware has a setting that
+starts it when the adapter gets power (often "Power on AC attach"; the tested IdeaPad 110-15IBR has none).
+[operations.md](operations.md#a-server-with-a-battery) says how to check the guard and how to
+change its threshold. An SSD is better than a hard
 disk, but a healthy hard disk works too. Install Debian as for the mini PC; these are the
 differences.
 
@@ -210,9 +216,17 @@ Home Assistant what an update would install and installs nothing, and the path u
 check run as the service user (the one given with `--user`), the others as root. The units do nothing until `.env` exists, which [creating the configuration](#5-create-the-configuration) does. [operations.md](operations.md) explains
 what they do and what to do when one reports a failure.
 
+The same run prepares the machine itself, on every server
+([operations.md](operations.md#the-host-name-resolution-at-boot-and-the-battery)): from the next
+boot on, Docker waits up to five minutes for a nameserver before it starts the stack, so that Home
+Assistant does not start without name resolution on a server whose Wi-Fi comes up late or that
+starts before the FRITZ!Box after a power cut; and `cave-power-guard.timer` looks every minute
+whether the machine runs on its battery at 8 % or less, and if so shuts it down cleanly. On a
+machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing.
+
 ```sh
 sudo /opt/cave/scripts/provision-host.sh
-systemctl list-timers 'cave-*'       # cave-backup, cave-release-check, cave-update and cave-watch
+systemctl list-timers 'cave-*'       # cave-backup, cave-power-guard, cave-release-check, cave-update and cave-watch
 systemctl is-active cave-update-request.path   # active
 ```
 
