@@ -68,10 +68,13 @@ def trv_off(rig: CoolingRig) -> bool:
 
 
 async def no_cooling_until_the_thermostat_reports_off(rig: CoolingRig, limit: float) -> None:
-    """C1: while the thermostat's own entity is not off, the unit gets nothing; then it cools."""
+    """C1: while the thermostat's own entity is not off, the unit gets nothing; then it cools.
+    The reason is ``heating``, or ``starting`` while C8's waiting time after cave_cooling's start
+    still runs (it comes first among the reasons): the summer mode may switch the home mode off
+    within that time."""
     while not trv_off(rig):
         assert rig.received() == [], f"sent while the thermostat is {rig.state(TRV).state}"
-        assert rig.reason() == "heating"
+        assert rig.reason() in ("heating", "starting")
         await rig.advance(10 * SEC)
         limit -= 10
         assert limit > 0, "the thermostat never reported off"
