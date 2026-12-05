@@ -15,10 +15,17 @@
 #     waits at boot for a nameserver in /etc/resolv.conf (cave-wait-for-dns and a drop-in of
 #     docker.service), and cave-power-guard.timer shuts a machine that runs on its battery down
 #     cleanly before the battery is empty; on a machine without a battery the guard does nothing
+#   * only with --bluetooth, for Bluetooth room sensors (docs/bluetooth-sensors.md): BlueZ, and
+#     bluetoothd with the experimental interfaces that Home Assistant's passive scanning needs.
+#     Without the option nothing of Bluetooth is installed, also on a machine with an adapter;
+#     the script only says what it found. Once set up (its drop-in is there), later runs keep it
+#     up to date with or without the option, and enable and start the service again; none
+#     removes it. The guide's way back removes the drop-in, and then a run without the option
+#     leaves Bluetooth alone again (docs/bluetooth-sensors.md, part 7)
 #
 # Idempotent: every step first looks whether it is already done. Run it as root:
 #
-#   sudo scripts/provision-host.sh [--dry-run] [--user NAME]
+#   sudo scripts/provision-host.sh [--dry-run] [--user NAME] [--bluetooth]
 #
 # --dry-run prints what would be done and changes nothing; it needs no root and works on any
 # system, so it can be tried anywhere.
@@ -43,9 +50,13 @@ ENABLED_UNITS="cave-update.timer cave-backup.timer cave-recover.service cave-wat
 # The host's own scripts, scripts/host/NAME.sh installed as /usr/local/sbin/NAME, and the drop-in
 # of docker.service that runs one of them (docs/operations.md, "Name resolution at boot").
 HOST_DIR=$(cd "$(dirname "$0")" && pwd)/host
-HOST_SCRIPTS="cave-wait-for-dns cave-power-guard"
+HOST_SCRIPTS="cave-wait-for-dns cave-power-guard cave-bluetooth"
 SBIN_DIR=/usr/local/sbin
 DOCKER_DROP_IN=docker.service.d/cave-wait-for-dns.conf
+# Only with --bluetooth: the drop-in of bluetooth.service that switches on bluetoothd's
+# experimental interfaces, for Home Assistant's passive scanning (docs/bluetooth-sensors.md).
+BLUETOOTH_DROP_IN=bluetooth.service.d/cave-passive-scanning.conf
+SYSTEM_UNITS=/etc/systemd/system
 # The owner the host's files must have: root runs them, the guard every minute.
 HOST_OWNER=root:root
 # The name of the drop-in made by hand on the owner's server before work package 35.
@@ -54,6 +65,7 @@ HAND_DROP_IN=/etc/systemd/system/docker.service.d/wait-for-dns.conf
 UPDATE_DIRS=".cave/update:755 .cave/update/status:755 .cave/update/request:700"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 DRY_RUN=0
+BLUETOOTH=0
 APT_CAPTURE=""
 key_tmp=""
 # The temporary files (apt-get's captured output, the downloaded key): removed however the script
@@ -63,10 +75,11 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: provision-host.sh [--dry-run] [--user NAME]
+Usage: provision-host.sh [--dry-run] [--user NAME] [--bluetooth]
 
   --dry-run    print what would be done, change nothing, need no root
   --user NAME  the service user that owns the checkout and the state (default: cave)
+  --bluetooth  also set up Bluetooth for Bluetooth room sensors (docs/bluetooth-sensors.md)
   --help       show this text
 EOF
 }
@@ -133,6 +146,7 @@ apt_get() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --bluetooth) BLUETOOTH=1 ;;
     --user)
       [ $# -ge 2 ] || die "--user needs a name"
       SERVICE_USER=$2
@@ -192,7 +206,7 @@ DOCKER_DEB_URL=https://download.docker.com/linux/debian
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo arm64)
 
 # --- packages
-say "[1/6] Base packages"
+say "[1/7] Base packages"
 missing=""
 for pkg in ca-certificates curl git gnupg openssh-client python3; do
   if dpkg -s "$pkg" >/dev/null 2>&1; then
@@ -213,7 +227,7 @@ key_fingerprint() {
   gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '/^fpr:/ { print $10; exit }'
 }
 
-say "[2/6] Docker's package repository"
+say "[2/7] Docker's package repository"
 SOURCES_TEXT="Types: deb
 URIs: $DOCKER_DEB_URL
 Suites: $OS_CODENAME
@@ -250,7 +264,7 @@ else
   fi
 fi
 
-say "[3/6] Docker Engine and the Compose plugin"
+say "[3/7] Docker Engine and the Compose plugin"
 if dpkg -s docker-ce docker-compose-plugin >/dev/null 2>&1; then
   say "  installed"
 else
@@ -268,7 +282,7 @@ if command -v systemctl >/dev/null 2>&1; then
   fi
 fi
 
-say "[4/6] Service user '$SERVICE_USER'"
+say "[4/7] Service user '$SERVICE_USER'"
 if id -u "$SERVICE_USER" >/dev/null 2>&1; then
   say "  exists"
 else
@@ -280,7 +294,7 @@ else
   run usermod -aG docker "$SERVICE_USER"
 fi
 
-say "[5/6] Directories"
+say "[5/7] Directories"
 # The checkout is readable by everyone; the state and the backups hold secrets and are not.
 for entry in "$APP_DIR:0755" "$DATA_DIR:0750" "$BACKUP_DIR:0750"; do
   dir=${entry%%:*}
@@ -368,7 +382,67 @@ install_file() {
   fi
 }
 
-say "[6/6] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
+# Bluetooth, for Bluetooth room sensors (docs/bluetooth-sensors.md). Installed only when asked
+# (--bluetooth), not because the machine has an adapter: on a laptop's Wi-Fi card Bluetooth shares
+# the 2.4 GHz band, often the antenna, and Home Assistant's container is given the host's D-Bus for
+# it, which a server that reads no Bluetooth sensor should not give. Once set up (its drop-in is
+# there), every run keeps it up to date, with or without the option; no run removes it. The owner
+# switches it off by removing the drop-in (the guide, part 7); a masked service is left masked.
+bluetooth_step() {
+  local adapters enabled
+  adapters=$(sh "$HOST_DIR/cave-bluetooth.sh" --adapters | paste -sd ',' - | sed 's/,/, /g')
+  if [ "$BLUETOOTH" -eq 0 ] && [ ! -e "$SYSTEM_UNITS/$BLUETOOTH_DROP_IN" ]; then
+    if [ -n "$adapters" ]; then
+      say "  adapter $adapters: left alone"
+      say "  (for Bluetooth room sensors: --bluetooth, docs/bluetooth-sensors.md)"
+    else
+      say "  no adapter: nothing to do"
+    fi
+    return 0
+  fi
+  if dpkg -s bluez >/dev/null 2>&1; then
+    say "  bluez: installed"
+  else
+    run apt-get update
+    run apt-get install -y bluez
+  fi
+  changed=0
+  install_file "$UNITS_DIR/$BLUETOOTH_DROP_IN" "$SYSTEM_UNITS/$BLUETOOTH_DROP_IN" 0644
+  if [ "$changed" -eq 1 ]; then
+    run systemctl daemon-reload
+  fi
+  enabled=unknown
+  if [ "$DRY_RUN" -eq 0 ]; then
+    enabled=$(systemctl is-enabled bluetooth.service 2>/dev/null) || true
+  fi
+  if [ "$enabled" = masked ]; then
+    # systemctl enable fails on a masked unit, and someone masked it on purpose.
+    say "  bluetooth.service is masked: left as it is, neither enabled nor started"
+    say "  (to use Bluetooth: sudo systemctl unmask bluetooth.service, then run this again;"
+    say "  to switch it off for good: docs/bluetooth-sensors.md, part 7, way 3)"
+  else
+    if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
+      say "  bluetooth.service: enabled"
+    else
+      run systemctl enable bluetooth.service
+    fi
+    if [ -z "$adapters" ]; then
+      # bluetooth.service starts only while /sys/class/bluetooth exists (its ConditionPathIsDirectory).
+      say "  no adapter: bluetooth.service starts once one is there (a USB adapter plugged in)"
+    elif [ "$DRY_RUN" -eq 0 ] && [ "$changed" -eq 0 ] &&
+      systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+      say "  bluetooth.service: running"
+    else
+      # Started, or started again so that a changed drop-in counts.
+      run systemctl restart bluetooth.service
+    fi
+  fi
+  sh "$HOST_DIR/cave-bluetooth.sh" | sed 's/^/  /'
+  say "  Home Assistant reads the sensors once its container is given Bluetooth"
+  say "  (docs/bluetooth-sensors.md, \"Bluetooth for Home Assistant\")"
+}
+
+say "[6/7] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
   say "  skipped: $UNITS_DIR does not exist (the script was copied on its own)."
@@ -443,6 +517,19 @@ else
     say "  the release check failed; journalctl -u cave-release-check.service says why"
   fi
   UNITS_INSTALLED=1
+fi
+
+say "[7/7] Bluetooth, only for Bluetooth room sensors"
+if [ ! -d "$UNITS_DIR" ] || [ ! -d "$HOST_DIR" ]; then
+  say "  skipped: the script was copied on its own; the run from the checkout looks at Bluetooth"
+  if [ "$BLUETOOTH" -eq 1 ]; then
+    say "  --bluetooth was given: give it again to the run from the checkout,"
+    say "  $APP_DIR/scripts/provision-host.sh --bluetooth"
+  fi
+elif ! command -v systemctl >/dev/null 2>&1; then
+  say "  skipped: this system has no systemd"
+else
+  bluetooth_step
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then

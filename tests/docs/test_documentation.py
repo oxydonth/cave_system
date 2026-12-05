@@ -49,6 +49,7 @@ REPOSITORY_ROOTS = (
 REPOSITORY_FILES = {
     "compose.yaml",
     "compose.sim.yaml",
+    "compose.bluetooth.yaml",
     "Makefile",
     "CLAUDE.md",
     "README.md",
@@ -309,6 +310,41 @@ def test_the_pairing_guides_fritz_home_is_the_one_the_tests_run(path: Path) -> N
     assert example in yaml_blocks(guide), (
         f"docs/pairing.md has no yaml block equal to tests/fritz_home/{path.name}"
     )
+
+
+def test_the_documents_quote_provisionings_bluetooth_line_as_it_is() -> None:
+    """Without --bluetooth, provisioning's Bluetooth step prints `adapter <adapters>: left alone`,
+    with the adapters as cave-bluetooth names them; for the owner's card that is `hci0 (USB
+    8087:0a2a)`, as tests/ops/test_bluetooth.py shows. Every document quotes that line."""
+    script = (ROOT / "scripts" / "provision-host.sh").read_text(encoding="utf-8")
+    assert 'say "  adapter $adapters: left alone"' in script
+    quotes = [
+        quote
+        for path in sorted((ROOT / "docs").glob("*.md"))
+        for quote in re.findall(r"`(adapter [^`]*: left alone)`", path.read_text(encoding="utf-8"))
+    ]
+    assert len(quotes) >= 3, quotes
+    assert set(quotes) == {"adapter hci0 (USB 8087:0a2a): left alone"}
+
+
+def test_the_bluetooth_guides_way_back_removes_what_provisioning_looks_for() -> None:
+    """While its drop-in of bluetooth.service is there, every run of provisioning enables and
+    starts the service again, with --bluetooth or without (scripts/provision-host.sh,
+    bluetooth_step). So the guide's way to switch Bluetooth off (part 7, way 3) removes exactly
+    that file and reloads systemd, or the next provisioning would switch it on again."""
+    script = (ROOT / "scripts" / "provision-host.sh").read_text(encoding="utf-8")
+    units = re.search(r"^SYSTEM_UNITS=(\S+)$", script, re.M)
+    drop_in = re.search(r"^BLUETOOTH_DROP_IN=(\S+)$", script, re.M)
+    assert units
+    assert drop_in
+    assert '[ ! -e "$SYSTEM_UNITS/$BLUETOOTH_DROP_IN" ]' in script
+    guide = (ROOT / "docs" / "bluetooth-sensors.md").read_text(encoding="utf-8")
+    way = guide.split("3. **Switch the laptop's Bluetooth off**", 1)[1].split("\n4. ", 1)[0]
+    commands = [line.strip() for line in way.splitlines()]
+
+    remove = f"sudo rm {units[1]}/{drop_in[1]}"
+    assert remove in commands
+    assert "sudo systemctl daemon-reload" in commands[commands.index(remove) + 1 :]
 
 
 def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> None:

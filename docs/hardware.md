@@ -133,6 +133,15 @@ Three rooms (living room, bedroom, bathroom) and four radiators (two in the livi
 
 At the lower end of the ranges the first block is about €235. In this flat, buy first: the coordinator, two Gen2 thermostats, one room sensor and one window contact for the living room. Buy the other two thermostats and the rest of the sensors after the trial. If the bedroom is quiet-critical, swap its Gen2 for a Bosch (+€28 or so per radiator). If the bathroom is out of Zigbee reach, a FRITZ!Smart Thermo 302 (€45–55) replaces its Gen2. It cannot use a Zigbee room sensor, and a Zigbee sensor would not reach that room anyway, so the bathroom loses its humidity reading and the prompt to air the room.
 
+## Bluetooth room sensors, optional
+
+A Xiaomi LYWSD03MMC thermometer with custom firmware shows a room's real temperature and humidity,
+read by Home Assistant through the server's own Bluetooth adapter or an ESP32.
+It is a way to see what a room has, and to set a FRITZ! thermostat's offset by it; a FRITZ!
+thermostat does not regulate on it. Some units made since 2025 are a defective version, and the
+firmware's author no longer recommends buying it: read [bluetooth-sensors.md](bluetooth-sensors.md)
+before you order, which also says what it costs a server on Wi-Fi.
+
 ## Considered and not recommended
 
 Reviews of some of these are good. They are left out for the reasons below.

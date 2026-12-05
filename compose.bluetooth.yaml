@@ -1,0 +1,30 @@
+# Bluetooth for Home Assistant, for Bluetooth room sensors (docs/bluetooth-sensors.md). Not part
+# of compose.yaml: only a server that reads Bluetooth sensors uses it, after
+# `sudo /opt/cave/scripts/provision-host.sh --bluetooth` has set up BlueZ. It is turned on as the
+# local override, which Compose and every `cave` command merge into compose.yaml:
+#
+#   cd /opt/cave && sudo -u cave ln -s compose.bluetooth.yaml compose.override.yaml
+#   sudo -u cave ./cave up
+#
+# (a server that has a compose.override.yaml already gets these lines added to it instead). It
+# is exactly what Home Assistant's documentation asks of a container for its Bluetooth
+# integration (https://www.home-assistant.io/integrations/bluetooth/, "Additional details for
+# Container", read on 5 December 2026), and nothing more:
+#
+#   * the host's D-Bus, read-only: Home Assistant talks to BlueZ through it;
+#   * NET_ADMIN and NET_RAW: BlueZ's management socket, through which Home Assistant receives
+#     the advertisements directly and resets an adapter that stops answering. Without them it
+#     still works, in what it calls degraded mode, logs an error and shows a repair. NET_RAW is
+#     in Docker's default set anyway; it is named because Home Assistant names it.
+#
+# What this gives the container: through the system bus it may talk to every service of the
+# server as root, and with NET_ADMIN it may change the server's network settings, since it runs
+# on the host's network. Count a container given Bluetooth as root on the server (concept
+# section 10). The capability to create device nodes stays dropped (compose.yaml).
+services:
+  homeassistant:
+    volumes:
+      - /run/dbus:/run/dbus:ro
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW

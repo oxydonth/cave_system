@@ -36,7 +36,10 @@ ssdp:
 #                         door, concept section 13) depends on bluetooth and loads it anyway once
 #                         the Shelly is added; the owner accepted on 2 December 2026 the
 #                         Bluetooth error it then logs on the server (tests/e2e/check-ha-log.sh)
-#                         rather than give the container NET_ADMIN and NET_RAW
+#                         rather than give the container NET_ADMIN and NET_RAW. A server
+#                         that reads Bluetooth room sensors gives them, and the host's D-Bus,
+#                         through compose.bluetooth.yaml, and its owner adds Bluetooth in the
+#                         UI (docs/bluetooth-sensors.md); it stays out of this list
 #   dhcp                  discovery by DHCP sniffing; devices are added by name, not discovered
 #   conversation, assist_pipeline, media_source, file, energy, usage_prediction, my
 #                         voice, media and energy features that are out of scope

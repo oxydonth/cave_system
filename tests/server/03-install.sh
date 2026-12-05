@@ -114,4 +114,38 @@ check "the watch, run by its unit as the service user, finds the stack healthy" 
   vm 'sudo systemctl start cave-watch.service; sudo journalctl -u cave-watch.service -n 5 --no-pager -o cat'
 check "the watch's journal has no permission problem with Docker" \
   lacks '[Pp]ermission denied' vm 'sudo journalctl -u cave-watch.service --no-pager -o cat'
+# Work package 36: Home Assistant's container as Compose starts it, from compose.yaml alone and
+# with compose.bluetooth.yaml (docs/bluetooth-sensors.md), in a one-off container beside the running
+# stack that runs only this: whether it sees the host's D-Bus, and on it BlueZ (installed by the
+# part provision), and which of NET_ADMIN, NET_RAW and MKNOD it has.
+container_bluetooth() {
+  vm_script << EOF
+cd /opt/cave
+sudo -u cave docker compose $* run --rm --no-deps --entrypoint python3 homeassistant -c '
+import asyncio, os
+status = open("/proc/self/status").read().splitlines()
+caps = int([line for line in status if line.startswith("CapEff")][0].split()[1], 16)
+bus = os.path.exists("/run/dbus/system_bus_socket")
+bluez = "-"
+if bus:
+    from dbus_fast import BusType, Message
+    from dbus_fast.aio import MessageBus
+    async def ask():
+        connection = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        reply = await connection.call(Message(destination="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus", interface="org.freedesktop.DBus",
+            member="ListActivatableNames"))
+        connection.disconnect()
+        return "org.bluez" in reply.body[0]
+    bluez = asyncio.run(ask())
+print(f"dbus={bus} bluez={bluez} NET_ADMIN={bool(caps >> 12 & 1)} NET_RAW={bool(caps >> 13 & 1)} MKNOD={bool(caps >> 27 & 1)}")
+'
+EOF
+}
+
+check "from compose.yaml alone, Home Assistant's container has no D-Bus, no NET_ADMIN and no MKNOD" \
+  contains '^dbus=False bluez=- NET_ADMIN=False NET_RAW=(True|False) MKNOD=False$' container_bluetooth
+check "with compose.bluetooth.yaml it reaches the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW, still no MKNOD" \
+  contains '^dbus=True bluez=True NET_ADMIN=True NET_RAW=True MKNOD=False$' \
+  container_bluetooth -f compose.yaml -f compose.bluetooth.yaml
 step "memory, containers and images, for the size budget" memory_and_containers

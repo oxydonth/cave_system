@@ -721,6 +721,87 @@ the Wi-Fi where you cannot see the door, or a drive past that opens it, is a rea
 off: the system cannot tell a drive past from an arrival. Every point that went other than the
 guide or the concept says is an issue in the repository, with what you wrote down.
 
+## 8. Bluetooth room sensors
+
+For a server that reads Bluetooth room sensors ([bluetooth-sensors.md](bluetooth-sensors.md), work
+package 36). The pipeline has no radio: it proves the provisioning, the overlay and, on a Debian 13
+virtual machine without an adapter, that BlueZ is installed with its experimental interfaces and
+that Home Assistant's container reaches the system bus with it and not without it. Everything
+below needs the real adapter, sensor and FRITZ!Box. Do the points in the guide's order.
+
+### 8.1 The sensor and its firmware
+
+- [ ] **The unit.** Connected in TelinkMiFlasher before flashing: did the page show a hardware
+  version, and which? Which firmware version did Xiaomi's firmware have? Was "Do Activation" enough,
+  or did it ask for a Login (firmware 2.1.1_0159)?
+- [ ] **The flash.** Did the custom firmware flash at the first try? After it: the advertising type
+  (expected "BTHome v2"), whether "Encrypted beacon" was off, the name the sensor advertises, the
+  measure interval you set.
+- Result: hardware version ______ ; Xiaomi firmware ______ ; activation: plain / Login ;
+  advertising type ______ ; encrypted: yes / no ; name ______ ; measure interval ______ .
+- **Do with it.** A version the guide calls bad (B1.1, B1.5, B1.6) goes back to the seller. A
+  default other than the guide says is a correction of the guide.
+
+### 8.2 The server's Bluetooth
+
+- [ ] Before `--bluetooth`: what did `cave-bluetooth` say about the adapter and rfkill?
+- [ ] After `sudo /opt/cave/scripts/provision-host.sh --bluetooth`: `cave-bluetooth` says
+  `bluetooth.service: enabled, active` and `Passive scanning: offered (bluetoothd --experimental)`.
+  `bluetoothctl show` lists the adapter with `Powered: yes`.
+- Result: adapter ______ ; rfkill before ______ ; active and offered: yes / no.
+- **Do with it.** `Passive scanning: not offered` after the run is a defect of the drop-in (for
+  example, `bluetoothd` at another path on this system): report it with
+  `systemctl cat bluetooth.service`.
+
+### 8.3 Home Assistant and the sensors
+
+- [ ] After part 3 of the guide: the Bluetooth adapter set up in Home Assistant, no repair
+  "Bluetooth adapter requires additional permissions", and the scanning mode Passive offered and
+  chosen.
+- [ ] Each sensor discovered by BTHome; its entity IDs after the rename (the guide expects
+  `sensor.<device>_temperature`, `_humidity`, `_battery`, `_voltage`).
+- [ ] With a measurement a minute: how often do the temperature and the humidity change? In the
+  sensor's **History**, the longest stretch in a night in which neither changed, as in point 1.7 for
+  a Zigbee sensor. If it is three hours or more, did the room show the thermostat's reading meanwhile?
+- [ ] How far apart may sensor and server (or proxy) be? Note a room where the sensor goes
+  unavailable now and then.
+- Result: repair: yes / no ; passive: yes / no ; entity IDs ______ ; longest steady stretch ______ ;
+  room fell back: yes / no ; rooms out of reach ______ .
+- **Do with it.** A steady stretch near three hours means the room could fall back to the thermostat
+  while the sensor is fine: raise `sensor_stale`, or enable the sensor's "Packet Id" entity, which
+  changes at every measurement, and report it. Entity IDs other than expected: correct the guide.
+
+### 8.4 The Wi-Fi beside Bluetooth
+
+- [ ] Part 7 of the guide, before part 3 and a day after, with the sensors in place: the band, the
+  packet loss and the average and maximum time of `ping -c 300` to the FRITZ!Box, the bit rate of
+  `iw dev <interface> link`.
+- Result: band ______ ; before: loss ______ avg ______ max ______ bit rate ______ ; after: loss
+  ______ avg ______ max ______ bit rate ______ .
+- **Do with it.** Loss that appeared, or times that doubled: take the guide's ways back, in its
+  order, and measure again after each. Write down which one you kept.
+
+### 8.5 The FRITZ! thermostat's offset
+
+- [ ] After two days of heating, the sensor's and the thermostat's reading at three times of a day,
+  then the offset entered in the FRITZ!Box (guide, part 6): the labels the box showed, the steps and
+  the range it offered, and the difference a day later.
+- [ ] The room's reason and problem sensor after the change: no override, no command (concept
+  section 5.5).
+- Result: differences ______ / ______ / ______ ; offset entered ______ ; labels as the guide says:
+  yes / no ; range and step ______ ; difference a day later ______ ; override or command: yes / no.
+- **Do with it.** Labels, range or steps other than the guide says are a correction of the guide.
+  An override or a command after the offset is a defect to report.
+
+### 8.6 If you use an ESP32 proxy
+
+- [ ] The board, how it was installed, and whether Home Assistant listed it under Discovered and
+  then with the Bluetooth adapters; its scanning mode set to passive.
+- [ ] With the laptop's Bluetooth switched off (guide, part 7, way 3): each sensor still updates,
+  and as often as before (point 8.3).
+- Result: board ______ ; discovered: yes / no ; passive: yes / no ; readings as often as before:
+  yes / no.
+
 ## The day the first heating bill arrives
 
 For the costs ([costs.md](costs.md), concept section 15.10). The bill's heating part has the

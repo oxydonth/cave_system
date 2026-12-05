@@ -43,7 +43,9 @@ fi
 # sets up; only its automatic recovery of a failed adapter is off. The system uses no Bluetooth
 # (rule G7 of concept section 13.3 has the Shelly's own Bluetooth switched off). The owner decided
 # on 2 December 2026 to accept this error on the server too: the Home Assistant container gets no
-# extra rights (no NET_ADMIN, no NET_RAW). That also settles the conflict with
+# extra rights (no NET_ADMIN, no NET_RAW), unless the server reads Bluetooth room sensors
+# (compose.bluetooth.yaml, docs/bluetooth-sensors.md; the stacks here never do). That also
+# settles the conflict with
 # homeassistant/configuration.yaml, which leaves bluetooth, usb and stream out of default_config
 # on purpose: the Shelly integration loads them all the same (bluetooth as its dependency, which
 # needs usb; stream through its camera platform), and that is accepted with the error. No check

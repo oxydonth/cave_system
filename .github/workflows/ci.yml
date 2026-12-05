@@ -115,6 +115,17 @@ jobs:
           ./scripts/provision-host.sh --dry-run | tee "${RUNNER_TEMP}/plan.txt"
           grep -q 'Dry run finished: nothing was changed.' "${RUNNER_TEMP}/plan.txt"
           grep -q 'docker-ce' "${RUNNER_TEMP}/plan.txt"
+          # Bluetooth only when asked (work package 36): without --bluetooth nothing of it.
+          if grep -q 'cave-passive-scanning' "${RUNNER_TEMP}/plan.txt"; then
+            echo "::error::the plan sets up Bluetooth without --bluetooth"
+            exit 1
+          fi
+          ./scripts/provision-host.sh --dry-run --bluetooth | tee "${RUNNER_TEMP}/plan-bluetooth.txt"
+          grep -q 'Dry run finished: nothing was changed.' "${RUNNER_TEMP}/plan-bluetooth.txt"
+          grep -qE 'apt-get install -y bluez|bluez: installed' "${RUNNER_TEMP}/plan-bluetooth.txt"
+          drop_in=/etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf
+          grep -qF "${drop_in}" "${RUNNER_TEMP}/plan-bluetooth.txt"
+          test ! -e "${drop_in}"
           test "$(getent passwd | cut -d: -f1 | sort | tr '\n' ' ')" = "${before}"
           if getent passwd cave; then
             echo "::error::the dry run created the service user"
