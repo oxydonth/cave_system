@@ -153,11 +153,14 @@ Step 7 of the script then
 - enables `bluetooth.service` and starts it, or starts it again when the drop-in changed;
 - prints what the server now has, from `cave-bluetooth` (below).
 
-Every later run of the script, with or without `--bluetooth`, keeps this up to date and removes
-nothing. Without `--bluetooth` on a server where it was never set up, the script only says what it
-found: `adapter hci0 (USB 8087:0a2a): left alone`, or `no adapter: nothing to do`. On a server
-without an adapter `--bluetooth` installs and enables all the same, and `bluetooth.service` starts
-once an adapter is plugged in (its unit starts only while `/sys/class/bluetooth` exists [BLUEZ]).
+Every later run of the script, with or without `--bluetooth`, keeps this up to date, enables and
+starts the service again if it was disabled or stopped, and removes nothing; to switch Bluetooth
+off for good, remove the drop-in as in [part 7](#7-wi-fi-and-bluetooth-on-one-card), way 3. A
+masked `bluetooth.service` is left masked, and the run says so. Without `--bluetooth` on a server
+where it was never set up, or where the drop-in was removed, the script only says what it found:
+`adapter hci0 (USB 8087:0a2a): left alone`, or `no adapter: nothing to do`. On a server without
+an adapter `--bluetooth` installs and enables all the same, and `bluetooth.service` starts once an
+adapter is plugged in (its unit starts only while `/sys/class/bluetooth` exists [BLUEZ]).
 
 **The check.** `cave-bluetooth` (installed in `/usr/local/sbin` on every server by provisioning;
 it changes nothing and needs no root) says what the server has, one line each:
@@ -349,12 +352,23 @@ anymore, or times that doubled, is a cost: take a way back. The
 1. **Passive scanning**, if it is not set yet (part 3).
 2. **The Wi-Fi on 5 GHz**, if the FRITZ!Box and the place of the laptop allow it: in the box's Wi-Fi
    settings, which this guide does not describe.
-3. **Switch the laptop's Bluetooth off**: `sudo rfkill block bluetooth` switches the radio off at
-   once and stays so after a reboot; `sudo systemctl disable --now bluetooth.service` stops BlueZ.
+3. **Switch the laptop's Bluetooth off**: the radio, BlueZ, and provisioning's drop-in, so that
+   provisioning leaves Bluetooth alone again:
+
+   ```console
+   sudo rfkill block bluetooth
+   sudo systemctl disable --now bluetooth.service
+   sudo rm /etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf
+   sudo systemctl daemon-reload
+   ```
+
+   `rfkill` switches the radio off at once and keeps it so after a reboot. While the drop-in is
+   there, every run of provisioning enables and starts `bluetooth.service` again, with or without
+   `--bluetooth` (part 2); without it, a run without `--bluetooth` leaves Bluetooth alone.
    Take Home Assistant's access away too: `cd /opt/cave && sudo -u cave rm compose.override.yaml &&
    sudo -u cave ./cave up` (only if the override is the link of part 3). The sensors' entities then
-   become unavailable, and the rooms fall back to their thermostats. Provisioning does not switch
-   it on again: the drop-in stays, but `rfkill` keeps the radio off.
+   become unavailable, and the rooms fall back to their thermostats. To use Bluetooth again: `sudo
+   rfkill unblock bluetooth` and provisioning with `--bluetooth`.
 4. **An ESP32 as a Bluetooth proxy**, next part, and then 3.
 
 ## 8. An ESP32 as a Bluetooth proxy instead
@@ -390,7 +404,8 @@ Tested in the pipeline, without a radio:
 
 - that provisioning installs nothing of Bluetooth without `--bluetooth`, with an adapter or without;
   that with it, it installs BlueZ, the drop-in, enables and starts the service, and a second run
-  does nothing; that a later run without the option keeps it and puts a changed drop-in back; its
+  does nothing; that a later run without the option keeps it and puts a changed drop-in back,
+  leaves it alone once the drop-in is removed as in part 7, and leaves a masked service masked; its
   dry run (`tests/ops/test_bluetooth.py`, and the pipeline's dry run on Ubuntu);
 - what `cave-bluetooth` reports for an adapter, rfkill, BlueZ, passive scanning, the container and
   the Wi-Fi band, on a fake `/sys/class`;

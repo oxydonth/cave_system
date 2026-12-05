@@ -1009,13 +1009,16 @@ by hand under other names has to be removed by hand.
 Bluetooth is for [Bluetooth room sensors](bluetooth-sensors.md) only, and the guide says why it
 is not set up by itself: the Wi-Fi of a laptop may share its antenna with it, and Home Assistant's
 container needs more rights for it. Without the option `--bluetooth`, provisioning installs
-nothing for it and says so in its last step (`adapter hci0: left alone`, or `no adapter: nothing
-to do`). With it, it installs Debian's `bluez`, the drop-in
+nothing for it and says so in its last step (`adapter hci0 (USB 8087:0a2a): left alone`, or `no
+adapter: nothing to do`). With it, it installs Debian's `bluez`, the drop-in
 `/etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf` (from `scripts/systemd/`),
 which starts `bluetoothd` with `--experimental` so that Home Assistant can scan passively, and
 enables `bluetooth.service`. From then on every run keeps the drop-in as the release has it, with
-the option or without, and restarts the service when it changed. It never removes Bluetooth; the
-guide's [ways back](bluetooth-sensors.md#7-wi-fi-and-bluetooth-on-one-card) do.
+the option or without, and restarts the service when it changed; it also enables and starts the
+service again when it finds it disabled or stopped. It never removes Bluetooth; the guide's [ways
+back](bluetooth-sensors.md#7-wi-fi-and-bluetooth-on-one-card) do, by removing the drop-in, after
+which a run without the option leaves Bluetooth alone again. A masked `bluetooth.service` is left
+masked: the run says so and goes on.
 
 `/usr/local/sbin/cave-bluetooth` (from `scripts/host/cave-bluetooth.sh`), installed on every
 server, says what the machine has: its adapters, rfkill, BlueZ, the service, passive scanning,

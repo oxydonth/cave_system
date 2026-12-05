@@ -231,7 +231,7 @@ machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing. 
 line `battery guard: …` says what the guard sees: on a mini PC or a Pi it should not say `On
 battery`; if it does, read [operations.md](operations.md#a-server-with-a-battery) before you go on.
 
-Bluetooth it leaves alone. Its last part, `[7/7] Bluetooth`, says `adapter hci0: left alone` on a
+Bluetooth it leaves alone. Its last part, `[7/7] Bluetooth`, says `adapter hci0 (USB 8087:0a2a): left alone` on a
 machine with a Bluetooth adapter and `no adapter: nothing to do` on one without, and installs
 nothing for it: Bluetooth is set up only for [Bluetooth room
 sensors](bluetooth-sensors.md#2-bluetooth-on-the-server), when you run the script with

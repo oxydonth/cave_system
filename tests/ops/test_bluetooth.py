@@ -362,6 +362,35 @@ def test_with_the_option_the_dry_run_shows_the_whole_plan(provision, host, repo_
     ]
 
 
+def test_the_script_copied_on_its_own_asks_for_the_option_again(tmp_path, repo_root, host):
+    """The first run of install.md is the script copied to the server alone, which has neither the
+    drop-in nor cave-bluetooth beside it; given --bluetooth, it says that the run from the
+    checkout needs it again, since that run is the one that sets Bluetooth up."""
+    alone = tmp_path / "alone" / "provision-host.sh"
+    alone.parent.mkdir()
+    alone.write_text((repo_root / "scripts/provision-host.sh").read_text())
+
+    def step(*args: str) -> list[str]:
+        done = subprocess.run(
+            ["bash", str(alone), "--dry-run", *args],
+            capture_output=True,
+            text=True,
+            env=host.env() | {"PATH": os.environ["PATH"]},
+            check=True,
+        )
+        return _step7(done.stdout)
+
+    skipped = (
+        "  skipped: the script was copied on its own; the run from the checkout looks at Bluetooth"
+    )
+    assert step() == [skipped]
+    assert step("--bluetooth") == [
+        skipped,
+        "  --bluetooth was given: give it again to the run from the checkout,",
+        "  /opt/cave/scripts/provision-host.sh --bluetooth",
+    ]
+
+
 def test_the_option_is_in_the_usage(repo_root):
     done = subprocess.run(
         ["bash", str(repo_root / "scripts/provision-host.sh"), "--help"],
@@ -399,12 +428,17 @@ class Provisioning:
             "install": f'echo "install $*" >> "{self.record}"\n'
             'mkdir -p "$(dirname "$5")" && cp "$4" "$5" && chmod "$3" "$5"\n',
             "systemctl": 'case "$1" in\n'
-            f'  is-enabled) [ "$(cat "{state}/enabled" 2>/dev/null)" = enabled ] ;;\n'
+            # As systemd's: the state on stdout unless --quiet, success only for "enabled".
+            f'  is-enabled) s=$(cat "{state}/enabled" 2>/dev/null || echo disabled)\n'
+            '     [ "$2" = --quiet ] || echo "$s"\n'
+            '     [ "$s" = enabled ] ;;\n'
             f'  is-active) [ "$(cat "{state}/active" 2>/dev/null)" = active ] ;;\n'
             f'  show) cat "{state}/execstart" 2>/dev/null ;;\n'
             f'  *) echo "systemctl $*" >> "{self.record}"\n'
             '     case "$1" in\n'
-            f'       enable) echo enabled > "{state}/enabled" ;;\n'
+            # systemctl enable refuses a masked unit, and so fails the step under set -e.
+            f'       enable) [ "$(cat "{state}/enabled" 2>/dev/null)" = masked ] && exit 1\n'
+            f'               echo enabled > "{state}/enabled" ;;\n'
             f'       restart) echo active > "{state}/active" ;;\n'
             "     esac ;;\n"
             "esac\n",
@@ -552,6 +586,42 @@ def test_a_disabled_bluetooth_service_is_enabled_again(provisioning, host):
     _output, calls = provisioning.run(asked=True)
 
     assert calls == ["systemctl enable bluetooth.service"]
+
+
+def test_switched_off_as_the_guide_says_a_run_without_the_option_leaves_it_off(provisioning, host):
+    """docs/bluetooth-sensors.md, part 7, way 3: the service disabled and stopped, and the drop-in
+    removed. A later run without the option then neither enables nor starts it; one with the
+    option sets it up again."""
+    host.adapter("hci0")
+    provisioning.run(asked=True)
+    (host.state / "enabled").write_text("disabled\n")
+    (host.state / "active").write_text("inactive\n")
+    provisioning.drop_in.unlink()
+
+    output, calls = provisioning.run(asked=False)
+
+    assert calls == []
+    assert output[0] == "  adapter hci0 (USB 8087:0a2a): left alone"
+
+    _output, calls = provisioning.run(asked=True)
+
+    assert calls == _install_calls(provisioning)[2:]  # bluez is still there
+
+
+def test_a_masked_bluetooth_service_is_left_masked_and_provisioning_goes_on(provisioning, host):
+    """systemctl enable fails on a masked unit; under set -e that would end provisioning with no
+    word of why. The step says so instead, changes nothing and finishes."""
+    host.adapter("hci0")
+    provisioning.run(asked=True)
+    (host.state / "enabled").write_text("masked\n")
+    (host.state / "active").write_text("inactive\n")
+
+    for asked in (False, True):
+        output, calls = provisioning.run(asked=asked)
+
+        assert calls == []
+        assert "  bluetooth.service is masked: left as it is, neither enabled nor started" in output
+        assert output[-1] == '  (docs/bluetooth-sensors.md, "Bluetooth for Home Assistant")'
 
 
 def test_the_step_ends_with_the_report_and_what_is_left(provisioning, host):

@@ -18,8 +18,10 @@
 #   * only with --bluetooth, for Bluetooth room sensors (docs/bluetooth-sensors.md): BlueZ, and
 #     bluetoothd with the experimental interfaces that Home Assistant's passive scanning needs.
 #     Without the option nothing of Bluetooth is installed, also on a machine with an adapter;
-#     the script only says what it found. Once set up, later runs keep it up to date with or
-#     without the option, and never remove it (the guide says how to)
+#     the script only says what it found. Once set up (its drop-in is there), later runs keep it
+#     up to date with or without the option, and enable and start the service again; none
+#     removes it. The guide's way back removes the drop-in, and then a run without the option
+#     leaves Bluetooth alone again (docs/bluetooth-sensors.md, part 7)
 #
 # Idempotent: every step first looks whether it is already done. Run it as root:
 #
@@ -384,9 +386,10 @@ install_file() {
 # (--bluetooth), not because the machine has an adapter: on a laptop's Wi-Fi card Bluetooth shares
 # the 2.4 GHz band, often the antenna, and Home Assistant's container is given the host's D-Bus for
 # it, which a server that reads no Bluetooth sensor should not give. Once set up (its drop-in is
-# there), every run keeps it up to date, with or without the option; no run removes it.
+# there), every run keeps it up to date, with or without the option; no run removes it. The owner
+# switches it off by removing the drop-in (the guide, part 7); a masked service is left masked.
 bluetooth_step() {
-  local adapters
+  local adapters enabled
   adapters=$(sh "$HOST_DIR/cave-bluetooth.sh" --adapters | paste -sd ',' - | sed 's/,/, /g')
   if [ "$BLUETOOTH" -eq 0 ] && [ ! -e "$SYSTEM_UNITS/$BLUETOOTH_DROP_IN" ]; then
     if [ -n "$adapters" ]; then
@@ -408,20 +411,31 @@ bluetooth_step() {
   if [ "$changed" -eq 1 ]; then
     run systemctl daemon-reload
   fi
-  if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
-    say "  bluetooth.service: enabled"
-  else
-    run systemctl enable bluetooth.service
+  enabled=unknown
+  if [ "$DRY_RUN" -eq 0 ]; then
+    enabled=$(systemctl is-enabled bluetooth.service 2>/dev/null) || true
   fi
-  if [ -z "$adapters" ]; then
-    # bluetooth.service starts only while /sys/class/bluetooth exists (its ConditionPathIsDirectory).
-    say "  no adapter: bluetooth.service starts once one is there (a USB adapter plugged in)"
-  elif [ "$DRY_RUN" -eq 0 ] && [ "$changed" -eq 0 ] &&
-    systemctl is-active --quiet bluetooth.service 2>/dev/null; then
-    say "  bluetooth.service: running"
+  if [ "$enabled" = masked ]; then
+    # systemctl enable fails on a masked unit, and someone masked it on purpose.
+    say "  bluetooth.service is masked: left as it is, neither enabled nor started"
+    say "  (to use Bluetooth: sudo systemctl unmask bluetooth.service, then run this again;"
+    say "  to switch it off for good: docs/bluetooth-sensors.md, part 7, way 3)"
   else
-    # Started, or started again so that a changed drop-in counts.
-    run systemctl restart bluetooth.service
+    if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
+      say "  bluetooth.service: enabled"
+    else
+      run systemctl enable bluetooth.service
+    fi
+    if [ -z "$adapters" ]; then
+      # bluetooth.service starts only while /sys/class/bluetooth exists (its ConditionPathIsDirectory).
+      say "  no adapter: bluetooth.service starts once one is there (a USB adapter plugged in)"
+    elif [ "$DRY_RUN" -eq 0 ] && [ "$changed" -eq 0 ] &&
+      systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+      say "  bluetooth.service: running"
+    else
+      # Started, or started again so that a changed drop-in counts.
+      run systemctl restart bluetooth.service
+    fi
   fi
   sh "$HOST_DIR/cave-bluetooth.sh" | sed 's/^/  /'
   say "  Home Assistant reads the sensors once its container is given Bluetooth"
@@ -508,6 +522,10 @@ fi
 say "[7/7] Bluetooth, only for Bluetooth room sensors"
 if [ ! -d "$UNITS_DIR" ] || [ ! -d "$HOST_DIR" ]; then
   say "  skipped: the script was copied on its own; the run from the checkout looks at Bluetooth"
+  if [ "$BLUETOOTH" -eq 1 ]; then
+    say "  --bluetooth was given: give it again to the run from the checkout,"
+    say "  $APP_DIR/scripts/provision-host.sh --bluetooth"
+  fi
 elif ! command -v systemctl >/dev/null 2>&1; then
   say "  skipped: this system has no systemd"
 else
