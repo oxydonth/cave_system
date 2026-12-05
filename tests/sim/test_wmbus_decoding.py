@@ -18,61 +18,29 @@ to publish. Every serial number and key is invented:
   the log or among the published messages.
 
 It needs Docker and pulls the image, so it runs in the pipeline and is skipped where Docker is
-missing. No bind mount: the files are copied into the container, which works with every Docker.
+missing (``tests/sim/wmbus_rig.py`` runs it).
 """
 
 from __future__ import annotations
 
 import itertools
 import json
-import shutil
-import subprocess
-import uuid
 from datetime import date, datetime, timedelta
 from fractions import Fraction
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-import yaml
 
 from cave_ops import radio as ops_radio
 from cave_sim.wmbus.allocator import AllocatorSpec, SimulatedAllocator
 from custom_components.cave_costs import radio
+from tests.sim.wmbus_rig import PASSWORD, Run, requires_docker, run_wmbusmeters
 
-REPOSITORY = Path(__file__).resolve().parents[2]
-TIMEOUT = 300  # seconds, the image pull included
+pytestmark = requires_docker
 BERLIN = ZoneInfo("Europe/Berlin")
 KEY = "000102030405060708090A0B0C0D0E0F"
 WRONG_KEY = "F0E0D0C0B0A090807060504030201000"
-PASSWORD = "test-password-not-on-argv"
-# Records what it was asked to publish and the options file it was given, in one line written at
-# once: the service publishes values and problems from two processes at the same time.
-FAKE_PUBLISH = """#!/bin/sh
-tab="$(printf '\\t')"
-line="$(tr '\\n' ' ' < "$XDG_CONFIG_HOME/mosquitto_pub")"
-for argument in "$@"; do line="$line$tab$argument"; done
-printf '%s\\n' "$line" >> /cave/out/published
-"""
-
-
-def _docker() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(["docker", "info"], capture_output=True, timeout=30, check=False)
-    except subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0
-
-
-pytestmark = pytest.mark.skipif(not _docker(), reason="needs Docker (runs in the pipeline)")
-
-
-def image() -> str:
-    compose = yaml.safe_load((REPOSITORY / "compose.yaml").read_text(encoding="utf-8"))
-    return str(compose["services"]["wmbusmeters"]["image"])
 
 
 def device(serial: str, key: str | None = None, manufacturer: str = "QDS") -> SimulatedAllocator:
@@ -86,25 +54,9 @@ def device(serial: str, key: str | None = None, manufacturer: str = "QDS") -> Si
     return SimulatedAllocator(spec, BERLIN)
 
 
-class Run:
-    """What one run of the service left: its log and what it published."""
-
-    def __init__(self, log: str, published: list[tuple[list[str], str]]) -> None:
-        self.log = log
-        self.published = published
-
-    def messages(self, topic: str) -> list[str]:
-        found = []
-        for args, _options in self.published:
-            if "-t" in args and args[args.index("-t") + 1] == topic:
-                found.append(args[args.index("-m") + 1])
-        return found
-
-
 @pytest.fixture(scope="module")
 def season(tmp_path_factory: pytest.TempPathFactory) -> tuple[Run, dict[str, list[dict[str, Any]]]]:
     """The run, and per allocator that decodes what it showed at each telegram."""
-    root = tmp_path_factory.mktemp("wmbus") / "cave"
     meters = [
         ops_radio.Meter("plain", "10000001", None),
         ops_radio.Meter("encrypted", "10000002", KEY),
@@ -112,14 +64,6 @@ def season(tmp_path_factory: pytest.TempPathFactory) -> tuple[Run, dict[str, lis
         ops_radio.Meter("no_key", "10000004", None),
         ops_radio.Meter("needless_key", "10000005", KEY),
     ]
-    ops_radio.write_files(root / "wmbusmeters", ops_radio.render("qcaloric", meters))
-    shutil.copytree(REPOSITORY / "wmbusmeters", root / "bin")
-    (root / "fake").mkdir()
-    (root / "fake" / "mosquitto_pub").write_text(FAKE_PUBLISH)
-    (root / "fake" / "mosquitto_pub").chmod(0o755)
-    (root / "out").mkdir()
-    (root / "test").mkdir()
-
     ours = {"10000001": device("10000001"), "10000002": device("10000002", KEY)}
     failing = [
         device("10000003", KEY),
@@ -143,55 +87,9 @@ def season(tmp_path_factory: pytest.TempPathFactory) -> tuple[Run, dict[str, lis
             shown[serial].append(allocator.snapshot(at))
         lines += [neighbour.telegram(at) for neighbour in neighbours]
         at += timedelta(days=9, hours=7)
-    (root / "test" / "telegrams.txt").write_text("\n".join(lines) + "\n")
 
-    name = f"cave-wmbus-test-{uuid.uuid4().hex[:8]}"
-    path = "/cave/fake:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-    receiver = "rtlwmbus:CMD(cat /cave/test/telegrams.txt; sleep 3)"
-    subprocess.run(
-        [
-            "docker",
-            "create",
-            "--name",
-            name,
-            "--entrypoint",
-            "/bin/sh",
-            "-e",
-            f"PATH={path}",
-            "-e",
-            "TZ=Europe/Berlin",
-            "-e",
-            "CAVE_MQTT_USER=cave",
-            "-e",
-            f"CAVE_MQTT_PASSWORD={PASSWORD}",
-            "-e",
-            f"CAVE_WMBUS_RECEIVER={receiver}",
-            image(),
-            "/cave/bin/entrypoint.sh",
-        ],
-        check=True,
-        capture_output=True,
-        timeout=TIMEOUT,
-    )
-    try:
-        subprocess.run(["docker", "cp", f"{root}/.", f"{name}:/cave"], check=True, timeout=60)
-        started = subprocess.run(
-            ["docker", "start", "--attach", name],
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT,
-            check=False,
-        )
-        out = root.parent / "out"
-        subprocess.run(["docker", "cp", f"{name}:/cave/out/.", str(out)], check=True, timeout=60)
-    finally:
-        subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)
-    published = []
-    recorded = (out / "published").read_text().splitlines() if (out / "published").exists() else []
-    for line in recorded:
-        options, *args = line.split("\t")
-        published.append((args, options))
-    return Run(started.stdout + started.stderr, published), shown
+    run = run_wmbusmeters(tmp_path_factory.mktemp("wmbus"), meters, lines)
+    return run, shown
 
 
 def expected(snapshot: dict[str, Any], serial: str) -> radio.Telegram:
