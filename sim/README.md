@@ -1,7 +1,7 @@
 # Simulated devices (`sim/`)
 
 Software stand-ins for every device of concept section 3.1 that is marked as simulated, faithful
-enough that Home Assistant's own MQTT, FRITZ!SmartHome and Shelly integrations accept them. They
+enough that Home Assistant's own MQTT, FRITZ!SmartHome, Shelly and Midea integrations accept them. They
 power the tests (in-process, through `cave_sim.testing`), the demo and the end-to-end tests (as
 the `sim` container of `compose.sim.yaml`). They are never used at home.
 
@@ -10,8 +10,9 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors and FRITZ!Smart Control 350 window contacts | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
+| Simulated PortaSplit | A Midea PortaSplit air conditioner, or the PortaSplit Cool without heat, on the local network: discovery, the encrypted version 3 connection and its air-conditioner messages, the unit's own regulation and its faults (concept section 14) | `cave_sim.midea` |
 | Outdoor temperature sensor | Met.no's weather entity, in the demo and the end-to-end tests: an MQTT-discovery sensor with the home's outdoor temperature (concept section 5.7) | `cave_sim.outdoor` |
-| Room model | Rooms whose temperature follows valve openings, open windows and the outdoor temperature | `cave_sim.room` |
+| Room model | Rooms whose temperature follows valve openings, open windows, an air conditioner and the outdoor temperature | `cave_sim.room` |
 | Synthetic seasons | One room of the room model through weeks or months of weather and a heating schedule, with the heat it really got, for the tests of the heating's estimate and calculator (work package 28) | `cave_sim.season` |
 | Control API | HTTP endpoints to steer and read the simulation | `cave_sim.control_api` |
 | Home description | Which rooms and devices exist (`sim/demo/home.yaml`) | `cave_sim.home` |
@@ -42,16 +43,27 @@ CAVE_FRITZ_PASSWORD=some-password CAVE_SIM_MQTT_HOST=127.0.0.1 PYTHONPATH=sim uv
 | `CAVE_SIM_FRITZ_PORT` | Fake FRITZ!Box port | `8480` |
 | `CAVE_SIM_CONTROL_PORT` | Control API port | `8481` |
 | `CAVE_SIM_SHELLY_PORT` | The simulated Shelly's port, served only when the home has a garage door | `8482` |
+| `CAVE_SIM_MIDEA_PORT` | The simulated PortaSplit's TCP port, served only when the home has one | `6444` |
 | `CAVE_SIM_LOG_LEVEL` | Log level | `INFO` |
+
+With a PortaSplit the simulator also answers Midea discovery on UDP port 6445 of
+`CAVE_SIM_BIND`; the port is not configurable, because the client always sends there.
 
 `python -m cave_sim.smoke` (same variables, plus `CAVE_SIM_SMOKE_HTTP_HOST`, default `127.0.0.1`)
 checks a running simulator; the simulator check of the pipeline's `e2e` job uses it.
+`python -m cave_sim.midea.probe [host]` sends Midea discovery to `host` (default `127.0.0.1`) as
+Home Assistant does, and prints the appliance ID and TCP port of the reply, which has to come from
+`host` itself; the same check runs it from the host network against the published UDP port.
 
 Home Assistant connects the FRITZ!SmartHome integration to `http://127.0.0.1:8480` with
 `CAVE_FRITZ_USER` and `CAVE_FRITZ_PASSWORD`. The simulator publishes into the broker as
 Zigbee2MQTT would, so Home Assistant's MQTT integration needs nothing special. Home Assistant's
 Shelly integration is set up with the host `127.0.0.1` and the port `8482`, as a person enters a
-device's address in its config flow; `cave demo` does that through `bootstrap`.
+device's address in its config flow; `cave demo` does that through `bootstrap`. Home Assistant's
+Midea integration is set up with its manual config flow: the appliance ID, the address
+`127.0.0.1`, the port `6444`, protocol 3, the model and subtype, and the unit's token and key,
+which `cave demo` passes to `bootstrap` (setting `midea`); the flow first discovers the unit on
+UDP port 6445, whose reply Docker's published UDP port carries back from `127.0.0.1`.
 
 ## The home description
 
@@ -101,6 +113,19 @@ garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann Supr
     auto_off_delay: 1             # seconds
 outdoor_sensor:                   # optional: an outdoor temperature sensor, see below
   name: Balkon                    # its device's name, default Outdoor; the entity ID follows it
+portasplit:                       # optional: a Midea PortaSplit (cave_sim.midea)
+  room: bedroom                   # the room it stands in and cools
+  device_id: 150673205697265      # optional; the appliance ID, derived from the room otherwise
+  mac: "02239F34E03E"             # optional; derived from the appliance ID otherwise
+  token: "<128 hex digits>"       # optional; derived from the appliance ID otherwise
+  key: "<64 hex digits>"          # optional; derived from the appliance ID otherwise
+  model: "00000Q16"               # optional; the model code in its serial number
+  subtype: 44204                  # optional
+  power: false                    # how it starts: on or off, its mode and its target
+  mode: cool                      # auto, cool, dry, heat or fan_only
+  target: 24
+  settings:                       # its behaviour; every key optional (see below)
+    variant: portasplit           # portasplit, or portasplit_cool: no heat
 ```
 
 `outdoor_sensor: null`, or no key, means no outdoor sensor; `outdoor_sensor: {}` one named `Outdoor`.
@@ -164,6 +189,23 @@ Home Assistant's Shelly integration (2026.11.3) creates these entities for it, r
 
 None of the Shelly's settings of rule G7 (the input's type and inversion, detached, the state at
 power-on, the automatic switch-off) has an entity.
+
+The demo home also has a PortaSplit in the bedroom (`portasplit` in `sim/demo/home.yaml`), off at
+the start, with an invented appliance ID (`150673205697265`), MAC address, token and key that
+`cave demo` types into the Midea integration's manual flow. Home Assistant's Midea integration
+(2026.11.3, `midea-local` 15.2.1) names the entry "Air Conditioner" whatever the unit is called,
+and its entity IDs follow from that title. They are the same for the PortaSplit and the
+PortaSplit Cool, recorded by `tests/devices/test_portasplit.py` (`test_portasplit_entities`), and
+what the cooling work packages (25 and 29) rely on:
+
+| What | Entity ID | Notes |
+|---|---|---|
+| The unit | `climate.air_conditioner` | unique ID `<appliance ID>_climate`. Modes `off`, `auto`, `cool`, `dry`, `heat` (not on the Cool), `fan_only`, from the unit's capabilities; 16 to 30 °C in steps of 0.5 K; fan modes `silent`, `low`, `medium`, `high`, `full`, `auto`; swing `off`, `vertical`, `horizontal`, `both`; presets `none`, `comfort`, `eco`, `boost`, `sleep`, `away`. `current_temperature` is the unit's own reading |
+| Outdoor silent mode | `switch.air_conditioner_outdoor_silent_mode` | unique ID `<appliance ID>_out_silent`; a new-protocol property, so a change at the remote shows only at the next query (within 30 s) |
+| The unit's reading, the outdoor temperature | `sensor.air_conditioner_indoor_temperature`, `sensor.air_conditioner_outdoor_temperature` (status) and `sensor.air_conditioner_outdoor_temperature_2` (the refrigerant circuit's ambient sensor) | |
+| Power and energy (the power query) | `sensor.air_conditioner_real_time_power` (W), `sensor.air_conditioner_total_energy_consumption`, `sensor.air_conditioner_current_energy_consumption` (kWh) | unique IDs `<appliance ID>_realtime_power` and so on; read every 30 s |
+| The compressor and the fans | `sensor.air_conditioner_compressor_frequency`, `_target_compressor_frequency`, `_compressor_current`, `_compressor_voltage`, `_compressor_power`, `_indoor_fan_speed`, `_target_indoor_fan_speed`, `_discharge_pipe_temperature`, `_indoor_coil_temperature` | |
+| Others | `binary_sensor.air_conditioner_full_dust`, `binary_sensor.air_conditioner_water_pump_running`, `button.air_conditioner_reset_filter_counters`, `switch.air_conditioner_auxiliary_heating`, `_prompt_tone`, `_screen_display`, `_self_clean`, `_smart_eye`; `sensor.air_conditioner_predicted_mean_vote` disabled by default | the client creates them for every air conditioner |
 
 The demo home's outdoor sensor is named `Balkon`: its entity is `sensor.balkon_temperature` (device
 `Balkon`, unique ID `cave_sim_outdoor_balkon_temperature`), which `sim/demo/heating.yaml` names as
@@ -288,6 +330,68 @@ it, or with a wrong one, the answer is error 401 with the challenge (`auth_type`
 While the device is not reachable (no power, no Wi-Fi) both paths close the connection without an
 answer, and an open WebSocket is closed at once.
 
+### Simulated PortaSplit (TCP port 6444, UDP port 6445, with a PortaSplit)
+
+What the unit speaks is what `midea-local` 15.2.1, the client of Home Assistant's Midea
+integration, sends and reads: Midea publishes no documentation of its local protocol, so the
+client's source is the reference, cited by file and function below. Each message is marked as
+**client** (read from the client: what it sends, and the offsets it reads a reply at), **reports**
+(issues and other projects that describe a real unit), or **assumed** (neither says; a
+`docs/hardware-acceptance.md` point records the real unit's messages to settle these).
+
+| Message | What the simulator does | Source |
+|---|---|---|
+| Discovery, UDP 6445 | A 72-byte V2 packet of type `0x1101` is answered with a version 3 reply: the 8370 header, a V2 packet whose AES-ECB part (the fixed key) carries the TCP port, the 32-character serial number with the model at 9 to 16, the Wi-Fi name `net_ac_XXXX`, the subtype and the MAC address. Sent to the sender, from the port it came to | client: `discover.py` (`BROADCAST_MSG`, `_parse_discover_response`, `_extract_subtype`, `_extract_mac`); the reply's layout beyond those offsets: assumed |
+| Handshake, TCP | An 8370 frame of type 0 with the 64-byte token is answered with type 1: 32 random bytes encrypted with the key (AES-CBC, zero IV) and their SHA-256; the session key is the random bytes XOR the key. A token other than the unit's is answered `ERROR` and the connection closed | client: `security.py` (`LocalSecurity.tcp_key`, `encode_8370`, `decode_8370`), `device.py` (`authenticate`); the `ERROR` answer: reports (midea-local's `AuthException` on a short reply) and assumed |
+| Encrypted frames | Type 6 from the client, type 3 back: AES-CBC with the session key, a SHA-256 signature, a counter; each carries one V2 packet (fixed-key AES-ECB, MD5 with the salt) with one appliance message (`AA` header, checksum; the body ends with a message ID and a CRC-8) | client: `security.py`, `device.py` (`send_message_v3`, `fetch_v2_message`), `message.py` (`MessageRequest`, `MessageBody`), `crc8.py` |
+| Heartbeat | The client's V2 packet of type `0x1001`, every 10 s, without a message, is answered with one of the same type, which the client reads and drops | client: `device.py` (`send_heartbeat`), `packet_builder.py` (`finalize`); the answer: assumed |
+| Appliance query `A0` | Answered with the message protocol version 3 in the header | client: `message.py` (`MessageQueryAppliance`, `MessageApplianceResponse`) |
+| Status `41 81` (C0) | Power, mode, target with its half degree, fan speed, swings, ECO, sleep, boost, comfort, frost protection, the unit's reading and the outdoor temperature | client: `devices/ac/message.py` (`MessageQuery`, `XC0MessageBody`) |
+| Group queries `41 21 01 4x` (C1) | Groups 0 (times), 1 (compressor, refrigerant circuit, outdoor), 2 (indoor fan), 3 (outdoor fan), 4 (energy and power), 5 (humidity: none), 7 (compressor power); the setting `groups` leaves some unanswered, which costs the client two 5 s timeouts each at every connection | client: `devices/ac/message.py` (`MessageGroupDataQuery`, `XC1MessageBody` and its sub-bodies); the values while the compressor runs: assumed |
+| Power query (group 4) | Total, operating and current energy in 0.01 kWh and the power in 0.1 W, as binary numbers or as BCD (`power_format`): `midea-local` reads binary for the model `00000Q16` and BCD for any other | client: `devices/ac/__init__.py` (`_active_power_analysis_method`), `XC144MessageBody`; which encoding a PortaSplit uses: assumed |
+| Capabilities `B5 01 00` | Modes (the B5 mode value of `modes`, or of `capability_modes`), half degrees, the target range in each mode, vertical swing, fan speeds, ECO and the rest | client: `devices/ac/message.py` (`MessageCapabilitiesQuery`, `XB5MessageBody`) |
+| Additional capabilities `B5 01 01 01` | An empty B5 reply | client; assumed |
+| New-protocol query `B1` | The outdoor silent mode (`0x00CD`) and the screen display (`0x0017`); the self-clean query gets an empty reply | client: `NewProtocolQuery`, `SelfCleanQuery`, `XBXMessageBody`; that the models 00000Q11, Q16 and Q18 report the display here: client (`devices/ac/__init__.py`, `_update_capabilities`) |
+| Set `40` (C0 back) | Power, mode, target, fan, swings, prompt tone, ECO, sleep, boost, comfort, frost protection, power saving; answered with the new status | client: `MessageGeneralSet`, `make_message_set` |
+| New-protocol set `B0` | The outdoor silent mode, the screen display and the prompt tone; answered with what was taken | client: `MessageNewProtocolSet`, `XBXMessageBody` |
+| Display toggle `41 ... 02` | Toggles the display; answered with the status | client: `MessageToggleDisplay` |
+| Pushed change (notify `A0`) | After a change at the remote, the panel or the app, every connection gets the new status unasked (`pushes`, default on); the outdoor silent mode is not in it | client: `devices/ac/message.py` (`MessageACResponse` for message type `0x05`); that the unit pushes: reports (Midea AC LAN's documentation of status updates) and assumed for the PortaSplit |
+
+The unit itself (`cave_sim.midea.unit.PortaSplit`, settings `UnitSettings`):
+
+- **Its own regulation:** in cool and dry it starts the compressor when its reading is half the
+  hysteresis (default 1 K) above the target and stops it half below, in heat the other way, in
+  auto either; fan only never runs the compressor. A stopped compressor starts again only after
+  `protection_delay` (180 s). The room loses `cooling_per_hour` (3 K/h, half in dry) while it
+  cools, gains `heating_per_hour` while it heats; the outdoor temperature warms the room through
+  the room model's losses. Assumed, as a typical inverter unit behaves.
+- **Its reading differs from the room's:** `reading_offset` (0 K), and `reading_offset_cooling`
+  (−1 K) more while it cools, because it sits near the floor where the cold air sinks. Reports.
+- **ECO** raises a cool target below 24 °C to 24 °C in what it reports and regulates on; **sleep**
+  shifts the target by 1 K after one hour and 2 K after two (up in cool, down in heat). The ECO
+  floor: reports (Midea's manuals); the sleep steps: assumed, the PortaSplit's manual not read.
+- **A target it is sent** is kept, rounded up to the whole degree (core issue 194444) or clamped
+  to `target_range` (`target_handling`). The capabilities report `target_range`, which Home
+  Assistant enforces, so clamping matters only for other clients.
+- **Variants:** `variant: portasplit` has auto, cool, dry, heat and fan only;
+  `portasplit_cool` the same without heat. `capability_modes` makes the capabilities leave out
+  modes the unit has (Midea AC LAN issue 1008).
+- **Energy:** `power_cooling` (900 W) while the compressor runs and `power_fan` (30 W) while the
+  unit is on, counted into the energy the power query reports. Assumed figures.
+
+Faults, through the control API or `SimulatedHome`:
+
+| Fault | Behaviour | Source |
+|---|---|---|
+| A change at the remote, panel or app | The state changes and is pushed; nothing arrives as a command | reports |
+| Water tank full | The compressor stops at once and the unit does nothing until the tank is emptied; it reports itself off (`tank_full_report: off`) or as before (`unchanged`), when only the power shows it | assumed: which of the two, and whether the unit reports the tank, is open (`docs/hardware-acceptance.md`) |
+| Power lost and back | Without power it answers nothing and leaves connections open; when power returns it is off (`after_power: off`) or as before (`restore`), and its old connections are gone | assumed |
+| Wi-Fi lost (`network: silent`) | Nothing answered, nothing closed: the client notices by its own timeouts, 12 read timeouts of 10 s, so about two minutes; back online, the old connections are gone | reports (midea-local's `RESPONSE_TIMEOUT`); the closing on return: assumed |
+| Connections refused (`refuse_for`) | Open connections are closed and new ones refused for the time given, then taken again | reports: the Midea Smart AC project's README describes units that drop the connection and refuse for a while |
+| Hourly drop (`hourly_drop`) | Off the Wi-Fi for `drop_duration` (60 s) every `drop_interval` (3600 s) | reports: units whose internet access is blocked |
+| Commands in quick succession (`lose_quick_commands`) | A command within `quick_window` (2 s) of the previous one is ignored without an answer | core issue 195799 |
+| Capabilities omitting modes (`capability_modes`) | The capability reply offers fewer modes than the unit has | Midea AC LAN issue 1008 |
+
 ### Control API (port 8481)
 
 Requests and responses are JSON. Unknown room or device: 404; invalid request: 400 with
@@ -321,6 +425,12 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/garage/shelly/wifi` | `{"connected": false}` | The Shelly loses the Wi-Fi: its connections close and none is accepted; it goes on switching and reading its input |
 | `POST /api/garage/shelly/power` | `{"on": false}` | The Shelly alone loses its power: its relay drops (no impulse); when it returns, `initial_state` sets the relay, which may be an impulse |
 | `POST /api/garage/shelly/drop-next-command` | `{"mode": "executed"}` | The next `Switch.Set` or `Switch.Toggle` meets a connection that drops: `executed` (carried out, the answer lost), `not_executed`, or `null` to disarm |
+| `GET /api/portasplit` | | The PortaSplit (see below); 404 in a home without one, as every `/api/portasplit` path |
+| `POST /api/portasplit/remote` | `{"power": true, "mode": "cool", "target": 22, "fan": "silent", "swing": "vertical", "preset": "eco", "out_silent": true}` | A change at the unit's remote, panel or app: any of the fields; Home Assistant sees it only as the unit's report. `mode` `off` switches it off |
+| `POST /api/portasplit/settings` | `{"pushes": false, "target_handling": "round_up", ...}` | Change the unit's behaviour, any key of `UnitSettings` (below) or `variant`; omitted keys stay. The capabilities change with it, read again at the client's next connection |
+| `POST /api/portasplit/tank` | `{"full": true}` | Fill the water tank (the unit stops) or empty it |
+| `POST /api/portasplit/power` | `{"on": false}` | Cut the unit's mains, or bring it back |
+| `POST /api/portasplit/network` | `{"network": "silent"}` or `{"refuse_for": 300}` | The unit's Wi-Fi: `online`, `silent` (gone without a word) or `refused` (connections closed and refused); or refuse for that many seconds and then take connections again |
 | `POST /api/garage/shelly/password` | `{"password": "..."}` | Set the device password, or remove it with `null`; Home Assistant's next call is refused and it asks for the password again |
 
 ### What the control API returns
@@ -386,6 +496,38 @@ a `POST /api/garage/...`:
 | `shelly.drop_next_command` | What is armed, or `null` |
 | `shelly_powered_by_opener` | As in the home description |
 
+`GET /api/portasplit`, and `portasplit` in `/api/state`:
+
+```json
+{"room": "bedroom", "power": true, "mode": "cool", "set_mode": "cool", "target": 22.0,
+ "reported_target": 22.0, "fan": "auto", "swing": "off", "preset": "none", "out_silent": false,
+ "screen_display": true, "reading": 25.4, "compressor": true, "compressor_mode": "cool",
+ "last_stop": null, "tank_full": false, "powered": true, "network": "online", "connections": 1,
+ "energy_kwh": 0.31, "power_w": 930.0,
+ "commands": [{"time": 1767225660.0, "kind": "set", "fields": {"power": true, "...": "..."}, "lost": false}],
+ "settings": {"modes": ["auto", "cool", "dry", "heat"], "capability_modes": null, "half_degree": true,
+              "target_range": [16.0, 30.0], "target_handling": "keep", "out_silent": true,
+              "after_power": "off", "tank_full_report": "off", "pushes": true,
+              "lose_quick_commands": false, "quick_window": 2.0, "protection_delay": 180.0,
+              "hysteresis": 1.0, "cooling_per_hour": 3.0, "heating_per_hour": 3.0,
+              "reading_offset": 0.0, "reading_offset_cooling": -1.0, "power_cooling": 900.0,
+              "power_fan": 30.0, "power_format": "binary", "groups": [0, 1, 2, 3, 4, 5, 7],
+              "hourly_drop": false, "drop_interval": 3600.0, "drop_duration": 60.0},
+ "device_id": 150673205697265, "model": "00000Q16", "subtype": 44204}
+```
+
+`mode` is `off` while the unit is off, `set_mode` the mode it keeps meanwhile; `reported_target` is
+the target after ECO and sleep; `reading` is the unit's own temperature; `commands` lists every
+command from a client (`set`, `new_protocol_set`, `toggle_display`) with what it carried and
+whether it was lost. The settings, in `home.yaml` under `portasplit.settings` too: `modes` (of
+`auto`, `cool`, `dry`, `heat`; or `variant`), `capability_modes`, `half_degree` (the
+capabilities' half degrees: Home Assistant's step 0.5 or 1), `target_range`, `target_handling`
+(`keep`, `round_up`, `clamp`), `out_silent` (has the outdoor silent mode), `after_power` (`off`,
+`restore`), `tank_full_report` (`off`, `unchanged`), `pushes`, `lose_quick_commands`,
+`quick_window`, `protection_delay`, `hysteresis`, `cooling_per_hour`, `heating_per_hour`,
+`reading_offset`, `reading_offset_cooling`, `power_cooling`, `power_fan`, `power_format`
+(`binary`, `bcd`), `groups`, `hourly_drop`, `drop_interval`, `drop_duration`.
+
 ### Renamed since the first version of this interface
 
 The first version of this pull request (before review) used other names. Nothing in `main` used
@@ -427,6 +569,9 @@ async def test_window_pause(hass, simulated_home, freezer):
 | Name | What it is |
 |---|---|
 | `simulated_home` (fixture) | `await simulated_home(home=DEMO_HOME, *, setup_fritzbox=True, setup_shelly=True)` returns a `SimulatedHomeHandle`; everything is stopped after the test. One per test. With a garage door whose Shelly is set up it also uses the test library's `mock_bluetooth` and `mock_async_zeroconf`. |
+| `SimulatedHomeHandle.midea_server`, `.midea_entry`, `async_setup_midea(**changes)`, `midea_input()`, `async_midea_flow(**changes)` | The simulated PortaSplit's server on 127.0.0.1 (its TCP port in `midea_server.port`), Home Assistant's config entry for it, and its set-up through the Midea integration's manual flow with what `midea_input()` gives (appliance ID, address, port, protocol 3, model, subtype, token, key), `changes` replacing any of them; `async_midea_flow` returns the flow's result whatever it is. `simulated_home(..., setup_midea=True)` sets it up at the start; by default it is not |
+| `midea_discovery(server, run_blocking)` | Let the unit answer discovery on UDP port 6445 while the `async with` body runs; the test processes take turns through a file lock, since every client sends to that one port |
+| `MIDEA_BROADCAST` | Where `midea-local`'s search of the whole network goes in these tests: `127.0.0.1` only (`midealocal.discover.enum_all_broadcast` is patched for a home with a PortaSplit) |
 | `SimulatedHomeHandle.shelly_port`, `.shelly_entry`, `async_setup_shelly(password=None)` | The simulated Shelly's port on 127.0.0.1, Home Assistant's config entry for it, and its set-up through the Shelly config flow (host and port, then the password if the device asks) |
 | `SimulatedHomeHandle.home` | The `SimulatedHome`: the control functions and the state, below |
 | `SimulatedHomeHandle.broker` | The in-process broker; `broker.messages("zigbee2mqtt/#")` lists what was published, `broker.retained` what is retained |
@@ -445,7 +590,12 @@ reach), and Home Assistant's `fritzbox` integration is set up through its config
 `pyfritzhome` talks real HTTP to it. The simulated Shelly serves HTTP and its WebSocket on
 `127.0.0.1` too, and Home Assistant's `shelly` integration is set up through its config flow, so
 `aioshelly` talks to it as to a device; Bluetooth and zeroconf, which the integration depends on,
-are the test library's mocks. The simulators run on Home Assistant's clock. On start, after
+are the test library's mocks. The simulated PortaSplit serves its TCP port on `127.0.0.1`, and
+Home Assistant's `midea` integration, with the real `midea-local`, is set up through its manual
+flow; its discovery needs the fixed UDP port 6445, held one test at a time
+(`midea_discovery`). `midea-local` keeps its time with the event loop's clock, which the `freezer`
+fixture freezes too, so its heartbeat, its 30 s query and its read timeouts move with
+`async_advance` like everything else. The simulators run on Home Assistant's clock. On start, after
 Home Assistant has processed discovery, every device's state (and the outdoor sensor's temperature)
 is published once more, which is what Zigbee2MQTT does 30 s after Home Assistant's birth message.
 
@@ -459,10 +609,13 @@ Control functions of `SimulatedHome` (the control API calls the same ones):
 `set_returns_on_feed(device_id, returns)`, and for the garage door `garage_remote()`,
 `configure_garage_door(locked=, contact=, travel_time=, opens_after_power_cut=)`,
 `set_opener_power(on)`, `configure_shelly(ShellySettings(...))`, `set_shelly_wifi(connected)`,
-`set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`;
-state: `device_state(device_id)`, `state()`, `garage_state()`, `outdoor_sensor_state()`, and the
-objects in `home.rooms`, `home.devices`, `home.zigbee.devices`, `home.fritzbox`, `home.shelly`,
-`home.garage_door`, `home.outdoor_sensor`. `republish_states()` publishes every state again, as
+`set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`, and
+for the PortaSplit `portasplit_remote(power=, mode=, target=, fan=, swing=, preset=, out_silent=)`,
+`configure_portasplit(settings)`, `set_portasplit_tank(full)`, `set_portasplit_power(on)`,
+`set_portasplit_network(network)`, `portasplit_refuse_for(seconds)`;
+state: `device_state(device_id)`, `state()`, `garage_state()`, `outdoor_sensor_state()`,
+`portasplit_state()`, and the objects in `home.rooms`, `home.devices`, `home.zigbee.devices`,
+`home.fritzbox`, `home.shelly`, `home.garage_door`, `home.outdoor_sensor`, `home.portasplit`. `republish_states()` publishes every state again, as
 after Home Assistant's birth message.
 
 ## Models, fixtures and recordings
@@ -545,6 +698,9 @@ device on the result.
 | RPC frames, authentication, notifications | The same documentation, `General/Authentication` (digest with SHA-256, user `admin`, realm the device ID, `ha2` of `dummy_method:dummy_uri`, the 401 challenge, what needs no authentication) and `General/Notifications` (`NotifyStatus`, `NotifyEvent` with `config_changed`, notifications only to a client that has sent a request with `src`) |
 | What the client sends and expects | `aioshelly` 14.0.1: `common.py` (`get_info`), `rpc_device/wsrpc.py` (frames, `AuthData`, the 401 handling), `rpc_device/device.py` (`initialize` and `_init_calls`, `switch_set`, `supports_scripts`, `poll`), `const.py` (`MODEL_1_G4`, firmware dates, timeouts, `WS_HEARTBEAT`) |
 | The outdoor sensor's discovery | Home Assistant 2026.11.3 `homeassistant/components/mqtt`: `schemas.py` (`default_entity_id`; `object_id` is no longer read, and discovery drops it), `entity.py` (`_init_entity_registry`: the entity ID from `default_entity_id`; `_message_callback` and `_attrs_have_changed`: a message is written to the state only when it changed something, or with `force_update`; `_set_entity_name`: no `name` and a device class give the name `Temperature`), `sensor.py` (`force_update`, default off) |
+| The PortaSplit's protocol | `midea-local` 15.2.1 (the version Home Assistant 2026.11.3's `midea/manifest.json` pins): `discover.py`, `security.py`, `device.py` (`connect`, `authenticate`, `refresh_status`, `_run`, `_read_loop`; `QUERY_TIMEOUT`, `SOCKET_TIMEOUT`, `RESPONSE_TIMEOUT`), `message.py`, `crc8.py`, `devices/ac/__init__.py` and `devices/ac/message.py`. Each message's source is in the table above |
+| What Home Assistant asks of the PortaSplit | Home Assistant 2026.11.3 `homeassistant/components/midea`: `config_flow.py` (`async_step_user` menu, `async_step_manually`, `_async_create_midea_entry`), `__init__.py` (`async_setup_entry`, `_async_discover_current_ip`), `climate.py`, `switch.py`, `sensor.py`, `entity.py` |
+| The PortaSplit's reported behaviour | Home Assistant core issues 194444 (a half degree taken as the whole degree above) and 195799 (a command in quick succession lost); Midea AC LAN issue 1008 (capabilities that leave out modes); the Midea Smart AC project's README (connections dropped and refused for a while) |
 | What Home Assistant asks of the Shelly | Home Assistant 2026.11.3 `homeassistant/components/shelly`: `manifest.json` (`aioshelly==14.0.1`; depends on `bluetooth`, `http`, `network`), `config_flow.py` (`async_step_user`, `user_manual`, `credentials`), `__init__.py` (`_async_setup_rpc_entry`), `coordinator.py` (`ShellyRpcCoordinator`: reconnect every `RPC_RECONNECT_INTERVAL` = 60 s and at once after a disconnect; a `config_changed` event reloads the entry after `ENTRY_RELOAD_COOLDOWN` = 60 s), `binary_sensor.py` and `utils.py` (`is_rpc_momentary_input`: no binary sensor for a `button` input), `event.py` (an event entity for it instead), `switch.py` |
 | The opener's sequence | Hörmann, "Anleitung für Montage, Betrieb und Wartung, Garagentor-Antrieb", TR10A039-F RE / 06.2010 (SupraMatic, series 2, internal receiver), sections 1.3 ("Impulsfolgesteuerung": "Bei jeder Tastenbetätigung wird das Tor entgegen der letzten Fahrtrichtung gestartet, oder eine Torfahrt wird gestoppt."), 3.1 (mechanical locks of the door out of service), 3.7.2 (external push-button, potential-free closing contacts in parallel), 6.3 and 8.3.1 (1st impulse to an end position, 2nd stop, 3rd the other way, 4th stop), 6.3.1 (thermal protection), 13.1 (run-time limit of about 60 s), 14.1 ("Kein Referenzpunkt", cause "Netzausfall"). The same sections in TR10A019-D RE / 07.2010 (series 2, external receiver), which hoermann.de serves |
 
@@ -736,6 +892,19 @@ The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
   does (with a shifted magnet a closed door is not detected; that it never reads closed by chance
   on the way is assumed), `stuck_closed` reads closed whatever the door does (concept section
   13.2).
+
+The simulated PortaSplit (`cave_sim.midea`):
+
+- Only what Home Assistant's Midea integration uses for an air conditioner exists: no cloud, no
+  version 1 or 2 units, no other appliance types, no Fahrenheit, no fresh air, no humidity sensor
+  (group 5 answers "none"), no breezeless or wind angles, no error codes. Every part marked
+  assumed in the tables above is open until the real unit's messages are recorded
+  (`docs/hardware-acceptance.md`).
+- The discovery reply comes from the port it was sent to; the TCP port it names is the one the
+  unit listens on. The integration's manual flow connects to the port typed in, not to the one in
+  the reply.
+- The room model knows one unit per home. The unit's figures (cooling rate, power, sleep steps)
+  are invented to make the room move plausibly, not measured.
 
 The outdoor temperature sensor (`cave_sim.outdoor`) stands for Met.no, which it is not like:
 

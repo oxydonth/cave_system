@@ -21,8 +21,10 @@ home's stack use the same ports and cannot run at the same time.
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switches that stand in for presence and for the phone's arrival and car
-   connection, and the Shelly integration for the simulated Shelly of the garage door, through
-   its config flow with the device's address and port.
+   connection, the Shelly integration for the simulated Shelly of the garage door, through
+   its config flow with the device's address and port, and the Midea integration for the
+   simulated PortaSplit, through its manual config flow with the unit's appliance ID, address,
+   port, token and key.
 
 Run again, it starts the demo afresh with the same state. ``cave demo down`` stops the demo's
 containers and keeps the state.
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import os
 from pathlib import Path
 from typing import Any
@@ -69,6 +72,21 @@ FRITZ_USER = "cave"
 CONTROL_API = "http://127.0.0.1:8481"
 # The simulated Shelly 1 Gen4 of the demo's garage door (concept section 4.1). It has no password.
 SHELLY = {"host": "127.0.0.1", "port": 8482}
+# The simulated PortaSplit (sim/demo/home.yaml, portasplit; concept section 4.1): what a person
+# types into the Midea integration's manual step. Invented values: the token and key are the
+# simulator's own and open nothing else.
+# The token and key are derived from the appliance ID as the simulator derives them when the
+# home description gives none (cave_sim.home, PortaSplitSpec); tests/demo checks that they agree.
+MIDEA_DEVICE_ID = 150673205697265
+MIDEA = {
+    "device_id": MIDEA_DEVICE_ID,
+    "host": "127.0.0.1",
+    "port": 6444,
+    "model": "00000Q16",
+    "subtype": 44204,
+    "token": hashlib.sha512(f"token:{MIDEA_DEVICE_ID}".encode()).hexdigest(),
+    "key": hashlib.sha256(f"key:{MIDEA_DEVICE_ID}".encode()).hexdigest(),
+}
 PRESENCE_SWITCH = ("input_boolean.demo_someone_home", "Demo: someone is home")
 # The garage door's arrival entity and its condition (sim/demo/garage.yaml).
 ARRIVAL_SWITCHES = (
@@ -225,6 +243,7 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
         {"entity_id": entity, "name": name} for entity, name in (PRESENCE_SWITCH, *ARRIVAL_SWITCHES)
     ]
     settings["shelly"] = dict(SHELLY)  # only the demo: a real home adds its Shelly in the UI
+    settings["midea"] = dict(MIDEA)  # only the demo: a real home adds its unit in the UI
     return settings
 
 

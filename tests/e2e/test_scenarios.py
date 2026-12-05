@@ -498,6 +498,55 @@ def test_the_demos_garage_door_opens_through_home_assistant(home: Home) -> None:
     assert sent(home) == (impulses + 1, commands + 2)
 
 
+# --- the air conditioner (work package 24) ------------------------------------------------------
+
+AIR_CONDITIONER = "climate.air_conditioner"
+
+
+def portasplit(home: Home) -> dict[str, Any]:
+    result: dict[str, Any] = home.stack.control("GET", "/api/portasplit")
+    return result
+
+
+def test_the_demos_portasplit_cools_the_bedroom_through_home_assistant(home: Home) -> None:
+    """The first run set up the simulated PortaSplit through the Midea integration, which found
+    it by discovery through Docker's published UDP port; a command through Home Assistant sets
+    the unit, its reply shows in Home Assistant, and the bedroom's temperature follows."""
+    entries = home.api.request("GET", "/api/config/config_entries/entry?domain=midea")
+    assert [(entry["title"], entry["state"]) for entry in entries] == [
+        ("Air Conditioner", "loaded")
+    ]
+    assert home.state(AIR_CONDITIONER)["state"] == "off"
+    assert portasplit(home)["connections"] == 1
+
+    def bedroom() -> float:
+        return float(home.stack.control("GET", "/api/state")["rooms"]["bedroom"]["temperature"])
+
+    try:
+        home.call(
+            "climate",
+            "set_temperature",
+            entity_id=AIR_CONDITIONER,
+            temperature=16,
+            hvac_mode="cool",
+        )
+        home.wait_until(
+            lambda: portasplit(home)["mode"] == "cool" and portasplit(home)["target"] == 16.0,
+            "the unit to cool to 16 °C",
+            10,
+        )
+        assert portasplit(home)["compressor"] is True
+        home.wait_until(
+            lambda: home.state(AIR_CONDITIONER)["state"] == "cool", "Home Assistant to show it", 10
+        )
+        # The room model takes a step a minute; cooling outweighs the bedroom's one radiator.
+        start = bedroom()
+        home.wait_until(lambda: bedroom() < start, "the bedroom to cool down", 180)
+    finally:
+        home.call("climate", "set_hvac_mode", entity_id=AIR_CONDITIONER, hvac_mode="off")
+        home.wait_until(lambda: portasplit(home)["mode"] == "off", "the unit off again", 10)
+
+
 def test_the_arrival_rule_opens_once_and_not_twice(home: Home) -> None:
     arrival = GARAGE.arrival
     assert arrival is not None

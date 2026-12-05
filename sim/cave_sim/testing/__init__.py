@@ -487,7 +487,7 @@ async def midea_discovery(
             await server.start_discovery(DISCOVERY_PORT)
             yield
         finally:
-            server.stop_discovery()
+            await server.stop_discovery()
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 

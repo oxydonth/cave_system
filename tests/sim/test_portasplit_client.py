@@ -22,6 +22,7 @@ from midealocal.devices.ac import DeviceHVACMode
 from midealocal.discover import discover
 
 from cave_sim.clock import ManualClock
+from cave_sim.midea.probe import ProbeError, probe
 from cave_sim.midea.server import Identity, MideaServer
 from cave_sim.midea.unit import PortaSplit, UnitSettings, UnitState, settings_from_dict
 from cave_sim.room import Room
@@ -355,3 +356,16 @@ async def test_the_power_query_carries_energy_and_power(
 
     assert device.attributes["total_energy_consumption"] == pytest.approx(12.34)
     assert device.attributes["realtime_power"] == pytest.approx(930.0)
+
+
+async def test_the_probe_finds_the_unit_as_the_client_does(rig: Rig) -> None:
+    # cave_sim.midea.probe, which the pipeline runs against the container's published port.
+    await rig.start()
+    async with midea_discovery(rig.server):
+        found = await asyncio.to_thread(probe, "127.0.0.1")
+    assert found == {"device_id": DEVICE_ID, "port": rig.server.port}
+
+    rig.unit.set_network("silent")
+    async with midea_discovery(rig.server):
+        with pytest.raises(ProbeError, match="no discovery reply"):
+            await asyncio.to_thread(probe, "127.0.0.1", 0.5)

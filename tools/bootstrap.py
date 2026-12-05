@@ -26,7 +26,8 @@ nothing and a run that was interrupted is completed by the next one:
    names one, with exactly the entity ID the room names. Then what only the demo asks for: the
    ``input_boolean`` that stands in for presence, and the simulated Shelly of the garage door
    through the Shelly integration's config flow (setting ``shelly``; a real home's Shelly is added
-   by its owner in the UI).
+   by its owner in the UI), and the simulated PortaSplit through the Midea integration's manual
+   config flow (setting ``midea``; a real home's unit is added by its owner in the UI).
 8. Met.no from ``CAVE_WEATHER_LOCATION`` (setting ``weather``, rounded; concept section 5.7): its
    own entry, titled ``cave_system Met.no``, through the integration's config flow, and its entity
    named ``weather.cave_outdoor``. A new location replaces the entry; without the setting, its own
@@ -202,6 +203,64 @@ class ShellyDevice:
 
 
 @dataclass(frozen=True)
+class MideaUnit:
+    """A Midea air conditioner to set up with Home Assistant's Midea integration by hand: only the
+    demo's simulated PortaSplit.
+
+    The manual step of the integration's config flow takes exactly these: the appliance ID, the
+    address and port, the protocol (3), the model and subtype, and the token and key, which are
+    secrets. A real home's unit is added by its owner in Home Assistant's UI; ``.env`` has no
+    setting for it, and ``cave bootstrap`` never passes one.
+    """
+
+    device_id: int
+    host: str
+    token: str
+    key: str
+    port: int = 6444
+    model: str = "Unknown"
+    subtype: int = 0
+
+
+def _midea_setting(raw: Any) -> MideaUnit:
+    def whole(value: Any, low: int, high: int) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+    def hex_digits(value: Any, length: int) -> bool:
+        return (
+            isinstance(value, str)
+            and len(value) == length
+            and all(c in "0123456789abcdefABCDEF" for c in value)
+        )
+
+    if not (
+        isinstance(raw, dict)
+        and set(raw) <= {"device_id", "host", "port", "token", "key", "model", "subtype"}
+        and whole(raw.get("device_id"), 1, 2**48 - 1)
+        and isinstance(raw.get("host"), str)
+        and raw["host"]
+        and whole(raw.get("port", 6444), 1, 65535)
+        and hex_digits(raw.get("token"), 128)
+        and hex_digits(raw.get("key"), 64)
+        and isinstance(raw.get("model", "Unknown"), str)
+        and whole(raw.get("subtype", 0), 0, 65535)
+    ):
+        raise BootstrapError(
+            "setting 'midea' must be an object with 'device_id', 'host', 'token' (128 hex "
+            "digits) and 'key' (64 hex digits), and optionally 'port', 'model' and 'subtype'"
+        )
+    return MideaUnit(
+        device_id=int(raw["device_id"]),
+        host=str(raw["host"]),
+        token=str(raw["token"]),
+        key=str(raw["key"]),
+        port=int(raw.get("port", 6444)),
+        model=str(raw.get("model", "Unknown")),
+        subtype=int(raw.get("subtype", 0)),
+    )
+
+
+@dataclass(frozen=True)
 class Weather:
     """A location for Met.no: latitude and longitude in degrees, the elevation in metres."""
 
@@ -298,6 +357,9 @@ class Settings:
     the demo's stand-in for presence."""
     shelly: ShellyDevice | None = None
     """A Shelly to set up through the Shelly integration's config flow; the demo's garage door."""
+    midea: MideaUnit | None = None
+    """A Midea air conditioner to set up through the Midea integration's manual config flow; the
+    demo's PortaSplit."""
     weather: Weather | None = None
     """Where Met.no is asked, rounded (``CAVE_WEATHER_LOCATION``); ``None``: no Met.no entry of
     the bootstrap's own, and an earlier one is removed."""
@@ -364,6 +426,8 @@ class Settings:
             optional["shelly"] = ShellyDevice(
                 str(shelly["host"]), int(shelly.get("port", 80)), shelly.get("password") or None
             )
+        if data.get("midea") is not None:
+            optional["midea"] = _midea_setting(data["midea"])
         if data.get("weather") is not None:
             optional["weather"] = _weather_setting(data["weather"])
         return cls(
@@ -382,7 +446,8 @@ class Settings:
     def secrets(self) -> list[str]:
         logins = [self.owner, self.mqtt, *([self.fritz] if self.fritz else [])]
         shelly = [self.shelly.password] if self.shelly and self.shelly.password else []
-        return [login.password for login in logins] + shelly
+        midea = [self.midea.token, self.midea.key] if self.midea else []
+        return [login.password for login in logins] + shelly + midea
 
     @property
     def fritz_url(self) -> str:
@@ -1584,6 +1649,57 @@ class Bootstrap:
             self.out.changed(f"set up the Shelly at {where} ({result.get('title')})")
         await self.wait_loaded(token, "shelly")
 
+    async def ensure_midea(self, token: str) -> None:
+        """The Midea unit of the settings (the demo's PortaSplit), through the Midea config flow.
+
+        The flow is the one a person goes through in the UI (midea/config_flow.py): its menu's
+        "manually", then the unit's appliance ID, address, port, protocol, model, subtype, token
+        and key. The flow discovers the unit at the address (UDP port 6445) and connects to it
+        before it creates the entry. An entry for the same appliance ID is taken for set up and
+        waited for until it is loaded; the flow itself aborts with "already_configured" for one
+        it finds that way (its unique ID is the appliance ID).
+        """
+        unit = self.settings.midea
+        if unit is None:
+            return
+        where = f"{unit.host}:{unit.port}"
+        for entry in await self.entries(token, "midea"):
+            if entry.get("source") == "ignore":
+                continue
+            data = self.stored_entry_data(str(entry["entry_id"]))
+            if data is not None and data.get("device_id") == unit.device_id:
+                await self.wait_loaded(token, "midea")
+                self.out.unchanged(f"the Midea unit at {where} is set up ({entry.get('title')})")
+                return
+        manually = {
+            "device_id": unit.device_id,
+            "type": 0xAC,
+            "ip_address": unit.host,
+            "port": unit.port,
+            "protocol": 3,
+            "model": unit.model,
+            "subtype": unit.subtype,
+            "token": unit.token,
+            "key": unit.key,
+        }
+        try:
+            result = await self.run_flow(
+                token,
+                "midea",
+                {"manually": manually},
+                {"user": "manually"},
+                success=("already_configured",),
+            )
+        except FlowError as error:
+            raise BootstrapError(
+                f"the Midea unit at {where} could not be set up: {error}"
+            ) from error
+        if result.get("type") == "abort":
+            self.out.unchanged(f"the Midea unit at {where} is set up")
+        else:
+            self.out.changed(f"set up the Midea unit at {where} ({result.get('title')})")
+        await self.wait_loaded(token, "midea")
+
     async def finish_switch(
         self, ws: WebSocket, token: str, entity_id: str, item: Mapping[str, Any], name: str
     ) -> None:
@@ -1868,6 +1984,7 @@ class Bootstrap:
                 await self.ensure_schedules(ws, session.access_token)
                 await self.ensure_switches(ws, session.access_token)
                 await self.ensure_shelly(session.access_token)
+                await self.ensure_midea(session.access_token)
                 await self.remove_onboarding_integrations(session.access_token, onboarded_now)
                 await self.remove_onboarding_areas(ws)
                 await self.ensure_weather(ws, session.access_token)

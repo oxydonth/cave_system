@@ -151,6 +151,11 @@ class _DiscoveryProtocol(asyncio.DatagramProtocol):
     def __init__(self, server: MideaServer) -> None:
         self._server = server
         self._transport: asyncio.DatagramTransport | None = None
+        self.closed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if not self.closed.done():
+            self.closed.set_result(None)
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         if not isinstance(transport, asyncio.DatagramTransport):
@@ -194,6 +199,7 @@ class MideaServer:
         """How many handshakes came with a token other than the unit's."""
         self._server: asyncio.Server | None = None
         self._discovery: asyncio.DatagramTransport | None = None
+        self._discovery_protocol: _DiscoveryProtocol | None = None
         self._relisten: asyncio.Task[None] | None = None
         unit.on_network_change = self._network_changed
 
@@ -225,17 +231,21 @@ class MideaServer:
         if self._discovery is not None:
             return
         loop = asyncio.get_running_loop()
-        transport, _ = await loop.create_datagram_endpoint(
+        transport, protocol = await loop.create_datagram_endpoint(
             lambda: _DiscoveryProtocol(self), local_addr=(self.discovery_host, port)
         )
         self.discovery_port = port
         self._discovery = transport
+        self._discovery_protocol = protocol
 
-    def stop_discovery(self) -> None:
-        """Stop answering discovery and free its port."""
-        if self._discovery is not None:
-            self._discovery.close()
-            self._discovery = None
+    async def stop_discovery(self) -> None:
+        """Stop answering discovery, and return once its port is free."""
+        transport, self._discovery = self._discovery, None
+        protocol, self._discovery_protocol = self._discovery_protocol, None
+        if transport is not None:
+            transport.close()
+        if protocol is not None:
+            await protocol.closed
 
     async def _listen(self) -> None:
         if self._server is not None:
@@ -274,7 +284,7 @@ class MideaServer:
         """Close everything."""
         if self._relisten is not None:
             await asyncio.shield(self._relisten)
-        self.stop_discovery()
+        await self.stop_discovery()
         server, self._server = self._server, None
         if server is not None:
             server.close()

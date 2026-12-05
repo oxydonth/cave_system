@@ -80,12 +80,16 @@ garage_door:
 outdoor_sensor:
   name: Balkon
 # The air conditioner (concept section 14): a Midea PortaSplit in the bedroom, off at the start.
-# Its appliance ID, MAC address, token and key are derived from the room (cave_sim.home,
-# PortaSplitSpec) and invented; the demo's first run hands them to the Midea integration. The
-# integration's entity IDs follow from the config entry's title (climate.air_conditioner and the
-# others in sim/README.md), not from anything here.
+# Its appliance ID and MAC address are invented (02 marks a locally administered MAC address);
+# its token and key are derived from the appliance ID (cave_sim.home, PortaSplitSpec). `./cave
+# demo` hands the same values to the Midea integration's manual config flow (MIDEA in
+# ops/cave_ops/commands/demo.py, which derives the token and key the same way; change them only
+# together). The integration's entity IDs follow from the config entry's title
+# (climate.air_conditioner and the others in sim/README.md), not from anything here.
 portasplit:
   room: bedroom
+  device_id: 150673205697265
+  mac: "02239F34E03E"
   power: false
   mode: cool
   target: 24
