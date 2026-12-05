@@ -84,7 +84,7 @@ jobs:
 
       # pytest and aiohttp for tests/e2e. The version equals UV_VERSION in ci.yml; a reusable
       # workflow does not see that file's env.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.12"
           enable-cache: true
@@ -220,7 +220,7 @@ jobs:
       - name: The images the runner brought, which the processor check leaves out
         run: docker image ls --quiet --no-trunc | sort -u > "${RUNNER_TEMP}/images-before"
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.12"
           enable-cache: true
