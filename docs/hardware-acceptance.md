@@ -18,18 +18,20 @@ a day.
 If your home has FRITZ!Smart Thermo 302 and nothing else (no coordinator, no Zigbee sensor or
 contact), this is the list, in the order of the day the thermostats arrive. The points that need a
 Zigbee device do not apply; the room is described with
-[the example for such a home](pairing.md#a-home-with-fritz-thermostats-only).
+[the example for such a home](pairing.md#a-home-with-fritz-thermostats-only). FRITZ!Smart Control
+440 room sensors and 350 window contacts add point 1.9, on the day they arrive.
 
 | Order | Point | For you | Write down |
 |---|---|---|---|
 | 1 | [Before you start](#before-you-start) | Yes, with one FRITZ! room as the trial room. Check also that `./cave bootstrap` ended without "FRITZ!SmartHome is not set up"; a line saying that presence is not set up is fine for now, point 4 is about it | The `device-check` output |
 | 2 | [1.1 When the FRITZ!Box reports a new setpoint](#11-when-the-fritzbox-reports-a-new-setpoint) | Yes | Report time, valve time |
-| 3 | [1.2 Its own window detection](#12-what-the-fritzbox-reports-during-its-own-window-detection) | Yes, and it matters more: in your rooms it is the only window pause | Unchanged or off; whether it flaps |
+| 3 | [1.2 Its own window detection](#12-what-the-fritzbox-reports-during-its-own-window-detection) | Yes, and it matters more: in a room without a FRITZ!Smart Control 350 it is the only window pause | Unchanged or off; whether it flaps |
 | 4 | [4. Presence through the FRITZ!Box](#4-presence-through-the-fritzbox) | Yes, if you want the setback while nobody is home | How long leaving and returning take |
 | 5 | [1.6 The server's absence](#16-the-servers-absence) | Yes | What the thermostats did |
 | 6 | [1.3 A neutral FRITZ!Box timetable](#13-a-neutral-fritzbox-timetable) | Yes, over the first day and night | Neutral, or the time it changed |
 | 7 | [1.8 The FRITZ!Box restarting](#18-the-fritzbox-restarting) | Yes, at the next FRITZ!OS update, or when you restart the box anyway | How long the thermostats were unavailable |
 | 8 | [6. The server](#6-the-server) | Yes, as for any home | As there |
+| 9 | [1.9 The FRITZ! room sensor and window contact](#19-the-fritz-room-sensor-and-window-contact) | Yes, once you have a FRITZ!Smart Control 440 or 350 | Alarm on when open; delays; the offset |
 | — | 1.4, 1.5 (Sonoff), 1.7 (a room sensor), 2 (Zigbee range), 3 (the coordinator), 5 (recording Zigbee devices) | No: you have none of these | — |
 
 What such a home does without (a room sensor, humidity warnings, a window pause from a contact) is in
@@ -99,15 +101,22 @@ box may then show the target unchanged, or as OFF. The simulator plays both.
 - **Do with it.** Unchanged: nothing. Shown as `off`: the controller takes it for a mode changed by
   hand and puts the thermostat back to heat, which is a command to the thermostat every time the
   detection fires, up to 20 an hour before it holds back. If the room's problem sensor then comes on
-  or the thermostat keeps flapping, report the behaviour as an issue, and then it depends on the room:
-  - **A room with a window contact:** switch the thermostat's own window detection off in its
-    profile in the FRITZ!Box. The room's window contact pauses the heating anyway.
-  - **A room without a window contact** (a home with FRITZ! thermostats only): the thermostat's own
-    detection is that room's only window pause, so switching it off means that nothing stops the
-    heating while you air. Leave it on unless the flapping is worse than that; if it has to go,
-    [pairing.md](pairing.md#the-window-pause-without-a-window-contact) says what is left. Do not
-    list `binary_sensor.<name>_open_window_detected` under `windows:` instead; the same section
-    says why.
+  or the thermostat keeps flapping, report the behaviour as an issue. The detection cannot be
+  switched off: AVM's knowledge base article 3391 ("Fenster-auf-Erkennung für
+  FRITZ!-Heizkörperregler nutzen", read on 5 December 2026) says it is always on, for every
+  thermostat, and offers only its sensitivity and how long the valve stays closed
+  ([pairing.md](pairing.md#the-window-pause-without-a-window-contact) has the labels). An earlier
+  version of this point said to switch it off in a room with a window contact; the box does not
+  offer that. So:
+  - **It fires without an open window, or flaps:** set its sensitivity to `niedrig` (a fall of
+    1.9 °C within 2 minutes), and see whether that is enough.
+  - **A room with a window contact** (Zigbee, or a FRITZ!Smart Control 350): the contact pauses
+    the heating anyway, so `niedrig` costs nothing there. Do not link a 350 to the thermostat in
+    the FRITZ!Box ([pairing.md](pairing.md#with-a-fritz-room-sensor-and-window-contacts) says why).
+  - **A room without a window contact:** the thermostat's own detection is that room's only window
+    pause, so keep it as sensitive as the room allows. Do not list
+    `binary_sensor.<name>_open_window_detected` under `windows:` instead;
+    [pairing.md](pairing.md#the-window-pause-without-a-window-contact) says why.
 
 ### 1.3 A neutral FRITZ!Box timetable
 
@@ -250,6 +259,51 @@ after.
   once its thermostat is back. Report a state other than `setup_retry` as an issue, with the times;
   so is a thermostat that comes back with another target that the controller does not correct
   within its 20 minutes.
+
+### 1.9 The FRITZ! room sensor and window contact
+
+The fake FRITZ!Box plays the FRITZ!Smart Control 440 and 350 from FRITZ!'s interface document, the
+client library and one real 350 in Home Assistant's issue tracker (`sim/README.md` lists what is
+assumed). Four things are not confirmed without real devices (concept section 12):
+
+1. that the 350's alarm, `binary_sensor.<name>_alarm`, is on while the window is open and off
+   while it is closed (FRITZ!'s document does not say which state is open);
+2. how long an opened or closed window takes to reach Home Assistant: the integration asks the box
+   every 30 seconds, so up to about 30 seconds if the 350 tells the box at once;
+3. how long a 440 or 350 that has stopped answering (batteries out, out of reach) stays present in
+   the box, so that its entities stay available in Home Assistant;
+4. how the box's automatic offset behaves (pairing.md,
+   [with a FRITZ! room sensor](pairing.md#with-a-fritz-room-sensor-and-window-contacts)): how often
+   and in which steps it changes the thermostat's offset, and whether the thermostat reports its
+   reading with the offset (`climate.<name>`'s current temperature near the 440's) or without it.
+   The simulator changes it at each of its steps, in 0.5 °C steps, and reports the reading with it.
+
+- **Observe.** (1) and (2): with the room heating, open the window with the 350 and watch
+  `binary_sensor.<name>_alarm` and `binary_sensor.cave_<room>_window_open` in the **History**: note
+  the seconds from opening to the alarm turning on, and from closing to it turning off; the pause
+  follows a minute and two minutes later. Do it three times. (3): take the batteries out of the 350
+  while the window is closed, and note after how long its alarm shows `unavailable`; put them back
+  and note how long until it is `off` again. The same with the 440 and
+  `sensor.<name>_temperature`; while the 440 is away the room shows its thermostat's reading.
+  (4): before enabling the automatic offset, note the thermostat's and the 440's readings for an
+  hour; enable it, and for a day watch the **History** of `climate.<name>` (its current
+  temperature) beside `sensor.<name>_temperature` of the 440, and the offset in the thermostat's
+  profile in the FRITZ!Box now and then. Note whether the room (the 440) still stays below its
+  target while the radiator is hot, and whether `binary_sensor.<name>_open_window_detected`
+  turns on when the offset changes, with no window opened. `sensor.cave_<room>_reason` must not
+  show `override` through any of it.
+- **Result:** alarm on when open: yes / no; open ______ s, closed ______ s; 350 unavailable after
+  ______ , back after ______ ; 440 unavailable after ______ ; the offset changed every ______ in
+  steps of ______ ; the thermostat reports with the offset: yes / no; below target while the
+  radiator is hot: yes / no, by ______ ; window detection on an offset change: yes / no;
+  `override` seen: yes / no.
+- **Do with it.** The alarm the other way round (on while closed) is a defect in the fake box and
+  in this guide: report it as an issue at once, and until it is fixed do not list the 350 under
+  `windows:`. Delays of more than a minute, a device that stays available for hours after it
+  stopped answering, an offset that does not follow the 440, a room that stays clearly below its
+  target with it, an offset change that sets off the window detection (meanwhile set its
+  sensitivity to `niedrig`, point 1.2), or `override` without a hand at the thermostat: report each as an issue with the numbers, so that the fake FRITZ!Box and
+  concept section 12 say what the real one does. Everything as expected: nothing to change.
 
 ## 2. Radio range
 

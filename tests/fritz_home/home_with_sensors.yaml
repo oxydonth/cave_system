@@ -1,0 +1,44 @@
+# The simulated home behind tests/fritz_home/test_sensors.py (work package 19): the home of
+# home.yaml with a FRITZ!Smart Control 440 and a FRITZ!Smart Control 350 in the living room and a
+# 350 in the bedroom, all on the same fake FRITZ!Box. The living room's thermostat sits in a cove
+# and reads 1.5 K high by itself (sensor_bias); the box corrects it from the 440 (external_sensor,
+# its automatic offset). The device names give the entity IDs heating_with_sensors.yaml names.
+outdoor_temperature: 5.0
+fritzbox:
+  report_delay: 0
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    temperature: 19.0
+    humidity: 50
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Wohnzimmer Heizung
+        ain: "13979 0000011"
+        external_sensor: Wohnzimmer
+        sensor_bias: 1.5
+      - model: "FRITZ!Smart Control 440"
+        name: Wohnzimmer
+        ain: "13979 0000021"
+      - model: "FRITZ!Smart Control 350"
+        name: Wohnzimmer Fenster
+        ain: "13979 0000022"
+  - id: bedroom
+    name: Schlafzimmer
+    temperature: 18.0
+    humidity: 50
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Schlafzimmer Heizung
+        ain: "13979 0000012"
+      - model: "FRITZ!Smart Control 350"
+        name: Schlafzimmer Fenster
+        ain: "13979 0000023"
+  - id: bathroom
+    name: Bad
+    temperature: 20.0
+    humidity: 60
+    devices:
+      - model: "FRITZ!Smart Thermo 302"
+        name: Bad Heizung
+        ain: "13979 0000013"

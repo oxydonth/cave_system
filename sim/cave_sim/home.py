@@ -19,10 +19,17 @@
         loss_per_hour: 0.1
         window_loss_per_hour: 2.0
         devices:
-          - model: TRV-ZBT            # a Zigbee model, or "FRITZ!Smart Thermo 302"
+          - model: TRV-ZBT            # a Zigbee model, "FRITZ!Smart Thermo 302", "FRITZ!Smart
+                                      # Control 440" (room sensor) or "FRITZ!Smart Control 350"
+                                      # (window contact)
             name: Wohnzimmer Heizung Fenster   # Zigbee2MQTT friendly name or FRITZ! device name
             ieee: "0x..."             # optional, Zigbee only; derived from the name otherwise
             ain: "13979 0000001"      # optional, FRITZ! only; derived from the name otherwise
+            external_sensor: Wohnzimmer  # optional, FRITZ!Smart Thermo 302 only: the name of a
+                                      # FRITZ!Smart Control 440 in this room, for the box's
+                                      # automatic offset (cave_sim.fritz.box)
+            sensor_bias: 1.5          # optional, FRITZ!Smart Thermo 302 only: K its own sensor
+                                      # reads above the room besides the radiator's warmth
 
     garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann SupraMatic E series 2
       name: Garage                    # the Shelly's device name; the entity IDs follow it
@@ -72,6 +79,9 @@ from cave_sim.shelly.door import (
 from cave_sim.zigbee.models import MODELS
 
 FRITZ_THERMO_302: Final = "FRITZ!Smart Thermo 302"
+FRITZ_CONTROL_440: Final = "FRITZ!Smart Control 440"
+FRITZ_CONTROL_350: Final = "FRITZ!Smart Control 350"
+FRITZ_MODELS: Final = (FRITZ_THERMO_302, FRITZ_CONTROL_440, FRITZ_CONTROL_350)
 
 type Family = Literal["zigbee", "fritz"]
 type WindowTarget = Literal["unchanged", "off"]
@@ -109,11 +119,16 @@ class DeviceSpec:
     name: str
     ieee: str = ""
     ain: str = ""
+    # FRITZ!Smart Thermo 302 only: the name of the FRITZ!Smart Control 440 in its room that the
+    # box's automatic offset uses, and how much its own sensor reads above the room besides the
+    # radiator's warmth (K).
+    external_sensor: str = ""
+    sensor_bias: float = 0.0
 
     @property
     def family(self) -> Family:
         """``zigbee`` for the Zigbee2MQTT stand-in, ``fritz`` for the fake FRITZ!Box."""
-        return "fritz" if self.model == FRITZ_THERMO_302 else "zigbee"
+        return "fritz" if self.model in FRITZ_MODELS else "zigbee"
 
     @property
     def device_id(self) -> str:
@@ -234,18 +249,27 @@ def _mapping(value: Any, where: str) -> dict[str, Any]:
 
 def _parse_device(raw: Any, where: str) -> DeviceSpec:
     data = _mapping(raw, where)
-    unknown = set(data) - {"model", "name", "ieee", "ain"}
+    unknown = set(data) - {"model", "name", "ieee", "ain", "external_sensor", "sensor_bias"}
     if unknown:
         raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
     model = _string(data.get("model"), f"{where}.model")
-    if model != FRITZ_THERMO_302 and model not in MODELS:
-        known = ", ".join([*MODELS, FRITZ_THERMO_302])
+    if model not in FRITZ_MODELS and model not in MODELS:
+        known = ", ".join([*MODELS, *FRITZ_MODELS])
         raise HomeError(f"{where}.model: {model!r} is not simulated; known models: {known}")
+    for key in ("external_sensor", "sensor_bias"):
+        if key in data and model != FRITZ_THERMO_302:
+            raise HomeError(f"{where}.{key}: only for a {FRITZ_THERMO_302}")
     spec = DeviceSpec(
         model=model,
         name=_string(data.get("name"), f"{where}.name"),
         ieee=str(data.get("ieee", "")),
         ain=str(data.get("ain", "")),
+        external_sensor=(
+            _string(data["external_sensor"], f"{where}.external_sensor")
+            if "external_sensor" in data
+            else ""
+        ),
+        sensor_bias=_number(data.get("sensor_bias", 0.0), f"{where}.sensor_bias"),
     )
     if spec.ieee and not re.fullmatch(r"0x[0-9a-f]{16}", spec.ieee):
         raise HomeError(f"{where}.ieee: expected 0x and 16 lower-case hex digits")
@@ -286,16 +310,24 @@ def _parse_room(raw: Any, where: str) -> RoomSpec:
     devices_raw = data.get("devices", [])
     if not isinstance(devices_raw, list):
         raise HomeError(f"{where}.devices: expected a list")
+    devices = tuple(
+        _parse_device(device, f"{where}.devices[{index}]")
+        for index, device in enumerate(devices_raw)
+    )
+    room_sensors = {device.name for device in devices if device.model == FRITZ_CONTROL_440}
+    for index, device in enumerate(devices):
+        if device.external_sensor and device.external_sensor not in room_sensors:
+            raise HomeError(
+                f"{where}.devices[{index}].external_sensor: {device.external_sensor!r} is not "
+                f"the name of a {FRITZ_CONTROL_440} in this room"
+            )
     return RoomSpec(
         room_id=room_id,
         name=_string(data.get("name", room_id), f"{where}.name"),
         temperature=_number(data.get("temperature", 19.0), f"{where}.temperature"),
         humidity=_number(data.get("humidity", 50.0), f"{where}.humidity"),
         parameters=parameters,
-        devices=tuple(
-            _parse_device(device, f"{where}.devices[{index}]")
-            for index, device in enumerate(devices_raw)
-        ),
+        devices=devices,
     )
 
 

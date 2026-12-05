@@ -10,7 +10,7 @@ from aiohttp import ClientSession, web
 from cave_sim import control_api
 from cave_sim.clock import ManualClock
 from cave_sim.fritz.box import Session
-from cave_sim.home import load_home
+from cave_sim.home import load_home, parse_home
 from cave_sim.mqtt import InMemoryBroker
 from cave_sim.runtime import SimulatedHome
 from cave_sim.testing import DEMO_HOME
@@ -262,4 +262,82 @@ async def test_health_needs_a_started_home_and_a_broker_connection(socket_enable
             async with session.get(url) as response:
                 assert response.status == 200
     finally:
+        await runner.cleanup()
+
+
+async def test_the_fritz_room_sensor_and_window_contact(socket_enabled: None) -> None:
+    """Work package 19: the existing calls reach a FRITZ!Smart Control 440 and 350, and a
+    thermostat shows the box's automatic offset."""
+    spec = parse_home(
+        {
+            "rooms": [
+                {
+                    "id": "living_room",
+                    "temperature": 20.0,
+                    "humidity": 55,
+                    "devices": [
+                        {
+                            "model": "FRITZ!Smart Thermo 302",
+                            "name": "Wohnzimmer Heizung",
+                            "external_sensor": "Wohnzimmer",
+                            "sensor_bias": 1.5,
+                        },
+                        {"model": "FRITZ!Smart Control 440", "name": "Wohnzimmer"},
+                        {"model": "FRITZ!Smart Control 350", "name": "Wohnzimmer Fenster"},
+                    ],
+                }
+            ]
+        }
+    )
+    broker = InMemoryBroker()
+    home = SimulatedHome(
+        spec, ManualClock(), broker.client("sim"), fritz_username="u", fritz_password="p"
+    )
+    home.start()
+    runner = web.AppRunner(control_api.create_app(home))
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 0).start()
+    api = Api(home, broker, f"http://127.0.0.1:{runner.addresses[0][1]}")
+    try:
+        _, state = await api.get("/api/state")
+        sensor = state["devices"]["wohnzimmer"]
+        assert (sensor["family"], sensor["model"]) == ("fritz", "FRITZ!Smart Control 440")
+        assert sensor["state"] == {
+            "battery": 100,
+            "battery_low": False,
+            "temperature": 20.0,
+            "humidity": 55,
+        }
+        thermostat = state["devices"]["wohnzimmer_heizung"]["state"]
+        assert (thermostat["offset"], thermostat["external_sensor"]) == (-1.5, "wohnzimmer")
+        assert thermostat["temperature"] == 20.0
+
+        status, contact = await api.post("/api/devices/wohnzimmer_fenster/window", {"open": True})
+        assert status == 200
+        assert contact["unit_ain"] == contact["ain"] + "-1"
+        assert contact["state"]["window_open"] is True
+        assert contact["state"]["reported_open"] is True
+        assert home.rooms["living_room"].open_windows() == 1
+
+        path = "/api/devices/wohnzimmer_fenster/availability"
+        _, contact = await api.post(path, {"online": False})
+        assert contact["available"] is False
+        _, contact = await api.post("/api/devices/wohnzimmer_fenster/window", {"open": False})
+        assert contact["state"] == {
+            "battery": 100,
+            "battery_low": False,
+            "window_open": False,
+            "reported_open": True,
+        }, "the box learns nothing while the contact is out of reach"
+        _, contact = await api.post(path, {"online": True})
+        assert contact["state"]["reported_open"] is False
+
+        _, sensor = await api.post("/api/devices/wohnzimmer/battery", {"level": 10, "low": True})
+        assert (sensor["state"]["battery"], sensor["state"]["battery_low"]) == (10, True)
+        _, sensor = await api.post("/api/devices/wohnzimmer/availability", {"online": False})
+        assert sensor["available"] is False
+        status, error = await api.post("/api/devices/wohnzimmer/window", {"open": True})
+        assert status == 400, error
+    finally:
+        await api.session.close()
         await runner.cleanup()
