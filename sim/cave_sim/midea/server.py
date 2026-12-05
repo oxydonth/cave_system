@@ -288,6 +288,9 @@ class MideaServer:
         server, self._server = self._server, None
         if server is not None:
             server.close()
+            # Also a connection accepted whose protocol has not started yet, which is in no list
+            # of ours: wait_closed waits for every connection of the server.
+            server.abort_clients()
         for transport in list(self.transports):
             transport.abort()
         if server is not None:

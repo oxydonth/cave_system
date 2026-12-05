@@ -45,6 +45,15 @@ def read_reply(reply: bytes) -> dict[str, int]:
     }
 
 
+def accept_reply(reply: bytes, sender: str, address: str) -> dict[str, int]:
+    """What :func:`read_reply` reads, if the reply came from ``address``, the address the request
+    went to; the integration takes the unit's address from the sender, so a reply from anywhere
+    else finds no unit at ``address``."""
+    if sender != address:
+        raise ProbeError(f"the reply came from {sender}, not from {address}")
+    return read_reply(reply)
+
+
 def probe(host: str, timeout: float = TIMEOUT) -> dict[str, int]:
     """Discover the unit at ``host``; raise :class:`ProbeError` unless it answers from there."""
     address = socket.gethostbyname(host)
@@ -57,9 +66,7 @@ def probe(host: str, timeout: float = TIMEOUT) -> dict[str, int]:
                 reply, (sender, _port) = sock.recvfrom(512)
             except TimeoutError:
                 break
-            if sender != address:
-                raise ProbeError(f"the reply came from {sender}, not from {address}")
-            return read_reply(reply)
+            return accept_reply(reply, sender, address)
     raise ProbeError(f"no discovery reply from {address} within {timeout:.0f} s")
 
 

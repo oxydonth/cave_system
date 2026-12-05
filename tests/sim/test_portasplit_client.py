@@ -22,7 +22,7 @@ from midealocal.devices.ac import DeviceHVACMode
 from midealocal.discover import discover
 
 from cave_sim.clock import ManualClock
-from cave_sim.midea.probe import ProbeError, probe
+from cave_sim.midea.probe import ProbeError, accept_reply, probe
 from cave_sim.midea.server import Identity, MideaServer
 from cave_sim.midea.unit import PortaSplit, UnitSettings, UnitState, settings_from_dict
 from cave_sim.room import Room
@@ -369,3 +369,14 @@ async def test_the_probe_finds_the_unit_as_the_client_does(rig: Rig) -> None:
     async with midea_discovery(rig.server):
         with pytest.raises(ProbeError, match="no discovery reply"):
             await asyncio.to_thread(probe, "127.0.0.1", 0.5)
+
+
+def test_the_probe_refuses_a_reply_from_another_address() -> None:
+    # The integration looks for the unit at the reply's sender: a reply that Docker forwards from
+    # another address (the container's, say) finds no unit at 127.0.0.1.
+    room = Room("bedroom", "Schlafzimmer", 27.0, 50.0)
+    unit = PortaSplit(ManualClock(), room, outdoor_temperature=lambda: 30.0)
+    reply = MideaServer(unit, IDENTITY, port=6444).discovery_reply()
+    assert accept_reply(reply, "127.0.0.1", "127.0.0.1") == {"device_id": DEVICE_ID, "port": 6444}
+    with pytest.raises(ProbeError, match=r"came from 172\.17\.0\.2, not from 127\.0\.0\.1"):
+        accept_reply(reply, "172.17.0.2", "127.0.0.1")
