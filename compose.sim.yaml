@@ -4,9 +4,12 @@
 #   docker compose -f compose.yaml -f compose.sim.yaml up -d
 #
 # Home Assistant runs on the host network and reaches the fake FRITZ!Box at http://127.0.0.1:8480,
-# the control API at http://127.0.0.1:8481 and the simulated Shelly of the garage door at
-# 127.0.0.1:8482 (concept section 4.1); the simulator reaches the
-# broker over the Compose network as "mosquitto". The variables come from .env (concept section
+# the control API at http://127.0.0.1:8481, the simulated Shelly of the garage door at
+# 127.0.0.1:8482 and the simulated PortaSplit at 127.0.0.1:6444, whose discovery answers on UDP
+# port 6445 (concept section 4.1); the simulator reaches the broker over the Compose network as
+# "mosquitto". Midea discovery replies to the sender: Docker's published UDP port carries the
+# reply back, so that it comes from 127.0.0.1 as the integration expects (the pipeline's e2e job
+# proves it). The variables come from .env (concept section
 # 4.2): the broker login, and the FRITZ! login the fake box accepts, which bootstrap uses too.
 # The simulator's own variables are documented in sim/README.md.
 services:
@@ -27,6 +30,8 @@ services:
       - "127.0.0.1:8480:8480"
       - "127.0.0.1:8481:8481"
       - "127.0.0.1:8482:8482"
+      - "127.0.0.1:6444:6444"
+      - "127.0.0.1:6445:6445/udp"
     depends_on:
       mosquitto:
         condition: service_healthy

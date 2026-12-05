@@ -15,7 +15,8 @@ paired (requirement R3).
 Zigbee2MQTT stand-in, and its real FRITZ!SmartHome integration, talking HTTP to the fake
 FRITZ!Box; `cave_heating` is set up from an applied `heating.yaml` exactly as on the server. The
 garage door's Shelly runs through the real Shelly integration in the same way
-([below](#shelly-1-gen4-garage-door)). There
+([below](#shelly-1-gen4-garage-door)), and the PortaSplit through the real Midea integration
+([below](#midea-portasplit-and-portasplit-cool-air-conditioner)). There
 are no stand-in entities: what a device receives is read where it arrives, as MQTT messages on
 `zigbee2mqtt/<name>/set...` and as `sethkrtsoll` requests at the FRITZ!Box, and every test counts
 the commands, because these devices run on two AA cells. Time is simulated, so the suite runs in
@@ -215,6 +216,66 @@ the simulated Shelly takes from Shelly's documentation and what it assumes is li
 [sim/README.md](../sim/README.md#known-differences-from-the-real-devices); a recording of the real
 device replaces its answers ([hardware-acceptance.md](hardware-acceptance.md#recording-the-shelly-1-gen4-of-the-garage-door)).
 `cave device-check` is for thermostats; a real Shelly is checked by the guide of work package 23.
+
+### Midea PortaSplit and PortaSplit Cool (air conditioner)
+
+The air conditioner (concept section 14) runs through Home Assistant's real Midea integration and
+its client `midea-local` 15.2.1, which discover the simulated unit on UDP port 6445 and talk to it
+over its encrypted version 3 connection as to a unit on the network; nothing of either is
+mocked. The integration is set up with its manual config flow, with the unit's appliance ID,
+address, port, token and key, as the demo's first run does it; its search of the whole network,
+which it runs when it cannot reach a unit at setup, is pointed at 127.0.0.1 in the tests, so
+nothing reaches beyond the simulator; a test records every discovery message, in the flow and in
+a setup with the unit unreachable, and fails on one to any other address. The discovery needs
+UDP port 6445 on 127.0.0.1 free, the port a running `cave demo` publishes: while the demo runs on
+the same machine, every PortaSplit test fails with "address already in use", so stop it first
+(`cave demo down`). The tests are `tests/devices/test_portasplit.py`; each row
+runs for the PortaSplit and for the PortaSplit Cool, which has no heat. The heating's and the
+garage door's rows are `n/a` for both. Time is simulated, `midea-local`'s own timers included
+(its heartbeat every 10 s, its query every 30 s, its read timeout of 12 times 10 s), so the times
+below are what a real installation would see from the same unit behaviour:
+
+- **Entities.** `climate.air_conditioner`, `switch.air_conditioner_outdoor_silent_mode`,
+  `sensor.air_conditioner_indoor_temperature`, `sensor.air_conditioner_real_time_power` and the
+  energy sensors, and the rest of the full list, which is pinned. The IDs follow the config
+  entry's title, which the manual flow sets to "Air Conditioner" whatever the unit is called;
+  the cooling work packages rely on them ([sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids)
+  lists them).
+- **Modes, range and step** come from the unit's capability reply: off, auto, cool, dry, heat
+  (not on the Cool) and fan only; 16 to 30 °C in half degrees; six fan modes, four swing modes,
+  six presets.
+- **A command and its report.** A target and mode set through Home Assistant reach the unit as one
+  command, its reply shows in Home Assistant at once, the compressor starts and the room cools;
+  the power query shows the unit's power within 30 s.
+- **The outdoor silent mode** through its switch; a change at the remote shows only at the next
+  query (within 30 s), because the unit's pushed report does not carry it.
+- **A change at the remote** reaches Home Assistant at once when the unit pushes it, and at the
+  next query, here after 25 s and never more than 30 s, when it does not.
+- **Unreachable and back.** A Wi-Fi outage shorter than two minutes is not noticed at all: the
+  unit shows as before throughout. A longer one
+  is noticed after 127 s (twelve read timeouts of 10 s, then a connection attempt that is not
+  answered); after 30 minutes away the unit is seen again 245 s after it is back, because
+  `midea-local` waits 5, 10, 20 ... up to 600 s between attempts. The same for a power cut.
+- **A connection closed and refused** for 300 s shows as unavailable at once and as back about
+  317 s later.
+- **A restart of Home Assistant while the unit cools** sends it nothing and shows it cooling. The
+  test reloads the config entry, which is what a restart does to the integration; it does not
+  restart Home Assistant itself.
+- **A target kept or rounded up** (core issue 194444): what Home Assistant shows is what the unit
+  reports, 23 °C for a 22.5 it took as 23. The range the capabilities give bounds what Home
+  Assistant sends.
+- **A command right after another lost** (core issue 195799): no error and no reply; Home
+  Assistant keeps showing what the unit last reported, so the loss shows only as a change that
+  did not happen.
+- **A full water tank** stops the unit: the power drops to 0 within 30 s, and the unit shows off
+  or, if it reports as before, cooling while it does nothing.
+- **Capabilities that leave out modes** (Midea AC LAN issue 1008) hide them in Home Assistant,
+  although the unit has them; a mode set at the remote shows all the same.
+
+What the simulated unit takes from `midea-local`, from reports and what it assumes is listed
+message by message in [sim/README.md](../sim/README.md#simulated-portasplit-tcp-port-6444-udp-port-6445-with-a-portasplit);
+recording the real unit's messages settles the assumptions
+([hardware-acceptance.md](hardware-acceptance.md#recording-the-portasplits-messages)).
 
 ## Checking a real thermostat: `cave device-check`
 

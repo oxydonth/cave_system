@@ -118,6 +118,29 @@ curl -X POST localhost:8481/api/garage/shelly/wifi -d '{"connected": false}'
 curl localhost:8481/api/garage
 ```
 
+**The air conditioner.** The bedroom has a simulated Midea PortaSplit, off at the start. The
+first run sets up Home Assistant's Midea integration for it as you would add a real unit by hand:
+its manual config flow with the unit's appliance ID, the address `127.0.0.1`, the port `6444`,
+and its token and key (invented, the simulator's own; `MIDEA` in `ops/cave_ops/commands/demo.py`).
+The flow first finds the unit by discovery on UDP port 6445. It shows up as the device **Air
+Conditioner** with `climate.air_conditioner` and its sensors and switches (`sim/README.md` lists
+them). Set it to cool at 16 °C and the bedroom cools by about a degree an hour against its one
+radiator; the power sensor shows the compressor's 930 W within 30 s. Nothing of the system uses
+it yet: the cooling logic comes with work package 25. The control API acts like the unit's remote
+and its faults:
+
+```sh
+# the remote: the unit changes, and pushes its new state to Home Assistant at once
+curl -X POST localhost:8481/api/portasplit/remote -d '{"mode": "cool", "target": 20}'
+# its water tank fills: it stops, and reports itself off
+curl -X POST localhost:8481/api/portasplit/tank -d '{"full": true}'
+# it drops off the Wi-Fi without a word: Home Assistant notices after about two minutes
+curl -X POST localhost:8481/api/portasplit/network -d '{"network": "silent"}'
+curl -X POST localhost:8481/api/portasplit/network -d '{"network": "online"}'
+# the unit, its settings and every command it received
+curl localhost:8481/api/portasplit
+```
+
 **Things to try.** The simulators' control API on `http://127.0.0.1:8481` acts like the devices and
 the rooms (every endpoint is in [sim/README.md](../sim/README.md#control-api-port-8481)):
 

@@ -29,8 +29,10 @@ runs:
         done
         merged="$(docker compose -f compose.yaml -f compose.sim.yaml config --format json)"
         jq -e '.services.sim.depends_on.mosquitto.condition == "service_healthy"' <<< "${merged}" > /dev/null
-        ports='["127.0.0.1:8480", "127.0.0.1:8481", "127.0.0.1:8482"]'
-        jq -e --argjson ports "${ports}" '[.services.sim.ports[] | "\(.host_ip):\(.published)"] | sort == $ports' \
+        ports='["127.0.0.1:6444/tcp", "127.0.0.1:6445/udp",
+          "127.0.0.1:8480/tcp", "127.0.0.1:8481/tcp", "127.0.0.1:8482/tcp"]'
+        jq -e --argjson ports "${ports}" \
+          '[.services.sim.ports[] | "\(.host_ip):\(.published)/\(.protocol // "tcp")"] | sort == $ports' \
           <<< "${merged}" > /dev/null
         # The broker for the steps below is the one the stack runs: the image of the mosquitto
         # service, so that an update of it in compose.yaml is tested here as well.
@@ -93,6 +95,7 @@ runs:
         docker run -d --name sim --network cave-sim-ci \
           -e CAVE_SIM_MQTT_HOST=mosquitto --env-file "${RUNNER_TEMP}/sim.env" \
           -p 127.0.0.1:8480:8480 -p 127.0.0.1:8481:8481 -p 127.0.0.1:8482:8482 \
+          -p 127.0.0.1:6444:6444 -p 127.0.0.1:6445:6445/udp \
           cave-sim:ci
         for _ in $(seq 60); do
           status="$(docker inspect --format '{{.State.Health.Status}}' sim)"
@@ -116,6 +119,11 @@ runs:
       run: |
         curl --fail --silent http://127.0.0.1:8481/api/health
         curl --fail --silent http://127.0.0.1:8482/shelly
+        # Midea discovery as Home Assistant sends it, from the host network as Home Assistant
+        # runs: the reply has to come back through Docker's published UDP port from 127.0.0.1,
+        # or the Midea integration's config flow finds no unit (concept section 4.1).
+        docker run --rm --network host cave-sim:ci python -m cave_sim.midea.probe 127.0.0.1
+        timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/6444'
 
     # The ports and the container names are free again for whatever runs after this.
     - name: Logs, and remove the containers

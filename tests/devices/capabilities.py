@@ -30,9 +30,22 @@ HEATING_DEVICES: Final[dict[str, str]] = {
     "FRITZ-350": "FRITZ!Smart Control 350",
 }
 SHELLY: Final = "SHELLY-1G4"
-DEVICES: Final[dict[str, str]] = {**HEATING_DEVICES, SHELLY: "Shelly 1 Gen4 (garage door)"}
+PORTASPLIT: Final = "PORTASPLIT"
+PORTASPLIT_COOL: Final = "PORTASPLIT-COOL"
+COOLING_DEVICES: Final[dict[str, str]] = {
+    PORTASPLIT: "Midea PortaSplit",
+    PORTASPLIT_COOL: "Midea PortaSplit Cool",
+}
+DEVICES: Final[dict[str, str]] = {
+    **HEATING_DEVICES,
+    SHELLY: "Shelly 1 Gen4 (garage door)",
+    **COOLING_DEVICES,
+}
 NOT_HEATING: Final = "the garage door's relay and contact, not a heating device"
 NOT_THE_GARAGE: Final = "a heating device; the garage door's Shelly has rows of its own"
+NOT_COOLED: Final = "the air conditioner, not a heating device; it has rows of its own"
+NOT_GARAGE_COOLER: Final = "the air conditioner; the garage door's Shelly is not one"
+NOT_AN_AIR_CONDITIONER: Final = "not an air conditioner; the PortaSplit has rows of its own"
 THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA", "FRITZ-302")
 ZIGBEE_THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA")
 SONOFF: Final = ("TRV-ZBT", "TRVZB")
@@ -523,6 +536,87 @@ CAPABILITIES.update(
         "garage_restart_sends_nothing": _garage(
             "cave_garage: a restart sends no impulse, with the door closed and open (G6)",
             variants={SHELLY: ("door-closed", "door-open")},
+        ),
+    }
+)
+
+
+# Every row above is about heating or the garage door; the air conditioners are explained away.
+CAPABILITIES.update(
+    {
+        name: replace(
+            entry,
+            not_applicable={
+                **entry.not_applicable,
+                **dict.fromkeys(
+                    COOLING_DEVICES, NOT_GARAGE_COOLER if SHELLY in entry.applies else NOT_COOLED
+                ),
+            },
+        )
+        for name, entry in CAPABILITIES.items()
+    }
+)
+
+
+def _cooling(title: str, **extra: Any) -> Capability:
+    variants = extra.pop("variants", None)
+    return Capability(
+        title,
+        "Air conditioner",
+        tuple(COOLING_DEVICES),
+        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
+        **extra,
+    )
+
+
+# The PortaSplit through Home Assistant's real Midea integration (work package 24, concept
+# section 14), in both variants: with heat, and Cool without.
+CAPABILITIES.update(
+    {
+        "portasplit_entities": _cooling(
+            "Entities, with the entity IDs the cooling work packages rely on"
+        ),
+        "portasplit_climate_modes": _cooling("Modes, range and step from the unit's capabilities"),
+        "portasplit_command_and_report": _cooling(
+            "A command through Home Assistant sets the unit, its reply reports it, the room cools"
+        ),
+        "portasplit_outdoor_silent_mode": _cooling(
+            "The outdoor silent mode through Home Assistant and from the remote"
+        ),
+        "portasplit_remote_change": _cooling(
+            "A change at the remote reaches Home Assistant: pushed at once, or at the next query",
+            variants=("pushed", "not-pushed"),
+        ),
+        "portasplit_unavailable_and_back": _cooling(
+            "Unavailable while the unit cannot be reached, and back: how long either takes",
+            variants=("wifi-short", "wifi-long", "power-long"),
+        ),
+        "portasplit_restart_while_cooling": _cooling(
+            "A restart of Home Assistant while the unit cools sends nothing and shows it cooling"
+        ),
+        "portasplit_target_handling": _cooling(
+            "A target kept or rounded up (core issue 194444), and what Home Assistant shows",
+            variants=("keep", "round-up"),
+        ),
+        "portasplit_target_range": _cooling(
+            "The target range from the capabilities bounds what Home Assistant sends"
+        ),
+        "portasplit_quick_commands": _cooling(
+            "A command right after another is lost (core issue 195799); the next query shows it"
+        ),
+        "portasplit_tank_full": _cooling(
+            "A full water tank stops the unit; it reports off or as before",
+            variants=("off", "unchanged"),
+        ),
+        "portasplit_capabilities_omit_modes": _cooling(
+            "Capabilities that leave out modes (Midea AC LAN issue 1008) hide them"
+        ),
+        "portasplit_connection_refused": _cooling(
+            "The unit closes the connection and refuses new ones for a while, and back"
+        ),
+        "portasplit_contacts_only_the_unit": _cooling(
+            "The config flow and a setup with the unit unreachable send discovery only to it"
         ),
     }
 )
