@@ -36,16 +36,23 @@ COOLING_DEVICES: Final[dict[str, str]] = {
     PORTASPLIT: "Midea PortaSplit",
     PORTASPLIT_COOL: "Midea PortaSplit Cool",
 }
+ALLOCATOR: Final = "QCALORIC-5.5"
 DEVICES: Final[dict[str, str]] = {
     **HEATING_DEVICES,
     SHELLY: "Shelly 1 Gen4 (garage door)",
     **COOLING_DEVICES,
+    ALLOCATOR: "QUNDIS Q caloric 5.5 (allocator by radio)",
 }
 NOT_HEATING: Final = "the garage door's relay and contact, not a heating device"
 NOT_THE_GARAGE: Final = "a heating device; the garage door's Shelly has rows of its own"
 NOT_COOLED: Final = "the air conditioner, not a heating device; it has rows of its own"
 NOT_GARAGE_COOLER: Final = "the air conditioner; the garage door's Shelly is not one"
 NOT_AN_AIR_CONDITIONER: Final = "not an air conditioner; the PortaSplit has rows of its own"
+NOT_AN_ALLOCATOR: Final = "not an allocator; the allocator by radio has rows of its own"
+NOT_THE_ALLOCATOR: Final = (
+    "a heat cost allocator received by radio for the costs, not part of the control of the "
+    "heating, the garage door or the air conditioner"
+)
 THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA", "FRITZ-302")
 ZIGBEE_THERMOSTATS: Final = ("TRV-ZBT", "TRVZB", "BTH-RA")
 SONOFF: Final = ("TRV-ZBT", "TRVZB")
@@ -699,6 +706,51 @@ CAPABILITIES.update(
         ),
         "cooling_reload_sends_nothing": _cooled(
             "cave_cooling: reloaded while cooling under an override, nothing is sent (C11)"
+        ),
+    }
+)
+
+
+# The QUNDIS Q caloric 5.5 received by radio (work package 30, concept section 15.3): the
+# simulator's telegrams through the pinned wmbusmeters into cave_costs.
+CAPABILITIES.update(
+    {
+        name: replace(entry, not_applicable={**entry.not_applicable, ALLOCATOR: NOT_THE_ALLOCATOR})
+        for name, entry in CAPABILITIES.items()
+        if ALLOCATOR not in entry.applies and ALLOCATOR not in entry.not_applicable
+    }
+)
+
+
+def _allocator(title: str, **extra: Any) -> Capability:
+    return Capability(
+        title,
+        "Allocator by radio",
+        (ALLOCATOR,),
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, *COOLING_DEVICES), NOT_AN_ALLOCATOR),
+        **extra,
+    )
+
+
+CAPABILITIES.update(
+    {
+        "allocator_values_decoded": _allocator(
+            "The pinned wmbusmeters decodes its telegrams into the values on the display: current,"
+            " reference-date and last month's value with their dates",
+            variants={ALLOCATOR: ("plain", "encrypted")},
+        ),
+        "allocator_daily_reading": _allocator(
+            "cave_costs: a telegram becomes the day's reading of the source radio, with the"
+            " reference-date value after the reference date (K3)"
+        ),
+        "allocator_cannot_decrypt": _allocator(
+            "A telegram that cannot be decrypted publishes no value; the costs' problem sensor"
+            " names the reason (K11)",
+            variants={ALLOCATOR: ("key-missing", "key-wrong", "not-encrypted")},
+        ),
+        "allocator_neighbours_ignored": _allocator(
+            "Telegrams of other devices in range leave no trace in the log, on the broker or in"
+            " the costs (concept section 10)"
         ),
     }
 )
