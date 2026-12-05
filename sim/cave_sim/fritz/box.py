@@ -1,4 +1,5 @@
-"""A fake FRITZ!Box with FRITZ!Smart Thermo 302 thermostats.
+"""A fake FRITZ!Box with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors
+and FRITZ!Smart Control 350 window contacts.
 
 What it implements, and where it comes from:
 
@@ -25,11 +26,37 @@ confirmed for a real box, so ``down_reply`` chooses: ``none`` (the HTTP side clo
 which ``requests`` raises as ``requests.exceptions.ConnectionError``) or ``error`` (HTTP 503, which
 ``pyfritzhome`` raises as ``requests.exceptions.HTTPError``). The thermostats go on regulating
 meanwhile, on the setpoint they have.
+
+The room sensor and the window contact (work package 19, read on 5 December 2026):
+
+* A **FRITZ!Smart Control 440** is one ``<device>`` with a temperature, a humidity and four
+  buttons, as ``pyfritzhome`` 0.6.21's own test data for a 440 with humidity
+  (``tests/responses/button/device_button_fritzdect440_fw_05_10.xml``: ``functionbitmask``
+  1048864, ``<humidity><rel_humidity>``) and the AHA document ("FD440 Taster mit
+  Luftfeuchtigkeitssensor"). It measures its room's air. Its buttons are never pressed.
+* A **FRITZ!Smart Control 350** is two ``<device>`` elements, as Home Assistant core issue 142506
+  shows for a real one on FRITZ!OS 8.02: the HAN-FUN device (``functionbitmask`` 1, with the
+  battery) and its unit ``<AIN>-1`` (``functionbitmask`` 8208, alarm and HAN-FUN unit, with
+  ``<etsiunitinfo>`` and ``<alert>``), the unit's ``fwversion`` "0.0". The unit type is 514,
+  WINDOW_OPEN_CLOSE_DETECTOR (AHA document, "HAN-FUN Unit"). The alarm state is 1 while the
+  window is open: the AHA document calls it only the "letzter übermittelter Alarmzustand", so
+  that is an assumption (concept section 12). Out of range, both elements report not present.
+* The **automatic offset** of AVM's knowledge base article 3422 ("Automatische
+  Offset-Anpassung mittels externem Temperatursensor"): a thermostat may have a 440 of its room as
+  its external sensor. The article does not say how often or in which steps the box changes the
+  offset, nor whether the thermostat then reports its reading with the offset; here the box sets
+  the offset to the difference between the 440's and the thermostat's own reading, rounded to
+  0.5 K, whenever the thermostats regulate (every step of the simulator and with every setpoint),
+  and the thermostat regulates on, and reports, its reading with the offset (``<celsius>``,
+  ``<tist>``), and the offset in ``<offset>``. All three are assumptions (concept section 12).
+* A thermostat's ``sensor_bias``: a fixed amount its own sensor reads above the room besides the
+  radiator's warmth, as in a cove.
 """
 
 import hashlib
 import hmac
 import logging
+import math
 import secrets
 from collections import deque
 from dataclasses import dataclass, field
@@ -52,6 +79,24 @@ HKR_MIN: Final = 16
 HKR_MAX: Final = 56
 # Assumption: "frost protection" of a thermostat set to OFF.
 FROST_PROTECTION: Final = 5.0
+# The function bit masks (AHA document, "functionbitmask"), as pyfritzhome's test data and core
+# issue 142506 show them: thermostat (bits 6 and 8), 440 (5, 8 and 20), the 350's HAN-FUN device
+# (0) and its unit (4 and 13).
+THERMOSTAT_FUNCTIONS: Final = 320
+ROOM_SENSOR_FUNCTIONS: Final = 1048864
+HANFUN_DEVICE_FUNCTIONS: Final = 1
+CONTACT_UNIT_FUNCTIONS: Final = 8208
+WINDOW_OPEN_CLOSE_DETECTOR: Final = 514  # HAN-FUN unit type
+ALERT_INTERFACE: Final = 256  # HAN-FUN interface
+# The 440's buttons, in the order and with the unit numbers of pyfritzhome's test data (fw 05.10).
+ROOM_SENSOR_BUTTONS: Final = (
+    (1, "Oben rechts"),
+    (3, "Unten rechts"),
+    (5, "Unten links"),
+    (7, "Oben links"),
+)
+# Assumption: the automatic offset's step, that of the offset set by hand in the box.
+OFFSET_STEP: Final = 0.5
 
 
 DOWN_REPLIES: Final = ("none", "error")
@@ -110,6 +155,8 @@ class FritzThermostat:
     product_name: str = "FRITZ!Smart Thermo 302"
     pending: list[Timer] = field(default_factory=list)
     set_commands: int = 0  # sethkrtsoll requests the box received for it, refused ones included
+    offset: float = 0.0  # the box's offset, K: set by the automatic offset, else 0
+    external_sensor: FritzRoomSensor | None = None  # the box's automatic offset from a 440
 
     @property
     def ain(self) -> str:
@@ -121,13 +168,26 @@ class FritzThermostat:
         """The control-API ID."""
         return self.spec.device_id
 
+    def own_reading(self) -> float:
+        """What the thermostat's own sensor reads, next to the radiator, before the offset."""
+        return self.room.temperature + self.radiator.bias + self.spec.sensor_bias
+
     def measured(self) -> float:
-        """What the thermostat's own sensor reads, next to the radiator."""
-        return self.room.temperature + self.radiator.bias
+        """What the thermostat regulates on and reports: its own reading with the box's offset."""
+        return self.own_reading() + self.offset
+
+    def adjust_offset(self) -> None:
+        """The box's automatic offset from the external sensor, while that is present."""
+        sensor = self.external_sensor
+        if sensor is None or not sensor.present:
+            return
+        difference = sensor.reading() - self.own_reading()
+        self.offset = math.floor(difference / OFFSET_STEP + 0.5) * OFFSET_STEP
 
     def regulate(self, now: float) -> None:
         """Set the valve from the device's setpoint; the own sensor regulates (as the real one)."""
         self.radiator.update(now, self.opening)
+        self.adjust_offset()
         temperature = self.measured()
         if self.boost_end > now or self.device_tsoll == HKR_ON:
             self.opening = 1.0
@@ -139,6 +199,71 @@ class FritzThermostat:
 
 
 @dataclass
+class FritzRoomSensor:
+    """One FRITZ!Smart Control 440: a push-button with a temperature and humidity sensor."""
+
+    spec: DeviceSpec
+    room: Room
+    internal_id: int
+    present: bool = True
+    battery: int = 100
+    battery_low: bool = False
+    fw_version: str = "05.10"
+    product_name: str = "FRITZ!Smart Control 440"
+
+    @property
+    def ain(self) -> str:
+        """The actor identification number."""
+        return self.spec.ain_or_default
+
+    @property
+    def device_id(self) -> str:
+        """The control-API ID."""
+        return self.spec.device_id
+
+    def reading(self) -> float:
+        """The temperature it reports, in 0.1 K: its room's air."""
+        return round(self.room.temperature, 1)
+
+    def humidity(self) -> int:
+        """The relative humidity it reports, in whole percent."""
+        return round(self.room.humidity)
+
+
+@dataclass
+class FritzWindowContact:
+    """One FRITZ!Smart Control 350: a HAN-FUN device and its window open/close detector unit."""
+
+    spec: DeviceSpec
+    room: Room
+    internal_id: int
+    unit_id: int
+    is_open: bool = False  # the window
+    alert_open: bool = False  # what the box last learnt of it: the alarm state it reports
+    changed_at: int = 0  # lastalertchgtimestamp: when the box learnt a change; 0 for none
+    present: bool = True
+    battery: int = 100
+    battery_low: bool = False
+    fw_version: str = "03.58"
+    product_name: str = "FRITZ!Smart Control 350"
+
+    @property
+    def ain(self) -> str:
+        """The HAN-FUN device's identifier, the one the box's interface shows."""
+        return self.spec.ain_or_default
+
+    @property
+    def unit_ain(self) -> str:
+        """The unit's identifier: the device's with ``-1`` (AHA document, section 1.2.1)."""
+        return f"{self.ain}-1"
+
+    @property
+    def device_id(self) -> str:
+        """The control-API ID."""
+        return self.spec.device_id
+
+
+@dataclass
 class Session:
     """A logged-in session."""
 
@@ -147,7 +272,7 @@ class Session:
 
 
 class FakeFritzBox:
-    """The box: login, sessions, thermostats and the AHA commands."""
+    """The box: login, sessions, its devices and the AHA commands."""
 
     def __init__(
         self,
@@ -175,6 +300,8 @@ class FakeFritzBox:
         self.down = False
         self.down_reply = "none"  # how a request fails while down: DOWN_REPLIES
         self.thermostats: dict[str, FritzThermostat] = {}
+        self.room_sensors: dict[str, FritzRoomSensor] = {}
+        self.contacts: dict[str, FritzWindowContact] = {}
         self.sessions: dict[str, Session] = {}
         # The most recent requests, for tests and the control API.
         self.requests: deque[tuple[str, dict[str, str]]] = deque(maxlen=1000)
@@ -183,13 +310,63 @@ class FakeFritzBox:
 
     # --- devices ----------------------------------------------------------------------------
 
+    def has_devices(self) -> bool:
+        """Whether any device is registered with the box."""
+        return bool(self.thermostats or self.room_sensors or self.contacts)
+
+    def _next_id(self) -> int:
+        """The box's internal ID of the next device: 16 and up, in the order they were added."""
+        return 16 + len(self.thermostats) + len(self.room_sensors) + len(self.contacts)
+
     def add_thermostat(self, spec: DeviceSpec, room: Room) -> FritzThermostat:
         """Register a thermostat in ``room``."""
-        thermostat = FritzThermostat(spec, room, internal_id=16 + len(self.thermostats))
+        thermostat = FritzThermostat(spec, room, internal_id=self._next_id())
         thermostat.radiator = RadiatorBias(self.clock.now())
         self.thermostats[thermostat.ain] = thermostat
         room.valve_openings.append(lambda: thermostat.opening)
         return thermostat
+
+    def add_room_sensor(self, spec: DeviceSpec, room: Room) -> FritzRoomSensor:
+        """Register a FRITZ!Smart Control 440 in ``room``."""
+        sensor = FritzRoomSensor(spec, room, internal_id=self._next_id())
+        self.room_sensors[sensor.ain] = sensor
+        return sensor
+
+    def add_contact(self, spec: DeviceSpec, room: Room) -> FritzWindowContact:
+        """Register a FRITZ!Smart Control 350 on a window of ``room``."""
+        contact = FritzWindowContact(
+            spec, room, internal_id=self._next_id(), unit_id=2000 + len(self.contacts)
+        )
+        self.contacts[contact.ain] = contact
+        room.window_states.append(lambda: contact.is_open)
+        return contact
+
+    def use_external_sensor(self, thermostat: FritzThermostat, sensor: FritzRoomSensor) -> None:
+        """Set the thermostat's automatic offset from ``sensor`` (knowledge base article 3422)."""
+        thermostat.external_sensor = sensor
+        thermostat.regulate(self.clock.now())
+
+    def set_window(self, contact: FritzWindowContact, is_open: bool) -> None:
+        """Open or close the window the contact sits on.
+
+        The box learns it at once while the contact is present (assumption: the 350 sends an
+        event, which the box's interface then shows), else when the contact is back.
+        """
+        contact.is_open = is_open
+        self._learn_window(contact)
+
+    def _learn_window(self, contact: FritzWindowContact) -> None:
+        if contact.present and contact.alert_open != contact.is_open:
+            contact.alert_open = contact.is_open
+            contact.changed_at = int(self.clock.now())
+
+    def set_present(
+        self, device: FritzThermostat | FritzRoomSensor | FritzWindowContact, present: bool
+    ) -> None:
+        """A device the box reaches, or one it has lost (out of range, battery empty)."""
+        device.present = present
+        if isinstance(device, FritzWindowContact):
+            self._learn_window(device)
 
     def tick(self) -> None:
         """Let every thermostat regulate."""
@@ -320,9 +497,33 @@ class FakeFritzBox:
         if command == "getswitchlist":
             return Response(200, "\n")
         thermostat = self.thermostats.get(ain or "")
-        if thermostat is None:
+        if thermostat is not None:
+            return self._device_command(command, thermostat, params)
+        return self._sensor_command(command, ain or "")
+
+    def _sensor_command(self, command: str, ain: str) -> Response:
+        """The general commands for a 440, a 350 or the 350's unit; none of them is switchable."""
+        sensor = self.room_sensors.get(ain)
+        units = {contact.unit_ain: contact for contact in self.contacts.values()}
+        xml: str
+        if sensor is not None:
+            xml, present, name = self.room_sensor_xml(sensor), sensor.present, sensor.spec.name
+        elif (contact := self.contacts.get(ain)) is not None:
+            xml, present, name = self.contact_xml(contact), contact.present, contact.spec.name
+        elif (contact := units.get(ain)) is not None:
+            xml, present, name = self.contact_unit_xml(contact), contact.present, contact.spec.name
+        else:
             return Response(400, "400 Bad Request")
-        return self._device_command(command, thermostat, params)
+        if command == "getdeviceinfos":
+            return self._xml(xml)
+        if command == "getswitchpresent":
+            return Response(200, "1\n" if present else "0\n")
+        if command == "getswitchname":
+            return Response(200, f"{name}\n")
+        if command == "gettemperature" and sensor is not None:
+            celsius = round(sensor.reading() * 10)
+            return Response(200, f"{celsius}\n" if present else "inval\n")
+        return Response(400, "400 Bad Request")
 
     def _device_command(
         self, command: str, thermostat: FritzThermostat, params: dict[str, str]
@@ -390,8 +591,89 @@ class FakeFritzBox:
 
     def device_list_xml(self) -> str:
         """``getdevicelistinfos``."""
-        devices = "".join(self.device_xml(t) for t in self.thermostats.values())
-        return f'<devicelist version="1" fwversion="8.10">{devices}</devicelist>'
+        elements = [self.device_xml(t) for t in self.thermostats.values()]
+        elements += [self.room_sensor_xml(sensor) for sensor in self.room_sensors.values()]
+        for contact in self.contacts.values():
+            elements += [self.contact_xml(contact), self.contact_unit_xml(contact)]
+        return f'<devicelist version="1" fwversion="8.10">{"".join(elements)}</devicelist>'
+
+    @staticmethod
+    def _head(
+        ain: str, internal_id: int, functions: int, firmware: str, product: str, present: bool
+    ) -> str:
+        """The start of a ``<device>`` element up to its ``<txbusy>``."""
+        return (
+            f'<device identifier="{escape(ain)}" id="{internal_id}" '
+            f'functionbitmask="{functions}" fwversion="{escape(firmware)}" manufacturer="AVM" '
+            f'productname="{escape(product)}">'
+            f"<present>{int(present)}</present><txbusy>0</txbusy>"
+        )
+
+    def room_sensor_xml(self, sensor: FritzRoomSensor) -> str:
+        """A FRITZ!Smart Control 440, as in pyfritzhome's test data for firmware 05.10."""
+        present = sensor.present
+        celsius = str(round(sensor.reading() * 10)) if present else ""
+        humidity = str(sensor.humidity()) if present else ""
+        first = 5000 + len(ROOM_SENSOR_BUTTONS) * list(self.room_sensors).index(sensor.ain)
+        buttons = "".join(
+            f'<button identifier="{escape(sensor.ain)}-{unit}" id="{first + number}">'
+            f"<name>{escape(sensor.spec.name)}: {where}</name>"
+            "<lastpressedtimestamp></lastpressedtimestamp></button>"
+            for number, (unit, where) in enumerate(ROOM_SENSOR_BUTTONS)
+        )
+        return (
+            self._head(
+                sensor.ain,
+                sensor.internal_id,
+                ROOM_SENSOR_FUNCTIONS,
+                sensor.fw_version,
+                sensor.product_name,
+                present,
+            )
+            + f"<name>{escape(sensor.spec.name)}</name>"
+            f"<battery>{sensor.battery}</battery>"
+            f"<batterylow>{int(sensor.battery_low)}</batterylow>"
+            f"<temperature><celsius>{celsius}</celsius><offset>0</offset></temperature>"
+            f"<humidity><rel_humidity>{humidity}</rel_humidity></humidity>"
+            f"{buttons}</device>"
+        )
+
+    def contact_xml(self, contact: FritzWindowContact) -> str:
+        """The 350's HAN-FUN device: its battery, as in core issue 142506."""
+        return (
+            self._head(
+                contact.ain,
+                contact.internal_id,
+                HANFUN_DEVICE_FUNCTIONS,
+                contact.fw_version,
+                contact.product_name,
+                contact.present,
+            )
+            + f"<name>{escape(contact.spec.name)}</name>"
+            f"<battery>{contact.battery}</battery>"
+            f"<batterylow>{int(contact.battery_low)}</batterylow></device>"
+        )
+
+    def contact_unit_xml(self, contact: FritzWindowContact) -> str:
+        """The 350's unit: its alarm state, with the unit info that ties it to its device."""
+        state = str(int(contact.alert_open)) if contact.present else ""
+        return (
+            self._head(
+                contact.unit_ain,
+                contact.unit_id,
+                CONTACT_UNIT_FUNCTIONS,
+                "0.0",
+                contact.product_name,
+                contact.present,
+            )
+            + f"<name>{escape(contact.spec.name)}</name>"
+            f"<etsiunitinfo><etsideviceid>{contact.internal_id}</etsideviceid>"
+            f"<unittype>{WINDOW_OPEN_CLOSE_DETECTOR}</unittype>"
+            f"<interfaces>{ALERT_INTERFACE}</interfaces></etsiunitinfo>"
+            f"<alert><state>{state}</state>"
+            f"<lastalertchgtimestamp>{contact.changed_at or ''}</lastalertchgtimestamp>"
+            "</alert></device>"
+        )
 
     def device_xml(self, thermostat: FritzThermostat) -> str:
         """One ``<device>`` element as described in AHA-HTTP-Interface.pdf section 3.2."""
@@ -433,13 +715,13 @@ class FakeFritzBox:
         )
         return (
             f'<device identifier="{escape(thermostat.ain)}" id="{thermostat.internal_id}" '
-            f'functionbitmask="320" fwversion="{thermostat.fw_version}" manufacturer="AVM" '
-            f'productname="{escape(thermostat.product_name)}">'
+            f'functionbitmask="{THERMOSTAT_FUNCTIONS}" fwversion="{thermostat.fw_version}" '
+            f'manufacturer="AVM" productname="{escape(thermostat.product_name)}">'
             f"<present>{int(present)}</present><txbusy>{txbusy}</txbusy>"
             f"<name>{escape(thermostat.spec.name)}</name>"
             f"<battery>{thermostat.battery}</battery>"
             f"<batterylow>{int(thermostat.battery_low)}</batterylow>"
             f"<temperature><celsius>{value(round(temperature * 10))}</celsius>"
-            "<offset>0</offset></temperature>"
+            f"<offset>{round(thermostat.offset * 10)}</offset></temperature>"
             f"{hkr}</device>"
         )

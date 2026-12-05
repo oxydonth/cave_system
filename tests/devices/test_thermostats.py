@@ -408,8 +408,9 @@ async def test_battery_level(rig: Rig, device: str) -> None:
         await rig.start(model, sensor=False, contact=False, heating=False)
         device_id, entity_id = model.device_id, model.battery
     else:
-        climate = device == "SNZB-02P"
-        await rig.start(sensor=climate, contact=not climate, heating=False)
+        climate = device in ("SNZB-02P", "FRITZ-440")
+        fritz = device in ("FRITZ-440", "FRITZ-350")
+        await rig.start(sensor=climate, contact=not climate, heating=False, fritz_sensors=fritz)
         device_id = SENSOR_ID if climate else CONTACT_ID
         entity_id = f"sensor.{device_id}_battery"
     assert float(rig.state(entity_id).state) > 50

@@ -17,10 +17,18 @@ from cave_sim.fritz.box import (
     HKR_OFF,
     HKR_ON,
     FakeFritzBox,
+    FritzRoomSensor,
     FritzThermostat,
+    FritzWindowContact,
     temperature_to_hkr,
 )
-from cave_sim.home import HomeSpec, LockedCommand, WindowTarget
+from cave_sim.home import (
+    FRITZ_CONTROL_350,
+    FRITZ_CONTROL_440,
+    HomeSpec,
+    LockedCommand,
+    WindowTarget,
+)
 from cave_sim.mqtt import MqttTransport
 from cave_sim.outdoor import OutdoorSensor
 from cave_sim.room import Room
@@ -40,7 +48,8 @@ from cave_sim.zigbee.models import MODELS
 
 STEP_SECONDS: Final = 60.0
 
-type Device = ZigbeeDevice | FritzThermostat
+type FritzDevice = FritzThermostat | FritzRoomSensor | FritzWindowContact
+type Device = ZigbeeDevice | FritzDevice
 
 
 class ControlError(ValueError):
@@ -98,9 +107,14 @@ class SimulatedHome:
                 room_spec.parameters,
             )
             self.rooms[room.room_id] = room
+            room_devices: list[Device] = []
             for device_spec in room_spec.devices:
                 device: Device
-                if device_spec.family == "fritz":
+                if device_spec.model == FRITZ_CONTROL_440:
+                    device = self.fritzbox.add_room_sensor(device_spec, room)
+                elif device_spec.model == FRITZ_CONTROL_350:
+                    device = self.fritzbox.add_contact(device_spec, room)
+                elif device_spec.family == "fritz":
                     device = self.fritzbox.add_thermostat(device_spec, room)
                 else:
                     model = MODELS[device_spec.model]
@@ -111,6 +125,8 @@ class SimulatedHome:
                     )
                     self.zigbee.add(device)
                 self.devices[device_spec.device_id] = device
+                room_devices.append(device)
+            self._link_external_sensors(room_devices)
         self.garage_door: GarageDoor | None = None
         self.shelly: ShellyOne | None = None
         self.shelly_powered_by_opener = False
@@ -142,6 +158,19 @@ class SimulatedHome:
                 discovery_prefix=self.zigbee.settings.discovery_topic,
             )
         self._ticker = PeriodicTask(clock, step_seconds, self.step)
+
+    def _link_external_sensors(self, room_devices: list[Device]) -> None:
+        """The box's automatic offset: each thermostat of a room with an ``external_sensor`` to
+        the 440 of that name among the devices of its own room (the home checked that it is
+        there), never to one of another room."""
+        sensors = {
+            device.spec.name: device
+            for device in room_devices
+            if isinstance(device, FritzRoomSensor)
+        }
+        for device in room_devices:
+            if isinstance(device, FritzThermostat) and device.spec.external_sensor:
+                self.fritzbox.use_external_sensor(device, sensors[device.spec.external_sensor])
 
     # --- running ----------------------------------------------------------------------------
 
@@ -216,6 +245,10 @@ class SimulatedHome:
 
     def set_window(self, device_id: str, is_open: bool) -> None:
         """Open or close the window a contact sensor sits on."""
+        device = self.device(device_id)
+        if isinstance(device, FritzWindowContact):
+            self.fritzbox.set_window(device, is_open)
+            return
         self._typed(device_id, ContactSensor, "a window contact").set_window(is_open)
 
     def set_room_temperature(self, room_id: str, temperature: float) -> None:
@@ -256,8 +289,8 @@ class SimulatedHome:
         :meth:`set_silent` for a device that stops answering while it still shows as available.
         """
         device = self.device(device_id)
-        if isinstance(device, FritzThermostat):
-            device.present = online
+        if isinstance(device, FritzThermostat | FritzRoomSensor | FritzWindowContact):
+            self.fritzbox.set_present(device, online)
             return
         device.set_answering(online)
         if not online:
@@ -319,7 +352,7 @@ class SimulatedHome:
     def set_battery(self, device_id: str, level: int, low: bool | None = None) -> None:
         """Change a device's battery level."""
         device = self.device(device_id)
-        if isinstance(device, FritzThermostat):
+        if isinstance(device, FritzThermostat | FritzRoomSensor | FritzWindowContact):
             device.battery = level
             if low is not None:
                 device.battery_low = low
@@ -483,7 +516,30 @@ class SimulatedHome:
         device = self.device(device_id)
         if isinstance(device, FritzThermostat):
             return self._fritz_state(device)
+        if isinstance(device, FritzRoomSensor | FritzWindowContact):
+            return self._fritz_sensor_state(device)
         return device.snapshot()
+
+    @staticmethod
+    def _fritz_sensor_state(device: FritzRoomSensor | FritzWindowContact) -> dict[str, Any]:
+        state: dict[str, Any] = {"battery": device.battery, "battery_low": device.battery_low}
+        if isinstance(device, FritzRoomSensor):
+            state |= {"temperature": device.reading(), "humidity": device.humidity()}
+            ains = {"ain": device.ain}
+        else:
+            state |= {"window_open": device.is_open, "reported_open": device.alert_open}
+            ains = {"ain": device.ain, "unit_ain": device.unit_ain}
+        return {
+            "id": device.device_id,
+            "family": "fritz",
+            "model": device.product_name,
+            "name": device.spec.name,
+            **ains,
+            "room": device.room.room_id,
+            "answering": device.present,
+            "available": device.present,
+            "state": state,
+        }
 
     def _fritz_state(self, thermostat: FritzThermostat) -> dict[str, Any]:
         def temperature(raw: int) -> float | str:
@@ -504,6 +560,10 @@ class SimulatedHome:
                 "comfort_temperature": thermostat.komfort / 2,
                 "eco_temperature": thermostat.absenk / 2,
                 "temperature": round(thermostat.measured(), 2),
+                "offset": thermostat.offset,
+                "external_sensor": (
+                    thermostat.external_sensor.device_id if thermostat.external_sensor else None
+                ),
                 "battery": thermostat.battery,
                 "battery_low": thermostat.battery_low,
                 "lock": self.fritzbox.locked(thermostat),

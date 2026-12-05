@@ -17,8 +17,8 @@ from home. No vendor cloud is involved. The reasons for each decision are in the
 |---|---|
 | A server | A mini PC (Intel N100 or N150, 8 GB or more, SSD) or a Raspberry Pi 4 or 5 with 4 GB or more, running Debian 13 or Raspberry Pi OS 64-bit. |
 | Radiator thermostats | Sonoff TRV Gen2 or TRVZB, Bosch Thermostat II [+M], or FRITZ!Smart Thermo 302, for hot-water radiators. |
-| Room sensors and window contacts | Sonoff SNZB-02P and SNZB-04P. |
-| A Zigbee coordinator | SMLIGHT SLZB-06MG24 over Ethernet. Not needed for FRITZ! thermostats alone. |
+| Room sensors and window contacts | Sonoff SNZB-02P and SNZB-04P; with FRITZ! thermostats also FRITZ!Smart Control 440 and 350. |
+| A Zigbee coordinator | SMLIGHT SLZB-06MG24 over Ethernet. Not needed for FRITZ! devices alone. |
 | A FRITZ!Box | For FRITZ! thermostats, for knowing which phones are at home, and for the VPN to reach the system from outside. |
 | Internet access to GitHub | The server clones this public repository and pulls tested releases from it over HTTPS. No GitHub account and no key are needed; an account only to report an issue. |
 
@@ -26,10 +26,11 @@ What to buy, how many, in what order and for roughly how much is in [hardware.md
 
 **A home with FRITZ! thermostats only** needs the server, a FRITZ!Box with DECT and one
 FRITZ!Smart Thermo 302 per radiator: no coordinator, no Zigbee device. It heats on schedules, sets
-back while nobody is home and has the boost, but does without regulation on a room sensor, humidity
-warnings and the window pause from a contact; the thermostat's own window detection closes its valve
-instead. [hardware.md](docs/hardware.md#a-home-with-fritz-thermostats-only) says what each of these
-would take later, and each guide says what it means for such a home.
+back while nobody is home and has the boost. A FRITZ!Smart Control 440 in a room adds regulation on
+the room's temperature (through the FRITZ!Box) and the humidity warnings, and a FRITZ!Smart Control
+350 per window the window pause; without them the thermostat's own window detection closes its
+valve instead. [hardware.md](docs/hardware.md#a-home-with-fritz-thermostats-only) says what to buy,
+and each guide says what it means for such a home.
 
 ## From nothing to a heated flat
 

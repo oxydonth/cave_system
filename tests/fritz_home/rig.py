@@ -8,6 +8,10 @@ there are three rooms, and that every ``sethkrtsoll`` is recorded with the therm
 
 Presence is ``device_tracker.phone``, which FRITZ!Box Tools would make for the household's phone.
 The fake box has no TR-064, so a test sets that entity's state itself; it is the one stand-in.
+``home_with_sensors.yaml`` and ``heating_with_sensors.yaml`` are the same home with FRITZ!Smart
+Control 440 and 350 sensors (work package 19, ``test_sensors.py``); ``start_home(home=...)`` and
+``heating(...)`` take them.
+
 The schedules are helpers with fixed timetables, made here as ``cave bootstrap`` would make them
 in the UI: the living room's and the bedroom's are on from 08:00 to 09:00, the bathroom's from
 06:00 to 07:00. A test starts at 10:00 local time, when every schedule is off until the next
@@ -35,6 +39,8 @@ from tests.devices.rig import HKR_OFF, HKR_ON, MIN, SEC, Rig
 HERE: Final = Path(__file__).parent
 HOME: Final = HERE / "home.yaml"
 HEATING: Final = HERE / "heating.yaml"
+HOME_WITH_SENSORS: Final = HERE / "home_with_sensors.yaml"
+HEATING_WITH_SENSORS: Final = HERE / "heating_with_sensors.yaml"
 PRESENCE: Final = "device_tracker.phone"
 
 
@@ -92,9 +98,15 @@ COMFORT, ECO, AWAY, BOOST = 21.0, 17.5, 16.0, 25.0
 type Command = tuple[str, Any]
 
 
-def heating() -> dict[str, Any]:
-    """The applied heating.yaml of this home."""
-    loaded: dict[str, Any] = yaml.safe_load(HEATING.read_text(encoding="utf-8"))
+def description(path: Path) -> dict[str, Any]:
+    """A simulated home's description, ``home.yaml`` or ``home_with_sensors.yaml``."""
+    loaded: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return loaded
+
+
+def heating(path: Path = HEATING) -> dict[str, Any]:
+    """The applied heating.yaml of this home, or of the one with sensors."""
+    loaded: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
     return loaded
 
 
@@ -114,14 +126,16 @@ class FritzHome(Rig):
     async def start_home(
         self,
         *,
+        home: Path = HOME,
         fritzbox: dict[str, Any] | None = None,
         config: dict[str, Any] | None = None,
         before_heating: Callable[[FritzHome], Awaitable[None]] | None = None,
         at: tuple[int, int] = (10, 0),
     ) -> None:
-        """Start the simulated home at ``at`` local time, then the heating from ``config``."""
+        """Start the simulated home of ``home`` at ``at`` local time, then the heating from
+        ``config`` (by default the heating.yaml that goes with ``home``)."""
         self._move_to_local_time(*at)
-        raw = yaml.safe_load(HOME.read_text(encoding="utf-8"))
+        raw = description(home)
         raw["fritzbox"] = {**raw.get("fritzbox", {}), **(fritzbox or {})}
         self._sim = await self._factory(parse_home(raw))
         self._record_sent()
@@ -146,7 +160,8 @@ class FritzHome(Rig):
         await self.hass.async_block_till_done()
         if before_heating is not None:
             await before_heating(self)
-        await self.start_heating(config or heating())
+        default = HEATING_WITH_SENSORS if home == HOME_WITH_SENSORS else HEATING
+        await self.start_heating(config or heating(default))
 
     def _record_sent(self) -> None:
         box = self.sim.home.fritzbox
@@ -243,12 +258,12 @@ def attention(home: FritzHome, what: str) -> dict[str, str]:
     return dict(entries)
 
 
-async def with_package(home: FritzHome) -> Any:
-    """The home started at 10:00 with the notification package loaded as ``tests/packages``
-    loads it; returns its ``Shown``."""
+async def with_package(home: FritzHome, description: Path = HOME) -> Any:
+    """The home of ``description`` started at 10:00 with the notification package loaded as
+    ``tests/packages`` loads it; returns its ``Shown``."""
     from tests.packages.helpers import load_package
 
-    await home.start_home()
+    await home.start_home(home=description)
     # The package's time pattern fires at second 0 of a minute; stay clear of it (check_clock).
     home.freezer.tick(timedelta(seconds=30))
     shown = await load_package(home.hass)

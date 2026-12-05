@@ -205,6 +205,12 @@ CONTACT_ID: Final = object_id(CONTACT_NAME)
 TEMPERATURE: Final = f"sensor.{SENSOR_ID}_temperature"
 HUMIDITY: Final = f"sensor.{SENSOR_ID}_humidity"
 CONTACT: Final = f"binary_sensor.{CONTACT_ID}_contact"
+# The same two as FRITZ! devices (work package 19), with the same names: a FRITZ!Smart Control
+# 440 gives the same temperature and humidity entity IDs as the SNZB-02P, a FRITZ!Smart Control
+# 350 its alarm (on while the window is open) from its unit.
+FRITZ_440: Final = "FRITZ!Smart Control 440"
+FRITZ_350: Final = "FRITZ!Smart Control 350"
+FRITZ_CONTACT: Final = f"binary_sensor.{CONTACT_ID}_alarm"
 
 # Bosch BTH-RA: the climate entity's mode is the device's operating_mode (sim/README.md).
 _BOSCH_MODES: Final = {"manual": "heat", "pause": "off", "schedule": "auto"}
@@ -265,25 +271,35 @@ class Rig:
         room: dict[str, Any] | None = None,
         before_heating: Callable[[Rig], Awaitable[None]] | None = None,
         heating: bool = True,
+        fritz_sensors: bool = False,
+        fritz_thermostat: dict[str, Any] | None = None,
+        room_temperature: float = 19.0,
     ) -> None:
         """Start the simulated home with these devices in one room, then cave_heating.
 
         ``schedule`` moves the clock to 07:58 local time first and adds a schedule helper that is
         on from 08:00 to 09:00 every day. ``presence`` adds ``input_boolean.someone_home`` (on).
         ``before_heating`` runs after the devices exist and before cave_heating starts.
+        ``fritz_sensors`` makes the room sensor a FRITZ!Smart Control 440 and the contact a
+        FRITZ!Smart Control 350; ``fritz_thermostat`` adds keys of ``home.yaml`` to a FRITZ!
+        thermostat (``external_sensor``, ``sensor_bias``).
         """
         self.models = list(models)
         if schedule:
             self._move_to_local_time(7, 58)
         devices: list[dict[str, Any]] = [
             {"model": model.sim_model, "name": model.name}
-            | ({"ain": FRITZ_AIN} if not model.zigbee else {})
+            | ({"ain": FRITZ_AIN} | (fritz_thermostat or {}) if not model.zigbee else {})
             for model in models
         ]
         if sensor:
-            devices.append({"model": "SNZB-02P", "name": SENSOR_NAME})
+            devices.append(
+                {"model": FRITZ_440 if fritz_sensors else "SNZB-02P", "name": SENSOR_NAME}
+            )
         if contact:
-            devices.append({"model": "SNZB-04P", "name": CONTACT_NAME})
+            devices.append(
+                {"model": FRITZ_350 if fritz_sensors else "SNZB-04P", "name": CONTACT_NAME}
+            )
         spec = parse_home(
             {
                 "fritzbox": fritzbox or {},
@@ -292,7 +308,7 @@ class Rig:
                     {
                         "id": ROOM,
                         "name": "Wohnzimmer",
-                        "temperature": 19.0,
+                        "temperature": room_temperature,
                         "humidity": 50,
                         "devices": devices,
                     }
@@ -334,7 +350,7 @@ class Rig:
         if sensor:
             room_entry |= {"temperature_sensor": TEMPERATURE, "humidity_sensor": HUMIDITY}
         if contact:
-            room_entry["windows"] = [CONTACT]
+            room_entry["windows"] = [FRITZ_CONTACT if fritz_sensors else CONTACT]
         if schedule:
             room_entry["schedule"] = SCHEDULE
         room_entry |= room or {}

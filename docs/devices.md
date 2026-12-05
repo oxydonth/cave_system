@@ -147,6 +147,38 @@ airing sends nothing. A contact that falls silent while open keeps reading open 
 declares it unavailable (25 hours by default), then the pause lasts 30 minutes more and ends with
 the problem sensor on.
 
+### FRITZ!Smart Control 440 (room temperature and humidity)
+
+Tested with a FRITZ!Smart Thermo 302 as the room's thermostat, through Home Assistant's
+FRITZ!SmartHome integration, which polls the box every 30 seconds. A 440 named `Wohnzimmer` gives
+`sensor.wohnzimmer_temperature`, `_humidity` and `_battery` (and a battery-low sensor, disabled),
+nothing for its buttons (`fritz_sensor_entities`). The room shows its temperature and humidity
+within a poll of a change, not the thermostat's own reading. It is not judged by age: every poll
+is a report, so it stays fresh in a room steady for twelve hours; the box reporting it not present
+makes it unavailable at the next poll and the room shows its thermostat's reading until it is back
+(`sensor_not_present_and_back`). With the 440 chosen in the box as the thermostat's external
+sensor, the box's automatic offset makes a thermostat that reads 1.5 K high regulate on the 440:
+the room comes within the thermostat's proportional band of its target instead of staying clearly
+below it, and the offset sends no command and makes no override (`box_regulates_on_the_440`).
+
+Differences: the box changes the offset at each step of the simulator, in 0.5 K steps, and the
+thermostat reports its reading with the offset; how often a real box does it, and what it reports,
+is on the [hardware acceptance checklist](hardware-acceptance.md#19-the-fritz-room-sensor-and-window-contact).
+The 440's buttons are never pressed.
+
+### FRITZ!Smart Control 350 (window contact)
+
+One device in Home Assistant, with its battery and, from its unit `<AIN>-1`,
+`binary_sensor.<name>_alarm` of the class window. It starts the window pause after a minute open
+and ends it two minutes after closing, each up to 30 seconds later than a Zigbee contact, since a
+change reaches Home Assistant with the next poll. A contact the box reports not present while open
+makes the alarm unavailable at the next poll; the pause then lasts 30 minutes more and ends with
+the problem sensor on, and when the contact is back the box reports the window as it is now.
+
+Differences: the alarm is on while the window is open, which FRITZ!'s interface document does not
+say; the box knows of a change at once, and a device out of reach is not present at once instead
+of after the box's own wait. Both are on the [hardware acceptance checklist](hardware-acceptance.md#19-the-fritz-room-sensor-and-window-contact).
+
 ### Shelly 1 Gen4 (garage door)
 
 The garage door's Shelly (concept section 13) runs through Home Assistant's real Shelly
