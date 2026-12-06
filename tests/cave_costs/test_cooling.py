@@ -30,6 +30,7 @@ from custom_components.cave_costs.cooling import (
     hour_kind,
     hour_price,
     room_figures,
+    split_cents,
 )
 from custom_components.cave_costs.counters import hour_key, hour_start
 from custom_components.cave_costs.model import Kind
@@ -767,3 +768,29 @@ def test_a_wrong_cooling_section_is_refused_with_its_field(
     assert any(message.lower() in error.lower() for error in caught.value.errors), (
         caught.value.errors
     )
+
+
+def test_rooms_of_opposite_euros_keep_their_own_cents_even_where_the_flat_has_none() -> None:
+    """A price below zero can make one room's euros negative beside another's positive ones: the
+    rooms keep their own cents and still add up to the flat's (rule K5)."""
+    assert split_cents(0, [Fraction(1), Fraction(-1)]) == [100, -100]
+    assert split_cents(1, [Fraction(10), Fraction("-9.99")]) == [1000, -999]
+    assert split_cents(1, [Fraction("0.004"), Fraction("0.004"), Fraction("-0.001")]) == [1, 0, 0]
+    assert split_cents(300, [Fraction(1), Fraction(2)]) == [100, 200]
+    assert split_cents(-300, [Fraction(-1), Fraction(-2)]) == [-100, -200]
+
+
+def test_a_room_cooled_at_a_price_below_zero_keeps_its_own_euros_beside_another() -> None:
+    """The view gives each room its own euros when one hour's price was below zero (the price
+    entity's) and the other room's euros cancel the flat's out exactly."""
+    now = at(2026, 8, 2, 12)
+    hour = h(2026, 8, 2, 9)
+    config, figures = figures_for(
+        {"rooms": TWO_ROOMS, "prices": [{"from": "2025-01-01", "price_per_kwh": "0.30"}]},
+        {"bedroom": {hour: Change(Fraction(1))}, "office": {hour: Change(Fraction(1))}},
+    )
+    figures["office"].prices[hour] = Fraction("-0.30")
+    shown = cooling.build(config, figures, NAMES, now, TZ)
+    assert shown[("home", "today")].attributes["euros"] == 0.0
+    assert shown[("bedroom", "today")].attributes["euros"] == 0.3
+    assert shown[("office", "today")].attributes["euros"] == -0.3

@@ -156,7 +156,7 @@ Service names and ports are part of the contract between work packages.
 | `homeassistant` | `ghcr.io/home-assistant/home-assistant` | Devices, automation, web UI, API. Loads `cave_heating`. | Host network, port 8123 on the LAN |
 | `mosquitto` | `eclipse-mosquitto` | MQTT broker with password authentication | Port 1883 on `127.0.0.1` and on the Compose network only |
 | `zigbee2mqtt` | `ghcr.io/koenkk/zigbee2mqtt` | Zigbee network, pairing, firmware updates. Compose profile `zigbee`, so the stack also starts without a coordinator. | Web UI on port 8080 on the LAN, protected by a token |
-| `wmbusmeters` | `wmbusmeters/wmbusmeters`, `release-3.1.1` or newer, pinned by digest | Receives the heat cost allocators' radio telegrams (section 15.3) with the receiver of `CAVE_WMBUS_RECEIVER` and `CAVE_WMBUS_DEVICE`, decodes those of the allocators `./cave apply` configured, and publishes them to Mosquitto with the broker login. Compose profile `radio`, so the stack starts without it. Its entry point is `wmbusmeters/entrypoint.sh` of the checkout | No port; Mosquitto through the Compose network |
+| `wmbusmeters` | `wmbusmeters/wmbusmeters`, `release-3.1.1` or newer, pinned by digest | Receives the heat cost allocators' radio telegrams (section 15.3) with the receiver of `CAVE_WMBUS_RECEIVER` and `CAVE_WMBUS_DEVICE` (an RTL-SDR stick corrected by `CAVE_WMBUS_PPM`), decodes those of the allocators `./cave apply` configured, and publishes them to Mosquitto with the broker login. Compose profile `radio`, so the stack starts without it. Its entry point is `wmbusmeters/entrypoint.sh` of the checkout, which makes the device with `wmbusmeters/receiver.sh` | No port; Mosquitto through the Compose network |
 | `sim` | built from `sim/` | Simulated devices. Only in the overlay `compose.sim.yaml` used by the demo and CI, never at home. | Fake FRITZ!Box on `127.0.0.1:8480`, control API on `127.0.0.1:8481`, simulated Shelly of the garage door on `127.0.0.1:8482`, simulated PortaSplit on `127.0.0.1:6444` with its discovery on UDP `127.0.0.1:6445`, MQTT through the Compose network |
 
 Home Assistant runs on the host network and therefore reaches the broker and the simulators through `127.0.0.1`, never by Compose service name.
@@ -214,7 +214,7 @@ homeassistant/
 custom_components/cave_heating/   the heating integration
 sim/                      simulator package, demo home, Dockerfile
 tools/                    bootstrap and dashboard generator; run inside the Home Assistant container
-wmbusmeters/              the entry point of the wmbusmeters service (allocators by radio)
+wmbusmeters/              the entry point of the wmbusmeters service and its receiver.sh (allocators by radio)
 scripts/                  provision-host.sh, systemd units and the host's own scripts (host/)
 tests/                    unit, integration and end-to-end tests
 docs/

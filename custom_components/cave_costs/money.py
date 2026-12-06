@@ -34,9 +34,16 @@ def distribute(total: int, parts: Sequence[Fraction]) -> list[int]:
         shares = [Fraction(total, len(parts))] * len(parts)
     else:
         shares = [part * total / exact for part in parts]
+    return largest_remainder(total, shares)
+
+
+def largest_remainder(total: int, shares: Sequence[Fraction]) -> list[int]:
+    """Whole cents of ``shares``, exact cents that add up to ``total``: each gets the whole cents
+    of its share, and the cents left over go one each to the shares with the largest remainders,
+    the earlier share first among equal ones."""
     floors = [math.floor(share) for share in shares]
     left = total - sum(floors)
-    order = sorted(range(len(parts)), key=lambda index: (-(shares[index] - floors[index]), index))
+    order = sorted(range(len(shares)), key=lambda index: (-(shares[index] - floors[index]), index))
     for index in order[:left]:
         floors[index] += 1
     return floors

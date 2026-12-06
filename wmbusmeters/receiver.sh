@@ -6,7 +6,10 @@
 #
 # CAVE_WMBUS_PPM corrects an RTL-SDR stick's frequency error in parts per million: wmbusmeters
 # 3.1.1 hands `rtlwmbus(ppm=<n>)` to rtl_sdr as `-p <n>` on a shell command line
-# (src/wmbus_rtlwmbus.cc), so nothing but an optional minus sign and digits may reach it.
+# (src/wmbus_rtlwmbus.cc), so nothing but an optional minus sign and digits may reach it. This
+# guard is for CAVE_WMBUS_PPM only: the forms of CAVE_WMBUS_RECEIVER passed on as they are
+# (`rtlwmbus(...`, `rtlwmbus:...`) hand their extras to the same command line, which is accepted
+# because .env is the owner's own file, readable by the owner only, and trusted.
 
 # Print the device; or print why there is none and return 1.
 receiver_device() {

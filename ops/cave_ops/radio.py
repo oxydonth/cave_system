@@ -88,7 +88,11 @@ def receiver_problems(env: dict[str, str]) -> list[str]:
     if not ppm:
         return []
     digits = ppm[1:] if ppm.startswith("-") else ppm
-    if not (digits.isascii() and digits.isdigit()) or int(digits) > PPM_LIMIT:
+    # Without leading zeros, as receiver.sh counts them, and the length first: int() refuses
+    # more than 4300 digits with a ValueError.
+    valid = digits.isascii() and digits.isdigit()
+    significant = digits.lstrip("0") or "0"
+    if not valid or len(significant) > len(str(PPM_LIMIT)) or int(significant) > PPM_LIMIT:
         return [
             f'{PPM_VARIABLE} is "{ppm}"; it must be a whole number of ppm from -{PPM_LIMIT} to '
             f"{PPM_LIMIT}, such as 17 or -5 (docs/costs.md)."

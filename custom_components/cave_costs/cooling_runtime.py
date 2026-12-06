@@ -114,7 +114,11 @@ def migrate_storage(
     29), or per room and counter its hours (the release, which kept the version). A room's hours
     of the first layout become those of its counter in the cost configuration (``energy``: room
     to entity ID), the only counter a room had then; a room no longer configured is left out, as
-    the next pass would read nothing for it. Everything else is the same in both versions."""
+    the next pass would read nothing for it. Everything else is the same in both versions.
+
+    A per-room file migrated while the applied ``costs.yaml`` is invalid (no configuration, so
+    ``energy`` is empty) loses its rooms' hours; nothing else is lost, as the next pass reads the
+    counters' statistics of the last 400 days again."""
     if version != 1:
         raise NotImplementedError(f"storage version {version} is unknown")
     migrated = dict(data)

@@ -45,7 +45,7 @@ from .const import HOME
 from .counters import hour_key, hour_start
 from .ledger import day_start
 from .model import Kind, weakest
-from .money import cents, distribute
+from .money import cents, distribute, largest_remainder
 from .schema import Cooling, CostsConfig
 
 HOUR: Final = timedelta(hours=1)
@@ -362,6 +362,22 @@ def _not_priced(cooling: Cooling, unpriced: list[int], tz: tzinfo) -> str:
     return f"no electricity price covers {len(unpriced)} hour(s) with energy, {span}"
 
 
+def split_cents(total: int, euros: Sequence[Fraction]) -> list[int]:
+    """The flat's ``total`` cents given to the rooms by their exact ``euros`` (rule K5).
+
+    Where every room's euros have the same sign, by :func:`distribute`. A price below zero can
+    give a room negative euros beside another's positive ones: scaled to their sum, which may be
+    near or exactly zero, their shares would grow without bound or be evened out to nothing; so
+    each room keeps its own exact cents, and the difference to ``total`` that the flat's single
+    rounding makes (under a cent per room) is spread over the rooms evenly before the
+    largest-remainder method."""
+    if all(part >= 0 for part in euros) or all(part <= 0 for part in euros):
+        return distribute(total, euros)
+    exact = [part * 100 for part in euros]
+    gap = (total - sum(exact, Fraction(0))) / len(exact)
+    return largest_remainder(total, [share + gap for share in exact])
+
+
 def build(
     config: CostsConfig,
     figures: Mapping[str, RoomFigures],
@@ -392,7 +408,7 @@ def build(
         priced = cooling.priced and not total.unpriced
         home_cents = cents(total.euros) if priced else None
         room_cents = (
-            dict(zip(rooms, distribute(home_cents, [sums[r].euros for r in rooms]), strict=True))
+            dict(zip(rooms, split_cents(home_cents, [sums[r].euros for r in rooms]), strict=True))
             if home_cents is not None
             else {}
         )

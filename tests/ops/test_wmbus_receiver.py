@@ -34,7 +34,18 @@ def device(**env: str) -> tuple[int, str]:
     return done.returncode, done.stdout.strip()
 
 
-@pytest.mark.parametrize("ppm", ["17", "-5", "0", "1000", "-1000", "017"])
+@pytest.mark.parametrize(
+    "ppm",
+    [
+        "17",
+        "-5",
+        "0",
+        "1000",
+        "-1000",
+        "017",
+        pytest.param("0" * 5000 + "17", id="17-after-5000-zeros"),
+    ],
+)
 def test_an_rtl_sdr_stick_gets_its_correction(ppm: str) -> None:
     assert device(CAVE_WMBUS_RECEIVER="rtlwmbus", CAVE_WMBUS_PPM=ppm) == (
         0,
@@ -65,6 +76,7 @@ def test_without_a_correction_the_devices_are_as_before() -> None:
         "1001",
         "-1001",
         "99999999999999999999999",
+        pytest.param("1" * 5000, id="5000-digits"),  # longer than int() reads since 3.11
         "-",
         "--5",
         "17 -d 1",

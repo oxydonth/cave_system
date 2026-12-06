@@ -482,6 +482,11 @@ integration creates on the unit's device page (diagnostic); its entity ID follow
 gave the unit. `rated_input` is the unit's rated power input in kilowatts: the PortaSplit's manual
 gives 1500 W, so 1.5. It only decides what is implausible (below), not what is counted.
 
+Every `room` must be a room that `cave/cooling.yaml` cools: `./cave apply` refuses a costed room
+that it does not cool, and changes nothing. So to take the cooling out of `cave/cooling.yaml`
+(or to remove that file), remove the costs' `cooling` block, or that room's entry, in the same
+apply.
+
 **A price, if you want euros.** Without one the view shows kilowatt-hours only, and says that no
 price is configured. With your contract's price per kWh by date ranges, each hour is priced at the
 price of its date, never at a price outside its range:
