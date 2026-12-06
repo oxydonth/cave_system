@@ -15,7 +15,7 @@ The dashboard has two views, **Rooms** and **Maintenance**; with a cost configur
 
 | Section | Cards |
 |---|---|
-| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, each only while it is configured (below); and, if `presence` is set in the file, the entities that say who is home |
+| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); and, if `presence` is set in the file, the entities that say who is home |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
@@ -36,6 +36,12 @@ has the dashboard it had before. Both tiles are named by the entity's own name, 
 other tiles are (below). A tap on either opens Home Assistant's dialog with its history. The
 season changes the home mode by itself only as rule S5 says; a change on the home mode's tile is a
 hand change (rule S6).
+
+**The window reminder's switch.** With `window_reminder` in `heating.yaml` (also
+`window_reminder: {}`; concept section 5.10) the home's section has, after the outdoor temperature
+and the season and before "Who is home", a tile of `switch.cave_window_reminder`, named by the
+entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder and no leaving
+message (below). Without the key there is no tile.
 
 **Maintenance** has three sections.
 
@@ -301,7 +307,7 @@ happens from then on. The same holds for a kind of notification that a new relea
 |---|---|---|
 | Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked | 20 %, clears at 30 % |
 | Device unavailable | Every entity of a device has been unavailable for this long. Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
-| Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay | 30 minutes |
+| Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
 | High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
@@ -375,6 +381,32 @@ the next one replacing it in the bell; one that fell due while Home Assistant wa
 the next start within the same week. There is none for a week of which nothing is known, nor for a
 week that the home mode spent entirely `off`, as in summer.
 
+**The window reminder** (only with `window_reminder:` in `heating.yaml`) comes from `cave_heating`
+through the same script, titled "Window open", when a window has stayed open while it is cold
+(concept section 5.10; `custom_components/cave_heating/README.md`, "The window-open reminder", has
+every rule). With the defaults: 20 minutes after a window contact of a room opened, then every 30
+minutes, at most three times for one opening, the last saying so; nothing while the outdoor
+temperature is 15 °C or warmer (with no outdoor temperature every day counts as cold), while the
+home mode is `off`, while the room is switched `off`, or while `switch.cave_window_reminder` is
+off. A reminder held back so goes out at once when nothing holds it any more and the window is
+still open, so a window left open after a long airing with the room switched off is still told.
+Closing the window removes the notification and pushes nothing. A room without a thermostat is
+covered through `other_rooms`.
+
+| Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
+|---|---|---|
+| `cave_heating_window_<room id>` | A window contact of the room has been open for `delay`, then every `repeat_every` | `Bad: a window has been open for 20 minutes, since 07:12, and it is 3 °C outside. Close it once the room is aired.`; the last ends `This is the last reminder until it has been closed.` |
+| `cave_heating_window_<room id>` | The same for a window found open when Home Assistant started, whose real start is not known | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
+| `cave_heating_window_<room id>` | Only with `detection: true`, in a room without contacts: once, `delay` after the thermostat's window detection began, unless the room's sensor shows it warming again | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
+| `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`) | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
+
+Each repeat replaces the room's notification in the bell and goes to the phone again. After a
+restart the last reminder of a window still open is shown in the bell again, without a push.
+While `switch.cave_window_reminder` is on or off, **Window left open** leaves out the rooms in its
+attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a room is not told
+twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window
+left open** as before.
+
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
 has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so
@@ -386,8 +418,13 @@ pause starts) nor **High humidity** (no room has a humidity sensor). A FRITZ!Sma
 under a room's `windows:` brings **Window left open**, and a FRITZ!Smart Control 440 as its
 `humidity_sensor` brings **High humidity**, as their Zigbee counterparts do; both also report a
 **Low battery** from `sensor.<name>_battery`, and **Device unavailable** after an hour out of reach
-(a 350 that is unavailable while its window is closed turns no problem sensor on). The thermostat's
-own window detection notifies nothing. A restart of
+(a 350 that is unavailable while its window is closed turns no problem sensor on). With
+`window_reminder:` such a home gets **the window reminder** (above) instead of **Window left open**
+for every room with a contact: a Shelly BLU Door/Window over Bluetooth
+([the Bluetooth sensors](bluetooth-sensors.md)) or a 350 under the room's `windows:`, and through
+`other_rooms` for a room without a thermostat. The thermostat's own window detection notifies
+nothing, unless `window_reminder` has `detection: true`, which gives a room without a contact one
+reminder that asks whether its window is still open. A restart of
 the FRITZ!Box makes every thermostat unavailable for its length, and longer: if the box refuses
 connections while it restarts, or does not accept them in time, Home Assistant connects again by
 itself within up to ten minutes after it is back; if it accepts them and answers with errors, or
@@ -557,6 +594,8 @@ uv run pytest tests/packages
 `heating.yaml`: the window and problem notifications come from the integration's own
 `binary_sensor.cave_<room>_window_open` and `_problem`, every `cave_*` entity of the generated
 dashboard exists in the integration, and the maintenance card shows the real `messages` and
-`thermostats` attributes. The stack check of the pipeline's `e2e` job runs `./cave apply` with the real validator
+`thermostats` attributes. `tests/packages/test_window_reminder.py` shows **Window left open**
+with `switch.cave_window_reminder` on, off, unavailable and missing, and once with the real
+`cave_heating` and its reminder. The stack check of the pipeline's `e2e` job runs `./cave apply` with the real validator
 and generator: the starter configuration, a valid file with a room, a well-formed invalid file,
 and a held lock.

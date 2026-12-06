@@ -540,6 +540,62 @@ A room may have the 440 without a 350 or the other way round, and several 350s (
 or door) under its `windows:`. Name the 440 in the FRITZ!Box before Home Assistant has settled on
 its entity IDs, as for the thermostat.
 
+#### The window reminder: a Bluetooth contact, and a room without a thermostat
+
+The window reminder (concept section 5.10,
+[cave_heating's README](../custom_components/cave_heating/README.md#the-window-open-reminder))
+tells your phone when a window has stayed open for 20 minutes while it is colder than 15 °C
+outside, then every 30 minutes, three times at most. It needs a window contact, because the
+thermostat's own detection ends on a timer, not when the window is closed. A Shelly BLU
+Door/Window on the window, received by the server's Bluetooth
+([adding it](bluetooth-sensors.md#a-window-contact-the-shelly-blu-doorwindow)), or a FRITZ!Smart
+Control 350 (above), is such a contact.
+
+**In a room with a thermostat, the contact goes under the room's `windows:`**, as any contact
+does, and `window_reminder: {}` once in the file turns the reminder on:
+
+```yaml
+window_reminder: {}           # the window reminder, with its defaults
+
+rooms:
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    windows:
+      - binary_sensor.bad_fenster_window
+    schedule: schedule.bathroom_heating
+```
+
+Under `windows:` the contact also starts the room's window pause: the heating switches the
+thermostat off a minute after the window opens and back to its target two minutes after it is
+closed, so the pause is exactly as long as the airing, where the thermostat's own detection keeps
+its valve closed for its fixed minutes whether the window is still open or not. The price is two
+commands per airing to the thermostat, off and back, each taking minutes over the FRITZ!Box
+(concept section 5.5). The room's **Window left open** of the notification package is then left
+out: the reminder tells of the room instead
+([what notifies](dashboard-and-notifications.md#what-notifies-and-when)).
+
+**A room without a thermostat**, such as a bathroom without a radiator thermostat, is not a room
+of `heating.yaml`, so its contact goes under `other_rooms` of the reminder, with an `id` that no
+room has and a `name` for the messages. It gets reminders and nothing else: no entity, no window
+pause, no card.
+
+```yaml
+window_reminder:
+  other_rooms:
+    - id: main_bathroom
+      name: Badezimmer
+      windows:
+        - binary_sensor.badezimmer_fenster_window
+```
+
+A room whose `window_reminder` is `false` (a key of the room) is left out. Without a contact, a
+room gets no reminder unless the block has `detection: true`: then the thermostat's
+"Open window detected" under the room's `window_detection:` (above) gives one reminder 20 minutes
+after the detection began, which asks whether the window is still open, because the detection
+cannot tell. Run `./cave apply` after the change, as always.
+
 ### The `settings` entries, per model
 
 The controller sets these on the thermostat, so that the thermostat obeys the room's one brain

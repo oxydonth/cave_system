@@ -21,6 +21,7 @@ import yaml
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .insights import InsightsConfig
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
+from .window_reminder import OtherRoom, WindowReminderConfig
 
 CURRENT_VERSION: Final = 1
 
@@ -92,6 +93,8 @@ class RoomConfig:
     override_max: timedelta = timedelta(hours=6)
     window_open_delay: timedelta = timedelta(minutes=1)
     window_close_delay: timedelta = timedelta(minutes=2)
+    # Concept section 5.10: false leaves the room out of the window-open reminder.
+    window_reminder: bool = True
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the room names, with the field that names it."""
@@ -128,6 +131,8 @@ class HeatingConfig:
     summer: SummerConfig | None = None
     # Concept section 5.8: the heating insights.
     insights: InsightsConfig | None = None
+    # Concept section 5.10: the window-open reminder.
+    window_reminder: WindowReminderConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -473,6 +478,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "windows",
     "schedule",
     "window_detection",
+    "window_reminder",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -486,6 +492,7 @@ _TOP_KEYS: Final = {
     "outdoor_temperature",
     "summer",
     "insights",
+    "window_reminder",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -634,6 +641,14 @@ def _room(
                         "insights, so name it in one of the two",
                     )
             optional["window_detection"] = detection
+        if "window_reminder" in data:
+            if not isinstance(data["window_reminder"], bool):
+                err.add(
+                    "window_reminder",
+                    f"must be true or false, but is {_describe(data['window_reminder'])}",
+                )
+            else:
+                optional["window_reminder"] = data["window_reminder"]
         values = {**defaults, **_room_defaults(err, "", data)}
         if room_id is None or name is None or not trvs or len(trvs) != len(raw_trvs or []):
             return None
@@ -782,6 +797,157 @@ def _insights(err: _Collector, value: object) -> InsightsConfig | None:
     return InsightsConfig(**values)
 
 
+# Concept section 5.10: the window-open reminder's times, from seconds for the demo to 4 hours.
+_REMINDER_TIMES: Final = (timedelta(seconds=10), timedelta(hours=4))
+_REMINDER_REPEATS: Final = (0, 5)
+_REMINDER_KEYS: Final = {f.name for f in fields(WindowReminderConfig)}
+_OTHER_ROOM_KEYS: Final = {"id", "name", "windows"}
+
+
+@dataclass(frozen=True, slots=True)
+class _OtherRoomAt:
+    """An entry of ``other_rooms`` and where it is, for the checks against the whole file."""
+
+    index: int
+    room: OtherRoom
+
+
+def _other_room(err: _Collector, index: int, value: object) -> _OtherRoomAt | None:
+    path = f"window_reminder.other_rooms[{index}]"
+    data = _mapping(err, path, value)
+    if data is None:
+        return None
+    _unknown_keys(err, f"{path}.", data, _OTHER_ROOM_KEYS)
+    room_id: str | None = None
+    if "id" not in data:
+        err.add(f"{path}.id", "is required")
+    elif not isinstance(data["id"], str) or not _ROOM_ID.match(data["id"]):
+        err.add(
+            f"{path}.id",
+            "must be lower-case ASCII letters, digits and single underscores, starting and ending "
+            f"with a letter or digit, but is {_describe(data['id'])}",
+        )
+    else:
+        room_id = data["id"]
+    name: str | None = None
+    if "name" not in data:
+        err.add(f"{path}.name", "is required")
+    elif not isinstance(data["name"], str) or not data["name"].strip():
+        err.add(f"{path}.name", f"must be a non-empty text, but is {_describe(data['name'])}")
+    else:
+        name = data["name"].strip()
+    windows: tuple[str, ...] = ()
+    if data.get("windows") is None:
+        err.add(
+            f"{path}.windows",
+            "is required: a room without a thermostat is in the reminder only for its windows",
+        )
+    else:
+        windows = _entity_list(err, f"{path}.windows", data["windows"], _WINDOW_DOMAINS)
+        if not windows and isinstance(data["windows"], list) and not data["windows"]:
+            err.add(f"{path}.windows", "must list at least one window contact")
+    if room_id is None or name is None or not windows:
+        return None
+    return _OtherRoomAt(index, OtherRoom(id=room_id, name=name, windows=windows))
+
+
+def _window_reminder(
+    err: _Collector, value: object
+) -> tuple[WindowReminderConfig | None, list[_OtherRoomAt]]:
+    """The ``window_reminder:`` block (concept section 5.10); an empty mapping means every
+    default. The entries of ``other_rooms`` are checked against the rest of the file by
+    ``_check_other_rooms``."""
+    data = _mapping(err, "window_reminder", value)
+    if data is None:
+        return None, []
+    _unknown_keys(err, "window_reminder.", data, _REMINDER_KEYS)
+    values: dict[str, Any] = {}
+    shortest, longest = _REMINDER_TIMES
+    for name in ("delay", "repeat_every"):
+        if name not in data:
+            continue
+        path = f"window_reminder.{name}"
+        duration = _duration(err, path, data[name], positive=True)
+        if duration is not None and not shortest <= duration <= longest:
+            err.add(
+                path,
+                f'must be from 10 seconds to 4 hours ("00:00:10" to "04:00:00"), but is '
+                f"{_describe(data[name])}",
+            )
+        elif duration is not None:
+            values[name] = duration
+    if "repeats" in data:
+        raw = data["repeats"]
+        low, high = _REMINDER_REPEATS
+        if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
+            err.add(
+                "window_reminder.repeats",
+                f"must be a whole number from {low} to {high}, but is {_describe(raw)}",
+            )
+        else:
+            values["repeats"] = raw
+    if "colder_than" in data:
+        raw = data["colder_than"]
+        low_t, high_t = _SUMMER_TEMPERATURES
+        if not _finite(raw) or not low_t <= raw <= high_t:
+            err.add(
+                "window_reminder.colder_than",
+                f"must be an outdoor temperature in °C from {low_t:g} to {high_t:g}, but is "
+                f"{_describe(raw)}",
+            )
+        else:
+            values["colder_than"] = float(raw)
+    for name in ("detection", "on_leaving"):
+        if name in data and not isinstance(data[name], bool):
+            err.add(
+                f"window_reminder.{name}", f"must be true or false, but is {_describe(data[name])}"
+            )
+        elif name in data:
+            values[name] = data[name]
+    others: list[_OtherRoomAt] = []
+    raw_others = data.get("other_rooms")
+    if raw_others is not None and not isinstance(raw_others, list):
+        err.add(
+            "window_reminder.other_rooms",
+            f"must be a list of rooms, but is {_describe(raw_others)}",
+        )
+    for index, raw in enumerate(raw_others if isinstance(raw_others, list) else []):
+        other = _other_room(err, index, raw)
+        if other is not None:
+            others.append(other)
+    values["other_rooms"] = tuple(other.room for other in others)
+    return WindowReminderConfig(**values), others
+
+
+def _check_other_rooms(
+    err: _Collector,
+    others: list[_OtherRoomAt],
+    rooms: list[tuple[int, RoomConfig]],
+    elsewhere: Mapping[str, str],
+) -> None:
+    """An entry's id is none of the rooms' and no other entry's; its windows are named nowhere
+    else in the file (concept section 5.10)."""
+    ids = {room.id: f"rooms[{index}]" for index, room in rooms}
+    named: dict[str, str] = {}
+    for index, room in rooms:
+        for entity_id, field_name in room.entities():
+            named.setdefault(entity_id, f'room "{room.id}" (rooms[{index}]), {field_name}')
+    named.update({key: value for key, value in elsewhere.items() if key not in named})
+    for other in others:
+        path = f"window_reminder.other_rooms[{other.index}]"
+        if other.room.id in ids:
+            err.add(f"{path}.id", f'"{other.room.id}" is already used by {ids[other.room.id]}')
+        ids.setdefault(other.room.id, path)
+        for window_index, entity_id in enumerate(other.room.windows):
+            if entity_id in named:
+                err.add(
+                    f"{path}.windows[{window_index}]",
+                    f'"{entity_id}" is already named in {named[entity_id]}; a room without a '
+                    "thermostat has window contacts of its own",
+                )
+            named.setdefault(entity_id, f"{path}.windows")
+
+
 def parse(data: object) -> HeatingConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -829,6 +995,11 @@ def parse(data: object) -> HeatingConfig:
     if data.get("insights") is not None:
         insights = _insights(err, data["insights"])
 
+    window_reminder: WindowReminderConfig | None = None
+    other_rooms: list[_OtherRoomAt] = []
+    if data.get("window_reminder") is not None:
+        window_reminder, other_rooms = _window_reminder(err, data["window_reminder"])
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -837,14 +1008,29 @@ def parse(data: object) -> HeatingConfig:
         room = _room(err, index, raw, defaults)
         if room is not None:
             rooms.append((index, room))
-            if room.window_detection and data.get("insights") is None:
-                with err.room(f'room "{room.id}" (rooms[{index}])'):
+            label = f'room "{room.id}" (rooms[{index}])'
+            if (
+                room.window_detection
+                and data.get("insights") is None
+                and data.get("window_reminder") is None
+            ):
+                with err.room(label):
                     err.add(
                         "window_detection",
-                        "is counted by the heating insights only, which are not configured: add "
-                        '"insights: {}" or remove window_detection',
+                        "is read by the heating insights and the window reminder only, neither "
+                        'of which is configured: add "insights: {}" or "window_reminder: {}", or '
+                        "remove window_detection",
+                    )
+            if isinstance(raw, dict) and "window_reminder" in raw and window_reminder is None:
+                with err.room(label):
+                    err.add(
+                        "window_reminder",
+                        "is a setting of the window reminder, which is not configured: add "
+                        '"window_reminder: {}" or remove the room\'s window_reminder',
                     )
     _check_unique(err, rooms)
+    # Presence may name a binary sensor; outdoor_temperature is a weather entity or a sensor.
+    _check_other_rooms(err, other_rooms, rooms, dict.fromkeys(presence, "presence"))
 
     if err.errors:
         raise ConfigError(err.errors)
@@ -856,5 +1042,6 @@ def parse(data: object) -> HeatingConfig:
         outdoor_temperature=outdoor,
         summer=summer,
         insights=insights,
+        window_reminder=window_reminder,
         **{key: value for key, value in top.items() if value is not None},
     )

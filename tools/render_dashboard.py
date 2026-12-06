@@ -17,7 +17,8 @@ light barrier, the switch for arrival opening, and the problem with how to clear
 temperature and its source, the cooling target, whether the air conditioner cools, the reason,
 the switch that turns the room's cooling off, the resume button and the problem. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
-with since when and whether a hand change holds while ``summer`` is (concept section 5.7). The
+with since when and whether a hand change holds while ``summer`` is (concept section 5.7), and
+the switch of the window-open reminder while ``window_reminder`` is (concept section 5.10). The
 same input always gives the same bytes, with the rooms in the order of the file. While
 ``insights`` is configured the last view is the insights view of concept section 5.8: per room
 and day the hours it called for heat and its windows were open, as statistics graphs, and a table
@@ -181,6 +182,8 @@ class Home:
     """Whether the summer mode is configured (``summer:``, possibly empty)."""
     insights: bool = False
     """Whether the heating insights are configured (``insights:``, possibly empty)."""
+    window_reminder: bool = False
+    """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -254,6 +257,11 @@ def parse_home(data: Any) -> Home:
     insights = data.get("insights")
     if insights is not None and not isinstance(insights, Mapping):
         raise DashboardError("insights: expected a mapping of the insights' settings, or {}")
+    reminder = data.get("window_reminder")
+    if reminder is not None and not isinstance(reminder, Mapping):
+        raise DashboardError(
+            "window_reminder: expected a mapping of the window reminder's settings, or {}"
+        )
     return Home(
         presence=_entity_list(data.get("presence"), "presence"),
         rooms=rooms,
@@ -262,6 +270,7 @@ def parse_home(data: Any) -> Home:
         ),
         summer=summer is not None,
         insights=insights is not None,
+        window_reminder=reminder is not None,
     )
 
 
@@ -444,6 +453,16 @@ def _weather_cards(home: Home) -> list[Card]:
     return cards
 
 
+WINDOW_REMINDER = "switch.cave_window_reminder"
+
+
+def _reminder_cards(home: Home) -> list[Card]:
+    """The window-open reminder's switch, only while ``window_reminder`` is configured."""
+    if not home.window_reminder:
+        return []
+    return [{"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)}]
+
+
 def _home_section(home: Home) -> dict[str, Any]:
     cards: list[Card] = [
         {"type": "heading", "heading": "Home", "icon": "mdi:home-thermometer"},
@@ -461,6 +480,7 @@ def _home_section(home: Home) -> dict[str, Any]:
         },
         {"type": "tile", "entity": "binary_sensor.cave_home_occupied", "name": dict(OWN_NAME)},
         *_weather_cards(home),
+        *_reminder_cards(home),
     ]
     if home.presence:
         cards.append(

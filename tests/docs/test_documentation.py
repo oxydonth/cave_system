@@ -865,3 +865,65 @@ def test_the_real_tool_has_the_commands_the_guides_use() -> None:
 def test_anchors_follow_githubs_rules() -> None:
     text = "# A — b\n\n## Same\n\n## Same\n\n```\n# not a heading\n```\n\n### `code` and *more*\n"
     assert anchors(text) == {"a--b", "same", "same-1", "code-and-more"}
+
+
+# --- the window reminder's texts and examples against cave_heating (work package 39)
+
+# Where the documents quote what the window reminder says. tests/cave_heating/
+# test_window_reminder.py asserts that the module sends exactly these texts, built here from its
+# constants, so a text changed in the module or in a document fails one of the two.
+WINDOW_REMINDER_DOCUMENTS = (
+    "custom_components/cave_heating/README.md",
+    "docs/dashboard-and-notifications.md",
+)
+
+
+def window_reminder_texts() -> list[str]:
+    from custom_components.cave_heating.window_reminder import ASK, CLOSE, LAST, TITLE
+
+    outside = ", and it is 3 °C outside"
+    return [
+        TITLE,
+        "cave_heating_window_<room id>",
+        "cave_heating_windows_away",
+        f"Bad: a window has been open for 20 minutes, since 07:12{outside}. {CLOSE}",
+        LAST,
+        f"Bad: a window has been open since at least 07:12, when Home Assistant started{outside}. "
+        f"{CLOSE}",
+        f"Bad: the thermostat noticed an open window at 07:12, 20 minutes ago{outside}. {ASK}",
+        "Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.",
+    ]
+
+
+@pytest.mark.parametrize("path", WINDOW_REMINDER_DOCUMENTS)
+def test_the_documents_quote_the_window_reminders_texts_as_it_sends_them(path: str) -> None:
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    missing = [quote for quote in window_reminder_texts() if quote not in text]
+    assert not missing, f"{path} does not quote: {missing}"
+
+
+def test_the_pairing_guides_window_reminder_examples_are_valid() -> None:
+    """The guide's two blocks for the window reminder, put into the FRITZ! home it shows, pass the
+    validator that `./cave apply` runs, and cover the bathroom and a room without a thermostat."""
+    import yaml
+
+    from custom_components.cave_heating.schema import parse
+
+    blocks = [
+        yaml.safe_load(block)
+        for block in yaml_blocks((ROOT / "docs" / "pairing.md").read_text(encoding="utf-8"))
+    ]
+    examples = [block for block in blocks if isinstance(block, dict) and "window_reminder" in block]
+    assert len(examples) == 2
+    home = yaml.safe_load(FRITZ_HOME_EXAMPLES[0].read_text(encoding="utf-8"))
+    reminder: dict[str, object] = {}
+    for example in examples:
+        reminder.update(example["window_reminder"] or {})
+        for room in example.get("rooms", []):
+            home["rooms"] = [room if old["id"] == room["id"] else old for old in home["rooms"]]
+    config = parse({**home, "window_reminder": reminder})
+    assert config.window_reminder is not None
+    assert [other.id for other in config.window_reminder.other_rooms] == ["main_bathroom"]
+    assert [room.windows for room in config.rooms if room.id == "bathroom"] == [
+        ("binary_sensor.bad_fenster_window",)
+    ]
