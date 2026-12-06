@@ -14,12 +14,14 @@ Assistant).
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_mock_service
 
 from cave_sim.home import parse_home
@@ -88,6 +90,7 @@ class CoolingRig(Rig):
     ) -> None:
         """Start everything with the heating in summer (home mode ``off``, confirmed) and a warm
         room; cooling then waits for its own start (C8)."""
+        self._away_from_midnight()
         self.models = [model]
         spec = parse_home(
             {
@@ -151,6 +154,17 @@ class CoolingRig(Rig):
         self.write_cooling(cooling)
         assert await async_setup_component(self.hass, "cave_cooling", {"cave_cooling": {}})
         await self.hass.async_block_till_done()
+
+    def _away_from_midnight(self) -> None:
+        """Start at 01:00 local time or later, before 18:00, so that no test crosses a day's
+        boundary: what is notified once a day (C12) is then notified once in every test,
+        whatever the time of day the test runs at (the clock starts at the real time)."""
+        now = dt_util.now()
+        if 1 <= now.hour < 18:
+            return
+        day = now.date() + timedelta(days=1) if now.hour >= 18 else now.date()
+        start = datetime.combine(day, time(1, 0), tzinfo=now.tzinfo)
+        self.freezer.move_to(start)
 
     def cooling_config(self, **room: Any) -> dict[str, Any]:
         """The cooled room as most tests use it."""
