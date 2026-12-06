@@ -354,7 +354,7 @@ jobs:
         env:
           CAVE_E2E: demo
           CAVE_E2E_SHARD: ${{ matrix.part }}/2
-        run: uv run --locked pytest tests/e2e/test_scenarios.py -v -s -p no:cacheprovider
+        run: uv run --locked pytest tests/e2e/test_scenarios.py -v -s -p no:cacheprovider --durations=0
 
       - name: Home Assistant logged no unexpected errors (demo)
         run: |

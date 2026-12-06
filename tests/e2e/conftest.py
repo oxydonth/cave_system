@@ -240,12 +240,15 @@ def stack(e2e_stack: str) -> Stack:
 
 def _wait_until(condition: Callable[[], Any], what: str, timeout: float = 60.0) -> Any:
     """Poll ``condition`` until it is truthy; fail naming ``what`` after ``timeout`` seconds."""
-    deadline = time.monotonic() + timeout
+    start = time.monotonic()
+    deadline = start + timeout
     last: object = None
     while True:
         try:
             result = condition()
             if result:
+                # The job log shows where a scenario's time goes.
+                print(f"[{time.monotonic() - start:6.1f} s] {what}", flush=True)  # noqa: T201
                 return result
         except Exception as error:
             last = error
