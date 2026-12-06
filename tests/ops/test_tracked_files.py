@@ -34,8 +34,9 @@ def compose(repo_root):
 
 
 def test_services_are_the_contract_of_concept_section_4_1(compose):
-    assert set(compose["services"]) == {"homeassistant", "mosquitto", "zigbee2mqtt"}
+    assert set(compose["services"]) == {"homeassistant", "mosquitto", "zigbee2mqtt", "wmbusmeters"}
     assert compose["services"]["zigbee2mqtt"]["profiles"] == ["zigbee"]
+    assert compose["services"]["wmbusmeters"]["profiles"] == ["radio"]
     assert "profiles" not in compose["services"]["homeassistant"]
     assert "profiles" not in compose["services"]["mosquitto"]
     assert compose["name"] == "cave"
@@ -75,6 +76,32 @@ def test_home_assistant_is_on_the_host_network_and_mounts_the_contract_paths(com
     # Code is read-only, and configuration.yaml is the only single-file mount.
     single_files = [v for v in volumes if v.split(":")[0].endswith(".yaml")]
     assert single_files == ["./homeassistant/configuration.yaml:/config/configuration.yaml:ro"]
+
+
+def test_wmbusmeters_reads_its_files_read_only_and_publishes_to_the_broker(compose):
+    """Work package 30: no port, code and configuration mounted read-only, the receiver from
+    the environment, the broker login from .env, restarted and its log rotated."""
+    service = compose["services"]["wmbusmeters"]
+
+    assert "ports" not in service
+    assert "network_mode" not in service
+    assert service["read_only"] is True
+    assert service["restart"] == "unless-stopped"
+    assert service["logging"]["options"]["max-size"]
+    assert service["entrypoint"] == ["/bin/sh", "/cave/bin/entrypoint.sh"]
+    volumes = service["volumes"]
+    assert "./wmbusmeters:/cave/bin:ro" in volumes
+    assert any(v.endswith("/wmbusmeters:/cave/wmbusmeters:ro") for v in volumes)
+    assert all(v.endswith(":ro") for v in volumes)
+    environment = service["environment"]
+    for name in (
+        "CAVE_MQTT_USER",
+        "CAVE_MQTT_PASSWORD",
+        "CAVE_WMBUS_RECEIVER",
+        "CAVE_WMBUS_DEVICE",
+    ):
+        assert name in environment[name], name
+    assert service["depends_on"]["mosquitto"]["condition"] == "service_healthy"
 
 
 def test_the_broker_is_published_on_localhost_only(compose):

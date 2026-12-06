@@ -12,6 +12,11 @@
 # its fixtures and sources (sim/README.md, "Models, fixtures and recordings"); a bump of the image
 # alone would leave the stand-in describing an older version without any test noticing. The image
 # moves by hand, together with the stand-in, in one pull request.
+#
+# wmbusmeters (compose.yaml, the profile radio of work package 30) is proposed like the other
+# Compose images: tag and digest together. Its pull request runs the decoding tests against the
+# new image (tests/sim/test_wmbus_decoding.py and the allocator's rows of the device matrix), and
+# `make versions` keeps it pinned by digest at release-3.1.1 or newer.
 version: 2
 updates:
   - package-ecosystem: github-actions

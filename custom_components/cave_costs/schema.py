@@ -33,6 +33,10 @@ CURRENT_VERSION: Final = 1
 
 # A room or radiator id becomes part of entity IDs, so it follows the rule of their object part.
 _ID: Final = re.compile(r"^(?!.*__)[a-z0-9](?:[a-z0-9_]*[a-z0-9])?$")
+# A wireless M-Bus identification number, as the allocator sends it (work package 30).
+_RADIO_SERIAL: Final = re.compile(r"^[0-9]{8}$")
+# An AES-128 key, as the metering company gives it: 32 hexadecimal digits.
+_RADIO_KEY: Final = re.compile(r"^[0-9A-Fa-f]{32}$")
 _MONTH_DAY: Final = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 _YEAR_MONTH: Final = re.compile(r"^(\d{4})-(\d{2})$")
 _TIME: Final = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -43,6 +47,8 @@ type Scale = Literal["unit", "product"]
 SCALES: Final = ("unit", "product")
 PRICE_SOURCES: Final = ("landlord", "metering_company")
 READINGS_BY: Final = ("notification", "dashboard")
+# The wmbusmeters drivers the radio path knows (concept section 15.3): QUNDIS Q caloric.
+RADIO_DRIVERS: Final = ("qcaloric",)
 DEFAULT_CONSUMPTION_SHARE: Final = Fraction(7, 10)
 DEFAULT_MAX_UNITS_PER_DAY: Final = Fraction(200)
 
@@ -70,6 +76,8 @@ class Device:
     """Its value when it was exchanged; ``None`` for the allocator in service."""
     end: date | None = None
     """The day of the exchange that ended it (the new device starts that day)."""
+    key: str | None = field(default=None, repr=False)
+    """Its radio key (32 hexadecimal digits), if it encrypts: a secret, never shown."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +88,7 @@ class Exchange:
     final_value: Fraction
     serial: str
     start_value: Fraction
+    key: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,19 +132,31 @@ class Radiator:
     start_value: Fraction = Fraction(0)
     exchanges: tuple[Exchange, ...] = ()
     ratings: tuple[Rating, ...] = ()
+    key: str | None = field(default=None, repr=False)
+    """The first allocator's radio key, if any (work package 30)."""
 
     @property
     def devices(self) -> tuple[Device, ...]:
         """The allocators in order: the first, then one per exchange."""
         devices: list[Device] = []
-        serial, start, start_value = self.serial, self.start, self.start_value
+        serial, start, start_value, key = self.serial, self.start, self.start_value, self.key
         for index, exchange in enumerate(self.exchanges):
             devices.append(
-                Device(serial, start, start_value, index, exchange.final_value, exchange.day)
+                Device(
+                    serial, start, start_value, index, exchange.final_value, exchange.day, key=key
+                )
             )
             serial, start, start_value = exchange.serial, exchange.day, exchange.start_value
-        devices.append(Device(serial, start, start_value, len(self.exchanges)))
+            key = exchange.key
+        devices.append(Device(serial, start, start_value, len(self.exchanges), key=key))
         return tuple(devices)
+
+    def device_by_serial(self, serial: str) -> Device | None:
+        """The allocator with this serial number, if it is one of this radiator's."""
+        for device in self.devices:
+            if device.serial == serial:
+                return device
+        return None
 
     def device_on(self, day: date) -> Device | None:
         """The allocator in service on ``day`` (an exchange's day belongs to the new one)."""
@@ -234,6 +255,13 @@ class Reminder:
 
 
 @dataclass(frozen=True, slots=True)
+class Radio:
+    """The allocators are received by radio through wmbusmeters (work package 30)."""
+
+    driver: str = "qcaloric"
+
+
+@dataclass(frozen=True, slots=True)
 class CostsConfig:
     """The whole cost configuration."""
 
@@ -248,6 +276,7 @@ class CostsConfig:
     reminder: Reminder = field(default_factory=Reminder)
     readings_by: str = "notification"
     max_units_per_day: Fraction = DEFAULT_MAX_UNITS_PER_DAY
+    radio: Radio | None = None
 
     def radiator(self, radiator_id: str) -> Radiator | None:
         for radiator in self.radiators:
@@ -552,8 +581,22 @@ def _reference_date(err: _Collector, value: object) -> tuple[int, int] | None:
 # --- Radiators --------------------------------------------------------------------------------
 
 _RADIATOR_KEYS: Final = {"id", "name", "room", "allocator", "exchanges", "ratings"}
-_ALLOCATOR_KEYS: Final = {"serial", "from", "start_value"}
-_EXCHANGE_KEYS: Final = {"date", "final_value", "serial", "start_value"}
+_ALLOCATOR_KEYS: Final = {"serial", "from", "start_value", "key"}
+_EXCHANGE_KEYS: Final = {"date", "final_value", "serial", "start_value", "key"}
+
+
+def _key(err: _Collector, path: str, value: object) -> str | None:
+    """A radio key. The message never repeats the value: a key is a secret (work package 30)."""
+    if isinstance(value, str) and _RADIO_KEY.match(value):
+        return value.upper()
+    err.add(
+        path,
+        "must be the allocator's key as 32 hexadecimal digits (0-9, A-F) in quotes; the value "
+        "is not shown here because a key is a secret",
+    )
+    return None
+
+
 _RATING_KEYS: Final = {"from", "to", "scale", "factor"}
 
 
@@ -669,6 +712,7 @@ def _radiator(err: _Collector, index: int, value: object) -> Radiator | None:
         serial: str | None = None
         start: date | None = None
         start_value: Fraction | None = Fraction(0)
+        first_key: str | None = None
         if allocator is not None:
             _unknown_keys(err, "allocator.", allocator, _ALLOCATOR_KEYS)
             if _required(err, allocator, "allocator.", "serial"):
@@ -679,6 +723,8 @@ def _radiator(err: _Collector, index: int, value: object) -> Radiator | None:
                 start_value = _amount(
                     err, "allocator.start_value", allocator["start_value"], what="a display value"
                 )
+            if "key" in allocator:
+                first_key = _key(err, "allocator.key", allocator["key"])
 
         exchanges: list[Exchange] = []
         raw_exchanges = _list(err, "exchanges", data.get("exchanges"))
@@ -714,8 +760,9 @@ def _radiator(err: _Collector, index: int, value: object) -> Radiator | None:
                     err, f"{ex_path}.start_value", ex["start_value"], what="a display value"
                 )
                 new_start = checked if checked is not None else new_start
+            new_key = _key(err, f"{ex_path}.key", ex["key"]) if "key" in ex else None
             if day is not None and final is not None and new_serial is not None:
-                exchanges.append(Exchange(day, final, new_serial, new_start))
+                exchanges.append(Exchange(day, final, new_serial, new_start, key=new_key))
 
         if start is not None:
             previous_day = start
@@ -760,6 +807,7 @@ def _radiator(err: _Collector, index: int, value: object) -> Radiator | None:
             start=start,
             start_value=start_value,
             exchanges=tuple(exchanges),
+            key=first_key,
         )
         ratings: list[tuple[int, Rating]] = []
         raw_ratings = _list(err, "ratings", data.get("ratings"))
@@ -779,6 +827,7 @@ def _radiator(err: _Collector, index: int, value: object) -> Radiator | None:
             start_value=radiator.start_value,
             exchanges=radiator.exchanges,
             ratings=ordered,
+            key=radiator.key,
         )
 
 
@@ -1048,7 +1097,39 @@ _TOP_KEYS: Final = {
     "outdoor_temperatures",
     "reminder",
     "readings",
+    "radio",
 }
+_RADIO_KEYS: Final = {"driver"}
+
+
+def _radio(err: _Collector, value: object, radiators: list[Radiator]) -> Radio | None:
+    """The ``radio`` block: the driver, and serial numbers that a radio telegram can carry."""
+    data = _mapping(err, "radio", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "radio.", data, _RADIO_KEYS)
+    driver = data.get("driver")
+    if not _required(err, data, "radio.", "driver"):
+        return None
+    if driver not in RADIO_DRIVERS:
+        err.add(
+            "radio.driver",
+            f'must be "qcaloric" (QUNDIS Q caloric), the driver the radio path knows, but is '
+            f"{_describe(driver)}",
+        )
+        return None
+    for radiator in radiators:
+        with err.where(f'radiator "{radiator.id}"'):
+            for device in radiator.devices:
+                if not _RADIO_SERIAL.match(device.serial):
+                    err.add(
+                        "allocator.serial"
+                        if device.index == 0
+                        else f"exchanges[{device.index - 1}].serial",
+                        f'"{device.serial}" cannot be received by radio: with radio, a serial '
+                        "number is the eight digits the allocator sends",
+                    )
+    return Radio(driver=driver)
 
 
 def _temperature(err: _Collector, path: str, value: object) -> Fraction | None:
@@ -1314,6 +1395,8 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
             if bound is not None:
                 max_per_day = bound
 
+    radio = _radio(err, data["radio"], radiators) if data.get("radio") is not None else None
+
     if err.errors:
         raise ConfigError(err.errors)
     assert reference is not None  # noqa: S101  (an error was collected otherwise)
@@ -1334,4 +1417,5 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
         reminder=reminder,
         readings_by=readings_by,
         max_units_per_day=max_per_day,
+        radio=radio,
     )

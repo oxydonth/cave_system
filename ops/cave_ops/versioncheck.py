@@ -15,6 +15,11 @@ and infrared come pinned from the test library's extras ``bluetooth`` and ``infr
 ``CLIENT_LIBRARIES`` is the list of those pins by hand: tests/ops/test_versioncheck.py keeps it
 equal to the pins in ``pyproject.toml`` and to Dependabot's ignore list.
 
+And the image of the ``wmbusmeters`` service (work package 30) is pinned by tag and digest, at
+``release-3.1.1`` or newer: the first release whose ``qcaloric`` driver decodes the QUNDIS
+Q caloric 5.5 (concept section 15.3). Dependabot proposes newer ones; the decoding tests run on
+them.
+
 Run it with ``PYTHONPATH=ops python -m cave_ops.versioncheck``. Standard library only.
 """
 
@@ -47,6 +52,9 @@ CLIENT_LIBRARIES = {
 
 _HA_IMAGE = re.compile(r"image:\s*ghcr\.io/home-assistant/home-assistant:([^\s@]+)")
 _HASSFEST_IMAGE = re.compile(r"ghcr\.io/home-assistant/hassfest:([^\s@\"']+)")
+_WMBUSMETERS_IMAGE = re.compile(r"image:\s*wmbusmeters/wmbusmeters(\S*)")
+_WMBUSMETERS_PIN = re.compile(r":release-(\d+)\.(\d+)\.(\d+)@sha256:[0-9a-f]{64}")
+WMBUSMETERS_MINIMUM = (3, 1, 1)
 
 
 def locked_versions(lock_text: str) -> dict[str, str]:
@@ -123,13 +131,35 @@ def check(
     return problems
 
 
+def check_wmbusmeters(compose_text: str) -> list[str]:
+    """The wmbusmeters image: present, pinned by tag and digest, at 3.1.1 or newer."""
+    found = _find_all(_WMBUSMETERS_IMAGE, compose_text)
+    if not found:
+        return ["compose.yaml: the wmbusmeters image is not found"]
+    problems = []
+    for reference in found:
+        pin = _WMBUSMETERS_PIN.fullmatch(reference)
+        if pin is None:
+            problems.append(
+                f"compose.yaml: wmbusmeters/wmbusmeters{reference} is not pinned as "
+                ":release-<version>@sha256:<digest>"
+            )
+        elif tuple(int(part) for part in pin.groups()) < WMBUSMETERS_MINIMUM:
+            problems.append(
+                f"compose.yaml: wmbusmeters/wmbusmeters{reference} is older than release-3.1.1, "
+                "whose qcaloric driver is the first to decode the Q caloric 5.5"
+            )
+    return problems
+
+
 def check_repository(root: Path) -> list[str]:
-    """``check`` applied to the files of the checkout at ``root``."""
+    """``check`` and ``check_wmbusmeters`` applied to the files of the checkout at ``root``."""
+    compose = (root / "compose.yaml").read_text(encoding="utf-8")
     return check(
         (root / "uv.lock").read_text(encoding="utf-8"),
-        (root / "compose.yaml").read_text(encoding="utf-8"),
+        compose,
         (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"),
-    )
+    ) + check_wmbusmeters(compose)
 
 
 def main() -> int:

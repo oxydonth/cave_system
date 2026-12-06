@@ -15,6 +15,9 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5 and 15.9):
    radiator, bill or field, and the applied copies, the dashboard and Home Assistant stay as they
    were. Without ``cave/costs.yaml`` or ``cave/garage.yaml`` that file's applied copy is removed,
    if there was one: the costs or the door were taken out.
+   When the cost configuration has a ``radio`` block, write wmbusmeters' configuration and
+   meter files into the state directory and restart the service if it runs; when the block was
+   removed, remove them and stop it (``radio.py``, work package 30).
 2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card.
@@ -49,7 +52,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from .. import costs, garage
+from .. import costs, garage, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -80,6 +83,7 @@ class _Outcome:
 
     applied: str = ""
     costs: str = ""
+    radio: str = ""
     garage: str = ""
     dashboard: str = ""
     home_assistant: str = ""
@@ -244,6 +248,13 @@ def _apply(ctx: Context) -> int:
     elif had_costs:
         costs.store_applied(ctx, None)
         outcome.costs = "removed: there is no cave/costs.yaml any more"
+    # After the applied copies, which the integration's reader of the meters reads.
+    wanted = cost_bytes is not None and any(
+        line.startswith(radio.VALIDATOR_MARK) for line in cost_messages
+    )
+    if wanted or radio.configured(paths.wmbusmeters):
+        outcome.radio, attention = radio.sync(ctx, wanted=wanted)
+        outcome.needs_attention = outcome.needs_attention or attention
     if garage_bytes is not None:
         stored_garage = garage.store_applied(ctx, garage_bytes)
         outcome.garage = "updated" if stored_garage else "unchanged (already up to date)"
@@ -262,6 +273,8 @@ def _apply(ctx: Context) -> int:
     ctx.say(f"Applied copy:    {outcome.applied}")
     if outcome.costs:
         ctx.say(f"Applied costs:   {outcome.costs}")
+    if outcome.radio:
+        ctx.say(f"Radio:           {outcome.radio}")
     if outcome.garage:
         ctx.say(f"Applied garage:  {outcome.garage}")
     ctx.say(f"Dashboard:       {outcome.dashboard}")

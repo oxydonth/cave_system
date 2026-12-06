@@ -837,6 +837,44 @@ below needs the real adapter, sensor and FRITZ!Box. Do the points in the guide's
 - Result: board ______ ; discovered: yes / no ; passive: yes / no ; readings as often as before:
   yes / no.
 
+## 9. The allocators by radio
+
+For a home that receives its allocators by radio ([costs.md](costs.md#10-readings-by-radio),
+concept section 15.3), once the receiver is set up. The tests decode telegrams that the simulator
+generates in the format of wmbusmeters' own test telegrams; only your allocators show whether
+they encrypt, and whether what they send is what their displays show. What you record stays on
+the server: your allocators' numbers and values are household data and never go into the
+repository or an issue.
+
+- [ ] **A few telegrams recorded on the server and compared with the displays.** Record what
+  wmbusmeters publishes for 20 minutes, two or three telegrams of each allocator, into the state
+  directory (the login comes from the service's own options file, never from the command line):
+
+  ```sh
+  cd /opt/cave
+  sudo docker compose exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters \
+    mosquitto_sub -t 'cave/radio/#' -v -W 1200 | sudo -u cave tee /var/lib/cave/radio-check.txt
+  ```
+
+  Meanwhile stand at each radiator and note the display's current value and the time. Each line
+  `cave/radio/telegram/<serial>` names an allocator by its number; its `current_consumption_hca`
+  is the current value at `timestamp` (UTC) and lies between the display's value before and
+  after, its `set_date` and `consumption_at_set_date_hca` are the reference date and its value
+  (the display's **MD** and **M**), `set_date_17` and `consumption_at_set_date_17_hca` last
+  month's end and its value. Write down any allocator whose values differ from its display, or
+  which sends nothing. Delete the file when you are done: `sudo rm /var/lib/cave/radio-check.txt`.
+- [ ] **Encrypted or not.** A line `cave/radio/problem/<serial>` with `key_missing` means that
+  allocator encrypts: decide with [costs.md](costs.md#the-first-telegrams-encrypted-or-not)
+  whether to ask the metering company for the keys or to stay with the phone. With the keys
+  entered and applied, record again; every allocator now has its telegram lines and no problem
+  line.
+- [ ] **A telegram that cannot be decoded** (the costs' problem sensor says "cannot be
+  decoded"): note the allocator's article number from its label and the names of the fields in
+  its line, not their values, and open an issue with that.
+- [ ] **The next day**, each radiator's reading on the costs view has the source *radio* and the
+  time of the first telegram after midnight; after the reference date, its reference-date value
+  is the one the display shows after **M**.
+
 ## The day the first heating bill arrives
 
 For the costs ([costs.md](costs.md), concept section 15.10). The bill's heating part has the

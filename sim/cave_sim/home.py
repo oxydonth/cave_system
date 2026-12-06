@@ -65,6 +65,17 @@
       target: 24
       settings:                       # its behaviour: cave_sim.midea.unit.UnitSettings
         variant: portasplit           # portasplit, or portasplit_cool (no heat)
+    allocators:                       # optional: QUNDIS Q caloric 5.5 in C mode (cave_sim.wmbus)
+      interval: 450                   # seconds between two telegrams of each device
+      devices:                        # the home's own allocators
+        - serial: "90000004"          # eight digits, invented
+          installed: 2026-01-01       # it counts from this day on
+          reference_date: "12-31"     # optional, "MM-DD"
+          units_per_day: 10           # optional, on a January day (cave_sim.wmbus.allocator)
+          key: "00112233445566778899AABBCCDDEEFF"   # optional: encrypted (OMS mode 5)
+      neighbours:                     # devices of other flats in range, the same keys
+        - serial: "91000001"
+          manufacturer: QDS           # optional; another make's flag, with an own serial too
 
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
 underscore, which for a Zigbee device is also the start of its entity IDs. The outdoor sensor's
@@ -77,6 +88,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 
@@ -91,6 +103,7 @@ from cave_sim.shelly.door import (
     ContactFault,
     check_travel_time,
 )
+from cave_sim.wmbus.allocator import DEFAULT_INTERVAL, AllocatorSpec
 from cave_sim.zigbee.models import MODELS
 
 FRITZ_THERMO_302: Final = "FRITZ!Smart Thermo 302"
@@ -279,6 +292,15 @@ class PortaSplitSpec:
 
 
 @dataclass(frozen=True)
+class AllocatorsSpec:
+    """The simulated allocators and their neighbours (work package 30)."""
+
+    devices: tuple[AllocatorSpec, ...]
+    neighbours: tuple[AllocatorSpec, ...] = ()
+    interval: float = DEFAULT_INTERVAL
+
+
+@dataclass(frozen=True)
 class HomeSpec:
     """A whole simulated home."""
 
@@ -289,6 +311,7 @@ class HomeSpec:
     garage_door: GarageDoorSpec | None = None
     outdoor_sensor: OutdoorSensorSpec | None = None
     portasplit: PortaSplitSpec | None = None
+    allocators: AllocatorsSpec | None = None
 
     def devices(self) -> list[tuple[RoomSpec, DeviceSpec]]:
         """Every device with its room."""
@@ -573,6 +596,81 @@ def parse_portasplit(raw: Any) -> PortaSplitSpec:
     )
 
 
+_ALLOCATOR_KEYS: Final = {
+    "serial",
+    "installed",
+    "reference_date",
+    "units_per_day",
+    "key",
+    "manufacturer",
+}
+
+
+def _parse_allocator(raw: Any, where: str) -> AllocatorSpec:
+    data = _mapping(raw, where)
+    unknown = set(data) - _ALLOCATOR_KEYS
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    serial = data.get("serial")
+    if not isinstance(serial, str):
+        raise HomeError(f"{where}.serial: eight digits in quotes")
+    installed = data.get("installed", date(2025, 1, 1))
+    if not isinstance(installed, date):
+        raise HomeError(f"{where}.installed: a date such as 2026-01-01")
+    raw_reference = data.get("reference_date", "12-31")
+    match = re.fullmatch(r"(\d{2})-(\d{2})", str(raw_reference))
+    if match is None:
+        raise HomeError(f'{where}.reference_date: "MM-DD" in quotes')
+    raw_key = data.get("key")
+    key: bytes | None = None
+    if raw_key is not None:
+        if not isinstance(raw_key, str) or not re.fullmatch(r"[0-9A-Fa-f]{32}", raw_key):
+            raise HomeError(f"{where}.key: 32 hexadecimal digits in quotes")
+        key = bytes.fromhex(raw_key)
+    try:
+        return AllocatorSpec(
+            serial=serial,
+            installed=installed,
+            reference_date=(int(match.group(1)), int(match.group(2))),
+            units_per_day=_number(data.get("units_per_day", 10), f"{where}.units_per_day"),
+            key=key,
+            manufacturer=_string(data.get("manufacturer", "QDS"), f"{where}.manufacturer"),
+        )
+    except ValueError as error:
+        raise HomeError(f"{where}: {error}") from None
+
+
+def _parse_allocators(raw: Any) -> AllocatorsSpec:
+    where = "allocators"
+    data = _mapping(raw, where)
+    unknown = set(data) - {"interval", "devices", "neighbours"}
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    lists: dict[str, tuple[AllocatorSpec, ...]] = {}
+    for name in ("devices", "neighbours"):
+        items = data.get(name, [])
+        if not isinstance(items, list):
+            raise HomeError(f"{where}.{name}: expected a list")
+        lists[name] = tuple(
+            _parse_allocator(item, f"{where}.{name}[{index}]") for index, item in enumerate(items)
+        )
+    if not lists["devices"]:
+        raise HomeError(f"{where}.devices: at least one allocator")
+    interval = _number(data.get("interval", DEFAULT_INTERVAL), f"{where}.interval")
+    if interval <= 0:
+        raise HomeError(f"{where}.interval: must be positive")
+    ours = [spec.serial for spec in lists["devices"]]
+    if len(set(ours)) != len(ours):
+        raise HomeError(f"{where}.devices: serial numbers must be unique")
+    for neighbour in lists["neighbours"]:
+        if neighbour.serial in ours and neighbour.manufacturer == "QDS":
+            raise HomeError(
+                f"{where}.neighbours: {neighbour.serial} is one of the home's own allocators; a "
+                "neighbour with the same number needs another manufacturer"
+            )
+    return AllocatorsSpec(lists["devices"], lists["neighbours"], interval)
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
@@ -584,6 +682,7 @@ def parse_home(raw: Any) -> HomeSpec:
         "rooms",
         "garage_door",
         "portasplit",
+        "allocators",
     }
     unknown = set(data) - known
     if unknown:
@@ -637,6 +736,9 @@ def parse_home(raw: Any) -> HomeSpec:
         ),
         portasplit=(
             parse_portasplit(data["portasplit"]) if data.get("portasplit") is not None else None
+        ),
+        allocators=(
+            _parse_allocators(data["allocators"]) if data.get("allocators") is not None else None
         ),
     )
     _check_unique(home)
