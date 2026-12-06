@@ -1154,6 +1154,14 @@ is removed.
   ([A server with a battery](#a-server-with-a-battery), "How to check it").
 * The receiver is a few lines of Python in the machine, not ntfy on the home network, and the
   timers' nightly times are read, not waited for.
+* Waiting that shows nothing is left out. The part `update-button` shows the server's 5 minutes
+  between installs refusing an install that comes too soon; before its next two installs it moves
+  the server's memory of the last accepted install (`.cave/ops/requests.json`) back by what is
+  left of the 5 minutes instead of waiting for it. The broken releases' broker runs its health
+  check every 2 seconds instead of 30, so that Docker gives up on it after about 25 seconds
+  rather than 2 minutes; the update fails at the same point and rolls back the same way. The
+  restore's all-clear comes from a run of the watch started as its timer starts it; the part
+  `watch` shows the timer's own runs.
 * The owner's `sudo` asks for no password in the machine. Debian's daily apt timers stay on, as
   on a server: `apt-daily.timer` is persistent and has a random delay of up to twelve hours, so it
   can hold the package lock right after the first boot. `provision-host.sh` waits for the lock.

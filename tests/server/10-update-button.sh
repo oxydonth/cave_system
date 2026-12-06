@@ -9,7 +9,7 @@
 # 1. The button not set up, as after the first update to this release: the units missing, the two
 #    directories made by Docker as root's. Home Assistant says so and writes nothing; the nightly
 #    unit puts the directories right and says so once; the provisioning sets the button up.
-# 2. Install of release 5 while a backup's name holds the lock for a minute.
+# 2. Install of release 5 while a backup's name holds the lock, until the backup ends.
 # 3. Forged requests, written from inside the Home Assistant container: each refused and removed.
 # 4. Check for updates: release 6 offered within the check's 90 seconds, as the service user.
 # 5. The path unit stopped: Install fails after 60 seconds and leaves nothing behind.
@@ -17,8 +17,10 @@
 # 7. Install of release 7, stopped in its switch with `systemctl stop`: rolled back.
 # 8. A request run cut off: the last request as a kill leaves it, ended by the boot's recovery.
 #
-# The spacing of 5 minutes between installs is the server's own: the refusals of scenarios 3 to 5
-# lie between the first two installs, and the part waits only for what is left of it, if anything.
+# The spacing of 5 minutes between installs is the server's own rule, and scenario 3 shows it
+# refusing an install that comes too soon. What is left of the 5 minutes before the installs of
+# scenarios 6 and 7 is not waited for in real time: the server's memory of the install it last
+# accepted is moved back by that much, as if the time had passed (spacing_over).
 
 . "$(dirname "$0")/lib.sh"
 part update-button
@@ -173,15 +175,12 @@ not_set_up_notifications() {
   grep -c -F "${NOT_SET_UP}" <<< "${all}" || true
 }
 
-# install_from_ha NAME: Install in Home Assistant; it answers once the server has taken the
-# request. The machine's time afterwards is remembered as install-NAME: the server accepted the
-# install before it, so 5 minutes from it are at least 5 minutes from the acceptance.
+# install_from_ha: Install in Home Assistant; it answers once the server has taken the request.
 install_from_ha() {
   local answer
   answer=$(ha install)
   echo "${answer}"
-  [ "${answer}" = "done" ] || return 1
-  remember "install-$1" "$(machine_time)"
+  [ "${answer}" = "done" ]
 }
 
 # Install while nothing takes the request: Home Assistant gives up after 60 seconds and says why.
@@ -195,16 +194,44 @@ install_not_taken() {
       <<< "${answer}"
 }
 
-# wait_for_spacing NAME: wait until 5 minutes have passed since the install NAME (and 5 seconds).
-wait_for_spacing() {
-  local left
-  left=$(($(recall "install-$1") + 305 - $(machine_time)))
-  if [ "${left}" -gt 0 ]; then
-    echo "waiting ${left} s for the server's spacing of 5 minutes between installs"
-    sleep "${left}"
-  else
-    echo "more than 5 minutes have passed since install $1"
-  fi
+# spacing_over NAME: the server's 5 minutes since the install of scenario NAME are over, without
+# waiting for what is left of them: its memory of when it accepted that install (the key "install"
+# of .cave/ops/requests.json, in the machine's seconds) is moved back to 5 minutes and 5 seconds
+# ago, as if the time had passed. The memory must name that install (within 10 seconds of when
+# its last request says the server took it). It is rewritten under the flock that every request
+# run holds for its whole life, so that no run reads or writes it meanwhile, and keeps its owner
+# and mode.
+spacing_over() {
+  local taken
+  taken=$(date -u -d "$(recall "taken-$1")" +%s) || return 1
+  vm "sudo flock -w 60 ${DATA}/.cave/ops/request-run.lock \
+        python3 - ${DATA}/.cave/ops/requests.json ${taken}" << 'EOF'
+import json
+import os
+import sys
+import time
+
+path, taken = sys.argv[1], float(sys.argv[2])
+with open(path, encoding="utf-8") as file:
+    memory = json.load(file)
+install = memory["install"]
+if abs(install - taken) > 10:
+    sys.exit(f"the memory's last install, {install:.0f}, is not the one taken at {taken:.0f}")
+now = time.time()
+left = install + 300 - now
+if left <= 0:
+    print(f"more than 5 minutes have passed since that install ({-left:.0f} s more)")
+    sys.exit(0)
+memory["install"] = now - 305
+status = os.stat(path)
+moved = f"{path}.rehearsal.tmp"
+with open(moved, "w", encoding="utf-8") as file:
+    file.write(json.dumps(memory, indent=2) + "\n")
+os.chown(moved, status.st_uid, status.st_gid)
+os.chmod(moved, status.st_mode & 0o7777)
+os.replace(moved, path)
+print(f"{left:.0f} s were left of the 5 minutes; the memory moved back by {left + 5:.0f} s")
+EOF
 }
 
 # ---------------------------------------------------------------------------- forged requests
@@ -266,8 +293,7 @@ since_install_2() {
 }
 
 alerts_before=$(alert_count)
-step "copy the helpers: the one that talks to Home Assistant, and the ones for the lock and the switch" \
-  vm_put "${SERVER_TESTS}/ha.py" ha.py
+step "copy ha.py, which talks to Home Assistant" vm_put "${SERVER_TESTS}/ha.py" ha.py
 step "copy hold-lock.sh" vm_put "${SERVER_TESTS}/hold-lock.sh" /tmp/hold-lock.sh
 step "copy when.sh" vm_put "${SERVER_TESTS}/when.sh" when.sh
 step "note CAVE_AUTO_UPDATE in .env" \
@@ -338,18 +364,23 @@ check "release 5 is offered" wait_until 90 5 ha_shows latest_version "$(recall t
 check "with notes from its commits" \
   contains '^- Rehearsal release 5: release 2 and a file of its own, for the Install button$' ha notes
 
-# --- 2. Install while a backup's name holds the lock for a minute
+# --- 2. Install while a backup's name holds the lock, until the backup ends
+# The backup holds the lock until the two checks of the wait have run (5 minutes at most), not for
+# a fixed time: the install is not held up longer than they take, and they are not cut short.
 started_2=$(machine_time)
-step "a backup's name holds the lock for a minute" \
+step "a backup's name holds the lock" \
   vm "sudo systemd-run --quiet --collect --unit=rehearsal-backup-lock --uid=cave --gid=cave \
-        /bin/bash /tmp/hold-lock.sh now ${DATA}/.cave/lock 60 backup && sleep 2 &&
+        /bin/bash /tmp/hold-lock.sh now ${DATA}/.cave/lock 300 backup && sleep 2 &&
       sudo cat ${DATA}/.cave/lock | grep '^\`cave backup\` (pid '"
-step "Install in Home Assistant" install_from_ha 2
+step "Install in Home Assistant" install_from_ha
 step "note when the server took it" remember taken-2 "$(last_field .taken)"
 check "the last request says: waiting for a backup" wait_until 30 1 last_says waiting "a backup"
 check "Home Assistant's summary says so" \
   wait_until 30 2 contains "Install of $(recall tag5) waits for a backup\." ha_attribute release_summary
-step "the install has ended" wait_until 900 10 last_ended
+check "the install is still waiting" equals "accepted a backup" last_field '"\(.outcome) \(.waiting)"'
+step "the backup ends: its process stopped, the lock free" \
+  vm 'sudo systemctl stop rehearsal-backup-lock.service'
+step "the install has ended" wait_until 900 5 last_ended
 check "once the lock was free, release 5 was installed" equals installed last_field .outcome
 check "the request service ran exactly once" equals 1 runs_since cave-update-request.service "${started_2}"
 check "started by the path unit, by no timer" \
@@ -437,14 +468,15 @@ check "nothing was installed" equals "$(recall tag5)" checkout
 
 # --- 6. Install of the broken release 6
 MARKER_6=${DATA}/homeassistant/written-during-the-switch-to-release-6
-step "wait for the rest of the 5 minutes since scenario 2's install, if any" wait_for_spacing 2
+step "the rest of the 5 minutes since scenario 2's install, if any, passes" spacing_over 2
 step "once the switch has begun, a file is written into the state" \
   vm "rm -f marker-6.log; sudo systemd-run --quiet --collect --unit=rehearsal-marker-6 /bin/bash -c \
         'bash ~owner/when.sh switching ${DATA} && touch ${MARKER_6} && sync && echo marker written > ~owner/marker-6.log'"
 alerts_before_6=$(alert_count)
 started_6=$(machine_time)
-step "Install release 6 in Home Assistant" install_from_ha 6
-step "the install has ended" wait_until 1200 10 last_ended
+step "Install release 6 in Home Assistant" install_from_ha
+step "note when the server took the install of release 6" remember taken-6 "$(last_field .taken)"
+step "the install has ended" wait_until 1200 5 last_ended
 check "rolled back" equals rolled-back last_field .outcome
 step "the request service has ended" wait_until 600 2 unit_ended cave-update-request.service
 check "the marker was written while the switch ran" equals "marker written" vm 'cat marker-6.log'
@@ -472,10 +504,10 @@ check "the service was not started again: it ran once" \
 step "publish release 7" publish 7
 check "a check offers release 7" equals "done" ha check
 check "release 7 is offered" wait_until 90 3 ha_shows latest_version "$(recall tag7)"
-step "wait for the rest of the 5 minutes since scenario 6's install, if any" wait_for_spacing 6
+step "the rest of the 5 minutes since scenario 6's install, if any, passes" spacing_over 6
 alerts_before_7=$(alert_count)
 started_7=$(machine_time)
-step "Install release 7 in Home Assistant" install_from_ha 7
+step "Install release 7 in Home Assistant" install_from_ha
 step "systemctl stop cave-update-request.service once the switch has begun" \
   vm "sudo bash when.sh switching ${DATA} && sudo systemctl stop cave-update-request.service"
 check "the update rolled back to release 5 when it was stopped" \
