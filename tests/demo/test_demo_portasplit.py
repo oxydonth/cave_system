@@ -8,7 +8,6 @@ the ones ``sim/README.md`` lists and the end-to-end scenario uses.
 from pathlib import Path
 from typing import Any
 
-import yaml
 from homeassistant.core import HomeAssistant
 
 from cave_ops.commands.demo import MIDEA
@@ -16,6 +15,7 @@ from cave_sim.__main__ import Config
 from cave_sim.home import load_home
 from cave_sim.midea.protocol import DISCOVERY_PORT
 from cave_sim.testing import DEMO_HOME
+from tests.demo.compose_yaml import load_compose_sim
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,7 @@ def test_cave_demo_types_in_the_demo_units_identity() -> None:
 
 
 def test_the_ports_agree_between_compose_the_simulator_and_cave_demo() -> None:
-    compose = yaml.safe_load((REPO / "compose.sim.yaml").read_text(encoding="utf-8"))
+    compose = load_compose_sim()
     published = compose["services"]["sim"]["ports"]
     assert f"127.0.0.1:{MIDEA['port']}:{MIDEA['port']}" in published
     assert f"127.0.0.1:{DISCOVERY_PORT}:{DISCOVERY_PORT}/udp" in published
