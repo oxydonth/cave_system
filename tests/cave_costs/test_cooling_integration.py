@@ -10,7 +10,7 @@ simulated unit instead.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -28,9 +28,12 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_fire_time_changed
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.cave_costs.const import DOMAIN
+from custom_components.cave_costs.counters import hour_key
+from custom_components.cave_costs.runtime import CostsRuntime
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import at, config_data
 
@@ -66,24 +69,28 @@ def costs(**cooling: Any) -> dict[str, Any]:
     return config_data(cooling=section)
 
 
-def counter_state(hass: HomeAssistant, value: float = 100.0) -> None:
+def counter_state(
+    hass: HomeAssistant, value: float = 100.0, energy: str = ENERGY, unit: str = "kWh"
+) -> None:
     hass.states.async_set(
-        ENERGY,
+        energy,
         str(value),
-        {"state_class": "total_increasing", "unit_of_measurement": "kWh", "device_class": "energy"},
+        {"state_class": "total_increasing", "unit_of_measurement": unit, "device_class": "energy"},
     )
 
 
-async def plant(hass: HomeAssistant, sums: list[tuple[datetime, float]]) -> None:
-    """Hourly rows of the counter's statistic, as the recorder compiles them."""
+async def plant(
+    hass: HomeAssistant, sums: list[tuple[datetime, float]], energy: str = ENERGY
+) -> None:
+    """Hourly rows of a counter's statistic, as the recorder compiles them."""
     async_import_statistics(
         hass,
         StatisticMetaData(
             mean_type=StatisticMeanType.NONE,
             has_sum=True,
-            name="Air Conditioner Total energy consumption",
+            name="Total energy consumption",
             source="recorder",
-            statistic_id=ENERGY,
+            statistic_id=energy,
             unit_class="energy",
             unit_of_measurement="kWh",
         ),
@@ -324,3 +331,159 @@ async def test_the_costs_call_no_service_while_they_count(hass: HomeAssistant) -
     assert answer.attributes["change"] == "cooling_target"
     assert answer.attributes["status"] == "refused"
     assert "1 day(s) of verified counter" in answer.attributes["missing"][0]
+
+
+PRICE = "sensor.electricity_price"
+
+
+def price_state(hass: HomeAssistant, value: str, unit: str = "EUR/kWh") -> None:
+    hass.states.async_set(PRICE, value, {"unit_of_measurement": unit})
+
+
+def problems(hass: HomeAssistant) -> list[str]:
+    problem = hass.states.get("binary_sensor.cave_costs_problem")
+    assert problem is not None
+    return list(problem.attributes.get("messages") or [])
+
+
+def euros(hass: HomeAssistant, entity: str) -> Any:
+    found = hass.states.get(entity)
+    assert found is not None
+    return found.attributes.get("euros")
+
+
+async def test_a_price_entity_without_a_value_for_a_while_keeps_the_last_price(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A restart before the price entity has its state, and a short outage of it, cost no hour
+    its euros: the last price holds while it has none (C11)."""
+    freezer.move_to(at(2026, 8, 2, 7, 30))
+    price_state(hass, "0.30")
+    await start(hass, costs(price_entity=PRICE), COOLING_YAML)
+    # A restart at 09:30: the entity has no state yet when the costs start, then gets it.
+    freezer.move_to(at(2026, 8, 2, 9, 30))
+    hass.states.async_remove(PRICE)
+    await reload(hass)
+    assert problems(hass) == [
+        f"The electricity price entity {PRICE} does not exist; the last price it showed holds "
+        "until it does"
+    ]
+    freezer.tick(5)
+    price_state(hass, "0.30")
+    await settle(hass)
+    assert problems(hass) == []  # at once, not at the next full hour
+    # Unavailable for ten minutes, then back.
+    freezer.move_to(at(2026, 8, 2, 10, 15))
+    hass.states.async_set(PRICE, "unavailable", {})
+    await settle(hass)
+    freezer.move_to(at(2026, 8, 2, 10, 25))
+    price_state(hass, "0.30")
+    await settle(hass)
+    freezer.move_to(at(2026, 8, 2, 12, 30))
+    await plant(hass, TODAY)
+    await reload(hass)
+    # 2.7 kWh at 0.30 €.
+    assert euros(hass, "sensor.cave_costs_bedroom_cooling_today") == 0.81
+    assert euros(hass, "sensor.cave_costs_home_cooling_this_year") == 0.81
+
+
+async def test_a_price_in_another_unit_stops_the_pricing_and_says_so_at_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(at(2026, 8, 2, 7, 30))
+    price_state(hass, "0.30")
+    await start(hass, costs(price_entity=PRICE), COOLING_YAML)
+    freezer.move_to(at(2026, 8, 2, 10))
+    price_state(hass, "30", unit="ct/kWh")
+    await settle(hass)
+    assert problems(hass) == [
+        f"The electricity price entity {PRICE} has the unit ct/kWh, not EUR/kWh; its value is "
+        "not used, and the hours from now on have no price until it is"
+    ]
+    freezer.move_to(at(2026, 8, 2, 12, 30))
+    await plant(hass, TODAY)
+    await reload(hass)
+    today = hass.states.get("sensor.cave_costs_bedroom_cooling_today")
+    assert today is not None
+    assert today.attributes.get("euros") is None
+    assert today.attributes["not_priced"] == (
+        "no electricity price covers 2 hour(s) with energy, 2026-08-02"
+    )
+
+
+async def test_a_counter_in_another_unit_than_energy_turns_the_problem_on(
+    hass: HomeAssistant,
+) -> None:
+    await start(hass, costs(), COOLING_YAML)
+    counter_state(hass, unit="W")
+    await settle(hass)
+    assert problems(hass) == [
+        f"Cooling Schlafzimmer: the energy counter {ENERGY} is in W, not in kWh or Wh"
+    ]
+
+
+async def test_the_hours_cooled_go_on_while_the_coolings_entity_is_unavailable(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    climate = "climate.cave_cooling_bedroom"
+    await start(hass, costs(), COOLING_YAML)
+    freezer.move_to(at(2026, 8, 2, 13))
+    hass.states.async_set(climate, "cool", {"cooling": True, "temperature": 24})
+    await settle(hass)
+    freezer.move_to(at(2026, 8, 2, 14))
+    hass.states.async_set(climate, "unavailable", {})
+    await settle(hass)
+    freezer.move_to(at(2026, 8, 2, 15))
+    hass.states.async_set(climate, "cool", {"cooling": True, "temperature": 24})
+    await settle(hass)
+    runtime: CostsRuntime = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    assert runtime.cooling is not None
+    hours = runtime.cooling.hours.hours["bedroom"]
+    # The unit kept cooling while Home Assistant could not see it (C11).
+    assert hours[hour_key(at(2026, 8, 2, 14))].cooled == pytest.approx(1.0)
+    assert hours[hour_key(at(2026, 8, 2, 14))].target_sum == pytest.approx(24.0)
+
+
+PLUG = "sensor.metering_plug_energy"
+
+
+async def test_a_counter_replaced_by_the_metering_plug_counts_from_the_hour_it_was_named(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The checklist found the unit's counter wrong, and the owner names the metering plug's
+    instead at 10:30. The hours before 10 stay the unit's; from 10 on the plug's count, and its
+    hours before, when it measured a fridge, do not."""
+    freezer.move_to(at(2026, 8, 2, 10, 30))
+    await plant(hass, TODAY[:2])
+    await start(hass, costs(), COOLING_YAML)
+    counter_state(hass, energy=PLUG)
+    swapped = costs()
+    swapped["cooling"]["rooms"][0]["energy"] = PLUG
+    await hass.async_add_executor_job(write_applied, hass, "costs.yaml", swapped)
+    await reload(hass)
+    freezer.move_to(at(2026, 8, 2, 12, 30))
+    await plant(hass, TODAY)  # the unit's own counter goes on
+    fridge = [(at(2026, 8, 2, hour), 50.0 + 0.1 * (hour - 6)) for hour in range(6, 10)]
+    await plant(hass, [*fridge, (at(2026, 8, 2, 10), 51.1), (at(2026, 8, 2, 11), 51.9)], PLUG)
+    await reload(hass)
+    today = hass.states.get("sensor.cave_costs_bedroom_cooling_today")
+    assert today is not None
+    # The unit's hour from 9 (0.9 kWh) and the plug's from 10 and 11 (0.8 kWh each).
+    assert float(today.state) == pytest.approx(2.5)
+
+
+async def test_a_part_stopped_by_a_reload_never_overwrites_what_its_successor_keeps(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    await plant(hass, TODAY)
+    await start(hass, costs(), COOLING_YAML)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    stopped = entry.runtime_data.cooling
+    await reload(hass)
+    stopped.changes.clear()
+    stopped._save()  # a state change that reached it late
+    freezer.tick(timedelta(seconds=30))
+    async_fire_time_changed(hass)
+    await settle(hass)
+    kept = hass_storage["cave_costs.cooling"]["data"]["changes"]
+    assert len(kept["bedroom"][ENERGY]) == 3

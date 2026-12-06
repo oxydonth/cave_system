@@ -6,6 +6,7 @@ them, with the outages, dips, resets and spikes concept section 15.10 names, and
 
 from __future__ import annotations
 
+import time
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 from typing import Any
@@ -21,13 +22,15 @@ from custom_components.cave_costs.cooling import (
     CoolingQuestion,
     CoolingState,
     CountedHour,
+    PriceTimeline,
     RoomFigures,
     changes_from_rows,
     count,
+    count_counters,
     hour_kind,
     hour_price,
 )
-from custom_components.cave_costs.counters import hour_key
+from custom_components.cave_costs.counters import hour_key, hour_start
 from custom_components.cave_costs.model import Kind
 from custom_components.cave_costs.schema import ConfigError
 from tests.cave_costs.synthetic import TZ, config_data, load
@@ -35,6 +38,7 @@ from tests.cave_costs.synthetic import TZ, config_data, load
 RATED = Fraction(3, 2)  # kW, the PortaSplit's rated input (its manual)
 MARGIN = Fraction(3, 2)
 NAMES = {"bedroom": "Schlafzimmer", "office": "Büro"}
+NO_PRICES = PriceTimeline(())
 
 
 def at(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
@@ -140,10 +144,35 @@ def test_a_real_reset_to_zero_counts_only_what_the_new_cycle_shows() -> None:
     assert [x.kwh for x in hours] == kwh("0.9", "0.4")
 
 
-def test_a_counter_in_wh_is_scaled_to_kwh() -> None:
-    start = h(2026, 7, 1, 10)
-    rows = [(start, 1000.0), (start + 1, 1900.0)]
-    assert changes_from_rows(rows, Fraction(1, 1000)) == {start + 1: Change(Fraction("0.9"), 1)}
+def test_a_replaced_counter_counts_until_the_hour_the_new_one_was_named() -> None:
+    swap = h(2026, 7, 1, 12)
+    unit = {swap - 2: Change(Fraction("0.9")), swap - 1: Change(Fraction("-2")), swap: Change(1)}
+    # The metering plug measured a fridge before: 0.1 kWh an hour, then the unit's 0.8.
+    plug = {swap - 2: Change(Fraction("0.1")), swap - 1: Change(Fraction("0.1"))}
+    plug |= {swap: Change(Fraction("0.8")), swap + 1: Change(Fraction("0.8"))}
+    hours = count_counters(
+        {"sensor.unit": unit, "sensor.plug": plug},
+        [("sensor.unit", None), ("sensor.plug", swap)],
+        RATED,
+        MARGIN,
+    )
+    assert [(x.hour, x.kwh) for x in hours] == [
+        (swap - 2, Fraction("0.9")),
+        (swap - 1, 0),
+        (swap, Fraction("0.8")),  # the unit's dip is not paid back by the plug's hours
+        (swap + 1, Fraction("0.8")),
+    ]
+    # Named back: the unit counts again from then, the plug's hours before stay counted.
+    back = count_counters(
+        {"sensor.unit": unit | {swap + 1: Change(Fraction("0.7"))}, "sensor.plug": plug},
+        [("sensor.unit", None), ("sensor.plug", swap), ("sensor.unit", swap + 1)],
+        RATED,
+        MARGIN,
+    )
+    assert [(x.hour, x.kwh) for x in back][-2:] == [
+        (swap, Fraction("0.8")),
+        (swap + 1, Fraction("0.7")),
+    ]
 
 
 def test_float_noise_of_the_statistics_is_rounded_to_micro_kwh() -> None:
@@ -166,10 +195,10 @@ def test_the_price_applies_by_date_and_never_outside_its_range() -> None:
     )
     assert config.cooling is not None
     settings = config.cooling
-    assert hour_price(settings, (), h(2026, 6, 30, 23), TZ) is None
-    assert hour_price(settings, (), h(2026, 7, 1, 0), TZ) == Fraction("0.30")
-    assert hour_price(settings, (), h(2026, 7, 14, 23), TZ) == Fraction("0.30")
-    assert hour_price(settings, (), h(2026, 7, 15, 0), TZ) == Fraction("0.35")
+    assert hour_price(settings, NO_PRICES, h(2026, 6, 30, 23), TZ) is None
+    assert hour_price(settings, NO_PRICES, h(2026, 7, 1, 0), TZ) == Fraction("0.30")
+    assert hour_price(settings, NO_PRICES, h(2026, 7, 14, 23), TZ) == Fraction("0.30")
+    assert hour_price(settings, NO_PRICES, h(2026, 7, 15, 0), TZ) == Fraction("0.35")
 
 
 def test_an_hour_across_midnight_is_priced_by_its_parts() -> None:
@@ -185,9 +214,9 @@ def test_an_hour_across_midnight_is_priced_by_its_parts() -> None:
     )
     assert config.cooling is not None
     hour = hour_key(datetime(2026, 7, 14, 23, 30, tzinfo=kolkata))
-    assert hour_price(config.cooling, (), hour, kolkata) == Fraction("0.35")
+    assert hour_price(config.cooling, NO_PRICES, hour, kolkata) == Fraction("0.35")
     first = hour_key(datetime(2026, 6, 30, 23, 30, tzinfo=kolkata))
-    assert hour_price(config.cooling, (), first, kolkata) is None
+    assert hour_price(config.cooling, NO_PRICES, first, kolkata) is None
 
 
 def test_the_price_entity_prices_each_hour_by_the_minutes_each_value_held() -> None:
@@ -198,19 +227,55 @@ def test_the_price_entity_prices_each_hour_by_the_minutes_each_value_held() -> N
         (at(2026, 7, 1, 9).timestamp(), Fraction("0.30")),
         (at(2026, 7, 1, 14, 15).timestamp(), Fraction("0.50")),
     ]
-    assert hour_price(config.cooling, log, hour, TZ) == Fraction("0.45")
-    assert hour_price(config.cooling, log, hour - 1, TZ) == Fraction("0.30")
-    assert hour_price(config.cooling, log, h(2026, 7, 1, 8), TZ) is None
+    assert hour_price(config.cooling, PriceTimeline(log), hour, TZ) == Fraction("0.45")
+    assert hour_price(config.cooling, PriceTimeline(log), hour - 1, TZ) == Fraction("0.30")
+    assert hour_price(config.cooling, PriceTimeline(log), h(2026, 7, 1, 8), TZ) is None
     # The entity unavailable for part of an hour: that hour has no price.
     gone = [*log, (at(2026, 7, 1, 16, 30).timestamp(), None)]
-    assert hour_price(config.cooling, gone, h(2026, 7, 1, 16), TZ) is None
-    assert hour_price(config.cooling, gone, h(2026, 7, 1, 15), TZ) == Fraction("0.50")
+    assert hour_price(config.cooling, PriceTimeline(gone), h(2026, 7, 1, 16), TZ) is None
+    assert hour_price(config.cooling, PriceTimeline(gone), h(2026, 7, 1, 15), TZ) == Fraction(
+        "0.50"
+    )
+
+
+def test_an_hour_is_weighted_exactly_by_the_fractions_of_a_second_each_price_held() -> None:
+    config = load(cooling_data(price_entity="sensor.electricity_price"))
+    assert config.cooling is not None
+    changed = at(2026, 7, 1, 14, 15).timestamp() + 0.5
+    log = [(at(2026, 7, 1, 9).timestamp(), Fraction("0.30")), (changed, Fraction("0.50"))]
+    expected = Fraction("0.30") * Fraction(9005, 36000) + Fraction("0.50") * Fraction(26995, 36000)
+    assert hour_price(config.cooling, PriceTimeline(log), h(2026, 7, 1, 14), TZ) == expected
+    # A price that held the whole hour is that price, not 3599/3600 of it.
+    log = [(at(2026, 7, 1, 13, 59).timestamp() + 0.25, Fraction("0.30"))]
+    assert hour_price(config.cooling, PriceTimeline(log), h(2026, 7, 1, 14), TZ) == Fraction("0.3")
+
+
+def test_a_year_of_hourly_prices_prices_a_year_of_hours_without_scanning_the_log_each_hour() -> (
+    None
+):
+    """With a dynamic tariff the price changes every hour. Each hour is found by bisection, so a
+    year of hours against a year of prices takes a fraction of a second; scanning the log for
+    every hour, as before, took seconds and grew with its square."""
+    config = load(cooling_data(price_entity="sensor.electricity_price"))
+    assert config.cooling is not None
+    first = h(2026, 1, 1, 0)
+    hours = range(first, first + 400 * 24)
+    log = [
+        (hour_start(hour).timestamp() + 1800, Fraction(25 + index % 10, 100))
+        for index, hour in enumerate(hours)
+    ]
+    started = time.process_time()
+    timeline = PriceTimeline(log)
+    prices = [hour_price(config.cooling, timeline, hour, TZ) for hour in hours]
+    assert time.process_time() - started < 2.0
+    assert prices[0] is None  # the first half hour has no price yet
+    assert prices[1] == Fraction(25, 100) / 2 + Fraction(26, 100) / 2
 
 
 def test_without_a_price_no_hour_is_priced() -> None:
     config = load(cooling_data())
     assert config.cooling is not None
-    assert hour_price(config.cooling, (), h(2026, 7, 1, 14), TZ) is None
+    assert hour_price(config.cooling, NO_PRICES, h(2026, 7, 1, 14), TZ) is None
 
 
 def test_hours_are_unverified_before_the_checklists_day_and_read_from_it() -> None:
@@ -236,7 +301,7 @@ def figures_for(
         hours = counted(changes)
         figure = RoomFigures(hours)
         for hour in hours:
-            figure.prices[hour.hour] = hour_price(config.cooling, (), hour.hour, TZ)
+            figure.prices[hour.hour] = hour_price(config.cooling, NO_PRICES, hour.hour, TZ)
             figure.kinds[hour.hour] = hour_kind(config.cooling, hour.hour, TZ)
         found[room] = figure
     return config, found
@@ -519,6 +584,19 @@ def test_the_default_period_runs_from_the_checklist_to_today() -> None:
     assert answer["status"] == "answered"
 
 
+def test_the_default_period_is_the_last_calendar_year_once_it_was_verified_whole() -> None:
+    config, figures = figures_for({"verified": "2025-01-01"}, {"bedroom": {}})
+    assert cooling.default_cooling_period(config, figures, at(2026, 9, 15, 12), TZ) == (
+        date(2025, 1, 1),
+        date(2025, 12, 31),
+    )
+    config, figures = figures_for({"verified": "2025-01-02"}, {"bedroom": {}})
+    assert cooling.default_cooling_period(config, figures, at(2026, 9, 15, 12), TZ) == (
+        date(2025, 1, 2),
+        date(2026, 9, 15),
+    )
+
+
 def test_the_table_instead_of_the_outdoor_units_sensor_is_named() -> None:
     counter, records = summer(30)
     for record in records.values():
@@ -639,6 +717,13 @@ def test_the_cooling_section_is_read() -> None:
             {
                 "rooms": [{"room": "bedroom", "energy": "sensor.x", "rated_input": 1.5}],
                 "verified": "summer",
+            },
+            'field "cooling.verified": must be a date',
+        ),
+        (
+            {
+                "rooms": [{"room": "bedroom", "energy": "sensor.x", "rated_input": 1.5}],
+                "verified": "",
             },
             'field "cooling.verified": must be a date',
         ),

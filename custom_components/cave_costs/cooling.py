@@ -32,6 +32,7 @@ that combines both is unverified.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -94,16 +95,15 @@ class Change:
         return cls(_fraction(float(change)), int(gap))
 
 
-def changes_from_rows(
-    rows: Sequence[tuple[int, float]], scale: Fraction = Fraction(1)
-) -> dict[int, Change]:
-    """The hourly changes of statistics rows ``(hour key, sum)`` in time order, times ``scale``
-    (1/1000 for a counter in Wh). The first row has no row before it and gives no change."""
+def changes_from_rows(rows: Sequence[tuple[int, float]]) -> dict[int, Change]:
+    """The hourly changes of statistics rows ``(hour key, sum in kWh)`` in time order; the
+    recorder converts a counter in Wh or MWh to kWh when it is read. The first row has no row
+    before it and gives no change."""
     found: dict[int, Change] = {}
     for (before, before_sum), (hour, total) in pairwise(rows):
         if hour <= before:
             continue
-        found[hour] = Change(_fraction(total - before_sum) * scale, hour - before)
+        found[hour] = Change(_fraction(total - before_sum), hour - before)
     return found
 
 
@@ -152,11 +152,68 @@ def count(
     return counted
 
 
+type Counters = Sequence[tuple[str, int | None]]
+"""A room's energy counters in the order they were named: each entity and the hour from which it
+is the room's counter (``None``: from the beginning)."""
+
+
+def count_counters(
+    changes: Mapping[str, Mapping[int, Change]],
+    counters: Counters,
+    rated_input: Fraction,
+    margin: Fraction,
+) -> list[CountedHour]:
+    """Rule K8 for a room whose counter was replaced by another, as the metering plug replaces
+    the unit's own counter after the checklist: each counter's hours count from the hour it was
+    named until the hour the next one was, each with its own carry. So the new counter's hours
+    before it was named, which may be another appliance's, are not counted, and the old
+    counter's hours before the change still are."""
+    counted: list[CountedHour] = []
+    for index, (entity, since) in enumerate(counters):
+        until = counters[index + 1][1] if index + 1 < len(counters) else None
+        own = {
+            hour: change
+            for hour, change in changes.get(entity, {}).items()
+            if (since is None or hour >= since) and (until is None or hour < until)
+        }
+        counted += count(own, rated_input, margin)
+    return counted
+
+
 # --- the price (rule K4) ------------------------------------------------------------------------
 
 
 type PriceLog = Sequence[tuple[float, Fraction | None]]
-"""The price entity's values: from a moment (seconds since 1970) on, a price or none."""
+"""The price entity's values: from a moment (seconds since 1970) on, a price, or none from the
+moment its value could not be used as one."""
+
+
+class PriceTimeline:
+    """The price entity's values in time order, searched by bisection: pricing every hour of a
+    year against a year of hourly prices takes as long as reading them once, not their square."""
+
+    __slots__ = ("prices", "times")
+
+    def __init__(self, log: PriceLog) -> None:
+        ordered = sorted(log, key=lambda entry: entry[0])
+        self.times: list[float] = [since for since, _ in ordered]
+        self.prices: list[Fraction | None] = [price for _, price in ordered]
+
+    def pieces(self, start: float, end: float) -> list[tuple[float, float, Fraction | None]]:
+        """The parts of ``[start, end)``, each with the price that held over it."""
+        index = bisect_right(self.times, start) - 1
+        price = self.prices[index] if index >= 0 else None
+        found: list[tuple[float, float, Fraction | None]] = []
+        piece = start
+        index += 1
+        while index < len(self.times) and self.times[index] < end:
+            if self.times[index] > piece:
+                found.append((piece, self.times[index], price))
+                piece = self.times[index]
+            price = self.prices[index]
+            index += 1
+        found.append((piece, end, price))
+        return found
 
 
 def _range_price(cooling: Cooling, instant: datetime, tz: tzinfo) -> Fraction | None:
@@ -167,39 +224,30 @@ def _range_price(cooling: Cooling, instant: datetime, tz: tzinfo) -> Fraction | 
     return None
 
 
-def _log_price(log: PriceLog, instant: datetime) -> Fraction | None:
-    moment = instant.timestamp()
-    found: Fraction | None = None
-    for since, price in log:
-        if since > moment:
-            break
-        found = price
-    return found
-
-
-def hour_price(cooling: Cooling, log: PriceLog, hour: int, tz: tzinfo) -> Fraction | None:
-    """The mean price over the hour, or ``None`` when a part of it has no price."""
+def hour_price(cooling: Cooling, timeline: PriceTimeline, hour: int, tz: tzinfo) -> Fraction | None:
+    """The mean price over the hour, weighted exactly by the time each price held, or ``None``
+    when a part of it has no price."""
     start = hour_start(hour)
     end = start + HOUR
     if cooling.price_entity is not None:
-        cuts = [datetime.fromtimestamp(since, UTC) for since, _ in log]
-        price_at: Callable[[datetime], Fraction | None] = lambda t: _log_price(log, t)  # noqa: E731
+        pieces = timeline.pieces(start.timestamp(), end.timestamp())
     elif cooling.prices:
-        cuts = []
+        cuts = [start.timestamp(), end.timestamp()]
         midnight = day_start(start.astimezone(tz).date() + timedelta(days=1), tz)
         if start < midnight < end:
-            cuts.append(midnight)
-        price_at = lambda t: _range_price(cooling, t, tz)  # noqa: E731
+            cuts.insert(1, midnight.timestamp())
+        pieces = [
+            (piece, following, _range_price(cooling, datetime.fromtimestamp(piece, UTC), tz))
+            for piece, following in pairwise(cuts)
+        ]
     else:
         return None
-    pieces = sorted({start, *(cut for cut in cuts if start < cut < end)})
     total = Fraction(0)
-    for piece, following in zip(pieces, [*pieces[1:], end], strict=True):
-        price = price_at(piece)
+    for piece, following, price in pieces:
         if price is None:
             return None
-        total += price * Fraction(int((following - piece).total_seconds()), 3600)
-    return total
+        total += price * (Fraction(following) - Fraction(piece))
+    return total / (Fraction(end.timestamp()) - Fraction(start.timestamp()))
 
 
 def hour_kind(cooling: Cooling, hour: int, tz: tzinfo) -> Kind:

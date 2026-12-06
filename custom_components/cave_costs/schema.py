@@ -1494,7 +1494,11 @@ def _cooling(err: _Collector, value: object) -> Cooling | None:
                 "cooling.price_entity",
                 "and cooling.prices cannot both be given: the price comes from one of them",
             )
-    verified = _date(err, "cooling.verified", data["verified"]) if data.get("verified") else None
+    verified = (
+        _date(err, "cooling.verified", data["verified"])
+        if data.get("verified") is not None
+        else None
+    )
     margin = DEFAULT_MARGIN
     if data.get("margin") is not None:
         raw = _number(data["margin"])

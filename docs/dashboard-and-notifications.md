@@ -499,7 +499,8 @@ The costs' problem sensor, `binary_sensor.cave_costs_problem`, is reported like 
 problem*, below), after the same delay: a held reading, readings that go down, a bill that differs
 from the readings, a value answered on the phone that could not be recorded; for the cooling, an
 hour of its counter held as implausible (for 31 days), a counter that cannot be counted, a price
-entity in another unit than EUR/kWh, and a costed room that the cooling does not cool.
+entity that does not exist, is in another unit than EUR/kWh or below zero, and a costed room that
+the cooling does not cool.
 
 ### Entities of the package
 

@@ -87,15 +87,16 @@ async def test_the_cooling_section_shows_kwh_and_euros_only_where_priced(
 
 
 async def test_a_price_adds_the_euros_and_a_held_hour_is_named(hass: HomeAssistant) -> None:
-    prices = {"prices": [{"from": "2026-01-01", "price_per_kwh": "0.30"}]}
+    prices = {"prices": [{"from": "2026-01-01", "price_per_kwh": "0.50"}]}
     sums = [(at(2026, 8, 2, 8), 100.0), (at(2026, 8, 2, 9), 100.9), (at(2026, 8, 2, 10), 150.0)]
     await plant(hass, [*sums, (at(2026, 8, 2, 11), 150.9)])
     await _start(hass, _costs(**prices))
     (card,) = _cards(_costs(**prices))["Cooling electricity"]
     lines = _render(hass, card)
+    # Euros with two decimals: 0.90 €, not 0.9 €.
     assert lines[3] == (
-        "| Schlafzimmer | 1.8 kWh, 0.54 € | 0.0 kWh, 0.0 € | 1.8 kWh, 0.54 € | 0.0 kWh, 0.0 € |"
-        " 1.8 kWh, 0.54 € | 0.0 kWh, 0.0 € |"
+        "| Schlafzimmer | 1.8 kWh, 0.90 € | 0.0 kWh, 0.00 € | 1.8 kWh, 0.90 € | 0.0 kWh, 0.00 € |"
+        " 1.8 kWh, 0.90 € | 0.0 kWh, 0.00 € |"
     )
     assert lines[4] == "**Held** (not counted, see the problem): 2026-08-02 10:00."
     assert not any(line.startswith("No euros") for line in lines)

@@ -344,11 +344,16 @@ and keeps each hour's change since the row before, with the hours between them.
   read on 5 December 2026), so `rated_input: 1.5`. Take yours from the type plate.
 
 **The price** (rule K4): a range of `cooling.prices` from the start of its first day to the end of
-its last, or the value of `cooling.price_entity` (a number in EUR/kWh or €/kWh; another unit is
-not used, and the problem sensor says so) from the moment the integration saw it until it
-changed, kept in the storage. An hour is priced at the time-weighted mean of the prices over it,
-only when prices cover all of it; a price never applies outside its range. Without any price
-the figures are in kWh only.
+its last, or the value of `cooling.price_entity` (a number in EUR/kWh or €/kWh) from the moment
+the integration saw it until it changed, kept in the storage. An hour is priced at the mean of the
+prices over it, weighted exactly by the time each held, only when prices cover all of it; a price
+never applies outside its range. Without any price the figures are in kWh only. While the price
+entity is missing, `unknown`, `unavailable` or not a number, the last price it showed holds, as
+the unit keeps cooling while its entity is unavailable: a restart before the entity has its state,
+or a short outage of it, costs no hour its euros. An entity that does not exist once Home
+Assistant has started is named by the problem sensor. A value in another unit, or below zero, is
+not a price: the hours from then on have no price until it shows one again, and the problem
+sensor says why.
 
 **The kinds** (rule K2): an hour before `cooling.verified` is *unverified* (the unit's own
 counter, not yet compared with a meter), from that day on *read*; a figure of both is
@@ -360,9 +365,15 @@ largest-remainder method (rule K5).
 figures count full hours up to the last one the recorder has compiled, so "today" lags by up to
 an hour and five minutes.
 
-**What is kept** (rule K10): the hourly changes, the price entity's values and the hours the unit
-cooled, in `.storage/cave_costs.cooling`, saved every full hour and at a stop; every backup
-contains it. The figures are computed from it again at every start, and the hourly energy is
+**Another counter**: when `energy` names another entity, as the checklist asks when the unit's
+counter disagrees with a meter, the hours before the hour it was applied stay the old counter's,
+and from that hour on the new one counts. The new counter's earlier hours, perhaps of another
+appliance on the same metering plug, are not counted; each counter's dips are paid back only by
+its own rises.
+
+**What is kept** (rule K10): the hourly changes of each counter, which counter is the room's from
+which hour, the price entity's values and the hours the unit cooled, in
+`.storage/cave_costs.cooling`, saved every full hour and at a stop; every backup contains it. The figures are computed from it again at every start, and the hourly energy is
 also written as the integration's own long-term statistic `cave_costs:<room>_cooling_energy`
 (kWh, `sum` and the hour's `state`): whole at every start, then every hour from the first hour
 that changed. When the database loses the statistics, the figures come back from the storage at
@@ -503,7 +514,7 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
 | `sensor.cave_costs_monthly_information` | The newest monthly figure | `month`, `unit`, `months` (each compared with the radiators) |
 | `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b` |
-| `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded; for the cooling an hour held in the last 31 days, a counter that cannot be counted, a price entity in another unit, a costed room that is not cooled |
+| `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded; for the cooling an hour held in the last 31 days, a counter that cannot be counted, a price entity that does not exist, is in another unit or below zero, a costed room that is not cooled |
 | `date.cave_costs_week_a`, `date.cave_costs_week_b` | The first day of each week compared | |
 | `select.cave_costs_reading_radiator`, `number.cave_costs_reading_value`, `number.cave_costs_reading_reference_value` | The form: radiator, value, reference-date value | |
 | `button.cave_costs_record_reading`, `button.cave_costs_correct_reading`, `button.cave_costs_confirm_reading` | The form's actions | |

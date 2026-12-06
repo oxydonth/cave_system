@@ -450,7 +450,9 @@ price of its date, never at a price outside its range:
 
 With a dynamic tariff, name instead an entity that holds the current price in EUR/kWh
 (`price_entity: sensor.electricity_price`); each hour is priced at the mean of what it showed
-during that hour.
+during that hour. While that entity has no value (Home Assistant is starting, or its integration
+lost the connection), the last price holds; a value in another unit than EUR/kWh stops the euros
+until it is a price again, and the problem sensor says so.
 
 **After the checklist.** Compare the counter with a metering plug or the flat's meter
 ([hardware-acceptance.md](hardware-acceptance.md#92-what-the-unit-does-and-reports), "The energy
@@ -458,7 +460,9 @@ counter against a meter"). If they agree, write the day you compared them,
 `verified: 2026-07-20` under `cooling:`, and apply: from that day on the figures are labelled
 *read* instead of *unverified*, and the calculator can answer for the cooling once it has 30
 such days. If they disagree, the counter is not your source: name the
-metering plug's energy sensor as `energy` instead, and compare again.
+metering plug's energy sensor as `energy` instead, and compare again. The hours before you apply
+that stay counted from the unit's counter; the plug counts from the hour you apply it, and what it
+measured before (another appliance) is not counted.
 
 **Reading the view.** The section **Cooling electricity** shows today, yesterday, this month,
 last month, this year and last year in kWh, with euros where every hour of the figure has a

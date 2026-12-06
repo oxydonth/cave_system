@@ -1337,7 +1337,8 @@ COOLING_COSTS_TEMPLATE = """\
 {%- for period in PERIODS %} {#
 #}{% set s = 'sensor.cave_costs_' ~ id ~ '_cooling_' ~ period -%}
 {{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
-#}{{ (', ' ~ state_attr(s, 'euros') ~ ' €') if state_attr(s, 'euros') is not none else '' }} |
+#}{% set euros = state_attr(s, 'euros') -%}
+{{ (', ' ~ ('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }} |
 {%- endfor %}
 {% endfor %}
 {% set s = 'sensor.cave_costs_home_cooling_this_year' -%}
