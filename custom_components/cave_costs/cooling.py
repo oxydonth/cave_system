@@ -289,6 +289,25 @@ class RoomFigures:
     kinds: dict[int, Kind] = field(default_factory=dict)
 
 
+def room_figures(
+    cooling: Cooling,
+    timeline: PriceTimeline,
+    counted: Sequence[CountedHour],
+    cooled: Mapping[int, CoolingHour],
+    tz: tzinfo,
+) -> RoomFigures:
+    """One room's counted hours with each hour's kind and the price of every hour that needs
+    one: an hour with energy, for the figures' euros, and an hour in which the unit cooled, for
+    the calculator's euros (concept section 15.7), also when its counter did not move in it."""
+    figure = RoomFigures(list(counted))
+    for hour in counted:
+        figure.kinds[hour.hour] = hour_kind(cooling, hour.hour, tz)
+        record = cooled.get(hour.hour)
+        if hour.kwh or (record is not None and record.cooled):
+            figure.prices[hour.hour] = hour_price(cooling, timeline, hour.hour, tz)
+    return figure
+
+
 @dataclass
 class Shown:
     """One entity's state and attributes."""

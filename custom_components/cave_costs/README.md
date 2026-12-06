@@ -27,8 +27,8 @@ the applied copy `cave/.applied/costs.yaml` in Home Assistant's configuration di
   naming every problem.
 
 The edited file is `cave/costs.yaml`, next to `cave/heating.yaml`. `./cave apply` validates it
-completely against the `heating.yaml` it applies at the same time, and stores both applied
-copies only when both are valid; without `cave/costs.yaml` it removes the applied copy, so the
+completely against the `heating.yaml` and the `cooling.yaml` it applies at the same time (or no
+cooling, without `cave/cooling.yaml`), and stores the applied copies only when all are valid; without `cave/costs.yaml` it removes the applied copy, so the
 costs are taken out. It then generates the dashboard with the costs view and calls
 `cave_costs.reload`. A home without costs has no applied copy and nothing for `cave update` to
 check.
@@ -37,12 +37,19 @@ The validator runs without Home Assistant, in a one-off container of the Home As
 with `/config` as the working directory:
 
 ```sh
-python -m custom_components.cave_costs.validate cave/costs.yaml --heating cave/.applied/heating.yaml
+python -m custom_components.cave_costs.validate cave/costs.yaml \
+    --heating cave/.applied/heating.yaml --cooling cave/.applied/cooling.yaml
 ```
 
 Exit status 0 means valid; 1 means not valid or not readable, with one sentence per problem
 naming the radiator, room or bill and the field; 2 means it was called wrongly. Without
-`--heating` it reads the applied `cave/.applied/heating.yaml`.
+`--heating` it reads the applied `cave/.applied/heating.yaml`. Each `room` of `cooling.rooms`
+must be a cooled room of the file `--cooling` names; without `--cooling` that is the applied
+`cave/.applied/cooling.yaml`, and a home without it cools no room. `--no-cooling` says that the
+costs are applied without any cooling (`./cave apply` passes it when there is no
+`cave/cooling.yaml`). A cooling file that cannot be read is a problem of its own; whether it is
+a valid cooling configuration is for `cave_cooling`'s validator to say, and only its rooms' `id`
+are read here.
 
 ## costs.yaml
 
@@ -351,9 +358,10 @@ never applies outside its range. Without any price the figures are in kWh only. 
 entity is missing, `unknown`, `unavailable` or not a number, the last price it showed holds, as
 the unit keeps cooling while its entity is unavailable: a restart before the entity has its state,
 or a short outage of it, costs no hour its euros. An entity that does not exist once Home
-Assistant has started is named by the problem sensor. A value in another unit, or below zero, is
-not a price: the hours from then on have no price until it shows one again, and the problem
-sensor says why.
+Assistant has started is named by the problem sensor. A value below zero is a price, which a
+dynamic tariff can briefly show: those hours lower the euros. A value in another unit is not a
+price: the hours from then on have no price until it shows one again, and the problem sensor
+says why.
 
 **The kinds** (rule K2): an hour before `cooling.verified` is *unverified* (the unit's own
 counter, not yet compared with a meter), from that day on *read*; a figure of both is
@@ -373,15 +381,19 @@ its own rises.
 
 **What is kept** (rule K10): the hourly changes of each counter, which counter is the room's from
 which hour, the price entity's values and the hours the unit cooled, in
-`.storage/cave_costs.cooling`, saved every full hour and at a stop; every backup contains it. The figures are computed from it again at every start, and the hourly energy is
+`.storage/cave_costs.cooling` (version 2; a file of version 1, keyed per room or per room and
+counter, is migrated when it is loaded), saved every full hour and at a stop; every backup
+contains it. The figures are computed from it again at every start, and the hourly energy is
 also written as the integration's own long-term statistic `cave_costs:<room>_cooling_energy`
 (kWh, `sum` and the hour's `state`): whole at every start, then every hour from the first hour
 that changed. When the database loses the statistics, the figures come back from the storage at
 once and that statistic at the next start; the counter's own statistic starts again with its next compiled hour, so the energy
 between the loss and that hour's first row is not counted.
 
-**The cooled rooms**: only a room of `cooling.rooms` that the applied `cooling.yaml` cools is
-counted; otherwise the problem sensor says "Cooling costs: "<room>" is not a cooled room of the
+**The cooled rooms**: `./cave apply` refuses a room of `cooling.rooms` that the `cooling.yaml`
+it applies with the costs does not cool (the validator's `--cooling`, below). Should the applied
+copies still disagree, say after a restore of one file by hand, only a room of `cooling.rooms`
+that the applied `cooling.yaml` cools is counted; otherwise the problem sensor says "Cooling costs: "<room>" is not a cooled room of the
 applied cooling.yaml, so its electricity is not counted". A counter that does not exist, has no
 state class `total_increasing` (so no long-term statistics) or is in another unit than Wh, kWh
 or MWh turns the problem sensor on until it is fixed. A home without `cooling` has no cooling

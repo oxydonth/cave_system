@@ -12,10 +12,11 @@ The rooms a radiator may belong to are the rooms of the applied ``heating.yaml``
 declares as rooms of its own. Nothing else of the heating's file is read.
 
 The cooling's part (``cooling``, work package 29) names cooled rooms by their ``id`` in the
-cooling's own file (concept section 14.5). That file is applied with the costs by
-``./cave apply`` but is not handed to this validator, so whether each named room is a cooled
-room is checked by the integration against the applied ``cooling.yaml`` when it loads, and a room
-that is not one turns the problem sensor on (``cooling_rooms`` reads that file's ids and names).
+cooling's own file (concept section 14.5). The validator is given the rooms of the
+``cooling.yaml`` that ``./cave apply`` applies with the costs (``cooled``) and refuses a room that
+is not one of them. The integration does not refuse it: it checks each room against the applied
+``cooling.yaml`` when it loads, and a room that is not one turns the problem sensor on
+(``cooling_rooms`` reads that file's ids and names).
 """
 
 from __future__ import annotations
@@ -457,9 +458,16 @@ def load_heating_rooms(path: Path) -> dict[str, str]:
 
 def load_file(path: Path, rooms: Mapping[str, str]) -> CostsConfig:
     """Read and validate a costs.yaml against the heating's ``rooms`` (id to name)."""
-    data = read_file(path)
+    return parse_data(read_file(path), rooms)
+
+
+def parse_data(
+    data: object, rooms: Mapping[str, str], cooled: Mapping[str, str] | None = None
+) -> CostsConfig:
+    """Validate a parsed costs.yaml against the heating's ``rooms`` and, when given, the cooled
+    rooms of the ``cooling.yaml`` applied with it (``cooled``, id to name; empty for none)."""
     try:
-        return parse(data, rooms)
+        return parse(data, rooms, cooled)
     except (OverflowError, RecursionError, ValueError, ArithmeticError) as err:
         raise ConfigError([f"the file contains a value that cannot be used: {err}"]) from err
 
@@ -1347,7 +1355,19 @@ def _entity(
     return value
 
 
-def _cooling_room(err: _Collector, index: int, value: object) -> CoolingRoom | None:
+def _not_cooled(room: str, cooled: Mapping[str, str]) -> str:
+    if not cooled:
+        return (
+            f'"{room}" is not a cooled room: no cooling.yaml is applied with the costs, or it '
+            "has no room, so the unit's electricity would not be counted"
+        )
+    rooms = ", ".join(f'"{known}"' for known in cooled)
+    return f'"{room}" is not a cooled room of cooling.yaml, whose rooms are {rooms}'
+
+
+def _cooling_room(
+    err: _Collector, index: int, value: object, cooled: Mapping[str, str] | None
+) -> CoolingRoom | None:
     path = f"cooling.rooms[{index}]"
     with err.where(f"cooled room {index + 1} ({path})"):
         data = _mapping(err, "", value)
@@ -1355,6 +1375,9 @@ def _cooling_room(err: _Collector, index: int, value: object) -> CoolingRoom | N
             return None
         _unknown_keys(err, "", data, _COOLING_ROOM_KEYS)
         room = _id(err, "room", data.get("room")) if _required(err, data, "", "room") else None
+        if room is not None and cooled is not None and room not in cooled:
+            err.add("room", _not_cooled(room, cooled))
+            room = None
         energy = (
             _entity(
                 err,
@@ -1450,7 +1473,7 @@ def _check_energy_prices(err: _Collector, prices: list[tuple[int, EnergyPrice]])
                 )
 
 
-def _cooling(err: _Collector, value: object) -> Cooling | None:
+def _cooling(err: _Collector, value: object, cooled: Mapping[str, str] | None) -> Cooling | None:
     data = _mapping(err, "cooling", value)
     if data is None:
         return None
@@ -1461,7 +1484,7 @@ def _cooling(err: _Collector, value: object) -> Cooling | None:
         raw_rooms = []
     rooms: list[CoolingRoom] = []
     for index, raw in enumerate(raw_rooms):
-        room = _cooling_room(err, index, raw)
+        room = _cooling_room(err, index, raw, cooled)
         if room is None:
             continue
         if any(other.room == room.room for other in rooms):
@@ -1518,8 +1541,11 @@ def _cooling(err: _Collector, value: object) -> Cooling | None:
     )
 
 
-def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
-    """Validate parsed YAML against the heating's rooms. Raises ConfigError on any problem."""
+def parse(
+    data: object, heating: Mapping[str, str], cooled: Mapping[str, str] | None = None
+) -> CostsConfig:
+    """Validate parsed YAML against the heating's rooms and, unless ``cooled`` is ``None``,
+    each room of ``cooling.rooms`` against the cooled rooms. Raises ConfigError on any problem."""
     if data is None:
         raise ConfigError(['the file is empty; it needs at least "version: 1"'])
     if not isinstance(data, dict):
@@ -1647,7 +1673,7 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
                 max_per_day = bound
 
     radio = _radio(err, data["radio"], radiators) if data.get("radio") is not None else None
-    cooling = _cooling(err, data["cooling"]) if data.get("cooling") is not None else None
+    cooling = _cooling(err, data["cooling"], cooled) if data.get("cooling") is not None else None
 
     if err.errors:
         raise ConfigError(err.errors)

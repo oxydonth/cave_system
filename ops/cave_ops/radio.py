@@ -69,6 +69,39 @@ CONFIG = (
 )
 
 
+PPM_VARIABLE = "CAVE_WMBUS_PPM"
+PPM_LIMIT = 1000
+"""The largest correction accepted, in ppm: about 0.87 MHz at 868.95 MHz. A cheap stick without a
+temperature-compensated crystal can be tens of ppm off (rtl-wmbus's author tuned 50 kHz, about
+58 ppm, below 868.95 MHz); a value beyond this is a typing error, not a stick."""
+RTL_SDR = "rtlwmbus"
+
+
+def receiver_problems(env: dict[str, str]) -> list[str]:
+    """What is wrong with the receiver's frequency correction in ``.env``, for ``./cave check``.
+
+    ``CAVE_WMBUS_PPM`` is optional: a whole number of ppm from -1000 to 1000 that the service's
+    entry point passes to an RTL-SDR stick as ``rtlwmbus(ppm=<n>)`` (``wmbusmeters/receiver.sh``,
+    which refuses the same values, because wmbusmeters puts it on a shell command line). It
+    corrects nothing else, so it needs ``CAVE_WMBUS_RECEIVER=rtlwmbus``."""
+    ppm = env.get(PPM_VARIABLE, "")
+    if not ppm:
+        return []
+    digits = ppm[1:] if ppm.startswith("-") else ppm
+    if not (digits.isascii() and digits.isdigit()) or int(digits) > PPM_LIMIT:
+        return [
+            f'{PPM_VARIABLE} is "{ppm}"; it must be a whole number of ppm from -{PPM_LIMIT} to '
+            f"{PPM_LIMIT}, such as 17 or -5 (docs/costs.md)."
+        ]
+    receiver = env.get("CAVE_WMBUS_RECEIVER", "")
+    if receiver != RTL_SDR:
+        return [
+            f"{PPM_VARIABLE} is set, but it corrects only an RTL-SDR stick, "
+            f'CAVE_WMBUS_RECEIVER={RTL_SDR}; it is "{receiver}" (docs/costs.md).'
+        ]
+    return []
+
+
 class RadioError(Exception):
     """The meters could not be read from the cost configuration; the message holds no key."""
 

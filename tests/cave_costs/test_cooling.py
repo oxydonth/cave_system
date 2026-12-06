@@ -29,6 +29,7 @@ from custom_components.cave_costs.cooling import (
     count_counters,
     hour_kind,
     hour_price,
+    room_figures,
 )
 from custom_components.cave_costs.counters import hour_key, hour_start
 from custom_components.cave_costs.model import Kind
@@ -270,6 +271,28 @@ def test_a_year_of_hourly_prices_prices_a_year_of_hours_without_scanning_the_log
     assert time.process_time() - started < 2.0
     assert prices[0] is None  # the first half hour has no price yet
     assert prices[1] == Fraction(25, 100) / 2 + Fraction(26, 100) / 2
+
+
+def test_an_hour_cooled_at_0_kwh_is_priced_for_the_calculator() -> None:
+    """The calculator's euros need the price of every hour the unit cooled, also one in which its
+    counter did not move; an hour neither with energy nor cooled needs none."""
+    config = load(
+        cooling_data(
+            prices=[{"from": "2026-07-01", "price_per_kwh": "0.30"}], verified="2026-07-01"
+        )
+    )
+    assert config.cooling is not None
+    start = h(2026, 7, 1, 10)
+    hours = [
+        CountedHour(start, Fraction("0.9")),
+        CountedHour(start + 1, Fraction(0)),  # cooled, the counter did not move
+        CountedHour(start + 2, Fraction(0)),  # off
+    ]
+    cooled = {start + 1: CoolingHour(1.0, 25.0, 30.0, 1.0)}
+    figure = room_figures(config.cooling, NO_PRICES, hours, cooled, TZ)
+    assert figure.hours == hours
+    assert figure.prices == {start: Fraction("0.30"), start + 1: Fraction("0.30")}
+    assert figure.kinds == dict.fromkeys((start, start + 1, start + 2), Kind.READ)
 
 
 def test_without_a_price_no_hour_is_priced() -> None:

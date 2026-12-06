@@ -316,9 +316,96 @@ def test_the_validator_without_a_heating_file_names_that(
     )
 
 
+COSTED = VALID + (
+    "cooling:\n  rooms:\n    - room: bedroom\n"
+    "      energy: sensor.air_conditioner_total_energy_consumption\n      rated_input: 1.5\n"
+)
+
+
+def _cooling(tmp_path: Path, *rooms: str, name: str = "cooling.yaml") -> Path:
+    cooling = tmp_path / name
+    listed = "".join(
+        f"  - id: {room}\n    name: {room.title()}\n    unit: climate.{room}_ac\n" for room in rooms
+    )
+    cooling.write_text(f"version: 1\nrooms:\n{listed}" if rooms else "version: 1\nrooms: []\n")
+    return cooling
+
+
+def test_the_validator_accepts_a_costed_room_that_the_cooling_cools(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(tmp_path, COSTED)
+    cooling = _cooling(tmp_path, "bedroom")
+    assert main([str(path), "--heating", str(heating), "--cooling", str(cooling)]) == 0
+    assert capsys.readouterr().out.startswith(f"{path} is valid")
+
+
+def test_the_validator_refuses_a_costed_room_that_the_cooling_does_not_cool(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(
+        tmp_path, COSTED + "    - room: office\n      energy: sensor.plug\n      rated_input: 1\n"
+    )
+    cooling = _cooling(tmp_path, "bedroom", "living")
+    assert main([str(path), "--heating", str(heating), "--cooling", str(cooling)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"{path} is not valid (1 problem):",
+        'Cooled room 2 (cooling.rooms[1]), field "room": "office" is not a cooled room of '
+        'cooling.yaml, whose rooms are "bedroom", "living".',
+    ]
+
+
+def test_the_validator_without_cooling_refuses_every_costed_room(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(tmp_path, COSTED)
+    assert main([str(path), "--heating", str(heating), "--no-cooling"]) == 1
+    expected = [
+        f"{path} is not valid (1 problem):",
+        'Cooled room 1 (cooling.rooms[0]), field "room": "bedroom" is not a cooled room: no '
+        "cooling.yaml is applied with the costs, or it has no room, so the unit's electricity "
+        "would not be counted.",
+    ]
+    assert capsys.readouterr().err.splitlines() == expected
+    # A cooling without rooms cools none either.
+    cooling = _cooling(tmp_path)
+    assert main([str(path), "--heating", str(heating), "--cooling", str(cooling)]) == 1
+    assert capsys.readouterr().err.splitlines() == expected
+
+
+def test_the_validator_by_default_checks_against_the_applied_cooling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As ``./cave update`` calls it for a new release: the applied copies, which are cave/.applied
+    under the working directory."""
+    path, heating = _write(tmp_path, COSTED)
+    monkeypatch.chdir(tmp_path)
+    assert main([str(path), "--heating", str(heating)]) == 1  # no applied cooling.yaml
+    assert '"bedroom" is not a cooled room: no cooling.yaml' in capsys.readouterr().err
+    (tmp_path / "cave" / ".applied").mkdir(parents=True)
+    _cooling(tmp_path, "bedroom", name="cave/.applied/cooling.yaml")
+    assert main([str(path), "--heating", str(heating)]) == 0
+
+
+def test_the_validator_reads_the_cooling_only_for_costs_that_count_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, heating = _write(tmp_path, VALID)
+    missing = tmp_path / "missing.yaml"
+    assert main([str(path), "--heating", str(heating), "--cooling", str(missing)]) == 0
+    path, heating = _write(tmp_path, COSTED)
+    assert main([str(path), "--heating", str(heating), "--cooling", str(missing)]) == 1
+    assert capsys.readouterr().err.splitlines()[1] == (
+        f"The cooled rooms cannot be checked against {missing}: the file {missing} does not exist."
+    )
+
+
 def test_the_validator_called_wrongly_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 2
     assert main(["a", "b"]) == 2
+    assert main(["a", "--cooling"]) == 2
+    assert main(["a", "--cooling", "c", "--no-cooling"]) == 2
+    assert main(["a", "--heating", "h", "--heating", "h"]) == 2
     assert capsys.readouterr().err.startswith(
         "Usage: python -m custom_components.cave_costs.validate"
     )

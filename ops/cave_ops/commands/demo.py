@@ -264,16 +264,21 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
 
 
 def _apply_costs(demo: Context) -> bool:
-    """Validate ``sim/demo/costs.yaml`` against the demo's heating and store it as the demo's
-    applied copy; a checkout without it gives a demo without costs."""
+    """Validate ``sim/demo/costs.yaml`` against the demo's heating and cooling and store it as
+    the demo's applied copy; a checkout without it gives a demo without costs."""
     source = demo.paths.root / COSTS
     if not source.is_file():
         costs.store_applied(demo, None)
         return True
     demo.say(f"Validating {COSTS} and storing it as the demo's applied copy ...")
     content = source.read_bytes()
+    cooling_source = demo.paths.root / COOLING
     result, messages = costs.validate(
-        demo, content, (demo.paths.root / HEATING).read_bytes(), str(COSTS)
+        demo,
+        content,
+        (demo.paths.root / HEATING).read_bytes(),
+        str(COSTS),
+        cooling_source.read_bytes() if cooling_source.is_file() else None,
     )
     for line in messages:
         (demo.say if result.ok else demo.warn)(line)

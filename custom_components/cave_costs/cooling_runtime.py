@@ -17,9 +17,15 @@ hours the database no longer has are kept as stored.
 **The price entity** is logged only with a value that is a price: while it is missing, unknown,
 unavailable or not a number, the last price holds, as an input that goes silent keeps its last
 state (C11); so neither a restart before the entity has its state nor a short outage of it costs
-an hour its euros. A value in another unit than EUR/kWh, or below zero, is a price the entity no
-longer gives: pricing stops from that moment until it gives one again, and the problem sensor
-says why; an entity that does not exist once Home Assistant has started is named there too.
+an hour its euros. A value below zero is a price, as a dynamic tariff can briefly show one: the
+hour's euros go down (rule K4 excludes no price). A value in another unit than EUR/kWh is a price
+the entity no longer gives: pricing stops from that moment until it gives one again, and the
+problem sensor says why; an entity that does not exist once Home Assistant has started is named
+there too.
+
+**The storage's version** is 2: version 1 kept the hourly changes per room, not per room and
+counter. ``migrate_storage`` reads both layouts of version 1 (the per-room one of an early build of
+work package 29 and the per-counter one it was released with), so no file of either is lost.
 
 **When**: at the start, after a reload, and every hour at five past, when Home Assistant has
 compiled the hour before (it does so at ten seconds past the hour). So the figures run up to the
@@ -34,7 +40,7 @@ changed at every pass.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta, tzinfo
 from fractions import Fraction
 from pathlib import Path
@@ -68,7 +74,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 COOLING_STORAGE_KEY: Final = f"{DOMAIN}.cooling"
-COOLING_STORAGE_VERSION: Final = 1
+COOLING_STORAGE_VERSION: Final = 2
 SAVE_DELAY_SECONDS: Final = 10
 LOOKBACK: Final = timedelta(days=400)
 """How far back the statistics are read at every pass; older hours come from the storage."""
@@ -99,6 +105,51 @@ def read_cooled_rooms(config_dir: Path) -> dict[str, str] | None:
         return {}
 
 
+def migrate_storage(
+    version: int, data: dict[str, Any], energy: Mapping[str, str]
+) -> dict[str, Any]:
+    """What a storage file of an older ``version`` holds, in the layout of this one.
+
+    Version 1 kept ``changes`` in two layouts: per room its hours (an early build of work package
+    29), or per room and counter its hours (the release, which kept the version). A room's hours
+    of the first layout become those of its counter in the cost configuration (``energy``: room
+    to entity ID), the only counter a room had then; a room no longer configured is left out, as
+    the next pass would read nothing for it. Everything else is the same in both versions."""
+    if version != 1:
+        raise NotImplementedError(f"storage version {version} is unknown")
+    migrated = dict(data)
+    changes: dict[str, Any] = {}
+    for room, kept in (data.get("changes") or {}).items():
+        if not isinstance(kept, dict):
+            continue
+        if all(isinstance(value, dict) for value in kept.values()):
+            changes[room] = kept  # already per counter (or empty)
+        elif room in energy:
+            changes[room] = {energy[room]: kept}
+    migrated["changes"] = changes
+    return migrated
+
+
+class _CoolingStore(Store[dict[str, Any]]):
+    """The cooling's storage, which migrates a file of version 1 (``migrate_storage``)."""
+
+    def __init__(self, hass: HomeAssistant, energy: Mapping[str, str]) -> None:
+        super().__init__(hass, COOLING_STORAGE_VERSION, COOLING_STORAGE_KEY)
+        self._energy = dict(energy)
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
+    ) -> dict[str, Any]:
+        return migrate_storage(old_major_version, old_data, self._energy)
+
+
+def _energy_of(config: CostsConfig | None) -> dict[str, str]:
+    """Each costed room's energy counter: room to entity ID."""
+    if config is None or config.cooling is None:
+        return {}
+    return {room.room: room.energy for room in config.cooling.rooms}
+
+
 def _number(value: Any) -> float | None:
     try:
         number = float(value)
@@ -113,9 +164,7 @@ class CoolingCosts:
     def __init__(self, hass: HomeAssistant, owner: CostsRuntime, stored: dict[str, Any]) -> None:
         self.hass = hass
         self.owner = owner
-        self.store: Store[dict[str, Any]] = Store(
-            hass, COOLING_STORAGE_VERSION, COOLING_STORAGE_KEY
-        )
+        self.store: Store[dict[str, Any]] = _CoolingStore(hass, _energy_of(owner.config))
         self.changes: dict[str, dict[str, dict[int, Change]]] = {
             room: {
                 energy: {int(hour): Change.from_json(value) for hour, value in hours.items()}
@@ -144,7 +193,7 @@ class CoolingCosts:
 
     @classmethod
     async def async_load(cls, hass: HomeAssistant, owner: CostsRuntime) -> CoolingCosts:
-        store: Store[dict[str, Any]] = Store(hass, COOLING_STORAGE_VERSION, COOLING_STORAGE_KEY)
+        store = _CoolingStore(hass, _energy_of(owner.config))
         found = cls(hass, owner, await store.async_load() or {})
         found.cooled_rooms = await hass.async_add_executor_job(
             read_cooled_rooms, Path(hass.config.config_dir)
@@ -338,12 +387,6 @@ class CoolingCosts:
                 "value is not used, and the hours from now on have no price until it is"
             )
             return True, None
-        if value < 0:
-            self.entity_problems["price"] = (
-                f"The electricity price entity {entity} shows {value}, below zero; the hours from "
-                "now on have no price until it shows a price again"
-            )
-            return True, None
         return True, Fraction(str(round(value, 6)))
 
     @callback
@@ -466,15 +509,9 @@ class CoolingCosts:
                 room.rated_input,
                 settings.margin,
             )
-            figure = RoomFigures(counted)
-            cooled = self.hours.hours.get(room.room, {})
-            for hour in counted:
-                figure.kinds[hour.hour] = cooling.hour_kind(settings, hour.hour, tz)
-                record = cooled.get(hour.hour)
-                # Only an hour with energy, or one the calculator weighs, needs its price.
-                if hour.kwh or (record is not None and record.cooled):
-                    figure.prices[hour.hour] = cooling.hour_price(settings, timeline, hour.hour, tz)
-            self.figures[room.room] = figure
+            self.figures[room.room] = cooling.room_figures(
+                settings, timeline, counted, self.hours.hours.get(room.room, {}), tz
+            )
         now = dt_util.utcnow()
         self.shown = cooling.build(config, self.figures, names, now, tz)
         self.problems += cooling.problems(config, self.figures, names, now, tz)

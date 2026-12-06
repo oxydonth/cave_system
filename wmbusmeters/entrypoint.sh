@@ -7,10 +7,11 @@
 #    it: wmbusmeters without a meter prints the number of every device it hears
 #    ("No meters configured. Printing id:s of all telegrams heard!", src/main.cc), the
 #    neighbours' too, which must never happen (concept section 10).
-# 2. It takes the receiver from CAVE_WMBUS_RECEIVER and CAVE_WMBUS_DEVICE (.env, concept section
-#    4.2) and hands it to wmbusmeters as --overridedevice, so that the configuration is the same
-#    whatever the receiver; the simulated home sets CAVE_WMBUS_RECEIVER to a command that streams
-#    the simulator's telegrams (compose.sim.yaml).
+# 2. It takes the receiver from CAVE_WMBUS_RECEIVER, CAVE_WMBUS_DEVICE and, for an RTL-SDR stick,
+#    the frequency correction CAVE_WMBUS_PPM (.env, concept section 4.2; receiver.sh makes the
+#    device of them) and hands it to wmbusmeters as --overridedevice, so that the configuration
+#    is the same whatever the receiver; the simulated home sets CAVE_WMBUS_RECEIVER to a command
+#    that streams the simulator's telegrams (compose.sim.yaml).
 # 3. It gives mosquitto_pub the broker login (CAVE_MQTT_USER and CAVE_MQTT_PASSWORD) in its options
 #    file, $XDG_CONFIG_HOME/mosquitto_pub, never on a command line, where any process listing on
 #    the server would show the password. XDG_CONFIG_HOME is /tmp/cave, on the container's tmpfs,
@@ -43,23 +44,9 @@ done
 [ "$meters" -gt 0 ] ||
 	fail "no allocator is configured for radio, so nothing is received. Run ./cave apply (docs/costs.md)."
 
-receiver=${CAVE_WMBUS_RECEIVER:-}
-case "$receiver" in
-"")
-	fail "no receiver: set CAVE_WMBUS_RECEIVER, and CAVE_WMBUS_DEVICE for a stick, in .env (docs/costs.md)."
-	;;
-rtlwmbus | rtlwmbus:* | rtlwmbus\(* | rtlwmbus\[*)
-	device=$receiver
-	;;
-im871a | iu891a | amb8465 | cul)
-	[ -n "${CAVE_WMBUS_DEVICE:-}" ] ||
-		fail "CAVE_WMBUS_RECEIVER is $receiver, a stick: CAVE_WMBUS_DEVICE must name it, as /dev/serial/by-id/... (docs/costs.md)."
-	device="$CAVE_WMBUS_DEVICE:$receiver:c1"
-	;;
-*)
-	fail "CAVE_WMBUS_RECEIVER is \"$receiver\"; it must be im871a, iu891a, amb8465, cul or rtlwmbus (docs/costs.md)."
-	;;
-esac
+# shellcheck source=wmbusmeters/receiver.sh
+. /cave/bin/receiver.sh
+device=$(receiver_device) || fail "$device"
 
 umask 077
 private=/tmp/cave

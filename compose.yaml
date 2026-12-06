@@ -175,6 +175,7 @@ services:
       CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first; wmbusmeters needs it}
       CAVE_WMBUS_RECEIVER: ${CAVE_WMBUS_RECEIVER:-}
       CAVE_WMBUS_DEVICE: ${CAVE_WMBUS_DEVICE:-}
+      CAVE_WMBUS_PPM: ${CAVE_WMBUS_PPM:-}
     # The receiver: a wireless M-Bus stick's /dev/serial/by-id/... path, or an RTL-SDR stick's
     # one node /dev/bus/usb/BBB/DDD (never all of /dev/bus/usb, which would hand the container
     # every USB device of the server). /dev/null while none is set, so that the stack can still
