@@ -52,6 +52,9 @@ the heating costs](docs/costs.md), from the heat cost allocators' readings and t
 bill; a home without a cost configuration has none of it. Optional, after step 6: [the garage
 door](docs/garage-door.md), a Hörmann opener driven by a Shelly 1 Gen4, opened from the dashboard
 and on arrival, with its own checklist; a home without a garage door configuration has none of it.
+Optional, after step 6: [cooling](docs/cooling.md) with a Midea PortaSplit, by the room's
+temperature and a schedule, quiet at night and off while nobody is home, with one cloud login to
+add the unit and its own checklist; a home without a cooling configuration has none of it.
 Optional, after step 4: [Bluetooth room sensors](docs/bluetooth-sensors.md), cheap thermometers
 with custom firmware, read through the server's own Bluetooth or an ESP32, which show a room's real
 temperature and humidity; a server not told to install Bluetooth has nothing of it.
@@ -73,6 +76,7 @@ window, turn a dial or take a thermostat offline from the command line.
 | [`cave_heating`](custom_components/cave_heating/README.md) | The heating integration: the file format, the entities, the services |
 | [`cave_costs`](custom_components/cave_costs/README.md) | The costs integration, optional: the file format, the figures, the entities, the services |
 | [`cave_garage`](custom_components/cave_garage/README.md) | The garage door's integration, optional: the file format, the entities, the services, the rules |
+| [`cave_cooling`](custom_components/cave_cooling/README.md) | The cooling integration, optional: the file format, the entities, the reasons, the services, the rules |
 | [`cave` command](ops/README.md) | The command-line tool and how a command is added |
 | [Simulated devices](sim/README.md) | Every simulated topic and endpoint, and the differences from the real devices |
 

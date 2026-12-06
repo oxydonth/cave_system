@@ -848,6 +848,32 @@ Only in a home with a garage door ([garage-door.md](garage-door.md)).
   problem, and clearing it has to store again. The remote and the wall button still work. Free
   space, then clear the problem.
 
+## Cooling during updates, backups and restores
+
+Only in a home with cooling ([cooling.md](cooling.md)).
+
+- **Nothing the unit already matches.** An update, a rollback and a restore stop Home Assistant
+  and start it again. To cooling that is a restart (concept section 14.3, rule C11): nothing is
+  sent before Home Assistant has started, nothing to a unit that already does what the rules want,
+  and nothing during the two minutes after the start (`confirm_timeout`, rule C8), in which the
+  unit's reports are not taken for a change at the unit. The times of the last start and stop are
+  stored, so the compressor's rest holds across the restart; a unit found other than stored counts
+  as changed just now (rule C5). The tests restart Home Assistant with the unit cooling and count
+  no command.
+- **What the backup contains.** `cave/cooling.yaml`, its applied copy and
+  `.storage/cave_cooling.state` (each room's target, whether it is switched off, a change at the
+  unit that holds, the times of the last start and stop). And Home Assistant's
+  `.storage/core.config_entries`, which holds the Midea integration's entry with **the unit's token
+  and key**: keep the archives as secret as the passwords they also hold.
+- **A restore onto a new server** brings the Midea entry back with its token and key. The unit is
+  then reached on the home network as before, without Midea's cloud; only adding it anew needs
+  the cloud ([cooling.md](cooling.md#34-the-way-back-without-midea)). The unit has to be at the
+  address the entry names: keep its fixed address in the FRITZ!Box. A restored state may be old:
+  a change at the unit that it held has ended by its time, and a target or a room switched off
+  comes back as it was then.
+- **A refused update** for the cooling's configuration is in the
+  [table above](#a-notification-arrived-what-now) (`it does not accept the applied cooling.yaml`).
+
 ## The host: name resolution at boot and the battery
 
 `scripts/provision-host.sh` installs two things for the machine itself, on every server, from

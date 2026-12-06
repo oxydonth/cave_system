@@ -1,24 +1,27 @@
 # cave_cooling
 
-> **The real air conditioner is added only after work package 26's guide exists.** This
+> **Add the real air conditioner with [the cooling guide](../../docs/cooling.md).** This
 > integration is the logic for cooling with the owner's Midea PortaSplit of
-> [concept section 14](../../docs/concept.md#14-cooling). Work package 26 writes the guide that
-> adds the unit to Home Assistant (its fixed address, the one cloud login for its token and key,
-> the unit's own timers off) and the checklist that tries on the real unit what the tests could
-> only simulate. Until that guide exists, do not create `cave/cooling.yaml` for a real unit. On a
-> server without that file nothing of cooling exists: no entity, no card, no notification.
+> [concept section 14](../../docs/concept.md#14-cooling). The guide adds the unit to Home
+> Assistant (its fixed address, the one cloud login for its token and key, the unit's own timers
+> off), describes the room, and ends with the checklist that tries on the real unit what the tests
+> could only simulate. On a server without `cave/cooling.yaml` nothing of cooling exists: no
+> entity, no card, no notification.
 
 The reference for the configuration, the entities, the services and the rules. The concept
 (section 14) says why; this file says what each key and entity does.
 
 ## What it does
 
-Home Assistant's own Midea integration makes the unit a climate entity (`climate.air_conditioner`
-by default) and, on a PortaSplit, a switch for the outdoor unit's silent mode
-(`switch.air_conditioner_outdoor_silent_mode`). `cave_cooling` sits on top: per cooled room it
-switches the unit to cool at a target, or off, by the room's temperature, a schedule, quiet hours
-and presence, never against the radiators, and leaves the unit alone while a person has changed
-it. It sends nothing else: never heat, auto, dry or fan only, never presets or swing (C2).
+Home Assistant's own Midea integration makes the unit a climate entity and a switch for the
+outdoor unit's silent mode, named after the unit: `climate.air_conditioner` and
+`switch.air_conditioner_outdoor_silent_mode` for a unit added by hand, as the demo's, and after
+its name in Midea's app for one added through the cloud login (the guide, part 3). The switch is
+shown for every Midea air conditioner, also one without the outdoor silent mode.
+`cave_cooling` sits on top: per cooled room it switches the unit to cool at a target, or off, by
+the room's temperature, a schedule, quiet hours and presence, never against the radiators, and
+leaves the unit alone while a person has changed it. It sends nothing else: never heat, auto, dry
+or fan only, never presets or swing (C2).
 
 `configuration.yaml` holds an empty `cave_cooling:`; the integration creates its config entry
 itself and reads only the applied copies `cave/.applied/cooling.yaml` and

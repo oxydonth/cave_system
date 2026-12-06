@@ -314,6 +314,20 @@ second push. The Shelly's device can also appear under **Device unavailable** af
 
 **Cooling** (only with `cave/cooling.yaml`) notifies through the same script as well, with the title "Cooling", from its integration `cave_cooling` (concept section 14.3, rule C12). Its problem sensors are told apart from a heating room's by the integration that provides them, so a heating room whose id begins with `cooling_` is still reported as **Heating problem**. `custom_components/cave_cooling/README.md` lists what it says.
 
+What each says, with its notification id `cave_cooling_<room>_<what>`; … stands for the room's name
+or the details, and the entity IDs are those of your file. Nothing is notified when cooling simply
+starts or ends. What to do about each is in [the cooling guide](cooling.md#5-living-with-it).
+
+| `<what>` | When | The message starts |
+|---|---|---|
+| `heating` | The room should cool but a radiator that could warm it is not confirmed off (rule C1); once a day per room | "… should cool but does not: the radiators are not confirmed off (…)." |
+| `thermostats` | A thermostat that is `blocked`, `unavailable` or `missing` keeps the room from cooling; once per thermostat, instead of `heating` | "… does not cool because of …. Check the named thermostats: their batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or the key lock refuses commands." |
+| `stopped` | The unit stopped while the system was cooling, by itself or at the remote, panel or app | "…: the air conditioner stopped while the system was cooling, by itself or by a person. If nobody switched it off, its water tank may be full (P1 or EH44 on its display)." |
+| `hand_cooling` | Someone cools by hand while the radiators are not confirmed off; once per change at the unit | "…: the air conditioner cools by hand while the radiators are not confirmed off (…). It and the heating may work against each other." |
+| `unreachable` | The unit unreachable for longer than `unreachable_grace` (15 minutes), and back | "…: the air conditioner (…) cannot be reached since …. Nothing is sent to it meanwhile." and "…: the air conditioner (…) can be reached again." |
+| `unresponsive` | The unit did not confirm a command and its resends | "…: the air conditioner (…) did not confirm … commands in a row. The system tries again every … minutes." |
+| `sensor` | The room sensor is stale or unavailable; removed when it reports again | "…: the room sensor … is …; the air conditioner's own reading decides meanwhile." |
+
 What each says, so that you recognise it (… stands for a time or the details):
 
 | When | The message starts |

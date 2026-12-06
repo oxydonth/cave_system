@@ -593,6 +593,7 @@ applied.
 | The dashboard and the notifications | [dashboard-and-notifications.md](dashboard-and-notifications.md) |
 | Optional: what the heating costs, from the allocators' readings and the bill; note the readings from the first month on | [costs.md](costs.md) |
 | Optional: the garage door, opened from the dashboard and on arrival. Without `cave/garage.yaml` nothing of it exists; do not add a Shelly in Home Assistant before its guide says so | [garage-door.md](garage-door.md) |
+| Optional: cooling with a Midea PortaSplit, by the room's temperature and a schedule, quiet at night, off while nobody is home. Without `cave/cooling.yaml` nothing of it exists; add the unit in Home Assistant only as its guide says, because the one cloud login has a fallback that is easy to get wrong | [cooling.md](cooling.md) |
 
 ## The other commands
 
