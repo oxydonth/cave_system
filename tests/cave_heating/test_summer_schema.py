@@ -49,6 +49,7 @@ def test_every_key_is_read() -> None:
                 "heating_days": 1,
                 "min_coverage": 0.5,
                 "missing_days": 2,
+                "forecast_days": 1,
             },
             timing={"summer_day": 30, "outdoor_stale": "01:30:00"},
         )
@@ -61,6 +62,7 @@ def test_every_key_is_read() -> None:
         heating_days=1,
         min_coverage=0.5,
         missing_days=2,
+        forecast_days=1,
     )
     assert config.timing.summer_day == timedelta(seconds=30)
     assert config.timing.outdoor_stale == timedelta(minutes=90)
@@ -123,6 +125,30 @@ def test_a_streak_longer_than_the_days_kept_is_refused(key: str) -> None:
     config = parse(_config(outdoor_temperature="weather.cave_outdoor", summer={key: 7}))
     assert config.summer is not None
     assert getattr(config.summer, key) == 7
+
+
+@pytest.mark.parametrize("value", [-1, 3, 1.5, True, "2", None])
+def test_forecast_days_outside_none_to_two_is_refused(value: Any) -> None:
+    """S10: Met.no's hourly forecast reaches the running day and the next, no third day."""
+    (error,) = _errors(outdoor_temperature="weather.cave_outdoor", summer={"forecast_days": value})
+    assert error.startswith(
+        'Field "summer.forecast_days": must be a whole number of days from 0 to 2 (0 uses no '
+        "forecast)"
+    )
+
+
+@pytest.mark.parametrize("value", [0, 1, 2])
+def test_forecast_days_from_none_to_two_is_valid(value: int) -> None:
+    config = parse(
+        _config(outdoor_temperature="weather.cave_outdoor", summer={"forecast_days": value})
+    )
+    assert config.summer == SummerConfig(forecast_days=value)
+
+
+def test_the_forecast_is_used_for_two_days_by_default() -> None:
+    config = parse(_config(outdoor_temperature="weather.cave_outdoor", summer={}))
+    assert config.summer is not None
+    assert config.summer.forecast_days == 2
 
 
 def test_missing_days_may_be_more_than_seven() -> None:

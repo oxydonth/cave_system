@@ -20,7 +20,7 @@ import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .insights import InsightsConfig
-from .summer import DAYS_SHOWN, SummerConfig
+from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
 
 CURRENT_VERSION: Final = 1
 
@@ -706,6 +706,20 @@ def _summer(err: _Collector, value: object) -> SummerConfig | None:
             ):
                 span = "at least 1" if most is None else f"from 1 to {most}"
                 err.add(path, f"must be a whole number of days {span}, but is {_describe(raw)}")
+            else:
+                values[name] = raw
+        elif name == "forecast_days":
+            # S10: Met.no's hourly forecast reaches the running day and the next.
+            if (
+                isinstance(raw, bool)
+                or not isinstance(raw, int)
+                or not 0 <= raw <= FORECAST_DAYS_MOST
+            ):
+                err.add(
+                    path,
+                    f"must be a whole number of days from 0 to {FORECAST_DAYS_MOST} (0 uses no "
+                    f"forecast), but is {_describe(raw)}",
+                )
             else:
                 values[name] = raw
         elif name == "min_coverage":
