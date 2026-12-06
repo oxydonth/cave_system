@@ -63,7 +63,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, cooling, costs, garage
+from .. import alert, cooling, costs, garage, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -1322,6 +1322,7 @@ class _Update:
         if not checked_out.ok:
             return f"{tag} could not be checked out: {_tail(checked_out)}"
         ctx.say(f"Starting {tag} ...")
+        radio.prepare(ctx)
         started = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
         if not started.ok:
             return f"{tag} could not be started: {_tail(started)}"
@@ -1548,6 +1549,7 @@ class _Update:
         ctx = self.ctx
         ctx.say("Starting the stack ...")
         clear_stopped(ctx.paths, ctx.wall())
+        radio.prepare(ctx)
         result = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
         if not result.ok:
             ctx.sleep(10)

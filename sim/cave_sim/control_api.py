@@ -5,6 +5,7 @@ or device that does not exist is answered with 404, an invalid request with 400 
 ``{"error": ...}`` body; a successful change answers with the new state of what was changed.
 """
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any, Final
@@ -15,6 +16,7 @@ from cave_sim.home import HomeError, parse_shelly_settings
 from cave_sim.runtime import ControlError, SimulatedHome, UnknownTarget
 
 HOME_KEY: Final = web.AppKey("home", SimulatedHome)
+HEX: Final = frozenset("0123456789abcdefABCDEF")
 
 type Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -362,6 +364,63 @@ def create_app(home: SimulatedHome) -> web.Application:
         else:
             home.set_portasplit_network(_field(data, "network", str))
         return portasplit_response()
+
+    # --- the allocators (work package 30) ---------------------------------------------------
+
+    @routes.get("/api/wmbus/rtlwmbus")
+    async def rtlwmbus(request: web.Request) -> web.StreamResponse:
+        """The telegrams as rtl_wmbus prints them, one per line, for as long as the client
+        reads: wmbusmeters' ``rtlwmbus:CMD(curl ...)`` in the simulated home. Between telegrams
+        it looks once a second whether the client has gone, so that the handler ends with it."""
+        queue: asyncio.Queue[str] = asyncio.Queue()
+        stop = home.listen_telegrams(queue.put_nowait)
+        response = web.StreamResponse(headers={"Content-Type": "text/plain; charset=utf-8"})
+        try:
+            await response.prepare(request)
+            while True:
+                try:
+                    line = await asyncio.wait_for(queue.get(), 1)
+                except TimeoutError:
+                    if request.transport is None or request.transport.is_closing():
+                        break
+                    continue
+                await response.write(f"{line}\n".encode())
+        except ConnectionResetError, asyncio.CancelledError:
+            pass
+        finally:
+            stop()
+        return response
+
+    @routes.get("/api/allocators")
+    async def allocators(_request: web.Request) -> web.Response:
+        return _json(home.allocators_state())
+
+    @routes.post("/api/allocators/send")
+    async def allocators_send(request: web.Request) -> web.Response:
+        data = await _body(request) if request.can_read_body else {}
+        unknown = set(data) - {"serial"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        home.send_telegrams(_field(data, "serial", str, required=False))
+        return _json(home.allocators_state())
+
+    @routes.post("/api/allocators/{serial}")
+    async def allocator(request: web.Request) -> web.Response:
+        serial = request.match_info["serial"]
+        data = await _body(request)
+        unknown = set(data) - {"add_units", "key"}
+        if unknown or not data:
+            raise BadRequest("give add_units, key or both")
+        if "add_units" in data:
+            home.add_allocator_units(serial, _field(data, "add_units", int))
+        if "key" in data:
+            raw = data["key"]
+            if raw is not None and not (
+                isinstance(raw, str) and len(raw) == 32 and all(c in HEX for c in raw)
+            ):
+                raise BadRequest("key must be 32 hexadecimal digits, or null")
+            home.set_allocator_key(serial, None if raw is None else bytes.fromhex(raw))
+        return _json(home.allocators_state())
 
     app = web.Application(middlewares=[_errors])
     app[HOME_KEY] = home

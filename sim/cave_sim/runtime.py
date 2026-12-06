@@ -1,5 +1,5 @@
 """A simulated home: rooms, the Zigbee2MQTT stand-in, the fake FRITZ!Box, the garage door, the
-outdoor temperature sensor, and their control.
+outdoor temperature sensor, the allocators' radio telegrams, and their control.
 
 :class:`SimulatedHome` holds everything and offers the control functions. The HTTP control API
 (:mod:`cave_sim.control_api`) and ``cave_sim.testing`` both call these; they are the one place where
@@ -7,9 +7,12 @@ the simulators are steered.
 """
 
 import dataclasses
+import os
 from collections.abc import Callable
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any, Final, Literal, cast, get_args
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cave_sim.clock import Clock, PeriodicTask
 from cave_sim.fritz.box import (
@@ -37,6 +40,7 @@ from cave_sim.outdoor import OutdoorSensor
 from cave_sim.room import Room
 from cave_sim.shelly.device import DROP_MODES, DropMode, ShellyOne, ShellySettings
 from cave_sim.shelly.door import ContactFault, GarageDoor
+from cave_sim.wmbus.allocator import TelegramSource
 from cave_sim.zigbee import fixtures
 from cave_sim.zigbee.bridge import Zigbee2Mqtt
 from cave_sim.zigbee.devices import (
@@ -53,6 +57,14 @@ STEP_SECONDS: Final = 60.0
 
 type FritzDevice = FritzThermostat | FritzRoomSensor | FritzWindowContact
 type Device = ZigbeeDevice | FritzDevice
+
+
+def local_zone() -> tzinfo:
+    """The home's time zone: ``TZ`` as Compose sets it, Europe/Berlin otherwise."""
+    try:
+        return ZoneInfo(os.environ.get("TZ") or "Europe/Berlin")
+    except ZoneInfoNotFoundError, ValueError:
+        return ZoneInfo("Europe/Berlin")
 
 
 class ControlError(ValueError):
@@ -78,6 +90,7 @@ class SimulatedHome:
         fixture_dir: Path = fixtures.FIXTURE_DIR,
         step_seconds: float = STEP_SECONDS,
         connected: Callable[[], bool] = lambda: True,
+        tz: tzinfo | None = None,
     ) -> None:
         self.spec = spec
         self.clock = clock
@@ -171,6 +184,17 @@ class SimulatedHome:
                 lambda: self.outdoor_temperature,
                 discovery_prefix=self.zigbee.settings.discovery_topic,
             )
+        # The allocators' telegrams, which wmbusmeters reads from the control API (work package
+        # 30); they do not use MQTT.
+        self.allocators: TelegramSource | None = None
+        if (allocators := spec.allocators) is not None:
+            self.allocators = TelegramSource(
+                clock,
+                tz or local_zone(),
+                list(allocators.devices),
+                list(allocators.neighbours),
+                interval=allocators.interval,
+            )
         self._ticker = PeriodicTask(clock, step_seconds, self.step)
 
     def _link_external_sensors(self, room_devices: list[Device]) -> None:
@@ -194,6 +218,8 @@ class SimulatedHome:
         self.zigbee.start()
         if self.outdoor_sensor is not None:
             self.outdoor_sensor.start()
+        if self.allocators is not None:
+            self.allocators.start()
         self._ticker.start()
         self.started = True
 
@@ -206,10 +232,12 @@ class SimulatedHome:
         return True, "ok"
 
     def stop(self) -> None:
-        """Stop the room model and the PortaSplit's timers."""
+        """Stop the room model, the PortaSplit's timers and the allocators."""
         self._ticker.stop()
         if self.portasplit is not None:
             self.portasplit.stop()
+        if self.allocators is not None:
+            self.allocators.stop()
 
     def republish_states(self) -> None:
         """Every state again, as after Home Assistant's birth message: the Zigbee2MQTT stand-in's
@@ -303,6 +331,48 @@ class SimulatedHome:
     def outdoor_sensor_state(self) -> dict[str, Any]:
         """The outdoor sensor, as the control API shows it."""
         return self._outdoor().snapshot()
+
+    # --- the allocators (work package 30) ---------------------------------------------------
+
+    def _telegrams(self) -> TelegramSource:
+        if self.allocators is None:
+            raise UnknownTarget("this home has no allocators")
+        return self.allocators
+
+    def _allocator_serial(self, serial: str) -> str:
+        if serial not in self._telegrams().allocators:
+            raise UnknownTarget(f"no allocator {serial!r}")
+        return serial
+
+    def listen_telegrams(self, listener: Callable[[str], None]) -> Callable[[], None]:
+        """Call ``listener`` with every telegram line from now on, after one round of all
+        devices for this listener alone; returns how to stop."""
+        source = self._telegrams()
+        for line in source.lines():
+            listener(line)
+        return source.listen(listener)
+
+    def send_telegrams(self, serial: str | None = None) -> None:
+        """One telegram of an allocator now, or of every device in range."""
+        source = self._telegrams()
+        if serial is None:
+            source.send_all()
+        else:
+            source.send(self._allocator_serial(serial))
+
+    def add_allocator_units(self, serial: str, units: int) -> None:
+        """Let an allocator count ``units`` more, as if its radiator had heated."""
+        if units < 0:
+            raise ControlError("an allocator never counts backwards")
+        self._telegrams().add_units(self._allocator_serial(serial), units)
+
+    def set_allocator_key(self, serial: str, key: bytes | None) -> None:
+        """Encrypt an allocator's telegrams from now on with ``key``, or not at all."""
+        self._telegrams().set_key(self._allocator_serial(serial), key)
+
+    def allocators_state(self) -> dict[str, Any]:
+        """The allocators and neighbours with what their displays show now."""
+        return self._telegrams().snapshot()
 
     def set_online(self, device_id: str, online: bool) -> None:
         """Make a device unavailable at once (and silent), or bring it back.
@@ -671,8 +741,8 @@ class SimulatedHome:
         }
 
     def state(self) -> dict[str, Any]:
-        """Everything: outdoor temperature and sensor, rooms, devices, the FRITZ!Box's settings
-        and the garage door."""
+        """Everything: outdoor temperature and sensor, rooms, devices, the FRITZ!Box's settings,
+        the garage door and the allocators."""
         return {
             "time": self.clock.now(),
             "outdoor_temperature": self.outdoor_temperature,
@@ -710,6 +780,7 @@ class SimulatedHome:
                 self.outdoor_sensor.snapshot() if self.outdoor_sensor is not None else None
             ),
             "portasplit": self.portasplit_state() if self.portasplit is not None else None,
+            "allocators": self.allocators.snapshot() if self.allocators is not None else None,
         }
 
 

@@ -179,6 +179,13 @@ jobs:
           cache-dependency-glob: uv.lock
           cache-python: true
       - run: make setup
+      # The wmbusmeters image of compose.yaml, which the radio tests run (tests/sim/wmbus_rig.py,
+      # work package 30): pulled here through retry.sh, so that no test pulls it itself.
+      - name: Pull the wmbusmeters image
+        run: |
+          image="$(uv run --locked python -c \
+            'import yaml; print(yaml.safe_load(open("compose.yaml"))["services"]["wmbusmeters"]["image"])')"
+          .github/actions/retry.sh docker pull --quiet "${image}"
       # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile).
       - run: make test
         env:

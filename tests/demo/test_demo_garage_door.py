@@ -8,7 +8,6 @@ tool.
 from pathlib import Path
 from typing import Any
 
-import yaml
 from homeassistant.core import HomeAssistant
 
 from cave_ops.commands.demo import SHELLY
@@ -16,6 +15,7 @@ from cave_sim.__main__ import Config
 from cave_sim.home import load_home
 from cave_sim.shelly.device import ShellySettings
 from cave_sim.testing import DEMO_HOME
+from tests.demo.compose_yaml import load_compose_sim
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -40,7 +40,7 @@ def test_the_demo_homes_shelly_has_every_setting_of_rule_g7() -> None:
 
 
 def test_the_port_agrees_between_compose_the_simulator_and_cave_demo() -> None:
-    compose = yaml.safe_load((REPO / "compose.sim.yaml").read_text(encoding="utf-8"))
+    compose = load_compose_sim()
     published = compose["services"]["sim"]["ports"]
     assert f"127.0.0.1:{SHELLY['port']}:{SHELLY['port']}" in published
     assert Config.from_env({"CAVE_FRITZ_PASSWORD": "x"}).shelly_port == SHELLY["port"]
