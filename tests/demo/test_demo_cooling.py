@@ -39,15 +39,16 @@ def test_it_names_the_entities_of_the_midea_integration_and_the_demo_switches() 
 def test_the_timings_suit_the_scenarios() -> None:
     (room,) = load_file(REPO / COOLING, load_heating_rooms(REPO / HEATING)).rooms
     timing = room.timing
-    # Seconds, not minutes: the end-to-end scenarios wait for them.
+    # Seconds, not minutes: the end-to-end scenarios wait for them. `min_off` is the validator's
+    # least, one minute.
     for value in (
         timing.start_delay,
         timing.min_run,
-        timing.min_off,
         timing.confirm_timeout,
         timing.command_spacing,
     ):
         assert value <= timedelta(seconds=30)
+    assert timing.min_off == timedelta(minutes=1)
     assert timing.override_max <= timedelta(minutes=5)
     # The unit's report is confirmed within the confirm timeout, and the command spacing keeps
     # two commands apart by more than the simulated unit's window for lost commands (2 s).

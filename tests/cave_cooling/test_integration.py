@@ -12,7 +12,8 @@ import pytest
 from homeassistant.components import persistent_notification as pn
 from homeassistant.components.climate import HVACMode
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -378,6 +379,64 @@ async def test_c11_a_reload_with_the_unit_cooling_sends_nothing_and_keeps_the_ov
     assert attribute(hass, CLIMATE, "override_until") == until
     assert attribute(hass, CLIMATE, "temperature") == 24.5
     assert state(hass, REASON) == "override"
+
+
+async def restart_with_the_schedules_late(
+    hass: HomeAssistant, *, schedule: str, quiet: str
+) -> None:
+    """Home Assistant restarts and sets cave_cooling up before the schedules exist (a missing
+    one counts as on, a missing quiet schedule as off); they appear, then it has started."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.states.async_remove(SCHEDULE)
+    hass.states.async_remove(QUIET)
+    hass.set_state(CoreState.not_running)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set(SCHEDULE, schedule)
+    hass.states.async_set(QUIET, quiet)
+    await hass.async_block_till_done()
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+
+async def test_c11_a_restart_with_the_schedules_appearing_late_keeps_the_override(
+    hass: HomeAssistant, cooling: Cooling
+) -> None:
+    """The person cools by hand while the schedule is off: an override that the schedule's next
+    change ends (C9). The schedule missing for a moment at the restart is no change."""
+    hass.states.async_set(SCHEDULE, "off")
+    await cool(cooling)
+    assert cooling.unit.calls == []
+    cooling.unit.person(hvac_mode=HVACMode.COOL, target_temperature=21.0)
+    await hass.async_block_till_done()
+    assert state(hass, REASON) == "override"
+    until = attribute(hass, CLIMATE, "override_until")
+    await restart_with_the_schedules_late(hass, schedule="off", quiet="off")
+    await cooling.advance(10 * 60)
+    assert state(hass, REASON) == "override"
+    assert attribute(hass, CLIMATE, "override_until") == until
+    assert cooling.unit.calls == []
+
+
+async def test_c11_a_restart_in_quiet_hours_with_the_schedules_appearing_late_keeps_the_fan(
+    hass: HomeAssistant, cooling: Cooling
+) -> None:
+    """Quiet hours set the silent fan; across a restart, during which the quiet schedule is
+    missing for a moment, the fan to restore stays the one from before quiet hours (C6)."""
+    await cool(cooling)
+    hass.states.async_set(QUIET, "on")
+    await cooling.advance(30)
+    assert cooling.unit.services() == ["set_temperature", "set_fan_mode"]
+    assert cooling.switch.calls == ["turn_on"]
+    await restart_with_the_schedules_late(hass, schedule="on", quiet="on")
+    await cooling.advance(5 * 60)
+    assert cooling.unit.services() == ["set_temperature", "set_fan_mode"]
+    hass.states.async_set(QUIET, "off")
+    await cooling.advance(30)
+    assert cooling.unit.calls[-1] == ("set_fan_mode", {"fan_mode": "auto"})
+    assert cooling.switch.calls == ["turn_on", "turn_off"]
 
 
 async def test_a_reload_of_an_unchanged_file_changes_nothing_and_an_invalid_one_is_refused(

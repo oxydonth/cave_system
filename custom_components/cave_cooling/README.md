@@ -65,24 +65,26 @@ rooms:
 
 Durations are seconds or `"HH:MM:SS"` (`"HH:MM"` is hours and minutes). Every value is checked
 against its range by `./cave apply`; a value out of range is refused with its room and key.
+The command budget and the spacing are counted in memory: a reload or a restart of Home Assistant
+starts them afresh (the times of C5 are stored and are not).
 
 | Timing key | Default | Range | Meaning |
 |---|---|---|---|
 | `start_above` | `0.5` | 0 to 5 K | Cooling starts at T + this (C4). |
-| `start_delay` | `"00:05:00"` | 0 to 2 h | … after the temperature has stayed there this long. |
+| `start_delay` | `"00:05:00"` | 1 s to 2 h | … after the temperature has stayed there this long. |
 | `stop_below` | `0.5` | 0 to 5 K | Cooling ends at T − this. `start_above` and `stop_below` may not both be 0. |
 | `setpoint_offset` | `1.0` | 0 to 5 K | The unit's own target is T − this while it cools … |
 | `unit_step` | `1` | `0.5` or `1` | … rounded down to this step and clamped to the unit's range. Whole degrees until the checklist of work package 26 shows that the unit keeps a half degree. |
-| `min_run` | `"00:10:00"` | 0 to 2 h | No stop by the system sooner after a start (C5); C1 and a room switched off stop at once. |
-| `min_off` | `"00:05:00"` | 0 to 2 h | No start sooner after the unit went off, for whatever reason. |
+| `min_run` | `"00:10:00"` | 1 s to 2 h | No stop by the system sooner after a start (C5); C1 and a room switched off stop at once. |
+| `min_off` | `"00:05:00"` | 1 min to 2 h | No start sooner after the unit went off, for whatever reason. Less than a minute would not protect the compressor. |
 | `max_starts_per_hour` | `4` | 1 to 12 | Starts by the system within any hour. |
 | `override_max` | `"06:00:00"` | 1 s to 24 h | The longest a change at the unit holds (C9). |
 | `confirm_timeout` | `"00:02:00"` | 1 s to 30 min | How long a command waits for its confirmation (C10), and the waiting time after a start of Home Assistant and after the unit is back (C8). |
 | `unreachable_grace` | `"00:15:00"` | 1 s to 24 h | After this long unreachable, the problem sensor turns on and a notification goes out. |
 | `resend_attempts` | `2` | 0 to 5 | An unconfirmed command is sent again this often; then the unit is `unresponsive`. |
-| `retry_interval` | `"00:30:00"` | 1 s to 24 h | An unresponsive unit is tried again this often. |
-| `command_budget_per_hour` | `12` | 1 to 60 | Commands to the unit (and its silent switch) within any hour. |
-| `command_spacing` | `5` | 0 to 60 s | The least time between two commands, also between a confirmed command and the next: Home Assistant's Midea integration loses commands sent in quick succession (core issue 195799). |
+| `retry_interval` | `"00:30:00"` | 1 s to 24 h | An unresponsive unit is tried again this often; a stop by C1 or by the room switched off goes out at once all the same. |
+| `command_budget_per_hour` | `20` | 1 to 60 | Commands to the unit (and its silent switch) within any hour. A stop by C1 or by the room switched off goes out also when the budget is used up (and counts). |
+| `command_spacing` | `5` | 1 to 60 s | The least time between two commands, also between a confirmed command and the next: Home Assistant's Midea integration loses commands sent in quick succession (core issue 195799). |
 | `sensor_stale` | `"03:00:00"` | 1 s to 24 h | A room sensor without a report for this long is stale (section 5.4's rule: the Zigbee2MQTT device's `last_seen` sensor if it is enabled, otherwise the newest report of any entity of the sensor's device). |
 
 `cave_cooling` does not enable a disabled `last_seen` sensor of a Zigbee2MQTT device; enable it in
@@ -156,7 +158,10 @@ Concept section 14.3 is the contract; in short, as built:
 - **C6, schedule and quiet hours.** Quiet hours set the fan to `silent` and the silent switch on,
   once; when they end, the fan returns to what it was (or `auto`) and the switch goes off, unless a
   person changed the fan meanwhile. A missing schedule counts as on, a missing quiet schedule as
-  off; either is listed on the problem sensor.
+  off; either is listed on the problem sensor. A schedule that is unavailable for a moment
+  therefore counts as on, and its change ends an override (C9) as any change of the schedule does.
+  Before Home Assistant has started, the schedules are not read for their changes: helpers that
+  appear only after `cave_cooling` neither end an override nor begin or end quiet hours.
 - **C7, nobody home.** Cooling ends under C5 while `binary_sensor.cave_home_occupied` is off; while
   it is unavailable, someone counts as home.
 - **C8, unreachable.** Nothing is sent and nothing is queued. When the unit is back, and after a
@@ -170,7 +175,12 @@ Concept section 14.3 is the contract; in short, as built:
   a target that the unit reports within 1 K of the target sent (the unit's rounding or clamping)
   counts as confirmed and is remembered, so it is not sent again. Unconfirmed commands are
   resent `resend_attempts` times, then the unit is `unresponsive`. A command Home Assistant refuses
-  is not repeated until the unit's state changes, the unit comes back, or resume.
+  is not repeated until the unit's state changes, the unit comes back, or resume; other commands
+  still go out, and a refused stop is tried again after `confirm_timeout`. A stop is never held
+  back for long: a stop by C1 or by the room switched off goes out also while the unit is
+  `unresponsive` and when the command budget is used up, after the command in flight and
+  `command_spacing`. When the unit comes back after being unreachable, it is no longer
+  `unresponsive`.
 - **C11, fails gently.** Each room's mode and target, override, last start and stop, start delay,
   quiet-hours state and what was notified are kept in `.storage/cave_cooling.state`, which every
   backup contains. A restart sends nothing to a unit that matches.

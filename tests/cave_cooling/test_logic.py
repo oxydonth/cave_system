@@ -19,6 +19,7 @@ from custom_components.cave_cooling.logic import (
     Stored,
     Thermostat,
     UnitReport,
+    UnitStatus,
     radiators_off,
     thermostat_status,
     unit_target,
@@ -784,6 +785,99 @@ def test_c10_a_command_refused_by_home_assistant_is_not_repeated_until_the_state
     rig.logic.resume(rig.now)  # the person's change was an override; resumed
     rig.advance(minutes(10))
     assert rig.kinds() == ["start", "start"]
+
+
+def stop_wanted(rig: Rig, case: str) -> None:
+    """C1 stops holding (the home mode back in auto), or the room is switched off in the UI."""
+    if case == "c1":
+        rig.set_heating(home_mode="auto")
+    else:
+        rig.logic.set_mode(rig.now, False)
+        rig.evaluate()
+
+
+@pytest.mark.parametrize("case", ["c1", "room_off"])
+def test_c10_a_refused_command_holds_back_only_its_own_repeat_and_a_stop_goes_out(
+    case: str,
+) -> None:
+    rig = cooling_room(Rig())
+    assert rig.kinds() == ["start"]
+    # Home Assistant refuses the target, as it does when the unit's connection is down for a
+    # moment; the connection comes back without a change of the unit's state.
+    rig.unit.refuse = "the unit is not connected"
+    rig.logic.set_target(rig.now, 24.0)
+    rig.evaluate()
+    assert rig.kinds() == ["start", "target"]
+    rig.unit.refuse = None
+    rig.advance(minutes(30))
+    assert rig.kinds() == ["start", "target"], "the refused target is not repeated"
+    stop_wanted(rig, case)
+    assert rig.kinds() == ["start", "target", "stop"]
+    assert rig.unit.mode == "off"
+
+
+def test_c10_a_refused_stop_is_tried_again_after_the_confirmation_time() -> None:
+    rig = cooling_room(Rig())
+    rig.unit.refuse = "the unit is not connected"
+    rig.set_heating(home_mode="auto")
+    assert rig.kinds() == ["start", "stop"]
+    rig.advance(rig.config.timing.confirm_timeout.total_seconds() - 1)
+    assert rig.kinds() == ["start", "stop"]
+    rig.unit.refuse = None
+    rig.advance(minutes(1))
+    assert rig.kinds() == ["start", "stop", "stop"]
+    assert rig.unit.mode == "off"
+
+
+def unresponsive(rig: Rig) -> list[str]:
+    """Quiet hours begin and the fan command is never confirmed: after its resends the unit
+    counts as unresponsive. Returns the commands so far."""
+    rig.unit.lose = True
+    rig.set_env(quiet=True)
+    rig.advance(minutes(10))
+    assert rig.logic.unresponsive
+    rig.unit.lose = False
+    return rig.kinds()
+
+
+@pytest.mark.parametrize("case", ["c1", "room_off"])
+def test_c10_an_unresponsive_unit_gets_the_c1_and_room_off_stop_without_waiting(
+    case: str,
+) -> None:
+    rig = cooling_room(Rig())
+    before = unresponsive(rig)
+    assert before == ["start", "fan", "fan", "fan"]
+    stop_wanted(rig, case)
+    rig.advance(rig.config.timing.command_spacing.total_seconds())
+    assert rig.kinds() == [*before, "stop"]
+    assert rig.unit.mode == "off"
+
+
+def test_c10_an_unresponsive_unit_that_was_unreachable_starts_afresh() -> None:
+    rig = cooling_room(Rig())
+    unresponsive(rig)
+    rig.unit.reachable = False
+    rig.advance(minutes(1))
+    rig.unit.reachable = True
+    rig.advance(minutes(1))
+    assert not rig.logic.unresponsive
+    assert rig.logic.unit_status != UnitStatus.UNRESPONSIVE
+
+
+def test_c10_a_used_up_command_budget_still_lets_the_c1_stop_through() -> None:
+    rig = cooling_room(Rig(timing=replace(Timing(), command_budget_per_hour=3)))
+    for target in (24.0, 23.0, 22.0):
+        rig.logic.set_target(rig.now, target)
+        rig.advance(minutes(1))
+    assert rig.kinds() == ["start", "target", "target"]
+    assert rig.logic.unit_status == UnitStatus.HELD
+    rig.set_heating(home_mode="auto")
+    assert rig.kinds() == ["start", "target", "target", "stop"]
+    assert rig.unit.mode == "off"
+
+
+def test_c10_the_default_command_budget_is_20_an_hour() -> None:
+    assert Timing().command_budget_per_hour == 20
 
 
 # --- C11: fails gently ----------------------------------------------------------------------

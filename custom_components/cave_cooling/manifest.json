@@ -1,6 +1,7 @@
 {
   "domain": "cave_cooling",
   "name": "Cave Cooling",
+  "after_dependencies": ["input_boolean", "schedule"],
   "codeowners": ["@oxydonth"],
   "config_flow": true,
   "dependencies": [],

@@ -384,6 +384,11 @@ def _local_time_default(seconds: float) -> str:
     return f"{seconds:.0f}"
 
 
+def _signature(command: Command) -> tuple[Any, ...]:
+    """What makes two commands the same command (C10: a refused one is not repeated)."""
+    return (command.kind, command.domain, command.service, tuple(sorted(command.data.items())))
+
+
 class RoomLogic:
     """The rules of concept section 14.3 for one cooled room."""
 
@@ -419,6 +424,9 @@ class RoomLogic:
         self._unresponsive_notified = False
         self.refused: str | None = None
         self._refused_at: tuple[Any, ...] | None = None
+        # The refused command itself and when it was refused: only it is held back (C10).
+        self._refused_command: tuple[Any, ...] | None = None
+        self._refused_time: float | None = None
         self._commands: list[float] = []
         self._last_command_at: float | None = None
         self._schedule_seen: bool | None = None
@@ -494,8 +502,7 @@ class RoomLogic:
         """The resume button or service: the override ends, and a refused or unresponsive unit
         is tried again at once (C9, C10)."""
         self._end_override()
-        self.refused = None
-        self._refused_at = None
+        self._clear_refusal()
         if self.unresponsive:
             self._retry_at = now
 
@@ -547,8 +554,7 @@ class RoomLogic:
             return actions
         if self._refused_at is not None and self._refused_at != key:
             # A refused command is tried again once the unit's state changes (C10).
-            self.refused = None
-            self._refused_at = None
+            self._clear_refusal()
         changed = key != self._last_key
         fan_changed = previous is not None and previous.fan != report.fan
         handled = self._confirm(now, report)
@@ -586,8 +592,13 @@ class RoomLogic:
         state = self.state
         first = not self._seen
         self._seen = True
-        self.refused = None
-        self._refused_at = None
+        self._clear_refusal()
+        # The unit answers again: the failures before count no more (C8, C10).
+        self.pending = None
+        self._failures = 0
+        self.unresponsive = False
+        self._retry_at = None
+        self._unresponsive_notified = False
         if self.started:
             self.waiting_until = now + self.timing.confirm_timeout.total_seconds()
         unknown = (not self._has_stored) or (not first) or self.unreachable_since is not None
@@ -705,13 +716,22 @@ class RoomLogic:
         state.override_schedule = None
         state.override_c1_notified = False
 
+    def _clear_refusal(self) -> None:
+        self.refused = None
+        self._refused_at = None
+        self._refused_command = None
+        self._refused_time = None
+
     def command_result(self, now: float, command: Command, error: str | None) -> None:
         """The runtime sent ``command``; ``error`` is Home Assistant's refusal, if any."""
         if error is None:
             return
-        # Not repeated until the unit's state changes (C10).
+        # This command is not repeated until the unit's state changes (C10); other commands, and
+        # a stop in any case, still go out.
         self.pending = None
         self.refused = error
+        self._refused_command = _signature(command)
+        self._refused_time = now
         self._refused_at = (self.unit.mode, self.unit.target) if self.unit is not None else None
         if command.kind == "silent":
             self._refused_at = ("silent", self.switch_state)
@@ -721,19 +741,24 @@ class RoomLogic:
     def evaluate(self, now: float, env: Environment, heating: Heating) -> list[Action]:
         """Apply C1 to C12 now; return what is to be done."""
         self._now_hint = now
-        state = self.state
-        timing = self.timing
-        unit = self.unit
         actions: list[Action] = []
-        reachable = unit is not None and unit.reachable
 
         # The silent switch's refusal ends with its change, like the unit's.
         refused = self._refused_at
         if refused is not None and refused[0] == "silent" and refused[1] is not env.silent_switch:
-            self.refused = None
-            self._refused_at = None
+            self._clear_refusal()
         self.switch_state = env.silent_switch
 
+        # Before Home Assistant has started, the schedules may not exist yet: a missing one would
+        # count as on, a missing quiet schedule as off. Their changes are taken only from then on.
+        if self.started:
+            self._schedule_changes(now, env)
+        return self._decide(now, env, heating, actions)
+
+    def _schedule_changes(self, now: float, env: Environment) -> None:
+        """The override's end (C9) and quiet hours beginning and ending (C6)."""
+        state = self.state
+        unit = self.unit
         # The override ends at override_max or the next change of the room's schedule (C9).
         if self._schedule_seen is not None and env.schedule != self._schedule_seen:
             self._end_override()
@@ -758,6 +783,15 @@ class RoomLogic:
             state.quiet_fan_done = False
             state.quiet_switch_done = False
         state.quiet_seen = env.quiet
+
+    def _decide(
+        self, now: float, env: Environment, heating: Heating, actions: list[Action]
+    ) -> list[Action]:
+        """C1 to C12 on what was heard: the reason, the notifications and the command."""
+        state = self.state
+        timing = self.timing
+        unit = self.unit
+        reachable = unit is not None and unit.reachable
 
         # The deciding temperature (C3) and the start delay (C4).
         if env.sensor is not None:
@@ -873,7 +907,7 @@ class RoomLogic:
 
         # The command to send, if any.
         command = self._command(now, want, env)
-        if command is not None and self._may_send(now):
+        if command is not None and self._may_send(now, command, urgent=urgent):
             actions.append(command)
             self._sent(now, command)
 
@@ -994,16 +1028,33 @@ class RoomLogic:
             state.fan_before_quiet = None
         return None
 
-    def _may_send(self, now: float) -> bool:
-        if self.pending is not None or self.refused is not None:
+    def _may_send(self, now: float, command: Command, *, urgent: bool) -> bool:
+        """Whether ``command`` may go out now (C10). A stop is never held back for long: a refused
+        command holds back only its own repeat, and a stop by C1 or by the room switched off
+        (``urgent``) goes out also while the unit is unresponsive or the budget is used up; the
+        command in flight and the spacing still apply to it."""
+        stop = command.kind == "stop"
+        urgent_stop = stop and urgent
+        if self.pending is not None:
             return False
-        if self.unresponsive and (self._retry_at is None or now < self._retry_at):
+        if self._refused_command is not None and _signature(command) == self._refused_command:
+            if not stop:
+                return False
+            # A refused stop is tried again after the confirmation time, not at every report.
+            refused_at = self._refused_time if self._refused_time is not None else now
+            if now < refused_at + self.timing.confirm_timeout.total_seconds():
+                return False
+        if (
+            self.unresponsive
+            and not urgent_stop
+            and (self._retry_at is None or now < self._retry_at)
+        ):
             return False
         if self._last_command_at is not None and (
             now < self._last_command_at + self.timing.command_spacing.total_seconds()
         ):
             return False
-        return not self._budget_full(now)
+        return urgent_stop or not self._budget_full(now)
 
     def _budget_full(self, now: float) -> bool:
         recent = [t for t in self._commands if now - t < HOUR]

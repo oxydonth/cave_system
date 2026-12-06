@@ -70,7 +70,7 @@ class Timing:
     unreachable_grace: timedelta = timedelta(minutes=15)
     resend_attempts: int = 2
     retry_interval: timedelta = timedelta(minutes=30)
-    command_budget_per_hour: int = 12
+    command_budget_per_hour: int = 20
     command_spacing: timedelta = timedelta(seconds=5)
     sensor_stale: timedelta = timedelta(hours=3)
 
@@ -78,12 +78,12 @@ class Timing:
 # Each value's kind and range: (kind, minimum, maximum). Durations in seconds.
 _TIMING_RANGES: Final[dict[str, tuple[str, float, float]]] = {
     "start_above": ("kelvin", 0.0, 5.0),
-    "start_delay": ("duration", 0.0, 7200.0),
+    "start_delay": ("duration", 1.0, 7200.0),
     "stop_below": ("kelvin", 0.0, 5.0),
     "setpoint_offset": ("kelvin", 0.0, 5.0),
     "unit_step": ("step", 0.5, 1.0),
-    "min_run": ("duration", 0.0, 7200.0),
-    "min_off": ("duration", 0.0, 7200.0),
+    "min_run": ("duration", 1.0, 7200.0),
+    "min_off": ("duration", 60.0, 7200.0),
     "max_starts_per_hour": ("count", 1, 12),
     "override_max": ("duration", 1.0, 86400.0),
     "confirm_timeout": ("duration", 1.0, 1800.0),
@@ -91,7 +91,7 @@ _TIMING_RANGES: Final[dict[str, tuple[str, float, float]]] = {
     "resend_attempts": ("count", 0, 5),
     "retry_interval": ("duration", 1.0, 86400.0),
     "command_budget_per_hour": ("count", 1, 60),
-    "command_spacing": ("duration", 0.0, 60.0),
+    "command_spacing": ("duration", 1.0, 60.0),
     "sensor_stale": ("duration", 1.0, 86400.0),
 }
 TIMING_KEYS: Final = frozenset(item.name for item in fields(Timing))
