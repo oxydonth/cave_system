@@ -987,13 +987,16 @@ the server: your allocators' numbers and values are household data and never go 
 repository or an issue.
 
 - [ ] **A few telegrams recorded on the server and compared with the displays.** Record what
-  wmbusmeters publishes for 20 minutes, two or three telegrams of each allocator, into the state
-  directory (the login comes from the service's own options file, never from the command line):
+  wmbusmeters publishes for 20 minutes, two or three telegrams of each allocator, into a file in
+  your home directory on the server, readable by you only and outside the state directory, so
+  that no backup takes it along (the login comes from the service's own options file, never from
+  the command line):
 
   ```sh
   cd /opt/cave
+  umask 077
   sudo docker compose exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters \
-    mosquitto_sub -t 'cave/radio/#' -v -W 1200 | sudo -u cave tee /var/lib/cave/radio-check.txt
+    mosquitto_sub -t 'cave/radio/#' -v -W 1200 | tee ~/radio-check.txt
   ```
 
   Meanwhile stand at each radiator and note the display's current value and the time. Each line
@@ -1002,7 +1005,7 @@ repository or an issue.
   after, its `set_date` and `consumption_at_set_date_hca` are the reference date and its value
   (the display's **MD** and **M**), `set_date_17` and `consumption_at_set_date_17_hca` last
   month's end and its value. Write down any allocator whose values differ from its display, or
-  which sends nothing. Delete the file when you are done: `sudo rm /var/lib/cave/radio-check.txt`.
+  which sends nothing. Delete the file when you are done: `rm ~/radio-check.txt`.
 - [ ] **Encrypted or not.** A line `cave/radio/problem/<serial>` with `key_missing` means that
   allocator encrypts: decide with [costs.md](costs.md#the-first-telegrams-encrypted-or-not)
   whether to ask the metering company for the keys or to stay with the phone. With the keys

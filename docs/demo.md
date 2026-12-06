@@ -8,7 +8,8 @@ while you watch.
 
 ## Start and stop
 
-On a machine with Docker and the Compose plugin, from a checkout of this repository:
+On a machine with Docker and the Compose plugin, 2.24 or newer (`compose.sim.yaml` uses its
+`!reset`), from a checkout of this repository:
 
 ```sh
 ./cave demo           # build, start, set up; takes a few minutes the first time
