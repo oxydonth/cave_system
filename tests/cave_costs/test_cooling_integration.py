@@ -204,6 +204,25 @@ async def test_a_counter_without_statistics_turns_the_problem_on(hass: HomeAssis
     assert "has no state class total_increasing" in problem.attributes["messages"][0]
 
 
+async def test_a_counter_that_appears_later_turns_the_problem_off_at_once(
+    hass: HomeAssistant,
+) -> None:
+    await hass.async_add_executor_job(write_applied, hass, "cooling.yaml", COOLING_YAML)
+    await start_costs(hass, costs())
+    await settle(hass)
+    problem = hass.states.get("binary_sensor.cave_costs_problem")
+    assert problem is not None
+    assert problem.attributes["messages"] == [
+        f"Cooling Schlafzimmer: the energy counter {ENERGY} does not exist"
+    ]
+    # The Midea integration is added after the costs started, as on the demo's first run.
+    counter_state(hass)
+    await settle(hass)
+    problem = hass.states.get("binary_sensor.cave_costs_problem")
+    assert problem is not None
+    assert problem.state == "off"
+
+
 async def test_what_the_database_loses_is_kept_in_the_storage(hass: HomeAssistant) -> None:
     await plant(hass, TODAY)
     await start(hass, costs(), COOLING_YAML)

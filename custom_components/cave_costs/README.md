@@ -1,15 +1,18 @@
 # cave_costs
 
 What the heating costs, from the heat cost allocators' readings and the landlord's bill
-(concept section 15, work package 27). The guide for the owner, in the order the work is done,
-is [docs/costs.md](../../docs/costs.md); this page is the reference.
+(concept section 15, work package 27), and what the air conditioner's electricity costs, from its
+own energy counter (rule K8, work package 29). The guide for the owner, in the order the work is
+done, is [docs/costs.md](../../docs/costs.md); this page is the reference.
 
 `cave_costs` sits beside `cave_heating` and reads nothing of it but the room ids and names of
-the applied `heating.yaml`. It writes nothing to the heating, a thermostat or any device
-(rule K1): the only services it calls are the notify action of `input_text.cave_notify_service`
-and `persistent_notification`. With readings by radio (work package 30) it also subscribes to
-the topics of [Readings by radio](#readings-by-radio-work-package-30) through Home Assistant's
-MQTT integration.
+the applied `heating.yaml`; of the cooling, the room ids and names of the applied `cooling.yaml`
+and the state of each cooled room's `climate.cave_cooling_<room>`. It writes nothing to the
+heating, the cooling, a thermostat or any device (rule K1): the only services it calls are the
+notify action of `input_text.cave_notify_service` and `persistent_notification`. With readings
+by radio (work package 30) it also subscribes to the topics of
+[Readings by radio](#readings-by-radio-work-package-30) through Home Assistant's MQTT
+integration.
 
 ## How it is set up
 
@@ -114,6 +117,21 @@ outdoor_temperatures:            # optional: overrides of the built-in table (co
   entity: sensor.outdoor_temperature   # optional: for the heating weight (concept 15.7), used
                                  # while its state is a number; the table otherwise
 
+cooling:                         # optional: the air conditioner's electricity (rule K8)
+  rooms:
+    - room: bedroom              # a cooled room of the applied cooling.yaml
+      energy: sensor.air_conditioner_total_energy_consumption   # its total_increasing counter
+      rated_input: 1.5           # kW: the rated input of the unit's manual (PortaSplit 1.5)
+      outdoor_temperature: sensor.air_conditioner_outdoor_temperature  # optional, calculator
+  prices:                        # the electricity price per kWh by date ranges ...
+    - from: 2026-01-01
+      to: 2026-12-31             # optional for the last range
+      price_per_kwh: 0.32
+  # price_entity: sensor.electricity_price   # ... or an entity holding it (EUR/kWh), not both
+  verified: 2026-07-20           # optional: the day the checklist compared the counter with a
+                                 # meter; figures before it are labelled unverified
+  margin: 1.5                    # optional, 1 to 5, default 1.5: the plausibility bound's margin
+
 reminder:                        # optional; `reminder: false` for none
   day: 1                         # 1 to 28, default 1
   time: "09:00"                  # default 09:00
@@ -141,7 +159,13 @@ a serial number that is not eight digits (the number the telegrams carry), a dri
 `qcaloric`, and a `key` that is not 32 hexadecimal digits in quotes; that message never shows the
 key. A `key` is kept in capitals. The validator's last line then says how many allocators are in
 service and how many of them have a key, and `./cave apply` takes that line as the sign to write
-wmbusmeters' files.
+wmbusmeters' files. For `cooling`: no room; a room named twice, or two rooms with one counter;
+an `energy` that is not a `sensor`; a `rated_input` that is not positive or above 20 kW (a value
+in W); electricity price ranges that overlap or leave a gap; `prices` and `price_entity`
+together; a `margin` outside 1 to 5.
+Whether a costed room is a cooled room of `cooling.yaml` is checked when the integration loads,
+because the validator is given only `heating.yaml`: a room that is not leaves its counter
+uncounted, and the problem sensor says so.
 
 **The outdoor table.** Built in: the monthly mean air temperatures of Germany, the average of the
 years 1991 to 2020 of the area means the Deutscher Wetterdienst publishes as open data
@@ -287,6 +311,86 @@ than the calculator said (`tests/cave_costs/test_calculator.py`). It computes an
 nothing: `tests/fritz_home/test_estimate.py` counts the services the heating receives during a
 calculation, none.
 
+## The cooling's electricity (rule K8, concept section 15.5)
+
+In `cooling.py`, pure Python like the rest; `cooling_runtime.py` connects it to Home Assistant.
+
+**The source.** The cooled room's energy counter in `cooling.rooms`, the
+`sensor.<unit>_total_energy_consumption` of Home Assistant's Midea integration (kWh, state class
+`total_increasing`), through Home Assistant's own hourly long-term statistics of it, never its
+state: the recorder has already applied its rules (concept section 15.5), so an unavailable
+counter leaves no row and the consumption of an outage appears in the hour it is heard again; a
+value that falls by less than 10 % lowers the sum (a dip); one that falls further starts a new
+cycle whose whole value is counted (a reset, and so also a misdecoded drop); a jump up is
+counted. At five past each hour the integration reads the last 400 days of hourly rows (`sum`)
+and keeps each hour's change since the row before, with the hours between them.
+
+**The hours.** In time order, per room:
+
+- A negative change is not counted and is carried forward; the next rises pay it back first, so
+  a dip and its recovery count nothing.
+- A rise, less what is carried, is held when it exceeds `rated_input` times the hours since the
+  row before (the last valid value) times `margin`: 1.5 kW, one hour and 1.5 allow 2.25 kWh, three
+  hours without a value 6.75 kWh. A held hour counts nothing and is not priced; the problem sensor
+  is on for 31 days with "Cooling <room>: the energy counter rose by … kWh in the hour from …,
+  more than the unit can draw in … hour(s) (at most … kWh); the hour is held and counts nothing.
+  …", and the sensors list it under `held`. The statistic of a misread hour is corrected in
+  Home Assistant (**Developer tools**, **Statistics**, the counter, *Adjust sum*); the next full
+  hour reads the corrected rows and counts it.
+- The rated input is the unit's from its manual: the PortaSplit's technical data give 1500 W
+  ("Nennleistung", EN 60335-1) and 1230 W cooling (Midea, *PortaSplit Gebrauchsanweisung*,
+  German, "Technische Daten", printed page 14,
+  [PDF](https://www.midea.com/content/dam/midea-aem/de/klimatisieren-heizen/portasplit/PortaSplit-Gebrauchsanweisung-DE.pdf),
+  read on 5 December 2026), so `rated_input: 1.5`. Take yours from the type plate.
+
+**The price** (rule K4): a range of `cooling.prices` from the start of its first day to the end of
+its last, or the value of `cooling.price_entity` (a number in EUR/kWh or €/kWh; another unit is
+not used, and the problem sensor says so) from the moment the integration saw it until it
+changed, kept in the storage. An hour is priced at the time-weighted mean of the prices over it,
+only when prices cover all of it; a price never applies outside its range. Without any price
+the figures are in kWh only.
+
+**The kinds** (rule K2): an hour before `cooling.verified` is *unverified* (the unit's own
+counter, not yet compared with a meter), from that day on *read*; a figure of both is
+unverified. Euros are rounded once per figure, the rooms' figures given the flat's cents by the
+largest-remainder method (rule K5).
+
+**The periods**: `today`, `yesterday`, `this_month`, `last_month`, `this_year` and `last_year`
+(calendar days, months and years of the home's time zone; the year holds the whole summer). The
+figures count full hours up to the last one the recorder has compiled, so "today" lags by up to
+an hour and five minutes.
+
+**What is kept** (rule K10): the hourly changes, the price entity's values and the hours the unit
+cooled, in `.storage/cave_costs.cooling`, saved every full hour and at a stop; every backup
+contains it. The figures are computed from it again at every start, and the hourly energy is
+also written as the integration's own long-term statistic `cave_costs:<room>_cooling_energy`
+(kWh, `sum` and the hour's `state`): whole at every start, then every hour from the first hour
+that changed. When the database loses the statistics, the figures come back from the storage at
+once and that statistic at the next start; the counter's own statistic starts again with its next compiled hour, so the energy
+between the loss and that hour's first row is not counted.
+
+**The cooled rooms**: only a room of `cooling.rooms` that the applied `cooling.yaml` cools is
+counted; otherwise the problem sensor says "Cooling costs: "<room>" is not a cooled room of the
+applied cooling.yaml, so its electricity is not counted". A counter that does not exist, has no
+state class `total_increasing` (so no long-term statistics) or is in another unit than Wh, kWh
+or MWh turns the problem sensor on until it is fixed. A home without `cooling` has no cooling
+entity and the calculator refuses the cooling.
+
+**The calculator for cooling** (concept section 15.7, rule K9): `change: cooling_target`, `amount`
+in kelvin (+2 cools to two degrees warmer), a cooled room or every one. It counts, for every hour,
+how long the unit cooled (the attribute `cooling` of `climate.cave_cooling_<room>`) at which target
+(its `temperature`) and outdoor temperature (the room's `outdoor_temperature` while it is a number,
+else as for the heating weight: `outdoor_temperatures.entity`, else the table), and from that the
+hour's cooling degree-hours: outdoor minus target while cooling, when positive. Per room the
+factor is the counted kWh over the degree-hours of the period's days, its spread the spread of
+the days' own ratios; the answer is the factor times the change of the degree-hours with the
+changed target, in kWh, with that range, in percent of the kWh counted and in euros where every
+hour changed is priced. It needs `cooling.verified` and at least 30 days from that day in the
+period with rows and without a held hour, per room, and refuses otherwise with what is missing;
+by default the period is the last calendar year when the counter was verified before it began,
+else from the verified day (or the counter's first day, if later) to today. Its
+answer is labelled coarse (`coarse: true`, and a caveat that says why). It writes nothing.
+
 ## Readings (rule K3)
 
 Kept as entered, in the integration's own storage `.storage/cave_costs.readings`, which every
@@ -399,14 +503,15 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `sensor.cave_costs_bill_check` | `no_bill`, `not_compared` (no billed period has readings yet), `matches`, `differs` or `incomplete` | `bills` (per bill and allocator: billed, read, difference, whether it counts), `differences` |
 | `sensor.cave_costs_monthly_information` | The newest monthly figure | `month`, `unit`, `months` (each compared with the radiators) |
 | `sensor.cave_costs_week_comparison` | Week B against week A, percent | `week_a`, `week_b`, `units_a`, `units_b`, `radiators_a`, `radiators_b`, `missing_a`, `missing_b` |
-| `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded |
+| `binary_sensor.cave_costs_problem` | On while something needs attention | `messages`: a held reading, readings that go down, a bill that differs beyond rule K6's tolerance, a value answered on the phone that could not be recorded; for the cooling an hour held in the last 31 days, a counter that cannot be counted, a price entity in another unit, a costed room that is not cooled |
 | `date.cave_costs_week_a`, `date.cave_costs_week_b` | The first day of each week compared | |
 | `select.cave_costs_reading_radiator`, `number.cave_costs_reading_value`, `number.cave_costs_reading_reference_value` | The form: radiator, value, reference-date value | |
 | `button.cave_costs_record_reading`, `button.cave_costs_correct_reading`, `button.cave_costs_confirm_reading` | The form's actions | |
 | `sensor.cave_costs_home_units_<day period>`, `sensor.cave_costs_<room>_units_<day period>` (`<day period>`: `today`, `yesterday`, `this_week` from Monday, `last_week`) | Estimated units (rule K7): rated where every radiator's are known, else raw | `period`, `basis`, `kind` (estimated), `how` (how the days were estimated), `radiators`, `note`, `missing`; `today` also `days`, the last 14 days with their units and how |
 | `sensor.cave_costs_home_cost_<day period>`, `sensor.cave_costs_<room>_cost_<day period>` | Estimated euros, or unknown when not priced | as the other cost sensors; `kind` estimated, or rough by the rough scale, or the base share's where it is weaker |
 | `sensor.cave_costs_<room>_degree_hours`, `sensor.cave_costs_<room>_heating_hours` | The two counters, totals since they began; `total_increasing` | `since`, `room` |
-| `sensor.cave_costs_calculator` | The last answer's change in percent of the units read | the answer as the service returns it |
+| `sensor.cave_costs_home_cooling_<cooling period>`, `sensor.cave_costs_<room>_cooling_<cooling period>` (`<cooling period>`: `today`, `yesterday`, `this_month`, `last_month`, `this_year`, `last_year`; only with `cooling`, per room of `cooling.rooms` that `cooling.yaml` cools) | The cooling's electricity in kWh (device class `energy`), counted up to the last full hour (rule K8) | `period`, `kind` (unverified or read), `euros` and `euros_kind` where a price covers every hour, `not_priced` (why there are no euros), `held_kwh` and `held` (the held hours, local, the last ten), `hours`, `note`, `rooms` (home) or `room` |
+| `sensor.cave_costs_calculator` | The last answer's change in percent of the units read (kWh for the cooling) | the answer as the service returns it |
 | `select.cave_costs_calculator_room`, `select.cave_costs_calculator_change`, `number.cave_costs_calculator_amount`, `date.cave_costs_calculator_from`, `date.cave_costs_calculator_to`, `button.cave_costs_calculate` | The calculator's inputs and its button | |
 
 ## Services
@@ -418,7 +523,7 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `cave_costs.confirm_reading` | `radiator` | The held reading counts from now on. |
 | `cave_costs.record_monthly_information` | `month` (`YYYY-MM`), `units` and/or `kwh` | The provider's monthly figure; a second one for the month supersedes the first. |
 | `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |
-| `cave_costs.calculate` | `change` (`comfort_temperature`, `eco_temperature`, `away_temperature`, `comfort_hours`, `away_days`), `amount` (K, hours a day or days; negative is less), optional `room` (default every room), `from`, `to` (default the last complete heating season with readings) | The calculator (rule K9). Returns `status` (answered or refused), `missing`, `period`, `basis`, `units`, `units_range`, `read_units`, `percent`, `percent_range`, `euros`, `euros_range`, `euros_kind`, `not_priced`, `degree_hours`, `degree_hours_changed`, `radiators` (factor, spread, intervals, days per radiator), `excluded`, `caveats`; and shows it in `sensor.cave_costs_calculator`. Changes nothing. |
+| `cave_costs.calculate` | `change` (`comfort_temperature`, `eco_temperature`, `away_temperature`, `comfort_hours`, `away_days`, or `cooling_target` with `cooling`), `amount` (K, hours a day or days; negative is less), optional `room` (default every room; a cooled room for the cooling), `from`, `to` (default the last complete heating season with readings; for the cooling the last complete year with verified counter, else from the checklist's day) | The calculator (rule K9). Returns `status` (answered or refused), `missing`, `period`, `basis`, `units`, `units_range`, `read_units`, `percent`, `percent_range`, `euros`, `euros_range`, `euros_kind`, `not_priced`, `degree_hours`, `degree_hours_changed`, `radiators` (factor, spread, intervals, days per radiator), `excluded`, `caveats`; for `cooling_target` also `change`, `amount`, `unit_of_change`, `room`, `coarse` (true) and `rooms` (per room its `name`, `factor` in kWh per degree-hour, `spread`, `read_kwh` and the change `kwh`), with `basis` `kWh` and the figures in kWh; and shows it in `sensor.cave_costs_calculator`. Changes nothing. |
 
 ## Exchanges
 
@@ -460,6 +565,6 @@ need actions, which `script.cave_notify` does not carry, so the integration send
 
 ## Not yet
 
-Cooling costs are work package 29. The calculator's period
+The calculator's period
 helpers cannot be emptied on the view once set; they return to the default when the integration
 reloads (`./cave apply` or a restart), and the service takes any period.

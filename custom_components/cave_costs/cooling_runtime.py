@@ -122,6 +122,7 @@ class CoolingCosts:
         self.shown: dict[tuple[str, str], Shown] = {}
         self.problems: list[str] = []
         self.entity_problems: dict[str, str] = {}
+        self._counter_reasons: dict[str, str | None] = {}
         self._written: dict[str, list[tuple[int, Fraction]]] = {}
         self._unsubscribe: list[Callable[[], None]] = []
 
@@ -196,6 +197,10 @@ class CoolingCosts:
             self._unsubscribe.append(
                 async_track_state_change_event(self.hass, watched, self._on_cooling_change)
             )
+        counters = [settings.energy for settings in config.cooling.rooms]
+        self._unsubscribe.append(
+            async_track_state_change_event(self.hass, counters, self._on_counter_change)
+        )
         if config.cooling.price_entity:
             self._log_price()
             self._unsubscribe.append(
@@ -250,6 +255,17 @@ class CoolingCosts:
             if entity_id in (cooled_climate(room), outdoor):
                 self.hours.observe(room, self._cooling_state(room), now, self.owner.outdoor_at)
         self._save()
+
+    @callback
+    def _on_counter_change(self, event: Event[Any]) -> None:
+        """A counter that appears, or changes its state class or unit, turns the problem on or
+        off at once; its energy is counted from the statistics at the next full hour."""
+        energy = event.data.get("entity_id")
+        if not isinstance(energy, str) or energy not in self._counter_reasons:
+            return
+        if self._check_entity(energy) != self._counter_reasons[energy]:
+            self.compute()
+            self.owner.refresh()
 
     # --- the price entity -----------------------------------------------------------------------
 
@@ -366,6 +382,7 @@ class CoolingCosts:
                 )
                 continue
             reason = self._check_entity(room.energy)
+            self._counter_reasons[room.energy] = reason
             if reason is not None:
                 self.problems.append(f"Cooling {names.get(room.room, room.room)}: {reason}")
             counted = cooling.count(
@@ -387,9 +404,10 @@ class CoolingCosts:
         figure = self.figures.get(room)
         return [(hour.hour, hour.kwh) for hour in figure.hours] if figure else []
 
-    async def async_write_statistics(self, *, missing_only: bool = False) -> None:
-        """Write each room's statistic from the first hour that changed since the last write,
-        or, with ``missing_only``, every hour of a room whose statistic is missing."""
+    async def async_write_statistics(self) -> None:
+        """Write each room's statistic from the first hour that changed since the last write:
+        every hour at the first write after a start, so a statistic the database lost comes back
+        from the storage (rule K10)."""
         if "recorder" not in self.hass.config.components:
             return
         from homeassistant.components.recorder import get_instance
@@ -398,10 +416,7 @@ class CoolingCosts:
             StatisticMeanType,
             StatisticMetaData,
         )
-        from homeassistant.components.recorder.statistics import (
-            async_add_external_statistics,
-            get_last_statistics,
-        )
+        from homeassistant.components.recorder.statistics import async_add_external_statistics
 
         instance = get_instance(self.hass)
         await instance.async_db_ready
@@ -409,24 +424,15 @@ class CoolingCosts:
         for room in self.rooms():
             points = self._points(room)
             identifier = energy_statistic(room)
-            if missing_only:
-                last = await instance.async_add_executor_job(
-                    get_last_statistics, self.hass, 1, identifier, False, {"sum"}
-                )
-                if last.get(identifier):
-                    self._written[room] = points
-                    continue
-                first = 0
-            else:
-                written = self._written.get(room, [])
-                first = next(
-                    (
-                        index
-                        for index, (old, new) in enumerate(zip(written, points, strict=False))
-                        if old != new
-                    ),
-                    min(len(written), len(points)),
-                )
+            written = self._written.get(room, [])
+            first = next(
+                (
+                    index
+                    for index, (old, new) in enumerate(zip(written, points, strict=False))
+                    if old != new
+                ),
+                min(len(written), len(points)),
+            )
             self._written[room] = points
             if first >= len(points):
                 continue

@@ -104,9 +104,15 @@ cards only:
 - **Days and weeks**: per room and for the flat, today, yesterday, this week and last week,
   estimated (rule K7), with euros where there is a price, and the flat's last seven days; how
   the days were estimated and what is missing.
+- **Cooling electricity**, only with `cooling` in `costs.yaml` and a `cooling.yaml` that cools
+  those rooms: per cooled room and for the flat, today, yesterday, this month, last month, this
+  year and last year in kWh, with euros where every hour has a price, the hours held as
+  implausible, why there are no euros, and whether the counter is unverified (rule K8); a bar
+  chart of the last 31 days from the long-term statistics `cave_costs:<room>_cooling_energy`.
 - **Calculator**: what changes, for which room, by how much and over which period (`select`,
   number box and dates), the button that calculates, and the answer with its range and what the
-  model leaves out, or what readings are missing (rule K9).
+  model leaves out, or what readings are missing (rule K9); with `cooling`, also the cooling
+  target, answered in kWh.
 - **Bills**: each bill against the readings, per allocator and for the heating total (rule K6),
   and the monthly information against the radiators.
 
@@ -491,7 +497,9 @@ and the reminder needs actions:
 
 The costs' problem sensor, `binary_sensor.cave_costs_problem`, is reported like a room's (*Heating
 problem*, below), after the same delay: a held reading, readings that go down, a bill that differs
-from the readings, a value answered on the phone that could not be recorded.
+from the readings, a value answered on the phone that could not be recorded; for the cooling, an
+hour of its counter held as implausible (for 31 days), a counter that cannot be counted, a price
+entity in another unit than EUR/kWh, and a costed room that the cooling does not cool.
 
 ### Entities of the package
 

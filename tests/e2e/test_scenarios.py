@@ -1198,6 +1198,41 @@ def test_the_allocator_received_by_radio_reaches_the_costs(home: Home) -> None:
     assert DEMO_KEY not in log
 
 
+def test_the_cooling_costs_on_the_demo(home: Home) -> None:
+    """Work package 29: ``sim/demo/costs.yaml`` costs the bedroom's PortaSplit from the total
+    energy sensor the Midea integration creates for the simulated unit. The cooling's cost
+    sensors exist in kWh, without euros because the demo configures no electricity price, the
+    counter is a ``total_increasing`` sensor the costs can count, so the problem sensor says
+    nothing of it, and the calculator refuses the cooling before 30 days of verified counter."""
+    api, wait_until = home.api, home.wait_until
+    counter = api.get_state("sensor.air_conditioner_total_energy_consumption")
+    assert counter is not None, "the Midea integration has no energy sensor for the demo's unit"
+    assert counter["attributes"]["state_class"] == "total_increasing"
+    for scope in ("home", "bedroom"):
+        shown = api.get_state(f"sensor.cave_costs_{scope}_cooling_today")
+        assert shown is not None, scope
+        assert shown["attributes"]["unit_of_measurement"] == "kWh"
+        assert float(shown["state"]) >= 0
+        assert "euros" not in shown["attributes"]
+        assert "no electricity price" in shown["attributes"]["not_priced"]
+
+    def no_cooling_problem() -> bool:
+        problem = api.get_state("binary_sensor.cave_costs_problem") or {}
+        messages = problem.get("attributes", {}).get("messages") or []
+        return not any("Cooling" in message for message in messages)
+
+    wait_until(no_cooling_problem, "no problem with the cooling's counter", 30)
+
+    answer = api.request(
+        "POST",
+        "/api/services/cave_costs/calculate?return_response",
+        {"change": "cooling_target", "amount": 2, "room": "bedroom"},
+    )
+    response = answer["service_response"]
+    assert response["status"] == "refused"
+    assert any("cooling.verified" in line for line in response["missing"])
+
+
 # ----------------------------------------------------------------------------- the summer mode
 # Concept section 5.7 on the demo: the simulator's outdoor sensor (sim/README.md) stands in for
 # Met.no; sim/demo/heating.yaml makes a day 90 seconds long, two warm days switch the heating off,

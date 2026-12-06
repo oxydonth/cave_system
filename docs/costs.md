@@ -8,7 +8,7 @@ starting before anything is set up. The reference, with every key, entity and se
 
 Costs are optional. A home without `cave/costs.yaml` has no costs view, no cost entities and no
 reading reminder; the heating does not notice either way (rule K1: the costs change nothing in
-the heating).
+the heating). A home with the PortaSplit can also see what its electricity costs (section 10).
 
 ## 1. Note the readings from this month on
 
@@ -416,3 +416,75 @@ The keys are secrets like the passwords in `.env`: `apply` never prints one and 
 never show one. They are kept in `cave/costs.yaml`, which you make readable by the service user
 only (`sudo -u cave chmod 600 /var/lib/cave/homeassistant/cave/costs.yaml`), and `apply` keeps
 its applied copy and `CAVE_DATA/wmbusmeters` so; every backup contains them.
+
+## 11. What the cooling costs
+
+With the PortaSplit set up ([cooling.md](cooling.md)), the costs view can show its electricity
+per day, month and year, for each cooled room and the flat, from the unit's own energy counter
+(rule K8). Nothing is measured beside it: the figures are the counter's, and until the
+checklist has compared that counter with a meter they are labelled **unverified**.
+
+**Describe it.** Add to `cave/costs.yaml`, then `./cave apply`:
+
+```yaml
+cooling:
+  rooms:
+    - room: bedroom                  # the id of the cooled room in cave/cooling.yaml
+      energy: sensor.air_conditioner_total_energy_consumption
+      rated_input: 1.5               # kW, from the unit's type plate or manual
+```
+
+`energy` is the unit's *Total energy consumption* sensor, which Home Assistant's Midea
+integration creates on the unit's device page (diagnostic); its entity ID follows the name you
+gave the unit. `rated_input` is the unit's rated power input in kilowatts: the PortaSplit's manual
+gives 1500 W, so 1.5. It only decides what is implausible (below), not what is counted.
+
+**A price, if you want euros.** Without one the view shows kilowatt-hours only, and says that no
+price is configured. With your contract's price per kWh by date ranges, each hour is priced at the
+price of its date, never at a price outside its range:
+
+```yaml
+  prices:
+    - {from: 2026-01-01, to: 2026-12-31, price_per_kwh: 0.32}
+```
+
+With a dynamic tariff, name instead an entity that holds the current price in EUR/kWh
+(`price_entity: sensor.electricity_price`); each hour is priced at the mean of what it showed
+during that hour.
+
+**After the checklist.** Compare the counter with a metering plug or the flat's meter
+([hardware-acceptance.md](hardware-acceptance.md#92-what-the-unit-does-and-reports), "The energy
+counter against a meter"). If they agree, write the day you compared them,
+`verified: 2026-07-20` under `cooling:`, and apply: from that day on the figures are labelled
+*read* instead of *unverified*, and the calculator can answer for the cooling once it has 30
+such days. If they disagree, the counter is not your source: name the
+metering plug's energy sensor as `energy` instead, and compare again.
+
+**Reading the view.** The section **Cooling electricity** shows today, yesterday, this month,
+last month, this year and last year in kWh, with euros where every hour of the figure has a
+price, and a bar chart of the last 31 days. Figures count full hours, from Home Assistant's
+hourly statistics of the counter, so "today" lags by up to an hour.
+
+**An hour held.** A counter that is misread for a moment, or reset, can make an hour rise by more
+than the unit can draw: more than `rated_input` times the hours since the counter last had a value
+times 1.5 (`margin`). Such an hour counts nothing, the view lists it under **Held**, and the costs'
+problem sensor says by how much it rose. After the Wi-Fi was lost for hours, the hour the counter
+returns may rise by that much: that is allowed, because the bound grows with the hours missing.
+If you know what the hour really used (the History of the counter shows the misread value),
+correct it in Home Assistant: **Developer tools**, **Statistics**, find the counter, adjust its
+sum, choose the hour (the view lists it in local time) and set its change to what it really used.
+At the next full hour the costs read the corrected statistics and count the hour. A counter that falls
+a little and rises again (a dip) costs nothing: the fall is carried forward against the next rise.
+
+**What if it were warmer.** In the calculator choose *cooling target*, a cooled room (or all),
+and the change in kelvin: +2 asks what cooling to two degrees warmer would have used. It answers
+in kWh with a range, and in euros where there is a price. It is coarser than the heating's
+answer, because the unit regulates on its own sensor near the floor and the sun decides much of
+the cooling; the answer says so. It needs `verified` and at least 30 days of counter after it.
+
+**What the costs cannot know** about cooling: how much of the electricity was the fan rather than
+the compressor, the sun on the room, and the window held ajar for the refrigerant line. The
+counter is the unit's own; the Midea integration decodes it in one of several formats chosen by
+the unit's model, and only the checklist's comparison shows that yours is read right
+([concept 15.5](concept.md#155-what-the-system-can-know-about-cooling)).
+
