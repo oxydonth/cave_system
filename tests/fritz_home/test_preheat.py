@@ -177,6 +177,25 @@ async def test_pre_heat_starts_at_the_computed_minute_with_one_command(
 # --- P10: the switch -------------------------------------------------------------------------
 
 
+async def test_the_first_time_the_switch_is_off_and_every_room_that_takes_part_learns(
+    home: FritzHome,
+) -> None:
+    """The owner's decisions 2 and 4: off when it first appears; the bedroom with
+    ``preheat: false`` has no sensor. ``lead``, ``minutes_per_kelvin`` and ``warmups`` are left
+    out of what the recorder stores (section 5.2)."""
+    await home.start_home(config=with_preheat(bedroom={"preheat": False}))
+    await home.settle()
+    assert home.state(SWITCH).state == "off"
+    for room in (LIVING, BATHROOM):
+        shown = home.state(sensor(room))
+        assert shown.state == "learning"
+        assert shown.attributes["samples"] == 0
+    assert home.hass.states.get(sensor(BEDROOM)) is None
+    entity = home.hass.data["sensor"].get_entity(sensor(LIVING))
+    assert entity._unrecorded_attributes >= {"lead", "minutes_per_kelvin", "warmups"}
+    assert "start" not in entity._unrecorded_attributes
+
+
 async def test_with_the_switch_off_nothing_starts_and_the_sensor_shows_the_start(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -318,11 +337,13 @@ async def test_a_condition_of_p3_ends_a_pre_heat(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, condition: str
 ) -> None:
     """It ends with what the condition sends, and the warm-up it began is no sample (P5)."""
-    act, commands, reason, _because = CONDITIONS[condition]
+    act, commands, reason, because = CONDITIONS[condition]
     await preheating(home, hass_storage, tmp_path)
     await act(home)
     await home.advance(2 * MIN)
     assert home.at(LIVING)[2] == reason
+    shown = home.state(sensor(LIVING))
+    assert (shown.state, shown.attributes["because"]) == ("waiting", because)
     await until(home, local(7, 59) + timedelta(seconds=55))
     assert home.sent(LIVING) == commands
     assert last_warmup(home)["result"] == "reason"
@@ -391,6 +412,9 @@ async def test_a_window_pause_during_a_pre_heat_and_back_to_its_target(
     await home.advance(POLL + 1 * MIN)
     assert home.state(LIVING.window_pause).state == "on"
     assert home.sent(LIVING) == [("mode", "off")]
+    # The pause ends nothing: the pre-heat runs on with the radiators off, as started.
+    shown = home.state(sensor(LIVING))
+    assert (shown.state, shown.attributes["start"]) == ("preheating", iso(local(7)))
     home.sim.home.set_window(LIVING_CONTACT, False)
     await home.advance(POLL + 3 * MIN)  # window_close_delay is 2 minutes
     assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
