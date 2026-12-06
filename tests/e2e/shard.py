@@ -86,20 +86,20 @@ def seconds(name: str) -> float:
 
 def plan[T](
     items: Sequence[T], parts: int, weight: Callable[[T], float], head_start: float = 0.0
-) -> list[list[int]]:
-    """The indices of ``items`` in each of ``parts`` parts, each part in the order given.
+) -> list[set[int]]:
+    """The indices of ``items`` in each of ``parts`` parts.
 
     The longest item first (the earlier of two equal ones first), each to the part with the
     least so far (the lower-numbered of two equal ones); the last part starts at ``head_start``.
     """
     loads = [0.0] * parts
     loads[-1] = head_start
-    chosen: list[list[int]] = [[] for _ in range(parts)]
+    chosen: list[set[int]] = [set() for _ in range(parts)]
     for index in sorted(range(len(items)), key=lambda i: -weight(items[i])):
         part = min(range(parts), key=lambda p: loads[p])
-        chosen[part].append(index)
+        chosen[part].add(index)
         loads[part] += weight(items[index])
-    return [sorted(indices) for indices in chosen]
+    return chosen
 
 
 def select[T](
@@ -110,7 +110,7 @@ def select[T](
 ) -> tuple[list[T], list[T]]:
     """The items of part ``spec`` and the others, each in the order given."""
     part, parts = parse(spec)
-    kept = set(plan(items, parts, weight, head_start)[part - 1])
+    kept = plan(items, parts, weight, head_start)[part - 1]
     return (
         [item for index, item in enumerate(items) if index in kept],
         [item for index, item in enumerate(items) if index not in kept],
