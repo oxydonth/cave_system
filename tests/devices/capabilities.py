@@ -571,7 +571,7 @@ def _cooling(title: str, **extra: Any) -> Capability:
         title,
         "Air conditioner",
         tuple(COOLING_DEVICES),
-        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
         variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
         **extra,
     )
@@ -635,7 +635,7 @@ def _cooled(title: str, **extra: Any) -> Capability:
         title,
         "Cooling",
         tuple(COOLING_DEVICES),
-        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
         variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
         **extra,
     )
@@ -816,7 +816,7 @@ def _costed(title: str, **extra: Any) -> Capability:
         title,
         "Cooling costs",
         tuple(COOLING_DEVICES),
-        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
         variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
         **extra,
     )

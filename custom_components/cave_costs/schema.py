@@ -1157,7 +1157,6 @@ _ENERGY_PRICE_KEYS: Final = {"from", "to", "price_per_kwh"}
 _SENSOR_ID: Final = re.compile(r"^sensor\.[a-z0-9_]+$")
 _MAX_RATED_INPUT: Final = Fraction(20)
 _TOP_KEYS: Final = {
-    "cooling",
     "version",
     "reference_date",
     "rooms",
@@ -1169,6 +1168,7 @@ _TOP_KEYS: Final = {
     "reminder",
     "readings",
     "radio",
+    "cooling",
 }
 _RADIO_KEYS: Final = {"driver"}
 

@@ -576,6 +576,6 @@ need actions, which `script.cave_notify` does not carry, so the integration send
 
 ## Not yet
 
-The calculator's period
-helpers cannot be emptied on the view once set; they return to the default when the integration
-reloads (`./cave apply` or a restart), and the service takes any period.
+The calculator's period helpers cannot be emptied on the view once set; they return to the
+default when the integration reloads (`./cave apply` or a restart), and the service takes any
+period.
