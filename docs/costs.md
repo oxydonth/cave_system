@@ -274,3 +274,145 @@ saving reduces only the consumption share of the bill, not the base share. The o
 "six percent per degree" is a rule of thumb; the calculator's figure is your flat's own.
 
 The same calculation is the service `cave_costs.calculate`, for a script.
+
+## 10. Readings by radio
+
+Optional, and built because you asked for it on 5 December 2026 (concept section 15.11, question
+4). Your allocators send their values by radio every 7.5 minutes (C mode at 868 MHz, concept
+section 15.2). With a receiver on the server, the service `wmbusmeters` decodes them and hands
+them to the costs: the first telegram of each day becomes that day's reading with the source
+**radio**, with the reference-date value after the reference date, and the values in between
+go into the long-term statistics only. Last month's value, which every telegram carries, checks
+the reading before the month's end. The phone notification and the form on the dashboard keep
+working beside it; a value typed in and one received agree, because both are the display's
+current value.
+
+**The legal question first.** The telegrams are addressed to the metering company. § 5 Abs. 1
+TDDDG says: "Mit einer Funkanlage (§ 3 Absatz 1 Nr 1 des Funkanlagengesetzes) dürfen nur solche
+Nachrichten abgehört oder in vergleichbarer Weise zur Kenntnis genommen werden, die für den
+Betreiber der Funkanlage, für Funkamateure im Sinne des § 2 Nummer 1 des Amateurfunkgesetzes, für
+die Allgemeinheit oder für einen unbestimmten Personenkreis bestimmt sind." Abs. 2 forbids telling
+others what other messages said, or that they were received, and § 27 makes both an offence. No
+court decision or commentary was found that applies this to receiving one's own allocators
+(concept section 15.3). This guide does not answer the question; you may want legal advice before
+you switch the radio on. What the system does to stay on its own side of it: wmbusmeters listens
+for your allocators' numbers only, and the neighbours' devices, which the receiver hears too,
+leave nothing in its log, on the broker or in the costs.
+
+### Which receiver
+
+Any of these receives C mode at 868 MHz, as wmbusmeters' README at the pinned release lists
+them ([README of 3.1.1](https://github.com/wmbusmeters/wmbusmeters/blob/3.1.1/README.md), read on
+5 December 2026):
+
+| Receiver | `CAVE_WMBUS_RECEIVER` | `CAVE_WMBUS_DEVICE` | What the README says |
+|---|---|---|---|
+| IMST iM871A USB stick | `im871a` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1"; with firmware 0x15 to c1 and t1 at once |
+| IMST iU891A USB stick | `iu891a` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1 or c1,t1 at the same time" |
+| Amber AMB8465-M (Metis-II) USB stick | `amb8465` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1", and to c1 and t1 at once |
+| An RTL-SDR USB stick (RTL2832U) | `rtlwmbus` | `/dev/bus/usb/BBB/DDD` (below) | "With the latest rtlwmbus you can listen to s1, c1 and t1 at the same time"; `rtl_sdr` and `rtl_wmbus` are in the image |
+
+Not suitable: a CUL stick (`cul`) is accepted, but the README warns that it "is limited to
+shorter telegrams", and the allocator's walk-by telegrams between 8 and 18 h are long ones; the
+Radiocraft RC1180 "can listen only to t1"; the Amber AMB3665 works at 169 MHz. A dedicated
+wireless M-Bus stick decodes the radio itself and uses little power; an RTL-SDR stick is cheaper
+and decodes in software, which costs some processor time on the server. An RTL-SDR stick is
+claimed by the kernel's DVB-T driver when it is plugged in; the `rtl_sdr` of the image is built
+to detach it. If `./cave logs wmbusmeters` still says that the device is busy, keep the driver
+off the stick with a line `blacklist dvb_usb_rtl28xxu` in
+`/etc/modprobe.d/rtl-sdr-blacklist.conf` and plug it in again.
+
+wmbusmeters' container gets the receiver's device and nothing else, and no capability but
+`DAC_OVERRIDE`, to read the files `apply` writes as the service user; its root and every mount
+are read-only. (Not `DAC_READ_SEARCH`, which would read them too: with it, Docker's seccomp
+profile allows `open_by_handle_at`, through which a taken-over service could reach any file of
+the server.) For a wireless M-Bus stick the device is its
+`/dev/serial/by-id/` path, which stays the same. For an RTL-SDR stick it is its one USB node,
+`/dev/bus/usb/BBB/DDD`, with the bus and device numbers `lsusb` shows; the device number changes
+when the stick is plugged in again and may change when the server starts, and then `.env` has to
+follow (step 1 below). Passing the whole `/dev/bus/usb` instead would spare that, but would hand
+the container every USB device of the server, the Zigbee coordinator among them; this guide does
+not do it.
+
+### Where it goes
+
+In a USB port of the server, which must be in the flat: the allocators send weakly, and a
+building's floors and walls take much of it. A short USB extension cable keeps the stick away
+from the server's own interference. You see within 15 minutes whether every allocator is heard
+(below); if one is not, move the server or the stick closer to it.
+
+### Set it up
+
+1. Plug the receiver in and find its name: `ls -l /dev/serial/by-id/` for a wireless M-Bus stick;
+   an RTL-SDR stick shows in `lsusb` as a Realtek RTL2838, for example `Bus 001 Device 005: ID
+   0bda:2838 Realtek ...`, and is passed in as `/dev/bus/usb/001/005`.
+2. In `.env` on the server (`/opt/cave/.env`), add `radio` to `COMPOSE_PROFILES` (`radio`, or
+   `zigbee,radio` with a Zigbee coordinator) and set `CAVE_WMBUS_RECEIVER` and
+   `CAVE_WMBUS_DEVICE` from the table, for example:
+
+   ```sh
+   COMPOSE_PROFILES=radio
+   CAVE_WMBUS_RECEIVER=im871a
+   CAVE_WMBUS_DEVICE=/dev/serial/by-id/usb-<the name ls showed>
+   ```
+
+3. In `cave/costs.yaml`, add the block `radio` and check that every allocator's serial number
+   is the eight digits on its label (the telegrams carry it so):
+
+   ```yaml
+   radio:
+     driver: qcaloric
+   ```
+
+4. Apply and start:
+
+   ```sh
+   sudo -u cave ./cave apply
+   sudo -u cave ./cave up
+   ```
+
+   `apply` says "Received by radio: N allocators in service, K with a key" and then, on its line
+   `Radio:`, that it wrote wmbusmeters' configuration into `CAVE_DATA/wmbusmeters`: one file per
+   radiator, for the allocator in service (after an exchange, the new one). It restarts the
+   service whenever the files change, and stops it and removes them when you take the block
+   `radio` out (then take `radio` out of `COMPOSE_PROFILES` too). The service refuses to start
+   without a receiver or without an allocator to listen for, and says why in
+   `./cave logs wmbusmeters`.
+
+5. Within 15 minutes, each radiator's reading on the costs view has the source *radio*, or the
+   costs' problem sensor says why not. An allocator that is not heard at all (out of range, a
+   version of the device that wmbusmeters' driver does not handle, which it then does not publish,
+   or a serial number that is not the allocator's) is a problem after a day without a telegram
+   from it, counted from Home Assistant's start; so is an allocator that sends the period before
+   a reference date for a day after it (its clock behind, or no reference date at all).
+
+**While `radio` is in `COMPOSE_PROFILES`, the receiver is part of the stack.** Unplugged, or with
+an RTL-SDR stick under another device number, wmbusmeters does not start or keeps restarting, so
+the stack is not healthy: `./cave status` says so, the watch sends its alert after 15 minutes,
+and the nightly update does not install a release onto a stack that is not healthy (and rolls one
+back that does not become healthy). Plug it in again (with the new number in `.env`), or take
+`radio` out of `COMPOSE_PROFILES`, then `sudo -u cave ./cave up`.
+
+### The first telegrams: encrypted or not
+
+Whether your allocators encrypt is found out only now (concept section 15.2). The problem
+sensor says which case you are in, per radiator:
+
+- **"they are encrypted and costs.yaml has no key for it"**: each allocator has its own AES key,
+  which only the metering company has. Ask it (through the landlord, if they do not answer you)
+  for the key of each allocator, by serial number, and add it to the allocator, in quotes:
+  `allocator: {serial: "12345678", from: 2020-10-01, key: "<32 hexadecimal digits>"}`; after
+  an exchange the new device's key goes under the exchange as `key` too. Then apply. If you do
+  not get the keys, stay with the phone notification: take the block `radio` out, apply, and
+  unplug the receiver.
+- **"the key in costs.yaml does not decrypt them"**: the key belongs to another allocator or was
+  mistyped; compare it with what the metering company sent.
+- **"costs.yaml has a key for it, but they are not encrypted"**: take that key out and apply.
+- **"cannot be decoded"**: the telegram arrived but carried no value the driver knows;
+  [the hardware acceptance checklist](hardware-acceptance.md#10-the-allocators-by-radio) says what
+  to note for an issue.
+
+The keys are secrets like the passwords in `.env`: `apply` never prints one and its messages
+never show one. They are kept in `cave/costs.yaml`, which you make readable by the service user
+only (`sudo -u cave chmod 600 /var/lib/cave/homeassistant/cave/costs.yaml`), and `apply` keeps
+its applied copy and `CAVE_DATA/wmbusmeters` so; every backup contains them.

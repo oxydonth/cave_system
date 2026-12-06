@@ -9,8 +9,9 @@ in Home Assistant decides, and what the simulated device then has, Zigbee and FR
 The scenarios of the update in Home Assistant (concept section 4.6) write the server's files
 themselves, since the demo has no systemd to take a request.
 
-The tests run in the order written; each leaves the home as it found it. The last one enters
-readings of the demo's heat cost allocators (``sim/demo/costs.yaml``) and looks at the costs.
+The tests run in the order written; each leaves the home as it found it. Those of the costs
+enter readings of the demo's heat cost allocators (``sim/demo/costs.yaml``), look at the costs,
+and receive the hall's allocator by radio (work package 30).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_socket
@@ -973,12 +975,15 @@ def newest(api: Any, radiator: str) -> float:
 
 
 def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home: Home) -> None:
-    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with three
+    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with four
     allocators and one bill. A reading entered through the dashboard's form and one answered to
     the phone notification's action reach the costs, sent as the frontend and the companion app
     send them. Each reading is the radiator's newest plus a little, so that a demo whose state
-    holds readings from an earlier run passes too."""
+    holds readings from an earlier run passes too. The fourth allocator, the hall's, is received
+    by radio: its reading of today is there first, so that every radiator has a reading in this
+    period and the costs are priced."""
     api, wait_until = home.api, home.wait_until
+    radio_reading_of_today(home)
     # A reading of every radiator a few minutes ago, so that this period has a start for each.
     before = datetime.now(UTC) - timedelta(minutes=5)
     start = {radiator: newest(api, radiator) for radiator in COST_RADIATORS}
@@ -1089,6 +1094,108 @@ def test_the_estimate_and_the_calculator_on_the_demo(home: Home) -> None:
         "the calculator's answer on the view",
         30,
     )
+
+
+# ------------------------------------------------------------------------- allocators by radio
+# Work package 30 on the demo: the hall's allocator (sim/demo/costs.yaml and home.yaml) sends
+# encrypted telegrams, which the demo's wmbusmeters reads from the simulator's control API
+# (compose.sim.yaml) and publishes to cave_costs; the neighbours' telegrams in range are not
+# ours. Serial numbers and the key are the demo's invented ones.
+RADIO_RADIATOR, RADIO_SERIAL, RADIO_NAME = "hall_radiator", "90000004", "Flur"
+DEMO_KEY = "0123456789ABCDEF0123456789ABCDEF"
+DEMO_ZONE = ZoneInfo("Europe/Berlin")  # the demo's TZ (compose.yaml's default): its days
+NEIGHBOUR_TRACES = ("91000001", "LSE")
+
+
+def radio_reading_of_today(home: Home) -> None:
+    """Wait until the hall's allocator has its reading by radio of today. A telegram sent before
+    Home Assistant subscribed is lost, as at home, so one is asked for."""
+    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
+
+    def today() -> bool:
+        state = home.api.get_state(sensor) or {}
+        attributes = state.get("attributes", {})
+        if attributes.get("source") != "radio" or not attributes.get("time"):
+            return False
+        local = datetime.fromisoformat(attributes["time"]).astimezone(DEMO_ZONE)
+        return local.date() == datetime.now(DEMO_ZONE).date()
+
+    home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+    home.wait_until(today, "the hall's reading of today, received by radio", 60)
+
+
+def costs_problems(home: Home) -> list[str]:
+    return list(home.state("binary_sensor.cave_costs_problem")["attributes"]["messages"])
+
+
+def wmbusmeters_log(home: Home) -> str:
+    done = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(home.stack.env_file),
+            "-p",
+            PROJECT,
+            "-f",
+            "compose.yaml",
+            "-f",
+            OVERLAY,
+            "logs",
+            "--no-color",
+            "--no-log-prefix",
+            "wmbusmeters",
+        ],
+        cwd=home.stack.root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return done.stdout + done.stderr
+
+
+def test_the_allocator_received_by_radio_reaches_the_costs(home: Home) -> None:
+    """Concept section 15.3: the hall's allocator is read by radio, today's reading has the
+    source radio and is no more than its display shows; a key that no longer fits is named on
+    the costs' problem sensor and goes away with the right one; the neighbours leave no trace in
+    wmbusmeters' log."""
+    api, wait_until = home.api, home.wait_until
+    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
+    # wmbusmeters gets one telegram of every device in range when it connects, then one each
+    # interval (450 seconds in the demo); a telegram on request makes the wait short.
+    radio_reading_of_today(home)
+    shown = home.stack.control("GET", "/api/allocators")
+    hall = next(a for a in shown["allocators"] if a["serial"] == RADIO_SERIAL)
+    assert hall["encrypted"] is True
+    assert 0 <= float(api.get_state(sensor)["state"]) <= hall["current"]
+
+    # The allocator changes its key, as after a change of the metering company's keys.
+    cannot = f"{RADIO_NAME}: the radio telegrams of the allocator {RADIO_SERIAL} cannot"
+    home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": "F" * 32})
+    try:
+        home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+        found = wait_until(
+            lambda: [m for m in costs_problems(home) if m.startswith(cannot)],
+            "the problem of the key that does not fit",
+            60,
+        )
+        assert "the key in costs.yaml does not decrypt them" in found[0]
+        assert DEMO_KEY not in found[0]
+    finally:
+        home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": DEMO_KEY})
+    home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+    wait_until(
+        lambda: not any(m.startswith(cannot) for m in costs_problems(home)),
+        "the problem gone with the right key",
+        60,
+    )
+
+    log = wmbusmeters_log(home)
+    assert "Started config rtlwmbus" in log
+    for trace in NEIGHBOUR_TRACES:
+        assert trace not in log, trace
+    assert DEMO_KEY not in log
 
 
 # ----------------------------------------------------------------------------- the summer mode

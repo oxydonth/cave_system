@@ -265,6 +265,7 @@ def test_version_lists_the_image_of_every_service_in_the_real_compose_file(run_c
         "ghcr.io/home-assistant/home-assistant",
         "eclipse-mosquitto",
         "ghcr.io/koenkk/zigbee2mqtt",
+        "wmbusmeters/wmbusmeters",
     ]
 
 
@@ -275,4 +276,4 @@ def test_version_outside_a_checkout_still_prints_images(run_cave, fake_runner):
 
     assert result.code == 0
     assert "release: unknown" in result.out
-    assert len(_image_names(result.out)) == 3
+    assert len(_image_names(result.out)) == 4

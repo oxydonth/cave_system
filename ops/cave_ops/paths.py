@@ -150,6 +150,13 @@ class Paths:
         return self.mosquitto_data / "passwd"
 
     @property
+    def wmbusmeters(self) -> Path:
+        """wmbusmeters' configuration and meter files, written by ``apply`` from the cost
+        configuration when its allocators are received by radio (work package 30); mounted
+        read-only into the service. The meter files hold the allocators' keys: mode 0700."""
+        return self.data / "wmbusmeters"
+
+    @property
     def mqtt_stamp(self) -> Path:
         """Records which broker login ``passwd`` was written for (see ``init``)."""
         return self.data / ".cave" / "mqtt-credentials"

@@ -7,7 +7,9 @@ is [docs/costs.md](../../docs/costs.md); this page is the reference.
 `cave_costs` sits beside `cave_heating` and reads nothing of it but the room ids and names of
 the applied `heating.yaml`. It writes nothing to the heating, a thermostat or any device
 (rule K1): the only services it calls are the notify action of `input_text.cave_notify_service`
-and `persistent_notification`.
+and `persistent_notification`. With readings by radio (work package 30) it also subscribes to
+the topics of [Readings by radio](#readings-by-radio-work-package-30) through Home Assistant's
+MQTT integration.
 
 ## How it is set up
 
@@ -66,11 +68,13 @@ radiators:
       serial: "12345678"
       from: 2020-10-01           # when it was installed
       start_value: 0             # optional, default 0
+      key: "00112233445566778899AABBCCDDEEFF"   # optional, with radio: its AES key, a secret
     exchanges:                   # optional, in the order they happened (rule K3)
       - date: 2025-03-10         # the new allocator counts from the start of this day
         final_value: 650         # the old allocator's last value
         serial: "12345679"       # the new allocator
         start_value: 0           # optional, default 0
+        key: "..."               # optional, with radio: the new allocator's key
     ratings:                     # optional: scale and rating factor by ranges of validity
       - from: 2020-10-01         # the start of a device: the first, or an exchange's date
         to: 2025-03-09
@@ -118,6 +122,9 @@ readings:                        # optional
   by: notification               # notification (default) or dashboard: only the persistent
                                  # reminder, also when a phone is named
   max_units_per_day: 200         # more units a day than this is held until confirmed
+
+radio:                           # optional: the allocators are also received by radio
+  driver: qcaloric               # wmbusmeters' driver; qcaloric is the only one
 ```
 
 The validator refuses, each with its field: a radiator whose room is neither a room of
@@ -129,7 +136,12 @@ device's start, not from the day it became known); a factor in the product scale
 periods overlap, a bill whose period does not end on a reference date, and a bill line naming an
 allocator that does not exist or was not in service then; price ranges that overlap or leave a
 gap; a reference date that is not a day of every year (`02-30`, `13-01`, `02-29`); a serial
-number written as a number; two allocators with one serial number; unknown keys.
+number written as a number; two allocators with one serial number; unknown keys. With `radio`:
+a serial number that is not eight digits (the number the telegrams carry), a driver other than
+`qcaloric`, and a `key` that is not 32 hexadecimal digits in quotes; that message never shows the
+key. A `key` is kept in capitals. The validator's last line then says how many allocators are in
+service and how many of them have a key, and `./cave apply` takes that line as the sign to write
+wmbusmeters' files.
 
 **The outdoor table.** Built in: the monthly mean air temperatures of Germany, the average of the
 years 1991 to 2020 of the area means the Deutscher Wetterdienst publishes as open data
@@ -289,6 +301,90 @@ statistic): at the start of the hour of each reading its value (`state`) and the
 counted since the chain began (`sum`). They are written anew from the storage after every entry
 and correction, and at every start for a radiator whose statistics are missing (rule K10).
 
+## Readings by radio (work package 30)
+
+With the block `radio`, `./cave apply` writes wmbusmeters' configuration and one meter file per
+radiator, for its allocator in service (the newest, after an exchange the new one), with its key,
+into `CAVE_DATA/wmbusmeters` (`ops/cave_ops/radio.py`, concept section 15.3). It asks this
+integration which allocators those are, in a one-off container of the Home Assistant image:
+
+```sh
+python -m custom_components.cave_costs.meters cave/.applied/costs.yaml
+```
+
+which prints `{"radio": "qcaloric", "meters": [{"radiator": ..., "serial": ..., "key": ...}]}`
+(`radio` `null` and no meters without the block); `apply` never shows it, because it holds the
+keys. Exit status 1 means the file is not valid, and the message names no key.
+
+**The topics**, a contract of concept section 15.9. The service `wmbusmeters` publishes:
+
+| Topic | Retained | Payload |
+|---|---|---|
+| `cave/radio/telegram/<serial>` | no | wmbusmeters' JSON of the `qcaloric` driver for each telegram decoded: `current_consumption_hca`, `set_date` and `consumption_at_set_date_hca` (the reference date and its value), `set_date_17` and `consumption_at_set_date_17_hca` (last month's end and its value), `timestamp` and others |
+| `cave/radio/problem/<serial>` | yes | `{"reason": "key_missing", "time": "2026-01-01T12:00:00Z"}`, when a telegram of a configured allocator could not be decrypted: `key_missing`, `key_wrong` or `not_encrypted`; emptied (a retained empty message) with every telegram of it that is decoded |
+
+`<serial>` is the allocator's eight digits; a topic for a number that is not one of the
+configuration's allocators is ignored. The integration subscribes once Home Assistant has
+started, and only while the configuration has `radio`; without Home Assistant's MQTT integration
+set up, the problem sensor says so and everything else works.
+
+**What a telegram becomes.**
+
+- The **first telegram of a local day** whose values could be read becomes that day's reading of
+  the radiator, with the source `radio` and the time Home Assistant received it, checked as any
+  reading (rule K3). The allocator the telegram comes from must be the radiator's allocator in
+  service on that day; a telegram of an exchanged one counts no more.
+- **Its reference-date value**: when the telegram's `set_date` is the configured reference date
+  and that reference date ended between the radiator's reading before and now, the reading gets
+  `consumption_at_set_date_hca` as its reference-date value. A reading without it (the first
+  telegram after the reference date carried none yet) is completed by a later telegram that
+  has it. A device that sends another reference date is a problem, and its reference-date values
+  are not used.
+- **The period before, received after its end**: when a reference date ended between the
+  radiator's reading before (taken by the allocator now in service, decided by the day it was
+  taken, as the ledger decides it) and now, a telegram whose `set_date` is not that reference date still
+  counts the period before (the allocator's clock is behind, or it has not rolled over yet). It is
+  held: neither a reading nor a point of the statistic, until a telegram of the new period
+  arrives. Recorded, its value would be the new period's first reading and refuse every later,
+  lower one for a year.
+- **Later telegrams of the day** change no reading: each adds a point to the radiator's
+  statistic `cave_costs:<radiator>_units` at the start of its hour, so the statistic shows the
+  day's course; the next entry rebuilds the statistic from the readings, which keeps the points
+  of the radio readings only. A telegram of an allocator that did not take the newest reading
+  (after an exchange, before the new one's first reading is kept) adds none: it counts from
+  another start.
+- **Last month's value** (`consumption_at_set_date_17_hca`) checks the newest reading before that
+  month's end in the same billing period: a reading higher than what the allocator counted by
+  then is a problem, naming the reading, its source and both values.
+- A reading by radio is no different from one typed in: the phone, the dashboard and the
+  services keep working, and a value typed in and one received for the same moment agree.
+
+**Problems** (`binary_sensor.cave_costs_problem`, rule K11), each naming the radiator:
+
+- "the radio telegrams of the allocator `<serial>` cannot be decrypted: ..." with the reason
+  (`key_missing`: encrypted and no key; `key_wrong`: the key does not decrypt them;
+  `not_encrypted`: a key, but they are plain), until a telegram of the allocator is decoded after
+  it. `not_encrypted` within a day of a decoded telegram is not shown: an allocator that sends
+  some telegrams plain and the rest encrypted would otherwise turn it on and off with each;
+- "... cannot be decoded: ...": a telegram arrived without the values (a version the driver does
+  not know), until one with them arrives;
+- "a value received by radio could not be recorded: ..." with the reason the ledger gave, until
+  a value is recorded;
+- the reference date and last month's value, as above;
+- "... still sends the period that ended ... (its clock is behind?)": a day of telegrams held as
+  the period before (see above), until one of the new period arrives; "... sends no reference
+  date ..." when its telegrams carry no `set_date` at all, so that none can show the new period;
+- "no telegram of the allocator `<serial>` has arrived since ...": an allocator in service not
+  heard for a day, counted from the subscription (Home Assistant's start): out of the receiver's
+  range, a version that wmbusmeters' driver does not handle (wmbusmeters publishes nothing of
+  it), or a serial number that is not the allocator's; until it is heard. Not while its
+  telegrams cannot be decrypted: wmbusmeters reports that once and then ignores the allocator,
+  so the silence is that problem. These two come with time alone: the check every five minutes
+  shows them.
+
+Without Home Assistant's MQTT integration the radio is a problem of its own; the check every five
+minutes subscribes once MQTT is set up, without a reload of the costs.
+
 ## Entities
 
 Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` are ids of
@@ -364,6 +460,6 @@ need actions, which `script.cave_notify` does not carry, so the integration send
 
 ## Not yet
 
-Cooling costs are work package 29, readings by radio work package 30. The calculator's period
+Cooling costs are work package 29. The calculator's period
 helpers cannot be emptied on the view once set; they return to the default when the integration
 reloads (`./cave apply` or a restart), and the service takes any period.

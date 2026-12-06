@@ -277,6 +277,33 @@ message by message in [sim/README.md](../sim/README.md#simulated-portasplit-tcp-
 recording the real unit's messages settles the assumptions
 ([hardware-acceptance.md](hardware-acceptance.md#recording-the-portasplits-messages)).
 
+### QUNDIS Q caloric 5.5 (allocator by radio)
+
+The heat cost allocators received by radio (concept section 15.3, work package 30) are no part of
+the heating's control: the heating's capabilities are `n/a` for them, and theirs for every other
+device. The tests are `tests/devices/test_allocator.py`. The simulator's allocators
+(`sim/cave_sim/wmbus/`) send C-mode telegrams in the format of wmbusmeters' own test telegram of
+the `qcaloric` driver for version 0x3a, with invented serial numbers, plain and encrypted with
+OMS security mode 5, over a season that crosses the reference date; the pinned wmbusmeters image
+decodes them, run as the service runs at home (`wmbusmeters/entrypoint.sh`, the files
+`./cave apply` writes), and what it publishes is handed to Home Assistant's MQTT integration of
+the test library. Docker runs the image, so these rows run in the pipeline and are skipped where
+Docker is missing. Its rows say:
+
+- **Decoded.** The current value, the reference-date value and last month's value with their
+  dates are exactly what the simulated display showed, with and without encryption.
+- **The daily reading.** The first telegram of a day becomes that day's reading of the source
+  `radio`, a second one of the same day does not; the first after the reference date brings the
+  reference-date value.
+- **Cannot decrypt.** A missing key, a wrong one and a key for a device that does not encrypt
+  each publish no value, and the costs' problem sensor names the reason.
+- **Neighbours.** Telegrams of devices that are not configured, a device of another make with
+  the same number among them, leave no trace in wmbusmeters' log, on the broker or in the costs.
+
+What the simulated allocator assumes (it counts evenly through a day, its device clock is exact)
+is listed in [sim/README.md](../sim/README.md#known-differences-from-the-real-devices); what only
+the real allocators show is the point of [hardware-acceptance.md](hardware-acceptance.md#10-the-allocators-by-radio).
+
 ## Checking a real thermostat: `cave device-check`
 
 Once a radiator thermostat is paired and its room is in the applied `heating.yaml`, run on the

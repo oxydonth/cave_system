@@ -8,7 +8,13 @@ from pathlib import Path
 
 import yaml
 
-from cave_ops.versioncheck import CLIENT_LIBRARIES, check, check_repository, locked_versions
+from cave_ops.versioncheck import (
+    CLIENT_LIBRARIES,
+    check,
+    check_repository,
+    check_wmbusmeters,
+    locked_versions,
+)
 
 LOCK = """
 version = 1
@@ -202,3 +208,30 @@ def test_every_occurrence_is_checked_not_only_the_first():
 
     two_services = COMPOSE + "  other:\n    image: ghcr.io/home-assistant/home-assistant:2026.9.0\n"
     assert any("2026.9.0" in problem for problem in check(LOCK, two_services, CI))
+
+
+# --- the wmbusmeters image (work package 30) ----------------------------------------------------
+DIGEST = "sha256:" + "0123456789abcdef" * 4
+
+
+def wmbusmeters(reference: str) -> str:
+    return f"services:\n  wmbusmeters:\n    image: wmbusmeters/wmbusmeters{reference}\n"
+
+
+def test_the_wmbusmeters_image_is_pinned_at_3_1_1_or_newer():
+    assert check_wmbusmeters(wmbusmeters(f":release-3.1.1@{DIGEST}")) == []
+    assert check_wmbusmeters(wmbusmeters(f":release-3.10.0@{DIGEST}")) == []
+    assert check_wmbusmeters(wmbusmeters(f":release-4.0.0@{DIGEST}")) == []
+
+
+def test_an_older_or_loosely_pinned_wmbusmeters_image_is_reported():
+    older = check_wmbusmeters(wmbusmeters(f":release-3.1.0@{DIGEST}"))
+    assert len(older) == 1
+    assert "older than release-3.1.1" in older[0]
+    for loose in (":release-3.1.1", ":latest", f"@{DIGEST}", ":release-3.1.1@sha256:abc", ""):
+        problems = check_wmbusmeters(wmbusmeters(loose))
+        assert len(problems) == 1
+        assert "is not pinned" in problems[0]
+    assert check_wmbusmeters("services: {}\n") == [
+        "compose.yaml: the wmbusmeters image is not found"
+    ]
