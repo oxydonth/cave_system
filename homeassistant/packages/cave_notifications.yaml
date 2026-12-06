@@ -154,12 +154,24 @@ template:
         {% endif %}
         {% endfor %}
         {{ ns.found }}
+      # The rooms that the heating's window-open reminder covers (concept section 5.10, W10) are
+      # left out while switch.cave_window_reminder is on or off: it reminds of their windows
+      # itself, from the contact, so they are not told twice. While the switch is unavailable or
+      # does not exist (no window_reminder in heating.yaml, or cave_heating failed to load),
+      # every room is checked as before. An entry of a covered room disappears, and is dismissed.
       window_entries: >-
         {% set before = state_attr('sensor.cave_attention_windows', 'entries') %}
         {% set before = before if before is mapping else {} %}
-        {% set ns = namespace(found={}) %}
+        {% set reminder = states.switch.cave_window_reminder %}
+        {% set covered = reminder.attributes.get('rooms')
+           if reminder and reminder.state in ['on', 'off'] else none %}
+        {% set ns = namespace(found={}, left_out=[]) %}
+        {% for room in (covered if covered is list else []) %}
+        {% set ns.left_out = ns.left_out + ['binary_sensor.cave_' ~ room ~ '_window_open'] %}
+        {% endfor %}
         {% for s in states.binary_sensor
-           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_window_open$') %}
+           | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_window_open$')
+           | rejectattr('entity_id', 'in', ns.left_out) %}
         {% if s.state == 'on'
            and (s.entity_id in before
                 or (now() - s.last_changed).total_seconds() >= window_open_minutes * 60) %}
