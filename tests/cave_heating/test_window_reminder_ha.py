@@ -20,8 +20,10 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
 MIN = timedelta(minutes=1)
@@ -247,6 +249,29 @@ async def test_a_room_without_a_thermostat_gets_the_same_reminders_and_no_entity
     assert notes.dismissed() == ["cave_heating_window_main_bathroom"]
 
 
+async def test_a_contact_of_other_rooms_that_does_not_exist_gets_the_repair_notice(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A typo, or a renamed device: the room has no problem sensor, so the notice of section 5.4
+    tells of it, and goes once the contact exists."""
+    await started(home, heating(reminder={"other_rooms": [OTHER]}))
+    issue_id = f"missing_main_bathroom_{MAIN}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_key == "missing_entity"
+    assert issue.translation_placeholders == {
+        "room": "Badezimmer",
+        "entity": MAIN,
+        "field": "windows (window_reminder.other_rooms)",
+    }
+    home.set(MAIN, "off")
+    await home.advance(freezer, 1 * MIN)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    hass.states.async_remove(MAIN)
+    await home.advance(freezer, 1 * MIN)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+
 async def test_a_contact_unavailable_for_a_minute_keeps_one_opening(
     home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
@@ -384,6 +409,18 @@ async def test_a_room_sensor_gone_stale_does_not_veto_the_detections_reminder(
 # --- restarts, reloads and the file ---------------------------------------------------------------
 
 
+async def test_the_diagnostics_redact_whether_the_leaving_message_was_sent(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """Whether it was sent says whether anybody is home, as presence does."""
+    await started(home)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert home.runtime().diagnostics()["window_reminder"]["away_noted"] is False
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["window_reminder"]["away_noted"] == "**REDACTED**"
+    assert data["window_reminder"]["switch"] is True
+
+
 async def restart(hass: HomeAssistant, freezer: FrozenDateTimeFactory, stopped: timedelta) -> None:
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -447,6 +484,41 @@ async def test_nothing_is_sent_before_home_assistant_has_finished_starting(
     await hass.async_block_till_done()
     await home.advance(freezer, 30 * MIN)
     assert notes.calls == []
+
+
+async def test_the_start_of_home_assistant_shows_the_last_again_and_sends_what_fell_due(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The real start: the entry set up while Home Assistant starts, the sources read when it has
+    started (W7, W9)."""
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 25 * MIN)
+    assert notes.pushed() == [FIRST]
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    freezer.tick(40 * MIN)
+    hass.set_state(CoreState.not_running)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, 1 * MIN)
+    assert len(notes.sent()) == 1, "nothing before the start"
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert notes.sent()[1:] == [
+        {
+            "title": "Window open",
+            "message": FIRST,
+            "notification_id": "cave_heating_window_bathroom",
+            "copy": False,
+        },
+        {
+            "title": "Window open",
+            "message": "Bad: a window has been open for 1 hour and 6 minutes, since 07:12. Close "
+            "it once the room is aired.",
+            "notification_id": "cave_heating_window_bathroom",
+        },
+    ]
 
 
 async def test_a_contact_open_at_a_start_says_since_at_least_the_start(

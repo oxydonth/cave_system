@@ -202,7 +202,8 @@ Setting a temperature or preset, or boosting, is refused with a message while th
 ## Repair notices
 
 `applied_file_missing`, `applied_file_invalid` (at start-up), `reload_invalid` (on reload),
-`missing_<room>_<entity>` for an entity named in the file that Home Assistant does not have, and
+`missing_<room>_<entity>` for an entity named in the file that Home Assistant does not have
+(for a contact of an entry of the window reminder's `other_rooms`, `<room>` is that entry's id), and
 `unresponsive_<entity>` for a thermostat that does not confirm its commands, or that kept differing
 from what is wanted for `budget_exhausted_hours`.
 
@@ -342,12 +343,20 @@ Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
 - **Which rooms** (W1): each room with `windows` reads them. A room without `windows` reads its
   `window_detection` only with `detection: true`. A room with `window_reminder: false`, or with
   neither, gets no reminder. Each entry of `other_rooms`, a room without a thermostat, reads its
-  `windows` and gets reminders and nothing else: no entity, no window pause, no card.
+  `windows` and gets reminders and nothing else: no entity, no window pause, no card. A contact
+  named there that Home Assistant does not have, a typo or a renamed device, gets the repair
+  notice "Badezimmer: binary_sensor.… does not exist" under **Settings**, **Repairs**, as a
+  room's entity does (see "Repair notices"), because such a room has no problem sensor to tell
+  of it.
 - **An opening** (W2) begins when a contact of the room turns `on` while none was, and ends when
   all are `off`. While none is `on` and one is unavailable, unknown or missing, the window is not
   known and the opening goes on, so a contact that drops out for a minute is still one opening;
   a reminder that falls due meanwhile waits for a contact to be `on` again. The times count from
-  the contact, not from the window pause.
+  the contact, not from the window pause. With several contacts in a room, one that stays
+  unavailable or missing keeps the opening going after the others are closed: when one is opened
+  again, even hours later, it is the same opening, so the reminder that was due comes at once,
+  with the time since the first opening ("open for 9 hours and 59 minutes, since 07:13"), and
+  counts towards the same three. A contact that does not exist is reported as below.
 - **Reminders** (W3): the first `delay` after the opening began, each next one `repeat_every`
   after the last one sent, at most 1 + `repeats` (with the defaults at 20, 50 and 80 minutes);
   the last says so. Then nothing until the window has been closed and opened again. Closing it

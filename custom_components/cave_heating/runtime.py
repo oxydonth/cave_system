@@ -1950,6 +1950,23 @@ class HeatingRuntime:
                             "hours": str(self.config.timing.budget_exhausted_hours),
                         },
                     )
+        # A contact of an entry of the window reminder's other_rooms that Home Assistant does not
+        # have: the same notice as a room's entity (sections 5.4 and 5.10), since such a room has
+        # no problem sensor and would otherwise never be reminded, silently.
+        reminder = self.window_reminder if self._started else None
+        for source in reminder.rooms.values() if reminder is not None else ():
+            if source.heating:
+                continue
+            for entity_id in source.contacts:
+                if self.hass.states.get(entity_id) is None:
+                    wanted[f"missing_{source.id}_{entity_id}"] = (
+                        "missing_entity",
+                        {
+                            "room": source.name,
+                            "entity": entity_id,
+                            "field": "windows (window_reminder.other_rooms)",
+                        },
+                    )
         for issue_id in self._issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         for issue_id in wanted.keys() - self._issues:
