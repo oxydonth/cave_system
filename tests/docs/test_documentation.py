@@ -542,6 +542,262 @@ def test_yaml_blocks_are_found_whole() -> None:
     assert yaml_blocks(text) == ["a: 1\nb: 2\n", "c: 3\n"]
 
 
+# --- the cooling guide against cave_cooling and Home Assistant's Midea integration (WP26)
+
+COOLING = ROOT / "custom_components" / "cave_cooling"
+# Where the documents quote what cave_cooling says, and the part of each that is about cooling.
+COOLING_DOCUMENTS: dict[str, tuple[str, str] | None] = {
+    "docs/cooling.md": None,
+    "docs/hardware-acceptance.md": ("## 9. Cooling", "\n## "),
+    "docs/dashboard-and-notifications.md": ("**Cooling** (only with", "**The summer mode**"),
+    "docs/operations.md": ("## Cooling during updates", "\n## "),
+}
+# A quote is one of cooling's messages when it starts so: each begins with the room's name, which
+# the documents write as "…". The guide also quotes Midea, the FRITZ!Box and the Midea
+# integration; those quotes are sourced (or checked below against the flow), not checked here.
+COOLING_MESSAGE_STARTS = (
+    "…: the air conditioner",
+    "…: the room sensor",
+    "… should cool",
+    "… does not cool",
+    "… can be reached",
+)
+COOLING_ENTITY = re.compile(r"\b(?:climate|sensor|binary_sensor|button)\.cave_cooling_[a-z0-9_<>]+")
+COOLING_GUIDE = ROOT / "docs" / "cooling.md"
+SETUP_PART = ("## 3. Add the unit in Home Assistant", "\n## 4.")
+# What the setup names that is Home Assistant's frontend, not the Midea integration's flow.
+FRONTEND_NAMES = {
+    "Settings",
+    "Devices & services",
+    "Add integration",
+    "Submit",
+    "Reconfigure",
+}
+
+
+def document_part(path: str, bounds: tuple[str, str] | None) -> str:
+    """The part of a document from ``bounds[0]`` up to ``bounds[1]``, or the whole document."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    if bounds is None:
+        return text
+    start, end = bounds
+    _, found, rest = text.partition(start)
+    assert found, f"{path} has no {start!r}"
+    assert end in rest, f"{path} has no {end!r} after {start!r}"
+    return found + rest.split(end, 1)[0]
+
+
+def cooling_quotes(text: str) -> list[str]:
+    prose, _ = split_document(text)
+    joined = " ".join(line.strip() for _, line in prose)
+    return [q for q in re.findall(r'"([^"]+)"', joined) if q.startswith(COOLING_MESSAGE_STARTS)]
+
+
+def cooling_pieces(quote: str) -> list[str]:
+    """The literal pieces of a quoted message, without the punctuation that joins them to the
+    parts the code fills in (the room's name, an entity, a time)."""
+    pieces = [piece.strip(" .:;") for piece in re.split(r"\(…\)|…", quote)]
+    return [piece for piece in pieces if len(piece) >= 8]
+
+
+def missing_cooling_pieces(quotes: list[str], texts: list[str]) -> list[str]:
+    return [
+        f"{piece!r} (from {quote!r})"
+        for quote in quotes
+        for piece in cooling_pieces(quote)
+        if not any(piece in text for text in texts)
+    ]
+
+
+def cooling_guide_rooms() -> list[dict[str, object]]:
+    """The rooms of each cooling.yaml in the guide."""
+    import yaml
+
+    blocks = [yaml.safe_load(block) for block in yaml_blocks(COOLING_GUIDE.read_text("utf-8"))]
+    files = [block for block in blocks if isinstance(block, dict) and "rooms" in block]
+    return [room for block in files for room in block["rooms"]]
+
+
+def test_the_cooling_documents_quote_cave_coolings_messages_as_they_are() -> None:
+    """Every message of cooling that the guide, the checklist, the notifications page and the
+    operations page quote is one that cave_cooling writes, piece by piece around the parts it
+    fills in."""
+    texts = string_constants(COOLING / "logic.py") + string_constants(COOLING / "runtime.py")
+    found = 0
+    problems: list[str] = []
+    for path, bounds in COOLING_DOCUMENTS.items():
+        quotes = cooling_quotes(document_part(path, bounds))
+        found += len(quotes)
+        problems += [f"{path}: {problem}" for problem in missing_cooling_pieces(quotes, texts)]
+    assert not problems, "\n" + "\n".join(problems)
+    assert found >= 12, found
+
+
+def test_the_cooling_documents_name_cave_coolings_entities() -> None:
+    """Every entity of cave_cooling a document names is one of concept section 14.5, for `<room>`
+    or a room of the guide's file."""
+    from custom_components.cave_cooling import const
+
+    rooms = ["<room>"] + [str(room["id"]) for room in cooling_guide_rooms()]
+    known = {
+        make(room)
+        for room in rooms
+        for make in (
+            const.climate_entity,
+            const.reason_entity,
+            const.problem_entity,
+            const.resume_entity,
+        )
+    }
+    named: set[str] = set()
+    for path, bounds in COOLING_DOCUMENTS.items():
+        named |= set(COOLING_ENTITY.findall(document_part(path, bounds)))
+    assert len(named) >= 4, named
+    assert named <= known, sorted(named - known)
+
+
+def test_the_cooling_guides_file_is_valid() -> None:
+    """The guide's cooling.yaml passes the validator that `./cave apply` runs, against the FRITZ!
+    home's heating.yaml that docs/pairing.md shows, and is the one the guide says to start with:
+    a heading room, both schedules, and no silent switch until the checklist has tried it."""
+    import yaml
+
+    from custom_components.cave_cooling import schema
+
+    heating = schema.load_heating_rooms(FRITZ_HOME_EXAMPLES[0])
+    blocks = [yaml.safe_load(block) for block in yaml_blocks(COOLING_GUIDE.read_text("utf-8"))]
+    files = [block for block in blocks if isinstance(block, dict) and "rooms" in block]
+    assert len(files) == 1
+    config = schema.parse(files[0], heating)
+    (room,) = config.rooms
+    assert room.unit.startswith("climate.")
+    assert room.heating_room is not None
+    assert config.heating_room(room.heating_room) is not None
+    assert room.schedule
+    assert room.quiet_schedule
+    assert room.silent_switch is None
+
+
+def midea_flow_names() -> set[str]:
+    """Every name Home Assistant's Midea config flow shows at the pinned version: its step titles,
+    menu options, fields, choices and messages, the cloud servers of `midea-local`, and the device
+    type the manual form offers."""
+    import json
+    from importlib.util import find_spec
+
+    from homeassistant.components.midea.device_catalog import MIDEA_DEVICE_NAMES
+    from midealocal.cloud import SUPPORTED_CLOUDS
+
+    spec = find_spec("homeassistant")
+    assert spec is not None
+    assert spec.submodule_search_locations
+    package = Path(next(iter(spec.submodule_search_locations)))
+    common = json.loads((package / "strings.json").read_text(encoding="utf-8"))
+    midea = json.loads(
+        (package / "components" / "midea" / "strings.json").read_text(encoding="utf-8")
+    )
+
+    def resolve(value: str) -> str:
+        reference = re.fullmatch(r"\[%key:([a-z_:]+)%\]", value)
+        if reference is None:
+            return value
+        # "common::config_flow::…" is Home Assistant's own; "component::midea::config::…" the
+        # integration's.
+        keys = reference.group(1).split("::")
+        node: object = common if keys[0] == "common" else midea
+        for key in keys if keys[0] == "common" else keys[2:]:
+            assert isinstance(node, dict)
+            node = node[key]
+        assert isinstance(node, str)
+        return resolve(node)
+
+    names: set[str] = set()
+
+    def collect(value: object, under: str = "") -> None:
+        if isinstance(value, str) and under != "data_description":
+            names.add(resolve(value))
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                collect(item, key if key == "data_description" else under)
+
+    collect(midea["config"])
+    collect(midea["selector"]["login_mode"])
+    names.add("Midea")  # the integration's name in Add integration, from its manifest
+    return names | set(SUPPORTED_CLOUDS) | set(MIDEA_DEVICE_NAMES.values())
+
+
+def test_the_cooling_guides_setup_names_what_the_config_flow_shows() -> None:
+    """Each field, step, menu option and choice the setup names in bold exists in Home Assistant's
+    Midea config flow at the pinned version (or is the frontend's own); a bold phrase that ends
+    in "." or ":" leads a paragraph, and "not confirmed" marks what no source settles."""
+    names = midea_flow_names()
+    part = document_part("docs/cooling.md", SETUP_PART)
+    prose, _ = split_document(part)
+    joined = " ".join(line.strip() for _, line in prose)
+    bold = re.findall(r"\*\*(.+?)\*\*", joined)
+    ui = [b for b in bold if not b.endswith((".", ":")) and b != "not confirmed"]
+    assert len(ui) >= 25, ui
+    unknown = sorted({b for b in ui if b not in names | FRONTEND_NAMES})
+    assert not unknown, unknown
+    # The flow's own messages quoted in the setup, word for word, without the error code the flow
+    # appends to some.
+    messages = {name.removesuffix(" (err {error_code})") for name in names}
+    quoted = [q for q in re.findall(r'"([^"]+)"', joined) if q[0].isupper() and len(q) > 20]
+    assert len(quoted) >= 6, quoted
+    assert [q for q in quoted if q not in messages] == []
+
+
+def test_the_cooling_guides_setup_is_the_pinned_versions() -> None:
+    """The setup states the Home Assistant and midea-local versions it was read at, and links
+    their sources at those versions: a version change in uv.lock fails here, so that the setup is
+    read again against the new flow."""
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    versions = {package["name"]: package["version"] for package in lock["package"]}
+    ha, midea_local = versions["homeassistant"], versions["midea-local"]
+    guide = COOLING_GUIDE.read_text(encoding="utf-8")
+    part = document_part("docs/cooling.md", SETUP_PART)
+    assert f"Home Assistant {ha} with `midea-local` {midea_local}" in part
+    assert set(re.findall(r"home-assistant/core/blob/([^/]+)/", guide)) == {ha}
+    assert set(re.findall(r"midea-local/blob/v([^/]+)/", guide)) == {midea_local}
+
+
+def test_the_cooling_guides_cloud_choices_are_the_flows() -> None:
+    """What the guide says the login offers: the preset account by default, on NetHome Plus, the
+    server field's default NetHome Plus, and SmartHome among the servers."""
+    import inspect
+
+    from homeassistant.components.midea import config_flow
+    from midealocal.cloud import SUPPORTED_CLOUDS, get_default_cloud, get_preset_account_cloud
+
+    assert get_default_cloud() == "NetHome Plus"
+    assert get_preset_account_cloud()["cloud_name"] == "NetHome Plus"
+    assert "SmartHome" in SUPPORTED_CLOUDS
+    auth = inspect.getsource(config_flow.MideaConfigFlow.async_step_auth_method)
+    assert "default=LOGIN_MODE_PRESET" in auth
+    manual = inspect.getsource(config_flow.MideaConfigFlow.async_step_manually)
+    assert "self._check_cloud_login()" in manual  # an empty token: the preset account only
+    guide = " ".join(COOLING_GUIDE.read_text(encoding="utf-8").split())
+    for sentence in (
+        "The form's default is **NetHome Plus**",
+        "the default: an account built into `midea-local` on the cloud **NetHome Plus**",
+        "For MSmartHome that is **SmartHome**",
+        "asks only the preset account, never yours",
+    ):
+        assert sentence in guide, sentence
+
+
+def test_the_cooling_checks_find_what_is_wrong() -> None:
+    texts = ["Bad: the air conditioner (", ") cannot be reached since ", ". Nothing is sent"]
+    good = ["…: the air conditioner (…) cannot be reached since …. Nothing is sent"]
+    assert missing_cooling_pieces(good, texts) == []
+    bad = ["…: the air conditioner (…) is gone since …."]
+    assert len(missing_cooling_pieces(bad, texts)) == 1
+    text = 'Say "…: the air conditioner\nstopped", not `"…: the x"`, and "Air Conditioner".\n'
+    assert cooling_quotes(text) == ["…: the air conditioner stopped"]
+
+
 # --- the checkers, on documents that are wrong
 
 DOCUMENT = """\
