@@ -62,10 +62,13 @@ within() {
   [ "${got}" -ge "${low}" ] && [ "${got}" -le "${high}" ]
 }
 
-# The gaps in seconds between the watch's runs since the incident started.
+# The gaps in seconds between the watch's runs since the incident started. A run ends with two
+# lines, which can fall into two seconds (the run that sends the alert takes longer): lines less
+# than ten seconds after the last run's end belong to that run.
 watch_run_gaps() {
   vm "sudo journalctl -u cave-watch.service --since @${incident_started} -o short-unix --no-pager |
       awk '/Finished cave-watch.service|cave-watch.service: Deactivated successfully/ { print int(\$1) }' | sort -n -u |
+      awk 'NR == 1 || \$1 - last >= 10 { print; last = \$1 }' |
       awk 'NR > 1 { print \$1 - previous } { previous = \$1 }' | xargs"
 }
 
