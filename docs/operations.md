@@ -1117,7 +1117,7 @@ helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which start
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 45 minutes in all. The watch's real-time wait is about 28 of them
+**How long it takes**: about 43 minutes in all. The watch's real-time wait is about 26 of them
 (the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
 all-clear within five minutes), the part `update-button` about 6 (three updates, two of them
 rolled back, and Install's 60 seconds without the path unit), and everything else, every start
@@ -1156,12 +1156,15 @@ is removed.
   timers' nightly times are read, not waited for.
 * Waiting that shows nothing is left out. The part `update-button` shows the server's 5 minutes
   between installs refusing an install that comes too soon; before its next two installs it moves
-  the server's memory of the last accepted install (`.cave/ops/requests.json`) back by what is
-  left of the 5 minutes instead of waiting for it. The broken releases' broker runs its health
-  check every 2 seconds instead of 30, so that Docker gives up on it after about 25 seconds
-  rather than 2 minutes; the update fails at the same point and rolls back the same way. The
-  restore's all-clear comes from a run of the watch started as its timer starts it; the part
-  `watch` shows the timer's own runs.
+  the server's memory of the last accepted install (`.cave/ops/requests.json`) instead of waiting
+  for the rest of the 5 minutes. Before the first of them it moves it to 295 seconds ago, where
+  a valid install is still refused, and then to 305, where the install is taken. In its
+  scenario 2 the install waits for a backup only seconds, not a minute: the backup's name holds
+  the lock until the checks of the wait have run, and its process is then stopped, rather than
+  ending by itself. The broken releases' broker runs its health check every 2 seconds instead of
+  30, so that Docker gives up on it after about 25 seconds rather than 2 minutes; the update fails
+  at the same point and rolls back the same way. The restore's all-clear comes from a run of the
+  watch started as its timer starts it; the part `watch` shows the timer's own runs.
 * The owner's `sudo` asks for no password in the machine. Debian's daily apt timers stay on, as
   on a server: `apt-daily.timer` is persistent and has a random delay of up to twelve hours, so it
   can hold the package lock right after the first boot. `provision-host.sh` waits for the lock.

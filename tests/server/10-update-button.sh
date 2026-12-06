@@ -20,7 +20,9 @@
 # The spacing of 5 minutes between installs is the server's own rule, and scenario 3 shows it
 # refusing an install that comes too soon. What is left of the 5 minutes before the installs of
 # scenarios 6 and 7 is not waited for in real time: the server's memory of the install it last
-# accepted is moved back by that much, as if the time had passed (spacing_over).
+# accepted is moved back instead, as if the time had passed (install_age). Before scenario 6 it is
+# first moved to 295 seconds ago, where a valid install is still refused as too soon, and then to
+# 305 seconds ago, where the install is taken: the rule's boundary lies within those 10 seconds.
 
 . "$(dirname "$0")/lib.sh"
 part update-button
@@ -194,44 +196,58 @@ install_not_taken() {
       <<< "${answer}"
 }
 
-# spacing_over NAME: the server's 5 minutes since the install of scenario NAME are over, without
-# waiting for what is left of them: its memory of when it accepted that install (the key "install"
-# of .cave/ops/requests.json, in the machine's seconds) is moved back to 5 minutes and 5 seconds
-# ago, as if the time had passed. The memory must name that install (within 10 seconds of when
-# its last request says the server took it). It is rewritten under the flock that every request
-# run holds for its whole life, so that no run reads or writes it meanwhile, and keeps its owner
-# and mode.
-spacing_over() {
-  local taken
-  taken=$(date -u -d "$(recall "taken-$1")" +%s) || return 1
-  vm "sudo flock -w 60 ${DATA}/.cave/ops/request-run.lock \
-        python3 - ${DATA}/.cave/ops/requests.json ${taken}" << 'EOF'
+# install_age NAME SECONDS: the server's memory of when it accepted the install of scenario NAME
+# (the key "install" of .cave/ops/requests.json, in the machine's seconds) is moved to SECONDS ago,
+# as if the time had passed. The memory must still name that install: within 10 seconds of when
+# its last request says the server took it, or of the value this function wrote for it before.
+# It is rewritten under the flock that every request run holds for its whole life, so that no run
+# reads or writes it meanwhile, atomically and flushed to the disk as the server writes it, and
+# keeps its owner and mode.
+install_age() {
+  local expected answer
+  if [ -f "${FACTS}/install-memory-$1" ]; then
+    expected=$(recall "install-memory-$1")
+  else
+    expected=$(date -u -d "$(recall "taken-$1")" +%s) || return 1
+  fi
+  answer=$(vm "sudo flock -w 60 ${DATA}/.cave/ops/request-run.lock \
+        python3 - ${DATA}/.cave/ops/requests.json ${expected} $2" << 'EOF'
 import json
 import os
 import sys
 import time
 
-path, taken = sys.argv[1], float(sys.argv[2])
+path, expected, age = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
 with open(path, encoding="utf-8") as file:
     memory = json.load(file)
-install = memory["install"]
-if abs(install - taken) > 10:
-    sys.exit(f"the memory's last install, {install:.0f}, is not the one taken at {taken:.0f}")
+install = memory.get("install")
+if not isinstance(install, int | float):
+    sys.exit(f"the memory names no install it accepted: {install!r}")
+if abs(install - expected) > 10:
+    sys.exit(f"the memory's last install, {install:.0f}, is not the one expected at {expected:.0f}")
 now = time.time()
-left = install + 300 - now
-if left <= 0:
-    print(f"more than 5 minutes have passed since that install ({-left:.0f} s more)")
-    sys.exit(0)
-memory["install"] = now - 305
+memory["install"] = now - age
 status = os.stat(path)
 moved = f"{path}.rehearsal.tmp"
-with open(moved, "w", encoding="utf-8") as file:
+fd = os.open(moved, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as file:
     file.write(json.dumps(memory, indent=2) + "\n")
+    file.flush()
+    os.fsync(file.fileno())
 os.chown(moved, status.st_uid, status.st_gid)
 os.chmod(moved, status.st_mode & 0o7777)
 os.replace(moved, path)
-print(f"{left:.0f} s were left of the 5 minutes; the memory moved back by {left + 5:.0f} s")
+directory = os.open(os.path.dirname(path), os.O_RDONLY)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+print(f"the install was accepted {now - install:.0f} s ago; the memory says {age:.0f} s ago now")
+print(f"install={memory['install']}")
 EOF
+  ) || return 1
+  printf '%s\n' "${answer}"
+  remember "install-memory-$1" "$(sed -n 's/^install=//p' <<< "${answer}")"
 }
 
 # ---------------------------------------------------------------------------- forged requests
@@ -468,7 +484,12 @@ check "nothing was installed" equals "$(recall tag5)" checkout
 
 # --- 6. Install of the broken release 6
 MARKER_6=${DATA}/homeassistant/written-during-the-switch-to-release-6
-step "the rest of the 5 minutes since scenario 2's install, if any, passes" spacing_over 2
+step "the server's memory of scenario 2's install moved to 295 seconds ago" install_age 2 295
+check "a valid install of release 6, 295 seconds after scenario 2's: still too soon" \
+  refused 'it came less than 5 minutes after the last install the server accepted' \
+  put_file "$(request_text "$(recall tag6)" "$(new_id)")"
+check "and nothing was installed" equals "$(recall tag5)" checkout
+step "the server's memory of scenario 2's install moved to 305 seconds ago" install_age 2 305
 step "once the switch has begun, a file is written into the state" \
   vm "rm -f marker-6.log; sudo systemd-run --quiet --collect --unit=rehearsal-marker-6 /bin/bash -c \
         'bash ~owner/when.sh switching ${DATA} && touch ${MARKER_6} && sync && echo marker written > ~owner/marker-6.log'"
@@ -504,7 +525,7 @@ check "the service was not started again: it ran once" \
 step "publish release 7" publish 7
 check "a check offers release 7" equals "done" ha check
 check "release 7 is offered" wait_until 90 3 ha_shows latest_version "$(recall tag7)"
-step "the rest of the 5 minutes since scenario 6's install, if any, passes" spacing_over 6
+step "the server's memory of scenario 6's install moved to 305 seconds ago" install_age 6 305
 alerts_before_7=$(alert_count)
 started_7=$(machine_time)
 step "Install release 7 in Home Assistant" install_from_ha
