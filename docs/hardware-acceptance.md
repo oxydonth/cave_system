@@ -837,6 +837,146 @@ below needs the real adapter, sensor and FRITZ!Box. Do the points in the guide's
 - Result: board ______ ; discovered: yes / no ; passive: yes / no ; readings as often as before:
   yes / no.
 
+## 9. Cooling
+
+For a home with the PortaSplit, from part 6 of [the cooling guide](cooling.md#6-do-the-checklist)
+on. The tests prove every rule on the simulated unit through Home Assistant's real Midea
+integration ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner)); this
+is what only the real unit shows: what it reports and when, what it keeps of what it is sent, and
+how it sounds. The names below are those of a unit called "PortaSplit" in the app
+(`climate.portasplit`); use yours. The unit's history is the **History** of its climate entity,
+of `climate.cave_cooling_<room>` and of `sensor.cave_cooling_<room>_reason`, and the **Logbook**;
+the card shows the target sent and the target the unit reports.
+
+### 9.1 The unit in Home Assistant
+
+Before `cave/cooling.yaml` names the unit (guide, part 4), or with the room switched off on the
+card, so that the system sends nothing while you try.
+
+- [ ] **The entities**, on the unit's device page, against those the tests recorded for the
+  simulated unit ([sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids), there under
+  the name "Air Conditioner"): which are missing, which are new, which are unavailable.
+- [ ] **Modes, range and step** of the climate entity (**Developer tools**, **States**): its
+  `hvac_modes` (`cool` must be there; `heat` only on a PortaSplit, not on a PortaSplit Cool),
+  `min_temp`, `max_temp` and `target_temp_step`. A unit whose modes lack `cool` cannot be cooled by
+  the system (Midea AC LAN issue 1008, [concept 14.5](concept.md#145-configuration-and-entities)).
+- [ ] **A half degree**: set the climate entity to cool at 23.5 °C from Home Assistant, wait a
+  minute, and read the target it reports. Kept: `unit_step: 0.5` may be set under `timing:`
+  ([concept 14.3](concept.md#143-rules), C4). 24 (core issue 194444): leave `unit_step` at 1.
+  Switch the unit off again.
+- [ ] **The real unit's messages recorded** for the simulator
+  ([Recording the PortaSplit's messages](#recording-the-portasplits-messages)).
+- Result: entities missing ______ , new ______ ; modes ______ ; range ______ to ______ °C,
+  step ______ ; 23.5 kept / became ______ .
+
+### 9.2 What the unit does and reports
+
+With the room switched off on the card (its climate entity `climate.cave_cooling_<room>` set to
+off), so that the system sends nothing while you try. Before 9.3, switch it on again and press
+**resume**, which ends any change at the unit that these tries left holding (C9).
+
+- [ ] **How long a change takes to reach Home Assistant**, from the remote, from the panel and from
+  the app: switch it on, change the target, and note the seconds until the climate entity shows it
+  in the History. At once means the unit pushes its changes; up to 30 seconds means Home Assistant
+  saw it at its next query
+  ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner)).
+- [ ] **Power returning**: with the unit cooling, pull its plug for a minute, plug it in. Off, or
+  cooling as before? The manual does not say ([cooling guide](cooling.md#sources), PM). Then
+  Home Assistant shows it unavailable and back, and the system waits two minutes before it sends
+  anything (C8).
+- [ ] **The protection delay**: switch the unit off at the remote and on again at once. Does it
+  report cooling while the compressor waits (up to 3 minutes, PM 36), or something else?
+- [ ] **A full tank**, only if you meet one: what the climate entity showed while P1 or EH44 was on
+  the display (off, or cooling as before), and whether the notification "…: the air conditioner
+  stopped while the system was cooling, by itself or by a person." came.
+- [ ] **The Wi-Fi lost and back**: switch the FRITZ!Box's Wi-Fi off for ten minutes, which takes
+  every Wi-Fi device off with the unit, then on again. Note when the climate entity turned
+  unavailable and when it came back; the tests expect about two minutes for the first, and up to
+  ten minutes after a long absence for the second
+  ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner)).
+- [ ] **Two commands within a second**: the target, then the fan, from **Developer tools**,
+  **Actions**. Did the second take? Then the same with 5 seconds between them, the system's
+  `command_spacing`. If 5 seconds lose the second, set `command_spacing: 10` (core issue 195799;
+  guide, part 5).
+- [ ] **The readings over a hot afternoon**: the unit's own indoor temperature, the FRITZ!
+  thermostat's of the same room and, if there is one, a room sensor's, side by side in the History,
+  while the unit cools and while it is off. A unit that reads two degrees lower than the room while
+  it cools stops early; then name a sensor under `temperature_sensor` (guide, part 4).
+- Result: remote ______ s, panel ______ s, app ______ s; after power returns off / as before;
+  during the protection ______ ; full tank reported ______ ; Wi-Fi: unavailable after ______ ,
+  back after ______ ; 5 s between commands enough yes / no; the unit reads ______ K below the room
+  while cooling.
+
+### 9.3 Each rule once on the real unit
+
+With the file of part 4 of the guide applied, the heating's home mode `off`, and the room's
+thermostats confirmed off (their status `ok` in the `radiators` attribute of
+`binary_sensor.cave_cooling_<room>_problem`), unless the point says otherwise. Lower the target on
+the card to just below the room's temperature to make the room want cooling.
+
+- [ ] **C4, a start**: after the start delay the unit cools at the target less one degree; the
+  reason is `cooling`. Raise the target above the room's temperature: it goes off when the room
+  reaches the target less half a degree, not before the run's ten minutes (C5).
+- [ ] **C1 with the home mode `auto`**: while it cools, set the heating's home mode to `auto`. The
+  unit goes off at once and the reason is `heating`; the notification "… should cool but does not:
+  the radiators are not confirmed off (…)." comes once that day. Set `off` again: the room cools
+  only after every thermostat has confirmed off, which for a FRITZ! thermostat can take 20 minutes
+  and more.
+- [ ] **C1, a thermostat that does not answer**: take the batteries out of the room's thermostat
+  and wait until the heating shows it unavailable. The room does not cool, and "… does not cool
+  because of …" names the thermostat. Put them back.
+- [ ] **C6, the schedule**: edit the cooling schedule so that its block ends now: the unit goes off
+  (after the run's ten minutes) and the reason is `schedule`.
+- [ ] **C6, quiet hours heard at night**: with the unit cooling when quiet hours begin, the fan goes
+  to silent. Listen to the indoor unit and, at the window, the outdoor one. Then switch
+  `switch.portasplit_outdoor_silent_mode` on in Home Assistant and listen again (about 6 dB less is
+  reported for the outdoor silent mode, guide, part 5, source RP2); look at the switch after a
+  minute. If it stays on and the outdoor unit is quieter, add `silent_switch` to the file and apply;
+  if it goes back off, or nothing changes, leave it out (guide, part 4). When quiet hours end, the
+  fan returns to what it was.
+- [ ] **C7, nobody home**: with the phones in `presence` away for longer than the away delay, the
+  unit goes off and the reason is `away`.
+- [ ] **C9, a change at the remote**: switch the unit off with the remote while it cools. The
+  reason is `override`, the card says until when, the notification "…: the air conditioner stopped
+  while the system was cooling, by itself or by a person." comes, and nothing is sent until then.
+  Press **resume** on the card: the rules apply again, after the five minutes the unit rests (C5).
+- [ ] **C9, fan and preset at the remote**: change the fan, and switch ECO on. Neither starts an
+  override; under ECO the system sends no target (C4).
+- [ ] **C11, a restart sends nothing**: with the unit cooling, `sudo -u cave ./cave restart
+  homeassistant`. No command in the debug log or the History, the unit still cooling at the same
+  target.
+- [ ] **C8, unreachable**: pull the unit's plug for 20 minutes while it cools. After 15 minutes
+  the notification "…: the air conditioner (…) cannot be reached since …. Nothing is sent to it
+  meanwhile." and the problem sensor on; when it is back, "… can be reached again." and, after two
+  minutes, the rules.
+- Result: C1 with `auto` stopped the unit after ______ s; the thermostats confirmed off after
+  ______ min; the outdoor silent mode works yes / no; anything that went other than the rule says
+  ______ .
+
+### 9.4 The unit without the internet
+
+Only if you block the unit's internet access (guide, part 1), and only after 9.1 to 9.3.
+
+- [ ] **A day blocked**: block it in the FRITZ!Box and leave the unit with a schedule that cools for
+  some hours. Afterwards look at the History of its climate entity: how often it went unavailable,
+  for how long, whether a notification "cannot be reached" came, and whether a command was lost (the
+  reason `override` or a problem `unresponsive` without a person at the unit).
+- [ ] **A restart of the unit and of the FRITZ!Box** while blocked: it comes back and takes
+  commands.
+- [ ] **The app at home**: whether Midea's app still reaches the unit on the home Wi-Fi.
+- Result: unavailable in Home Assistant ______ times, each for ______ s;
+  a command lost yes / no; the app at home works yes / no.
+
+**Do with it.** A point that went other than the rule or the guide says is an issue in the
+repository, with what you wrote down. The repository is public: attach only the integration's
+diagnostics download (it leaves out the token, key, MAC address and serial number) or your own notes
+with those removed, never `core.config_entries` or a backup. If the unit fails with Home Assistant's
+own integration in a way that the next Home Assistant upgrade does not fix (look at the release
+notes of the Midea integration and the open issues first), write that here, and ask the owner
+whether to plan the fallback of [concept 14.1](concept.md#141-hardware-and-path), the community
+integration Midea Smart AC, as a work package of its own. If blocking the internet costs commands or
+notifications, unblock it, and note it: the default of concept 14.6, question 2, is to leave it.
+
 ## The day the first heating bill arrives
 
 For the costs ([costs.md](costs.md), concept section 15.10). The bill's heating part has the
