@@ -6,6 +6,11 @@ one that does not count as, window contacts and a ``window_detection`` sensor th
 the summer mode's ``off``, a reload, a restart, Home Assistant stopping, and the weekly summary
 through ``script.cave_notify``. Days last two hours (``insights_day: 7200``), so that a day's
 figure in tenths of an hour moves in minutes; the summary's test uses days of a minute.
+
+Every test starts at the same moment, ``START``, not at the real time: shortened days count their
+weekdays from the epoch, so a Monday, with its weekly summary and the store that comes with it,
+begins every fourteen hours of the real clock, and a start with a fraction of a second can leave
+the timer at a day's boundary unfired at the moment the test moves to.
 """
 
 from __future__ import annotations
@@ -35,6 +40,15 @@ PAUSE = "binary_sensor.cave_living_room_window_open"
 DETECTION = "binary_sensor.living_trv_open_window_detected"
 CONTACT = "binary_sensor.living_window"
 MODE = "select.cave_home_mode"
+# A Wednesday, whole seconds; the first day after it begins at 10:00 and is a Thursday of the
+# shortened days, whose Monday begins at 18:00, after any test's first day.
+START = "2026-12-02 09:20:00+00:00"
+
+
+@pytest.fixture(autouse=True)
+def fixed_start(freezer: FrozenDateTimeFactory) -> None:
+    """Start at ``START`` whatever the time of day the tests run at."""
+    freezer.move_to(START)
 
 
 def heating(*, insights: dict[str, Any] | None = None, **room_fields: Any) -> dict[str, Any]:
@@ -48,7 +62,9 @@ def heating(*, insights: dict[str, Any] | None = None, **room_fields: Any) -> di
 
 async def to_day_start(home: FakeHome, freezer: FrozenDateTimeFactory) -> None:
     """Move to the start of the next insights day, so that the following days are whole."""
-    await home.advance(freezer, home.runtime().insights.next_boundary() - dt_util.utcnow())
+    boundary = home.runtime().insights.next_boundary()
+    await home.advance(freezer, boundary - dt_util.utcnow())
+    assert home.runtime().insights.day_start == boundary, "the new day has begun"
 
 
 async def started(

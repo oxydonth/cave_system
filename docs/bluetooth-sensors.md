@@ -156,7 +156,8 @@ Step 7 of the script then
 Every later run of the script, with or without `--bluetooth`, keeps this up to date, enables and
 starts the service again if it was disabled or stopped, and removes nothing; to switch Bluetooth
 off for good, remove the drop-in as in [part 7](#7-wi-fi-and-bluetooth-on-one-card), way 3. A
-masked `bluetooth.service` is left masked, and the run says so. Without `--bluetooth` on a server
+masked `bluetooth.service` is left masked, also one masked until the next boot (`systemctl mask
+--runtime`), and the run says so. Without `--bluetooth` on a server
 where it was never set up, or where the drop-in was removed, the script only says what it found:
 `adapter hci0 (USB 8087:0a2a): left alone`, or `no adapter: nothing to do`. On a server without
 an adapter `--bluetooth` installs and enables all the same, and `bluetooth.service` starts once an
@@ -405,7 +406,8 @@ Tested in the pipeline, without a radio:
 - that provisioning installs nothing of Bluetooth without `--bluetooth`, with an adapter or without;
   that with it, it installs BlueZ, the drop-in, enables and starts the service, and a second run
   does nothing; that a later run without the option keeps it and puts a changed drop-in back,
-  leaves it alone once the drop-in is removed as in part 7, and leaves a masked service masked; its
+  leaves it alone once the drop-in is removed as in part 7, and leaves a masked service masked (also
+  one masked until the next boot); its
   dry run (`tests/ops/test_bluetooth.py`, and the pipeline's dry run on Ubuntu);
 - what `cave-bluetooth` reports for an adapter, rfkill, BlueZ, passive scanning, the container and
   the Wi-Fi band, on a fake `/sys/class`;

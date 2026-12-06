@@ -122,8 +122,11 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   few seconds off its mark), and once when the stack is **healthy again**. An incident is the stack
   not healthy or stopped, an update that was interrupted (its way back has not finished), or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
-  restore, `apply`, `bootstrap`), it says nothing and starts counting afresh afterwards; it never
-  takes the lock itself, so it cannot make the nightly update refuse. A stack that is stopped on
+  restore, `apply`, `bootstrap`, the hourly release check), it says nothing and skips the run;
+  the count of an incident it saw before goes on, so an alert due at a skipped run comes at the
+  next run after the lock is free (the release check, which holds it for seconds, delays it by
+  five minutes, not by another fifteen). It never takes the lock itself, so it cannot make the
+  nightly update refuse. A stack that is stopped on
   purpose is not an incident ([Stopped on purpose](#stopped-on-purpose)). Two runs more than eleven
   minutes apart (the server was off) start the count afresh too, so a power cut is not reported
   for the hours it lasted while the stack is still starting.
@@ -185,7 +188,7 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | It says | Meaning | It leaves |
 |---|---|---|
 | `CAVE_ALERT_URL is not set: nothing is watched, and nothing leaves the server.` | The variable is empty. | Nothing: it asked nothing and wrote nothing. |
-| `… is at work: nothing to say until it has finished.` | A command holds the lock. | Its count of an incident starts afresh; an incident already alerted stays open. |
+| `… is at work: nothing to say until it has finished.` | A command holds the lock. | The run is skipped; its count of an incident goes on, and an incident already alerted stays open. |
 | `The stack is healthy.` / `Alert sent: healthy again.` | No incident; the all-clear went out if an incident had been alerted. | Nothing open. |
 | `The stack is stopped on purpose: nothing to report.` | Stopped by `down`, `--no-start` or before the first `up`. | An incident alerted before stays open until the stack is healthy. |
 | `… (since HH:MM UTC): alerted once it has lasted 15 minutes.` | An incident that fewer than four runs have seen: not yet 15 minutes old. | The time it was first seen. |
@@ -1045,7 +1048,8 @@ the option or without, and restarts the service when it changed; it also enables
 service again when it finds it disabled or stopped. It never removes Bluetooth; the guide's [ways
 back](bluetooth-sensors.md#7-wi-fi-and-bluetooth-on-one-card) do, by removing the drop-in, after
 which a run without the option leaves Bluetooth alone again. A masked `bluetooth.service` is left
-masked: the run says so and goes on.
+masked, also one masked until the next boot (`systemctl mask --runtime`): the run says so and goes
+on.
 
 `/usr/local/sbin/cave-bluetooth` (from `scripts/host/cave-bluetooth.sh`), installed on every
 server, says what the machine has: its adapters, rfkill, BlueZ, the service, passive scanning,
@@ -1081,7 +1085,7 @@ long it took:
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases: the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
-| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes, no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
+| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held by the hourly release check), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
 
 **How to start it**: it runs once a week, on every push to `main` and every pull request that
 changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose.yaml`,

@@ -85,7 +85,7 @@ starts them afresh (the times of C5 are stored and are not).
 | `confirm_timeout` | `"00:02:00"` | 1 s to 30 min | How long a command waits for its confirmation (C10), and the waiting time after a start of Home Assistant and after the unit is back (C8). |
 | `unreachable_grace` | `"00:15:00"` | 1 s to 24 h | After this long unreachable, the problem sensor turns on and a notification goes out. |
 | `resend_attempts` | `2` | 0 to 5 | An unconfirmed command is sent again this often; then the unit is `unresponsive`. |
-| `retry_interval` | `"00:30:00"` | 1 s to 24 h | An unresponsive unit is tried again this often; a stop by C1 or by the room switched off goes out at once all the same. |
+| `retry_interval` | `"00:30:00"` | 1 s to 24 h | An unresponsive unit is tried again this often; a stop by C1 or by the room switched off is not held to it: it is sent again about every `confirm_timeout` until it is confirmed, outside the command budget. |
 | `command_budget_per_hour` | `20` | 1 to 60 | Commands to the unit (and its silent switch) within any hour. A stop by C1 or by the room switched off goes out also when the budget is used up (and counts). |
 | `command_spacing` | `5` | 1 to 60 s | The least time between two commands, also between a confirmed command and the next: Home Assistant's Midea integration loses commands sent in quick succession (core issue 195799). |
 | `sensor_stale` | `"03:00:00"` | 1 s to 24 h | A room sensor without a report for this long is stale (section 5.4's rule: the Zigbee2MQTT device's `last_seen` sensor if it is enabled, otherwise the newest report of any entity of the sensor's device). |
@@ -177,7 +177,9 @@ Concept section 14.3 is the contract; in short, as built:
 - **C10, one command at a time.** A command is confirmed by the next report with the mode it sent;
   a target that the unit reports within 1 K of the target sent (the unit's rounding or clamping)
   counts as confirmed and is remembered, so it is not sent again. Unconfirmed commands are
-  resent `resend_attempts` times, then the unit is `unresponsive`. A command Home Assistant refuses
+  resent `resend_attempts` times, then the unit is `unresponsive` and is tried again every
+  `retry_interval`, except for a stop by C1 or by the room switched off, which is sent again about
+  every `confirm_timeout` until it is confirmed. A command Home Assistant refuses
   is not repeated until the unit's state changes, the unit comes back, or resume; other commands
   still go out, and a refused stop is tried again after `confirm_timeout`. A stop is never held
   back for long: a stop by C1 or by the room switched off goes out also while the unit is
