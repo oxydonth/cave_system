@@ -525,20 +525,20 @@ is reloaded, a copy to the phone is lost, and the notification in the bell is st
 
 **What is recorded.** Every check is a run of "Cave: notify about what needs attention", once a
 minute. Recorded, each run would add four rows to Home Assistant's database (two changes of the
-automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 30
-days) and a logbook line. `homeassistant/configuration.yaml` leaves that automation and the
-event `cave_attention_check` out of the recorder, so a minute in which nothing changes writes
-nothing. What is still recorded: the history of the five `sensor.cave_attention_*` sensors (when
-an entry appeared or went), `script.cave_notify`, and "Cave: send a notification copy", whose
-logbook line "triggered by event cave_notify_copy" marks each copy, whether or not a phone is set. The automation
+automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 30 days)
+and a logbook line. `homeassistant/configuration.yaml` leaves that automation and the event
+`cave_attention_check` out of the recorder, so a minute in which nothing changes writes nothing.
+What is still recorded: the history of the five `sensor.cave_attention_*` sensors (when an entry
+appeared or went), `script.cave_notify`, and "Cave: send a notification copy", whose logbook line
+"triggered by event cave_notify_copy" marks each copy, whether or not a phone is set. The automation
 itself has no history and no logbook lines, so when it was turned off or on cannot be looked up
-afterwards. Its traces (Settings, Automations, the automation, Traces) keep its last 120 runs,
-at most two hours of checks (exactly two hours only when every minute ran), so the run that pushed
-can be found there for at most two hours. For a push in the night, look in the morning at "Cave:
-send a notification copy". It runs for every copy that `script.cave_notify` sends, an update's
-message included, and also when no phone is set, so it keeps its last five runs of anything, not
-the last five pushes. It holds the message. The 120 traces take about 700 kB,
-held in memory and written to Home Assistant's storage when it stops.
+afterwards. Its traces (Settings, Automations, the automation, Traces) keep its last 120 runs, at
+most two hours of checks (exactly two hours only when every minute ran), so the run that pushed can
+be found there for at most two hours. For a push in the night, look in the morning at "Cave: send a
+notification copy". It runs for every copy that `script.cave_notify` sends, an update's message
+included, and also when no phone is set, so it keeps its last five runs of anything, not the last
+five pushes. It holds the message. The 120 traces take about 700 kB, held in memory and written to
+Home Assistant's storage when it stops.
 
 ### Testing it
 

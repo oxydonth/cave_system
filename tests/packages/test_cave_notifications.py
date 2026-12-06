@@ -155,7 +155,7 @@ async def test_a_wrong_service_name_does_not_break_the_notification(
     "value",
     ["script.cave_notify", "homeassistant.restart", "light.turn_on", "..", "a.b.c", "notify."],
 )
-@pytest.mark.timeout(30)  # a script that calls itself would otherwise never finish
+@pytest.mark.timeout(30)  # pytest-timeout: a copy that called the script again could loop
 async def test_only_a_notify_action_is_ever_called(
     hass: HomeAssistant,
     shown: Shown,
@@ -165,8 +165,11 @@ async def test_only_a_notify_action_is_ever_called(
 ) -> None:
     """Any other kind of action in the helper is logged and ignored, never run.
 
-    `script.cave_notify` there would call itself for ever; `homeassistant.restart` would restart
-    Home Assistant with every notification.
+    `script.cave_notify` there would call the script again with every copy; `homeassistant.restart`
+    would restart Home Assistant with every notification. Home Assistant 2026.11 ends such a loop
+    after a few rounds (with the check removed, this test fails in a second, seven notifications
+    shown), but a change of its limits could make it endless; the timeout fails the test then
+    instead of hanging the run.
     """
     other = async_mock_service(hass, "light", "turn_on")
     restarts = async_mock_service(hass, "homeassistant", "restart")
