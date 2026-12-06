@@ -35,10 +35,42 @@ def test_a_home_with_costs_has_its_costs_validated_before_the_switch(server, run
         for call in server.runner.fake.calls
         if "custom_components.cave_costs.validate" in call.args
     )
-    # Exactly the applied copies' bytes, staged, the costs against the heating's rooms.
-    assert staged[-3].startswith("/config/cave/.validating-")
-    assert staged[-2] == "--heating"
-    assert staged[-1].startswith("/config/cave/.validating-")
+    # Exactly the applied copies' bytes, staged, the costs against the heating's rooms, and
+    # against no cooling in a home without it.
+    assert staged[-4].startswith("/config/cave/.validating-")
+    assert staged[-3] == "--heating"
+    assert staged[-2].startswith("/config/cave/.validating-")
+    assert staged[-1] == "--no-cooling"
+
+
+def test_the_applied_costs_are_validated_against_the_applied_cooling(server, run_cave, fake_ha):
+    """Issue #90: a costed room must be a cooled room of the applied cooling.yaml."""
+    with_costs(server, fake_ha)
+    cooling = "version: 1\nrooms: []\n"
+    applied = server.data / "homeassistant" / "cave" / ".applied" / "cooling.yaml"
+    applied.write_text(cooling)
+    fake_ha.components.append("cave_cooling")
+    staged: list[str] = []
+
+    def read_staged(_release):
+        cave = server.data / "homeassistant" / "cave"
+        staged.extend(sorted(path.read_text() for path in cave.glob(".validating-*")))
+
+    server.stack.before["validate_costs"] = read_staged
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    call = next(
+        call.args
+        for call in server.runner.fake.calls
+        if "custom_components.cave_costs.validate" in call.args
+    )
+    assert call[-2] == "--cooling"
+    assert call[-1].startswith("/config/cave/.validating-")
+    assert cooling in staged
+    assert len(staged) == 3  # the costs, the heating and the cooling
 
 
 def test_a_release_that_refuses_the_applied_costs_is_not_installed(

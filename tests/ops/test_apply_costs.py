@@ -64,7 +64,8 @@ def test_valid_costs_are_applied_with_the_heating_and_cave_costs_is_reloaded(
     assert result.code == 0, result.err
     assert "custom_components.cave_heating.validate" in seen[0]
     assert "custom_components.cave_costs.validate" in seen[1]
-    assert seen[1][-2] == "--heating"
+    assert seen[1][-3] == "--heating"
+    assert seen[1][-1] == "--no-cooling"  # there is no cave/cooling.yaml
     assert seen[2] == (COSTS, HEATING)  # the costs validated against the heating being applied
     assert seen[3][-5:] == (
         "/cave/tools/render_dashboard.py",
@@ -77,6 +78,63 @@ def test_valid_costs_are_applied_with_the_heating_and_cave_costs_is_reloaded(
     assert home.costs_applied.read_text() == COSTS
     assert fake_ha.service_calls == [("cave_heating", "reload", {}), ("cave_costs", "reload", {})]
     assert "Applied costs:   updated" in result.out
+
+
+COOLING = (
+    "version: 1\nrooms:\n  - id: office\n    name: Office\n    unit: climate.air_conditioner\n"
+)
+
+
+def test_the_costs_are_validated_against_the_cooling_being_applied(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    """Issue #90: a costed room must be a room of the cooling.yaml applied with the costs."""
+    write_token()
+    fake_ha.services["cave_cooling"] = ["reload"]
+    home.costs.write_text(COSTS)
+    home.cooling.write_text(COOLING)
+    home.cooling_applied.parent.mkdir(parents=True, exist_ok=True)
+    home.cooling_applied.write_text("version: 1\nrooms: []\n")  # the old one is not judged
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = seen[1]
+    assert "custom_components.cave_costs.validate" in validator
+    assert validator[-2] == "--cooling"
+    assert "--no-cooling" not in validator
+    assert seen[2] == (COSTS, HEATING, COOLING)
+    assert not list((home.ha_config / "cave").glob(".validating-*"))
+
+
+def test_a_costed_room_the_cooling_does_not_cool_changes_nothing(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    home.cooling.write_text(COOLING)
+
+    def refused(call):
+        """The validator's answer, which names the staged cooling file."""
+        cooling = call.args[call.args.index("--cooling") + 1]
+        return (
+            'Cooled room 1 (cooling.rooms[0]), field "room": "bedroom" is not a cooled room of '
+            f"{cooling}.\n"
+        )
+
+    fake_runner.on(CONTAINER, sequence=[(0, "", ""), (1, refused, "")])
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert f"{home.costs} is not valid:" in result.err
+    assert '"bedroom" is not a cooled room of cooling.yaml.' in result.err
+    assert ".validating-" not in result.err
+    assert "Nothing was changed" in result.err
+    assert not home.costs_applied.exists()
+    assert not home.cooling_applied.exists()
+    assert fake_ha.service_calls == []
 
 
 def test_invalid_costs_change_nothing_not_even_the_valid_heating(

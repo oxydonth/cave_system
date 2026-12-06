@@ -238,8 +238,10 @@ below are what a real installation would see from the same unit behaviour:
 - **Entities.** `climate.air_conditioner`, `switch.air_conditioner_outdoor_silent_mode`,
   `sensor.air_conditioner_indoor_temperature`, `sensor.air_conditioner_real_time_power` and the
   energy sensors, and the rest of the full list, which is pinned. The IDs follow the config
-  entry's title, which the manual flow sets to "Air Conditioner" whatever the unit is called;
-  the cooling work packages rely on them ([sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids)
+  entry's title, which the manual flow the tests use sets to "Air Conditioner" whatever the
+  unit is called; a unit added through the search with a cloud login is named as in the
+  MSmartHome app instead, for example `climate.portasplit`. The cooling work packages rely on
+  the names of the manual flow ([sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids)
   lists them).
 - **Modes, range and step** come from the unit's capability reply: off, auto, cool, dry, heat
   (not on the Cool) and fan only; 16 to 30 °C in half degrees; six fan modes, four swing modes,
@@ -271,6 +273,25 @@ below are what a real installation would see from the same unit behaviour:
   or, if it reports as before, cooling while it does nothing.
 - **Capabilities that leave out modes** (Midea AC LAN issue 1008) hide them in Home Assistant,
   although the unit has them; a mode set at the remote shows all the same.
+
+**Cooling costs.** The matrix's section "Cooling costs" (work package 29, concept rule K8) runs
+`cave_costs` on the unit's energy counter as Home Assistant's real Midea integration reports it
+from the simulated unit, in `tests/devices/test_cooling_costs.py`, for the PortaSplit and the
+PortaSplit Cool alike. Its rows: three hours without Wi-Fi, after which the energy drawn meanwhile
+is counted and priced in the hour the counter returns; a dip of the counter and its recovery,
+which cost nothing extra; a misdecoded drop that the recorder turns into a spike, which is held
+and turns the problem on; a reset of the counter to zero, from which it counts on; a restart of
+the Midea integration and of `cave_costs`, after which nothing is counted twice; a price entity
+that changes within an hour, which prices it by the time each price held; the three formats of
+the unit's power reply, each read as `midea-local` 15.2.1 reads it (format 12 for the model
+`00000Q16`, as for `00000Q1B` and `00000Q1F`, format 1 for any other model, unless the unit's
+capabilities report energy statistics); and the statistics emptied, after which the figures and
+`cave_costs`' own statistic come back from its storage (rule K10). The counter's hourly
+statistics are compiled by Home Assistant's own recorder, with `do_adhoc_statistics` for every
+five minutes that have ended, because the test harness turns the recorder's timer off; the
+counter is read through `cave_costs` at five past each hour, as at home. What each format decodes
+from the same counter and power is the table under "The power query's format" in
+[sim/README.md](../sim/README.md#simulated-portasplit-tcp-port-6444-udp-port-6445-with-a-portasplit).
 
 What the simulated unit takes from `midea-local`, from reports and what it assumes is listed
 message by message in [sim/README.md](../sim/README.md#simulated-portasplit-tcp-port-6444-udp-port-6445-with-a-portasplit);

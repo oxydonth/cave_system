@@ -214,7 +214,9 @@ def _apply(ctx: Context) -> int:
         return 1
     cost_messages: tuple[str, ...] = ()
     if cost_bytes is not None:
-        cost_checked, cost_messages = costs.validate(ctx, cost_bytes, heating, str(paths.costs))
+        cost_checked, cost_messages = costs.validate(
+            ctx, cost_bytes, heating, str(paths.costs), cooling_bytes
+        )
         if not cost_checked.ok:
             ctx.warn(f"{paths.costs} is not valid:")
             for line in cost_messages:

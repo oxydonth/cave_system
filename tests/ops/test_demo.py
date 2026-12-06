@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import shutil
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -356,7 +357,8 @@ def test_the_demo_costs_are_validated_against_its_heating_and_stored(
     validations = fake_runner.matching(*VALIDATE)
     assert "custom_components.cave_heating.validate" in validations[0].args
     assert "custom_components.cave_costs.validate" in validations[1].args
-    assert validations[1].args[-2] == "--heating"
+    assert validations[1].args[-3] == "--heating"
+    assert validations[1].args[-1] == "--no-cooling"  # this checkout has no demo cooling
     demo_costs = (with_costs / "sim" / "demo" / "costs.yaml").read_bytes()
     applied = demo_data / "homeassistant" / "cave" / ".applied" / "costs.yaml"
     assert applied.read_bytes() == demo_costs
@@ -433,6 +435,33 @@ def checkout_with_cooling(checkout_with_demo, repo_root):
     target = checkout_with_demo / "sim" / "demo" / "cooling.yaml"
     shutil.copyfile(repo_root / "sim" / "demo" / "cooling.yaml", target)
     return checkout_with_demo
+
+
+def test_the_demo_costs_are_validated_against_the_demos_cooling(
+    run_cave, fake_runner, fake_ha, docker_works, demo_data, with_costs, repo_root
+):
+    shutil.copyfile(
+        repo_root / "sim" / "demo" / "cooling.yaml",
+        with_costs / "sim" / "demo" / "cooling.yaml",
+    )
+    fake_ha.components += ["cave_costs", "cave_cooling"]
+    staged: list[str] = []
+
+    def read_cooling(call):
+        if "custom_components.cave_costs.validate" in call.args:
+            name = call.args[call.args.index("--cooling") + 1]
+            staged.append(
+                (demo_data / "homeassistant" / Path(name).relative_to("/config")).read_text()
+            )
+
+    fake_runner.on(
+        list(VALIDATE), out="cave/.validating.yaml is valid: 3 rooms\n", side_effect=read_cooling
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert staged == [(with_costs / "sim" / "demo" / "cooling.yaml").read_text()]
 
 
 def test_the_demos_cooling_is_validated_against_its_heating_stored_and_on_the_dashboard(

@@ -216,10 +216,14 @@ power-on, the automatic switch-off) has an entity.
 The demo home also has a PortaSplit in the bedroom (`portasplit` in `sim/demo/home.yaml`), off at
 the start, with an invented appliance ID (`150673205697265`), MAC address, token and key that
 `cave demo` types into the Midea integration's manual flow. Home Assistant's Midea integration
-(2026.11.3, `midea-local` 15.2.1) names the entry "Air Conditioner" whatever the unit is called,
-and its entity IDs follow from that title. They are the same for the PortaSplit and the
-PortaSplit Cool, recorded by `tests/devices/test_portasplit.py` (`test_portasplit_entities`), and
-what the cooling work packages (25 and 29) rely on:
+(2026.11.3, `midea-local` 15.2.1) names an entry added by hand ("Configure manually") "Air
+Conditioner", the name of the device type, whatever the unit is called, and its entity IDs
+follow from that title. (A unit added through "Search automatically" with a cloud login is named
+as in the MSmartHome app instead, because the flow takes the name the cloud has for it,
+`config_flow.py`, `async_step_auto`: a unit called "PortaSplit" there gets `climate.portasplit`;
+`docs/cooling.md`, part 3, says how to look the IDs up.) The IDs of the manual flow are the same
+for the PortaSplit and the PortaSplit Cool, recorded by `tests/devices/test_portasplit.py`
+(`test_portasplit_entities`), and what the cooling work packages (25 and 29) rely on:
 
 | What | Entity ID | Notes |
 |---|---|---|

@@ -8,7 +8,8 @@ starting before anything is set up. The reference, with every key, entity and se
 
 Costs are optional. A home without `cave/costs.yaml` has no costs view, no cost entities and no
 reading reminder; the heating does not notice either way (rule K1: the costs change nothing in
-the heating). A home with the PortaSplit can also see what its electricity costs (section 10).
+the heating). A home with the PortaSplit can also see what its electricity costs
+([section 11](#11-what-the-cooling-costs)).
 
 ## 1. Note the readings from this month on
 
@@ -322,6 +323,48 @@ to detach it. If `./cave logs wmbusmeters` still says that the device is busy, k
 off the stick with a line `blacklist dvb_usb_rtl28xxu` in
 `/etc/modprobe.d/rtl-sdr-blacklist.conf` and plug it in again.
 
+**A cheap RTL-SDR stick may listen beside the frequency.** A generic RTL2832U/R820T2 DVB-T stick
+has no temperature-compensated crystal (TCXO) and can be tens of ppm off: the author of
+rtl-wmbus had to tune 50 kHz below 868.95 MHz with his DVB-T stick, about 58 ppm
+([rtl-wmbus's README](https://github.com/xaelsouth/rtl-wmbus)). If such a
+stick hears none of your allocators, set its correction in `.env` as `CAVE_WMBUS_PPM`, a whole
+number of ppm from -1000 to 1000. It is handed to wmbusmeters as `rtlwmbus(ppm=<n>)`, which
+wmbusmeters passes to `rtl_sdr` as `-p <n>` (its README of 3.1.1: "`rtlwmbus(ppm=17)`, to tune
+your rtlsdr dongle accordingly"). It works only with `CAVE_WMBUS_RECEIVER=rtlwmbus`:
+`./cave check` and the service refuse it with any other receiver, and any value that is not
+such a number. A stick sold with a TCXO ("0.5 ppm", "1 ppm") needs none: leave it empty. Two
+ways to find the value:
+
+- **Measure it** with `rtl_test -p`, which is in wmbusmeters' image. The service holds the stick,
+  so stop it first and run the tool in a one-off container of the service, which gets the same
+  device; it needs no allocator and no key. From the checkout:
+
+  ```sh
+  cd /opt/cave
+  sudo docker compose stop wmbusmeters
+  sudo docker compose run --rm --no-deps --entrypoint rtl_test wmbusmeters -p
+  ```
+
+  It prints a line every few seconds; after ten minutes or so the number after
+  "cumulative PPM" stays put. Stop it with Ctrl-C: that number is the value. It compares the
+  stick with the server's clock, which the server keeps on network time, and a stick drifts
+  with its temperature, so a value within a few ppm of it is as good.
+- **Try values** while watching for telegrams. Set `CAVE_WMBUS_PPM`, start the service with
+  `sudo -u cave ./cave up`, and wait for the first telegram of one of your allocators, at most
+  15 minutes (they send every 7.5 minutes); only its topic is printed, with the serial number:
+
+  ```sh
+  cd /opt/cave
+  sudo docker compose exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters \
+    mosquitto_sub -t 'cave/radio/telegram/#' -C 1 -W 900 -F '%t'
+  ```
+
+  Nothing within 15 minutes: try the next value, 50, then -50, 75, -75, 25, -25. Once telegrams
+  come, the value is near enough.
+
+`sudo -u cave ./cave check` says whether the value is accepted; start the stack again with
+`sudo -u cave ./cave up` after either way.
+
 wmbusmeters' container gets the receiver's device and nothing else, and no capability but
 `DAC_OVERRIDE`, to read the files `apply` writes as the service user; its root and every mount
 are read-only. (Not `DAC_READ_SEARCH`, which would read them too: with it, Docker's seccomp
@@ -439,6 +482,11 @@ integration creates on the unit's device page (diagnostic); its entity ID follow
 gave the unit. `rated_input` is the unit's rated power input in kilowatts: the PortaSplit's manual
 gives 1500 W, so 1.5. It only decides what is implausible (below), not what is counted.
 
+Every `room` must be a room that `cave/cooling.yaml` cools: `./cave apply` refuses a costed room
+that it does not cool, and changes nothing. So to take the cooling out of `cave/cooling.yaml`
+(or to remove that file), remove the costs' `cooling` block, or that room's entry, in the same
+apply.
+
 **A price, if you want euros.** Without one the view shows kilowatt-hours only, and says that no
 price is configured. With your contract's price per kWh by date ranges, each hour is priced at the
 price of its date, never at a price outside its range:
@@ -451,8 +499,9 @@ price of its date, never at a price outside its range:
 With a dynamic tariff, name instead an entity that holds the current price in EUR/kWh
 (`price_entity: sensor.electricity_price`); each hour is priced at the mean of what it showed
 during that hour. While that entity has no value (Home Assistant is starting, or its integration
-lost the connection), the last price holds; a value in another unit than EUR/kWh stops the euros
-until it is a price again, and the problem sensor says so.
+lost the connection), the last price holds; a price below zero, which a spot-based tariff can show
+for an hour, counts as it is and lowers the euros; a value in another unit than EUR/kWh stops the
+euros until it is a price again, and the problem sensor says so.
 
 **After the checklist.** Compare the counter with a metering plug or the flat's meter
 ([hardware-acceptance.md](hardware-acceptance.md#92-what-the-unit-does-and-reports), "The energy

@@ -141,6 +141,13 @@ VARIABLES: tuple[Variable, ...] = (
         "one node /dev/bus/usb/BBB/DDD from lsusb, which changes when it is plugged in again\n"
         '(docs/costs.md, "Readings by radio").',
     ),
+    Variable(
+        "CAVE_WMBUS_PPM",
+        "",
+        "Optional, for an RTL-SDR stick only: its frequency correction in ppm, a whole number\n"
+        'from -1000 to 1000, such as 17 (`rtl_test -p` measures it; docs/costs.md, "Readings by\n'
+        'radio"). Empty: no correction.',
+    ),
 )
 
 NAMES = tuple(v.name for v in VARIABLES)
