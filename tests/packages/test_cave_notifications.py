@@ -155,7 +155,9 @@ async def test_a_wrong_service_name_does_not_break_the_notification(
     "value",
     ["script.cave_notify", "homeassistant.restart", "light.turn_on", "..", "a.b.c", "notify."],
 )
-@pytest.mark.timeout(30)  # pytest-timeout: a copy that called the script again could loop
+# pytest-timeout: a copy that called the script again could loop. The test's own run only, not
+# the setup of its fixtures, which on a loaded machine can take long by itself.
+@pytest.mark.timeout(30, func_only=True)
 async def test_only_a_notify_action_is_ever_called(
     hass: HomeAssistant,
     shown: Shown,

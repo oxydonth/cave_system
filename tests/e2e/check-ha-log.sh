@@ -33,8 +33,8 @@ fi
 # in aiohttp 3.14.5 of Home Assistant 2026.11.3). The browser is gone, so nothing is lost. The
 # dashboard check closes its pages while Home Assistant still sends; it showed on the ARM64
 # runner, in one run of two (work package 20). Removed only if it is exactly that: the message
-# line, then one traceback, not chained to another, whose every frame is in aiohttp and one of
-# them in its WebSocket writer, and whose last line is that exception.
+# line, then one traceback (a chained exception prints two), whose every frame is in aiohttp and
+# one of them in its WebSocket writer, and whose last line is that exception.
 #
 # 2. One of Home Assistant's Bluetooth integration (habluetooth 7.1.2), which the Shelly
 # integration depends on and so sets up wherever a Shelly is (the demo's garage door; work
@@ -50,7 +50,7 @@ fi
 # on purpose: the Shelly integration loads them all the same (bluetooth as its dependency, which
 # needs usb; stream through its camera platform), and that is accepted with the error. No check
 # on the server reads the log for errors; this one runs in the pipeline. Removed only if it is
-# exactly that: the message line, then one traceback, not chained, whose every frame is in
+# exactly that: the message line, then one traceback, so not chained, whose every frame is in
 # habluetooth and one of them in its BlueZ channel, and whose last line is that PermissionError.
 #
 # Anything else is still an error. tests/e2e/test_check_ha_log.py tries both. Plain POSIX awk
@@ -59,7 +59,7 @@ fi
 awk '
   function flush() {
     if (!inblock) return
-    if (last == exception[kind] && tracebacks == 1 && chained == 0 && foreign == 0 && marked > 0) {
+    if (last == exception[kind] && tracebacks == 1 && foreign == 0 && marked > 0) {
       known[kind]++
     } else {
       printf "%s", block
@@ -76,7 +76,6 @@ awk '
     block = $0 "\n"
     last = ""
     tracebacks = 0
-    chained = 0
     foreign = 0
     marked = 0
   }
@@ -98,8 +97,6 @@ awk '
     block = block $0 "\n"
     if ($0 != "") last = $0
     if ($0 == "Traceback (most recent call last):") tracebacks++
-    if (index($0, "During handling of the above exception") > 0) chained++
-    if (index($0, "The above exception was the direct cause") > 0) chained++
     if (substr($0, 1, 8) == "  File \"") {
       if (kind == 1) {
         if (index($0, "/site-packages/aiohttp/") == 0) foreign++

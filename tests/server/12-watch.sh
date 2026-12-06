@@ -133,8 +133,11 @@ check "and root fetches from it as the service user (6.1)" \
 
 step "wait for the watch's alert (at most 27 minutes: 22, and a run skipped while the lock was held)" \
   wait_until 1620 15 alert_count_is "$((alerts_before + 1))"
-check "the alert arrived 15 to 20 minutes (plus the timer's accuracy) after the stop, or a run later if the run at which it was due found the lock held" \
-  within 900 "$(latest_alert)" alert_delay
+# From 840 s: a stop seconds before a run that the timer fires late, up to its accuracy of 30 s,
+# leaves an incident first seen then and alerted at the fourth run, which may fire on its mark,
+# 870 s after the stop; the watch's tolerance (ops/cave_ops/commands/watch.py) allows that.
+check "the alert arrived 15 to 20 minutes (give or take the timer's accuracy) after the stop, or a run later if the run at which it was due found the lock held" \
+  within 840 "$(latest_alert)" alert_delay
 check "its title: the stack is not healthy" \
   equals "cave-server: the stack is not healthy (token: true)" alert_titles_after "${alerts_before}"
 # Twenty minutes when the hourly release check held the lock at the run that was due: the watch

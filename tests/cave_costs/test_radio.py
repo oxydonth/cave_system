@@ -19,7 +19,9 @@ from typing import Any
 import pytest
 import yaml
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.mqtt import MQTT_CONNECTION_STATE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_mqtt_message, async_fire_time_changed
 from pytest_homeassistant.typing import MqttMockHAClient
@@ -559,6 +561,41 @@ async def test_mqtt_set_up_after_the_costs_started_is_used_without_a_reload(
     assert problems(hass) == []
     freezer.tick(timedelta(minutes=5, seconds=1))
     async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(subscribed) == 2
+
+
+async def test_mqtt_set_up_after_the_costs_started_is_subscribed_to_when_it_connects(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not at the next check five minutes later: as soon as MQTT's client says it is connected,
+    without the clock moving. Home Assistant's MQTT stands in as above; its client announces a
+    connection with this signal (``mqtt.async_subscribe_connection_status``)."""
+    await start_radio(hass)
+    assert "MQTT integration is not set up" in problems(hass)[0]
+    subscribed: list[str] = []
+
+    async def ready(_hass: HomeAssistant) -> bool:
+        return True
+
+    async def subscribe(_hass: HomeAssistant, topic: str, _callback: Any) -> Any:
+        subscribed.append(topic)
+        return lambda: None
+
+    monkeypatch.setattr(runtime.mqtt, "async_wait_for_mqtt_client", ready)
+    monkeypatch.setattr(runtime.mqtt, "async_subscribe", subscribe)
+    hass.config.components.add("mqtt")
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, False)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert subscribed == []
+
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert subscribed == ["cave/radio/telegram/+", "cave/radio/problem/+"]
+    assert problems(hass) == []
+    # A reconnection later subscribes nothing twice: Home Assistant's MQTT keeps the subscriptions.
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(subscribed) == 2
 

@@ -2,10 +2,12 @@
 
 It used to read ``caplog.records`` after the test, which in a fixture's teardown is the records of
 that teardown only, so it saw no error of the test at all; and it allowed every error whose text
-contained "send a notification copy" in every test.
+contained "send a notification copy" in every test. Later it read the set-up and the test, but
+not the teardown, where Home Assistant stops.
 """
 
 import logging
+from collections.abc import Iterator
 
 import pytest
 
@@ -36,6 +38,27 @@ def test_errors_of_the_set_up_and_of_the_test_are_both_seen(
     seen = [record.getMessage() for record in logged_errors(caplog)]
 
     assert seen == ["an error while setting up", "an error in the test"]
+
+
+@pytest.fixture
+def sees_the_teardown(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    """Torn down after ``logs_while_torn_down``: what that logged is among the errors seen."""
+    yield
+    assert "an error while torn down" in [r.getMessage() for r in logged_errors(caplog)]
+
+
+@pytest.fixture
+def logs_while_torn_down(expected_errors: list[str]) -> Iterator[None]:
+    """A fixture that logs an error while it is torn down, as Home Assistant can while it stops."""
+    expected_errors.append("an error while torn down")
+    yield
+    LOG.error("an error while torn down")
+
+
+def test_errors_while_the_fixtures_are_torn_down_are_seen(
+    sees_the_teardown: None, logs_while_torn_down: None
+) -> None:
+    """The check comes after the teardown of the fixtures, Home Assistant's among them."""
 
 
 def test_an_error_nobody_expects_is_reported() -> None:
