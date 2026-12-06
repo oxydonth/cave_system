@@ -14,19 +14,40 @@ proportion to it (``units_per_heat``); its display shows whole units.
 
 Nothing here is a real flat: every figure is invented, and the weather is a seeded random
 series around a month's mean (concept section 15.10: synthetic histories only).
+
+**Rooms side by side, minute by minute** (:class:`MinuteHome`, work package 38): the rooms of one
+home through the same weather in steps of one minute, each with what real valves and the owner's
+home have: a valve with integral action (``cave_sim.room.IntegralValve``), a radiator that warms
+only after the hot water has come (``cave_sim.room.DelayedRadiator``), a boiler that gives no heat
+outside its day, a thermostat that has a new target only some minutes after it was sent (a FRITZ!
+thermostat over DECT), and, on chosen mornings, a radiator that gives no heat at all (a stuck valve
+pin). A thermostat regulates on the room sensor (``air``, one with an ``external_temperature``
+input) or on its own reading next to the radiator (``reading``, a FRITZ! thermostat), which reads
+high while the radiator is warm. What heats is decided outside, a minute at a time
+(:meth:`MinuteHome.want`): the pre-heat's tests drive it with the heating's own rules and know
+when each room really got warm. None of this changes :func:`simulate`.
 """
 
 from __future__ import annotations
 
 import math
 import random
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Final
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
-from cave_sim.room import PROPORTIONAL_BAND, RadiatorBias, Room, RoomParameters
+from cave_sim.room import (
+    PROPORTIONAL_BAND,
+    RADIATOR_BIAS,
+    DelayedRadiator,
+    IntegralValve,
+    RadiatorBias,
+    Room,
+    RoomParameters,
+)
 
 BERLIN: Final = ZoneInfo("Europe/Berlin")
 STEP: Final = timedelta(minutes=10)
@@ -304,3 +325,165 @@ def simulate(spec: SeasonSpec) -> Season:
             bucket = {}
             bucket_reasons = {}
     return Season(spec, tuple(changes), tuple(hours))
+
+
+# --- Work package 38: the rooms of one home side by side, minute by minute -----------------------
+
+MINUTE: Final = timedelta(minutes=1)
+# A room sensor reports the air in steps of 0.1 K, a FRITZ! thermostat its own reading in 0.5 K.
+SENSOR_STEP: Final = 0.1
+READING_STEP: Final = 0.5
+# Assumption: a FRITZ! thermostat has a new target about 3 minutes after it is sent, over DECT
+# (concept section 5.9).
+TARGET_DELAY: Final = timedelta(minutes=3)
+
+
+@dataclass(frozen=True)
+class MinuteRoom:
+    """One room of a :class:`MinuteHome`, with its thermostat."""
+
+    room_id: str
+    regulates_on: Literal["air", "reading"] = "reading"
+    """``air``: a thermostat fed the room sensor; ``reading``: a FRITZ! thermostat regulating on
+    its own reading next to the radiator."""
+    target_delay: timedelta = TARGET_DELAY
+    bias: float = RADIATOR_BIAS
+    """K the thermostat's own reading shows above the air while the radiator is fully warm."""
+    no_heat_until: Mapping[date, time] = field(default_factory=dict)
+    """Local days on which the radiator gives no heat until the time given (a stuck valve pin)."""
+
+
+@dataclass(frozen=True)
+class MinuteSpec:
+    """The rooms of one home through ``days`` days from ``start``."""
+
+    rooms: tuple[MinuteRoom, ...]
+    start: date
+    days: int
+    weather: Weather = field(default_factory=Weather)
+    parameters: RoomParameters = field(
+        default_factory=lambda: RoomParameters(heating_per_hour=6.0, loss_per_hour=0.04)
+    )
+    heat_hours: tuple[time, time] | None = (time(5), time(23))
+    """The boiler's day, local time: no heat outside it. ``None``: heat around the clock."""
+    temperature: float = 17.5
+    """Where every room starts, and the target its thermostat has at first."""
+    settle_days: int = 2
+    """Days run before ``start``, so that the rooms begin as lived-in rooms."""
+    tz: tzinfo = BERLIN
+
+
+class _MinuteRoomState:
+    """What one room of a :class:`MinuteHome` is doing."""
+
+    def __init__(self, spec: MinuteRoom, home: MinuteSpec) -> None:
+        self.spec = spec
+        self.valve = IntegralValve()
+        self.radiator = DelayedRadiator()
+        self.window = False
+        self.targets: deque[tuple[datetime, float]] = deque()
+        self.target = home.temperature
+        self.room = Room(
+            spec.room_id,
+            spec.room_id,
+            temperature=home.temperature,
+            humidity=50.0,
+            parameters=home.parameters,
+            valve_openings=[lambda: self.radiator.warmth],
+            window_states=[lambda: self.window],
+        )
+
+
+class MinuteHome:
+    """The rooms of one home, one minute at a time; see the module's documentation."""
+
+    def __init__(self, spec: MinuteSpec) -> None:
+        self.spec = spec
+        first = datetime.combine(spec.start, time(0), tzinfo=spec.tz).astimezone(UTC)
+        self.start = first
+        self.now = first - timedelta(days=spec.settle_days)
+        self._rooms = {room.room_id: _MinuteRoomState(room, spec) for room in spec.rooms}
+        self._departures = spec.weather.daily_departures(spec.start, spec.days + 1)
+        self._clock = 0.0
+
+    @property
+    def end(self) -> datetime:
+        """Where the last day ends."""
+        return datetime.combine(
+            self.spec.start + timedelta(days=self.spec.days), time(0), tzinfo=self.spec.tz
+        ).astimezone(UTC)
+
+    def local(self, instant: datetime | None = None) -> datetime:
+        """``instant`` (by default now) in the home's time zone."""
+        return (instant or self.now).astimezone(self.spec.tz)
+
+    def outdoor(self, instant: datetime | None = None) -> float:
+        """The outdoor temperature, as :func:`simulate` makes it; the days before ``start`` are
+        like the first day."""
+        local = self.local(instant)
+        index = max((local.date() - self.spec.start).days, 0)
+        day = self.spec.start + timedelta(days=index)
+        hour = local.hour + local.minute / 60
+        departures = self._departures
+        departure = departures[index] + (departures[index + 1] - departures[index]) * hour / 24
+        weather = self.spec.weather
+        mean = weather.means[day.month] + weather.anomalies.get((day.year, day.month), 0.0)
+        return mean + departure - weather.swing * math.cos(2 * math.pi * (hour - 5) / 24)
+
+    def air(self, room_id: str) -> float:
+        """The room's real air temperature."""
+        return self._rooms[room_id].room.temperature
+
+    def sensor(self, room_id: str) -> float:
+        """What a room sensor reports: the air in steps of 0.1 K."""
+        return round(self.air(room_id) / SENSOR_STEP) * SENSOR_STEP
+
+    def reading(self, room_id: str) -> float:
+        """What the thermostat reports as its own reading: next to the radiator, in 0.5 K."""
+        state = self._rooms[room_id]
+        true = state.room.temperature + state.spec.bias * state.radiator.warmth
+        return round(true / READING_STEP) * READING_STEP
+
+    def target(self, room_id: str) -> float:
+        """The target the thermostat has now (after its delay)."""
+        return self._rooms[room_id].target
+
+    def warmth(self, room_id: str) -> float:
+        """How warm the radiator is, from 0 to 1."""
+        return self._rooms[room_id].radiator.warmth
+
+    def want(self, room_id: str, target: float) -> None:
+        """Send ``target`` to the room's thermostat now; it has it after ``target_delay``."""
+        state = self._rooms[room_id]
+        if not state.targets or state.targets[-1][1] != target:
+            state.targets.append((self.now, target))
+
+    def set_window(self, room_id: str, is_open: bool) -> None:
+        """Open or close the room's window; the thermostat closes its valve while it is open."""
+        self._rooms[room_id].window = is_open
+
+    def heat_available(self, room_id: str, instant: datetime | None = None) -> bool:
+        """Whether the boiler, and the room's radiator, give heat at ``instant``."""
+        local = self.local(instant)
+        hours = self.spec.heat_hours
+        if hours is not None and not hours[0] <= local.time() < hours[1]:
+            return False
+        stuck = self._rooms[room_id].spec.no_heat_until.get(local.date())
+        return stuck is None or local.time() >= stuck
+
+    def step(self) -> None:
+        """One minute: each thermostat regulates, each radiator and room follows."""
+        seconds = MINUTE.total_seconds()
+        outdoor = self.outdoor()
+        for room_id, state in self._rooms.items():
+            while state.targets and state.targets[0][0] <= self.now - state.spec.target_delay:
+                state.target = state.targets.popleft()[1]
+            reading = state.room.temperature + state.spec.bias * state.radiator.warmth
+            regulated = reading if state.spec.regulates_on == "reading" else state.room.temperature
+            opening = state.valve.opening(state.target - regulated, seconds)
+            if state.window:
+                opening = 0.0
+            state.radiator.step(self._clock, seconds, opening, self.heat_available(room_id))
+            state.room.step(seconds, outdoor)
+        self._clock += seconds
+        self.now += MINUTE

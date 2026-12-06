@@ -40,6 +40,7 @@ class Reason(StrEnum):
     BOOST = "boost"
     OVERRIDE = "override"
     AWAY = "away"
+    PREHEAT = "preheat"  # concept section 5.9, P1
     COMFORT = "comfort"
     ECO = "eco"
 
@@ -532,11 +533,14 @@ def decide(
     away: bool,
     schedule_is_on: bool,
     away_temperature: float,
+    preheat: bool = False,
 ) -> Decision:
     """Apply the decision table of concept section 5.3. The first matching row wins.
 
     ``away`` is row 5's condition: home mode ``away``, or presence reporting nobody home for
-    longer than the away delay. ``schedule_is_on`` is True for a room without a schedule.
+    longer than the away delay. ``preheat`` is row 6's: pre-heat runs for the room (section 5.9,
+    P1), which the pre-heat answers only while the schedule is off. ``schedule_is_on`` is True for
+    a room without a schedule.
     """
     hand = room.hand
     if isinstance(hand, Boost):
@@ -548,6 +552,8 @@ def decide(
         reason = Reason.OVERRIDE
     elif away:
         target, preset, reason = away_temperature, Preset.AWAY, Reason.AWAY
+    elif preheat:
+        target, preset, reason = room.comfort, Preset.COMFORT, Reason.PREHEAT
     elif schedule_is_on:
         target, preset, reason = room.comfort, Preset.COMFORT, Reason.COMFORT
     else:
