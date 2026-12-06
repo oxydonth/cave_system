@@ -289,6 +289,12 @@ def rollover(current: int, reference: int) -> str:
     return payload(LIVING, current, set_date="2025-12-31", consumption_at_set_date_hca=reference)
 
 
+def before_rollover(current: int) -> str:
+    """A telegram of the period before from a clock behind ours: still the reference date
+    2024-12-31."""
+    return payload(LIVING, current, set_date="2024-12-31", consumption_at_set_date_hca=450)
+
+
 def test_a_telegram_of_the_period_before_received_after_the_reference_date_is_held():
     """The reviewer's case: the allocator's clock is behind, so its telegram of 1 January 00:03
     still counts the year before. Recorded, it would be the new period's first reading, 613,
@@ -309,7 +315,7 @@ def test_a_telegram_of_the_period_before_received_after_the_reference_date_is_he
         tz=TZ,
     )
 
-    late = receiver.on_telegram(LIVING, payload(LIVING, 613), ledger, at(2026, 1, 1, 0, 3), TZ)
+    late = receiver.on_telegram(LIVING, before_rollover(613), ledger, at(2026, 1, 1, 0, 3), TZ)
     assert late is not None
     assert late.held
     assert not late.record
@@ -334,7 +340,7 @@ async def test_a_late_clock_after_the_reference_date_does_not_block_the_new_peri
     await start_radio(hass)
     await receive(hass, LIVING, payload(LIVING, 600))
     freezer.move_to(at(2026, 1, 1, 0, 3))
-    await receive(hass, LIVING, payload(LIVING, 613))
+    await receive(hass, LIVING, before_rollover(613))
     freezer.move_to(at(2026, 1, 1, 0, 10))
     await receive(hass, LIVING, rollover(0, 613))
     freezer.move_to(at(2026, 1, 2, 0, 5))
@@ -364,11 +370,11 @@ async def test_an_allocator_that_keeps_sending_the_period_before_is_a_problem_af
     await receive(hass, LIVING, payload(LIVING, 600))
     for hour in (0, 12, 23):
         freezer.move_to(at(2026, 1, 1, hour, 3))
-        await receive(hass, LIVING, payload(LIVING, 613 + hour))
+        await receive(hass, LIVING, before_rollover(613 + hour))
     assert problems(hass) == []
     freezer.move_to(at(2026, 1, 2, 0, 4))
 
-    await receive(hass, LIVING, payload(LIVING, 640))
+    await receive(hass, LIVING, before_rollover(640))
 
     assert [r["value"] for r in stored(hass_storage)] == ["600"]
     assert problems(hass) == [
@@ -383,7 +389,93 @@ async def test_an_allocator_that_keeps_sending_the_period_before_is_a_problem_af
     assert [r["value"] for r in stored(hass_storage)] == ["600", "27"]
 
 
+def test_an_allocator_that_sends_no_reference_date_is_held_and_named_for_it():
+    """Without a reference date in its telegrams the allocator cannot show that the period
+    ended: held like a late clock, and after a day the problem says that, not a clock."""
+    receiver = radio.RadioReceiver(load(radio_data()))
+    ledger = Ledger()
+    first = receiver.on_telegram(LIVING, payload(LIVING, 600), ledger, at(2025, 12, 31, 0, 3), TZ)
+    assert first is not None
+    ledger.record(
+        receiver.config,
+        first.radiator.id,
+        at(2025, 12, 31, 0, 3),
+        600,
+        "radio",
+        now=at(2025, 12, 31, 0, 3),
+        tz=TZ,
+    )
+
+    for when in (at(2026, 1, 1, 0, 3), at(2026, 1, 2, 0, 4)):
+        held = receiver.on_telegram(LIVING, payload(LIVING, 613), ledger, when, TZ)
+        assert held is not None
+        assert held.held
+
+    assert receiver.problems(at(2026, 1, 2, 0, 4), TZ) == [
+        f"Wohnzimmer Fenster: the allocator {LIVING} sends no reference date, since 2026-01-01 "
+        "00:03, so its telegrams do not show that its period ended 2026-01-01 00:00; its radio "
+        "readings wait for the new period. Enter a reading on the phone or the dashboard "
+        "meanwhile"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("taken_on", "held"),
+    [
+        # The day before the exchange: the old allocator's reading. The new one starts its count
+        # wherever it is.
+        ((2025, 11, 14), False),
+        # The exchange's day belongs to the new allocator: its reading, so its telegram after
+        # the reference date must show that date.
+        ((2025, 11, 15), True),
+    ],
+)
+def test_after_an_exchange_only_the_new_allocators_own_reading_holds_its_telegrams(taken_on, held):
+    receiver = radio.RadioReceiver(load(with_exchange(radio_data())))
+    ledger = Ledger()
+    outcome = ledger.record(
+        receiver.config,
+        "living_window",
+        at(*taken_on, 18, 0),
+        400 if taken_on == (2025, 11, 14) else 5,
+        "phone",
+        now=at(*taken_on, 18, 0),
+        tz=TZ,
+    )
+    assert outcome.status != "refused", outcome
+
+    decision = receiver.on_telegram(
+        REPLACEMENT, payload(REPLACEMENT, 40), ledger, at(2026, 1, 1, 0, 3), TZ
+    )
+
+    assert decision is not None
+    assert decision.held is held
+    assert decision.record is not held
+
+
 # --- an allocator not heard ---------------------------------------------------------------------
+
+
+def test_an_allocator_whose_telegrams_cannot_be_decrypted_is_not_also_silent():
+    """wmbusmeters reports a key problem once and then ignores the allocator's telegrams: the
+    silence that follows is that problem, not another one."""
+    receiver = radio.RadioReceiver(load(radio_data()))
+    receiver.listening_since = at(2026, 1, 20, 12, 0)
+    receiver.on_problem(
+        LIVING,
+        json.dumps({"reason": "key_wrong", "time": "2026-01-20T11:05:00Z"}),
+        now=at(2026, 1, 20, 12, 5),
+    )
+
+    shown = receiver.problems(at(2026, 1, 21, 13, 0), TZ)
+
+    living = [m for m in shown if m.startswith("Wohnzimmer Fenster:")]
+    assert living == [
+        f"Wohnzimmer Fenster: the radio telegrams of the allocator {LIVING} cannot be "
+        f"decrypted: {radio.REASONS[radio.KEY_WRONG]}"
+    ]
+    # The others, never heard, are silent.
+    assert [m.split(":")[0] for m in shown if SILENT in m] == ["Schlafzimmer", "Bad"]
 
 
 async def test_an_allocator_unheard_for_a_day_is_a_problem_until_it_is_heard(

@@ -27,9 +27,12 @@ radio block is removed, the files are removed and a running service is stopped.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import stat
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -138,12 +141,56 @@ def _write_private(path: Path, content: str) -> None:
         raise
 
 
-def make_directory(directory: Path) -> None:
-    """The directory, 0700, and its meters directory: before Compose would make them as root."""
-    directory.mkdir(parents=True, exist_ok=True)
-    directory.chmod(0o700)
-    (directory / METERS_DIR).mkdir(exist_ok=True)
-    (directory / METERS_DIR).chmod(0o700)
+_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_MODE = 0o700
+_NOT_A_DIRECTORY = "a symbolic link or not a directory; it must be a directory"
+
+
+class NotADirectory(OSError):
+    """wmbusmeters' directory or its meters directory is a symbolic link or no directory."""
+
+
+def _open_directory(parent: int | None, path: Path, owner: tuple[int, int] | None) -> int:
+    """Open the directory ``path`` (made first, when missing) without following a link, and give
+    it mode 0700, and ``owner`` when given, through the descriptor: a link put in its place,
+    say to /etc, is refused and never changed, also when root runs this."""
+    name = path.name if parent is not None else str(path)
+    with suppress(FileExistsError):
+        os.mkdir(name, _MODE, dir_fd=parent)
+    try:
+        fd = os.open(name, _DIRECTORY, dir_fd=parent)
+    except OSError as error:
+        raise NotADirectory(error.errno, _NOT_A_DIRECTORY, str(path)) from error
+    try:
+        if owner is not None:
+            os.fchown(fd, *owner)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != _MODE:
+            os.fchmod(fd, _MODE)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def make_directory(directory: Path, owner: tuple[int, int] | None = None) -> None:
+    """The directory, 0700, and its meters directory: before Compose would make them as root.
+    With ``owner`` (as root), both and every file in them are given to it, a file by ``chown``
+    on its name in the opened directory without following a link. A directory that is a link
+    raises ``NotADirectory`` and is left as it is."""
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    top = _open_directory(None, directory, owner)
+    try:
+        meters = _open_directory(top, directory / METERS_DIR, owner)
+        try:
+            if owner is not None:
+                for fd in (top, meters):
+                    for name in os.listdir(fd):
+                        if fd != top or name != METERS_DIR:
+                            os.chown(name, *owner, dir_fd=fd, follow_symlinks=False)
+        finally:
+            os.close(meters)
+    finally:
+        os.close(top)
 
 
 def _is_root() -> bool:
@@ -167,16 +214,16 @@ def prepare(ctx: Context) -> None:
         return
     directory = ctx.paths.wmbusmeters
     try:
-        if directory.is_symlink():
-            ctx.warn(f"{directory} is a symbolic link; it must be a directory. Left as it is.")
-            return
+        owner = None
         if _is_root():
             info = ctx.paths.data.stat()
-            directory.mkdir(mode=0o700, exist_ok=True)
-            (directory / METERS_DIR).mkdir(mode=0o700, exist_ok=True)
-            for path in (directory, *directory.rglob("*")):
-                os.chown(path, info.st_uid, info.st_gid, follow_symlinks=False)
-        make_directory(directory)
+            owner = (info.st_uid, info.st_gid)
+        make_directory(directory, owner)
+    except NotADirectory as error:
+        ctx.warn(
+            f"{error.filename} is {error.strerror}. It was left as it is, and wmbusmeters cannot "
+            "start until it is one: remove it, then `./cave apply`."
+        )
     except OSError as error:
         ctx.warn(
             f"wmbusmeters' directory {directory} could not be made ready ({error.strerror}); "
@@ -191,7 +238,13 @@ def write_files(directory: Path, files: dict[str, str]) -> bool:
     make_directory(directory)
     for relative, content in files.items():
         target = directory / relative
-        if target.is_file() and target.read_text(encoding="utf-8") == content:
+        # A link in place of a file is replaced (os.replace swaps the link itself), never
+        # followed: its target is neither read nor given another mode.
+        if (
+            not target.is_symlink()
+            and target.is_file()
+            and target.read_text(encoding="utf-8") == content
+        ):
             if target.stat().st_mode & 0o777 != 0o600:
                 target.chmod(0o600)
             continue
@@ -205,9 +258,13 @@ def write_files(directory: Path, files: dict[str, str]) -> bool:
 
 
 def remove_files(directory: Path) -> bool:
-    """Remove the configuration and every meter file; returns whether there were any."""
+    """Remove the configuration and every meter file; returns whether there were any. A link
+    in place of either directory raises ``NotADirectory``: nothing it points to is removed."""
     changed = False
     meters = directory / METERS_DIR
+    for path in (directory, meters):
+        if path.is_symlink():
+            raise NotADirectory(errno.ELOOP, _NOT_A_DIRECTORY, str(path))
     if meters.is_dir():
         for existing in meters.iterdir():
             if existing.is_file():
@@ -258,6 +315,12 @@ def sync(ctx: Context, *, wanted: bool) -> tuple[str, bool]:
     directory = ctx.paths.wmbusmeters
     try:
         return _sync(ctx, directory, wanted=wanted)
+    except NotADirectory as error:
+        return (
+            f"NOT written: {error.filename} is {error.strerror}. It was left as it is: remove "
+            "it, then run `./cave apply` again",
+            True,
+        )
     except OSError as error:
         return (
             f"NOT written: {directory} cannot be changed ({error.strerror}); Docker or a command "

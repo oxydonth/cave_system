@@ -311,26 +311,96 @@ def test_as_root_the_directory_goes_back_to_the_owner_of_the_state(ctx, run_cave
     directory.chmod(0o755)
     (directory / "wmbusmeters.d" / "desk").write_text("left by an earlier run\n")
     owner = ctx.paths.data.stat()
-    chowned: list[tuple[Path, int, int]] = []
-    real_chown = os.chown
-
-    def chown(path, uid, gid, **kwargs):
-        chowned.append((Path(path), uid, gid))
-        real_chown(path, uid, gid, **kwargs)
-
-    monkeypatch.setattr(radio.os, "chown", chown)
+    chowned = record_chown(monkeypatch)
     monkeypatch.setattr(radio, "_is_root", lambda: True)
 
     radio.prepare(ctx)
 
-    assert sorted(path for path, _, _ in chowned) == [
-        directory,
-        directory / "wmbusmeters.d",
-        directory / "wmbusmeters.d" / "desk",
-    ]
-    assert {(uid, gid) for _, uid, gid in chowned} == {(owner.st_uid, owner.st_gid)}
+    meters = directory / "wmbusmeters.d"
+    assert len(chowned) == 3
+    assert set(chowned) == {
+        (directory.stat().st_ino, None, owner.st_uid, owner.st_gid),
+        (meters.stat().st_ino, None, owner.st_uid, owner.st_gid),
+        (meters.stat().st_ino, "desk", owner.st_uid, owner.st_gid),
+    }
     assert mode(directory) == 0o700
-    assert mode(directory / "wmbusmeters.d") == 0o700
+    assert mode(meters) == 0o700
+
+
+def record_chown(monkeypatch) -> list[tuple[int, str | None, int, int]]:
+    """Every change of owner, as (the directory's inode, the name in it or None for the
+    directory itself, uid, gid); the changes are still made."""
+    chowned: list[tuple[int, str | None, int, int]] = []
+    real_chown, real_fchown = os.chown, os.fchown
+
+    def fchown(fd, uid, gid):
+        chowned.append((os.fstat(fd).st_ino, None, uid, gid))
+        real_fchown(fd, uid, gid)
+
+    def chown(path, uid, gid, *, dir_fd=None, follow_symlinks=True):
+        # A name in an opened directory only, never a path, never through a link.
+        assert dir_fd is not None
+        assert not follow_symlinks
+        chowned.append((os.fstat(dir_fd).st_ino, path, uid, gid))
+        real_chown(path, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(radio.os, "chown", chown)
+    monkeypatch.setattr(radio.os, "fchown", fchown)
+    return chowned
+
+
+@pytest.mark.parametrize("linked", ["wmbusmeters", "wmbusmeters/wmbusmeters.d"])
+def test_as_root_a_link_in_place_of_a_directory_is_left_and_its_target_untouched(
+    ctx, run_cave, monkeypatch, tmp_path, linked
+):
+    """A link where wmbusmeters' directory or its meters directory belongs, to /etc say, is
+    never followed: as root, neither the mode nor the owner of its target or of anything in it
+    changes, and the warning says what to do."""
+    assert run_cave("init").code == 0
+    ctx.env["COMPOSE_PROFILES"] = "radio"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o755)
+    elsewhere.chmod(0o755)
+    (elsewhere / "passwd").write_text("not wmbusmeters'\n")
+    (elsewhere / "passwd").chmod(0o644)
+    link = ctx.paths.data / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(elsewhere)
+    chowned = record_chown(monkeypatch)
+    monkeypatch.setattr(radio, "_is_root", lambda: True)
+
+    radio.prepare(ctx)
+
+    assert mode(elsewhere) == 0o755
+    assert mode(elsewhere / "passwd") == 0o644
+    assert elsewhere.stat().st_ino not in {inode for inode, *_ in chowned}
+    assert link.is_symlink()
+    said = ctx.err.getvalue() + ctx.out.getvalue()
+    assert f"{link} is a symbolic link or not a directory; it must be a directory" in said
+    assert "remove it" in said
+
+
+def test_apply_neither_writes_nor_removes_through_a_linked_meters_directory(
+    home, integration, run_cave, fake_runner, tmp_path
+):
+    running(fake_runner, False)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "shelf").write_text("not wmbusmeters'\n")
+    (home.data / "wmbusmeters").mkdir(mode=0o700)
+    (home.data / "wmbusmeters" / "wmbusmeters.d").symlink_to(elsewhere)
+
+    written = run_cave("apply")
+    integration.radio = False
+    (home.data / "wmbusmeters" / "wmbusmeters.conf").write_text("left\n")
+    removed = run_cave("apply")
+
+    assert sorted(p.name for p in elsewhere.iterdir()) == ["shelf"]
+    assert (elsewhere / "shelf").read_text() == "not wmbusmeters'\n"
+    for result in (written, removed):
+        assert "Radio:           NOT written:" in result.out
+        assert "is a symbolic link or not a directory" in result.out
+        assert "Traceback" not in result.out + result.err
 
 
 def test_without_the_profile_nothing_is_made(ctx, run_cave):
@@ -360,3 +430,24 @@ def test_a_directory_apply_cannot_write_is_reported_with_the_command_that_puts_i
     assert "(Permission denied)" in said
     assert f"sudo chown -R {owner.st_uid}:{owner.st_gid} {home.data / 'wmbusmeters'}" in said
     assert "Traceback" not in said
+
+
+def test_a_link_in_place_of_a_meter_file_is_replaced_and_its_target_left_alone(tmp_path):
+    """A link where a meter file belongs, even to a file with the same content, is replaced by
+    the file itself: its target is never read as the meter file nor given mode 0600."""
+    directory = tmp_path / "wmbusmeters"
+    radio.make_directory(directory)
+    content = "name=desk\nid=10000001.M=QDS.T=08\ndriver=qcaloric\n"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text(content)
+    elsewhere.chmod(0o644)
+    (directory / "wmbusmeters.d" / "desk").symlink_to(elsewhere)
+
+    changed = radio.write_files(directory, {"wmbusmeters.d/desk": content})
+
+    assert changed
+    meter = directory / "wmbusmeters.d" / "desk"
+    assert not meter.is_symlink()
+    assert meter.read_text() == content
+    assert mode(meter) == 0o600
+    assert mode(elsewhere) == 0o644

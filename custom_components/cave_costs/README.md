@@ -341,7 +341,8 @@ set up, the problem sensor says so and everything else works.
   has it. A device that sends another reference date is a problem, and its reference-date values
   are not used.
 - **The period before, received after its end**: when a reference date ended between the
-  radiator's reading before and now, a telegram whose `set_date` is not that reference date still
+  radiator's reading before (taken by the allocator now in service, decided by the day it was
+  taken, as the ledger decides it) and now, a telegram whose `set_date` is not that reference date still
   counts the period before (the allocator's clock is behind, or it has not rolled over yet). It is
   held: neither a reading nor a point of the statistic, until a telegram of the new period
   arrives. Recorded, its value would be the new period's first reading and refuse every later,
@@ -370,13 +371,16 @@ set up, the problem sensor says so and everything else works.
 - "a value received by radio could not be recorded: ..." with the reason the ledger gave, until
   a value is recorded;
 - the reference date and last month's value, as above;
-- "... still sends the period that ended ...": a day of telegrams held as the period before (see
-  above), until one of the new period arrives;
+- "... still sends the period that ended ... (its clock is behind?)": a day of telegrams held as
+  the period before (see above), until one of the new period arrives; "... sends no reference
+  date ..." when its telegrams carry no `set_date` at all, so that none can show the new period;
 - "no telegram of the allocator `<serial>` has arrived since ...": an allocator in service not
   heard for a day, counted from the subscription (Home Assistant's start): out of the receiver's
   range, a version that wmbusmeters' driver does not handle (wmbusmeters publishes nothing of
-  it), or a serial number that is not the allocator's; until it is heard. These two come with
-  time alone: the check every five minutes shows them.
+  it), or a serial number that is not the allocator's; until it is heard. Not while its
+  telegrams cannot be decrypted: wmbusmeters reports that once and then ignores the allocator,
+  so the silence is that problem. These two come with time alone: the check every five minutes
+  shows them.
 
 Without Home Assistant's MQTT integration the radio is a problem of its own; the check every five
 minutes subscribes once MQTT is set up, without a reload of the costs.

@@ -323,7 +323,10 @@ off the stick with a line `blacklist dvb_usb_rtl28xxu` in
 `/etc/modprobe.d/rtl-sdr-blacklist.conf` and plug it in again.
 
 wmbusmeters' container gets the receiver's device and nothing else, and no capability but
-reading the files `apply` writes. For a wireless M-Bus stick the device is its
+`DAC_OVERRIDE`, to read the files `apply` writes as the service user; its root and every mount
+are read-only. (Not `DAC_READ_SEARCH`, which would read them too: with it, Docker's seccomp
+profile allows `open_by_handle_at`, through which a taken-over service could reach any file of
+the server.) For a wireless M-Bus stick the device is its
 `/dev/serial/by-id/` path, which stays the same. For an RTL-SDR stick it is its one USB node,
 `/dev/bus/usb/BBB/DDD`, with the bus and device numbers `lsusb` shows; the device number changes
 when the stick is plugged in again and may change when the server starts, and then `.env` has to
@@ -381,7 +384,7 @@ from the server's own interference. You see within 15 minutes whether every allo
    version of the device that wmbusmeters' driver does not handle, which it then does not publish,
    or a serial number that is not the allocator's) is a problem after a day without a telegram
    from it, counted from Home Assistant's start; so is an allocator that sends the period before
-   a reference date for a day after it (its clock behind).
+   a reference date for a day after it (its clock behind, or no reference date at all).
 
 **While `radio` is in `COMPOSE_PROFILES`, the receiver is part of the stack.** Unplugged, or with
 an RTL-SDR stick under another device number, wmbusmeters does not start or keeps restarting, so

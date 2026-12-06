@@ -189,13 +189,17 @@ def period_end_between(
     """The latest end of a reference date between the radiator's reading before ``at``, taken
     with the allocator now in service, and ``at``: a telegram received after it counts the new
     period only when it shows that reference date. ``None`` without such a reading: the first
-    reading of an allocator starts its count wherever it is."""
+    reading of an allocator starts its count wherever it is. Which allocator took a reading is
+    decided as the ledger decides it, by the allocator in service on its day (an exchange's day
+    belongs to the new one)."""
     device = radiator.device_on(_local_day(at, tz))
     if device is None:
         return None
-    start = datetime.combine(device.start, datetime.min.time(), tz)
     before = [reading for reading in ledger.active(radiator.id) if reading.time <= at]
-    if not before or before[-1].time < start:
+    if not before:
+        return None
+    taken = radiator.device_on(_local_day(before[-1].time, tz))
+    if taken is None or taken.index != device.index:
         return None
     ends = boundaries(config.reference_date, tz, before[-1].time, at)
     return ends[-1] if ends else None
@@ -384,16 +388,22 @@ class RadioReceiver:
             return False
         if allocator.held_since is None:
             allocator.held_since = now
+        if now - allocator.held_since < SILENCE:
+            allocator.stale = None
+            return True
+        ended = f"{end.astimezone(tz):%Y-%m-%d %H:%M}"
+        since = f"{allocator.held_since.astimezone(tz):%Y-%m-%d %H:%M}"
         allocator.stale = (
-            (
-                f"{radiator.name}: the allocator {telegram.serial} still sends the period that "
-                f"ended {end.astimezone(tz):%Y-%m-%d %H:%M}, since "
-                f"{allocator.held_since.astimezone(tz):%Y-%m-%d %H:%M} (its clock is behind?); "
-                "its radio readings wait for the new period. Enter a reading on the phone or "
-                "the dashboard meanwhile"
+            f"{radiator.name}: the allocator {telegram.serial} "
+            + (
+                f"sends no reference date, since {since}, so its telegrams do not show that "
+                f"its period ended {ended}"
+                if telegram.reference_date is None
+                else f"still sends the period that ended {ended}, since {since} (its clock "
+                "is behind?)"
             )
-            if now - allocator.held_since >= SILENCE
-            else None
+            + "; its radio readings wait for the new period. Enter a reading on the phone or "
+            "the dashboard meanwhile"
         )
         return True
 
@@ -422,6 +432,10 @@ class RadioReceiver:
         if device is None or self.listening_since is None:
             return None
         allocator = self.allocators.get(device.serial)
+        if allocator is not None and _cannot_decrypt(allocator) is not None:
+            # Heard, but not readable: wmbusmeters reports that once and then ignores the
+            # allocator's telegrams, so silence follows and is not news.
+            return None
         since = self.listening_since
         if allocator is not None and allocator.last_heard is not None:
             since = max(since, allocator.last_heard)
@@ -441,22 +455,32 @@ def _radio_entries(ledger: Ledger, radiator: str) -> list[Reading]:
     return [r for r in ledger.readings if r.radiator == radiator and r.source == SOURCE]
 
 
+def _cannot_decrypt(allocator: _Allocator) -> str | None:
+    """wmbusmeters' reason why the allocator's telegrams cannot be decrypted, while it stands:
+    until a telegram is decoded after it."""
+    if allocator.problem is None:
+        return None
+    reason, when = allocator.problem
+    # An allocator that sends some telegrams plain and the rest encrypted would turn the
+    # problem on and off with each: a plain one within a day of a decoded one is not one.
+    mixed = (
+        reason == NOT_ENCRYPTED
+        and allocator.last_good is not None
+        and when - allocator.last_good < SILENCE
+    )
+    if (allocator.last_good is None or allocator.last_good < when) and not mixed:
+        return reason
+    return None
+
+
 def _problems_of(radiator: Radiator, serial: str, allocator: _Allocator) -> list[str]:
     found: list[str] = []
-    if allocator.problem is not None:
-        reason, when = allocator.problem
-        # An allocator that sends some telegrams plain and the rest encrypted would turn the
-        # problem on and off with each: a plain one within a day of a decoded one is not one.
-        mixed = (
-            reason == NOT_ENCRYPTED
-            and allocator.last_good is not None
-            and when - allocator.last_good < SILENCE
+    reason = _cannot_decrypt(allocator)
+    if reason is not None:
+        found.append(
+            f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be "
+            f"decrypted: {REASONS[reason]}"
         )
-        if (allocator.last_good is None or allocator.last_good < when) and not mixed:
-            found.append(
-                f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be "
-                f"decrypted: {REASONS[reason]}"
-            )
     if allocator.undecoded is not None:
         found.append(
             f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be decoded: "

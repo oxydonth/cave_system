@@ -181,12 +181,16 @@ services:
     # be started.
     devices:
       - ${CAVE_WMBUS_DEVICE:-/dev/null}:${CAVE_WMBUS_DEVICE:-/dev/null}
-    # No capability but DAC_READ_SEARCH, and no gaining one: it runs as root in its container and
+    # No capability but DAC_OVERRIDE, and no gaining one: it runs as root in its container and
     # reads the meter files `./cave apply` writes as the service user (0600 in a 0700 directory).
-    # The receiver's node belongs to root (a stick's /dev/ttyUSB*, root:dialout 0660; an RTL-SDR's
-    # usbfs node, 0664), which root opens as its owner without a capability.
+    # DAC_OVERRIDE is in Docker's default set and opens no system call; with the root and every
+    # mount read-only and /tmp a tmpfs, it lets root read those files and nothing more. Never
+    # DAC_READ_SEARCH instead: Docker's seccomp profile then allows open_by_handle_at, with which
+    # a process that takes over the service could reach any file of the server through a bind
+    # mount. The receiver's node belongs to root (a stick's /dev/ttyUSB*, root:dialout 0660; an
+    # RTL-SDR's usbfs node, 0664), which root opens as its owner without a capability.
     cap_drop: [ALL]
-    cap_add: [DAC_READ_SEARCH]
+    cap_add: [DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     volumes:
       # The configuration and meter files `./cave apply` writes from cave/costs.yaml, with the
