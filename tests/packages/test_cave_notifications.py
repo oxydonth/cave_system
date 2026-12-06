@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -19,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import load_yaml_dict
 from pytest_homeassistant.common import (
     MockConfigEntry,
+    MockEntityPlatform,
     async_mock_service,
     mock_restore_cache_with_extra_data,
 )
@@ -667,6 +669,38 @@ async def test_only_the_rooms_problem_sensors_count(
     await advance(hass, freezer, 60)
 
     assert shown.current == {}
+
+
+class _Problem(BinarySensorEntity):
+    """A problem sensor that is on, provided by the integration its platform names."""
+
+    _attr_is_on = True
+    _attr_should_poll = False
+
+    def __init__(self, entity_id: str) -> None:
+        self.entity_id = entity_id
+        self._attr_extra_state_attributes = {"messages": ["the air conditioner is unreachable"]}
+
+
+async def _provide(hass: HomeAssistant, integration: str, entity_id: str) -> None:
+    platform = MockEntityPlatform(hass, domain="binary_sensor", platform_name=integration)
+    await platform.async_add_entities([_Problem(entity_id)])
+
+
+async def test_a_cooled_rooms_problem_is_not_a_heating_problem(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    """cave_cooling notifies its own problems (concept section 14.3, C12). Its sensors are told
+    apart by the integration that provides them: a heating room whose id begins with
+    ``cooling_`` has a problem sensor of the same shape, and that one is the heating's."""
+    await _provide(hass, "cave_cooling", "binary_sensor.cave_cooling_bedroom_problem")
+    await _provide(hass, "cave_heating", "binary_sensor.cave_cooling_room_problem")
+    assert hass.states.get("binary_sensor.cave_cooling_bedroom_problem").state == "on"
+
+    await advance(hass, freezer, 60)
+
+    assert shown.titles == ["Heating problem"]
+    assert shown.messages == ["cave cooling room problem: the air conditioner is unreachable"]
 
 
 async def test_several_things_at_once_are_separate_notifications(

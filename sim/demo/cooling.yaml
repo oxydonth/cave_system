@@ -1,0 +1,39 @@
+# The cooling of the demo home (sim/demo/home.yaml), in the format of concept section 14.5 and
+# custom_components/cave_cooling/README.md. `./cave demo` validates it against the demo's
+# heating.yaml and stores it as the demo's applied copy; the end-to-end tests run their scenarios
+# against it.
+#
+# The unit and its silent switch are the entities Home Assistant's Midea integration creates for
+# the simulated PortaSplit, which the demo's first run adds under the title "Air Conditioner"
+# (sim/README.md). It stands in the bedroom, whose radiator is the Bosch thermostat of the heating
+# room "bedroom": the room cools only while the heating has that radiator confirmed off (rule C1),
+# so switch the heating's home mode to "off" first. The two switches stand in for the schedule
+# helpers a real home would name; `cave demo`'s first-run setup creates them switched on, so the
+# demo starts in its quiet hours: switch "Demo: quiet hours" off for the fan as the unit has it.
+# Timings are in seconds, so that a scenario takes seconds instead of minutes; the defaults suit
+# the real unit. `min_off` is the least the validator allows, one minute: less would not protect
+# a real compressor. The command budget is the most the validator allows, as a demo's hour holds
+# what would be many hours of a real one (the end-to-end scenarios send about as many commands
+# within an hour as the default of 20).
+version: 1
+timing:
+  start_delay: 10
+  min_run: 20
+  min_off: 60
+  confirm_timeout: 10
+  unreachable_grace: 60
+  override_max: 120
+  retry_interval: 60
+  command_spacing: 3
+  command_budget_per_hour: 60
+  sensor_stale: 600
+rooms:
+  - id: bedroom
+    name: Schlafzimmer
+    unit: climate.air_conditioner
+    silent_switch: switch.air_conditioner_outdoor_silent_mode
+    temperature_sensor: sensor.schlafzimmer_temperature
+    heating_room: bedroom
+    schedule: input_boolean.demo_cooling_schedule
+    quiet_schedule: input_boolean.demo_quiet_hours
+    target: 24.0

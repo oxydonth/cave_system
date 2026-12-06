@@ -69,7 +69,10 @@ template:
       # A room's problem sensor (binary_sensor.cave_<room>_problem) on for this long raises
       # "heating problem". A thermostat that is still being confirmed is no reason to say anything.
       # The garage door's (binary_sensor.cave_garage_problem) is not a room's: cave_garage
-      # notifies it at once itself, as "Garage door" (concept section 13.3, G8).
+      # notifies it at once itself, as "Garage door" (concept section 13.3, G8). Neither are a
+      # cooled room's (binary_sensor.cave_cooling_<room>_problem): cave_cooling notifies them
+      # itself, as "Cooling" (concept section 14.3, C12). They are told apart by the integration
+      # that provides them, not by their name, which a heating room called cooling_... shares.
       problem_minutes_default: 10
       # More than this many new entries of one kind in one minute are sent to the phone as one
       # summary; the persistent notifications stay one per entry. A coordinator that goes
@@ -210,9 +213,11 @@ template:
         {% set before = state_attr('sensor.cave_attention_problems', 'entries') %}
         {% set before = before if before is mapping else {} %}
         {% set ns = namespace(found={}) %}
+        {% set cooling = integration_entities('cave_cooling') %}
         {% for s in states.binary_sensor
            | selectattr('entity_id', 'search', '^binary_sensor[.]cave_.+_problem$')
-           | rejectattr('entity_id', 'eq', 'binary_sensor.cave_garage_problem') %}
+           | rejectattr('entity_id', 'eq', 'binary_sensor.cave_garage_problem')
+           | rejectattr('entity_id', 'in', cooling) %}
         {% if s.state == 'on'
            and (s.entity_id in before
                 or (now() - s.last_changed).total_seconds() >= problem_minutes * 60) %}
