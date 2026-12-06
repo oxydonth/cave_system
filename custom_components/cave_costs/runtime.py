@@ -45,7 +45,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import calculator, model, outdoor, radio, report
-from .calculator import Question
+from .calculator import COOLING_TARGET, Question
 from .const import (
     ACTION_LATER,
     ACTION_READING,
@@ -62,6 +62,8 @@ from .const import (
     WEIGHTS_STORAGE_KEY,
     WEIGHTS_STORAGE_VERSION,
 )
+from .cooling import CoolingQuestion
+from .cooling_runtime import CoolingCosts
 from .counters import Counters, Observed, hour_key, hour_start
 from .entity import plan
 from .estimate import IntervalCache
@@ -188,6 +190,8 @@ async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> 
     runtime = CostsRuntime(hass, entry, store, stored, result.config)
     runtime.weights_store = weights
     runtime.counters = Counters.from_json(counted)
+    runtime.cooling = await CoolingCosts.async_load(hass, runtime)
+    runtime.cooling.compute()
     runtime.remove_stale_entities()
     runtime.refresh()
     return runtime
@@ -249,6 +253,7 @@ class CostsRuntime:
         self._radio_problem: str | None = None
         self._radio_subscribing = False
         self._radio_shown: list[str] = []
+        self.cooling: CoolingCosts | None = None
 
     # --- basics ---------------------------------------------------------------------------------
 
@@ -273,11 +278,18 @@ class CostsRuntime:
 
         return remove
 
+    def cooled_names(self) -> dict[str, str]:
+        """The cooled rooms whose cooling costs are shown, id to name."""
+        if self.cooling is None:
+            return {}
+        names = self.cooling.names()
+        return {room: names.get(room, room) for room in self.cooling.rooms()}
+
     @callback
     def remove_stale_entities(self) -> None:
         """Drop registry entries of entities the applied configuration no longer has."""
         registry = er.async_get(self.hass)
-        wanted = {(item.platform, item.key) for item in plan(self.config)}
+        wanted = {(item.platform, item.key) for item in plan(self.config, self.cooled_names())}
         for registered in er.async_entries_for_config_entry(registry, self.entry.entry_id):
             if (registered.domain, registered.unique_id) not in wanted:
                 registry.async_remove(registered.entity_id)
@@ -302,6 +314,8 @@ class CostsRuntime:
             if self.radio is not None:
                 self._radio_shown = self.radio.problems(now, self.tz)
                 problems.extend(self._radio_shown)
+            if self.cooling is not None:
+                problems += self.cooling.problems
             self.report = report.build(
                 self.config,
                 self.ledger,
@@ -346,6 +360,8 @@ class CostsRuntime:
         if self.config is None:
             return
         self._start_counters()
+        if self.cooling is not None:
+            self.cooling.start()
         self._unsubscribe.append(
             async_track_time_interval(self.hass, self._async_tick, REMINDER_CHECK_INTERVAL)
         )
@@ -366,6 +382,8 @@ class CostsRuntime:
 
     async def _async_started(self) -> None:
         await self.async_rebuild_statistics()
+        if self.cooling is not None:
+            await self.cooling.async_sync()
         await self._async_tick()
         if self.radio is not None:
             await self._async_subscribe_radio()
@@ -475,6 +493,8 @@ class CostsRuntime:
             unsubscribe()
         self._unsubscribe.clear()
         await self._save()
+        if self.cooling is not None:
+            await self.cooling.async_stop()
         if self.config is not None and self.weights_store is not None:
             self.counters.advance(dt_util.utcnow(), self._outdoor_at)
             await self.weights_store.async_save(self.counters.to_json())
@@ -487,6 +507,11 @@ class CostsRuntime:
             return []
         used = {radiator.room for radiator in self.config.radiators}
         return [room.id for room in self.config.rooms if not room.own and room.id in used]
+
+    def outdoor_at(self, instant: datetime) -> tuple[float, bool]:
+        """The outdoor temperature at an instant, as the heating weight takes it; the cooling's
+        hours take it where the outdoor unit's own sensor has no number."""
+        return self._outdoor_at(instant)
 
     def _outdoor_at(self, instant: datetime) -> tuple[float, bool]:
         """The outdoor temperature for the heating weight: the entity's while it has a number,
@@ -622,6 +647,14 @@ class CostsRuntime:
         """Answer the calculator's question; changes nothing but the answer shown (rule K1)."""
         config = self._require_config()
         now = dt_util.utcnow()
+        if question.change == COOLING_TARGET:
+            assert self.cooling is not None  # noqa: S101  (created with the runtime)
+            self.answer = self.cooling.calculate(
+                CoolingQuestion(question.amount, question.room, question.start, question.end)
+            )
+            for listener in list(self._listeners):
+                listener()
+            return self.answer
         self.counters.advance(now, self._outdoor_at)
         if self.report is None:
             self.refresh()

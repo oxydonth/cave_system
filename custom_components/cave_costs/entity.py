@@ -15,6 +15,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, HOME
+from .cooling import COOLING_PERIODS
 from .report import ESTIMATE_PERIODS, PERIODS, scopes
 
 if TYPE_CHECKING:
@@ -46,8 +47,10 @@ class Planned:
         return f"{self.platform}.cave_costs_{self.key}"
 
 
-def plan(config: CostsConfig | None) -> list[Planned]:
-    """Every entity of a configuration; none without one."""
+def plan(config: CostsConfig | None, cooled: dict[str, str] | None = None) -> list[Planned]:
+    """Every entity of a configuration; none without one. ``cooled`` are the cooled rooms whose
+    cooling costs are shown (id to name): those of ``cooling`` in costs.yaml that the applied
+    cooling.yaml has; without any, no cooling entity exists."""
     if config is None:
         return []
     planned: list[Planned] = []
@@ -87,6 +90,19 @@ def plan(config: CostsConfig | None) -> list[Planned]:
                 "sensor", f"{room.id}_heating_hours", "heating_hours", room.id, None, placeholders
             )
         )
+    if cooled:
+        for scope, name in [(HOME, ""), *cooled.items()]:
+            for period in COOLING_PERIODS:
+                planned.append(
+                    Planned(
+                        "sensor",
+                        f"{scope}_cooling_{period}",
+                        "cooling",
+                        scope,
+                        period,
+                        {"room": name},
+                    )
+                )
     planned += [
         Planned("sensor", "calculator", "calculator"),
         Planned("select", "calculator_room", "calculator_room"),
@@ -113,7 +129,7 @@ def plan(config: CostsConfig | None) -> list[Planned]:
 
 def translation_key(planned: Planned) -> str:
     """The name's translation key: the home's figures are named without a room."""
-    if planned.what in ("units", "cost"):
+    if planned.what in ("units", "cost", "cooling"):
         prefix = "home" if planned.scope == HOME else "room"
         return f"{prefix}_{planned.what}_{planned.period}"
     return planned.what
@@ -140,7 +156,9 @@ class CostsEntity(Entity):
 
 
 def planned_for(runtime: CostsRuntime, platform: str) -> list[Planned]:
-    return [item for item in plan(runtime.config) if item.platform == platform]
+    return [
+        item for item in plan(runtime.config, runtime.cooled_names()) if item.platform == platform
+    ]
 
 
 def attributes(value: dict[str, Any]) -> dict[str, Any]:

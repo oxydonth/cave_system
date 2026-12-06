@@ -48,6 +48,9 @@ CHANGES: Final = (
     COMFORT_HOURS,
     AWAY_DAYS,
 )
+COOLING_TARGET: Final = "cooling_target"
+"""The cooling target of a cooled room changed by some kelvin (work package 29, ``cooling.py``)."""
+ALL_CHANGES: Final = (*CHANGES, COOLING_TARGET)
 UNITS_OF_CHANGE: Final = {
     COMFORT_TEMPERATURE: "K",
     ECO_TEMPERATURE: "K",
