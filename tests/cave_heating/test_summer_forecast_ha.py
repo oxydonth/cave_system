@@ -158,8 +158,9 @@ def stored_summer(
 
 def heating(**summer: Any) -> dict[str, Any]:
     timing: dict[str, Any] = {"debounce": 0}
-    if "summer_day" in summer:
-        timing["summer_day"] = summer.pop("summer_day")
+    for key in ("summer_day", "outdoor_stale"):
+        if key in summer:
+            timing[key] = summer.pop(key)
     return config(
         room("living_room", "climate.living_trv"),
         outdoor_temperature=summer.pop("source", SOURCE),
@@ -387,18 +388,25 @@ async def test_a_forecast_that_never_comes_is_given_up_after_ten_seconds(
 
 
 @pytest.mark.usefixtures("evening")
-async def test_a_weather_entity_unavailable_at_midnight_is_not_asked(
+@pytest.mark.parametrize("why", ["unavailable", "stale"])
+async def test_a_weather_entity_without_a_value_at_midnight_is_not_asked(
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
     asked: list[dict[str, Any]],
+    why: str,
 ) -> None:
+    """``sensor.cave_outdoor_temperature`` unavailable (S1): its source is not asked either.
+    Stale: the entity's last report, at 23:30, is older than ``outdoor_stale`` at midnight."""
     weather = await add_weather(home.hass)
     weather.hourly = hourly(MIDNIGHT, CHILLY, CHILLY)
     stored_summer(hass_storage)
-    await start(home, heating())
-    weather._attr_available = False
-    weather.report()
+    await start(home, heating(outdoor_stale=1200) if why == "stale" else heating())
+    if why == "unavailable":
+        weather._attr_available = False
+        weather.report()
+    await to_midnight(home, freezer, -timedelta(seconds=1))
+    assert home.state("sensor.cave_outdoor_temperature").state == "unavailable"
     await to_midnight(home, freezer, timedelta(seconds=5))
     assert (asked, weather.asked) == ([], 0)
     assert mode(home) == ("off", "summer")
