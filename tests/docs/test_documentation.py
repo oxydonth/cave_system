@@ -659,7 +659,7 @@ def test_the_cooling_documents_name_cave_coolings_entities() -> None:
 def test_the_cooling_guides_file_is_valid() -> None:
     """The guide's cooling.yaml passes the validator that `./cave apply` runs, against the FRITZ!
     home's heating.yaml that docs/pairing.md shows, and is the one the guide says to start with:
-    a heading room, both schedules, and no silent switch until the checklist has tried it."""
+    a heating room, both schedules, and no silent switch until the checklist has tried it."""
     import yaml
 
     from custom_components.cave_cooling import schema

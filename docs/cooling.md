@@ -56,10 +56,16 @@ the address: part 3 needs it.
 design. Midea AC LAN's README says that when its internet access is blocked, "the module will
 repeatedly restart and probe for connectivity until it can reach Midea Cloud" [MAL]; one owner
 reports that his unit leaves and rejoins the Wi-Fi every hour without it [MS-277]. What a blocked
-unit costs, as far as sources say: the app no longer works away from home, and firmware updates
-are no longer downloaded [RP2]. The system needs neither. Rafael Pfister, who wrote the most
-careful guide for the PortaSplit, advises to set the unit up with the internet, back up the token
-and key, then block it and watch it for several days before keeping it so [RP2].
+unit may cost, as far as sources say: the app may no longer work away from home, and firmware
+updates may no longer download [RP2]. The system needs neither. Firmware cuts both ways: an update
+can close a security hole or add a feature (the outdoor silent mode came with one), but it can
+also "invalidate tokens, disable the local API" [RP2], and then the unit would have to be added
+again through Midea's cloud, which may no longer issue tokens by then (part 3.1). Whether the unit
+updates by itself while it has its internet is **not confirmed**; a blocked unit gets an update
+only when you unblock it for one. Rafael Pfister, who wrote the most careful guide for
+the PortaSplit, advises to set the unit up with the internet, back up the token and key, then
+block it and watch it for several days before keeping it so, and not to rule out updates for
+good, but to install them deliberately after a backup [RP2].
 
 So: **leave the internet as it is for now**. Midea's app needs it to bind the unit to your account,
 and part 3 needs the unit bound. Block it only after part 3 has succeeded and the checklist's parts
@@ -67,11 +73,13 @@ and part 3 needs the unit bound. Block it only after part 3 has succeeded and th
 [9.4](hardware-acceptance.md#94-the-unit-without-the-internet) over a day. To block it:
 **Internet**, **Filter**, the tab **Kindersicherung**, and **Sperren** next to the unit; the same
 place unblocks it [AVM-8]. Whether the system rides the hourly drop out without a notification is
-**not confirmed**: a drop shorter than two minutes is not noticed at all, a longer one only after
-about two minutes, and a notification comes only after 15 minutes unreachable
+**not confirmed**. In the tests, a unit that falls silent without closing its connection is not
+noticed for about two minutes, so a shorter silence passes unseen; a notification comes only after
+15 minutes unreachable
 ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner); C8). Whether the
-unit closes its connection when it drops off is **not confirmed**; if it does, Home Assistant shows
-it unavailable at once and tries again after 5 seconds, then after longer waits
+unit closes its connection when it drops off is **not confirmed**; if it does, or if its module
+restarts and the connection is gone, Home Assistant shows it unavailable and connects again after
+5 seconds, then after longer waits
 ([concept 14.2](concept.md#142-what-the-system-can-know)). Either way the system waits two minutes
 (`confirm_timeout`) after the unit is back before it sends anything (C8).
 
@@ -121,7 +129,9 @@ itself does not.
 **The token and key do not expire.** Concept section 14.1 and [RP2] say so. There is no documented
 way to get them from the unit itself [RP2]. Midea may stop issuing them [MAL]. Removing the unit
 from your Midea account, resetting it to factory settings or replacing its Wi-Fi module needs a new
-token [RP2]: do none of these once it works.
+token [RP2]: do none of these once it works. A firmware update of the unit can also "invalidate
+tokens" [RP2]: install one deliberately, after a backup, and do the checklist's
+[9.1](hardware-acceptance.md#91-the-unit-in-home-assistant) afterwards (part 5).
 
 ### 3.2 Which account
 
@@ -129,8 +139,9 @@ Use your own MSmartHome account, the one the unit is bound to in the app. The fl
 two ways to log in:
 
 - **Preset cloud credentials**, the default: an account built into `midea-local` on the cloud
-  **NetHome Plus** [ML]. Home Assistant's code tries it first "as it is usually enough" [CF]. Midea
-  AC LAN's README, changed on 3 December 2026, says instead that NetHome Plus "cannot retrieve
+  **NetHome Plus** [ML]. The flow offers it as the default, and a comment in Home Assistant's
+  code says it "is usually enough to retrieve most data" [CF]. Midea AC LAN's README, changed on
+  3 December 2026, says instead that NetHome Plus "cannot retrieve
   Tokens for now", that "the preset account has no appliances bound to it", and that Midea issues
   tokens "only through a personal account containing a valid Midea appliance" [MAL]. Which is
   right for your unit is **not confirmed**.
@@ -165,7 +176,10 @@ Assistant's integration is **not confirmed**.
    and `switch.portasplit_outdoor_silent_mode`. (The demo's unit, added by hand, is named "Air
    Conditioner", which gives `climate.air_conditioner`;
    [sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids) lists every entity under
-   that name.)
+   that name.) A unit added with **Preset cloud credentials** or by **Configure manually** gets
+   that name too, because only your own account lists your unit [CF, ML]. Look the IDs up on the
+   device's page before part 4, and whenever the unit is added again: `unit` and `silent_switch`
+   in `cooling.yaml` must name them.
 
 **What happens when something fails.** The flow's own messages are quoted [CF, CF-STRINGS]:
 
@@ -181,7 +195,8 @@ Assistant's integration is **not confirmed**.
   reason, and the next **Submit** asks for the **Login mode** again. The reason shown can be the
   preset account's, not yours: "This Midea cloud account is not authorized for this device. The
   device is registered to a different account." after this fallback says nothing about your own
-  account.
+  account, and neither does "Could not log in with the preset account", which the form can show
+  although you chose your own account: it means the automatic fallback could not log in.
 - **You chose the preset account and it fails:** "Could not log in with the preset account" or the
   cloud's reason, and the **Authentication** form comes back to choose again.
 - **Configure manually** with **Token** and **Key** left empty asks only the preset account,
@@ -218,14 +233,21 @@ Every `cave backup` archives Home Assistant's state, `.storage/core.config_entri
 ([operations.md](operations.md#cooling-during-updates-backups-and-restores)). **So every backup
 contains the unit's token and key.** That is why an archive is as secret as a password (it is
 written with mode 0600). It is also the way back if Midea stops issuing tokens: a restore brings
-the entry back whole, on this server or a new one, and the unit works without the cloud.
+the entry back whole, on this server or a new one, and the unit works without the cloud, as long
+as its token is still valid, that is until the unit is reset, removed from your account, or a
+firmware update invalidates it (part 3.1).
+
+Keep the first archive written after this part somewhere safe, off the server: `cave backup` keeps
+only the newest 14 (`CAVE_BACKUP_KEEP`, [operations.md](operations.md#backups)). The token does
+not change, so that archive stays a way back for as long as the token is valid.
 
 If the entry itself is ever lost, take the values from a backup's `core.config_entries` (the
 entry of the domain `midea`) and add the unit with **Configure manually**: **Device ID**, **Type**
 (**Air Conditioner**), **IP address**, **Port** (6444), **Protocol** (3), **Model**, **Subtype**,
 **Token** and **Key**, each as the backup has it [CF]. With token and key given, the flow asks no
-cloud [CF]. Never copy the token or key into a message, an issue or a chat: with them and access to
-your network, anyone can control the unit [RP2].
+cloud [CF]. The entry is then named "Air Conditioner" (part 3.3, step 7): check the entity IDs
+against `cooling.yaml`. Never copy the token or key into a message, an issue or a chat: with them
+and access to your network, anyone can control the unit [RP2].
 
 ## 4. Describe the cooled room and apply
 
@@ -374,9 +396,11 @@ pause of 10 seconds between them helps [I-195799]. The system waits at least `co
 `command_spacing: 10` under `timing:` and apply.
 
 **The unit's firmware** can change what it offers: the January 2026 firmware added the outdoor
-silent mode [RP2]. A firmware update could also change its local protocol [RP2]. After an update
-of the unit (which needs its internet access), do the checklist's
-[9.1](hardware-acceptance.md#91-the-unit-in-home-assistant) again.
+silent mode, which is reported to make the outdoor unit about 6 dB quieter [RP2]. A firmware
+update could also change its local protocol, or invalidate its token [RP2] (part 3.1). Install
+one deliberately, after a `cave backup`, and do the checklist's
+[9.1](hardware-acceptance.md#91-the-unit-in-home-assistant) again afterwards. A unit whose internet
+is blocked has to be unblocked for it (part 1).
 
 **Midea's app** keeps working for you while the unit has its internet access. Whatever you do
 there counts as a change at the unit (C9).

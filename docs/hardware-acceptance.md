@@ -871,10 +871,15 @@ card, so that the system sends nothing while you try.
 
 ### 9.2 What the unit does and reports
 
+With the room switched off on the card (its climate entity `climate.cave_cooling_<room>` set to
+off), so that the system sends nothing while you try. Before 9.3, switch it on again and press
+**resume**, which ends any change at the unit that these tries left holding (C9).
+
 - [ ] **How long a change takes to reach Home Assistant**, from the remote, from the panel and from
   the app: switch it on, change the target, and note the seconds until the climate entity shows it
   in the History. At once means the unit pushes its changes; up to 30 seconds means Home Assistant
-  saw it at its next query ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner)).
+  saw it at its next query
+  ([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner)).
 - [ ] **Power returning**: with the unit cooling, pull its plug for a minute, plug it in. Off, or
   cooling as before? The manual does not say ([cooling guide](cooling.md#sources), PM). Then
   Home Assistant shows it unavailable and back, and the system waits two minutes before it sends
@@ -925,9 +930,10 @@ the card to just below the room's temperature to make the room want cooling.
 - [ ] **C6, quiet hours heard at night**: with the unit cooling when quiet hours begin, the fan goes
   to silent. Listen to the indoor unit and, at the window, the outdoor one. Then switch
   `switch.portasplit_outdoor_silent_mode` on in Home Assistant and listen again (about 6 dB less is
-  reported, guide, part 5); look at the switch after a minute. If it stays on and the outdoor unit
-  is quieter, add `silent_switch` to the file and apply; if it goes back off, or nothing changes,
-  leave it out (guide, part 4). When quiet hours end, the fan returns to what it was.
+  reported for the outdoor silent mode, guide, part 5, source RP2); look at the switch after a
+  minute. If it stays on and the outdoor unit is quieter, add `silent_switch` to the file and apply;
+  if it goes back off, or nothing changes, leave it out (guide, part 4). When quiet hours end, the
+  fan returns to what it was.
 - [ ] **C7, nobody home**: with the phones in `presence` away for longer than the away delay, the
   unit goes off and the reason is `away`.
 - [ ] **C9, a change at the remote**: switch the unit off with the remote while it cools. The
@@ -951,11 +957,10 @@ the card to just below the room's temperature to make the room want cooling.
 
 Only if you block the unit's internet access (guide, part 1), and only after 9.1 to 9.3.
 
-- [ ] **A day blocked**: block it in the FRITZ!Box and leave the unit with a schedule that cools
-  for some hours. Afterwards look at the History of its climate entity: how often it went
-  unavailable, for how long,
-  whether a notification "cannot be reached" came, and whether a command was lost (the reason
-  `override` or a problem `unresponsive` without a person at the unit).
+- [ ] **A day blocked**: block it in the FRITZ!Box and leave the unit with a schedule that cools for
+  some hours. Afterwards look at the History of its climate entity: how often it went unavailable,
+  for how long, whether a notification "cannot be reached" came, and whether a command was lost (the
+  reason `override` or a problem `unresponsive` without a person at the unit).
 - [ ] **A restart of the unit and of the FRITZ!Box** while blocked: it comes back and takes
   commands.
 - [ ] **The app at home**: whether Midea's app still reaches the unit on the home Wi-Fi.
@@ -963,12 +968,14 @@ Only if you block the unit's internet access (guide, part 1), and only after 9.1
   a command lost yes / no; the app at home works yes / no.
 
 **Do with it.** A point that went other than the rule or the guide says is an issue in the
-repository, with what you wrote down. If the unit fails with Home Assistant's own integration in
-a way that the next Home Assistant upgrade does not fix (look at the release notes of the Midea
-integration and the open issues first), write that here, and ask the owner whether to plan the
-fallback of [concept 14.1](concept.md#141-hardware-and-path), the community integration Midea
-Smart AC, as a work package of its own. If blocking the internet costs commands or notifications,
-unblock it, and note it: the default of concept 14.6, question 2, is to leave it.
+repository, with what you wrote down. The repository is public: attach only the integration's
+diagnostics download (it leaves out the token, key, MAC address and serial number) or your own notes
+with those removed, never `core.config_entries` or a backup. If the unit fails with Home Assistant's
+own integration in a way that the next Home Assistant upgrade does not fix (look at the release
+notes of the Midea integration and the open issues first), write that here, and ask the owner
+whether to plan the fallback of [concept 14.1](concept.md#141-hardware-and-path), the community
+integration Midea Smart AC, as a work package of its own. If blocking the internet costs commands or
+notifications, unblock it, and note it: the default of concept 14.6, question 2, is to leave it.
 
 ## The day the first heating bill arrives
 
