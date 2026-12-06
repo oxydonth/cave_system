@@ -387,7 +387,8 @@ install_file() {
 # the 2.4 GHz band, often the antenna, and Home Assistant's container is given the host's D-Bus for
 # it, which a server that reads no Bluetooth sensor should not give. Once set up (its drop-in is
 # there), every run keeps it up to date, with or without the option; no run removes it. The owner
-# switches it off by removing the drop-in (the guide, part 7); a masked service is left masked.
+# switches it off by removing the drop-in (the guide, part 7); a masked service is left masked, also
+# one masked until the next boot (masked-runtime).
 bluetooth_step() {
   local adapters enabled
   adapters=$(sh "$HOST_DIR/cave-bluetooth.sh" --adapters | paste -sd ',' - | sed 's/,/, /g')
@@ -420,6 +421,11 @@ bluetooth_step() {
     say "  bluetooth.service is masked: left as it is, neither enabled nor started"
     say "  (to use Bluetooth: sudo systemctl unmask bluetooth.service, then run this again;"
     say "  to switch it off for good: docs/bluetooth-sensors.md, part 7, way 3)"
+  elif [ "$enabled" = masked-runtime ]; then
+    # The same, masked until the next boot (systemctl mask --runtime).
+    say "  bluetooth.service is masked until the next boot: left as it is, neither enabled nor started"
+    say "  (to use Bluetooth: sudo systemctl unmask --runtime bluetooth.service, or reboot,"
+    say "  then run this again)"
   else
     if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
       say "  bluetooth.service: enabled"

@@ -436,8 +436,11 @@ class Provisioning:
             f'  show) cat "{state}/execstart" 2>/dev/null ;;\n'
             f'  *) echo "systemctl $*" >> "{self.record}"\n'
             '     case "$1" in\n'
-            # systemctl enable refuses a masked unit, and so fails the step under set -e.
-            f'       enable) [ "$(cat "{state}/enabled" 2>/dev/null)" = masked ] && exit 1\n'
+            # systemctl enable refuses a masked unit (masked or masked-runtime), and so fails the
+            # step under set -e.
+            f'       enable) case "$(cat "{state}/enabled" 2>/dev/null)" in\n'
+            "                 masked*) exit 1 ;;\n"
+            "               esac\n"
             f'               echo enabled > "{state}/enabled" ;;\n'
             f'       restart) echo active > "{state}/active" ;;\n'
             "     esac ;;\n"
@@ -621,6 +624,27 @@ def test_a_masked_bluetooth_service_is_left_masked_and_provisioning_goes_on(prov
 
         assert calls == []
         assert "  bluetooth.service is masked: left as it is, neither enabled nor started" in output
+        assert output[-1] == '  (docs/bluetooth-sensors.md, "Bluetooth for Home Assistant")'
+
+
+def test_a_service_masked_until_the_next_boot_is_left_masked_too(provisioning, host):
+    """``systemctl mask --runtime`` makes ``is-enabled`` say ``masked-runtime``, and enable fails
+    on it as on ``masked``."""
+    host.adapter("hci0")
+    provisioning.run(asked=True)
+    (host.state / "enabled").write_text("masked-runtime\n")
+    (host.state / "active").write_text("inactive\n")
+
+    for asked in (False, True):
+        output, calls = provisioning.run(asked=asked)
+
+        assert calls == []
+        assert (
+            "  bluetooth.service is masked until the next boot: left as it is, neither enabled "
+            "nor started" in output
+        )
+        hint = "  (to use Bluetooth: sudo systemctl unmask --runtime bluetooth.service, or reboot,"
+        assert hint in output
         assert output[-1] == '  (docs/bluetooth-sensors.md, "Bluetooth for Home Assistant")'
 
 
