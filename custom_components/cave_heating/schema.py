@@ -20,6 +20,7 @@ import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .insights import InsightsConfig
+from .preheat import PreheatConfig, parse_heat_hours
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
 from .window_reminder import OtherRoom, WindowReminderConfig
 
@@ -60,6 +61,9 @@ class Timing:
     outdoor_stale: timedelta = timedelta(hours=3)
     # Concept section 5.8: the length of the insights' day.
     insights_day: timedelta = timedelta(hours=24)
+    # Concept section 5.9: how often the controller evaluates while a comfort start lies within
+    # max_lead (P2).
+    preheat_check: timedelta = timedelta(minutes=5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +411,8 @@ _TIMING_DEFAULTS: Final = Timing()
 _SUMMER_DAY_MIN: Final = timedelta(seconds=30)
 # The timing values that are the length of a day (concept sections 5.7 and 5.8).
 _DAY_LENGTHS: Final = ("summer_day", "insights_day")
+# The shortest preheat_check (concept section 5.9, P2).
+_PREHEAT_CHECK_MIN: Final = timedelta(seconds=10)
 _TIMING_COUNTS: Final = {
     "resend_attempts": 0,
     "command_budget_per_hour": 1,
@@ -451,6 +457,12 @@ def _timing(err: _Collector, value: object) -> Timing:
                 err.add(
                     path,
                     f"must be at least {_SUMMER_DAY_MIN.seconds} seconds, but is {_describe(raw)}",
+                )
+            elif name == "preheat_check" and duration is not None and duration < _PREHEAT_CHECK_MIN:
+                err.add(
+                    path,
+                    f"must be at least {_PREHEAT_CHECK_MIN.seconds} seconds, but is "
+                    f"{_describe(raw)}",
                 )
             elif duration is not None:
                 values[name] = duration

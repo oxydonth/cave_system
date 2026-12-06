@@ -73,7 +73,8 @@
               "override": "Manuell",
               "room_off": "Raum aus",
               "summer": "Sommer",
-              "window": "Fenster offen"
+              "window": "Fenster offen",
+              "preheat": "Vorheizen"
             }
           }
         }
@@ -131,7 +132,8 @@
           "override": "Manuell",
           "room_off": "Raum aus",
           "summer": "Sommer",
-          "window": "Fenster offen"
+          "window": "Fenster offen",
+          "preheat": "Vorheizen"
         }
       },
       "season": {
@@ -191,6 +193,77 @@
             "name": "Tage"
           }
         }
+      },
+      "preheat": {
+        "name": "Vorheizen",
+        "state": {
+          "learning": "Lernt",
+          "doubtful": "Unsicher",
+          "waiting": "Wartet",
+          "planned": "Geplant",
+          "preheating": "Heizt vor",
+          "off": "Aus (zeigt nur)"
+        },
+        "state_attributes": {
+          "basis": {
+            "name": "Gemessen mit",
+            "state": {
+              "room_sensor": "Raumsensor",
+              "thermostats": "Thermostaten"
+            }
+          },
+          "samples": {
+            "name": "Genutzte Aufheizvorgänge"
+          },
+          "minutes_per_kelvin": {
+            "name": "Minuten pro Kelvin"
+          },
+          "reach_level": {
+            "name": "Erreichte Temperatur"
+          },
+          "no_heat": {
+            "name": "Keine Wärme"
+          },
+          "earliest_start": {
+            "name": "Frühester sinnvoller Start"
+          },
+          "next_comfort": {
+            "name": "Nächster Komfortbeginn"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "lead": {
+            "name": "Vorlauf"
+          },
+          "because": {
+            "name": "Weil",
+            "state": {
+              "scatter": "Aufheizvorgänge streuen",
+              "not_reached": "Nicht erreicht",
+              "late": "Zu spät",
+              "low_level": "Bleibt zu kühl",
+              "warm": "Schon warm",
+              "away": "Abwesend",
+              "summer": "Sommer",
+              "room_off": "Raum aus",
+              "hand": "Handeinstellung",
+              "heat_hours": "Außerhalb der Heizzeit",
+              "no_heat": "Noch keine Wärme",
+              "no_temperature": "Keine Temperatur",
+              "basis": "Andere Temperatur",
+              "no_room_sensor": "Kein Raumsensor"
+            }
+          },
+          "warmups": {
+            "name": "Aufheizvorgänge"
+          }
+        }
+      }
+    },
+    "switch": {
+      "preheat": {
+        "name": "Vorheizen"
       }
     },
     "switch": {

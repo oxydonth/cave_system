@@ -639,7 +639,6 @@ class Preheat:
         self.home_next: date | None = None  # the home's next probe after one rose in time
         self.home_next_basis: date | None = None  # the newest last_shown it was set against
         self.home_probed_on: date | None = None
-        self.home_told: dict[str, int] = {}
         self.started = True  # False while Home Assistant is still starting
         self._notes: list[Notification] = []
         self._no_heat_due = False
@@ -1371,26 +1370,26 @@ class Preheat:
         start = down5(minute_of_day(comfort_start - self.config.max_lead, self.zone))
         reaches = rel(arrival, minute_of_day(comfort_start, self.zone)) >= 0
         own = room.own
+        if reaches and (own is None or own.long_end is None):
+            # One morning with an end at or after the comfort start: the room's no-heat time
+            # stays as it was, or none applies, until a second morning shows one.
+            if own is None:
+                room.own = NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
+            else:
+                own.long_end = arrival
+            return
         if own is None:
             own = room.own = NoHeat(start, None, today, today + PROBE_EVERY)
-        new_end = own.end
-        if not reaches:
-            new_end, own.long_end = arrival, None
-        elif own.long_end is not None:
-            new_end, own.long_end = arrival, None  # the second morning that shows one
-        else:
-            own.long_end = arrival  # one morning: nothing changes yet
+        own.end, own.long_end = arrival, None
         if rel(start, own.start) < 0:
             own.start = start
-        own.end = new_end
         own.last_shown = today
         own.probe_due = today + PROBE_EVERY
-        if own.end is not None:
-            for sample in list(room.samples):
-                minute = minute_of_day(sample.start, self.zone)
-                if sample.preheat and inside(minute, own.start, own.end):
-                    sample.result = Result.NO_HEAT
-                    room.samples.remove(sample)
+        for sample in list(room.samples):
+            minute = minute_of_day(sample.start, self.zone)
+            if sample.preheat and inside(minute, own.start, own.end):
+                sample.result = Result.NO_HEAT
+                room.samples.remove(sample)
         self._no_heat_due = True
 
     def _proof(self, room: RoomPreheat, warmup: Warmup, usual: float, today: date) -> None:
@@ -1640,6 +1639,32 @@ class Preheat:
         }
 
     # --- Persistence (P11) ----------------------------------------------------------------------
+
+    def mark(self) -> tuple[Any, ...]:
+        """Changes whenever something the state file has to keep at once changes: the switch, a
+        warm-up that begins or ends, a completed day, a pre-heat that starts or ends, a hold, a
+        probe, a notification. The running day's counting changes it not: the runtime keeps that
+        at its hourly checkpoints, as the insights' figures (P11)."""
+        return (
+            self.switch_on,
+            len(self.proofs),
+            self.home_next,
+            self.home_probed_on,
+            tuple(
+                (
+                    room_id,
+                    room.revision,
+                    room.running.start if room.running else None,
+                    (room.run.comfort_start, room.run.started) if room.run else None,
+                    room.held_for,
+                    room.own.probed_on if room.own else None,
+                    room.told_end,
+                    room.ready_told,
+                    room.doubt_told,
+                )
+                for room_id, room in self.rooms.items()
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """For the state file."""

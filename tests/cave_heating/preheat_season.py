@@ -71,6 +71,18 @@ FED: Final = TestRoom(MinuteRoom("fed", regulates_on="air"), Basis.ROOM_SENSOR)
 FRITZ_SENSOR: Final = TestRoom(MinuteRoom("fritz_sensor"), Basis.ROOM_SENSOR)
 FRITZ_ALONE: Final = TestRoom(MinuteRoom("fritz_alone"), Basis.THERMOSTATS)
 HOME_ROOMS: Final = (FED, FRITZ_SENSOR, FRITZ_ALONE)
+# Days (from 0) of the acceptance's windows, and of the fourth room's stuck radiator.
+WINDOW_DAYS: Final = frozenset({12, 17, 22})
+STUCK_DAYS: Final = (20, 21)
+STUCK_UNTIL: Final = time(6, 40)
+
+
+def faulty(healthy: bool = False) -> TestRoom:
+    """A fourth room like the FRITZ! room with a room sensor, whose radiator gives no heat until
+    06:40 on two mornings in a row (a stuck valve pin), or the same room healthy."""
+    stuck = {} if healthy else {FIRST + timedelta(days=day): STUCK_UNTIL for day in STUCK_DAYS}
+    return TestRoom(MinuteRoom("faulty", no_heat_until=stuck), Basis.ROOM_SENSOR)
+
 
 type Mode = Literal["preheat", "plain", "forced"]
 
@@ -104,6 +116,7 @@ class Morning:
     result: str | None = None  # what the morning's warm-up became
     no_heat: tuple[str, ...] = ()  # the no-heat times that applied as the day began
     heats_from: int | None = None
+    own: tuple[int, int] | None = None  # the room's own no-heat time as it applied
     scatter: float | None = None
     rate: float | None = None
 
@@ -172,6 +185,7 @@ def run(scenario: Scenario) -> Outcome:
                     preheat.threshold(learner, COMFORT),
                     no_heat=tuple(preheat.no_heat_shown(room.id, day)),
                     heats_from=preheat.heats_from(learner, day),
+                    own=preheat.own_time(learner),
                     scatter=model.scatter if model.rate is not None else None,
                     rate=model.rate,
                 )

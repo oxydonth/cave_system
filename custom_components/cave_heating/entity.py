@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
@@ -53,7 +54,12 @@ class CaveEntity(Entity):
     async def async_added_to_hass(self) -> None:
         """Follow the controller."""
         await super().async_added_to_hass()
-        self.async_on_remove(self.runtime.async_add_listener(self.async_write_ha_state))
+        self.async_on_remove(self.runtime.async_add_listener(self._on_evaluated))
+
+    @callback
+    def _on_evaluated(self) -> None:
+        """After every evaluation: write the state."""
+        self.async_write_ha_state()
 
 
 class HomeEntity(CaveEntity):
