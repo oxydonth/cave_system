@@ -6,8 +6,10 @@ nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
 
 1. Reads who holds the lock of concept section 4.5, without taking it (``held_by``): while a
    command is at work (an update switching, a restore, a backup), the stack may be stopped on
-   purpose, so the watch says nothing and starts counting afresh afterwards. It never takes the
-   lock, so a nightly update that starts at the same moment is not refused because of it.
+   purpose, so the watch says nothing and skips the run. The count of an incident it saw before
+   goes on: a holder of a moment (the hourly release check) delays an alert by the one run it
+   skipped, not by another fifteen minutes. It never takes the lock, so a nightly update that
+   starts at the same moment is not refused because of it.
 2. Decides whether there is an incident: an update that was interrupted, a restore that stopped
    half-way, or the stack not healthy or stopped. A stack that is stopped on purpose is none:
    after ``cave down``, after a restore or ``--undo`` with ``--no-start``, and before the first
@@ -154,7 +156,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
     holder = held_by(ctx.paths.lock_file)
     if holder is not None:
-        memory.since = None
+        # The run is skipped; ``since`` stays, so the count goes on (1. above).
         ctx.say(f"{holder} is at work: nothing to say until it has finished.")
         return _done(ctx, memory, unwritable)
 

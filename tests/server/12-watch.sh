@@ -36,6 +36,23 @@ alert_delay() {
   echo $((arrived - incident_started))
 }
 
+# The runs of the watch since the incident started that found the lock held (the hourly release
+# check runs at :00 plus up to 5 minutes, and the part may span an hour's start): each is skipped,
+# and the incident's count goes on.
+skipped_runs() {
+  vm "sudo journalctl -u cave-watch.service --since @${incident_started} --no-pager -o cat" |
+    grep -c ' is at work: nothing to say until it has finished\.$' || true
+}
+
+# The latest the alert may arrive after the stop: 20 minutes and the timer's accuracy, and five
+# minutes more if the run at which it was due was skipped.
+latest_alert() {
+  local skipped
+  skipped=$(skipped_runs)
+  echo "runs skipped while the lock was held: ${skipped}" >&2
+  [ "${skipped}" -eq 0 ] && echo 1260 || echo 1560
+}
+
 # within LOW HIGH COMMAND...: the command prints a number from LOW to HIGH.
 within() {
   local low=$1 high=$2 got
@@ -111,14 +128,16 @@ check "the public repository clones over HTTPS without a key, as the service use
 check "and root fetches from it as the service user (6.1)" \
   lacks '/root|[Pp]ermission denied' vm 'sudo runuser -u cave -- git -C /tmp/public-clone fetch --dry-run 2>&1'
 
-step "wait for the watch's alert (at most 22 minutes)" \
-  wait_until 1320 15 alert_count_is "$((alerts_before + 1))"
-check "the alert arrived 15 to 20 minutes (plus the timer's accuracy) after the stop" \
-  within 900 1260 alert_delay
+step "wait for the watch's alert (at most 27 minutes: 22, and a run skipped while the lock was held)" \
+  wait_until 1620 15 alert_count_is "$((alerts_before + 1))"
+check "the alert arrived 15 to 20 minutes (plus the timer's accuracy) after the stop, or a run later if the run at which it was due found the lock held" \
+  within 900 "$(latest_alert)" alert_delay
 check "its title: the stack is not healthy" \
   equals "cave-server: the stack is not healthy (token: true)" alert_titles_after "${alerts_before}"
+# Twenty minutes when the hourly release check held the lock at the run that was due: the watch
+# skips that run and keeps its count, and alerts at the next.
 check "its body says what happened, in fixed words" \
-  contains '^The stack runs, but it is not healthy\. This has lasted 1[5-9] minutes, since [0-9]{2}:[0-9]{2} UTC\.$' \
+  contains '^The stack runs, but it is not healthy\. This has lasted (1[5-9]|20) minutes, since [0-9]{2}:[0-9]{2} UTC\.$' \
   last_alert_body
 check "and otherwise only the server, the command and the stack's state" \
   equals "$(printf '%s\n' "" "Server: cave-server" "Command: cave watch" \

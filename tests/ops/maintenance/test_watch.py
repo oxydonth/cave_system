@@ -279,6 +279,22 @@ def test_nothing_is_said_while_a_command_holds_the_lock(server, receiver, watch,
     assert headlines(receiver) == ["the stack is stopped"]
 
 
+def test_a_moment_of_the_lock_held_skips_one_run_and_keeps_the_count(server, receiver, watch, ctx):
+    """The hourly release check holds the lock for seconds. A run of the watch that falls into
+    them says nothing, and the incident it was counting keeps its start: the alert comes at the
+    next run, not fifteen minutes after it."""
+    server.stack.running = None
+    every_five_minutes(watch, 0, 10)
+    with Lock(ctx.paths.lock_file, "release check"):
+        result = watch(15)  # the run at which the alert was due
+    assert "`cave release check`" in result.out
+    assert receiver.received == []
+
+    watch(20)
+    assert headlines(receiver) == ["the stack is stopped"]
+    assert "This has lasted 20 minutes, since 08:00 UTC." in receiver.received[0].body
+
+
 def test_an_update_starting_while_the_watch_reads_the_lock_is_not_refused(
     server, run_cave, ctx, clock, monkeypatch
 ):
