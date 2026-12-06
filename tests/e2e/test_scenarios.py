@@ -831,6 +831,10 @@ def test_home_assistants_check_for_updates_writes_one_check_request(
         if state["entity_id"].startswith("update.")
     ]
     assert UPDATE in updates
+    # The server writes its times to the second: an answer taken in the same second as an
+    # earlier scenario's withdrawn install would count as older than it, and the summary would
+    # keep showing the withdrawal.
+    pause(home, 1, "a second after the scenario before")
     request = ask_until_written(
         home,
         update_files,

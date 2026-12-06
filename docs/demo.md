@@ -248,6 +248,11 @@ CAVE_E2E=demo CAVE_E2E_DEMO_DATA=DIR uv run pytest tests/e2e/test_scenarios.py -
 They change the demo as they go: the rooms' schedules are left switched on all week, and the
 FRITZ!Box's reporting delay is set back to none.
 
+The pipeline runs them in three parts side by side, each on a demo of its own:
+`CAVE_E2E_SHARD=K/N` keeps the K-th of N parts, which `tests/e2e/shard.py` balances by each
+scenario's measured time (its `SECONDS`, taken from the `--durations` list at the end of each
+part's job log). Every wait is printed with how long it took (`pytest -s`).
+
 ## The browser check
 
 Before the scenarios, the `e2e` job opens the demo's heating dashboard in a real browser

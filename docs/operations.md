@@ -1186,7 +1186,7 @@ gh run watch
 
 It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge.
 
-**How long it takes**: about as long as the pipeline's `e2e`, whose three jobs run side by side (about seven minutes while they were one job). On the runner
+**How long it takes**: about as long as the pipeline's `e2e`, whose four jobs run side by side: about 12 minutes in December 2026, set by the longest of the three parts of the scenarios (`tests/e2e/shard.py` balances them by their measured times). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
 stack check took about two minutes (x86-64: about one and a half). A runner is not a Raspberry Pi:
 on a Pi's processor and an SD card or USB disk the first start takes several minutes
