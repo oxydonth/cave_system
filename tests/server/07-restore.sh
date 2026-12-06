@@ -168,9 +168,10 @@ check "every path from before the half-way restore is there again" \
 check "Home Assistant's configuration entries are those from before" \
   equals "${entries_before}" config_entries
 # The restore's alert was about the stack and went out while it was stopped, so it counts as the
-# incident's alert: the watch's next run (every five minutes) sends the all-clear.
-check "the watch sends the all-clear at its next run" \
-  wait_until 360 10 alert_count_is "$((alerts_before + 4))"
+# incident's alert: the watch's next run sends the all-clear. The run is started as its timer
+# starts it, rather than waited for (up to five minutes); the part "watch" shows the timer's runs.
+step "the watch's next run, started as its timer starts it" vm 'sudo systemctl start cave-watch.service'
+check "the watch sends the all-clear" wait_until 30 2 alert_count_is "$((alerts_before + 4))"
 check "the alerts of this part: restore stopped half-way, no backup twice, healthy again" \
   equals "$(printf '%s\n' "cave-server: restore stopped half-way (token: true)" \
     "cave-server: no backup: a restore is unfinished (token: true)" \
