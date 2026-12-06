@@ -50,7 +50,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     try:
         scenarios = [item for item in items if item.path.name == "test_scenarios.py"]
-        _, dropped = shard.select(scenarios, spec)
+        _, dropped = shard.select(
+            scenarios,
+            spec,
+            weight=lambda item: shard.seconds(item.name),
+            head_start=shard.LAST_PART_HEAD_START,
+        )
     except ValueError as error:
         raise pytest.UsageError(str(error)) from error
     if dropped:
@@ -240,12 +245,15 @@ def stack(e2e_stack: str) -> Stack:
 
 def _wait_until(condition: Callable[[], Any], what: str, timeout: float = 60.0) -> Any:
     """Poll ``condition`` until it is truthy; fail naming ``what`` after ``timeout`` seconds."""
-    deadline = time.monotonic() + timeout
+    start = time.monotonic()
+    deadline = start + timeout
     last: object = None
     while True:
         try:
             result = condition()
             if result:
+                # The job log shows where a scenario's time goes.
+                print(f"[{time.monotonic() - start:6.1f} s] {what}", flush=True)  # noqa: T201
                 return result
         except Exception as error:
             last = error

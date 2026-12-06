@@ -7,9 +7,9 @@ name: CI
 #   lint   static checks, the version check, the document check, the provision-host dry run, and
 #          which kind of change this is (below)
 #   test   the test suite on Python 3.14 and 3.11, the device matrix, hassfest
-#   e2e    e2e.yml, everything with containers, in three jobs side by side: the stack check
+#   e2e    e2e.yml, everything with containers, in four jobs side by side: the stack check
 #          (.github/actions/stack), the simulator check (.github/actions/sim) and first-run setup
-#          in one; the scenarios on the demo in two halves, one of them with the dashboard in a
+#          in one; the scenarios on the demo in three parts, one of them with the dashboard in a
 #          browser
 #
 # A check with many steps lives in its own file and runs as a step of the job that has what it

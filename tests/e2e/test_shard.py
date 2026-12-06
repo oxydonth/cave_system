@@ -1,30 +1,86 @@
-"""The scenarios in parts (``shard.py``): together the parts are every scenario, each once."""
+"""The scenarios in parts (``shard.py``): together the parts are every scenario, each once, and
+the parts take about equally long."""
 
 from __future__ import annotations
 
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.e2e import shard
 
 REPO = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("count", [1, 2, 5, 12, 13])
-@pytest.mark.parametrize("parts", [1, 2, 3])
-def test_the_parts_are_every_item_once_in_order(count, parts):
-    items = list(range(count))
+def parts_of(items, parts, weight=lambda _: 1.0, head_start=0.0):
+    return [
+        shard.select(items, f"{part}/{parts}", weight, head_start)[0]
+        for part in range(1, parts + 1)
+    ]
 
-    chosen = [shard.select(items, f"{part}/{parts}")[0] for part in range(1, parts + 1)]
+
+@pytest.mark.parametrize("head_start", [0.0, 60.0])
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("count", [1, 2, 5, 12, 13])
+@pytest.mark.parametrize("parts", [1, 2, 3, 4])
+def test_the_parts_are_every_item_once_in_order(count, parts, weighted, head_start):
+    items = list(range(count))
+    times = [random.Random(count).randint(1, 900) if weighted else 1 for _ in items]
+
+    chosen = parts_of(items, parts, times.__getitem__, head_start)
 
     assert sorted(item for kept in chosen for item in kept) == items
     assert all(kept == sorted(kept) for kept in chosen)
     for part, kept in enumerate(chosen, start=1):
-        assert shard.select(items, f"{part}/{parts}")[1] == [i for i in items if i not in kept]
+        dropped = shard.select(items, f"{part}/{parts}", times.__getitem__, head_start)[1]
+        assert dropped == [i for i in items if i not in kept]
+
+
+@pytest.mark.parametrize("parts", [2, 3])
+def test_equal_times_make_every_nth_item_a_part(parts):
+    items = list(range(11))
+
+    assert parts_of(items, parts) == [items[k::parts] for k in range(parts)]
+
+
+def test_a_long_item_gets_a_part_to_itself():
+    items = ["long", "a", "b", "c", "d", "e"]
+    times = {"long": 100, "a": 20, "b": 20, "c": 20, "d": 20, "e": 20}
+
+    assert parts_of(items, 2, times.__getitem__) == [["long"], ["a", "b", "c", "d", "e"]]
+    # Every other item would have put "long" with two others: 140 against 60.
+    assert parts_of(items, 2) == [["long", "b", "d"], ["a", "c", "e"]]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_no_part_takes_much_longer_than_an_even_share(seed):
+    """The longest part is at most the even share plus the longest item (in fact far less)."""
+    rng = random.Random(seed)
+    times = [rng.randint(1, 900) for _ in range(rng.randint(10, 40))]
+    items = list(range(len(times)))
+    for parts in (2, 3, 4):
+        loads = [sum(times[i] for i in kept) for kept in parts_of(items, parts, times.__getitem__)]
+        assert max(loads) <= sum(times) / parts + max(times)
+
+
+def test_the_head_start_makes_the_last_part_lighter():
+    items = list(range(8))
+
+    without, with_head_start = parts_of(items, 2), parts_of(items, 2, head_start=2.5)
+
+    assert [len(kept) for kept in without] == [4, 4]
+    assert [len(kept) for kept in with_head_start] == [5, 3]
+
+
+def test_a_scenario_without_a_measured_time_counts_the_default():
+    assert shard.seconds("test_nobody_wrote_yet") == shard.DEFAULT_SECONDS
+    name, measured = next(iter(shard.SECONDS.items()))
+    assert shard.seconds(name) == measured
 
 
 @pytest.mark.parametrize("spec", ["", "2", "0/2", "3/2", "1/0", "a/b", "1/2/3"])
@@ -62,13 +118,35 @@ def collected(spec: str | None) -> list[str]:
     return [line for line in done.stdout.splitlines() if "::test_" in line]
 
 
-def test_the_pipelines_two_parts_collect_every_scenario_once():
-    everything = collected(None)
-    first, second = collected("1/2"), collected("2/2")
+def pipeline_parts() -> int:
+    """How many parts e2e.yml's job `demo` runs, and that its CAVE_E2E_SHARD says so."""
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "e2e.yml").read_text())
+    demo = workflow["jobs"]["demo"]
+    parts = [entry["part"] for entry in demo["strategy"]["matrix"]["include"]]
+    assert parts == list(range(1, len(parts) + 1))
+    shard_step = next(step for step in demo["steps"] if shard.VARIABLE in step.get("env", {}))
+    assert shard_step["env"][shard.VARIABLE] == "${{ matrix.part }}/${{ strategy.job-total }}"
+    # The head start is the dashboard's, which runs in the last part only.
+    assert [entry["dashboard"] for entry in demo["strategy"]["matrix"]["include"]] == [
+        part == len(parts) for part in parts
+    ]
+    return len(parts)
 
-    assert len(everything) > 2
-    assert first
-    assert second
-    assert sorted(first + second) == sorted(everything)
-    assert not set(first) & set(second)
-    assert first == [test for test in everything if test in first]
+
+def test_the_pipelines_parts_collect_every_scenario_once():
+    everything = collected(None)
+    parts = pipeline_parts()
+    chosen = [collected(f"{part}/{parts}") for part in range(1, parts + 1)]
+
+    assert len(everything) > parts
+    assert all(chosen)
+    assert sorted(test for kept in chosen for test in kept) == sorted(everything)
+    for kept in chosen:
+        assert kept == [test for test in everything if test in kept]
+
+
+def test_every_measured_time_names_a_scenario():
+    """A scenario renamed or removed leaves no stale time behind."""
+    names = {test.split("::", 1)[1] for test in collected(None)}
+
+    assert set(shard.SECONDS) <= names

@@ -1,19 +1,73 @@
 """The scenarios in parts that run side by side, each on its own demo (``CAVE_E2E_SHARD``).
 
 The pipeline runs the scenarios of ``test_scenarios.py`` in parallel jobs, each with a demo of its
-own (``e2e.yml``). ``CAVE_E2E_SHARD=K/N`` keeps the K-th of N parts: every N-th scenario, starting
-with the K-th, in the order written. Each scenario leaves the home as it found it, so any part of
-them runs as well as all of them; together the N parts are every scenario, each exactly once,
-including those added later, without a list to keep up to date. Without the variable every
-scenario runs.
+own (``e2e.yml``). ``CAVE_E2E_SHARD=K/N`` keeps the K-th of N parts. The pipeline waits for the
+longest part, so the parts are balanced by how long each scenario takes (``SECONDS``): the
+longest scenario first, each to the part with the least time so far. The last part starts with
+``LAST_PART_HEAD_START``, the dashboard check that runs before its scenarios. Within a part the
+scenarios keep the order written.
+
+Each scenario leaves the home as it found it, so any part of them runs as well as all of them;
+together the N parts are every scenario, each exactly once, including those added later, without
+a list to keep up to date: a scenario that ``SECONDS`` does not name counts ``DEFAULT_SECONDS``.
+(With equal times and no head start the parts would be every N-th scenario, as they were
+until December 2026.) Without the variable every scenario runs.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Final
 
 VARIABLE = "CAVE_E2E_SHARD"
+
+# How long each scenario takes on GitHub's x86-64 runner, in whole seconds, its setup included:
+# the list of durations at the end of each part's job log (pytest --durations), rounded; for a
+# scenario whose time varies, about the mean (the summer mode's depend on where in a demo day
+# they start, the room model takes a step a minute). Measured in December 2026, in the runs
+# 47671592913, 47686013230, 47694059536 and 47695692932. A name missing here, or a time that no
+# longer fits, only unbalances the parts; tests/e2e/test_shard.py fails for a name that is no
+# scenario.
+SECONDS: Final[dict[str, float]] = {
+    "test_the_demo_starts_with_both_families_under_control": 5,
+    "test_schedule_moves_rooms_between_comfort_and_eco": 3,
+    "test_an_open_window_pauses_the_room_and_closing_it_resumes": 9,
+    "test_away_sets_back_every_room_and_coming_home_restores_them": 8,
+    "test_boost_heats_for_its_duration_and_then_ends": 16,
+    "test_the_room_sensor_feeds_the_thermostats": 1,
+    "test_a_slow_fritz_thermostat_is_waited_for_not_resent_to": 42,
+    "test_a_dial_turned_on_a_thermostat_becomes_the_rooms_override": 11,
+    "test_a_zigbee_thermostat_that_goes_offline_is_brought_in_line_when_it_returns": 4,
+    "test_a_fritz_thermostat_that_goes_offline_is_brought_in_line_when_it_returns": 13,
+    "test_the_demos_garage_door_opens_through_home_assistant": 20,
+    "test_the_demos_portasplit_cools_the_bedroom_through_home_assistant": 17,
+    "test_the_arrival_rule_opens_once_and_not_twice": 153,
+    "test_a_restart_of_home_assistant_sends_no_impulse[closed]": 31,
+    "test_a_restart_of_home_assistant_sends_no_impulse[open]": 52,
+    # The release file is read every 30 seconds: the first scenario of the update in a part waits
+    # up to that long for it; half of it is counted here, half with the install. A check is
+    # asked for at most once a minute: after the check for updates in the same part, the user
+    # who is not an administrator waits most of a minute, otherwise not at all.
+    "test_the_update_entry_shows_the_servers_release_file": 15,
+    "test_an_install_that_nobody_takes_ends_after_60_seconds": 65,
+    "test_home_assistants_check_for_updates_writes_one_check_request": 5,
+    "test_a_user_who_is_not_an_administrator_may_check_but_not_install": 25,
+    "test_home_assistant_cannot_make_a_device_node": 1,
+    "test_readings_from_the_dashboard_and_the_notification_change_the_costs": 1,
+    "test_the_estimate_and_the_calculator_on_the_demo": 1,
+    "test_the_allocator_received_by_radio_reaches_the_costs": 2,
+    "test_the_cooling_costs_on_the_demo": 1,
+    "test_a_warm_spell_switches_the_heating_off_across_a_restart_and_a_cold_one_back_on": 258,
+    "test_a_missing_outdoor_temperature_switches_nothing_off_and_a_hand_off_survives_the_cold": 280,
+    "test_a_window_opened_in_the_living_room_shows_as_minutes_open": 196,
+    "test_the_demos_air_conditioner_is_cooled_by_the_rules": 268,
+    "test_a_restart_of_home_assistant_sends_nothing_to_a_cooling_unit": 61,
+}
+# A scenario not measured yet: about what a scenario that waits for a rule's time takes.
+DEFAULT_SECONDS: Final = 30.0
+# The dashboard in a browser, before the scenarios of the last part (e2e.yml).
+LAST_PART_HEAD_START: Final = 60.0
 
 
 def parse(spec: str) -> tuple[int, int]:
@@ -27,9 +81,39 @@ def parse(spec: str) -> tuple[int, int]:
     return part, parts
 
 
-def select[T](items: Sequence[T], spec: str) -> tuple[list[T], list[T]]:
+def seconds(name: str) -> float:
+    """How long the scenario ``name`` (with its parameters, as pytest names it) takes."""
+    return SECONDS.get(name, DEFAULT_SECONDS)
+
+
+def plan[T](
+    items: Sequence[T], parts: int, weight: Callable[[T], float], head_start: float = 0.0
+) -> list[set[int]]:
+    """The indices of ``items`` in each of ``parts`` parts.
+
+    The longest item first (the earlier of two equal ones first), each to the part with the
+    least so far (the lower-numbered of two equal ones); the last part starts at ``head_start``.
+    """
+    loads = [0.0] * parts
+    loads[-1] = head_start
+    chosen: list[set[int]] = [set() for _ in range(parts)]
+    for index in sorted(range(len(items)), key=lambda i: -weight(items[i])):
+        part = min(range(parts), key=lambda p: loads[p])
+        chosen[part].add(index)
+        loads[part] += weight(items[index])
+    return chosen
+
+
+def select[T](
+    items: Sequence[T],
+    spec: str,
+    weight: Callable[[T], float] = lambda _: 1.0,
+    head_start: float = 0.0,
+) -> tuple[list[T], list[T]]:
     """The items of part ``spec`` and the others, each in the order given."""
     part, parts = parse(spec)
-    kept = [item for index, item in enumerate(items) if index % parts == part - 1]
-    dropped = [item for index, item in enumerate(items) if index % parts != part - 1]
-    return kept, dropped
+    kept = plan(items, parts, weight, head_start)[part - 1]
+    return (
+        [item for index, item in enumerate(items) if index in kept],
+        [item for index, item in enumerate(items) if index not in kept],
+    )
