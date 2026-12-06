@@ -747,12 +747,13 @@ def test_an_incident_is_alerted_at_the_fourth_run_whatever_the_timer_s_noise(
     assert headlines(receiver) == ["the stack is stopped"], "more than one alert for the incident"
 
 
-def test_a_third_run_late_by_more_than_the_tolerance_alerts_early_and_says_15_minutes(
+def test_a_run_that_finds_the_incident_750_s_old_alerts_early_and_says_15_minutes(
     server, run_cave, receiver, clock
 ):
-    """The price of TOLERANCE: a third run more than half an interval late (a suspend, a step of
-    the clock) finds the incident 750 s old, alerts then, 2.5 minutes early, and still says 15
-    minutes, the least an alert says, not the 10 that the nearest run would give."""
+    """The price of TOLERANCE: a run that finds the incident 750 s old, as a third run more
+    than half an interval late does (a suspend, a step of the clock), alerts, 2.5 minutes early,
+    and still says 15 minutes, the least an alert says, not the 10 that the nearest run would
+    give. A run at 749 s says nothing yet; here the alert comes at the run one second later."""
     server.stack.running = None
     base = clock.now + 100.0
 
