@@ -142,6 +142,22 @@ thermostat does not regulate on it. Some units made since 2025 are a defective v
 firmware's author no longer recommends buying it: read [bluetooth-sensors.md](bluetooth-sensors.md)
 before you order, which also says what it costs a server on Wi-Fi.
 
+## A Bluetooth window contact, for the window reminder
+
+The window reminder (concept section 5.10) tells your phone when a window stays open while it is
+cold. It needs a window contact on each window to be reminded of; the thermostats' own window
+detection cannot tell whether a window is still open. For a home without Zigbee, besides the
+FRITZ!Smart Control 350 (above), there is the **Shelly BLU Door/Window** (model SBDW-002C): a
+contact on a CR2032 cell that sends BTHome over Bluetooth, which Home Assistant receives through
+the server's Bluetooth of work package 36, as it receives the Bluetooth room sensors. So it needs
+that Bluetooth first ([bluetooth-sensors.md](bluetooth-sensors.md), parts 2 and 3), and a server
+within its range. It costs from €13.99 (white, 33 offers at heise Preisvergleich, read on
+6 December 2026). Buy one per window. The "BLU Door/Window Outdoor ZB" also speaks Zigbee and is
+a different device, which this system has not been checked with. Adding it is in
+[bluetooth-sensors.md](bluetooth-sensors.md#a-window-contact-the-shelly-blu-doorwindow); its range,
+its battery's life and how often it reports are on the
+[checklist](hardware-acceptance.md#87-the-window-contact-shelly-blu-doorwindow).
+
 ## Considered and not recommended
 
 Reviews of some of these are good. They are left out for the reasons below.
@@ -183,6 +199,7 @@ Adapters
 
 Sensors and coordinators
 - FRITZ!Smart Control [440](https://geizhals.de/fritz-fritz-smart-control-440-20003121-a3674305.html) and [350](https://geizhals.de/fritz-fritz-smart-control-350-fenstersensor-20003119-a3715575.html) prices at Geizhals, read on 5 December 2026 (the price update of 20:20: from €57.90, most offers €58–66, and from €36.99, most offers €37–50), and their requirements from AVM's manuals ([440](https://assets.avm.de/files/docs/fritzsmart/fritzsmart-control-440/fritzsmart-control-440_qig_de_DE.pdf); 350 in [a copy Amazon hosts](https://m.media-amazon.com/images/I/C132OwW8JRL.pdf)): a FRITZ!Box with DECT and FRITZ!OS 7.50 or later
+- Shelly BLU Door/Window prices at [heise Preisvergleich](https://preisvergleich.heise.de/?fs=shelly+blu+door), read on 6 December 2026 (white from €13.99 with 33 offers, brown from €14.00, black from €14.72; the "Outdoor ZB" from €17.22), and Shelly's [documentation of the device](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/dw) (the model SBDW-002C, what it sends) and of the [BLU devices' common features](https://shelly-api-docs.shelly.cloud/docs-ble/common) (beacon mode, encryption), read on the same day
 - [Sonoff SNZB-02P](https://www.berrybase.de/en/sonoff-snzb-02p-temperature-humidity-sensor-temperatur-luftfeuchte-sensor-zigbee-rund) and [SNZB-04P](https://www.berrybase.de/en/sonoff-snzb-04p-door-window-sensor-tuer-und-fensterkontakt-zigbee) at BerryBase
 - [Twelve Zigbee sensors tested](https://smarthome-assistant.info/12-zigbee-sensoren-im-test-marktfuehrer-im-vergleich/)
 - [Best Zigbee coordinators for Home Assistant 2026](https://smarthomescene.com/top-picks/best-zigbee-coordinators-for-home-assistant/)

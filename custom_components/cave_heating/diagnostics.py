@@ -1,7 +1,8 @@
 """Diagnostics download: the controller's state per room and thermostat.
 
 The file names entities only, and no credentials pass through the integration. Presence is
-redacted: the trackers' readings and since when nobody has been home say who is at home.
+redacted: the trackers' readings, since when nobody has been home and whether the window
+reminder's leaving message was sent for the present time away say who is at home.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from homeassistant.core import HomeAssistant
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry
 
-TO_REDACT = {"presence", "nobody_home_since", "occupied"}
+TO_REDACT = {"presence", "nobody_home_since", "occupied", "away_noted"}
 
 
 async def async_get_config_entry_diagnostics(

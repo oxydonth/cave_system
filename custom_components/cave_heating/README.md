@@ -58,10 +58,12 @@ rooms:
     name: Bad
     trvs:
       - entity: climate.bad_heizung
-    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights
+    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights or window_reminder
+    window_reminder: true       # optional; false leaves the room out of the window reminder
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
+window_reminder: {}             # optional; see "The window-open reminder" below
 timing: {}                      # optional; see below
 ```
 
@@ -81,7 +83,7 @@ timing: {}                      # optional; see below
 | `trvs[].slow` | `true` for the FRITZ!Box integration, else `false` | Slow thermostats get `confirm_timeout_slow`. |
 | `temperature_sensor`, `humidity_sensor` | none | Without a fresh room sensor (see `sensor_stale`) the room shows the average of its thermostats' readings and the feed stops. |
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
-| `window_detection` | none | Needs `insights`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
+| `window_detection` | none | Needs `insights` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, and that the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
@@ -95,6 +97,15 @@ timing: {}                      # optional; see below
 | `insights` | none | The heating insights (below): per room and day the hours it called for heat and had its windows open, and a weekly summary. Without it none of their entities, view or notification exists. Its keys: |
 | `insights.summary` | `true` | Whether the weekly summary is sent. |
 | `insights.summary_time` | `"08:00"` | When on Monday the summary of the week before is sent, local time, `"HH:MM"` in quotes. |
+| `window_reminder` | none | The window-open reminder (below): a notification when a window stays open while it is cold. Without it neither its switch nor any reminder exists, and the notification package's "Window left open" is as before. `{}` takes every default. Its keys: |
+| `window_reminder.delay` | `"00:20:00"` | The first reminder comes this long after the window was opened; 10 seconds to 4 hours. |
+| `window_reminder.repeat_every` | `"00:30:00"` | Each next reminder this long after the last one sent; 10 seconds to 4 hours. |
+| `window_reminder.repeats` | 2 | Reminders after the first, so at most 1 + `repeats` for one opening; a whole number from 0 to 5. |
+| `window_reminder.colder_than` | 15.0 | Reminders only while `sensor.cave_outdoor_temperature` is below this, in °C (-30 to 40), or has no value, or `outdoor_temperature` is not configured. |
+| `window_reminder.detection` | `false` | `true`: a room without `windows` is reminded, once, from its `window_detection`. |
+| `window_reminder.on_leaving` | `true` | One message when the home becomes away while a window is open. |
+| `window_reminder.other_rooms` | none | Rooms without a thermostat that get reminders and nothing else, each with `id` (as a room's, distinct from every room's and from each other's), `name` (for the messages) and `windows` (one entity or a list of `binary_sensor` or `input_boolean` entities named nowhere else in the file). |
+| `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
 in quotes, or a number of seconds.
@@ -172,6 +183,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
 | `sensor.cave_<room>_heat_call_time` | Only while `insights` is configured. Today's hours during which the room called for heat (device class `duration`, unit `h`, state class `total`, `last_reset` the start of today), to a tenth of an hour; unknown while nothing of today is known. Attributes `unknown_hours` (today's hours not known), `basis` (`thermostat` while a thermostat of the room reports what it does, else `temperature`) and `days` (the last 14 completed days, oldest first: `date`, `hours` or null when nothing of the day is known, `unknown_hours`). Named "Called for heat today" ("Wärme angefordert heute"). |
 | `sensor.cave_<room>_window_open_time` | Only while `insights` is configured and the room has `windows` or `window_detection`. Today's hours with a window open, as above; attribute `sources` (the entities counted) instead of `basis`. Named "Windows open today" ("Fenster offen heute"). |
+| `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder and no leaving message. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 ## Services
@@ -190,7 +202,8 @@ Setting a temperature or preset, or boosting, is refused with a message while th
 ## Repair notices
 
 `applied_file_missing`, `applied_file_invalid` (at start-up), `reload_invalid` (on reload),
-`missing_<room>_<entity>` for an entity named in the file that Home Assistant does not have, and
+`missing_<room>_<entity>` for an entity named in the file that Home Assistant does not have
+(for a contact of an entry of the window reminder's `other_rooms`, `<room>` is that entry's id), and
 `unresponsive_<entity>` for a thermostat that does not confirm its commands, or that kept differing
 from what is wanted for `budget_exhausted_hours`.
 
@@ -323,6 +336,88 @@ often, not how long. The state is rounded to a tenth of an hour and updated ever
 day's change in the statistics can differ from its figure in `days` by a few minutes; `days` is
 the figure.
 
+## The window-open reminder
+
+Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
+
+- **Which rooms** (W1): each room with `windows` reads them. A room without `windows` reads its
+  `window_detection` only with `detection: true`. A room with `window_reminder: false`, or with
+  neither, gets no reminder. Each entry of `other_rooms`, a room without a thermostat, reads its
+  `windows` and gets reminders and nothing else: no entity, no window pause, no card. A contact
+  named there that Home Assistant does not have, a typo or a renamed device, gets the repair
+  notice "Badezimmer: binary_sensor.… does not exist" under **Settings**, **Repairs**, as a
+  room's entity does (see "Repair notices"), because such a room has no problem sensor to tell
+  of it.
+- **An opening** (W2) begins when a contact of the room turns `on` while none was, and ends when
+  all are `off`. While none is `on` and one is unavailable, unknown or missing, the window is not
+  known and the opening goes on, so a contact that drops out for a minute is still one opening;
+  a reminder that falls due meanwhile waits for a contact to be `on` again. The times count from
+  the contact, not from the window pause. With several contacts in a room, one that stays
+  unavailable or missing keeps the opening going after the others are closed: when one is opened
+  again, even hours later, it is the same opening, so the reminder that was due comes at once,
+  with the time since the first opening ("open for 9 hours and 59 minutes, since 07:13"), and
+  counts towards the same three. A contact that does not exist is reported as below.
+- **Reminders** (W3): the first `delay` after the opening began, each next one `repeat_every`
+  after the last one sent, at most 1 + `repeats` (with the defaults at 20, 50 and 80 minutes);
+  the last says so. Then nothing until the window has been closed and opened again. Closing it
+  removes the notification from the UI and pushes nothing.
+- **From the thermostat's detection** (W4, W4a), only with `detection: true`: one reminder,
+  `delay` after the detection began, which asks rather than states, because the detection cannot
+  tell whether the window is still open. It is not sent when the room's fresh
+  `temperature_sensor` reads at least 0.5 K above its lowest since the detection began (the room
+  warms again, so its window is closed). It stays in the UI until it is dismissed.
+- **Only when it matters** (W5): not while the outdoor temperature is `colder_than` or warmer
+  (without `outdoor_temperature`, or while it has no value, every day counts as cold), not while
+  the home mode is `off`, not while the room is switched `off`, not while
+  `switch.cave_window_reminder` is off. A reminder from contacts that falls due meanwhile waits
+  and goes out at once when nothing holds it any more and the window is still open; it is not
+  counted until it is sent. One from the detection is dropped.
+- **Leaving** (W6): presence changes no reminder. When the home becomes away, one message names
+  every room with a contact `on` now whose reminders W5 lets through (`on_leaving`).
+- **Restarts** (W7, W9): the openings, the reminders sent and when the next is due are kept in
+  the state file. At the start a kept opening goes on while a contact is `on`; a contact `on`
+  without one begins an opening at the start, whose text says "since at least". The last reminder
+  of each opening is shown again in the UI, without a push. A reminder that fell due while Home
+  Assistant was stopped goes out once at the start, if the window is open and W5 lets it through.
+- **It changes nothing** (W11): no command to a thermostat, no change of a room, mode or
+  schedule.
+
+**What it sends.** Through `script.cave_notify`, or as a persistent notification while that
+script does not exist, with the title "Window open", one notification per room with the id
+`cave_heating_window_<room id>` (each repeat replaces it in the UI and goes to the phone again),
+and the leaving message with the id `cave_heating_windows_away`. The texts, with ", and it is
+3 °C outside" left out while there is no outdoor temperature:
+
+| When | Text |
+|---|---|
+| From contacts | `Bad: a window has been open for 20 minutes, since 07:12, and it is 3 °C outside. Close it once the room is aired.` |
+| The last | The same, ending `This is the last reminder until it has been closed.` |
+| An opening begun at a start | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
+| From the detection | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
+| On leaving | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
+
+A duration of an hour or more reads "1 hour and 20 minutes"; the temperature is rounded to a
+tenth.
+
+**"Window left open".** While `switch.cave_window_reminder` is on or off, the notification
+package's "Window left open" leaves out the rooms in its attribute `rooms`, so that a room with a
+contact is not told twice. While the switch is unavailable, or without `window_reminder`, it works
+as before for every room (W10).
+
+**Switching it off.** For everything, `switch.cave_window_reminder` on the dashboard or in the
+app; for one room, `window_reminder: false` in its entry, or its entry removed from
+`other_rooms`; for one long airing, the room switched `off`. A reminder that falls due while the
+room is off waits: when the room is switched on again and the window is still open, it goes out at
+once. Removing the block removes the switch and every reminder's notification, and brings back
+"Window left open" as it was.
+
+**What the detection can and cannot know.** A FRITZ! thermostat's "Open window detected" starts
+when the thermostat measures a fast fall in temperature, and ends when the window mode's time set
+in the FRITZ!Box is over, whether the window has been closed or not. A tilted window may never
+start it. So its reminder can only ask whether a window opened at 07:12 is still open. A window
+contact (`docs/bluetooth-sensors.md`, `docs/pairing.md`) tells when the window was closed, and
+under the room's `windows` it also makes the window pause exact.
+
 ## Restarts
 
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
@@ -331,7 +426,9 @@ presence entities' last readings, and for the summer mode the season and since w
 streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
 the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
 shown, the rest serve a summary sent late in its week) and
-the week last summarised, stored at the end of each day, every hour and when Home Assistant
-stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
+the week last summarised, and for the window reminder its switch, each room's opening, the
+reminders sent and the next one's time, each contact's last available state and whether the
+leaving message was sent, stored at the end of each day, every hour, on every change of the
+reminder and when Home Assistant stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
 should be.

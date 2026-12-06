@@ -262,7 +262,7 @@ def test_file_level_problems(data: Any, message: str) -> None:
             "known fields are: boost_duration, boost_temperature, comfort_temperature, "
             "eco_temperature, humidity_sensor, id, name, override_max, schedule, "
             "temperature_sensor, trvs, window_close_delay, window_detection, window_open_delay, "
-            "windows.",
+            "window_reminder, windows.",
         ),
         (
             _room(trvs=[]),
@@ -384,7 +384,7 @@ def test_room_problems_name_the_room_and_the_field(room: Any, message: str) -> N
             'Field "romos": is not a known field; the known fields '
             "are: away_delay, away_temperature, defaults, insights, outdoor_temperature, presence, "
             "rooms, "
-            "summer, timing, version.",
+            "summer, timing, version, window_reminder.",
         ),
     ],
 )

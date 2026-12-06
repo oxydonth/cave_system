@@ -117,6 +117,20 @@ box may then show the target unchanged, or as OFF. The simulator plays both.
     pause, so keep it as sensitive as the room allows. Do not list
     `binary_sensor.<name>_open_window_detected` under `windows:` instead;
     [pairing.md](pairing.md#the-window-pause-without-a-window-contact) says why.
+- **Three more observations, for the window reminder's `detection`** (concept section 5.10, W4).
+  In a bathroom on a cold day, with the room heating, and the history of
+  `binary_sensor.<name>_open_window_detected` open beside you:
+  - [ ] **Tilted.** Tilt the window and leave it for 15 minutes. Did the window mode start?
+  - [ ] **Closed early.** Open the window wide until the window mode starts, then close it after
+    two minutes. Did the sensor go `off` before the valve's minutes set in the FRITZ!Box were over?
+  - [ ] **Left open.** Open the window wide until the window mode starts, and leave it open past
+    the end of the mode and 15 minutes more. Did the mode start again while the window stayed open?
+- Result: tilted starts it: yes / no ; ends when closed: yes / no ; starts again while open:
+  yes / no.
+- **Do with it.** These say what a reminder from the detection is worth in a room without a
+  contact; `detection` stays `false` unless they and the counts on the insights say it helps. A
+  mode that ends when the window is closed would make the detection better than concept section
+  5.10 assumes: report it, with the history.
 
 ### 1.3 A neutral FRITZ!Box timetable
 
@@ -836,6 +850,36 @@ below needs the real adapter, sensor and FRITZ!Box. Do the points in the guide's
   and as often as before (point 8.3).
 - Result: board ______ ; discovered: yes / no ; passive: yes / no ; readings as often as before:
   yes / no.
+
+### 8.7 The window contact: Shelly BLU Door/Window
+
+For the window reminder (concept section 5.10,
+[bluetooth-sensors.md](bluetooth-sensors.md#a-window-contact-the-shelly-blu-doorwindow)), on each
+contact once it hangs on its window.
+
+- [ ] **Beacon mode, and the sleepy flag.** With beacon mode on, close the window and leave it for
+  an hour. Does the contact's `binary_sensor.<device>_window` stay `off` and available, or does it
+  go unavailable? How often does it send? (Home Assistant's Bluetooth integration lists each
+  device's advertisements; where in its pages is not confirmed here.) If it never goes
+  unavailable even with its battery taken out for 20 minutes, its advertisements carry BTHome's
+  sleepy flag.
+- [ ] **Range.** From each bathroom to the server (or the proxy): open and close the window five
+  times with the bathroom door closed; did each change reach Home Assistant within seconds?
+- [ ] **Battery.** Its battery sensor on the first day, after a week and after four weeks.
+- [ ] **Rotation.** The rotation sensor with the window tilted, and turned wide open.
+- [ ] **The reminder.** With `window_reminder: {}` and the room's contact applied, on a day below
+  15 °C: open the window for 25 minutes. One "Window open" on the phone at 20 minutes, removed from
+  the bell when the window is closed.
+- Result: interval ______ ; goes unavailable: yes / no ; sleepy: yes / no ; changes reached the
+  server: ___ of 5 from ______ and ___ of 5 from ______ ; battery ___ % / ___ % / ___ % ;
+  rotation tilted ______ , wide ______ ; reminder at 20 minutes and removed: yes / no.
+- **Do with it.** A sleepy contact is never shown unavailable: a flat battery or a contact out of
+  range while its window is open then gives three reminders and silence, with no "Device
+  unavailable", and only "Low battery" at 20 % warns before; write it down beside the contact. A
+  contact that goes unavailable while nothing is wrong, or misses changes, is too far from the
+  server: move the server or add an ESP32 proxy (point 8.6). A battery that falls faster than a
+  few percent a month is worth a note in the guide. The rotation is for information only: the
+  reminder does not use it.
 
 ## 9. Cooling
 

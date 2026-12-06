@@ -147,9 +147,9 @@ def test_wrong_window_detection_names_the_room_and_field(
 
 def test_window_detection_needs_insights() -> None:
     assert _errors(room=_room(window_detection=DETECTION)) == [
-        'Room "bathroom" (rooms[0]), field "window_detection": is counted by the heating '
-        'insights only, which are not configured: add "insights: {}" or remove '
-        "window_detection."
+        'Room "bathroom" (rooms[0]), field "window_detection": is read by the heating insights '
+        'and the window reminder only, neither of which is configured: add "insights: {}" or '
+        '"window_reminder: {}", or remove window_detection.'
     ]
 
 
