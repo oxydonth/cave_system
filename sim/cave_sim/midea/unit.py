@@ -84,6 +84,7 @@ TAG_B5_MODE: Final = 0x0214
 TAG_B5_WIND_SWING: Final = 0x0215
 TAG_B5_STRONG_WIND: Final = 0x021A
 TAG_B5_TEMPERATURE: Final = 0x0225
+TAG_B5_ELECTRICITY: Final = 0x0216
 OUT_SILENT_ON: Final = 0x03
 
 ECO_COOL_MINIMUM: Final = 24.0
@@ -95,7 +96,7 @@ APPLIANCE_PROTOCOL_VERSION: Final = 3
 type TargetHandling = Literal["keep", "round_up", "clamp"]
 type TankReport = Literal["off", "unchanged"]
 type AfterPower = Literal["off", "restore"]
-type PowerFormat = Literal["binary", "bcd"]
+type PowerFormat = Literal["bcd", "binary", "bcd_energy_binary_power"]
 type Network = Literal["online", "silent", "refused"]
 TARGET_HANDLINGS: Final = get_args(TargetHandling.__value__)
 TANK_REPORTS: Final = get_args(TankReport.__value__)
@@ -154,8 +155,16 @@ class UnitSettings:
     """W drawn while the compressor runs."""
     power_fan: float = 30.0
     power_format: PowerFormat = "binary"
-    """How the power query's reply encodes energy and power: binary (what midea-local 15.2.1
-    reads for the model 00000Q16) or BCD (its default for every other model)."""
+    """How the power query's reply encodes energy and power, as ``midea-local``'s
+    ``PowerFormats`` names them: ``bcd`` (format 1), ``binary`` (format 12, ``BINARY1``) or
+    ``bcd_energy_binary_power`` (format 101). Which one the client reads is its own choice
+    (``devices/ac/__init__.py``, ``_active_power_analysis_method``): at 15.2.1 format 12 for the
+    models 00000Q16, Q1B and Q1F, format 1 for every other, unless the capabilities report
+    energy statistics (``electricity_capability``), whose BCD flag then wins."""
+    electricity_capability: int | None = None
+    """The value of the ``B5`` capability ``0x0216`` (electricity), or ``None`` to leave it out
+    as the PortaSplit is assumed to: 0 none, 2 and 3 energy statistics in BCD, 4 and 5 in binary
+    (``B5_ENERGY_STATS_VALUES``, ``B5_ENERGY_BCD_VALUES``)."""
     groups: tuple[int, ...] = GROUPS
     """The group queries it answers. One it does not answer costs the client two timeouts of
     5 s at every connection, and then it stops asking."""
@@ -180,6 +189,8 @@ class UnitSettings:
         ):
             if value not in allowed:
                 raise ValueError(f"{name} must be one of {', '.join(allowed)}")
+        if self.electricity_capability is not None and not 0 <= self.electricity_capability <= 255:
+            raise ValueError("electricity_capability must be a byte, 0 to 255, or null")
         if not set(self.groups) <= set(GROUPS):
             raise ValueError(f"groups must be among {GROUPS}")
         for name in ("quick_window", "protection_delay", "hysteresis", "drop_duration"):
@@ -262,6 +273,15 @@ class PortaSplit:
         self.connections: list[Connection] = []
         self.commands: list[Command] = []
         self.energy_kwh = 0.0
+        """What the unit really drew since the simulation started."""
+        self.counter_offset = 0.0
+        """What its counter reports beyond :attr:`energy_kwh`: a reset makes it negative."""
+        self.glitch_kwh = 0.0
+        """A passing error of the reported counter (a dip, a misdecoded drop or a spike)."""
+        self.counter_silent = False
+        """Whether it leaves the power query unanswered (the client keeps its last value)."""
+        self._glitch_timer = Timer(clock, self._end_glitch)
+        self._silent_timer = Timer(clock, self._end_silence)
         self.sleep_since: float | None = None
         self.on_network_change: Callable[[], None] = lambda: None
         self._last_command_at: float | None = None
@@ -414,6 +434,43 @@ class PortaSplit:
     def tick(self) -> None:
         """One step of the room model: regulate on the new reading."""
         self.regulate()
+
+    # --- its energy counter ---------------------------------------------------------------------
+
+    @property
+    def counter_kwh(self) -> float:
+        """What the power query reports as the total energy: never below zero."""
+        self.account_energy()
+        return max(self.energy_kwh + self.counter_offset + self.glitch_kwh, 0.0)
+
+    def reset_counter(self, value: float = 0.0) -> None:
+        """The counter starts again from ``value``, as after a reset of the unit's memory."""
+        if value < 0:
+            raise ValueError("a counter cannot be reset below zero")
+        self.account_energy()
+        self.counter_offset = value - self.energy_kwh
+
+    def glitch_counter(self, kwh: float, seconds: float) -> None:
+        """The reported counter is off by ``kwh`` for ``seconds``, then right again: negative for a
+        dip or a misdecoded drop, positive for a spike. The energy drawn meanwhile still counts."""
+        if seconds <= 0:
+            raise ValueError("seconds must be positive")
+        self.glitch_kwh = kwh
+        self._glitch_timer.start(seconds)
+
+    def silence_counter(self, seconds: float) -> None:
+        """Leave the power query unanswered for ``seconds``; the energy drawn meanwhile shows when
+        it answers again."""
+        if seconds <= 0:
+            raise ValueError("seconds must be positive")
+        self.counter_silent = True
+        self._silent_timer.start(seconds)
+
+    def _end_glitch(self) -> None:
+        self.glitch_kwh = 0.0
+
+    def _end_silence(self) -> None:
+        self.counter_silent = False
 
     # --- what a person does ---------------------------------------------------------------------
 
@@ -595,6 +652,8 @@ class PortaSplit:
         """Cancel its timers."""
         self._protection_timer.cancel()
         self._refuse_timer.cancel()
+        self._glitch_timer.cancel()
+        self._silent_timer.cancel()
         if self._drop_handle is not None:
             self._drop_handle.cancel()
             self._drop_handle = None
@@ -642,7 +701,7 @@ class PortaSplit:
                 return reply(MESSAGE_QUERY, self.c0_body())
             if body[1] == 0x21 and body[2] == 0x01:  # MessageGroupDataQuery
                 group = body[3] & 0x0F
-                if group not in self.settings.groups:
+                if group not in self.settings.groups or (group == 4 and self.counter_silent):
                     return []
                 return reply(MESSAGE_QUERY, self.c1_body(group))
             if body[1] & 0x02 and len(body) > 4 and body[4] == 0x02:  # MessageToggleDisplay
@@ -823,13 +882,14 @@ class PortaSplit:
         elif group == 3:  # XC143: the outdoor fan
             data[6] = 75 if running else 0
         elif group == 4:  # XC144: energy and power (the power query)
-            self.account_energy()
-            total = _counter_bytes(round(self.energy_kwh * 100), 4, self.settings.power_format)
+            power_format = self.settings.power_format
+            energy_bcd = power_format != "binary"
+            total = _counter_bytes(round(self.counter_kwh * 100), 4, bcd=energy_bcd)
             data[0:4] = total
             data[4:8] = total
             data[8:12] = total
             data[12:15] = _counter_bytes(
-                round(self.power_draw() * 10), 3, self.settings.power_format
+                round(self.power_draw() * 10), 3, bcd=power_format == "bcd"
             )
         elif group == 5:  # XC145: the indoor humidity; 0xFF: no sensor (assumed)
             data[0] = 0xFF
@@ -847,6 +907,11 @@ class PortaSplit:
             # 6: silent, low, medium, high and auto (B5_FAN_SILENT_VALUES and the rest).
             (TAG_B5_WIND_SPEED, bytes([0x06])),
             (TAG_B5_ECO, bytes([0x01])),
+            *(
+                [(TAG_B5_ELECTRICITY, bytes([self.settings.electricity_capability]))]
+                if self.settings.electricity_capability is not None
+                else []
+            ),
             (TAG_B5_STRONG_WIND, bytes([0x00])),
             (
                 TAG_B5_TEMPERATURE,
@@ -923,6 +988,8 @@ class PortaSplit:
             "network": self.network,
             "connections": len(self.connections),
             "energy_kwh": round(self.energy_kwh, 4),
+            "counter_kwh": round(self.counter_kwh, 4),
+            "counter_silent": self.counter_silent,
             "power_w": self.power_draw(),
             "commands": [
                 {"time": c.time, "kind": c.kind, "fields": c.fields, "lost": c.lost}
@@ -957,6 +1024,7 @@ def settings_to_dict(settings: UnitSettings) -> dict[str, Any]:
         "power_cooling": settings.power_cooling,
         "power_fan": settings.power_fan,
         "power_format": settings.power_format,
+        "electricity_capability": settings.electricity_capability,
         "groups": list(settings.groups),
         "hourly_drop": settings.hourly_drop,
         "drop_interval": settings.drop_interval,
@@ -1035,6 +1103,11 @@ def settings_from_dict(raw: dict[str, Any], base: UnitSettings | None = None) ->
         ):
             raise ValueError("target_range must be [low, high]")
         changes["target_range"] = (float(value[0]), float(value[1]))
+    if "electricity_capability" in raw:
+        value = raw["electricity_capability"]
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ValueError("electricity_capability must be a whole number, or null")
+        changes["electricity_capability"] = value
     if "groups" in raw:
         value = raw["groups"]
         if not isinstance(value, list) or not all(
@@ -1069,11 +1142,11 @@ def _duration_bytes(seconds: float) -> bytes:
     return min(days, 0xFFFF).to_bytes(2, "big") + bytes([hours, minutes, secs])
 
 
-def _counter_bytes(value: int, length: int, power_format: PowerFormat) -> bytes:
+def _counter_bytes(value: int, length: int, *, bcd: bool) -> bytes:
     """``value`` in ``length`` bytes, most significant first: binary, or two BCD digits a byte
     (``XC144MessageBody.power_analysis_methods``)."""
     value = max(value, 0)
-    if power_format == "binary":
+    if not bcd:
         top: int = 256**length - 1
         return min(value, top).to_bytes(length, "big")
     digits = f"{min(value, 10 ** (2 * length) - 1):0{2 * length}d}"

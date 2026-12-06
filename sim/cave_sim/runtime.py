@@ -664,6 +664,29 @@ class SimulatedHome:
         except ValueError as error:
             raise ControlError(str(error)) from None
 
+    def portasplit_counter(
+        self, action: str, *, kwh: float | None = None, seconds: float | None = None
+    ) -> None:
+        """The unit's energy counter: ``reset`` (to ``kwh``, default 0), ``glitch`` (off by
+        ``kwh`` for ``seconds``: a dip, a misdecoded drop or a spike) or ``silent`` (the power
+        query unanswered for ``seconds``)."""
+        unit = self._portasplit()
+        try:
+            if action == "reset":
+                unit.reset_counter(kwh or 0.0)
+            elif action == "glitch":
+                if kwh is None or seconds is None:
+                    raise ValueError("a glitch needs kwh and seconds")
+                unit.glitch_counter(kwh, seconds)
+            elif action == "silent":
+                if seconds is None:
+                    raise ValueError("silent needs seconds")
+                unit.silence_counter(seconds)
+            else:
+                raise ValueError("action must be one of reset, glitch, silent")
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
     def portasplit_state(self) -> dict[str, Any]:
         """The unit and who it is on the network, as the control API shows it."""
         unit = self._portasplit()

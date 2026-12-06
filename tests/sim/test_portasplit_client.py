@@ -364,17 +364,71 @@ async def test_a_full_tank_stops_the_unit_and_is_reported_as_set(
     await until(lambda: device.attributes["power"] is power, "the report")
 
 
-@pytest.mark.parametrize(("model", "power_format"), [(MODEL, "binary"), ("Unknown", "bcd")])
-async def test_the_power_query_carries_energy_and_power(
-    rig: Rig, model: str, power_format: str
+# What midea-local 15.2.1 decodes from 12.34 kWh and 930 W, for each format the unit encodes in
+# and each format the client reads in: format 12 (binary) for the model 00000Q16, format 1 (BCD)
+# for any other (``Unknown``). A format the client does not read the reply in gives wrong values:
+# 0x1234 read as binary is 46.60 kWh; 1234 = 0x04D2 read as BCD is 5.32 kWh.
+@pytest.mark.parametrize(
+    ("power_format", "model", "energy", "power"),
+    [
+        ("binary", MODEL, 12.34, 930.0),
+        ("binary", "Unknown", 5.32, 245.4),
+        ("bcd", MODEL, 46.60, 3763.2),
+        ("bcd", "Unknown", 12.34, 930.0),
+        ("bcd_energy_binary_power", MODEL, 46.60, 930.0),
+        ("bcd_energy_binary_power", "Unknown", 12.34, 245.4),
+    ],
+)
+async def test_the_power_query_carries_energy_and_power_in_each_format(
+    rig: Rig, power_format: str, model: str, energy: float, power: float
 ) -> None:
-    # midea-local reads the reply in binary for the model 00000Q16 and in BCD for any other.
     await rig.start(settings_from_dict({"power_format": power_format}), UnitState(power=True))
     rig.unit.energy_kwh = 12.34
     device = await rig.connected(model=model)
 
-    assert device.attributes["total_energy_consumption"] == pytest.approx(12.34)
-    assert device.attributes["realtime_power"] == pytest.approx(930.0)
+    assert device.attributes["total_energy_consumption"] == pytest.approx(energy)
+    assert device.attributes["realtime_power"] == pytest.approx(power)
+
+
+@pytest.mark.parametrize(
+    ("capability", "model", "energy"),
+    [
+        # Energy statistics in BCD win over the model 00000Q16's binary format ...
+        (2, MODEL, 12.34),
+        # ... and in binary over the BCD of any other model.
+        (4, "Unknown", 46.60),
+        # Without energy statistics the model decides, as without the capability.
+        (0, MODEL, 46.60),
+    ],
+)
+async def test_the_electricity_capability_picks_the_clients_format(
+    rig: Rig, capability: int, model: str, energy: float
+) -> None:
+    settings = settings_from_dict({"power_format": "bcd", "electricity_capability": capability})
+    await rig.start(settings, UnitState(power=True))
+    rig.unit.energy_kwh = 12.34
+    device = await rig.connected(model=model)
+
+    assert device.attributes["total_energy_consumption"] == pytest.approx(energy)
+
+
+async def test_a_silent_counter_keeps_the_clients_last_value_until_it_answers(rig: Rig) -> None:
+    await rig.start(settings_from_dict({"power_format": "binary"}), UnitState(power=True))
+    rig.unit.energy_kwh = 3.0
+    device = await rig.connected()
+    assert device.attributes["total_energy_consumption"] == pytest.approx(3.0)
+
+    rig.unit.silence_counter(600)
+    rig.unit.energy_kwh = 4.0
+    await device.refresh_status()
+    assert device.attributes["total_energy_consumption"] == pytest.approx(3.0)
+
+    rig.clock.advance(600)  # ten minutes at 930 W: 0.155 kWh more
+    await device.refresh_status()
+    await until(
+        lambda: device.attributes["total_energy_consumption"] == pytest.approx(4.16),
+        "the counter's next answer",
+    )
 
 
 async def test_the_probe_finds_the_unit_as_the_client_does(rig: Rig) -> None:
