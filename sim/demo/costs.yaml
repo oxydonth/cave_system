@@ -59,3 +59,14 @@ bills:
 # here and Met.no at home; the table of monthly means for every hour it has no number.
 outdoor_temperatures:
   entity: sensor.cave_outdoor_temperature
+
+# The cooling's electricity (rule K8, work package 29): the bedroom's PortaSplit, counted from the
+# total energy sensor Home Assistant's Midea integration creates for the simulated unit. Its rated
+# input is the PortaSplit's 1500 W from the technical data of its manual (docs/cooling.md, PM 14).
+# No electricity price, so the view shows kilowatt-hours only, and no `verified` date, so every
+# figure is labelled unverified, as at home before the checklist's comparison with a meter.
+cooling:
+  rooms:
+    - room: bedroom
+      energy: sensor.air_conditioner_total_energy_consumption
+      rated_input: 1.5

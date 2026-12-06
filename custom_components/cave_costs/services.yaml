@@ -94,6 +94,7 @@ calculate:
             - away_temperature
             - comfort_hours
             - away_days
+            - cooling_target
     amount:
       required: true
       example: -1

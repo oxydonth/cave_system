@@ -18,7 +18,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
-from .calculator import CHANGES, Question
+from .calculator import ALL_CHANGES, Question
 from .const import (
     DOMAIN,
     SERVICE_CALCULATE,
@@ -68,7 +68,7 @@ CORRECT_SCHEMA = vol.Schema(
 )
 CALCULATE_SCHEMA = vol.Schema(
     {
-        vol.Required(ATTR_CHANGE): vol.In(CHANGES),
+        vol.Required(ATTR_CHANGE): vol.In(ALL_CHANGES),
         vol.Required(ATTR_AMOUNT): vol.All(vol.Coerce(float), vol.Range(min=-366, max=366)),
         vol.Optional(ATTR_ROOM): cv.string,
         vol.Optional(ATTR_FROM): cv.date,

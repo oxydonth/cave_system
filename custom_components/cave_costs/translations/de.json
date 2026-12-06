@@ -75,7 +75,8 @@
           "eco_temperature": "Absenktemperatur (K)",
           "away_temperature": "Abwesenheitstemperatur (K)",
           "comfort_hours": "Komfortstunden am Tag (h)",
-          "away_days": "Tage abwesend (Tage)"
+          "away_days": "Tage abwesend (Tage)",
+          "cooling_target": "Kühlziel (K)"
         }
       }
     },
@@ -191,6 +192,42 @@
       },
       "calculator": {
         "name": "Rechner: Änderung"
+      },
+      "home_cooling_today": {
+        "name": "Kühlstrom heute"
+      },
+      "room_cooling_today": {
+        "name": "{room} Kühlstrom heute"
+      },
+      "home_cooling_yesterday": {
+        "name": "Kühlstrom gestern"
+      },
+      "room_cooling_yesterday": {
+        "name": "{room} Kühlstrom gestern"
+      },
+      "home_cooling_this_month": {
+        "name": "Kühlstrom diesen Monat"
+      },
+      "room_cooling_this_month": {
+        "name": "{room} Kühlstrom diesen Monat"
+      },
+      "home_cooling_last_month": {
+        "name": "Kühlstrom letzten Monat"
+      },
+      "room_cooling_last_month": {
+        "name": "{room} Kühlstrom letzten Monat"
+      },
+      "home_cooling_this_year": {
+        "name": "Kühlstrom dieses Jahr"
+      },
+      "room_cooling_this_year": {
+        "name": "{room} Kühlstrom dieses Jahr"
+      },
+      "home_cooling_last_year": {
+        "name": "Kühlstrom letztes Jahr"
+      },
+      "room_cooling_last_year": {
+        "name": "{room} Kühlstrom letztes Jahr"
       }
     }
   },
@@ -307,7 +344,7 @@
       "fields": {
         "change": {
           "name": "Änderung",
-          "description": "comfort_temperature, eco_temperature oder away_temperature (in K), comfort_hours (Stunden am Tag) oder away_days (Tage)."
+          "description": "comfort_temperature, eco_temperature oder away_temperature (in K), comfort_hours (Stunden am Tag), away_days (Tage) oder cooling_target (in K, das Kühlziel eines gekühlten Raums; mit Kühlkosten)."
         },
         "amount": {
           "name": "Betrag",
@@ -315,7 +352,7 @@
         },
         "room": {
           "name": "Raum",
-          "description": "Die id eines Raums; ohne Angabe alle Räume."
+          "description": "Die id eines Raums (für cooling_target die eines gekühlten Raums); ohne Angabe alle Räume."
         },
         "from": {
           "name": "Ab",

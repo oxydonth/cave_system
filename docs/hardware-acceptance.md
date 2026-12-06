@@ -902,10 +902,22 @@ off), so that the system sends nothing while you try. Before 9.3, switch it on a
   thermostat's of the same room and, if there is one, a room sensor's, side by side in the History,
   while the unit cools and while it is off. A unit that reads two degrees lower than the room while
   it cools stops early; then name a sensor under `temperature_sensor` (guide, part 4).
+- [ ] **The energy counter against a meter**, only if the costs count the cooling
+  ([costs guide, section 11](costs.md#11-what-the-cooling-costs); rule K8, concept 15.5): put the
+  unit on a metering plug (or switch everything else off and read the flat's electricity meter),
+  let it cool for at least an hour, and note the plug's (or meter's) kWh and the unit's
+  `sensor.portasplit_total_energy_consumption` at the start and at the end, and
+  `sensor.portasplit_real_time_power` while it cools. The two differences should agree within the
+  plug's accuracy and the counter's steps of 0.01 kWh. If they agree, write the day as `verified`
+  under `cooling:` in `cave/costs.yaml` and apply. If they disagree (a counter decoded in the
+  wrong format rises by roughly 0.6 or 1.6 times the meter, or jumps), the metering plug is the
+  source instead: name its energy sensor as `energy` there, compare again, and write an issue
+  with the figures and the unit's model.
 - Result: remote ______ s, panel ______ s, app ______ s; after power returns off / as before;
   during the protection ______ ; full tank reported ______ ; Wi-Fi: unavailable after ______ ,
   back after ______ ; 5 s between commands enough yes / no; the unit reads ______ K below the room
-  while cooling.
+  while cooling; over ______ min the counter rose ______ kWh, the meter ______ kWh, power
+  ______ W.
 
 ### 9.3 Each rule once on the real unit
 

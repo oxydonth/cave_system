@@ -273,6 +273,48 @@ def test_energy_is_counted_while_it_runs() -> None:
     assert unit.energy_kwh == pytest.approx(0.93)
 
 
+def _reported_kwh(unit: PortaSplit) -> float:
+    """The total energy the power query reports, read as binary in 0.01 kWh."""
+    reply = unit.handle(ApplianceMessage(0x03, bytes([0x41, 0x21, 0x01, 0x44]) + bytes(20)))
+    return int.from_bytes(reply[0].body[4:8], "big") / 100
+
+
+def test_the_counter_resets_dips_jumps_and_goes_silent_while_the_energy_counts_on() -> None:
+    clock, room, unit = make(temperature=35.0, state=cooling(16.0))
+    run(clock, room, unit, 3600)
+    assert _reported_kwh(unit) == pytest.approx(0.93)
+
+    unit.glitch_counter(-0.05, 120)  # a dip of 0.05 kWh for two minutes
+    assert _reported_kwh(unit) == pytest.approx(0.88)
+    run(clock, room, unit, 120)
+    assert _reported_kwh(unit) == pytest.approx(0.93 * (3720 / 3600), abs=0.01)
+
+    unit.glitch_counter(500.0, 60)  # a spike
+    assert _reported_kwh(unit) == pytest.approx(500.96, abs=0.01)
+    run(clock, room, unit, 60)
+    assert _reported_kwh(unit) < 1.0
+
+    unit.silence_counter(300)
+    power_query = ApplianceMessage(0x03, bytes([0x41, 0x21, 0x01, 0x44]) + bytes(20))
+    assert unit.handle(power_query) == []
+    run(clock, room, unit, 300)
+    assert unit.handle(power_query) != []
+
+    unit.reset_counter()
+    assert _reported_kwh(unit) == 0.0
+    run(clock, room, unit, 3600)
+    assert _reported_kwh(unit) == pytest.approx(0.93)
+    assert unit.energy_kwh == pytest.approx(0.93 * (3600 + 120 + 60 + 300 + 3600) / 3600)
+
+
+def test_a_counter_glitch_never_reports_below_zero() -> None:
+    _, _, unit = make()
+    unit.glitch_counter(-5.0, 60)
+    assert unit.counter_kwh == 0.0
+    with pytest.raises(ValueError, match="below zero"):
+        unit.reset_counter(-1.0)
+
+
 def test_a_reply_ends_with_its_crc() -> None:
     _, _, unit = make()
     reply = unit.handle(ApplianceMessage(0x03, bytes([0x41, 0x81, 0x00, 0xFF]) + bytes(20)))[0]
@@ -294,6 +336,9 @@ def test_settings_round_trip_and_name_the_key_at_fault() -> None:
         ({"modes": ["heat", "dry"]}, "no capability value offers exactly"),
         ({"groups": [6]}, "groups must be among"),
         ({"pushes": "yes"}, "pushes must be true or false"),
+        ({"power_format": "mixed"}, "power_format must be one of"),
+        ({"electricity_capability": "bcd"}, "electricity_capability must be a whole number"),
+        ({"electricity_capability": 300}, "electricity_capability must be a byte"),
     ):
         with pytest.raises(ValueError, match=message):
             settings_from_dict(bad)
@@ -409,3 +454,25 @@ async def test_control_api_shows_and_drives_the_unit(api: Api) -> None:  # noqa:
     assert (await api.post("/api/portasplit/remote", {"colour": "red"}))[0] == 400
     assert (await api.post("/api/portasplit/network", {"network": "flaky"}))[0] == 400
     assert (await api.post("/api/portasplit/network", {"refuse_for": 0}))[0] == 400
+
+
+async def test_control_api_drives_the_energy_counter(api: Api) -> None:  # noqa: F811
+    status, unit = await api.post("/api/portasplit/counter", {"action": "reset", "kwh": 120.5})
+    assert status == 200
+    assert unit["counter_kwh"] == pytest.approx(120.5)
+    unit = (
+        await api.post("/api/portasplit/counter", {"action": "glitch", "kwh": -20, "seconds": 60})
+    )[1]
+    assert unit["counter_kwh"] == pytest.approx(100.5)
+    unit = (await api.post("/api/portasplit/counter", {"action": "silent", "seconds": 60}))[1]
+    assert unit["counter_silent"] is True
+
+    for bad in (
+        {"action": "explode"},
+        {"action": "glitch", "kwh": 5},
+        {"action": "silent"},
+        {"action": "silent", "seconds": 0},
+        {"action": "reset", "kwh": -1},
+        {"action": "reset", "colour": "red"},
+    ):
+        assert (await api.post("/api/portasplit/counter", bad))[0] == 400, bad

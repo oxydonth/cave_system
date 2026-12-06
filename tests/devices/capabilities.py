@@ -571,7 +571,7 @@ def _cooling(title: str, **extra: Any) -> Capability:
         title,
         "Air conditioner",
         tuple(COOLING_DEVICES),
-        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
         variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
         **extra,
     )
@@ -635,7 +635,7 @@ def _cooled(title: str, **extra: Any) -> Capability:
         title,
         "Cooling",
         tuple(COOLING_DEVICES),
-        {**dict.fromkeys(HEATING_DEVICES, NOT_AN_AIR_CONDITIONER), SHELLY: NOT_AN_AIR_CONDITIONER},
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
         variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
         **extra,
     )
@@ -808,3 +808,56 @@ def check_registry() -> list[str]:
             if finding not in FINDINGS:
                 problems.append(f"{name}: unknown finding {finding}")
     return problems
+
+
+def _costed(title: str, **extra: Any) -> Capability:
+    variants = extra.pop("variants", None)
+    return Capability(
+        title,
+        "Cooling costs",
+        tuple(COOLING_DEVICES),
+        dict.fromkeys((*HEATING_DEVICES, SHELLY, ALLOCATOR), NOT_AN_AIR_CONDITIONER),
+        variants=dict.fromkeys(COOLING_DEVICES, variants) if variants else {},
+        **extra,
+    )
+
+
+# cave_costs on the PortaSplit's energy counter through Home Assistant's Midea integration and
+# recorder (work package 29, rule K8), in both variants.
+CAPABILITIES.update(
+    {
+        "cooling_costs_outage_priced_on_return": _costed(
+            "Three hours without Wi-Fi: the consumption counted and priced in the hour the"
+            " counter returns (K8)"
+        ),
+        "cooling_costs_dip_and_recovery": _costed(
+            "A dip of the counter and its recovery cost nothing extra (K8)"
+        ),
+        "cooling_costs_misdecoded_drop_held": _costed(
+            "A misdecoded drop that the recorder turns into a spike is held, the problem on (K8)"
+        ),
+        "cooling_costs_counter_reset": _costed("A reset of the counter to zero counts on (K8)"),
+        "cooling_costs_restart": _costed(
+            "The Midea integration and cave_costs restarted: nothing counted twice (K8, K10)"
+        ),
+        "cooling_costs_price_change_within_a_day": _costed(
+            "The price entity changing within an hour prices it by the time of each (K4, K8)"
+        ),
+        "cooling_costs_power_formats": _costed(
+            "What the sensors report for each format of the power reply, read as format 12 (model"
+            " 00000Q16) or format 1 (any other), at midea-local 15.2.1 (15.5)",
+            variants=(
+                "binary-q16",
+                "binary-other",
+                "bcd-q16",
+                "bcd-other",
+                "bcd-energy-binary-power-q16",
+                "bcd-energy-binary-power-other",
+            ),
+        ),
+        "cooling_costs_statistics_rebuilt": _costed(
+            "The statistics emptied: the figures and cave_costs' own statistic rebuilt from the"
+            " storage (K10)"
+        ),
+    }
+)

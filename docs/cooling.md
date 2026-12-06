@@ -405,6 +405,14 @@ is blocked has to be unblocked for it (part 1).
 **Midea's app** keeps working for you while the unit has its internet access. Whatever you do
 there counts as a change at the unit (C9).
 
+**What it costs.** The costs view can show the unit's electricity per day, month and year, from
+its own energy counter, and what a warmer cooling target would have saved: add `cooling` to
+`cave/costs.yaml` as [costs.md](costs.md#11-what-the-cooling-costs) describes. Until the
+checklist's point "The energy counter against a meter" (part 6) has compared the counter with a
+metering plug, every figure is labelled unverified: which format Home Assistant reads your unit's
+counter in is not known
+([concept 15.5](concept.md#155-what-the-system-can-know-about-cooling)).
+
 ## 6. Do the checklist
 
 Work through [the cooling checklist](hardware-acceptance.md#9-cooling) now: the unit's entities and
