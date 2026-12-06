@@ -11,7 +11,9 @@ themselves, since the demo has no systemd to take a request.
 
 The tests run in the order written; each leaves the home as it found it. Those of the costs
 enter readings of the demo's heat cost allocators (``sim/demo/costs.yaml``), look at the costs,
-and receive the hall's allocator by radio (work package 30).
+and receive the hall's allocator by radio (work package 30). They come last, so that in each
+part of the pipeline's (``shard.py``) the radio has started first: the demo's first run sets up
+MQTT after the costs, which then subscribe at their next check, up to five minutes later.
 """
 
 from __future__ import annotations
@@ -961,286 +963,6 @@ def test_home_assistant_cannot_make_a_device_node(home: Home) -> None:
     assert "Operation not permitted" in done.stdout + done.stderr
 
 
-# --------------------------------------------------------------------------------------- costs
-COST_RADIATORS = ("living_window", "bedroom_wall", "bathroom_towel")
-
-
-def newest(api: Any, radiator: str) -> float:
-    state = api.get_state(f"sensor.cave_costs_{radiator}_reading")
-    assert state is not None, "the demo has no costs: did ./cave demo apply sim/demo/costs.yaml?"
-    try:
-        return float(state["state"])
-    except ValueError:
-        return 0.0
-
-
-def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home: Home) -> None:
-    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with four
-    allocators and one bill. A reading entered through the dashboard's form and one answered to
-    the phone notification's action reach the costs, sent as the frontend and the companion app
-    send them. Each reading is the radiator's newest plus a little, so that a demo whose state
-    holds readings from an earlier run passes too. The fourth allocator, the hall's, is received
-    by radio: its reading of today is there first, so that every radiator has a reading in this
-    period and the costs are priced."""
-    api, wait_until = home.api, home.wait_until
-    radio_reading_of_today(home)
-    # A reading of every radiator a few minutes ago, so that this period has a start for each.
-    before = datetime.now(UTC) - timedelta(minutes=5)
-    start = {radiator: newest(api, radiator) for radiator in COST_RADIATORS}
-    for radiator in COST_RADIATORS:
-        api.call_service(
-            "cave_costs",
-            "record_reading",
-            {"radiator": radiator, "value": start[radiator], "time": before.isoformat()},
-        )
-    cost = "sensor.cave_costs_home_cost_this_period"
-    units = "sensor.cave_costs_home_units_this_period"
-    first_units = api.get_state(units)["state"]
-
-    # Through the dashboard: the form's radiator, value and button.
-    api.call_service(
-        "select",
-        "select_option",
-        {"entity_id": "select.cave_costs_reading_radiator", "option": "Wohnzimmer Fenster"},
-    )
-    api.call_service(
-        "number",
-        "set_value",
-        {"entity_id": "number.cave_costs_reading_value", "value": start["living_window"] + 50},
-    )
-    api.call_service("button", "press", {"entity_id": "button.cave_costs_record_reading"})
-    wait_until(
-        lambda: newest(api, "living_window") == start["living_window"] + 50,
-        "the reading entered on the dashboard",
-        30,
-    )
-    assert api.get_state("sensor.cave_costs_living_window_reading")["attributes"]["source"] == (
-        "dashboard"
-    )
-
-    # Through the phone notification's text field, as the companion app reports the answer.
-    month = datetime.now(UTC).strftime("%Y-%m")
-    api.request(
-        "POST",
-        "/api/events/mobile_app_notification_action",
-        {
-            "action": f"CAVE_COSTS_READING:bedroom_wall|{month}",
-            "reply_text": str(int(start["bedroom_wall"] + 30)),
-        },
-    )
-    wait_until(
-        lambda: newest(api, "bedroom_wall") == start["bedroom_wall"] + 30,
-        "the reading answered to the notification",
-        30,
-    )
-    assert api.get_state("sensor.cave_costs_bedroom_wall_reading")["attributes"]["source"] == (
-        "phone"
-    )
-    api.call_service(
-        "cave_costs",
-        "record_reading",
-        {"radiator": "bathroom_towel", "value": start["bathroom_towel"] + 10},
-    )
-
-    # The costs changed: units of this period with every radiator read twice, in rated units
-    # (50 x 1.2 + 30 x 0.8 + 10 x 0.5), and euros priced at the bill of 2025, provisionally.
-    def priced() -> bool:
-        state = api.get_state(cost)
-        return state is not None and state["state"] not in ("unknown", "unavailable")
-
-    wait_until(priced, "the costs of this period", 30)
-    shown = api.get_state(units)
-    assert shown["state"] != first_units
-    earlier = float(first_units) if first_units not in ("unknown", "unavailable") else 0.0
-    assert float(shown["state"]) == pytest.approx(earlier + 89.0)
-    assert shown["attributes"]["basis"] == "rated"
-    assert api.get_state(cost)["attributes"]["kind"] == "provisional"
-    assert float(api.get_state(cost)["state"]) > 0
-
-
-def test_the_estimate_and_the_calculator_on_the_demo(home: Home) -> None:
-    """Work package 28: the demo's costs count each room's degree-hours from the heating, show
-    today as estimated, and the calculator, asked through its service as a script would, answers
-    or says what is missing; the demo has not read its allocators for 90 days, so it says what is
-    missing, per radiator, and the view's sensor shows the same."""
-    api, wait_until = home.api, home.wait_until
-    for room in ("living_room", "bedroom", "bathroom"):
-        counter = api.get_state(f"sensor.cave_costs_{room}_degree_hours")
-        assert counter is not None, room
-        assert counter["attributes"]["state_class"] == "total_increasing"
-    today = api.get_state("sensor.cave_costs_home_units_today")
-    assert today is not None
-    assert today["attributes"]["kind"] == "estimated"
-    assert len(today["attributes"]["days"]) == 14
-
-    answer = api.request(
-        "POST",
-        "/api/services/cave_costs/calculate?return_response",
-        {"change": "comfort_temperature", "amount": -1},
-    )
-    response = answer["service_response"]
-    if response["status"] == "refused":
-        assert response["missing"]
-        assert all("90 days" in line for line in response["missing"])
-    else:
-        assert response["units"] is not None
-    wait_until(
-        lambda: (
-            (api.get_state("sensor.cave_costs_calculator") or {})
-            .get("attributes", {})
-            .get("status")
-            == response["status"]
-        ),
-        "the calculator's answer on the view",
-        30,
-    )
-
-
-# ------------------------------------------------------------------------- allocators by radio
-# Work package 30 on the demo: the hall's allocator (sim/demo/costs.yaml and home.yaml) sends
-# encrypted telegrams, which the demo's wmbusmeters reads from the simulator's control API
-# (compose.sim.yaml) and publishes to cave_costs; the neighbours' telegrams in range are not
-# ours. Serial numbers and the key are the demo's invented ones.
-RADIO_RADIATOR, RADIO_SERIAL, RADIO_NAME = "hall_radiator", "90000004", "Flur"
-DEMO_KEY = "0123456789ABCDEF0123456789ABCDEF"
-DEMO_ZONE = ZoneInfo("Europe/Berlin")  # the demo's TZ (compose.yaml's default): its days
-NEIGHBOUR_TRACES = ("91000001", "LSE")
-
-
-def radio_reading_of_today(home: Home) -> None:
-    """Wait until the hall's allocator has its reading by radio of today. A telegram sent before
-    Home Assistant subscribed is lost, as at home, so one is asked for, and again every 15
-    seconds: within the first minutes of the demo one asked for was not received (December 2026,
-    both processors, two minutes after the start; seven minutes after it, it was)."""
-    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
-    asked = 0.0
-
-    def today() -> bool:
-        nonlocal asked
-        state = home.api.get_state(sensor) or {}
-        attributes = state.get("attributes", {})
-        time_ = attributes.get("time")
-        if attributes.get("source") == "radio" and time_:
-            local = datetime.fromisoformat(time_).astimezone(DEMO_ZONE)
-            if local.date() == datetime.now(DEMO_ZONE).date():
-                return True
-        if time.monotonic() - asked >= 15:
-            home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
-            asked = time.monotonic()
-        return False
-
-    home.wait_until(today, "the hall's reading of today, received by radio", 300)
-
-
-def costs_problems(home: Home) -> list[str]:
-    return list(home.state("binary_sensor.cave_costs_problem")["attributes"]["messages"])
-
-
-def wmbusmeters_log(home: Home) -> str:
-    done = subprocess.run(
-        [
-            "docker",
-            "compose",
-            "--env-file",
-            str(home.stack.env_file),
-            "-p",
-            PROJECT,
-            "-f",
-            "compose.yaml",
-            "-f",
-            OVERLAY,
-            "logs",
-            "--no-color",
-            "--no-log-prefix",
-            "wmbusmeters",
-        ],
-        cwd=home.stack.root,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    )
-    return done.stdout + done.stderr
-
-
-def test_the_allocator_received_by_radio_reaches_the_costs(home: Home) -> None:
-    """Concept section 15.3: the hall's allocator is read by radio, today's reading has the
-    source radio and is no more than its display shows; a key that no longer fits is named on
-    the costs' problem sensor and goes away with the right one; the neighbours leave no trace in
-    wmbusmeters' log."""
-    api, wait_until = home.api, home.wait_until
-    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
-    # wmbusmeters gets one telegram of every device in range when it connects, then one each
-    # interval (450 seconds in the demo); a telegram on request makes the wait short.
-    radio_reading_of_today(home)
-    shown = home.stack.control("GET", "/api/allocators")
-    hall = next(a for a in shown["allocators"] if a["serial"] == RADIO_SERIAL)
-    assert hall["encrypted"] is True
-    assert 0 <= float(api.get_state(sensor)["state"]) <= hall["current"]
-
-    # The allocator changes its key, as after a change of the metering company's keys.
-    cannot = f"{RADIO_NAME}: the radio telegrams of the allocator {RADIO_SERIAL} cannot"
-    home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": "F" * 32})
-    try:
-        home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
-        found = wait_until(
-            lambda: [m for m in costs_problems(home) if m.startswith(cannot)],
-            "the problem of the key that does not fit",
-            60,
-        )
-        assert "the key in costs.yaml does not decrypt them" in found[0]
-        assert DEMO_KEY not in found[0]
-    finally:
-        home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": DEMO_KEY})
-    home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
-    wait_until(
-        lambda: not any(m.startswith(cannot) for m in costs_problems(home)),
-        "the problem gone with the right key",
-        60,
-    )
-
-    log = wmbusmeters_log(home)
-    assert "Started config rtlwmbus" in log
-    for trace in NEIGHBOUR_TRACES:
-        assert trace not in log, trace
-    assert DEMO_KEY not in log
-
-
-def test_the_cooling_costs_on_the_demo(home: Home) -> None:
-    """Work package 29: ``sim/demo/costs.yaml`` costs the bedroom's PortaSplit from the total
-    energy sensor the Midea integration creates for the simulated unit. The cooling's cost
-    sensors exist in kWh, without euros because the demo configures no electricity price, the
-    counter is a ``total_increasing`` sensor the costs can count, so the problem sensor says
-    nothing of it, and the calculator refuses the cooling before 30 days of verified counter."""
-    api, wait_until = home.api, home.wait_until
-    counter = api.get_state("sensor.air_conditioner_total_energy_consumption")
-    assert counter is not None, "the Midea integration has no energy sensor for the demo's unit"
-    assert counter["attributes"]["state_class"] == "total_increasing"
-    for scope in ("home", "bedroom"):
-        shown = api.get_state(f"sensor.cave_costs_{scope}_cooling_today")
-        assert shown is not None, scope
-        assert shown["attributes"]["unit_of_measurement"] == "kWh"
-        assert float(shown["state"]) >= 0
-        assert "euros" not in shown["attributes"]
-        assert "no electricity price" in shown["attributes"]["not_priced"]
-
-    def no_cooling_problem() -> bool:
-        problem = api.get_state("binary_sensor.cave_costs_problem") or {}
-        messages = problem.get("attributes", {}).get("messages") or []
-        return not any("Cooling" in message for message in messages)
-
-    wait_until(no_cooling_problem, "no problem with the cooling's counter", 30)
-
-    answer = api.request(
-        "POST",
-        "/api/services/cave_costs/calculate?return_response",
-        {"change": "cooling_target", "amount": 2, "room": "bedroom"},
-    )
-    response = answer["service_response"]
-    assert response["status"] == "refused"
-    assert any("cooling.verified" in line for line in response["missing"])
-
-
 # ----------------------------------------------------------------------------- the summer mode
 # Concept section 5.7 on the demo: the simulator's outdoor sensor (sim/README.md) stands in for
 # Met.no; sim/demo/heating.yaml makes a day 90 seconds long, two warm days switch the heating off,
@@ -1625,3 +1347,283 @@ def test_a_restart_of_home_assistant_sends_nothing_to_a_cooling_unit(home: Home)
         assert home.state(COOLED)["attributes"]["override_until"] == until
     finally:
         back_to_winter(home)
+
+
+# --------------------------------------------------------------------------------------- costs
+COST_RADIATORS = ("living_window", "bedroom_wall", "bathroom_towel")
+
+
+def newest(api: Any, radiator: str) -> float:
+    state = api.get_state(f"sensor.cave_costs_{radiator}_reading")
+    assert state is not None, "the demo has no costs: did ./cave demo apply sim/demo/costs.yaml?"
+    try:
+        return float(state["state"])
+    except ValueError:
+        return 0.0
+
+
+def test_readings_from_the_dashboard_and_the_notification_change_the_costs(home: Home) -> None:
+    """Concept section 15.10: ``./cave demo`` applied ``sim/demo/costs.yaml`` with four
+    allocators and one bill. A reading entered through the dashboard's form and one answered to
+    the phone notification's action reach the costs, sent as the frontend and the companion app
+    send them. Each reading is the radiator's newest plus a little, so that a demo whose state
+    holds readings from an earlier run passes too. The fourth allocator, the hall's, is received
+    by radio: its reading of today is there first, so that every radiator has a reading in this
+    period and the costs are priced."""
+    api, wait_until = home.api, home.wait_until
+    radio_reading_of_today(home)
+    # A reading of every radiator a few minutes ago, so that this period has a start for each.
+    before = datetime.now(UTC) - timedelta(minutes=5)
+    start = {radiator: newest(api, radiator) for radiator in COST_RADIATORS}
+    for radiator in COST_RADIATORS:
+        api.call_service(
+            "cave_costs",
+            "record_reading",
+            {"radiator": radiator, "value": start[radiator], "time": before.isoformat()},
+        )
+    cost = "sensor.cave_costs_home_cost_this_period"
+    units = "sensor.cave_costs_home_units_this_period"
+    first_units = api.get_state(units)["state"]
+
+    # Through the dashboard: the form's radiator, value and button.
+    api.call_service(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_costs_reading_radiator", "option": "Wohnzimmer Fenster"},
+    )
+    api.call_service(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_costs_reading_value", "value": start["living_window"] + 50},
+    )
+    api.call_service("button", "press", {"entity_id": "button.cave_costs_record_reading"})
+    wait_until(
+        lambda: newest(api, "living_window") == start["living_window"] + 50,
+        "the reading entered on the dashboard",
+        30,
+    )
+    assert api.get_state("sensor.cave_costs_living_window_reading")["attributes"]["source"] == (
+        "dashboard"
+    )
+
+    # Through the phone notification's text field, as the companion app reports the answer.
+    month = datetime.now(UTC).strftime("%Y-%m")
+    api.request(
+        "POST",
+        "/api/events/mobile_app_notification_action",
+        {
+            "action": f"CAVE_COSTS_READING:bedroom_wall|{month}",
+            "reply_text": str(int(start["bedroom_wall"] + 30)),
+        },
+    )
+    wait_until(
+        lambda: newest(api, "bedroom_wall") == start["bedroom_wall"] + 30,
+        "the reading answered to the notification",
+        30,
+    )
+    assert api.get_state("sensor.cave_costs_bedroom_wall_reading")["attributes"]["source"] == (
+        "phone"
+    )
+    api.call_service(
+        "cave_costs",
+        "record_reading",
+        {"radiator": "bathroom_towel", "value": start["bathroom_towel"] + 10},
+    )
+
+    # The costs changed: units of this period with every radiator read twice, in rated units
+    # (50 x 1.2 + 30 x 0.8 + 10 x 0.5), and euros priced at the bill of 2025, provisionally.
+    def priced() -> bool:
+        state = api.get_state(cost)
+        return state is not None and state["state"] not in ("unknown", "unavailable")
+
+    wait_until(priced, "the costs of this period", 30)
+    shown = api.get_state(units)
+    assert shown["state"] != first_units
+    earlier = float(first_units) if first_units not in ("unknown", "unavailable") else 0.0
+    assert float(shown["state"]) == pytest.approx(earlier + 89.0)
+    assert shown["attributes"]["basis"] == "rated"
+    assert api.get_state(cost)["attributes"]["kind"] == "provisional"
+    assert float(api.get_state(cost)["state"]) > 0
+
+
+def test_the_estimate_and_the_calculator_on_the_demo(home: Home) -> None:
+    """Work package 28: the demo's costs count each room's degree-hours from the heating, show
+    today as estimated, and the calculator, asked through its service as a script would, answers
+    or says what is missing; the demo has not read its allocators for 90 days, so it says what is
+    missing, per radiator, and the view's sensor shows the same."""
+    api, wait_until = home.api, home.wait_until
+    for room in ("living_room", "bedroom", "bathroom"):
+        counter = api.get_state(f"sensor.cave_costs_{room}_degree_hours")
+        assert counter is not None, room
+        assert counter["attributes"]["state_class"] == "total_increasing"
+    today = api.get_state("sensor.cave_costs_home_units_today")
+    assert today is not None
+    assert today["attributes"]["kind"] == "estimated"
+    assert len(today["attributes"]["days"]) == 14
+
+    answer = api.request(
+        "POST",
+        "/api/services/cave_costs/calculate?return_response",
+        {"change": "comfort_temperature", "amount": -1},
+    )
+    response = answer["service_response"]
+    if response["status"] == "refused":
+        assert response["missing"]
+        assert all("90 days" in line for line in response["missing"])
+    else:
+        assert response["units"] is not None
+    wait_until(
+        lambda: (
+            (api.get_state("sensor.cave_costs_calculator") or {})
+            .get("attributes", {})
+            .get("status")
+            == response["status"]
+        ),
+        "the calculator's answer on the view",
+        30,
+    )
+
+
+# ------------------------------------------------------------------------- allocators by radio
+# Work package 30 on the demo: the hall's allocator (sim/demo/costs.yaml and home.yaml) sends
+# encrypted telegrams, which the demo's wmbusmeters reads from the simulator's control API
+# (compose.sim.yaml) and publishes to cave_costs; the neighbours' telegrams in range are not
+# ours. Serial numbers and the key are the demo's invented ones.
+RADIO_RADIATOR, RADIO_SERIAL, RADIO_NAME = "hall_radiator", "90000004", "Flur"
+DEMO_KEY = "0123456789ABCDEF0123456789ABCDEF"
+DEMO_ZONE = ZoneInfo("Europe/Berlin")  # the demo's TZ (compose.yaml's default): its days
+NEIGHBOUR_TRACES = ("91000001", "LSE")
+
+
+def radio_reading_of_today(home: Home) -> None:
+    """Wait until the hall's allocator has its reading by radio of today. A telegram sent before
+    Home Assistant subscribed is lost, as at home, so one is asked for, and again every 15
+    seconds: the costs subscribe to the radio only at their first check after the demo's first
+    run has set up MQTT, up to five minutes after the start (``REMINDER_CHECK_INTERVAL``)."""
+    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
+    asked = 0.0
+
+    def today() -> bool:
+        nonlocal asked
+        state = home.api.get_state(sensor) or {}
+        attributes = state.get("attributes", {})
+        time_ = attributes.get("time")
+        if attributes.get("source") == "radio" and time_:
+            local = datetime.fromisoformat(time_).astimezone(DEMO_ZONE)
+            if local.date() == datetime.now(DEMO_ZONE).date():
+                return True
+        if time.monotonic() - asked >= 15:
+            home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+            asked = time.monotonic()
+        return False
+
+    home.wait_until(today, "the hall's reading of today, received by radio", 300)
+
+
+def costs_problems(home: Home) -> list[str]:
+    return list(home.state("binary_sensor.cave_costs_problem")["attributes"]["messages"])
+
+
+def wmbusmeters_log(home: Home) -> str:
+    done = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(home.stack.env_file),
+            "-p",
+            PROJECT,
+            "-f",
+            "compose.yaml",
+            "-f",
+            OVERLAY,
+            "logs",
+            "--no-color",
+            "--no-log-prefix",
+            "wmbusmeters",
+        ],
+        cwd=home.stack.root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return done.stdout + done.stderr
+
+
+def test_the_allocator_received_by_radio_reaches_the_costs(home: Home) -> None:
+    """Concept section 15.3: the hall's allocator is read by radio, today's reading has the
+    source radio and is no more than its display shows; a key that no longer fits is named on
+    the costs' problem sensor and goes away with the right one; the neighbours leave no trace in
+    wmbusmeters' log."""
+    api, wait_until = home.api, home.wait_until
+    sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
+    # wmbusmeters gets one telegram of every device in range when it connects, then one each
+    # interval (450 seconds in the demo); a telegram on request makes the wait short.
+    radio_reading_of_today(home)
+    shown = home.stack.control("GET", "/api/allocators")
+    hall = next(a for a in shown["allocators"] if a["serial"] == RADIO_SERIAL)
+    assert hall["encrypted"] is True
+    assert 0 <= float(api.get_state(sensor)["state"]) <= hall["current"]
+
+    # The allocator changes its key, as after a change of the metering company's keys.
+    cannot = f"{RADIO_NAME}: the radio telegrams of the allocator {RADIO_SERIAL} cannot"
+    home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": "F" * 32})
+    try:
+        home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+        found = wait_until(
+            lambda: [m for m in costs_problems(home) if m.startswith(cannot)],
+            "the problem of the key that does not fit",
+            60,
+        )
+        assert "the key in costs.yaml does not decrypt them" in found[0]
+        assert DEMO_KEY not in found[0]
+    finally:
+        home.stack.control("POST", f"/api/allocators/{RADIO_SERIAL}", {"key": DEMO_KEY})
+    home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+    wait_until(
+        lambda: not any(m.startswith(cannot) for m in costs_problems(home)),
+        "the problem gone with the right key",
+        60,
+    )
+
+    log = wmbusmeters_log(home)
+    assert "Started config rtlwmbus" in log
+    for trace in NEIGHBOUR_TRACES:
+        assert trace not in log, trace
+    assert DEMO_KEY not in log
+
+
+def test_the_cooling_costs_on_the_demo(home: Home) -> None:
+    """Work package 29: ``sim/demo/costs.yaml`` costs the bedroom's PortaSplit from the total
+    energy sensor the Midea integration creates for the simulated unit. The cooling's cost
+    sensors exist in kWh, without euros because the demo configures no electricity price, the
+    counter is a ``total_increasing`` sensor the costs can count, so the problem sensor says
+    nothing of it, and the calculator refuses the cooling before 30 days of verified counter."""
+    api, wait_until = home.api, home.wait_until
+    counter = api.get_state("sensor.air_conditioner_total_energy_consumption")
+    assert counter is not None, "the Midea integration has no energy sensor for the demo's unit"
+    assert counter["attributes"]["state_class"] == "total_increasing"
+    for scope in ("home", "bedroom"):
+        shown = api.get_state(f"sensor.cave_costs_{scope}_cooling_today")
+        assert shown is not None, scope
+        assert shown["attributes"]["unit_of_measurement"] == "kWh"
+        assert float(shown["state"]) >= 0
+        assert "euros" not in shown["attributes"]
+        assert "no electricity price" in shown["attributes"]["not_priced"]
+
+    def no_cooling_problem() -> bool:
+        problem = api.get_state("binary_sensor.cave_costs_problem") or {}
+        messages = problem.get("attributes", {}).get("messages") or []
+        return not any("Cooling" in message for message in messages)
+
+    wait_until(no_cooling_problem, "no problem with the cooling's counter", 30)
+
+    answer = api.request(
+        "POST",
+        "/api/services/cave_costs/calculate?return_response",
+        {"change": "cooling_target", "amount": 2, "room": "bedroom"},
+    )
+    response = answer["service_response"]
+    assert response["status"] == "refused"
+    assert any("cooling.verified" in line for line in response["missing"])
