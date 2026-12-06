@@ -29,9 +29,10 @@ STORED: Final = {"location": {"latitude": 52.52, "longitude": 13.41}, "elevation
 ASKED: Final = {"lat": "52.52", "lon": "13.41", "altitude": "40"}
 
 
-def forecast(temperature: float) -> dict[str, Any]:
-    """Met.no's answer, invented: three hourly steps from the current hour on, with the fields
-    ``PyMetno`` reads. The first step is the current weather (metno/__init__.py)."""
+def forecast(temperature: float, steps: int = 3) -> dict[str, Any]:
+    """Met.no's answer, invented: ``steps`` hourly steps from the current hour on, with the fields
+    ``PyMetno`` reads. The first step is the current weather (metno/__init__.py); Home
+    Assistant's hourly forecast is the 48 steps after it, so 49 make it whole."""
     hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
     series = [
         {
@@ -54,7 +55,7 @@ def forecast(temperature: float) -> dict[str, Any]:
                 },
             },
         }
-        for step in range(3)
+        for step in range(steps)
     ]
     return {
         "type": "Feature",
@@ -71,6 +72,7 @@ class MetNo:
     """Met.no as the integration sees it: what it answers, and every request it received."""
 
     temperature: float = 7.4
+    steps: int = 3
     status: int = 200
     error: Exception | None = None
     seen: list[dict[str, str]] = field(default_factory=list)
@@ -79,7 +81,7 @@ class MetNo:
         self.seen.append(dict(url.query))
         if self.error is not None:
             raise self.error
-        body = forecast(self.temperature) if self.status == 200 else None
+        body = forecast(self.temperature, self.steps) if self.status == 200 else None
         return AiohttpClientMockResponse(method, url, status=self.status, json=body)
 
     def install(self, mock: AiohttpClientMocker) -> None:

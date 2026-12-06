@@ -1,4 +1,4 @@
-"""The automatic summer mode: rules S1 to S9 of concept section 5.7.
+"""The automatic summer mode: rules S1 to S10 of concept section 5.7.
 
 Pure logic without Home Assistant, as ``logic.py``: every function takes the time as an argument,
 so the tests drive simulated days, clock changes included. The controller in ``runtime.py`` feeds
@@ -13,6 +13,8 @@ the home mode by hand, applies the home mode it asks for and sends the notificat
 * :class:`SummerMode` keeps the streaks, the season, who set the home mode and the hold, and
   judges the completed days (S2 to S7). Its outcome is the home mode to set, if any, and what to
   tell the owner (S9).
+* :func:`forecast_means` and :meth:`SummerMode.forecast` are S10: the hourly forecast's means of
+  the running day and the next, which may end summer early and do nothing else.
 """
 
 from __future__ import annotations
@@ -30,6 +32,10 @@ ONE_DAY: Final = timedelta(days=1)
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 # How many completed days ``daily_means`` shows (concept section 5.7, the entities).
 DAYS_SHOWN: Final = 7
+# The most days S10 looks ahead: Met.no's hourly forecast holds the 48 hours after its last fetch,
+# the running day and the next at the judgement just after midnight (concept section 5.7).
+FORECAST_DAYS_MOST: Final = 2
+ONE_HOUR: Final = timedelta(hours=1)
 
 
 class Season(StrEnum):
@@ -57,6 +63,7 @@ class SummerConfig:
     heating_days: int = 2
     min_coverage: float = 0.75
     missing_days: int = 3
+    forecast_days: int = 2  # S10; 0 uses no forecast
 
 
 # --- S1: days and their means ---------------------------------------------------------------
@@ -342,7 +349,48 @@ class DayMeans:
         self.last_advanced = max(at, start)
 
 
-# --- S2 to S9: the season and the home mode ---------------------------------------------------
+def forecast_means(
+    hours: Iterable[tuple[datetime, float]],
+    clock: DayClock,
+    first: datetime,
+    count: int,
+    min_coverage: float,
+) -> list[Day]:
+    """S10: the forecast's means of ``count`` days, from the day that starts at ``first`` on.
+
+    ``hours`` are the hourly forecast's times and temperatures in °C. Each value stands for the
+    hour from its time on; values within the same hour count once, the first. A day's mean is the
+    mean of the values in it, and the day counts only when they cover at least ``min_coverage``
+    of it, as a measured day in S1; otherwise its mean is ``None``.
+    """
+    seen: dict[datetime, float] = {}
+    for at, value in hours:
+        if at.tzinfo is None or not math.isfinite(value):
+            continue
+        utc = at.astimezone(UTC)
+        seen.setdefault(utc - (utc - EPOCH) % ONE_HOUR, value)
+    days: list[Day] = []
+    start = first
+    for _ in range(count):
+        end = clock.next_start(start)
+        values = [value for hour, value in seen.items() if start <= hour < end]
+        length = (end - start) / ONE_HOUR
+        covered = min(float(len(values)), length)
+        valid = bool(values) and covered >= min_coverage * length
+        days.append(
+            Day(
+                start=start,
+                label=clock.label(start),
+                hours=covered,
+                length_hours=length,
+                mean=sum(values) / len(values) if valid else None,
+            )
+        )
+        start = end
+    return days
+
+
+# --- S2 to S10: the season and the home mode ---------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,6 +415,10 @@ TITLE: Final = "Heating"
 
 def _means(days: Sequence[Day]) -> str:
     return ", ".join(f"{day.mean:.1f} °C" for day in days if day.mean is not None)
+
+
+def _dated_means(days: Sequence[Day]) -> str:
+    return ", ".join(f"{day.label}: {day.mean:.1f} °C" for day in days if day.mean is not None)
 
 
 def _degrees(value: float) -> str:
@@ -561,6 +613,42 @@ class SummerMode:
             self.held_season = None
         return Outcome(new_mode, tuple(notes))
 
+    def forecast(
+        self,
+        days: Sequence[Day],
+        mode: HomeMode,
+        config: SummerConfig,
+        now: datetime,
+    ) -> Outcome:
+        """S10: the forecast ends summer early, and does nothing else.
+
+        ``days`` are the forecast's means of the running day and the days after it
+        (:func:`forecast_means`). While the season is ``summer``, when each of the first
+        ``forecast_days`` has a valid mean below ``heating_below``, the season becomes ``heating``
+        as by S3, with S5, S6 and S9, and the warm streak starts again, so that summer begins
+        again only after ``summer_days`` new measured warm days. Anything else changes nothing:
+        the forecast never makes the season ``summer`` or ``unknown``, never ends ``unknown`` and
+        counts in no streak.
+        """
+        wanted = config.forecast_days
+        cause = list(days[:wanted])
+        if (
+            self.season is not Season.SUMMER
+            or wanted < 1
+            or len(cause) < wanted
+            or not all(day.mean is not None and day.mean < config.heating_below for day in cause)
+        ):
+            return Outcome()
+        known_before = self.last_known
+        self._set_season(Season.HEATING, now)
+        self.warm = 0
+        new_mode, note = self._act(mode, config, known_before, cause, forecast=True)
+        if new_mode is not None:
+            self.set_by = SetBy.SUMMER
+            self.held = False
+            self.held_season = None
+        return Outcome(new_mode, () if note is None else (note,))
+
     def _set_season(self, season: Season, now: datetime) -> None:
         self.season = season
         self.since = now
@@ -578,9 +666,11 @@ class SummerMode:
         config: SummerConfig,
         known_before: Season | None,
         cause: Sequence[Day],
+        *,
+        forecast: bool = False,
     ) -> tuple[HomeMode | None, Notification | None]:
         """S5 and S7: what the new season does to the home mode; ``cause``: the days that made
-        it summer or the heating season."""
+        it summer or the heating season, the forecast's when ``forecast`` (S10)."""
         own_off = mode is HomeMode.OFF and self.set_by is SetBy.SUMMER
         if self.season is Season.SUMMER:
             if mode is HomeMode.AUTO and not self.held:
@@ -594,10 +684,20 @@ class SummerMode:
                 )
             return None, None
         if self.season is Season.HEATING:
-            reason = (
-                f"The daily mean outdoor temperature was below {_degrees(config.heating_below)} "
-                f"on {len(cause)} days in a row ({_means(cause)})."
-            )
+            if forecast:
+                reason = (
+                    "The forecast gives a daily mean outdoor temperature below "
+                    f"{_degrees(config.heating_below)} for today"
+                    f"{' and the next day' if len(cause) > 1 else ''} ({_dated_means(cause)}), so "
+                    f"the heating season begins without waiting for {config.heating_days} "
+                    "measured cold days."
+                )
+            else:
+                reason = (
+                    "The daily mean outdoor temperature was below "
+                    f"{_degrees(config.heating_below)} on {len(cause)} days in a row "
+                    f"({_means(cause)})."
+                )
             if own_off:
                 return HomeMode.AUTO, Notification(
                     "summer_mode",
