@@ -13,6 +13,7 @@ rooms go on.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import re
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
+from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
@@ -110,7 +112,16 @@ from .logic import (
     someone_home,
 )
 from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
-from .summer import DayClock, DayMeans, Notification, Outcome, SummerConfig, SummerMode
+from .summer import (
+    DayClock,
+    DayMeans,
+    Notification,
+    Outcome,
+    Season,
+    SummerConfig,
+    SummerMode,
+    forecast_means,
+)
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -133,6 +144,8 @@ OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
+# How long the weather entity may take to answer for its forecast (concept section 5.7, S10).
+FORECAST_TIMEOUT: Final = 10.0
 # How often the insights' figures are stored at the latest (concept section 5.8, I7).
 INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
 # After the insights failed, none of their moments is due again before this long.
@@ -1270,7 +1283,112 @@ class HeatingRuntime:
         if summer is None:
             self.summer.record(items)
             return
+        before = self.summer.season
         self._apply_summer(self.summer.judge(items, self.home_mode, summer, now))
+        self._ask_forecast(summer, before)
+
+    def _ask_forecast(self, summer: SummerConfig, before: Season) -> None:
+        """S10: after a judgement that found summer and left it, ask for the hourly forecast.
+
+        A judgement runs once a day, when a day has ended, so the forecast is asked at most once
+        a day. Only while ``forecast_days`` is at least 1, the source has a value (S1) and the
+        days are calendar days, and only when this judgement changed nothing of the season, so
+        that the home mode changes at most once a day (S5). Whether the source has an hourly
+        forecast at all is ``_forecast_hours``'s to find out. The answer is judged when it comes
+        (``_judge_forecast``).
+        """
+        source = self.config.outdoor_temperature
+        days = self.days
+        if (
+            summer.forecast_days < 1
+            or source is None
+            or days is None
+            or not days.clock.calendar
+            or before is not Season.SUMMER
+            or self.summer.season is not Season.SUMMER
+            or self.outdoor is None
+        ):
+            return
+        self.entry.async_create_task(
+            self.hass,
+            self._judge_forecast(source, days.day_start),
+            f"{DOMAIN} forecast",
+            eager_start=False,
+        )
+
+    async def _judge_forecast(self, source: str, day_start: datetime) -> None:
+        """S10: the forecast's means of the running day and the next; cold enough, it ends
+        summer. Nothing is done when the answer is empty, or when the configuration, the
+        running day or the season changed while it was asked for."""
+        hours = await self._forecast_hours(source)
+        summer = self.config.summer
+        days = self.days
+        if (
+            not hours
+            or not self._running
+            or summer is None
+            or days is None
+            or days.day_start != day_start
+            or self.config.outdoor_temperature != source
+        ):
+            return
+        forecast = forecast_means(
+            hours, days.clock, day_start, summer.forecast_days, summer.min_coverage
+        )
+        _LOGGER.debug(
+            "The forecast for the summer mode: %s",
+            ", ".join(f"{day.label} {day.mean} ({day.hours:g} h)" for day in forecast),
+        )
+        outcome = self.summer.forecast(forecast, self.home_mode, summer, dt_util.utcnow())
+        if self.summer.season is Season.SUMMER:
+            return
+        _LOGGER.info("The forecast ends summer: the season is %s", self.summer.season)
+        self._apply_summer(outcome)
+        self._evaluate()
+
+    async def _forecast_hours(self, source: str) -> list[tuple[datetime, float]]:
+        """The weather entity's hourly forecast as times and °C, through the action
+        ``weather.get_forecasts``; empty when it has none (a sensor, or a weather entity without
+        an hourly forecast) or the answer fails (S10).
+
+        Met.no's entity answers from the forecast it fetched with its last request: nothing is
+        sent for it (R1).
+        """
+        state = self.hass.states.get(source)
+        if state is None:
+            return []
+        features = state.attributes.get("supported_features")
+        convert = _TEMPERATURE_UNITS.get(state.attributes.get("temperature_unit"))
+        if (
+            not isinstance(features, int)
+            or not features & WeatherEntityFeature.FORECAST_HOURLY
+            or convert is None
+        ):
+            return []
+        try:
+            async with asyncio.timeout(FORECAST_TIMEOUT):
+                response = await self.hass.services.async_call(
+                    "weather",
+                    "get_forecasts",
+                    {ATTR_ENTITY_ID: source, "type": "hourly"},
+                    blocking=True,
+                    return_response=True,
+                )
+        except Exception as err:  # the measured days decide alone; nothing is told
+            _LOGGER.debug("The forecast of %s is not available: %r", source, err)
+            return []
+        answer = response.get(source) if isinstance(response, Mapping) else None
+        entries = answer.get("forecast") if isinstance(answer, Mapping) else None
+        hours: list[tuple[datetime, float]] = []
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, Mapping):
+                continue
+            at = entry.get("datetime")
+            when = dt_util.parse_datetime(at) if isinstance(at, str) else None
+            value = _float(entry.get("temperature"))
+            if when is not None and when.tzinfo is not None and value is not None:
+                hours.append((when, convert(value)))
+        return hours
 
     def _apply_summer(self, outcome: Outcome) -> None:
         """Set the home mode the summer mode asks for, and send what it tells (S5, S9)."""
