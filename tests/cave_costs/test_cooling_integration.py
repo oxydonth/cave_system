@@ -26,7 +26,7 @@ from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
@@ -306,11 +306,18 @@ async def test_the_price_entity_prices_each_hour_by_what_it_showed(
 
 async def test_the_costs_call_no_service_while_they_count(hass: HomeAssistant) -> None:
     calls: list[Event[Any]] = []
-    hass.bus.async_listen(EVENT_CALL_SERVICE, calls.append)
+
+    @callback
+    def record(event: Event[Any]) -> None:
+        """Run in the event loop as the call is made, not later as a job of its own."""
+        calls.append(event)
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, record)
     await plant(hass, TODAY)
     await start(hass, costs(verified="2026-07-01"), COOLING_YAML)
     await reload(hass)
     await call(hass, "calculate", change="cooling_target", amount=1, room="bedroom")
+    await settle(hass)
     assert [(c.data["domain"], c.data["service"]) for c in calls] == [("cave_costs", "calculate")]
     answer = hass.states.get("sensor.cave_costs_calculator")
     assert answer is not None
