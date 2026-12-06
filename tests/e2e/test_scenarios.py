@@ -1109,19 +1109,27 @@ NEIGHBOUR_TRACES = ("91000001", "LSE")
 
 def radio_reading_of_today(home: Home) -> None:
     """Wait until the hall's allocator has its reading by radio of today. A telegram sent before
-    Home Assistant subscribed is lost, as at home, so one is asked for."""
+    Home Assistant subscribed is lost, as at home, so one is asked for, and again every 15
+    seconds: within the first minutes of the demo one asked for was not received (December 2026,
+    both processors, two minutes after the start; seven minutes after it, it was)."""
     sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
+    asked = 0.0
 
     def today() -> bool:
+        nonlocal asked
         state = home.api.get_state(sensor) or {}
         attributes = state.get("attributes", {})
-        if attributes.get("source") != "radio" or not attributes.get("time"):
-            return False
-        local = datetime.fromisoformat(attributes["time"]).astimezone(DEMO_ZONE)
-        return local.date() == datetime.now(DEMO_ZONE).date()
+        time_ = attributes.get("time")
+        if attributes.get("source") == "radio" and time_:
+            local = datetime.fromisoformat(time_).astimezone(DEMO_ZONE)
+            if local.date() == datetime.now(DEMO_ZONE).date():
+                return True
+        if time.monotonic() - asked >= 15:
+            home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
+            asked = time.monotonic()
+        return False
 
-    home.stack.control("POST", "/api/allocators/send", {"serial": RADIO_SERIAL})
-    home.wait_until(today, "the hall's reading of today, received by radio", 60)
+    home.wait_until(today, "the hall's reading of today, received by radio", 300)
 
 
 def costs_problems(home: Home) -> list[str]:
