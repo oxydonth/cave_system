@@ -399,6 +399,49 @@ connected" and that ESPHome "misses a lot of advertising packets" [PVVX, Warning
 proxy does not connect to the sensors; whether it misses enough readings to matter is **not
 confirmed**, and the checklist has a line for it if you use one.
 
+## A window contact: the Shelly BLU Door/Window
+
+The window reminder (concept section 5.10,
+[cave_heating's README](../custom_components/cave_heating/README.md#the-window-open-reminder))
+reads a window contact. The Shelly BLU Door/Window (model SBDW-002C [SHELLY-DW]) is one that
+Home Assistant receives over the same Bluetooth as the room sensors: parts 2 and 3 above first.
+It sends whether the window is open (1 open, 0 closed), the rotation from the closed position,
+the illuminance, the battery in percent and its button, as BTHome [SHELLY-DW].
+
+1. **Set it up in Shelly's app** before you add it to Home Assistant, with the contact beside you:
+   - **Beacon mode on.** With it the contact also sends its last state periodically, not only
+     when it changes [SHELLY-DW, SHELLY-BLU]. Home Assistant shows a Bluetooth device that sends
+     nothing for longer than its usual interval as unavailable, unless the device marks itself as
+     sending only on changes [HA-CODE, BTHOME-CODE]; so with beacon mode on, a contact whose
+     battery is flat or that is out of range shows as unavailable instead of keeping its last
+     state. How often it sends, and whether it marks itself so, Shelly does not say: **not
+     confirmed**, [point 8.7](hardware-acceptance.md#87-the-window-contact-shelly-blu-doorwindow)
+     of the checklist.
+   - **Encryption**, if you want it: Shelly's apps set it up, with a key of 16 bytes
+     [SHELLY-BLU], which Home Assistant asks for as 32 hexadecimal characters when you add the
+     contact [BTHOME-CODE]. Write the key down where you keep your other keys, never in the
+     repository. Whether it is on when new Shelly does not say (**not confirmed**).
+   - Which of Shelly's apps shows these settings, and under which labels, is **not confirmed**:
+     Shelly names "the Shelly mobile applications", the Shelly BLE Debug app and the Shelly Smart
+     Control app [SHELLY-BLU].
+2. **Add it in Home Assistant**, as a room sensor (part 4): **Settings**, **Devices & services**,
+   **Discovered**, the BTHome device "Shelly BLU Door/Window" followed by four characters of its
+   address [BTHOME-CODE], **Add**.
+3. **Rename the device** to the room and `Fenster`, for example `Bad Fenster`, and let Home
+   Assistant rename its entities with it. The window's entity is then
+   `binary_sensor.bad_fenster_window`, of the device class `window` and `on` while the window is
+   open [BTHOME-CODE]; beside it a rotation sensor in °, a battery sensor in percent and an
+   illuminance sensor in lux. The battery sensor gives the notification package's **Low battery**
+   at 20 %.
+4. **Enter it in `heating.yaml`**: in a room with a thermostat under the room's `windows:`, in a
+   room without one under `other_rooms` of `window_reminder:`, as
+   [pairing.md](pairing.md#the-window-reminder-a-bluetooth-contact-and-a-room-without-a-thermostat)
+   shows, then `./cave apply`.
+
+**The rotation is not used.** The reminder is the same for a tilted window and one turned wide
+open, and what the rotation reads for each is not confirmed (point 8.7). Disable the rotation and
+illuminance entities (their settings, **Enabled** off) if you do not need them.
+
 ## What is tested, and what only your devices can show
 
 Tested in the pipeline, without a radio:
@@ -419,13 +462,16 @@ Tested in the pipeline, without a radio:
   without D-Bus and `NET_ADMIN`, and with `compose.bluetooth.yaml` reaching the server's system bus
   and BlueZ on it, still without the capability to create device nodes.
 
+The window reminder is tested with a stand-in for the window contact, a binary sensor of the class
+`window` that the tests set to `on`, `off` and unavailable (`tests/fritz_home/test_window_reminder.py`).
+
 Not tested, because no runner has Bluetooth: an adapter, BlueZ scanning, Home Assistant receiving a
-sensor, the firmware, the flasher, the FRITZ!Box offset and the Wi-Fi. They are section 8 of the
+sensor or a contact, the firmware, the flasher, the FRITZ!Box offset and the Wi-Fi. They are section 8 of the
 [hardware acceptance checklist](hardware-acceptance.md#8-bluetooth-room-sensors).
 
 ## Sources
 
-Read for this guide on 5 December 2026.
+Read for this guide on 5 December 2026, those of the window contact on 6 December 2026.
 
 | Tag | Document | What was read |
 |---|---|---|
@@ -452,4 +498,7 @@ Read for this guide on 5 December 2026.
 | INTEL-COMM | Intel Communities, [How many antennas for 3165?](https://community.intel.com/t5/Wireless/How-many-antennas-for-3165/td-p/607721) (3 September 2018, an Intel employee; a forum answer, not a datasheet) | Main antenna Wi-Fi, auxiliary Wi-Fi and Bluetooth |
 | ESPH | ESPHome, [Bluetooth Proxy](https://esphome.io/components/bluetooth_proxy/) | What it does, passive and active, the recommended board |
 | ESPH-PROJ | ESPHome, [ready-made projects: Bluetooth proxy](https://esphome.io/projects/?type=bluetooth) | The boards, installing in the browser, the Olimex without Wi-Fi |
+| SHELLY-DW | Shelly, [BLU Door/Window](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/dw) | The short name SBDW-002C, the objects window, rotation, illuminance, battery and button, beacon mode "with the last status" and no interval |
+| SHELLY-BLU | Shelly, [BLU devices, common features](https://shelly-api-docs.shelly.cloud/docs-ble/common) | Beacon mode, encryption through "the Shelly mobile applications", the 16-byte AES CCM key, the apps named |
+| BTHOME-CODE | Home Assistant's BTHome integration at 2026.11.3 (`binary_sensor.py`, `sensor.py`, `config_flow.py`), `bthome-ble` 3.25.0 (`parser.py`, `const.py`) and `habluetooth` 7.1.2, in this repository's locked environment and the published wheel, as concept section 5.10 cites them | The name SBDW-002C as "Shelly BLU Door/Window" and the device's name, the window as a binary sensor of the class `window`, the rotation, battery and illuminance sensors, the 32-character key in the form, the sleepy flag and when a device is shown unavailable |
 | AVM-3422 | AVM, knowledge base article 3422, [Am FRITZ!-Heizkörperregler gemessene Temperatur anpassen](https://fritz.com/apps/knowledge-base/FRITZ-DECT-301/3422_Am-FRITZ-Heizkorperregler-gemessene-Temperatur-anpassen?market=de-de) | The manual offset and its labels, two days of heating first, the automatic offset from a FRITZ!Smart Control 440 |
