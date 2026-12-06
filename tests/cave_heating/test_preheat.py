@@ -11,8 +11,10 @@ in Berlin, which has the clock changes the last tests need.
 
 from __future__ import annotations
 
+import copy
+import itertools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
@@ -33,6 +35,8 @@ from custom_components.cave_heating.logic import (
     decide,
 )
 from custom_components.cave_heating.preheat import (
+    PROOFS_KEPT,
+    SAMPLES_KEPT,
     Basis,
     Because,
     Doubt,
@@ -40,6 +44,7 @@ from custom_components.cave_heating.preheat import (
     Observation,
     Preheat,
     PreheatConfig,
+    Proof,
     Result,
     RoomSetup,
     Situation,
@@ -196,7 +201,6 @@ class Home:
             room,
             now,
             Situation(
-                switch_on=self.preheat.switch_on,
                 schedule=schedule,
                 next_comfort=None if schedule != "off" else next_comfort,
                 temperature=temperature,
@@ -544,6 +548,21 @@ def test_p3_an_override_holds_it_off_until_that_comfort_start_has_passed() -> No
     assert hhmm(home.first("living", Reason.PREHEAT, at(1, 0))) == "05:55"
 
 
+def test_p3_an_override_that_ended_before_the_lead_holds_nothing() -> None:
+    """Eco chosen by hand at 23:00 for half an hour, long before the lead of 07:00 began: the
+    morning's pre-heat starts as P2 says. Only an override in effect within max_lead holds it
+    off (above)."""
+    home = Home(toys={"living": Toy(t0=18.8)})
+    home.learnt()
+    home.states["living"].set_override(
+        at(-1, 23), timedelta(minutes=30), away=False, preset=Preset.ECO, schedule=False
+    )
+    home.run(at(-1, 22, 50), at(0, 6, 30), at(0, 7))
+    assert home.reasons("living", at(-1, 23), at(-1, 23, 30)) == {Reason.OVERRIDE}
+    assert home.preheat.rooms["living"].held_for is None
+    assert hhmm(home.first("living", Reason.PREHEAT)) == "05:55"
+
+
 def test_p3_switching_it_off_prevents_and_ends_it_while_it_goes_on_learning() -> None:
     home = Home(toys={"living": Toy(t0=18.8)})
     home.learnt()
@@ -786,6 +805,66 @@ def test_p4_a_day_counts_only_with_an_hour_of_settled_comfort() -> None:
     )
     home.preheat.day_check(at(1, 0))
     assert learner.shortfalls == []
+
+
+def test_p4_only_readings_on_the_room_s_basis_count_for_its_shortfall() -> None:
+    """A room on its room sensor whose sensor was stale for a whole comfort period: the
+    thermostats' reading, 1.5 K below comfort, counts nothing towards its shortfall."""
+    shortfalls: list[list[float]] = []
+    for basis in (Basis.THERMOSTATS, Basis.ROOM_SENSOR):
+        home = Home(toys={"living": Toy(t0=19.5, top=19.5)})
+        home.preheat.day_check(at(0, 0))
+        home.run(
+            at(0, 6, 50),
+            at(0, 23, 10),
+            at(0, 7),
+            period=timedelta(hours=16),
+            each=lambda _now, _r, basis=basis: Minute(basis=basis),
+        )
+        home.preheat.day_check(at(1, 0))
+        shortfalls.append(home.preheat.rooms["living"].shortfalls)
+    assert shortfalls == [[], [1.5]]
+
+
+def test_p4_after_its_end_a_warm_up_records_nothing_once_a_window_is_open() -> None:
+    """A warm-up that reached a threshold 0.5 K low goes on recording up to the comfort
+    temperature less 0.2 K, so that a higher reach level judges it again; a window opened before
+    its pause begins (the reason still ``comfort``) ends that."""
+    preheat = bare()
+    learner = preheat.rooms["living"]
+    learner.shortfalls = [0.5] * 3  # reach level 20.5, threshold 20.3
+
+    def seen(
+        now: datetime, temperature: float, *, window: bool = False, why: str = "comfort"
+    ) -> None:
+        preheat.observe(
+            "living",
+            now,
+            Observation(
+                why,
+                temperature,
+                Basis.ROOM_SENSOR,
+                COMFORT,
+                window,
+                True,
+                True,
+                "auto",
+                None,
+                False,
+            ),
+        )
+
+    seen(at(0, 6, 59), 18.0, why="eco")
+    seen(at(0, 7), 18.0)
+    seen(at(0, 8), 20.3)
+    warmup = learner.warmups[-1]
+    assert warmup.reached is not None
+    assert warmup.tracking
+    seen(at(0, 8, 5), 20.5, window=True)
+    seen(at(0, 8, 10), 20.8)
+    assert not warmup.tracking
+    assert warmup.minutes_to(20.5) is None
+    assert warmup.minutes_to(20.3) == 60
 
 
 def test_p4_a_shortfall_over_a_kelvin_is_judged_at_one_kelvin_and_is_doubtful() -> None:
@@ -1281,6 +1360,174 @@ def test_p6_a_late_rise_at_the_comfort_start_is_a_sample_and_a_slow_radiator_fin
     assert learner.own is None
 
 
+def test_p6_a_slow_radiator_finds_no_no_heat_time_after_twice_the_samples_kept() -> None:
+    """The usual first rise comes from warm-ups the schedule began; once pre-heat acts, every new
+    sample is a pre-heat, and after 60 of them none of those is left. The usual first rise then
+    stays as it was last found, so that a radiator that always takes an hour to rise, in a home
+    whose boiler heats around the clock, never finds a no-heat time."""
+    home = Home(toys={"living": Toy(t0=17.5, dead=50.0)})
+    home.learnt(first_rise=60.0)
+    learner = home.preheat.rooms["living"]
+    days = 2 * SAMPLES_KEPT + 5
+    results = set()
+    for day in range(days):
+        home.morning(day)
+        results.add(home.last().result)
+        assert learner.own is None, day
+    assert results == {Result.SAMPLE}
+    assert len(learner.samples) == SAMPLES_KEPT
+    assert all(sample.preheat for sample in learner.samples)
+    assert home.preheat.usual_first_rise(learner) == pytest.approx(60.0)
+    assert home.first("living", Reason.PREHEAT, at(days - 1, 0)) is not None
+    notes = home.preheat.take_notifications()
+    assert not any("give no heat" in note.message for note in notes)
+
+
+def evening_without_heat(home: Home, day: int) -> None:
+    """A pre-heat for 17:00, begun at 15:19, whose radiator gives no heat until 16:40 (air in
+    it, say)."""
+    toy = home.toys["living"]
+    toy.since, toy.stuck_until = None, time(16, 40)
+    home.run(at(day, 14), at(day, 20), at(day, 17))
+    toy.stuck_until = None
+
+
+def test_p6_a_no_heat_warm_up_at_another_time_of_day_changes_no_no_heat_time() -> None:
+    """One evening without heat in a room whose no-heat time is the boiler's night: it is
+    ``no_heat``, but it neither stretches the night's time to the evening nor takes the morning's
+    samples with it."""
+    home = night_home()
+    home.morning(0, SIX)  # finds 04:00-05:00
+    home.morning(1, SIX)  # a sample, begun at 05:00
+    learner = home.preheat.rooms["living"]
+    samples = len(learner.samples)
+    evening_without_heat(home, 1)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(1, 14))) == "15:19"
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    assert len(learner.samples) == samples
+    home.morning(2, SIX)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(2, 0))) == "05:00"
+    # A late morning without heat until 07:40, for 08:30: from 06:30 to its heat arrival, within
+    # 6 hours of the night's time but apart from it, so it changes it neither.
+    toy = home.toys["living"]
+    toy.since, toy.stuck_until = None, time(7, 40)
+    home.run(at(3, 6), at(3, 10, 30), at(3, 8, 30))
+    toy.stuck_until = None
+    assert hhmm(home.first("living", Reason.PREHEAT, at(3, 6))) == "06:49"
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=3)) == ["04:00-05:00"]
+
+
+def test_p6_a_no_heat_time_grows_no_longer_than_one_warm_up_can_show() -> None:
+    """From 01:00 to 04:30, and two mornings whose heat came at 07:10: joined, the time would
+    last 6 hours 10 minutes, longer than max_lead and the 4 hours of a warm-up; it stays as it
+    was."""
+    home = night_home(boiler=time(7, 10))
+    learner = home.preheat.rooms["living"]
+    learner.own = NoHeat(60, 4 * 60 + 30, DAY, DAY + timedelta(days=14))
+    for day in (0, 1):
+        home.morning(day, SIX)
+        assert hhmm(home.first("living", Reason.PREHEAT, at(day, 0))) == "04:30"
+        assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["01:00-04:30"]
+
+
+def test_p6_the_home_s_time_comes_from_rooms_whose_times_overlap_in_any_order() -> None:
+    owns = {
+        "a": (4 * 60, 5 * 60),  # the boiler's night
+        "b": (15 * 60, 16 * 60 + 40),  # air in one radiator one evening
+        "c": (4 * 60 + 30, 5 * 60 + 15),
+        "e": (5 * 60 + 10, 6 * 60),  # overlaps c's, not a's: c's group of three wins
+    }
+    found = set()
+    for order in itertools.permutations((*owns, "d")):
+        home = night_home(*order)
+        for room, (start, end) in owns.items():
+            home.preheat.rooms[room].own = NoHeat(start, end, DAY, DAY + timedelta(days=14))
+        found.add(home.preheat.home_time())
+    assert found == {(4 * 60, 5 * 60, DAY)}
+    # A morning's time and an evening's make none.
+    for order in itertools.permutations(("a", "b", "d")):
+        home = night_home(*order)
+        for room in ("a", "b"):
+            start, end = owns[room]
+            home.preheat.rooms[room].own = NoHeat(start, end, DAY, DAY + timedelta(days=14))
+        assert home.preheat.home_time() is None
+        assert home.preheat.no_heat_shown("d", DAY) == []
+
+
+def test_p6_a_probe_of_a_time_shorter_than_30_minutes_moves_nothing_outside_it() -> None:
+    """A no-heat time from 04:45 to 05:00, due for a probe: an evening pre-heat starts as P2
+    says (16:49 lies more than half a day after the 04:30 that a probe's limit would be, which
+    once moved it to the next morning, past its comfort start), and a morning's start inside the
+    time is a probe there."""
+    home = night_home()
+    learner = home.preheat.rooms["living"]
+    learner.own = NoHeat(4 * 60 + 45, 5 * 60, DAY - timedelta(days=20), DAY - timedelta(days=6))
+    home.run(at(0, 15, 30), at(0, 18, 30), at(0, 18, 30))
+    assert hhmm(home.first("living", Reason.PREHEAT)) == "16:49"
+    home.morning(1, (6, 30))
+    assert hhmm(home.first("living", Reason.PREHEAT, at(1, 0))) == "04:49"
+    assert home.last().probe
+
+
+def test_p6_a_probe_that_p5_discards_lets_the_next_pre_heat_probe_again() -> None:
+    """Nobody home for two minutes during a probe: the pre-heat ends and its warm-up shows
+    nothing. Back home, the room probes again at once, before the end of the time, rather than
+    waiting for it."""
+    home = night_home()
+    home.morning(0, SIX)  # finds 04:00-05:00
+    learner = home.preheat.rooms["living"]
+    assert learner.own is not None
+    learner.own.probe_due = DAY + timedelta(days=1)
+    home.toys["living"].since = None
+    home.morning(1, SIX, each=lambda now, _r: Minute(away=at(1, 4, 31) <= now < at(1, 4, 33)))
+    assert hhmm(home.first("living", Reason.PREHEAT, at(1, 0))) == "04:30"
+    assert hhmm(home.first("living", Reason.PREHEAT, at(1, 4, 33))) == "04:33"
+    again = home.last()
+    assert again.start == at(1, 4, 33)
+    assert again.probe
+
+
+def test_p6_a_probe_of_the_home_s_time_that_shows_its_end_again_waits_14_days() -> None:
+    """The hall, which found none, probes the home's time from 04:45; its heat arrives at 05:00,
+    the end: the time is shown again, and the next morning it starts at the end."""
+    home = night_home("living", "office", "hall")
+    for room in ("living", "office"):
+        home.preheat.rooms[room].own = NoHeat(
+            4 * 60, 5 * 60, DAY - timedelta(days=14), DAY + timedelta(days=60)
+        )
+    home.toys["hall"].t0 = 18.3  # 75 minutes before 06:00: 04:45
+    home.morning(0, SIX, rooms=("hall",))
+    assert hhmm(home.first("hall", Reason.PREHEAT)) == "04:45"
+    assert home.last("hall").probe
+    assert home.last("hall").result == Result.SAMPLE
+    assert home.preheat.home_next == DAY + timedelta(days=14)
+    home.toys["hall"].since = None
+    home.morning(1, SIX, rooms=("hall",))
+    assert hhmm(home.first("hall", Reason.PREHEAT, at(1, 0))) == "05:00"
+
+
+def test_p6_the_heat_arrivals_kept_are_those_since_a_time_was_last_shown_at_most_1000() -> None:
+    preheat = bare()
+    preheat.rooms["living"].usual = 71.0  # so that each warm-up's first rise is in time
+    quick(preheat, at(0, 7))
+    quick(preheat, at(1, 7))
+    # Without a no-heat time none is older than the newest day: none could end one.
+    assert [proof.day for proof in preheat.proofs] == [DAY + timedelta(days=1)]
+    preheat.rooms["living"].own = NoHeat(60, 120, DAY, DAY + timedelta(days=14))
+    quick(preheat, at(2, 7))
+    assert [proof.day for proof in preheat.proofs] == [
+        DAY + timedelta(days=1),
+        DAY + timedelta(days=2),
+    ]
+    preheat.proofs = [Proof(DAY, 60.0, 60)] * PROOFS_KEPT
+    quick(preheat, at(3, 7))
+    assert len(preheat.proofs) == PROOFS_KEPT
+    assert preheat.proofs[-1].day == DAY + timedelta(days=3)
+
+
 # --- P7: the model ------------------------------------------------------------------------------
 
 
@@ -1374,6 +1621,20 @@ def test_p7_only_samples_on_the_room_s_basis_count() -> None:
     assert (model.samples, model.rate) == (0, None)
     home.run(at(0, 5), at(0, 7), at(0, 7))
     assert home.first("living", Reason.PREHEAT) is None
+    assert home.plan().state is State.LEARNING
+
+
+def test_p7_a_rate_out_of_p5_s_range_leaves_the_model_and_the_plan_never_fails() -> None:
+    """Samples whose rate, judged again at the reach level now, lies below 1 minute per kelvin
+    (here below zero: the room passed the threshold before dead_time) are no part of the model,
+    as P5 would not have taken them; a model of them would give a lead below zero."""
+    home = Home(config=PreheatConfig(margin=timedelta(0)), toys={"living": Toy(t0=14.0)})
+    learner = home.preheat.rooms["living"]
+    learner.samples = [made(at(-d - 1, 7), 1.0, dead=0.0) for d in range(8)]
+    learner.revision += 1
+    assert learner.samples[0].rate(20.8, 15.0) == pytest.approx(-3.5, abs=0.1)
+    assert home.preheat.model(learner, at(0, 0), COMFORT).samples == 0
+    home.run(at(0, 5), at(0, 7), at(0, 7))
     assert home.plan().state is State.LEARNING
 
 
@@ -1480,6 +1741,25 @@ def test_p8_a_late_pre_heat_with_a_window_or_held_back_by_presence_does_not_coun
     late_morning(home, 3)
     late_morning(home, 4)
     assert learner.doubt is Doubt.LATE
+
+
+def test_p8_a_pre_heat_started_late_does_not_count_towards_late() -> None:
+    """The switch turned on at 06:10, 15 minutes after the start P2 computed, three mornings in a
+    row, in a room slower than it learnt: each comes late, none was started on time."""
+    home = Home(toys={"living": Toy(t0=18.8, rate=45.0)}, switch=False)
+    home.learnt()
+    learner = home.preheat.rooms["living"]
+    for day in range(3):
+        home.toys["living"].since = None
+        home.preheat.set_switch(False)
+        home.preheat.day_check(at(day, 0))
+        home.run(at(day, 3), at(day, 6, 10), at(day, 7))
+        home.preheat.set_switch(True)
+        home.run(at(day, 6, 10), at(day, 11), at(day, 7))
+        assert hhmm(home.first("living", Reason.PREHEAT, at(day, 0))) == "06:10"
+        assert home.last().result == Result.SAMPLE
+        assert not home.last().on_time
+    assert learner.doubt is None
 
 
 def test_p8_low_level_is_told_once_with_the_shortfall_and_clears_at_one_kelvin() -> None:
@@ -1635,6 +1915,31 @@ def test_p9_ready_doubtful_and_ready_again_are_told_once_each() -> None:
     assert preheat.take_notifications() == []
 
 
+def test_p9_a_doubt_that_holds_when_the_model_becomes_ready_is_told_once() -> None:
+    """A FRITZ! thermostat with a room sensor and no offset: the room settles 1.4 K below comfort
+    from the start, so it is ``low_level`` the moment it has learnt. That is told once, with the
+    shortfall; once its offset is set, it is told that it has learnt, not that it is ready
+    again."""
+    preheat = bare()
+    learner = preheat.rooms["living"]
+    learner.shortfalls = [1.4] * 3
+    for day in range(8):
+        quick(preheat, at(day, 7), minutes=rate_minutes(20.0))
+    assert learner.doubt is Doubt.LOW_LEVEL
+    (doubtful,) = preheat.take_notifications()
+    assert "doubtful (low_level)" in doubtful.message
+    assert "settles 1.4 K below" in doubtful.message
+    preheat.day_check(at(9, 0))
+    assert preheat.take_notifications() == []
+    learner.shortfalls = [0.3] * 3
+    learner.revision += 1
+    preheat.day_check(at(10, 0))
+    (ready,) = preheat.take_notifications()
+    assert ready.message.startswith("living: pre-heat has learnt the room from 8 warm-ups")
+    preheat.day_check(at(11, 0))
+    assert preheat.take_notifications() == []
+
+
 def test_p9_neither_a_pre_heat_nor_a_probe_is_told() -> None:
     home = night_home()
     home.morning(0, SIX)  # finds the no-heat time: told
@@ -1762,6 +2067,56 @@ def test_p11_another_sensor_or_radiator_forgets_the_room_and_changed_values_keep
     assert home.preheat.rooms["living"].samples == []
 
 
+def test_p11_the_usual_first_rise_is_kept_when_no_sample_it_came_from_is() -> None:
+    home = Home(toys={"living": Toy(t0=17.5, dead=50.0)})
+    home.learnt(first_rise=60.0)
+    learner = home.preheat.rooms["living"]
+    assert home.preheat.usual_first_rise(learner) == pytest.approx(60.0)
+    learner.samples = [
+        made(at(-d - 1, 5, 30), 30.0, preheat=True, comfort_start=at(-d - 1, 7), first_rise=60.0)
+        for d in range(8)
+    ]
+    after = restarted(home, at(0, 0))
+    assert after.usual_first_rise(after.rooms["living"]) == pytest.approx(60.0)
+
+
+def test_p11_a_restart_keeps_an_override_s_hold_and_a_window_just_closed() -> None:
+    # Eco by hand at 05:30 for 10 minutes, within max_lead of 07:00: held until 07:00.
+    home = Home(toys={"living": Toy(t0=18.8)})
+    home.learnt()
+    home.states["living"].set_override(
+        at(0, 5, 30), timedelta(minutes=10), away=False, preset=Preset.ECO, schedule=False
+    )
+    home.run(at(0, 5, 20), at(0, 5, 45), at(0, 7))
+    home.preheat = restarted(home, at(0, 5, 45))
+    home.run(at(0, 5, 45), at(0, 7), at(0, 7))
+    assert home.first("living", Reason.PREHEAT) is None
+    assert (home.plan().state, home.plan().because) == (State.WAITING, Because.HAND)
+    # A window open until 05:29: the warm-up begun at 05:55 is within its 30 minutes.
+    home = Home(toys={"living": Toy(t0=18.8)})
+    home.learnt()
+    home.run(
+        at(0, 5, 20), at(0, 5, 45), at(0, 7), each=lambda now, _r: Minute(window=now < at(0, 5, 30))
+    )
+    home.preheat = restarted(home, at(0, 5, 45))
+    home.run(at(0, 5, 45), at(0, 9), at(0, 7))
+    assert hhmm(home.first("living", Reason.PREHEAT)) == "05:55"
+    assert home.last().result == Result.WINDOW
+
+
+def test_p11_a_restart_keeps_when_the_comfort_period_began() -> None:
+    """Restarted at 09:30 in a comfort period that began at 07:00 and lasts until 10:40: its
+    settled time counts from 09:00 (P4), 100 minutes, not from 2 hours after the restart."""
+    home = Home(toys={"living": Toy(t0=20.5, top=20.5)})
+    home.preheat.day_check(at(0, 0))
+    period = timedelta(hours=3, minutes=40)
+    home.run(at(0, 6, 50), at(0, 9, 30), at(0, 7), period=period)
+    home.preheat = restarted(home, at(0, 9, 30))
+    home.run(at(0, 9, 30), at(0, 10, 50), at(0, 7), period=period)
+    home.preheat.day_check(at(1, 0))
+    assert home.preheat.rooms["living"].shortfalls == [0.5]
+
+
 def test_p11_an_unreadable_state_file_is_left_alone() -> None:
     preheat = bare()
     for data in (
@@ -1779,6 +2134,103 @@ def test_p11_an_unreadable_state_file_is_left_alone() -> None:
     )
     assert preheat.switch_on
     assert preheat.rooms["living"].warmups == []
+
+
+def test_p11_a_room_whose_state_cannot_be_read_at_all_learns_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reading the living room's state fails in a way nothing foresaw: it learns again, the
+    office keeps its own, and the restore raises nothing."""
+    home = night_home("living", "office")
+    home.morning(0, SIX)
+    stored = home.preheat.to_dict()
+    read = Preheat._restore_room
+
+    def failing(self: Preheat, room: Any, item: Any, now: datetime) -> Any:
+        if room.setup.name == "living":
+            raise ValueError("unforeseen")
+        return read(self, room, item, now)
+
+    monkeypatch.setattr(Preheat, "_restore_room", failing)
+    after = Preheat(home.config, ZONE)
+    after.configure(home.config, home.setups())
+    after.restore(stored, at(0, 12))
+    assert after.rooms["living"].samples == []
+    assert after.rooms["living"].own is None
+    assert len(after.rooms["office"].samples) == len(home.preheat.rooms["office"].samples) > 0
+
+
+# Values a state file may hold where it should not: of every kind.
+WRONG: Final[tuple[object, ...]] = (
+    None,
+    "x",
+    "",
+    -1,
+    10**12,
+    2.5,
+    math.nan,
+    math.inf,
+    True,
+    [],
+    {},
+    [None, "x", 3],
+    {"x": 1},
+)
+
+
+def spoilt(
+    data: object, where: tuple[object, ...] = ()
+) -> Iterator[tuple[tuple[object, ...], object]]:
+    """``data`` with one value in it, anywhere, replaced by each wrong value in turn; of a list
+    only its first two items."""
+    for wrong in WRONG:
+        yield where, wrong
+    if isinstance(data, dict):
+        for key, value in data.items():
+            for inner, changed in spoilt(value, (*where, key)):
+                yield inner, {**data, key: changed}
+    elif isinstance(data, list):
+        for index, value in enumerate(data[:2]):
+            for inner, changed in spoilt(value, (*where, index)):
+                yield inner, [*data[:index], changed, *data[index + 1 :]]
+
+
+def test_p11_a_state_file_wrong_anywhere_never_stops_it_and_keeps_what_it_can_read() -> None:
+    """Every value of a state file, in turn, replaced by a wrong one: the restore raises
+    nothing, the pre-heat then plans, records, shows and stores, and a room keeps its samples
+    unless the wrong value was one of them or the room's identity."""
+    home = night_home("living", "office")
+    home.morning(0, SIX)
+    home.run(at(1, 4), at(1, 5, 30), at(1, 6))
+    assert home.preheat.rooms["living"].run is not None
+    assert home.preheat.rooms["living"].own is not None
+    stored = home.preheat.to_dict()
+    kept = {room_id: len(room.samples) for room_id, room in home.preheat.rooms.items()}
+    learnt = {"identity", "warmups", "samples", "sample_starts"}
+    tried = 0
+    for where, data in spoilt(stored):
+        tried += 1
+        preheat = Preheat(home.config, ZONE)
+        preheat.configure(home.config, home.setups())
+        preheat.restore(data, at(1, 5, 30))
+        for room_id, room in preheat.rooms.items():
+            touched = where in ((), ("rooms",), ("rooms", room_id)) or (
+                where[:2] == ("rooms", room_id) and where[2] in learnt
+            )
+            if not touched:
+                assert len(room.samples) == kept[room_id], where
+        restarted = Home(toys=copy.deepcopy(home.toys), config=home.config)
+        restarted.preheat = preheat
+        restarted.run(at(1, 5, 30), at(1, 5, 33), at(1, 6))
+        for room_id in preheat.rooms:
+            preheat.attributes(room_id, at(1, 5, 33))
+        preheat.next_deadline(at(1, 5, 33))
+        preheat.day_check(at(2, 0))
+        preheat.take_notifications()
+        again = Preheat(home.config, ZONE)
+        again.configure(home.config, home.setups())
+        again.restore(preheat.to_dict(), at(1, 5, 33))
+    assert tried > 1000
 
 
 # --- P12: nothing new leaves the home ----------------------------------------------------------

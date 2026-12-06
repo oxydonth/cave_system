@@ -508,7 +508,7 @@ class RoomState:
 class Decision:
     """The outcome of the decision table for one room."""
 
-    target: float  # the outcome of rows 4 to 7, shown also while the radiators are off
+    target: float  # the outcome of rows 4 to 8, shown also while the radiators are off
     preset: Preset
     reason: Reason
     heating: bool  # False: the radiators are off (rows 1 to 3)

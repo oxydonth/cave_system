@@ -191,7 +191,6 @@ class RoomSetup:
 class Situation:
     """What a room's plan is made from, read before its decision (P2, P3)."""
 
-    switch_on: bool
     # The room's schedule entity: its state, and while ``off`` its ``next_event``.
     schedule: str | None
     next_comfort: datetime | None
@@ -251,6 +250,16 @@ def inside(minute: float, start: float, end: float) -> bool:
     """Whether a time of day lies in ``[start, end)``, which may span midnight."""
     length = (end - start) % DAY_MINUTES
     return length > 0 and (minute - start) % DAY_MINUTES < length
+
+
+def overlaps(start: float, end: float, other_start: float, other_end: float) -> bool:
+    """Whether two times of day ``[start, end)`` share a moment or touch."""
+    return (
+        inside(other_start, start, end)
+        or inside(start, other_start, other_end)
+        or (other_start - end) % DAY_MINUTES == 0
+        or (start - other_end) % DAY_MINUTES == 0
+    )
 
 
 def down5(minute: float) -> int:
@@ -399,37 +408,53 @@ class Warmup:
         """A stored warm-up; ``None`` when it cannot be read."""
         if not isinstance(data, Mapping):
             return None
-        try:
-            start = _parse(data["start"])
-            if start is None:
-                return None
-            steps = {int(key): float(value) for key, value in dict(data.get("steps", {})).items()}
-            outdoor = list(data.get("outdoor", [0.0, 0.0]))
-            return cls(
-                start=start,
-                comfort_start=_parse(data.get("comfort_start")),
-                t0=float(data["t0"]),
-                comfort=float(data["comfort"]),
-                basis=Basis(data["basis"]),
-                preheat=bool(data.get("preheat", False)),
-                came_home=bool(data.get("came_home", False)),
-                probe=bool(data.get("probe", False)),
-                on_time=bool(data.get("on_time", False)),
-                after_no_heat=bool(data.get("after_no_heat", False)),
-                steps=steps,
-                confirmed=_parse(data.get("confirmed")),
-                first_rise=_parse(data.get("first_rise")),
-                outdoor_sum=float(outdoor[0]),
-                outdoor_seconds=float(outdoor[1]),
-                unknown_seconds=float(data.get("unknown", 0.0)),
-                flags={str(flag) for flag in data.get("flags", [])},
-                ended=_parse(data.get("ended")),
-                reached=_parse(data.get("reached")),
-                result=str(data["result"]) if data.get("result") is not None else None,
-                tracking=bool(data.get("tracking", False)),
-            )
-        except KeyError, TypeError, ValueError:
+        start = _parse(data.get("start"))
+        t0 = _number(data.get("t0"))
+        comfort = _number(data.get("comfort"))
+        basis = _basis(data.get("basis"))
+        if start is None or t0 is None or comfort is None or basis is None:
             return None
+        steps: dict[int, float] = {}
+        stored = data.get("steps")
+        if isinstance(stored, Mapping):
+            for key, value in stored.items():
+                step = _whole(key)
+                seconds = _number(value)
+                if (
+                    step is not None
+                    and step > 0
+                    and seconds is not None
+                    and 0 <= seconds <= WARMUP_MAX.total_seconds()
+                ):
+                    steps[step] = seconds
+        outdoor = [value for value in _items(data.get("outdoor")) if _number(value) is not None]
+        outdoor_sum, outdoor_seconds = (
+            (float(outdoor[0]), float(outdoor[1])) if len(outdoor) == 2 else (0.0, 0.0)
+        )
+        result = data.get("result")
+        return cls(
+            start=start,
+            comfort_start=_parse(data.get("comfort_start")),
+            t0=t0,
+            comfort=comfort,
+            basis=basis,
+            preheat=data.get("preheat") is True,
+            came_home=data.get("came_home") is True,
+            probe=data.get("probe") is True,
+            on_time=data.get("on_time") is True,
+            after_no_heat=data.get("after_no_heat") is True,
+            steps=steps,
+            confirmed=_parse(data.get("confirmed")),
+            first_rise=_parse(data.get("first_rise")),
+            outdoor_sum=outdoor_sum,
+            outdoor_seconds=max(outdoor_seconds, 0.0),
+            unknown_seconds=max(_number(data.get("unknown")) or 0.0, 0.0),
+            flags={flag for flag in _items(data.get("flags")) if isinstance(flag, str)},
+            ended=_parse(data.get("ended")),
+            reached=_parse(data.get("reached")),
+            result=result if isinstance(result, str) else None,
+            tracking=data.get("tracking") is True,
+        )
 
 
 # --- The boiler's night (P6) ---------------------------------------------------------------------
@@ -462,20 +487,23 @@ class NoHeat:
         """A stored no-heat time; ``None`` when it cannot be read."""
         if not isinstance(data, Mapping):
             return None
-        try:
-            end = data.get("end")
-            long_end = data.get("long_end")
-            probed = data.get("probed_on")
-            return cls(
-                start=int(data["start"]),
-                end=int(end) if end is not None else None,
-                last_shown=date.fromisoformat(data["last_shown"]),
-                probe_due=date.fromisoformat(data["probe_due"]),
-                long_end=int(long_end) if long_end is not None else None,
-                probed_on=date.fromisoformat(probed) if probed else None,
-            )
-        except KeyError, TypeError, ValueError:
+        start = _minute(data.get("start"))
+        last_shown = _date(data.get("last_shown"))
+        probe_due = _date(data.get("probe_due"))
+        if start is None or last_shown is None or probe_due is None:
             return None
+        end = _minute(data.get("end"))
+        long_end = _minute(data.get("long_end"))
+        if end is None and long_end is None:
+            return None
+        return cls(
+            start=start,
+            end=end,
+            last_shown=last_shown,
+            probe_due=probe_due,
+            long_end=long_end,
+            probed_on=_date(data.get("probed_on")),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -532,9 +560,9 @@ class Run:
         return cls(
             comfort_start,
             started,
-            bool(data.get("probe", False)),
-            bool(data.get("on_time", False)),
-            tuple(bool(item) for item in data.get("probed", ())),
+            data.get("probe") is True,
+            data.get("on_time") is True,
+            tuple(item is True for item in _items(data.get("probed"))[:2]),
         )
 
 
@@ -584,11 +612,12 @@ class RoomPreheat:
     held_back: datetime | None = None  # P3 held back a due pre-heat for this comfort start
     plan: Plan = field(default_factory=lambda: Plan(State.LEARNING))
     next_comfort: datetime | None = None
-    planned_start: datetime | None = None
     doubt: Doubt | None = None
     ready_told: bool = False
     doubt_told: Doubt | None = None
     told_end: int | None = None  # the time from which the radiators heat, as last told
+    # The usual first rise as last taken from at least 3 samples that count for it (P6).
+    usual: float | None = None
     revision: int = 0  # counts every change of what the sensor's attributes show
     cache: tuple[tuple[Any, ...], Model] | None = None
 
@@ -667,10 +696,6 @@ class Preheat:
         self.rooms = kept
         self._no_heat_due = True
 
-    def forget_room(self, room_id: str) -> None:
-        """Forget one room entirely."""
-        self.rooms.pop(room_id, None)
-
     def set_switch(self, on: bool) -> None:
         """``switch.cave_preheat``; off ends every pre-heat that runs (P10)."""
         self.switch_on = on
@@ -724,7 +749,7 @@ class Preheat:
             if sample.basis is not room.setup.basis or now - sample.start > SAMPLE_AGE:
                 continue
             rate = sample.rate(threshold, dead)
-            if rate is not None:
+            if rate is not None and RATE_MIN <= rate <= RATE_MAX:
                 rated.append((id(sample), rate))
         if not rated:
             return Model(None, None, None, 0, frozenset())
@@ -768,7 +793,10 @@ class Preheat:
 
     def usual_first_rise(self, room: RoomPreheat) -> float:
         """The median first rise of samples begun at a comfort start or after a no-heat time,
-        never below ``dead_time``; ``dead_time`` while fewer than 3 (P6)."""
+        never below ``dead_time`` (P6). While fewer than 3 such samples are kept, the value last
+        taken from at least 3 holds: once pre-heat acts every new sample is a pre-heat, and a
+        room that fell back to ``dead_time`` would take its own slow radiator for the boiler's
+        night. ``dead_time`` while it never had 3."""
         rises = [
             minutes
             for sample in room.samples
@@ -776,10 +804,10 @@ class Preheat:
             and (not sample.preheat or sample.after_no_heat)
             and (minutes := sample.first_rise_minutes()) is not None
         ]
+        if len(rises) >= USUAL_MIN:
+            room.usual = _median(rises)
         dead = self._dead()
-        if len(rises) < USUAL_MIN:
-            return dead
-        return max(dead, _median(rises))
+        return dead if room.usual is None else max(dead, room.usual)
 
     # --- No-heat times (P6) ---------------------------------------------------------------------
 
@@ -808,19 +836,33 @@ class Preheat:
         return own.start, end
 
     def home_time(self) -> tuple[int, int, date] | None:
-        """The home's no-heat time, once two rooms have one: the earliest start to the earliest
-        end, and the newest day one of them was shown (P6)."""
+        """The home's no-heat time, once two rooms have one at the same time of day: of the
+        rooms' own times that overlap, the earliest start to the earliest end, and the newest
+        day one of them was shown (P6). Where several groups overlap, the one of the most rooms,
+        then the earliest; so the order of the rooms changes nothing."""
         owns = [
             (room.own, times)
             for room in self.rooms.values()
             if room.own is not None and (times := self.own_time(room)) is not None
         ]
-        if len(owns) < 2:
+        best: tuple[tuple[int, int, int, int], int, int, date] | None = None
+        for _own, (anchor, anchor_end) in owns:
+            group = [
+                (own, times)
+                for own, times in owns
+                if overlaps(anchor, anchor_end, times[0], times[1])
+            ]
+            if len(group) < 2:
+                continue
+            start = min((times[0] for _own, times in group), key=lambda s: rel(s, anchor))
+            end = min((times[1] for _own, times in group), key=lambda e: rel(e, anchor))
+            newest = max(own.last_shown for own, _times in group)
+            key = (-len(group), start, end, -newest.toordinal())
+            if best is None or key < best[0]:
+                best = (key, start, end, newest)
+        if best is None:
             return None
-        reference = owns[0][1][0]
-        start = min((times[0] for _own, times in owns), key=lambda s: rel(s, reference))
-        end = min((times[1] for _own, times in owns), key=lambda e: rel(e, reference))
-        newest = max(own.last_shown for own, _times in owns)
+        _key, start, end, newest = best
         capped = self._capped(start, end, newest)
         if capped is None or rel(capped, start) <= 0:
             return None
@@ -878,6 +920,10 @@ class Preheat:
             again = False
             for interval in times:
                 limit = interval.end - PROBE_DEPTH if probing else interval.end
+                if rel(limit, interval.start) < 0:
+                    # Shorter than 30 minutes: a probe may start anywhere in it, and nothing
+                    # outside it moves (the time from its start back to the limit is no part of it).
+                    limit = interval.start
                 minute = minute_of_day(start, self.zone)
                 if inside(minute, interval.start, limit) and rel(limit, minute) > EPSILON:
                     start = next_at_minute(start, limit, self.zone)
@@ -918,8 +964,10 @@ class Preheat:
         room.next_comfort = comfort_start
         lead_limit = self.config.max_lead
         within = comfort_start is not None and comfort_start - now <= lead_limit
-        if situation.override and comfort_start is not None:
-            room.held_for = comfort_start  # P3: an override holds it off until that start
+        if situation.override and within:
+            # P3: an override in effect within max_lead of a comfort start holds pre-heat off
+            # until that start; one that ended before then holds nothing.
+            room.held_for = comfort_start
         if room.held_for is not None and now >= room.held_for:
             room.held_for = None
         if room.held_back is not None and now >= room.held_back:
@@ -977,20 +1025,18 @@ class Preheat:
         if blocked is not None:
             because = blocked
         elif start is None:
-            because = cause
+            because = cause or Because.WARM
         elif not room.setup.acts:
             because = Because.NO_ROOM_SENSOR
         if not self.switch_on:
             room.plan = Plan(State.OFF, None, comfort_start, start, lead, earliest)
             return False
-        if because is not None:
+        if because is not None or start is None:
             if start is not None and now >= start and because != Because.NO_ROOM_SENSOR:
                 room.held_back = comfort_start  # P3 held a due pre-heat back: not on time
             room.plan = Plan(State.WAITING, because, comfort_start, start, lead, earliest)
             return False
-        assert start is not None  # noqa: S101  (because is set when it is None)
         if now < start:
-            room.planned_start = start
             room.plan = Plan(State.PLANNED, None, comfort_start, start, lead, earliest)
             return False
         late_start = now - start > self.check
@@ -1091,7 +1137,10 @@ class Preheat:
         self._roll_day(room, now)
         if observation.window_open:
             room.window_at = now
-        if observation.schedule_on and (room.last is None or not room.last.schedule_on):
+        if observation.schedule_on and (
+            (room.last is None and room.comfort_since is None)
+            or (room.last is not None and not room.last.schedule_on)
+        ):
             room.comfort_since = now
         elif not observation.schedule_on:
             room.comfort_since = None
@@ -1380,6 +1429,13 @@ class Preheat:
         start = down5(minute_of_day(comfort_start - self.config.max_lead, self.zone))
         reaches = rel(arrival, minute_of_day(comfort_start, self.zone)) >= 0
         own = room.own
+        if own is not None:
+            known = own.end if own.end is not None else own.long_end
+            if known is not None and not overlaps(own.start, known, start, arrival):
+                return  # another time of day (air in the radiator one evening): it changes none
+            earliest = own.start if rel(own.start, start) < 0 else start
+            if (arrival - earliest) % DAY_MINUTES > self._no_heat_longest():
+                return  # it would grow longer than one warm-up can show
         if reaches and (own is None or own.long_end is None):
             # One morning with an end at or after the comfort start: the room's no-heat time
             # stays as it was, or none applies, until a second morning shows one.
@@ -1401,6 +1457,11 @@ class Preheat:
                 sample.result = Result.NO_HEAT
                 room.samples.remove(sample)
         self._no_heat_due = True
+
+    def _no_heat_longest(self) -> float:
+        """The longest a no-heat time may be, in minutes: from ``max_lead`` before a comfort
+        start to the end of a warm-up begun then, the most one warm-up can show (P6)."""
+        return (self.config.max_lead + WARMUP_MAX).total_seconds() / 60
 
     def _proof(self, room: RoomPreheat, warmup: Warmup, usual: float, today: date) -> None:
         """A warm-up whose first rise was not late proves heat at its heat arrival (P6)."""
@@ -1448,19 +1509,22 @@ class Preheat:
         for room in self.rooms.values():
             doubt = self._doubt(room, now)
             model = self.model(room, now)
-            was_ready = room.ready_told and room.doubt is None
             if doubt != room.doubt:
                 room.revision += 1
             room.doubt = doubt
             if model.rate is None:
                 continue
-            if not room.ready_told and doubt is None:
+            if doubt is not None:
+                # Also when it holds as the model first becomes ready: low_level, of a FRITZ!
+                # thermostat with a room sensor and no offset, arises so.
+                if room.doubt_told != doubt:
+                    room.doubt_told = doubt
+                    self._notes.append(self._doubt_note(room, doubt))
+            elif not room.ready_told:
                 room.ready_told = True
+                room.doubt_told = None
                 self._notes.append(self._ready_note(room, model))
-            elif doubt is not None and room.doubt_told != doubt and (was_ready or room.ready_told):
-                room.doubt_told = doubt
-                self._notes.append(self._doubt_note(room, doubt))
-            elif doubt is None and room.doubt_told is not None:
+            elif room.doubt_told is not None:
                 room.doubt_told = None
                 self._notes.append(
                     Notification(
@@ -1561,7 +1625,6 @@ class Preheat:
         now = now.astimezone(UTC)
         for room in self.rooms.values():
             self._roll_day(room, now)
-        self._no_heat_due = True
         self.judge(now)
 
     def take_notifications(self) -> list[Notification]:
@@ -1708,6 +1771,7 @@ class Preheat:
                 "ready_told": room.ready_told,
                 "doubt_told": room.doubt_told.value if room.doubt_told else None,
                 "told_end": room.told_end,
+                "usual": room.usual,
             }
         return {
             "switch": self.switch_on,
@@ -1720,18 +1784,24 @@ class Preheat:
 
     def restore(self, data: object, now: datetime) -> None:
         """What a restart keeps (P11). A warm-up that ran at the stop is discarded as
-        ``stopped``; a pre-heat that ran runs on if its comfort start still lies ahead."""
+        ``stopped``; a pre-heat that ran runs on if its comfort start still lies ahead.
+
+        It never raises: what it cannot read is left out, a warm-up or a value at a time, and a
+        room whose state it cannot read at all starts learning again; the heating starts
+        either way."""
         if not isinstance(data, Mapping):
             return
         now = now.astimezone(UTC)
         self.switch_on = data.get("switch") is True
         proofs: list[Proof] = []
-        for item in data.get("proofs", []) or []:
-            try:
-                proofs.append(Proof(date.fromisoformat(item[0]), float(item[1]), int(item[2])))
-            except IndexError, TypeError, ValueError:
+        for item in _items(data.get("proofs")):
+            values = _items(item)
+            if len(values) != 3:
                 continue
-        self.proofs = proofs
+            day, begun, arrival = _date(values[0]), _number(values[1]), _minute(values[2])
+            if day is not None and begun is not None and arrival is not None:
+                proofs.append(Proof(day, begun % DAY_MINUTES, arrival))
+        self.proofs = proofs[-PROOFS_KEPT:]
         self.home_next = _date(data.get("home_next"))
         self.home_next_basis = _date(data.get("home_next_basis"))
         self.home_probed_on = _date(data.get("home_probed_on"))
@@ -1739,13 +1809,17 @@ class Preheat:
         if not isinstance(stored, Mapping):
             return
         stopped: list[tuple[RoomPreheat, Warmup]] = []
-        for room_id, room in self.rooms.items():
+        for room_id, room in list(self.rooms.items()):
             item = stored.get(room_id)
             if not isinstance(item, Mapping):
                 continue
-            if tuple(item.get("identity", ())) != room.setup.identity:
+            if tuple(_items(item.get("identity"))) != room.setup.identity:
                 continue  # another sensor or radiator: it learns again (P11)
-            running = self._restore_room(room, item, now)
+            try:
+                running = self._restore_room(room, item, now)
+            except Exception:  # what it cannot read at all, it learns again
+                self.rooms[room_id] = RoomPreheat(room.setup)
+                continue
             if running is not None:
                 stopped.append((room, running))
         for room, running in stopped:
@@ -1757,42 +1831,92 @@ class Preheat:
         self, room: RoomPreheat, item: Mapping[str, Any], now: datetime
     ) -> Warmup | None:
         """One room's stored state; returns the warm-up that ran at the stop, if any."""
-        warmups = [w for w in map(Warmup.from_dict, item.get("warmups", []) or []) if w]
-        extra = [w for w in map(Warmup.from_dict, item.get("samples", []) or []) if w]
+        warmups = [w for w in map(Warmup.from_dict, _items(item.get("warmups"))) if w]
+        extra = [w for w in map(Warmup.from_dict, _items(item.get("samples"))) if w]
         by_start = {w.start: w for w in [*extra, *warmups]}
-        starts = [_parse(value) for value in item.get("sample_starts", []) or []]
+        starts = [_parse(value) for value in _items(item.get("sample_starts"))]
         room.warmups = warmups[-WARMUPS_SHOWN:]
-        room.samples = [
-            by_start[start] for start in starts if start is not None and start in by_start
-        ]
-        room.history = [str(value) for value in item.get("history", []) or []][-NOT_REACHED_WINDOW:]
-        room.shortfalls = [float(value) for value in item.get("shortfalls", []) or []][
-            -SHORTFALL_DAYS:
-        ]
+        unique = list(dict.fromkeys(start for start in starts if start in by_start))
+        room.samples = [by_start[start] for start in unique if start is not None][-SAMPLES_KEPT:]
+        room.history = [
+            value
+            for value in _items(item.get("history"))
+            if value in (Result.SAMPLE, Result.NOT_REACHED)
+        ][-NOT_REACHED_WINDOW:]
+        room.shortfalls = [
+            number
+            for value in _items(item.get("shortfalls"))
+            if (number := _number(value)) is not None
+        ][-SHORTFALL_DAYS:]
         room.day = _date(item.get("day"))
         hist = item.get("day_hist")
-        room.day_hist = (
-            {int(key): float(value) for key, value in hist.items()}
-            if isinstance(hist, Mapping)
-            else {}
-        )
+        room.day_hist = {}
+        if isinstance(hist, Mapping):
+            for key, value in hist.items():
+                step, seconds = _whole(key), _number(value)
+                if step is not None and seconds is not None and seconds >= 0:
+                    room.day_hist[step] = seconds
         room.comfort_since = _parse(item.get("comfort_since"))
         room.window_at = _parse(item.get("window_at"))
         room.own = NoHeat.from_dict(item.get("own"))
-        room.late_list = [bool(value) for value in item.get("late_list", []) or []]
+        room.late_list = [
+            value for value in _items(item.get("late_list")) if isinstance(value, bool)
+        ][-LATE_COUNT:]
         room.late = item.get("late") is True
-        room.since_late = int(item.get("since_late", 0) or 0)
+        room.since_late = max(_whole(item.get("since_late")) or 0, 0)
         run = Run.from_dict(item.get("run"))
         room.run = run if run is not None and run.comfort_start > now else None
         room.held_for = _parse(item.get("held_for"))
         room.doubt = _doubt(item.get("doubt"))
         room.ready_told = item.get("ready_told") is True
         room.doubt_told = _doubt(item.get("doubt_told"))
-        told_end = item.get("told_end")
-        room.told_end = int(told_end) if isinstance(told_end, int) else None
+        room.told_end = _minute(item.get("told_end"))
+        usual = _number(item.get("usual"))
+        room.usual = usual if usual is not None and usual >= 0 else None
         room.last = None
         room.last_at = None
+        room.revision += 1
         return Warmup.from_dict(item.get("running"))
+
+
+def _items(value: object) -> list[Any]:
+    """A stored list; none when it is something else."""
+    return list(value) if isinstance(value, list) else []
+
+
+def _number(value: object) -> float | None:
+    """A stored finite number (not a boolean); ``None`` otherwise."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _whole(value: object) -> int | None:
+    """A stored whole number, also written as text (a key of a mapping); ``None`` otherwise."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _minute(value: object) -> int | None:
+    """A stored time of day in minutes after midnight; ``None`` otherwise."""
+    whole = _whole(value) if not isinstance(value, str) else None
+    return whole % DAY_MINUTES if whole is not None else None
+
+
+def _basis(value: object) -> Basis | None:
+    try:
+        return Basis(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 def _doubt(value: object) -> Doubt | None:

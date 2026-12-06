@@ -164,6 +164,8 @@ INSIGHTS_RETRY: Final = timedelta(minutes=5)
 # How often the pre-heat's running day is stored at the latest (concept section 5.9, P11); what
 # it has to keep at once is stored at the next evaluation.
 PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
+# After the pre-heat failed to say when it is due next, it is asked again this much later.
+PREHEAT_RETRY: Final = timedelta(minutes=5)
 # Thermostat states in which a warm-up is no sample (concept section 5.9, P5, ``thermostat``).
 _PREHEAT_SPOILING: Final = frozenset(
     {Status.UNRESPONSIVE, Status.BLOCKED, Status.HELD, Status.UNAVAILABLE, Status.MISSING}
@@ -786,9 +788,7 @@ class HeatingRuntime:
         if self.insights is not None:
             self.insights.stop(now)
             self._checkpoint_insights(now)
-        if self.preheat is not None:
-            self.preheat.stop(now)
-            self._checkpoint_preheat(now)
+        self._stop_preheat(now)
         self._save_if_changed()
 
     @callback
@@ -814,9 +814,7 @@ class HeatingRuntime:
             if self.insights is not None:
                 self.insights.stop(now)
                 self._checkpoint_insights(now)
-            if self.preheat is not None:
-                self.preheat.stop(now)
-                self._checkpoint_preheat(now)
+            self._stop_preheat(now)
         self._running = False
         self._unsubscribe()
         if self._unsub_stop is not None:
@@ -1306,7 +1304,6 @@ class HeatingRuntime:
                 room.config.id,
                 now,
                 Situation(
-                    switch_on=preheat.switch_on,
                     schedule=schedule.state if schedule else None,
                     next_comfort=_datetime(schedule.attributes.get("next_event"))
                     if schedule
@@ -1385,9 +1382,13 @@ class HeatingRuntime:
         preheat = self.preheat
         if preheat is None or room_id not in preheat.rooms:
             return None
-        return preheat.rooms[room_id].plan.state.value, preheat.attributes(
-            room_id, dt_util.utcnow()
-        )
+        try:
+            return preheat.rooms[room_id].plan.state.value, preheat.attributes(
+                room_id, dt_util.utcnow()
+            )
+        except Exception:  # the sensor shows unknown; the heating and other entities go on
+            _LOGGER.exception("Showing the pre-heat of room %s failed", room_id)
+            return None
 
     @callback
     def set_preheat_switch(self, on: bool) -> None:

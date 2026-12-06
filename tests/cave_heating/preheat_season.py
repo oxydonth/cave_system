@@ -224,7 +224,6 @@ def run(scenario: Scenario) -> Outcome:
                     room.id,
                     home.now,
                     Situation(
-                        switch_on=scenario.mode == "preheat",
                         schedule="on" if schedule_on else "off",
                         next_comfort=None if schedule_on else next_comfort,
                         temperature=temperature,
