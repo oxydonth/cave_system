@@ -1,0 +1,32 @@
+# The learning pre-heat (concept section 5.9): the home's section has switch.cave_preheat, and each
+# room that takes part the line of sensor.cave_<room>_preheat under its reason. The living room
+# takes part with its room sensor, the kitchen without one (it learns and shows), the bedroom is
+# left out, and the bathroom's schedule is an input_boolean, which has no comfort start to look
+# ahead to.
+version: 1
+preheat:
+  max_lead: "02:00:00"
+presence: person.anna
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    temperature_sensor: sensor.wohnzimmer_temperature
+    schedule: schedule.living_room_heating
+  - id: kitchen
+    name: Küche
+    trvs:
+      - entity: climate.kueche_heizung
+    schedule: schedule.kitchen_heating
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    schedule: schedule.bedroom_heating
+    preheat: false
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    schedule: input_boolean.bad_heizen

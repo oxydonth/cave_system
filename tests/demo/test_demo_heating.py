@@ -129,3 +129,16 @@ def test_the_insights_count_the_fritz_window_detection_in_days_that_end_while_it
         "hall": ("binary_sensor.flur_heizung_open_window_detected",),
     }
     assert timedelta(minutes=30) <= config.timing.insights_day <= timedelta(hours=2)
+
+
+def test_the_pre_heat_learns_in_every_room_with_a_schedule_entity() -> None:
+    """Concept section 5.9: the demo shows the pre-heat's switch and sensors; the hall, without
+    a schedule, takes no part."""
+    config = load_file(REPO / HEATING)
+    assert config.preheat is not None
+    assert {room.id: room.takes_part for room in config.rooms} == {
+        "living_room": True,
+        "bedroom": True,
+        "bathroom": True,
+        "hall": False,
+    }

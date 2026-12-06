@@ -22,7 +22,9 @@ the switch of the window-open reminder while ``window_reminder`` is (concept sec
 same input always gives the same bytes, with the rooms in the order of the file. While
 ``insights`` is configured the last view is the insights view of concept section 5.8: per room
 and day the hours it called for heat and its windows were open, as statistics graphs, and a table
-of the last days with what is not known.
+of the last days with what is not known. While ``preheat`` is configured the home's section has
+``switch.cave_preheat``, and each room that takes part in the pre-heat a line with
+``sensor.cave_<room>_preheat`` under its reason (concept section 5.9).
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -43,7 +45,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -162,6 +164,11 @@ class Room:
     schedule: str | None = None
     window_detection: tuple[str, ...] = ()
     """Entities counted as windows by the insights only (concept section 5.8)."""
+    preheat: bool | None = None
+    """The room's ``preheat`` (concept section 5.9): ``False`` leaves it out of the pre-heat."""
+    takes_part: bool = False
+    """Whether the room has ``sensor.cave_<room>_preheat``: the pre-heat is configured, the room
+    is not left out, and its schedule is a schedule entity (concept section 5.9, P10)."""
 
     @property
     def window_sources(self) -> bool:
@@ -227,7 +234,14 @@ def _parse_room(raw: Any, index: int) -> Room:
         windows=_entity_list(raw.get("windows"), f"{where}, windows"),
         schedule=_optional_entity(raw.get("schedule"), f"{where}, schedule"),
         window_detection=_entity_list(raw.get("window_detection"), f"{where}, window_detection"),
+        preheat=_optional_bool(raw.get("preheat"), f"{where}, preheat"),
     )
+
+
+def _optional_bool(value: Any, where: str) -> bool | None:
+    if value is not None and not isinstance(value, bool):
+        raise DashboardError(f"{where}: expected true or false")
+    return value
 
 
 def parse_home(data: Any) -> Home:
@@ -349,10 +363,15 @@ def _room_section(room: Room) -> dict[str, Any]:
     FRITZ! thermostat and nothing else, has a pause that can never change: its row and its badge
     are left out, so that the card shows nothing the room does not have. A FRITZ! thermostat's
     own window detection is not this pause; the thermostat closes its valve by itself.
+
+    A room that takes part in the pre-heat has its line under the reason: where the pre-heat
+    stands for it (concept section 5.9, P9).
     """
     prefix = f"cave_{room.id}"
     window_pause = f"binary_sensor.{prefix}_window_open"
     rows: list[Card | str] = [_own_name(f"sensor.{prefix}_reason")]
+    if room.takes_part:
+        rows.append(_own_name(f"sensor.{prefix}_preheat"))
     if room.windows:
         rows.append(_own_name(window_pause))
     rows += [
@@ -396,6 +415,8 @@ def _room_section(room: Room) -> dict[str, Any]:
 # The entities of concept section 5.7: each exists only while its key is in heating.yaml.
 OUTDOOR_TEMPERATURE = "sensor.cave_outdoor_temperature"
 SEASON = "sensor.cave_season"
+# Concept section 5.9: exists only while ``preheat`` is in heating.yaml.
+PREHEAT_SWITCH = "switch.cave_preheat"
 
 # Since when the season is what it is, and what the summer mode leaves alone: an off set by hand,
 # which it never switches to auto, away, which it never changes, and a hand change that holds
@@ -482,6 +503,8 @@ def _home_section(home: Home) -> dict[str, Any]:
         *_weather_cards(home),
         *_reminder_cards(home),
     ]
+    if home.preheat:
+        cards.append({"type": "tile", "entity": PREHEAT_SWITCH, "name": dict(OWN_NAME)})
     if home.presence:
         cards.append(
             {

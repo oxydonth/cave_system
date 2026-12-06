@@ -47,6 +47,7 @@ HOMES = [
     "cooling_costs",
     "weather",
     "insights",
+    "preheat",
 ]
 REPO = Path(__file__).parents[2]
 
