@@ -1165,7 +1165,7 @@ is removed.
 * Waiting that shows nothing is left out. The part `update-button` shows the server's 5 minutes
   between installs refusing an install that comes too soon; before its next two installs it moves
   the server's memory of the last accepted install (`.cave/ops/requests.json`) instead of waiting
-  for the rest of the 5 minutes. Before the first of them it moves it to 295 seconds ago, where
+  for the rest of the 5 minutes. Before the first of them it moves it to 290 seconds ago, where
   a valid install is still refused, and then to 305, where the install is taken. In its
   scenario 2 the install waits for a backup only seconds, not a minute: the backup's name holds
   the lock until the checks of the wait have run, and its process is then stopped, rather than
