@@ -8,7 +8,8 @@ starting before anything is set up. The reference, with every key, entity and se
 
 Costs are optional. A home without `cave/costs.yaml` has no costs view, no cost entities and no
 reading reminder; the heating does not notice either way (rule K1: the costs change nothing in
-the heating). A home with the PortaSplit can also see what its electricity costs (section 10).
+the heating). A home with the PortaSplit can also see what its electricity costs
+([section 11](#11-what-the-cooling-costs)).
 
 ## 1. Note the readings from this month on
 
