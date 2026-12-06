@@ -24,6 +24,7 @@ from homeassistant.components.weather import Forecast, WeatherEntity, WeatherEnt
 from homeassistant.const import EVENT_CALL_SERVICE, UnitOfTemperature
 from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -70,13 +71,15 @@ class FakeWeather(WeatherEntity):
 
     async def async_forecast_hourly(self) -> list[Forecast] | None:
         self.asked += 1
+        answer = self.hourly  # as asked: a hook may change what later asks get
         if self.while_asked is not None:
-            await self.while_asked()
+            hook, self.while_asked = self.while_asked, None
+            await hook()
         if self.fail is not None:
             raise self.fail
         if self.hang:
             await asyncio.Event().wait()
-        return self.hourly
+        return answer
 
     async def async_forecast_daily(self) -> list[Forecast] | None:
         self.asked_daily += 1
@@ -103,7 +106,10 @@ def hourly(start: datetime, *means: float) -> list[Forecast]:
 
 
 async def add_weather(
-    hass: HomeAssistant, temperature: float = WARM, features: WeatherEntityFeature = ALL_FEATURES
+    hass: HomeAssistant,
+    temperature: float = WARM,
+    features: WeatherEntityFeature = ALL_FEATURES,
+    unique_id: str | None = None,
 ) -> FakeWeather:
     """Home Assistant's weather integration with one fake entity."""
     adders: list[Callable[[Iterable[Entity]], None]] = []
@@ -121,16 +127,23 @@ async def add_weather(
     assert await async_setup_component(hass, "weather", {"weather": [{"platform": WEATHER}]})
     await hass.async_block_till_done()
     weather = FakeWeather(temperature, features)
+    weather._attr_unique_id = unique_id
     adders[0]([weather])
     await hass.async_block_till_done()
     return weather
 
 
 def stored_summer(
-    hass_storage: dict[str, Any], *, season: str = "summer", warm: int = 5, day: str = "calendar"
+    hass_storage: dict[str, Any],
+    *,
+    season: str = "summer",
+    warm: int = 5,
+    cold: int = 0,
+    mean: float = WARM,
+    day: str = "calendar",
 ) -> None:
     """The state file as after a restart at 23:30: the season, the summer mode's own off, and
-    the running day with 23.5 warm hours counted (S8)."""
+    the running day with 23.5 hours at ``mean`` counted (S8)."""
     if day == "calendar":
         start = local(datetime(2026, 9, 20))
         covered = 23.5 * 3600
@@ -145,10 +158,10 @@ def stored_summer(
         "data": {
             "home": {"mode": mode, "set_by": "summer", "held": False},
             "rooms": {},
-            "summer": {"season": season, "last_known": season, "warm": warm},
+            "summer": {"season": season, "last_known": season, "warm": warm, "cold": cold},
             "summer_day": {
                 "day_start": dt_util.as_utc(start).isoformat(),
-                "weighted": WARM * covered,
+                "weighted": mean * covered,
                 "covered": covered,
                 "at": dt_util.as_utc(local(EVENING)).isoformat(),
             },
@@ -346,6 +359,15 @@ async def test_without_a_usable_forecast_nothing_changes_and_nothing_is_told(
     assert mode(home) == ("auto", "summer")
 
 
+def forecast_tasks() -> list[asyncio.Task[Any]]:
+    """The controller's tasks that ask for the forecast and judge it, still running."""
+    return [
+        task
+        for task in asyncio.all_tasks()
+        if task.get_name().startswith(f"{DOMAIN} forecast") and not task.done()
+    ]
+
+
 @pytest.mark.usefixtures("evening")
 async def test_a_forecast_that_never_comes_is_given_up_after_ten_seconds(
     hass: HomeAssistant,
@@ -369,11 +391,20 @@ async def test_a_forecast_that_never_comes_is_given_up_after_ten_seconds(
         await asyncio.sleep(0)
     assert weather.asked == 1
     assert runtime.FORECAST_TIMEOUT == 10.0
+    assert forecast_tasks(), "the forecast is being asked for"
     freezer.tick(timedelta(seconds=9))
     async_fire_time_changed_exact(hass)
-    await asyncio.sleep(0)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert forecast_tasks(), "still waiting after nine seconds"
     assert home.runtime().summer.season.value == "summer"
-    await home.advance(freezer, timedelta(seconds=2))  # the timeout fires: given up
+    # Ticked by hand, not with home.advance, which would wait for every task: without the
+    # timeout the test then fails here instead of hanging.
+    freezer.tick(timedelta(seconds=2))
+    async_fire_time_changed_exact(hass)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert not forecast_tasks(), "given up after ten seconds"
     await home.advance(freezer, timedelta(minutes=5))
     assert (mode(home), home.state(SEASON).state, notes, trv.commands) == (
         ("off", "summer"),
@@ -505,3 +536,101 @@ async def test_an_answer_for_a_source_no_longer_configured_is_ignored(
         [],
         [],
     )
+
+
+@pytest.mark.usefixtures("evening")
+async def test_the_day_measured_cold_days_end_summer_the_forecast_is_not_asked(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    asked: list[dict[str, Any]],
+) -> None:
+    """The second measured cold day ends summer at midnight (S3): that is the day's change, and
+    there is no summer left for the forecast to end."""
+    weather = await add_weather(home.hass, temperature=CHILLY)
+    weather.hourly = hourly(MIDNIGHT, CHILLY, CHILLY)
+    stored_summer(hass_storage, warm=0, cold=1, mean=CHILLY)
+    await start(home, heating())
+    await to_midnight(home, freezer, timedelta(seconds=5))
+    assert home.state(SEASON).state == "heating"
+    assert mode(home) == ("auto", "summer")
+    assert (asked, weather.asked) == ([], 0)
+
+
+@pytest.mark.usefixtures("evening")
+async def test_an_answer_after_home_assistant_stopped_is_ignored(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Home Assistant stops while the forecast is asked for: its cold answer, which comes after
+    the controller stopped, changes nothing of the season or the home mode."""
+    weather = await add_weather(home.hass)
+    weather.hourly = hourly(MIDNIGHT, CHILLY, CHILLY)
+
+    async def stop() -> None:
+        await home.runtime().async_stop()
+
+    weather.while_asked = stop
+    stored_summer(hass_storage)
+    await start(home, heating())
+    await to_midnight(home, freezer, timedelta(seconds=5))
+    controller = home.runtime()
+    assert weather.asked == 1
+    assert (controller.summer.season.value, controller.home_mode.value) == ("summer", "off")
+
+
+@pytest.mark.usefixtures("evening")
+async def test_an_answer_that_comes_after_the_day_ended_is_ignored(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer for 21 September comes when that day is over: it described a day that is past,
+    and decides nothing. The next day's judgement asks again and gets a mild forecast. The
+    timeout is lengthened, so that the day that passes meanwhile does not end the wait."""
+    monkeypatch.setattr(runtime, "FORECAST_TIMEOUT", 3 * 86400.0)
+    weather = await add_weather(hass)
+    weather.hourly = hourly(MIDNIGHT, CHILLY, CHILLY)
+
+    async def next_day() -> None:
+        weather.hourly = hourly(MIDNIGHT + timedelta(days=1), 15.0, 15.0)
+        freezer.tick(timedelta(days=1))
+        weather.report()
+        async_fire_time_changed_exact(hass)
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+    weather.while_asked = next_day
+    stored_summer(hass_storage)
+    trv = await start(home, heating())
+    await to_midnight(home, freezer, timedelta(seconds=5))
+    assert weather.asked == 2, "the answer for each day was asked"
+    assert home.runtime().days.day_start == dt_util.as_utc(local(MIDNIGHT + timedelta(days=1)))
+    assert (mode(home), home.state(SEASON).state, trv.commands) == (("off", "summer"), "summer", [])
+
+
+@pytest.mark.usefixtures("evening")
+async def test_a_forecast_in_fahrenheit_is_converted(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The weather entity shows °F (its unit chosen in the UI): 48.2 °F is 9 °C, below 14 °C."""
+    weather = await add_weather(hass, unique_id="fake_outdoor")
+    er.async_get(hass).async_update_entity_options(
+        SOURCE, "weather", {"temperature_unit": UnitOfTemperature.FAHRENHEIT}
+    )
+    await hass.async_block_till_done()
+    assert home.state(SOURCE).attributes["temperature_unit"] == "°F"
+    weather.hourly = hourly(MIDNIGHT, CHILLY, CHILLY)
+    stored_summer(hass_storage)
+    await start(home, heating())
+    outdoor = float(home.state("sensor.cave_outdoor_temperature").state)
+    assert outdoor == pytest.approx(WARM, abs=0.3), "64 °F as shown, in °C"
+    await to_midnight(home, freezer, timedelta(seconds=5))
+    assert weather.asked == 1
+    assert mode(home) == ("auto", "summer")

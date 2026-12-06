@@ -230,16 +230,22 @@ async def test_met_nos_cold_forecast_ends_the_summer_modes_off_just_after_midnig
     def until(moment: datetime) -> float:
         return (moment - dt_util.now()).total_seconds()
 
-    await home.advance(until(midnight - timedelta(seconds=HOUR)))
-    await refresh(home.hass)  # 23:00: the forecast runs from midnight for 48 hours
+    # 23:30: the forecast runs from midnight for 48 hours. Asking now also moves the
+    # integration's next request of its own to 00:25 at the earliest (every 55 to 65 minutes).
+    await home.advance(until(midnight - timedelta(minutes=30)))
+    await refresh(home.hass)
     await home.advance(until(midnight - timedelta(seconds=MIN)))
     assert home.state(MODE).state == "off"
-    await home.advance(5 * MIN)
+    requests = len(met.seen)
+    await home.advance(MIN + 10)
     assert home.state("sensor.cave_season").state == "heating"
+    assert len(met.seen) == requests, (
+        "the forecast is read from Home Assistant, not asked of Met.no"
+    )
+    await home.advance(5 * MIN)
     assert home.state(MODE).state == "auto"
     assert home.state(MODE).attributes["set_by"] == "summer"
     assert home.sent_everywhere() == {room.id: [("target", ECO)] for room in ROOMS}
-    assert len(met.seen) <= 4, "the forecast is read from Home Assistant, not asked of Met.no"
 
 
 # --- the costs' outdoor temperature ---------------------------------------------------------------

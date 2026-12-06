@@ -256,8 +256,10 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   forecast (a sensor as the source, no hourly forecast, an answer that fails or takes more than
   10 seconds, too few hours, days shorter than 24 hours as in the demo) nothing happens and
   nothing is told; the measured days decide alone. Met.no's hourly forecast reaches 48 hours
-  ahead, which is why `forecast_days` is at most 2. It comes with the answer Met.no already sends
-  about once an hour: nothing more is asked or sent.
+  ahead, which is why `forecast_days` is at most 2. With Met.no it comes with the answer Met.no
+  already sends about once an hour: nothing more is asked or sent (R1). That is shown for Met.no
+  only; another weather integration named as `outdoor_temperature` may fetch from the internet
+  when it is asked for its forecast.
 - **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
   change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
   When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,
