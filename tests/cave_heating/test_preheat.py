@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.cave_cooling.logic import Heating, radiators_off
+from custom_components.cave_cooling.logic import Thermostat as CoolingThermostat
 from custom_components.cave_heating.logic import (
     Boost,
     HomeMode,
@@ -1763,3 +1765,15 @@ def test_clock_changes_a_comfort_start_in_the_23_and_the_25_hour_day(
     assert warmup.start == started.astimezone(UTC)
     assert warmup.minutes_to(20.8) == 55
     assert warmup.result == Result.SAMPLE
+
+
+# --- What the cooling reads of it ---------------------------------------------------------------
+
+
+def test_the_coolings_c1_counts_a_room_in_pre_heat_as_heating() -> None:
+    """Concept section 14.4, C1, unchanged: a heating room whose reason is ``preheat`` has its
+    radiators wanted on, so the room it warms does not cool, however its thermostats stand."""
+    off = CoolingThermostat("climate.wohnzimmer", "ok", "off", None, 8.0, ("heat", "off"))
+    check = radiators_off(Heating(True, "auto", Reason.PREHEAT.value, (off,)))
+    assert not check.holds
+    assert "preheat" in check.why

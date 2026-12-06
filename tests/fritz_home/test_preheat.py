@@ -5,137 +5,635 @@ guide on top, with ``preheat: {}``. A room acts only once it has learnt 8 warm-u
 takes two weeks in a home; the tests start from a state file that holds them already
 (``preheat_helpers.learnt_state``). The rooms' air neither cools nor warms by itself here
 (``loss_per_hour`` and ``heating_per_hour`` 0), so that the start the pre-heat computes is known
-to the minute: the FRITZ! thermostats show 19.0, 18.0 and 20.0 °C. The living room's comfort
-period begins at 08:00, the bathroom's at 06:00.
+to the minute: the FRITZ! thermostats show 19.0, 18.0 and 20.0 °C, the living room's 440 19.0 °C.
+The living room's comfort period begins at 08:00, the bathroom's at 06:00. 20 minutes per kelvin
+learnt, 19.0 °C and a comfort temperature of 21.0 °C make the living room's lead
+15 + 20 x 1.8 + 10 = 61 minutes: its pre-heat starts at 06:59.
 """
 
 from __future__ import annotations
 
+import itertools
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
+from unittest.mock import patch
 
+import pytest
 import yaml
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event, ServiceCall
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from custom_components.cave_heating.const import STORAGE_KEY, STORAGE_VERSION
-from custom_components.cave_heating.preheat import Basis, RoomSetup
-from tests.cave_heating.preheat_helpers import Learnt, learnt_state
+from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from tests.devices.rig import MIN, SEC
+from tests.fritz_home.preheat_rig import (
+    iso,
+    learnt,
+    local,
+    seeded,
+    sensor,
+    still_home,
+    until,
+    with_preheat,
+)
 from tests.fritz_home.rig import (
+    BATHROOM,
     BEDROOM,
+    DAYS,
+    HEATING_WITH_SENSORS,
     HOME,
+    HOME_WITH_SENSORS,
     LIVING,
+    ROOMS,
     FritzHome,
     Room,
-    description,
     heating,
 )
 
-RATE: Final = 20.0  # minutes per kelvin that every room learnt
 SWITCH: Final = "switch.cave_preheat"
+LIVING_SENSOR: Final = "sensor.wohnzimmer_temperature"  # the 440 in the living room
+LIVING_CONTACT: Final = "wohnzimmer_fenster"  # the 350's control-API ID
+NOTIFICATION: Final = "cave_heating_preheat"
+POLL: Final = 30 * SEC
+ECO: Final = 17.5
+COMFORT: Final = 21.0
+AWAY: Final = 16.0
+BOOST: Final = 25.0
+EDITED: Final = ("10:00:00", "11:00:00")  # beyond max_lead (2 hours) from 07:05
 
 
-def sensor(room: Room) -> str:
-    return f"sensor.cave_{room.id}_preheat"
-
-
-def identity(room: Room, temperature_sensor: str = "") -> tuple[str, ...]:
-    return (temperature_sensor, room.thermostat)
-
-
-def still_home(tmp_path: Path) -> Path:
-    """``home.yaml`` with rooms whose air keeps its temperature."""
-    raw = description(HOME)
-    for room in raw["rooms"]:
-        room["loss_per_hour"] = 0.0
-        room["heating_per_hour"] = 0.0
-    path = tmp_path / "home.yaml"
-    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    return path
-
-
-def with_preheat(**rooms: dict[str, Any]) -> dict[str, Any]:
-    """The pairing guide's heating with ``preheat: {}`` and the rooms' keys given."""
-    config = heating()
-    config["preheat"] = {}
-    for entry in config["rooms"]:
-        entry.update(rooms.get(entry["id"], {}))
-    return config
-
-
-def seeded(
+async def preheating(
+    home: FritzHome,
     hass_storage: dict[str, Any],
-    rooms: dict[Room, Basis | None],
+    tmp_path: Path,
     *,
-    switch: bool = True,
-) -> Any:
-    """Before the heating starts, a state file in which each room has learnt RATE (on the
-    thermostats' reading unless a basis is given) and ``switch.cave_preheat`` is ``switch``."""
+    config: dict[str, Any] | None = None,
+    path: Path = HOME,
+    room_sensor: str = "",
+) -> None:
+    """The living room learnt and in pre-heat since 06:59; now 07:05, its one command sent and
+    the mark set after it."""
+    await home.start_home(
+        home=still_home(tmp_path, path),
+        config=config or with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING, room_sensor=room_sensor)}),
+        at=(6, 30),
+    )
+    await home.settle()
+    home.mark_sent()
+    await until(home, local(7, 5))
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    assert home.sent(LIVING) == [("target", COMFORT)]
+    home.mark_sent()
 
-    async def seed(_home: FritzHome) -> None:
-        learnt = {
-            room.id: Learnt(
-                RoomSetup(
-                    room.name,
-                    basis or Basis.THERMOSTATS,
-                    True,
-                    identity(room),
-                ),
-                [RATE] * 8,
-            )
-            for room, basis in rooms.items()
+
+async def warmed(home: FritzHome) -> None:
+    """At 07:30 the living room is at its comfort temperature: the warm-up reaches it."""
+    await until(home, local(7, 30))
+    await home.device(lambda: home.sim.home.set_room_temperature(LIVING.id, COMFORT))
+    await home.advance(1 * MIN)
+
+
+def last_warmup(home: FritzHome, room: Room = LIVING) -> dict[str, Any]:
+    warmups: list[dict[str, Any]] = home.state(sensor(room)).attributes["warmups"]
+    return warmups[-1]
+
+
+def notified(home: FritzHome) -> list[str]:
+    """The messages the pre-heat sent through ``script.cave_notify``."""
+    return [
+        data["message"]
+        for domain, service, data in home.service_calls
+        if (domain, service) == ("script", "cave_notify")
+        and data.get("notification_id") == NOTIFICATION
+    ]
+
+
+async def reload(home: FritzHome, config: dict[str, Any]) -> None:
+    """A new applied heating.yaml and ``cave_heating.reload``."""
+    path = Path(home.hass.config.path("cave", ".applied", "heating.yaml"))
+    text = yaml.safe_dump(config, sort_keys=False)
+    await home.hass.async_add_executor_job(path.write_text, text, "utf-8")
+    await home.call(DOMAIN, "reload")
+
+
+async def edit_schedule(home: FritzHome, room: Room, period: tuple[str, str]) -> None:
+    """Edit the room's schedule helper, as the owner does in configuration.yaml, and reload it
+    (the test library reads no configuration.yaml: the reload is given its content)."""
+    schedules = {}
+    for other in ROOMS:
+        start, end = period if other == room else other.schedule
+        schedules[other.schedule_id] = {
+            "name": f"{other.name} heating schedule",
+            **{day: [{"from": start, "to": end}] for day in DAYS},
         }
-        hass_storage[STORAGE_KEY] = {
-            "version": STORAGE_VERSION,
-            "minor_version": 1,
-            "key": STORAGE_KEY,
-            "data": {
-                "preheat": learnt_state(
-                    learnt, dt_util.utcnow(), dt_util.get_default_time_zone(), switch=switch
-                )
-            },
-        }
-
-    return seed
+    with patch("homeassistant.config.load_yaml_config_file", return_value={"schedule": schedules}):
+        await home.call("schedule", "reload")
 
 
-def local(hour: int, minute: int = 0) -> datetime:
-    """Today's ``hour:minute`` in Home Assistant's time zone."""
-    return dt_util.now().replace(hour=hour, minute=minute, second=0, microsecond=0)
-
-
-async def until(home: FritzHome, moment: datetime) -> None:
-    """Advance to ``moment`` (to the second)."""
-    await home.advance((moment - dt_util.now()).total_seconds())
+# --- P1, P2: when it starts, with one command --------------------------------------------------
 
 
 async def test_pre_heat_starts_at_the_computed_minute_with_one_command(
-    hass: HomeAssistant, home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
 ) -> None:
-    """19.0 °C on the thermostat, 20 minutes per kelvin: 15 + 20 x 1.8 + 10 = 61 minutes before
-    08:00 is 06:59. It sends the comfort target once, and nothing more at 08:00."""
+    """19.0 °C on the thermostat, 20 minutes per kelvin: 61 minutes before 08:00 is 06:59. It
+    sends the comfort target once, and nothing more at 08:00."""
     await home.start_home(
         home=still_home(tmp_path),
         config=with_preheat(living_room={"preheat": True}),
-        before_heating=seeded(hass_storage, {LIVING: None}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
         at=(6, 30),
     )
     await home.settle()
     assert home.state(SWITCH).state == "on"
     shown = home.state(sensor(LIVING))
     assert shown.state == "planned"
-    assert shown.attributes["start"] == local(7).astimezone(dt_util.UTC).isoformat()
+    assert shown.attributes["start"] == iso(local(7))  # 06:59 rounded to 5 minutes
+    assert shown.attributes["lead"] == 61
+    assert shown.attributes["next_comfort"] == iso(local(8))
     home.mark_sent()
     await until(home, local(6, 58) + timedelta(seconds=59))
-    assert home.at(LIVING) == (17.5, "eco", "eco")
+    assert home.at(LIVING) == (ECO, "eco", "eco")
     assert home.sent(LIVING) == []
     await until(home, local(6, 59) + timedelta(seconds=5))
-    assert home.at(LIVING) == (21.0, "comfort", "preheat")
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
     assert home.state(sensor(LIVING)).state == "preheating"
     assert home.state(f"sensor.cave_{LIVING.id}_reason").state == "preheat"
     await until(home, local(8, 5))
-    assert home.sent(LIVING) == [("target", 21.0)]
-    assert home.at(LIVING) == (21.0, "comfort", "comfort")
-    # The bedroom has learnt nothing: its comfort begins with its schedule.
+    assert home.sent(LIVING) == [("target", COMFORT)]
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+    # The bedroom has learnt nothing and starts with its schedule.
+    assert home.sent(BEDROOM) == [("target", COMFORT)]
+    assert home.sent(BATHROOM) == [("target", ECO)]  # its comfort period ends at 07:00
     assert home.state(sensor(BEDROOM)).state == "learning"
+
+
+# --- P10: the switch -------------------------------------------------------------------------
+
+
+async def test_with_the_switch_off_nothing_starts_and_the_sensor_shows_the_start(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}, switch=False),
+        at=(6, 30),
+    )
+    await home.settle()
+    assert home.state(SWITCH).state == "off"
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "off"
+    assert shown.attributes["start"] == iso(local(7)), "the start it would have taken"
+    home.mark_sent()
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.sent(LIVING) == []
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.state(sensor(LIVING)).state == "off"
+    await until(home, local(8, 2))
+    assert home.sent(LIVING) == [("target", COMFORT)]
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+
+
+async def test_the_switch_turned_on_starts_a_late_pre_heat_and_off_ends_it(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}, switch=False),
+        at=(7, 0),
+    )
+    await home.settle()
+    home.mark_sent()
+    await home.call("switch", "turn_on", entity_id=SWITCH)
+    await home.advance(10 * SEC)
+    assert home.state(SWITCH).state == "on"
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    await home.call("switch", "turn_off", entity_id=SWITCH)
+    await home.advance(10 * SEC)
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.sent(LIVING) == [("target", COMFORT), ("target", ECO)]
+    assert home.state(sensor(LIVING)).state == "off"
+    # The switch is kept across a restart (P11).
+    entry = home.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await home.hass.config_entries.async_reload(entry.entry_id)
+    await home.advance(10 * SEC)
+    assert home.state(SWITCH).state == "off"
+
+
+async def test_the_insights_count_a_pre_heat_as_calling_for_heat(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """I1 (concept section 5.8): the radiators are wanted on in a pre-heat, and the thermostat's
+    reading of 19.0 °C lies below its target of 21.0 °C, so the room calls for heat from 06:59."""
+    config = with_preheat(living_room={"preheat": True})
+    config["insights"] = {}
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=config,
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(6, 30),
+    )
+    calls = f"sensor.cave_{LIVING.id}_heat_call_time"
+    await until(home, local(6, 58))
+    before = float(home.state(calls).state)
+    await until(home, local(7, 59))
+    assert float(home.state(calls).state) - before == pytest.approx(1.0, abs=0.05)
+
+
+# --- P3: what holds it back or ends it -------------------------------------------------------
+
+
+async def away(home: FritzHome) -> None:
+    await home.call("select", "select_option", entity_id="select.cave_home_mode", option="away")
+
+
+async def summer(home: FritzHome) -> None:
+    await home.call("select", "select_option", entity_id="select.cave_home_mode", option="off")
+
+
+async def gone(home: FritzHome) -> None:
+    await home.set_presence("not_home")
+    await home.advance(31 * MIN)  # away_delay is 30 minutes
+
+
+async def room_off(home: FritzHome) -> None:
+    await home.call("climate", "turn_off", entity_id=LIVING.climate)
+
+
+async def override(home: FritzHome) -> None:
+    await home.call("climate", "set_temperature", entity_id=LIVING.climate, temperature=19.5)
+
+
+async def dial(home: FritzHome) -> None:
+    await home.turn_dial(LIVING, 19.5)
+
+
+async def edited(home: FritzHome) -> None:
+    await edit_schedule(home, LIVING, EDITED)
+
+
+# What each condition sends of itself, the reason it gives the room, and why the pre-heat waits.
+CONDITIONS: Final = {
+    "away": (away, [("target", AWAY)], "away", "away"),
+    "summer": (summer, [("mode", "off")], "summer", "summer"),
+    "presence": (gone, [("target", AWAY)], "away", "away"),
+    "room_off": (room_off, [("mode", "off")], "room_off", "room_off"),
+    "override": (override, [("target", 19.5)], "override", "hand"),
+    "dial": (dial, [], "override", "hand"),
+}
+
+
+@pytest.mark.parametrize("condition", list(CONDITIONS))
+async def test_a_condition_of_p3_holds_pre_heat_back(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, condition: str
+) -> None:
+    act, commands, reason, because = CONDITIONS[condition]
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(6, 0),
+    )
+    await home.settle()
+    home.mark_sent()
+    await act(home)
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.sent(LIVING) == commands
+    assert home.at(LIVING)[2] == reason
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "waiting"
+    assert shown.attributes["because"] == because
+
+
+@pytest.mark.parametrize("condition", list(CONDITIONS))
+async def test_a_condition_of_p3_ends_a_pre_heat(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, condition: str
+) -> None:
+    """It ends with what the condition sends, and the warm-up it began is no sample (P5)."""
+    act, commands, reason, _because = CONDITIONS[condition]
+    await preheating(home, hass_storage, tmp_path)
+    await act(home)
+    await home.advance(2 * MIN)
+    assert home.at(LIVING)[2] == reason
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.sent(LIVING) == commands
+    assert last_warmup(home)["result"] == "reason"
+    assert home.state(sensor(LIVING)).attributes["samples"] == 8
+
+
+async def test_an_override_holds_pre_heat_off_for_that_comfort_start(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """An override that ends before the comfort start does not let pre-heat start again for it."""
+    await preheating(home, hass_storage, tmp_path)
+    await override(home)
+    await until(home, local(7, 20))
+    await home.call(DOMAIN, "resume_schedule", entity_id=LIVING.climate)
+    await until(home, local(7, 30))
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.state(sensor(LIVING)).attributes["because"] == "hand"
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.sent(LIVING) == [("target", 19.5), ("target", ECO)]
+    await until(home, local(8, 2))
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+
+
+async def test_a_schedule_edited_beyond_max_lead_ends_a_pre_heat(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await preheating(home, hass_storage, tmp_path)
+    await edited(home)
+    await home.advance(10 * SEC)
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.sent(LIVING) == [("target", ECO)]
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "waiting"
+    assert shown.attributes["next_comfort"] == iso(local(10))
+    assert shown.attributes["start"] is None
+
+
+async def test_a_boost_during_a_pre_heat_and_pre_heat_again_after_it(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await preheating(home, hass_storage, tmp_path)
+    await home.call(DOMAIN, "boost", entity_id=LIVING.climate, duration="00:15:00")
+    assert home.at(LIVING) == (BOOST, "boost", "boost")
+    await until(home, local(7, 21))
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    assert home.sent(LIVING) == [("target", BOOST), ("target", COMFORT)]
+    await until(home, local(8, 5))
+    assert home.sent(LIVING) == [("target", BOOST), ("target", COMFORT)]
+
+
+# --- P5: a window pause ends none; a thermostat that cannot follow spoils the warm-up ----------
+
+
+async def test_a_window_pause_during_a_pre_heat_and_back_to_its_target(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await preheating(
+        home,
+        hass_storage,
+        tmp_path,
+        config=with_preheat(HEATING_WITH_SENSORS),
+        path=HOME_WITH_SENSORS,
+        room_sensor=LIVING_SENSOR,
+    )
+    home.sim.home.set_window(LIVING_CONTACT, True)
+    await home.advance(POLL + 1 * MIN)
+    assert home.state(LIVING.window_pause).state == "on"
+    assert home.sent(LIVING) == [("mode", "off")]
+    home.sim.home.set_window(LIVING_CONTACT, False)
+    await home.advance(POLL + 3 * MIN)  # window_close_delay is 2 minutes
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    assert home.sent(LIVING) == [("mode", "off"), ("target", COMFORT)]
+    await until(home, local(9, 5))
+    assert home.sent(LIVING) == [("mode", "off"), ("target", COMFORT), ("target", ECO)]
+    # The warm-up the pre-heat began ended at the pause.
+    assert last_warmup(home)["result"] == "window"
+    assert home.state(sensor(LIVING)).attributes["samples"] == 8
+
+
+async def test_a_window_detection_entity_spoils_the_warm_up_without_insights(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """``window_detection`` is read for the pre-heat also in a home without ``insights``."""
+    config = with_preheat(
+        living_room={"preheat": True, "window_detection": [LIVING.open_window_detected]}
+    )
+    assert "insights" not in config
+    await preheating(home, hass_storage, tmp_path, config=config)
+    await home.device(lambda: home.sim.home.detect_open_window(LIVING.device, 10))
+    await home.advance(1 * MIN)
+    assert home.state(LIVING.open_window_detected).state == "on"
+    await warmed(home)
+    assert last_warmup(home)["result"] == "window"
+    assert home.state(sensor(LIVING)).attributes["samples"] == 8
+
+
+@pytest.mark.parametrize("how", ["holiday", "held"])
+async def test_a_thermostat_blocked_or_held_spoils_the_warm_up_and_adds_no_command(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, how: str
+) -> None:
+    await preheating(home, hass_storage, tmp_path)
+    if how == "holiday":
+        await home.device(lambda: home.sim.home.configure_fritzbox(holiday=True))
+    else:
+        await home.call(DOMAIN, "hold", entity_id=LIVING.thermostat)
+    await home.advance(2 * MIN)
+    assert home.thermostat_status(LIVING) == ("blocked" if how == "holiday" else "held")
+    await warmed(home)
+    assert last_warmup(home)["result"] == "thermostat"
+    assert home.state(sensor(LIVING)).attributes["samples"] == 8
+    await until(home, local(8, 5))
+    assert home.sent(LIVING) == []
+
+
+# --- P4, P10: which rooms take part, and on what ---------------------------------------------
+
+
+async def test_a_room_whose_schedule_is_an_input_boolean_takes_no_part(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    async def before(home: FritzHome) -> None:
+        assert await async_setup_component(
+            home.hass, "input_boolean", {"input_boolean": {"living_heat": {"initial": False}}}
+        )
+        await seeded(hass_storage, {LIVING: learnt(LIVING)})(home)
+
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"schedule": "input_boolean.living_heat"}),
+        before_heating=before,
+        at=(6, 30),
+    )
+    await home.settle()
+    assert home.hass.states.get(sensor(LIVING)) is None
+    assert home.state(sensor(BEDROOM)).state == "learning"
+    home.mark_sent()
+    await until(home, local(7, 59))
+    assert home.sent(LIVING) == []
+
+
+async def test_a_room_without_a_room_sensor_learns_and_waits_unless_it_is_told_to_act(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(6, 30),
+    )
+    await home.settle()
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "waiting"
+    assert shown.attributes["because"] == "no_room_sensor"
+    assert shown.attributes["basis"] == "thermostats"
+    assert shown.attributes["samples"] == 8
+    home.mark_sent()
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.sent(LIVING) == []
+    await until(home, local(8, 2))
+    assert home.sent(LIVING) == [("target", COMFORT)]
+    # It learns: the comfort start began a warm-up on the thermostats' reading.
+    assert home.state(sensor(LIVING)).attributes["warmups"][-1]["basis"] == "thermostats"
+
+
+async def test_a_reload_keeps_the_samples_and_a_room_sensor_added_forgets_them(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """The living room of the second example, first without its 440: it learnt on its
+    thermostat. A reload of the same file keeps that; one that gives the room its
+    ``temperature_sensor`` starts it again, learning on the sensor."""
+    without = with_preheat(
+        HEATING_WITH_SENSORS,
+        living_room={"temperature_sensor": None, "humidity_sensor": None, "preheat": True},
+    )
+    await home.start_home(
+        home=still_home(tmp_path, HOME_WITH_SENSORS),
+        config=without,
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(5, 0),
+    )
+    await home.settle()
+    before = home.state(sensor(LIVING))
+    assert (before.state, before.attributes["samples"]) == ("waiting", 8)
+    await reload(home, without)
+    await home.advance(10 * SEC)
+    after = home.state(sensor(LIVING))
+    assert (after.state, after.attributes["samples"]) == ("waiting", 8)
+    assert after.attributes["warmups"] == before.attributes["warmups"]
+    await reload(home, with_preheat(HEATING_WITH_SENSORS))
+    await home.advance(10 * SEC)
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "learning"
+    assert shown.attributes["basis"] == "room_sensor"
+    assert shown.attributes["samples"] == 0
+    assert shown.attributes["warmups"] == []
+    home.mark_sent()
+    await until(home, local(7, 59))
+    assert home.sent(LIVING) == []
+
+
+async def test_a_restart_during_a_pre_heat_runs_it_on_without_a_command(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await preheating(home, hass_storage, tmp_path)
+    entry = home.hass.config_entries.async_entries(DOMAIN)[0]
+    assert await home.hass.config_entries.async_unload(entry.entry_id)
+    home.freezer.tick(timedelta(minutes=2))
+    assert await home.hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    assert home.state(sensor(LIVING)).state == "preheating"
+    await until(home, local(8, 5))
+    assert home.sent(LIVING) == []
+    assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+
+
+async def test_a_reload_without_preheat_removes_its_entities_and_its_decisions(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    await preheating(home, hass_storage, tmp_path)
+    await reload(home, heating())
+    await home.advance(10 * SEC)
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.sent(LIVING) == [("target", ECO)]
+    registry = er.async_get(home.hass)
+    assert home.hass.states.get(SWITCH) is None
+    assert registry.async_get(SWITCH) is None
+    for room in ROOMS:
+        assert home.hass.states.get(sensor(room)) is None
+        assert registry.async_get(sensor(room)) is None
+    await until(home, local(8, 5))
+    assert home.sent(LIVING) == [("target", ECO), ("target", COMFORT)]
+    assert "preheat" not in hass_storage[STORAGE_KEY]["data"]
+
+
+async def test_a_home_without_preheat_has_no_entity_of_it(home: FritzHome) -> None:
+    await home.start_home()
+    await home.settle()
+    registry = er.async_get(home.hass)
+    created = {entry.entity_id for entry in registry.entities.values()}
+    assert not {entity_id for entity_id in created if "preheat" in entity_id}
+    assert [e for e in home.hass.states.async_entity_ids("switch") if "cave" in e] == []
+
+
+# --- P9: what it tells, and how often the sensor writes --------------------------------------
+
+
+async def test_the_notifications_once_each(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """The living room ready, not yet told; the bathroom's warm-ups scatter: one message each,
+    and not again the next day."""
+    scattered = [10.0, 40.0, 12.0, 38.0, 9.0, 41.0, 11.0, 39.0]
+    seed = seeded(
+        hass_storage,
+        {LIVING: learnt(LIVING, told=False), BATHROOM: learnt(BATHROOM, rates=scattered)},
+    )
+
+    async def before(home: FritzHome) -> None:
+        async def notify(_call: ServiceCall) -> None:
+            """``script.cave_notify``; the rig records the call."""
+
+        home.hass.services.async_register("script", "cave_notify", notify)
+        await seed(home)
+
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}, bathroom={"preheat": True}),
+        before_heating=before,
+        at=(10, 0),
+    )
+    await home.settle()
+    messages = notified(home)
+    assert len(messages) == 2
+    ready = next(message for message in messages if message.startswith("Wohnzimmer"))
+    assert "learnt the room from 8 warm-ups, about 20 minutes per kelvin" in ready
+    doubtful = next(message for message in messages if message.startswith("Bad"))
+    assert "doubtful (scatter)" in doubtful
+    assert home.state(sensor(BATHROOM)).state == "doubtful"
+    assert home.state(sensor(BATHROOM)).attributes["because"] == "scatter"
+    await home.advance(26 * 60 * MIN)
+    assert notified(home) == messages
+
+
+async def test_the_sensor_writes_a_moving_start_at_most_every_5_minutes(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """The 440 shows the living room swinging by 0.1 K every minute, which moves the planned
+    start across a 5-minute step and back: one state at most every 5 minutes, and at most 30 for
+    the comfort start."""
+    await home.start_home(
+        home=still_home(tmp_path, HOME_WITH_SENSORS),
+        config=with_preheat(HEATING_WITH_SENSORS),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING, room_sensor=LIVING_SENSOR)}),
+        at=(6, 0),
+    )
+    await home.settle()
+    written: list[tuple[datetime, str, Any]] = []
+
+    def record(event: Event[Any]) -> None:
+        if event.data["entity_id"] == sensor(LIVING) and event.data["new_state"] is not None:
+            new = event.data["new_state"]
+            written.append((dt_util.utcnow(), new.state, new.attributes.get("start")))
+
+    home.hass.bus.async_listen(EVENT_STATE_CHANGED, record)
+    # 19.0 and 18.9 °C: leads of 61 and 63 minutes, starts 06:59 and 06:57, so 07:00 and 06:55.
+    for minute in range(40):
+        home.sim.home.set_room_temperature(LIVING.id, 19.0 if minute % 2 else 18.9)
+        await home.advance(1 * MIN)
+    planned = [entry for entry in written if entry[1] == "planned"]
+    assert {entry[2] for entry in planned} == {iso(local(7)), iso(local(6, 55))}
+    assert 2 <= len(planned) <= 9
+    for before, after in itertools.pairwise(planned):
+        assert after[0] - before[0] >= timedelta(minutes=5)
+    await until(home, local(8, 1))
+    assert len(written) <= 30

@@ -68,11 +68,13 @@ def made(
 
 @dataclass(frozen=True)
 class Learnt:
-    """A room that has learnt: its setup and its samples."""
+    """A room that has learnt: its setup and its samples, and whether the owner was told that
+    it is ready (P9)."""
 
     setup: RoomSetup
     rates: Sequence[float]
     t0: float = 17.5
+    told: bool = True
 
 
 def learnt_state(
@@ -84,7 +86,7 @@ def learnt_state(
     config: PreheatConfig | None = None,
 ) -> dict[str, Any]:
     """What the state file's ``preheat`` holds for rooms that each learnt their ``rates``, one
-    warm-up a day at the same time of day as ``now``, the last yesterday; told ready already."""
+    warm-up a day at the same time of day as ``now``, the last yesterday."""
     config = config or PreheatConfig()
     preheat = Preheat(config, zone)
     preheat.configure(config, {room_id: item.setup for room_id, item in rooms.items()})
@@ -100,5 +102,5 @@ def learnt_state(
             room.history.append(Result.SAMPLE)
         room.warmups = room.warmups[-14:]
         room.history = room.history[-12:]
-        room.ready_told = True
+        room.ready_told = item.told
     return preheat.to_dict()

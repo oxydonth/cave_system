@@ -359,6 +359,35 @@ def test_a_temperature_change_shifts_only_its_reasons_hours_by_the_kelvin() -> N
     )
 
 
+def _hour(outdoor: float, **reasons: tuple[float, float]) -> counters.Hour:
+    """An hour's record: per reason its hours and target, the outdoor temperature over it."""
+    return counters.Hour(
+        seen=1.0,
+        outdoor_sum=outdoor,
+        reasons={reason: [hours, hours * target] for reason, (hours, target) in reasons.items()},
+        setpoints={"comfort": [1.0, 21.0], "eco": [1.0, 17.0], "away": [1.0, 15.0]},
+    )
+
+
+def test_pre_heat_hours_change_with_the_comfort_temperature_and_go_away_with_days_away() -> None:
+    """Concept section 5.9: a pre-heat runs at the comfort target, so the calculator treats its
+    hours as the comfort setpoint's: a comfort temperature 1 K lower lowers them too, and a day
+    in away spends them at the away temperature; eco 1 K lower leaves them as they are."""
+    records = {
+        0: _hour(1.0, eco=(0.5, 17.0), preheat=(0.5, 21.0)),
+        1: _hour(1.0, comfort=(1.0, 21.0)),
+    }
+    keys = [0, 1]
+    base, cooler = calc._changed(Question(calc.COMFORT_TEMPERATURE, -1), records, keys, TZ)
+    assert base == pytest.approx(0.5 * 16 + 0.5 * 20 + 20)
+    assert cooler - base == pytest.approx(-1.5)
+    _base, eco = calc._changed(Question(calc.ECO_TEMPERATURE, -1), records, keys, TZ)
+    assert eco - base == pytest.approx(-0.5)
+    _base, away = calc._changed(Question(calc.AWAY_DAYS, 1), records, keys, TZ)
+    # Every hour at 15 °C: eco 0.5 h x 2 K, pre-heat 0.5 h x 6 K, comfort 1 h x 6 K less.
+    assert away - base == pytest.approx(-(0.5 * 2 + 0.5 * 6 + 6))
+
+
 def test_shorter_comfort_hours_are_taken_at_the_edges_of_the_comfort_time() -> None:
     """One day, comfort from 06:00 to 22:00 at 21, eco at 17 otherwise, 19 °C outdoors from 10:00
     to 18:00 and 0 °C otherwise (an outdoor entity): two comfort hours less take the hours next

@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -28,12 +30,14 @@ from tests.cave_costs.rig import write_applied
 from tests.cave_costs.synthetic import config_data, with_factors
 from tests.devices.rig import MIN
 from tests.fritz_home.metno import ASKED, ENTITY, MetNo, add_entry, refresh
-from tests.fritz_home.rig import ECO, ROOMS, FritzHome, heating
+from tests.fritz_home.preheat_rig import learnt, seeded
+from tests.fritz_home.rig import BATHROOM, ECO, ROOMS, FritzHome, heating
 
 OUTDOOR = "sensor.cave_outdoor_temperature"
 MODE = "select.cave_home_mode"
 NOTHING: dict[str, list[tuple[str, object]]] = {room.id: [] for room in ROOMS}
 HOUR = 60 * MIN
+MET_REQUESTS = 7  # what Met.no is asked from 05:00 to 11:00, with or without pre-heat
 JANUARY_MEAN = 0.9  # the costs table's long-term mean of January (DWD 1991 to 2020)
 
 
@@ -139,6 +143,37 @@ async def test_an_entry_that_is_not_ready_at_the_start_switches_nothing(
     await home.advance(4 * HOUR)
     assert home.state(MODE).state == "auto"
     assert home.sent_everywhere() == NOTHING
+
+
+@pytest.mark.parametrize("preheat", [False, True], ids=["without_preheat", "with_preheat"])
+async def test_the_pre_heat_asks_met_no_nothing_more(
+    home: FritzHome, met: MetNo, hass_storage: dict[str, Any], preheat: bool
+) -> None:
+    """Nothing new leaves the home (concept section 5.9, P12): from 05:00 to 11:00, through the
+    bathroom's pre-heat before 06:00, Met.no is asked exactly as often as without pre-heat."""
+    reason = f"sensor.cave_{BATHROOM.id}_reason"
+    config = with_weather()
+    if preheat:
+        config["preheat"] = {}
+        config["rooms"][2]["preheat"] = True  # the bathroom, which has no room sensor
+
+    reasons: list[str] = []
+
+    def record(event: Event[Any]) -> None:
+        if event.data["entity_id"] == reason and event.data["new_state"] is not None:
+            reasons.append(event.data["new_state"].state)
+
+    async def before(home: FritzHome) -> None:
+        home.hass.bus.async_listen(EVENT_STATE_CHANGED, record)
+        if preheat:
+            await seeded(hass_storage, {BATHROOM: learnt(BATHROOM)})(home)
+        await add_entry(home.hass)
+
+    await home.start_home(config=config, before_heating=before, at=(5, 0))
+    await home.settle()
+    await home.advance(6 * HOUR)
+    assert ("preheat" in reasons) is preheat
+    assert met.seen == [ASKED] * MET_REQUESTS
 
 
 # --- the summer mode on FRITZ! thermostats --------------------------------------------------------
