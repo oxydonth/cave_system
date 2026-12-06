@@ -409,7 +409,7 @@ sensor says which case you are in, per radiator:
   mistyped; compare it with what the metering company sent.
 - **"costs.yaml has a key for it, but they are not encrypted"**: take that key out and apply.
 - **"cannot be decoded"**: the telegram arrived but carried no value the driver knows;
-  [the hardware acceptance checklist](hardware-acceptance.md#9-the-allocators-by-radio) says what
+  [the hardware acceptance checklist](hardware-acceptance.md#10-the-allocators-by-radio) says what
   to note for an issue.
 
 The keys are secrets like the passwords in `.env`: `apply` never prints one and its messages

@@ -302,7 +302,7 @@ Docker is missing. Its rows say:
 
 What the simulated allocator assumes (it counts evenly through a day, its device clock is exact)
 is listed in [sim/README.md](../sim/README.md#known-differences-from-the-real-devices); what only
-the real allocators show is the point of [hardware-acceptance.md](hardware-acceptance.md#9-the-allocators-by-radio).
+the real allocators show is the point of [hardware-acceptance.md](hardware-acceptance.md#10-the-allocators-by-radio).
 
 ## Checking a real thermostat: `cave device-check`
 
