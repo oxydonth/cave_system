@@ -1,0 +1,7 @@
+reload:
+
+resume:
+  target:
+    entity:
+      integration: cave_cooling
+      domain: climate

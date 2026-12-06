@@ -196,6 +196,8 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
             "entity_id": "input_boolean.demo_phone_in_car",
             "name": "Demo: the phone is connected to the car",
         },
+        {"entity_id": "input_boolean.demo_cooling_schedule", "name": "Demo: cooling schedule"},
+        {"entity_id": "input_boolean.demo_quiet_hours", "name": "Demo: quiet hours"},
     ]
     # The simulated Shelly of the garage door, at the port compose.sim.yaml publishes.
     assert settings["shelly"] == {"host": "127.0.0.1", "port": 8482}
@@ -421,3 +423,53 @@ def test_an_invalid_demo_garage_door_stops_before_anything_starts(
     assert 'Field "relay": bad.' in result.err
     assert not fake_runner.ran(*COMPOSE, "up")
     assert not (demo_data / "homeassistant" / "cave" / ".applied" / "garage.yaml").exists()
+
+
+# --- The demo's cooling (concept section 14.5) -----------------------------------------------
+
+
+@pytest.fixture
+def checkout_with_cooling(checkout_with_demo, repo_root):
+    target = checkout_with_demo / "sim" / "demo" / "cooling.yaml"
+    shutil.copyfile(repo_root / "sim" / "demo" / "cooling.yaml", target)
+    return checkout_with_demo
+
+
+def test_the_demos_cooling_is_validated_against_its_heating_stored_and_on_the_dashboard(
+    run_cave, fake_runner, fake_ha, docker_works, demo_data, checkout_with_cooling
+):
+    fake_ha.components.append("cave_cooling")  # "Healthy" asks for it once cooling is applied
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    demo_cooling = (checkout_with_cooling / "sim" / "demo" / "cooling.yaml").read_bytes()
+    applied = demo_data / "homeassistant" / "cave" / ".applied" / "cooling.yaml"
+    assert applied.read_bytes() == demo_cooling
+    assert (demo_data / "homeassistant" / "cave" / "cooling.yaml").read_bytes() == demo_cooling
+    validations = fake_runner.matching(*VALIDATE)
+    assert [
+        next(arg for arg in call.args if arg.startswith("custom_components."))
+        for call in validations
+    ] == ["custom_components.cave_heating.validate", "custom_components.cave_cooling.validate"]
+    assert validations[1].args[-2] == "--heating"
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert generate.args[-2:] == ("--cooling", "/config/cave/.applied/cooling.yaml")
+    order = [call.args for call in fake_runner.calls]
+    up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
+    assert order.index(validations[1].args) < order.index(generate.args) < up
+
+
+def test_an_invalid_demo_cooling_stops_before_anything_starts(
+    run_cave, fake_runner, docker_works, demo_data, checkout_with_cooling
+):
+    fake_runner.on(
+        list(VALIDATE),
+        sequence=[(0, "valid\n", ""), (1, "", 'Room "bedroom" (rooms[0]), field "unit": bad.\n')],
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert 'field "unit": bad.' in result.err
+    assert not fake_runner.ran(*COMPOSE, "up")
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "cooling.yaml").exists()

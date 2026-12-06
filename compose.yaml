@@ -35,6 +35,9 @@ services:
       # The garage door (concept section 13). Always mounted and enabled; without
       # cave/garage.yaml it creates nothing.
       - ./custom_components/cave_garage:/config/custom_components/cave_garage:ro
+      # Cooling (concept section 14). Always mounted and enabled; without cave/cooling.yaml it
+      # creates nothing.
+      - ./custom_components/cave_cooling:/config/custom_components/cave_cooling:ro
       # The update in Home Assistant (concept section 4.6): the release file and the last request,
       # which the server writes, read-only; the request directory, the one place on the server
       # besides /config that this container can write. Directories, not files, because the

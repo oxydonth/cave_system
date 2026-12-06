@@ -1,0 +1,13 @@
+version: 1
+rooms:
+  - id: bedroom
+    name: Schlafzimmer
+    unit: climate.air_conditioner
+    temperature_sensor: sensor.bedroom_temperature
+    heating_room: bedroom
+    schedule: schedule.bedroom_cooling
+    quiet_schedule: schedule.bedroom_quiet
+    target: 24.5
+  - id: attic
+    name: Dachboden
+    unit: climate.attic_air_conditioner

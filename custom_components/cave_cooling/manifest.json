@@ -1,0 +1,14 @@
+{
+  "domain": "cave_cooling",
+  "name": "Cave Cooling",
+  "after_dependencies": ["input_boolean", "schedule"],
+  "codeowners": ["@oxydonth"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/oxydonth/cave_system/blob/main/custom_components/cave_cooling/README.md",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/oxydonth/cave_system/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

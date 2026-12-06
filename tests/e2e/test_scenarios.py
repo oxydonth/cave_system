@@ -31,8 +31,16 @@ from typing import Any
 import pytest
 import pytest_socket
 
-from cave_ops.commands.demo import ARRIVAL_SWITCHES, OVERLAY, PRESENCE_SWITCH, PROJECT
+from cave_ops.commands.demo import (
+    ARRIVAL_SWITCHES,
+    COOLING_SWITCHES,
+    OVERLAY,
+    PRESENCE_SWITCH,
+    PROJECT,
+)
 from cave_ops.ha import HAClient, HAError
+from custom_components.cave_cooling.schema import load_file as load_cooling
+from custom_components.cave_cooling.schema import load_heating_rooms
 from custom_components.cave_garage.schema import load_file as load_garage
 from custom_components.cave_heating.schema import load_file
 
@@ -1285,3 +1293,182 @@ def test_a_window_opened_in_the_living_room_shows_as_minutes_open(home: Home) ->
     )
     home.room_at("living_room", COMFORT, "comfort")
     home.devices_at("living_room", COMFORT)
+
+
+# ------------------------------------------------------------------------------------- cooling
+# Concept section 14 and work package 25, on the demo's PortaSplit in the bedroom
+# (sim/demo/cooling.yaml): what the system sends is read where it arrives, in the simulated
+# unit's own list of the command messages it received.
+COOLED = "climate.cave_cooling_bedroom"
+COOLING_REASON = "sensor.cave_cooling_bedroom_reason"
+COOLING_PROBLEM = "binary_sensor.cave_cooling_bedroom_problem"
+COOLING_RESUME = "button.cave_cooling_bedroom_resume"
+AIR_CONDITIONER = "climate.air_conditioner"
+COOLING_SCHEDULE, QUIET_HOURS = (entity for entity, _ in COOLING_SWITCHES)
+COOLING_TIMING = (
+    load_cooling(
+        Path(__file__).parents[2] / "sim" / "demo" / "cooling.yaml",
+        load_heating_rooms(Path(__file__).parents[2] / "sim" / "demo" / "heating.yaml"),
+    )
+    .rooms[0]
+    .timing
+)
+
+
+def unit(home: Home) -> dict[str, Any]:
+    """The simulated unit as the control API shows it."""
+    found: dict[str, Any] = home.stack.control("GET", "/api/portasplit")
+    return found
+
+
+def received(home: Home) -> list[tuple[Any, ...]]:
+    """Every command message the unit received, as ``("on", "cool", 23.0, "auto")`` for a set
+    and ``("silent", True)`` for the outdoor unit's silent mode."""
+    found: list[tuple[Any, ...]] = []
+    for command in unit(home)["commands"]:
+        fields = command["fields"]
+        if command["kind"] == "set":
+            fan = {20: "silent", 40: "low", 60: "medium", 80: "high", 100: "full", 102: "auto"}
+            mode = {1: "auto", 2: "cool", 3: "dry", 4: "heat", 5: "fan_only"}
+            entry: tuple[Any, ...] = (
+                "on" if fields["power"] else "off",
+                mode.get(fields["mode"], fields["mode"]),
+                fields["target"],
+                fan.get(fields["fan_speed"], fields["fan_speed"]),
+            )
+        elif "tag_00cd" in fields:
+            entry = ("silent", fields["tag_00cd"].startswith("03"))
+        else:
+            entry = (command["kind"],)
+        found.append((*entry, "lost") if command["lost"] else entry)
+    return found
+
+
+def cooling_reason(home: Home) -> str:
+    return str(home.state(COOLING_REASON)["state"])
+
+
+def cooling_is(home: Home, reason: str, timeout: float) -> None:
+    home.wait_until(lambda: cooling_reason(home) == reason, f"cooling: {reason}", timeout)
+
+
+def summer_in_the_bedroom(home: Home) -> None:
+    """The heating off by hand with the bedroom's radiator confirmed off, someone home, the
+    cooling schedule on and quiet hours off, the unit off, and a warm room: it starts cooling.
+    The resume button first ends what a person, or another scenario, left set at the unit."""
+    home.call("button", "press", entity_id=COOLING_RESUME)
+    home.call("select", "select_option", entity_id=HOME_MODE, option="off")
+    home.devices_at("bedroom", "off", timeout=120)
+    home.call("input_boolean", "turn_on", entity_id=PRESENCE_SWITCH[0])
+    home.call("input_boolean", "turn_on", entity_id=COOLING_SCHEDULE)
+    home.call("input_boolean", "turn_off", entity_id=QUIET_HOURS)
+    home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 28.0})
+
+
+def back_to_winter(home: Home) -> None:
+    """The heating back in auto: C1 ends any cooling at once, and the unit stays off. The resume
+    button ends a change at the unit first, which C1 does not end (C9)."""
+    home.call("select", "select_option", entity_id=HOME_MODE, option="auto")
+    home.call("button", "press", entity_id=COOLING_RESUME)
+    home.wait_until(lambda: unit(home)["mode"] == "off", "the unit off", 60)
+    home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 20.0})
+    for room in ROOMS:
+        home.room_at(room, COMFORT, "comfort", timeout=60)
+
+
+def test_the_demos_air_conditioner_is_cooled_by_the_rules(home: Home) -> None:
+    """C1, C4, C6, C7 and C9 on the demo: cooling starts with the room warm and the radiator
+    confirmed off, quiet hours set the silent fan and switch and back, the schedule and presence
+    stop and start it, a change at the remote is held until resume, the room model cooled below
+    the threshold stops it, and the heating's home mode back in auto stops it at once."""
+    assert home.state(AIR_CONDITIONER)["state"] == "off"
+    before = len(received(home))
+    start = ("on", "cool", 23.0, "auto")
+    stop = ("off", "cool", 23.0, "auto")
+    delay = COOLING_TIMING.start_delay.total_seconds() + COOLING_TIMING.min_off.total_seconds()
+    min_run = COOLING_TIMING.min_run.total_seconds()
+    try:
+        summer_in_the_bedroom(home)
+        cooling_is(home, "cooling", delay + 60)
+        home.wait_until(lambda: unit(home)["compressor"], "the compressor", 240)
+        assert received(home)[before:] == [start]
+        assert home.state(COOLED)["attributes"]["hvac_action"] == "cooling"
+
+        # Quiet hours (C6): the silent fan and the outdoor unit's silent mode, once; then back.
+        home.call("input_boolean", "turn_on", entity_id=QUIET_HOURS)
+        home.wait_until(lambda: unit(home)["out_silent"], "the silent switch", 60)
+        quiet = [("on", "cool", 23.0, "silent"), ("silent", True)]
+        assert received(home)[before:] == [start, *quiet]
+        home.call("input_boolean", "turn_off", entity_id=QUIET_HOURS)
+        home.wait_until(lambda: not unit(home)["out_silent"], "the silent switch off", 60)
+        loud = [("on", "cool", 23.0, "auto"), ("silent", False)]
+        assert received(home)[before:] == [start, *quiet, *loud]
+
+        # The schedule off and on (C6), after min_run and min_off (C5).
+        home.call("input_boolean", "turn_off", entity_id=COOLING_SCHEDULE)
+        home.wait_until(lambda: unit(home)["mode"] == "off", "off by the schedule", min_run + 60)
+        home.call("input_boolean", "turn_on", entity_id=COOLING_SCHEDULE)
+        home.wait_until(lambda: unit(home)["mode"] == "cool", "on by the schedule", delay + 60)
+        assert received(home)[before:] == [start, *quiet, *loud, stop, start]
+
+        # Away and back (C7): the heating's presence after its away delay.
+        home.call("input_boolean", "turn_off", entity_id=PRESENCE_SWITCH[0])
+        cooling_is(home, "away", 60)
+        home.wait_until(lambda: unit(home)["mode"] == "off", "off while away", min_run + 60)
+        home.call("input_boolean", "turn_on", entity_id=PRESENCE_SWITCH[0])
+        home.wait_until(lambda: unit(home)["mode"] == "cool", "on when home", delay + 60)
+        so_far = [start, *quiet, *loud, stop, start, stop, start]
+        assert received(home)[before:] == so_far
+
+        # A change at the remote (C9): held, nothing sent, until the resume button.
+        home.stack.control("POST", "/api/portasplit/remote", {"target": 20})
+        cooling_is(home, "override", 60)
+        pause(home, 30, "the override holds")
+        assert received(home)[before:] == so_far
+        home.call("button", "press", entity_id=COOLING_RESUME)
+        home.wait_until(lambda: unit(home)["target"] == 23.0, "the target back", 60)
+        so_far.append(start)
+        assert received(home)[before:] == so_far
+
+        # The room model: cooled below T - stop_below, the unit goes off by C4.
+        home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 23.7})
+        cooling_is(home, "idle", 900)
+        home.wait_until(lambda: unit(home)["mode"] == "off", "off by the room", min_run + 60)
+        so_far.append(stop)
+        assert received(home)[before:] == so_far
+
+        # Warm again, cooling again; the home mode in auto ends it at once (C1).
+        home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 28.0})
+        home.wait_until(lambda: unit(home)["mode"] == "cool", "cooling again", delay + 60)
+        home.call("select", "select_option", entity_id=HOME_MODE, option="auto")
+        home.wait_until(lambda: unit(home)["mode"] == "off", "off by C1", 15)
+        cooling_is(home, "heating", 30)
+        assert received(home)[before:] == [*so_far, start, stop]
+        assert all(entry[-1] != "lost" for entry in received(home)[before:])
+    finally:
+        back_to_winter(home)
+
+
+def test_a_restart_of_home_assistant_sends_nothing_to_a_cooling_unit(home: Home) -> None:
+    """C11 end to end: Home Assistant restarted while the unit cools under a change at the
+    remote. The unit keeps cooling; after the restart nothing is sent to it, during C8's waiting
+    time and after, and the override is restored."""
+    delay = COOLING_TIMING.start_delay.total_seconds() + COOLING_TIMING.min_off.total_seconds()
+    try:
+        summer_in_the_bedroom(home)
+        home.wait_until(lambda: unit(home)["mode"] == "cool", "cooling", delay + 60)
+        home.stack.control("POST", "/api/portasplit/remote", {"target": 22})
+        cooling_is(home, "override", 60)
+        until = home.state(COOLED)["attributes"]["override_until"]
+        before = received(home)
+        restart_home_assistant(home)
+        home.wait_until(
+            lambda: home.api.get_state(COOLED) is not None, "the cooled room again", 120
+        )
+        pause(home, COOLING_TIMING.confirm_timeout.total_seconds() + 30, "the waiting time")
+        assert received(home) == before
+        assert unit(home)["mode"] == "cool"
+        assert cooling_reason(home) == "override"
+        assert home.state(COOLED)["attributes"]["override_until"] == until
+    finally:
+        back_to_winter(home)
