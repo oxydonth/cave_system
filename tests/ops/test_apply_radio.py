@@ -9,6 +9,7 @@ Home Assistant: the integration's answers are given by the fake runner.
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -297,3 +298,65 @@ def test_up_with_the_radio_profile_makes_the_directory_before_compose(ctx, run_c
 
     assert seen == [True]
     assert mode(ctx.paths.data / "wmbusmeters") == 0o700
+
+
+def test_as_root_the_directory_goes_back_to_the_owner_of_the_state(ctx, run_cave, monkeypatch):
+    """The nightly update and a restore run as root and start the stack: wmbusmeters' directory,
+    left root's by Docker or an earlier run, is given to the owner of CAVE_DATA before Compose
+    starts, so that apply, run as the service user, can write into it."""
+    assert run_cave("init").code == 0
+    ctx.env["COMPOSE_PROFILES"] = "zigbee,radio"
+    directory = ctx.paths.data / "wmbusmeters"
+    (directory / "wmbusmeters.d").mkdir(parents=True)
+    directory.chmod(0o755)
+    (directory / "wmbusmeters.d" / "desk").write_text("left by an earlier run\n")
+    owner = ctx.paths.data.stat()
+    chowned: list[tuple[Path, int, int]] = []
+    real_chown = os.chown
+
+    def chown(path, uid, gid, **kwargs):
+        chowned.append((Path(path), uid, gid))
+        real_chown(path, uid, gid, **kwargs)
+
+    monkeypatch.setattr(radio.os, "chown", chown)
+    monkeypatch.setattr(radio, "_is_root", lambda: True)
+
+    radio.prepare(ctx)
+
+    assert sorted(path for path, _, _ in chowned) == [
+        directory,
+        directory / "wmbusmeters.d",
+        directory / "wmbusmeters.d" / "desk",
+    ]
+    assert {(uid, gid) for _, uid, gid in chowned} == {(owner.st_uid, owner.st_gid)}
+    assert mode(directory) == 0o700
+    assert mode(directory / "wmbusmeters.d") == 0o700
+
+
+def test_without_the_profile_nothing_is_made(ctx, run_cave):
+    assert run_cave("init").code == 0
+    ctx.env["COMPOSE_PROFILES"] = "zigbee"
+
+    radio.prepare(ctx)
+
+    assert not (ctx.paths.data / "wmbusmeters").exists()
+
+
+def test_a_directory_apply_cannot_write_is_reported_with_the_command_that_puts_it_right(
+    home, integration, run_cave, fake_runner, monkeypatch
+):
+    running(fake_runner, False)
+
+    def refuse(directory, _files):
+        raise PermissionError(13, "Permission denied", str(directory))
+
+    monkeypatch.setattr(radio, "write_files", refuse)
+
+    result = run_cave("apply")
+
+    owner = home.data.stat()
+    said = result.out + result.err
+    assert "Radio:           NOT written:" in said
+    assert "(Permission denied)" in said
+    assert f"sudo chown -R {owner.st_uid}:{owner.st_gid} {home.data / 'wmbusmeters'}" in said
+    assert "Traceback" not in said

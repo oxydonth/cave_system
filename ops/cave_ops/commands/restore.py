@@ -31,7 +31,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert
+from .. import alert, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
@@ -567,6 +567,7 @@ def _start(ctx: Context, args: argparse.Namespace, marker: Path, done: str) -> i
     ctx.say("Starting the stack ...")
     # The record of a stack stopped on purpose was cleared when this restore or undo first
     # changed the state, earlier in this same run.
+    radio.prepare(ctx)
     started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
     if not started.ok:
         message = (
@@ -666,6 +667,7 @@ def _unpack_failed(
         )
     elif was_running:
         clear_stopped(ctx.paths, ctx.wall())
+        radio.prepare(ctx)
         started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
         message = (
             f"{head} The stack was started again unchanged."

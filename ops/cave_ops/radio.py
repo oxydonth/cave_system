@@ -146,6 +146,45 @@ def make_directory(directory: Path) -> None:
     (directory / METERS_DIR).chmod(0o700)
 
 
+def _is_root() -> bool:
+    """The effective user is root; a function so that tests can pretend."""
+    return os.geteuid() == 0
+
+
+def _owner_hint(ctx: Context, directory: Path) -> str:
+    info = ctx.paths.data.stat()
+    return f"`sudo chown -R {info.st_uid}:{info.st_gid} {directory}`"
+
+
+def prepare(ctx: Context) -> None:
+    """Before Compose starts the stack (``up``, ``update``, ``restore``): with ``radio`` in
+    COMPOSE_PROFILES, make wmbusmeters' directory, which Compose would otherwise make as root's,
+    where ``apply``, run as the service user, could not write. As root (the nightly update, a
+    restore), also give the directory and what it holds to the owner of ``CAVE_DATA``, as Docker or
+    an earlier command run as root may have left them root's. What cannot be done is a warning:
+    the service then refuses to start, and ``apply`` says the command that puts it right."""
+    if PROFILE not in ctx.env.get("COMPOSE_PROFILES", "").split(","):
+        return
+    directory = ctx.paths.wmbusmeters
+    try:
+        if directory.is_symlink():
+            ctx.warn(f"{directory} is a symbolic link; it must be a directory. Left as it is.")
+            return
+        if _is_root():
+            info = ctx.paths.data.stat()
+            directory.mkdir(mode=0o700, exist_ok=True)
+            (directory / METERS_DIR).mkdir(mode=0o700, exist_ok=True)
+            for path in (directory, *directory.rglob("*")):
+                os.chown(path, info.st_uid, info.st_gid, follow_symlinks=False)
+        make_directory(directory)
+    except OSError as error:
+        ctx.warn(
+            f"wmbusmeters' directory {directory} could not be made ready ({error.strerror}); "
+            "wmbusmeters cannot start until it is. Put it right with "
+            f"{_owner_hint(ctx, directory)}, then `./cave apply`."
+        )
+
+
 def write_files(directory: Path, files: dict[str, str]) -> bool:
     """Make the directory hold exactly ``files``; returns whether anything changed."""
     changed = False
@@ -217,6 +256,18 @@ def sync(ctx: Context, *, wanted: bool) -> tuple[str, bool]:
     """Write or remove the files for the applied cost configuration, and restart or stop the
     service. Returns what happened, for apply's summary, and whether it needs attention."""
     directory = ctx.paths.wmbusmeters
+    try:
+        return _sync(ctx, directory, wanted=wanted)
+    except OSError as error:
+        return (
+            f"NOT written: {directory} cannot be changed ({error.strerror}); Docker or a command "
+            f"run as root may have made it root's. Put it right with {_owner_hint(ctx, directory)}"
+            ", then run `./cave apply` again",
+            True,
+        )
+
+
+def _sync(ctx: Context, directory: Path, *, wanted: bool) -> tuple[str, bool]:
     if not wanted:
         if not remove_files(directory):
             return "", False
@@ -235,7 +286,7 @@ def sync(ctx: Context, *, wanted: bool) -> tuple[str, bool]:
     except RadioError as error:
         return f"NOT written: {error}. Run `./cave apply` again", True
     if driver is None:
-        return sync(ctx, wanted=False)
+        return _sync(ctx, directory, wanted=False)
     if not meters:
         return "NOT written: no allocator is configured", True
     changed = write_files(directory, render(driver, meters))
