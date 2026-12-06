@@ -74,6 +74,13 @@ EPSILON: Final = 1e-6
 
 NOTIFICATION_KEY: Final = "preheat"
 TITLE: Final = "Heating pre-heat"
+# What the state file holds is read only within these bounds (P11): nothing real lies outside
+# them, and arithmetic on what does could leave the range of a float or of ``date`` and fail at
+# every evaluation.
+STORED_YEARS: Final = range(2000, 3000)  # of a date
+STORED_TEMPERATURE: Final = (-50.0, 100.0)  # °C, and K for a shortfall
+STORED_SECONDS: Final = 2 * 24 * 3600.0  # the longest time a value counts
+STORED_NEAR: Final = timedelta(days=1)  # a warm-up's moments lie this close to its start
 
 
 class Basis(StrEnum):
@@ -409,8 +416,8 @@ class Warmup:
         if not isinstance(data, Mapping):
             return None
         start = _parse(data.get("start"))
-        t0 = _number(data.get("t0"))
-        comfort = _number(data.get("comfort"))
+        t0 = _within(data.get("t0"), *STORED_TEMPERATURE)
+        comfort = _within(data.get("comfort"), *STORED_TEMPERATURE)
         basis = _basis(data.get("basis"))
         if start is None or t0 is None or comfort is None or basis is None:
             return None
@@ -422,19 +429,26 @@ class Warmup:
                 seconds = _number(value)
                 if (
                     step is not None
-                    and step > 0
+                    and 0 < step * STEP <= STORED_TEMPERATURE[1] - STORED_TEMPERATURE[0]
                     and seconds is not None
                     and 0 <= seconds <= WARMUP_MAX.total_seconds()
                 ):
                     steps[step] = seconds
-        outdoor = [value for value in _items(data.get("outdoor")) if _number(value) is not None]
-        outdoor_sum, outdoor_seconds = (
-            (float(outdoor[0]), float(outdoor[1])) if len(outdoor) == 2 else (0.0, 0.0)
-        )
+        outdoor = [_number(value) for value in _items(data.get("outdoor"))]
+        outdoor_sum, outdoor_seconds = 0.0, 0.0
+        if len(outdoor) == 2 and outdoor[0] is not None and outdoor[1] is not None:
+            low, high = STORED_TEMPERATURE
+            if 0 < outdoor[1] <= STORED_SECONDS and low <= outdoor[0] / outdoor[1] <= high:
+                outdoor_sum, outdoor_seconds = outdoor[0], outdoor[1]
         result = data.get("result")
+
+        def near(key: str) -> datetime | None:
+            moment = _parse(data.get(key))
+            return moment if moment is not None and abs(moment - start) <= STORED_NEAR else None
+
         return cls(
             start=start,
-            comfort_start=_parse(data.get("comfort_start")),
+            comfort_start=near("comfort_start"),
             t0=t0,
             comfort=comfort,
             basis=basis,
@@ -444,14 +458,14 @@ class Warmup:
             on_time=data.get("on_time") is True,
             after_no_heat=data.get("after_no_heat") is True,
             steps=steps,
-            confirmed=_parse(data.get("confirmed")),
-            first_rise=_parse(data.get("first_rise")),
+            confirmed=near("confirmed"),
+            first_rise=near("first_rise"),
             outdoor_sum=outdoor_sum,
-            outdoor_seconds=max(outdoor_seconds, 0.0),
-            unknown_seconds=max(_number(data.get("unknown")) or 0.0, 0.0),
-            flags={flag for flag in _items(data.get("flags")) if isinstance(flag, str)},
-            ended=_parse(data.get("ended")),
-            reached=_parse(data.get("reached")),
+            outdoor_seconds=outdoor_seconds,
+            unknown_seconds=_within(data.get("unknown"), 0.0, STORED_SECONDS) or 0.0,
+            flags={flag for flag in _items(data.get("flags")) if flag in _FLAG_ORDER},
+            ended=near("ended"),
+            reached=near("reached"),
             result=result if isinstance(result, str) else None,
             tracking=data.get("tracking") is True,
         )
@@ -627,15 +641,23 @@ def _iso(moment: datetime | None) -> str | None:
 
 
 def _parse(value: object) -> datetime | None:
+    """A stored moment with its time zone; ``None`` otherwise. Where it is read, it is bounded
+    by the start of Home Assistant or by the warm-up it belongs to."""
     if isinstance(value, datetime):
-        return value.astimezone(UTC) if value.tzinfo is not None else None
-    if not isinstance(value, str):
+        moment = value
+    elif isinstance(value, str):
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if moment.tzinfo is None:
         return None
     try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
+        return moment.astimezone(UTC)
+    except OverflowError, ValueError:  # beyond the first or last day of datetime's range
         return None
-    return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
 
 
 def _median(values: Sequence[float]) -> float:
@@ -1808,7 +1830,7 @@ class Preheat:
         stored = data.get("rooms")
         if not isinstance(stored, Mapping):
             return
-        stopped: list[tuple[RoomPreheat, Warmup]] = []
+        stopped: list[tuple[str, RoomPreheat, Warmup]] = []
         for room_id, room in list(self.rooms.items()):
             item = stored.get(room_id)
             if not isinstance(item, Mapping):
@@ -1821,18 +1843,26 @@ class Preheat:
                 self.rooms[room_id] = RoomPreheat(room.setup)
                 continue
             if running is not None:
-                stopped.append((room, running))
-        for room, running in stopped:
+                stopped.append((room_id, room, running))
+        for room_id, room, running in stopped:
             running.flags.add(Result.STOPPED)
             room.running = running
-            self._end(room, running, now, reached=False)
+            try:
+                self._end(room, running, now, reached=False)
+            except Exception:  # what it cannot read at all, it learns again
+                self.rooms[room_id] = RoomPreheat(room.setup)
 
     def _restore_room(
         self, room: RoomPreheat, item: Mapping[str, Any], now: datetime
     ) -> Warmup | None:
         """One room's stored state; returns the warm-up that ran at the stop, if any."""
-        warmups = [w for w in map(Warmup.from_dict, _items(item.get("warmups"))) if w]
-        extra = [w for w in map(Warmup.from_dict, _items(item.get("samples"))) if w]
+
+        def read(value: object) -> Warmup | None:
+            warmup = Warmup.from_dict(value)
+            return warmup if warmup is not None and warmup.start <= now else None
+
+        warmups = [w for w in map(read, _items(item.get("warmups"))) if w]
+        extra = [w for w in map(read, _items(item.get("samples"))) if w]
         by_start = {w.start: w for w in [*extra, *warmups]}
         starts = [_parse(value) for value in _items(item.get("sample_starts"))]
         room.warmups = warmups[-WARMUPS_SHOWN:]
@@ -1846,18 +1876,24 @@ class Preheat:
         room.shortfalls = [
             number
             for value in _items(item.get("shortfalls"))
-            if (number := _number(value)) is not None
+            if (number := _within(value, *STORED_TEMPERATURE)) is not None
         ][-SHORTFALL_DAYS:]
         room.day = _date(item.get("day"))
         hist = item.get("day_hist")
         room.day_hist = {}
         if isinstance(hist, Mapping):
+            low, high = STORED_TEMPERATURE
             for key, value in hist.items():
-                step, seconds = _whole(key), _number(value)
-                if step is not None and seconds is not None and seconds >= 0:
+                step, seconds = _whole(key), _within(value, 0.0, STORED_SECONDS)
+                if step is not None and low <= step * STEP <= high and seconds is not None:
                     room.day_hist[step] = seconds
-        room.comfort_since = _parse(item.get("comfort_since"))
-        room.window_at = _parse(item.get("window_at"))
+
+        def past(key: str) -> datetime | None:
+            moment = _parse(item.get(key))
+            return moment if moment is not None and moment <= now else None
+
+        room.comfort_since = past("comfort_since")
+        room.window_at = past("window_at")
         room.own = NoHeat.from_dict(item.get("own"))
         room.late_list = [
             value for value in _items(item.get("late_list")) if isinstance(value, bool)
@@ -1865,18 +1901,22 @@ class Preheat:
         room.late = item.get("late") is True
         room.since_late = max(_whole(item.get("since_late")) or 0, 0)
         run = Run.from_dict(item.get("run"))
-        room.run = run if run is not None and run.comfort_start > now else None
-        room.held_for = _parse(item.get("held_for"))
+        room.run = (
+            run
+            if run is not None and run.started <= now < run.comfort_start <= now + STORED_NEAR
+            else None
+        )
+        held_for = _parse(item.get("held_for"))
+        room.held_for = held_for if held_for is not None and held_for <= now + STORED_NEAR else None
         room.doubt = _doubt(item.get("doubt"))
         room.ready_told = item.get("ready_told") is True
         room.doubt_told = _doubt(item.get("doubt_told"))
         room.told_end = _minute(item.get("told_end"))
-        usual = _number(item.get("usual"))
-        room.usual = usual if usual is not None and usual >= 0 else None
+        room.usual = _within(item.get("usual"), 0.0, DAY_MINUTES)
         room.last = None
         room.last_at = None
         room.revision += 1
-        return Warmup.from_dict(item.get("running"))
+        return read(item.get("running"))
 
 
 def _items(value: object) -> list[Any]:
@@ -1888,8 +1928,17 @@ def _number(value: object) -> float | None:
     """A stored finite number (not a boolean); ``None`` otherwise."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # an integer beyond any float
+        return None
     return number if math.isfinite(number) else None
+
+
+def _within(value: object, low: float, high: float) -> float | None:
+    """A stored number from ``low`` to ``high``; ``None`` otherwise."""
+    number = _number(value)
+    return number if number is not None and low <= number <= high else None
 
 
 def _whole(value: object) -> int | None:
@@ -1927,12 +1976,14 @@ def _doubt(value: object) -> Doubt | None:
 
 
 def _date(value: object) -> date | None:
+    """A stored date in ``STORED_YEARS``; ``None`` otherwise."""
     if not isinstance(value, str):
         return None
     try:
-        return date.fromisoformat(value)
+        day = date.fromisoformat(value)
     except ValueError:
         return None
+    return day if day.year in STORED_YEARS else None
 
 
 def _round5(moment: datetime | None) -> datetime | None:

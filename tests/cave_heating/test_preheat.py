@@ -35,6 +35,7 @@ from custom_components.cave_heating.logic import (
     decide,
 )
 from custom_components.cave_heating.preheat import (
+    DAY_MINUTES,
     PROOFS_KEPT,
     SAMPLES_KEPT,
     Basis,
@@ -50,6 +51,7 @@ from custom_components.cave_heating.preheat import (
     Situation,
     State,
     Warmup,
+    overlaps,
     parse_heat_hours,
 )
 from tests.cave_heating.preheat_helpers import made
@@ -1431,6 +1433,13 @@ def test_p6_a_no_heat_time_grows_no_longer_than_one_warm_up_can_show() -> None:
         assert hhmm(home.first("living", Reason.PREHEAT, at(day, 0))) == "04:30"
         assert home.last().result == Result.NO_HEAT
     assert home.preheat.no_heat_shown("living", DAY) == ["01:00-04:30"]
+    # Heat at 05:50 instead: joined, 4 hours 50 minutes, more than a warm-up's 4 hours but within
+    # max_lead and them together: it grows.
+    home = night_home(boiler=time(5, 50))
+    home.preheat.rooms["living"].own = NoHeat(60, 4 * 60 + 30, DAY, DAY + timedelta(days=14))
+    home.morning(0, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["01:00-05:50"]
 
 
 def test_p6_the_home_s_time_comes_from_rooms_whose_times_overlap_in_any_order() -> None:
@@ -1455,6 +1464,38 @@ def test_p6_the_home_s_time_comes_from_rooms_whose_times_overlap_in_any_order() 
             home.preheat.rooms[room].own = NoHeat(start, end, DAY, DAY + timedelta(days=14))
         assert home.preheat.home_time() is None
         assert home.preheat.no_heat_shown("d", DAY) == []
+
+
+def test_p6_the_home_s_time_comes_from_the_most_rooms_whose_times_overlap() -> None:
+    """Two rooms' times overlap early, three rooms' later: the three make the home's time, from
+    the earliest start to the earliest end among them, in any order of the rooms."""
+    owns = {
+        "a": (4 * 60, 4 * 60 + 30),
+        "b": (4 * 60 + 20, 5 * 60),
+        "c": (5 * 60 + 30, 6 * 60 + 30),
+        "d": (5 * 60 + 40, 6 * 60 + 20),
+        "e": (6 * 60, 6 * 60 + 40),
+    }
+    found = set()
+    for order in itertools.permutations(owns):
+        home = night_home(*order)
+        for room, (start, end) in owns.items():
+            home.preheat.rooms[room].own = NoHeat(start, end, DAY, DAY + timedelta(days=14))
+        found.add(home.preheat.home_time())
+    assert found == {(5 * 60 + 30, 6 * 60 + 20, DAY)}
+
+
+def test_p6_times_that_touch_overlap() -> None:
+    """A room's time that ends as another's begins: together they make the home's time."""
+    for first, second in (("a", "b"), ("b", "a")):
+        home = night_home(first, second, "d")
+        home.preheat.rooms["a"].own = NoHeat(4 * 60, 5 * 60, DAY, DAY + timedelta(days=14))
+        home.preheat.rooms["b"].own = NoHeat(5 * 60, 5 * 60 + 30, DAY, DAY + timedelta(days=14))
+        assert home.preheat.home_time() == (4 * 60, 5 * 60, DAY)
+    assert overlaps(4 * 60, 5 * 60, 5 * 60, 5 * 60 + 30)
+    assert overlaps(5 * 60, 5 * 60 + 30, 4 * 60, 5 * 60)
+    assert not overlaps(4 * 60, 5 * 60, 5 * 60 + 5, 5 * 60 + 30)
+    assert not overlaps(5 * 60 + 5, 5 * 60 + 30, 4 * 60, 5 * 60)
 
 
 def test_p6_a_probe_of_a_time_shorter_than_30_minutes_moves_nothing_outside_it() -> None:
@@ -2136,6 +2177,72 @@ def test_p11_an_unreadable_state_file_is_left_alone() -> None:
     assert preheat.rooms["living"].warmups == []
 
 
+def test_p11_a_restore_keeps_the_newest_1000_heat_arrivals_and_60_samples() -> None:
+    home = Home()
+    rates = [20.0 + index / 100 for index in range(SAMPLES_KEPT + 10)]
+    home.learnt(rates=rates)
+    home.preheat.proofs = [
+        Proof(DAY - timedelta(days=1), float(index % DAY_MINUTES), 300)
+        for index in range(PROOFS_KEPT + 100)
+    ]
+    stored = home.preheat.to_dict()
+    assert len(stored["proofs"]) == PROOFS_KEPT + 100
+    assert len(stored["rooms"]["living"]["sample_starts"]) == SAMPLES_KEPT + 10
+    after = restarted(home, at(SAMPLES_KEPT + 10, 0))
+    assert [proof.begun for proof in after.proofs] == [
+        float(index % DAY_MINUTES) for index in range(100, PROOFS_KEPT + 100)
+    ]
+    samples = after.rooms["living"].samples
+    assert [sample.start for sample in samples] == [
+        warmup.start for warmup in home.preheat.rooms["living"].samples[10:]
+    ]
+
+
+def test_p11_moments_a_state_file_holds_in_the_future_are_not_read() -> None:
+    """A window closed, a comfort period begun and a warm-up begun after the restart, as a
+    wrong clock could have written them: left out, so that no warm-up is spoilt by a window
+    that never was."""
+    home = Home(toys={"living": Toy(t0=18.8)})
+    home.learnt()
+    stored = home.preheat.to_dict()
+    living = stored["rooms"]["living"]
+    future = at(400, 0).isoformat()
+    living["window_at"] = future
+    living["comfort_since"] = future
+    living["warmups"].append(made(at(400, 5), 20.0).to_dict())
+    after = Preheat(home.config, ZONE)
+    after.configure(home.config, home.setups())
+    after.restore(stored, at(0, 0))
+    room = after.rooms["living"]
+    assert (room.window_at, room.comfort_since) == (None, None)
+    assert len(room.warmups) == 8
+    home.preheat = after
+    home.run(at(0, 5, 30), at(0, 7, 30), at(0, 7))
+    assert home.last().result == Result.SAMPLE
+
+
+def test_p11_a_warm_up_at_the_stop_that_cannot_be_judged_lets_its_room_learn_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = night_home("living", "office")
+    home.morning(0, SIX)
+    home.toys["living"].since = None
+    home.run(at(1, 4), at(1, 5, 30), at(1, 6), rooms=("living",))
+    assert home.preheat.rooms["living"].running is not None
+    stored = home.preheat.to_dict()
+    office = len(home.preheat.rooms["office"].samples)
+
+    def failing(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("unforeseen")
+
+    monkeypatch.setattr(Preheat, "_end", failing)
+    after = Preheat(home.config, ZONE)
+    after.configure(home.config, home.setups())
+    after.restore(stored, at(1, 5, 35))
+    assert after.rooms["living"].samples == []
+    assert len(after.rooms["office"].samples) == office > 0
+
+
 def test_p11_a_room_whose_state_cannot_be_read_at_all_learns_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2164,17 +2271,19 @@ def test_p11_a_room_whose_state_cannot_be_read_at_all_learns_again(
 WRONG: Final[tuple[object, ...]] = (
     None,
     "x",
-    "",
     -1,
     10**12,
     2.5,
     math.nan,
-    math.inf,
     True,
     [],
-    {},
     [None, "x", 3],
     {"x": 1},
+    10**400,
+    -1e308,
+    "9999-12-31",
+    "9999-12-31T23:59:59+00:00",
+    "0001-01-01T00:00:00+14:00",
 )
 
 

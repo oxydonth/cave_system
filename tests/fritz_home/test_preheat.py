@@ -723,6 +723,68 @@ async def test_a_failing_pre_heat_leaves_the_heating_on_its_schedule(
     assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
 
 
+async def test_a_restore_that_fails_half_way_starts_the_pre_heat_afresh(
+    home: FritzHome,
+    hass_storage: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The restore read the living room's 8 samples and the switch, then failed: nothing of
+    what it read is kept; the rooms learn again and the switch is off, as the first time."""
+    seed = seeded(hass_storage, {LIVING: learnt(LIVING)})
+    read = Preheat.restore
+
+    def half(self: Preheat, data: object, now: datetime) -> None:
+        read(self, data, now)
+        raise RuntimeError("broken half-way")
+
+    async def before(home: FritzHome) -> None:
+        await seed(home)
+        monkeypatch.setattr(Preheat, "restore", half)
+
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=before,
+        at=(6, 30),
+    )
+    await home.settle()
+    shown = home.state(sensor(LIVING))
+    assert (shown.state, shown.attributes["samples"]) == ("learning", 0)
+    assert home.state(SWITCH).state == "off"
+    home.mark_sent()
+    await until(home, local(8, 1))
+    assert home.sent(LIVING) == [("target", COMFORT)]
+
+
+async def test_a_failing_next_moment_is_asked_again_5_minutes_later(
+    home: FritzHome,
+    hass_storage: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the pre-heat cannot say when it is due next, the controller evaluates again 5
+    minutes later. The living room learnt 30 minutes per kelvin: its pre-heat is due at 06:41
+    (15 + 30 x 1.8 + 10 = 79 minutes before 08:00) and starts at most 5 minutes late, not at
+    07:00, when the bathroom's comfort period ends and would wake the controller anyway."""
+    seed = seeded(hass_storage, {LIVING: learnt(LIVING, rates=[30.0] * 8)})
+
+    async def before(home: FritzHome) -> None:
+        await seed(home)
+        monkeypatch.setattr(Preheat, "next_deadline", broken)
+
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=before,
+        at=(6, 30),
+    )
+    await home.settle()
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    await until(home, local(6, 46) + timedelta(seconds=5))
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+
+
 async def test_the_running_day_is_in_the_state_file_within_the_hour(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
 ) -> None:
