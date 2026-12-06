@@ -599,14 +599,14 @@ def _iso(moment: datetime | None) -> str | None:
 
 def _parse(value: object) -> datetime | None:
     if isinstance(value, datetime):
-        return value if value.tzinfo is not None else None
+        return value.astimezone(UTC) if value.tzinfo is not None else None
     if not isinstance(value, str):
         return None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else None
+    return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
 
 
 def _median(values: Sequence[float]) -> float:
@@ -848,7 +848,8 @@ class Preheat:
     def no_heat_shown(self, room_id: str, today: date) -> list[str]:
         """The attribute ``no_heat``: the no-heat times that apply, ``HH:MM-HH:MM``."""
         room = self.rooms[room_id]
-        return [f"{clock(i.start)}-{clock(i.end)}" for i in self.times_for(room, today)]
+        shown = [f"{clock(i.start)}-{clock(i.end)}" for i in self.times_for(room, today)]
+        return list(dict.fromkeys(shown))  # the room's own and the home's may be the same
 
     # --- Planning (P2, P3) ----------------------------------------------------------------------
 
@@ -904,7 +905,14 @@ class Preheat:
         room = self.rooms.get(room_id)
         if room is None:
             return False
-        comfort_start = situation.next_comfort if situation.schedule == "off" else None
+        # Every moment in UTC: arithmetic on a local time is wall-clock arithmetic, which a
+        # clock change would get wrong.
+        now = now.astimezone(UTC)
+        comfort_start = (
+            situation.next_comfort.astimezone(UTC)
+            if situation.schedule == "off" and situation.next_comfort is not None
+            else None
+        )
         if comfort_start is not None and comfort_start <= now:
             comfort_start = None
         room.next_comfort = comfort_start
@@ -1077,6 +1085,7 @@ class Preheat:
         room = self.rooms.get(room_id)
         if room is None:
             return
+        now = now.astimezone(UTC)
         if room.last is not None and room.last_at is not None and now > room.last_at:
             self._advance(room, room.last_at, now, room.last)
         self._roll_day(room, now)
@@ -1288,6 +1297,7 @@ class Preheat:
 
     def stop(self, now: datetime) -> None:
         """Home Assistant stops: a warm-up that runs is discarded (P5, P11)."""
+        now = now.astimezone(UTC)
         for room in self.rooms.values():
             warmup = room.running
             if warmup is not None:
@@ -1434,6 +1444,7 @@ class Preheat:
 
     def judge(self, now: datetime) -> None:
         """P8's causes, checked after every warm-up and every day; the notifications of P9."""
+        now = now.astimezone(UTC)
         for room in self.rooms.values():
             doubt = self._doubt(room, now)
             model = self.model(room, now)
@@ -1547,6 +1558,7 @@ class Preheat:
 
     def day_check(self, now: datetime) -> None:
         """Every day: complete each room's day, and check P8's causes."""
+        now = now.astimezone(UTC)
         for room in self.rooms.values():
             self._roll_day(room, now)
         self._no_heat_due = True
@@ -1561,6 +1573,7 @@ class Preheat:
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When the pre-heat has something to do next without new input (P2)."""
+        now = now.astimezone(UTC)
         moments: list[datetime] = [
             at_minute(now.astimezone(self.zone).date() + timedelta(days=1), 0, self.zone)
         ]
@@ -1588,6 +1601,7 @@ class Preheat:
 
     def attributes(self, room_id: str, now: datetime) -> dict[str, Any]:
         """The attributes of ``sensor.cave_<room>_preheat`` (concept section 5.9)."""
+        now = now.astimezone(UTC)
         room = self.rooms[room_id]
         plan = room.plan
         comfort = self._comfort(room)
@@ -1709,6 +1723,7 @@ class Preheat:
         ``stopped``; a pre-heat that ran runs on if its comfort start still lies ahead."""
         if not isinstance(data, Mapping):
             return
+        now = now.astimezone(UTC)
         self.switch_on = data.get("switch") is True
         proofs: list[Proof] = []
         for item in data.get("proofs", []) or []:
