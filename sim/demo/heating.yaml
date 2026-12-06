@@ -23,7 +23,9 @@ outdoor_temperature: sensor.balkon_temperature
 # The automatic summer mode, with days of 90 seconds (timing.summer_day): two warm days switch the
 # heating off, one cold day switches it back on, and two days without the outdoor temperature make
 # the season unknown. Half a day with values is enough for a day's mean, so that a restart of Home
-# Assistant within a day does not lose it. The defaults are 3, 2, 3 and 0.75.
+# Assistant within a day does not lose it. The defaults are 3, 2, 3 and 0.75. forecast_days (default
+# 2: a cold forecast for today and tomorrow ends summer early, rule S10) does nothing here: the
+# simulator's sensor has no forecast, and days of 90 seconds are no calendar days.
 summer:
   summer_from: 16.0
   summer_days: 2

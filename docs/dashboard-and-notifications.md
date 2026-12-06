@@ -356,7 +356,7 @@ not through these sensors (concept section 5.7, rule S9):
 
 | Notification id | When |
 |---|---|
-| `cave_heating_summer_mode` | It switched the home mode: to `off` after a warm spell, or back to `auto` after a cold one. The message gives the days' mean outdoor temperatures that caused it and how to undo it (set the home mode by hand; that holds until the season changes). Also when `summer` was removed from `heating.yaml` while its own `off` was in effect: that `off` is back to `auto`. A later one replaces it |
+| `cave_heating_summer_mode` | It switched the home mode: to `off` after a warm spell, or back to `auto` after a cold one or when the forecast gives today and tomorrow means below `heating_below` (rule S10; the message then says so and gives the forecast's dated means). The message gives the days' mean outdoor temperatures that caused it and how to undo it (set the home mode by hand; that holds until the season changes). Also when `summer` was removed from `heating.yaml` while its own `off` was in effect: that `off` is back to `auto`. A later one replaces it |
 | `cave_heating_season_unknown` | The outdoor temperature was missing for `missing_days` days in a row: the season is unknown, and the message says whether the heating went back to `auto` (only the summer mode's own `off` does). Once per outage |
 | `cave_heating_outdoor_temperature` | A day whose outdoor temperature covered too little of it to count, once, and the first valid day after it. The first day after the summer mode's first start is not reported |
 | `cave_heating_heating_season` | Once, a heating season that begins while an `off` set by hand holds: the flat stays unheated until someone sets `auto` |

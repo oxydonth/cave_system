@@ -338,8 +338,6 @@ class HeatingRuntime:
         self.summer = SummerMode()
         self.summer.restore(stored.get("summer"))
         self.summer.restore_owner(self.home_mode, home)
-        # S10: the start of the running day the forecast was last asked for, so once a day.
-        self._forecast_asked: datetime | None = None
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
         # Concept section 5.8: the heating insights. What the state file holds of them is taken
@@ -1292,26 +1290,25 @@ class HeatingRuntime:
     def _ask_forecast(self, summer: SummerConfig, before: Season) -> None:
         """S10: after a judgement that found summer and left it, ask for the hourly forecast.
 
-        Only once for each running day, only while ``forecast_days`` is at least 1, the source
-        is a weather entity with a value (S1) and the days are calendar days, and only when this
-        judgement changed nothing of the season, so that the home mode changes at most once a
-        day (S5). The answer is judged when it comes (``_judge_forecast``).
+        A judgement runs once a day, when a day has ended, so the forecast is asked at most once
+        a day. Only while ``forecast_days`` is at least 1, the source has a value (S1) and the
+        days are calendar days, and only when this judgement changed nothing of the season, so
+        that the home mode changes at most once a day (S5). Whether the source has an hourly
+        forecast at all is ``_forecast_hours``'s to find out. The answer is judged when it comes
+        (``_judge_forecast``).
         """
         source = self.config.outdoor_temperature
         days = self.days
         if (
             summer.forecast_days < 1
             or source is None
-            or not source.startswith("weather.")
             or days is None
             or not days.clock.calendar
             or before is not Season.SUMMER
             or self.summer.season is not Season.SUMMER
             or self.outdoor is None
-            or days.day_start == self._forecast_asked
         ):
             return
-        self._forecast_asked = days.day_start
         self.entry.async_create_task(
             self.hass,
             self._judge_forecast(source, days.day_start),
@@ -1351,13 +1348,14 @@ class HeatingRuntime:
 
     async def _forecast_hours(self, source: str) -> list[tuple[datetime, float]]:
         """The weather entity's hourly forecast as times and °C, through the action
-        ``weather.get_forecasts``; empty when it has none or the answer fails (S10).
+        ``weather.get_forecasts``; empty when it has none (a sensor, or a weather entity without
+        an hourly forecast) or the answer fails (S10).
 
         Met.no's entity answers from the forecast it fetched with its last request: nothing is
         sent for it (R1).
         """
         state = self.hass.states.get(source)
-        if state is None or state.state in UNAVAILABLE_STATES:
+        if state is None:
             return []
         features = state.attributes.get("supported_features")
         convert = _TEMPERATURE_UNITS.get(state.attributes.get("temperature_unit"))

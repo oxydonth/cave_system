@@ -91,6 +91,7 @@ timing: {}                      # optional; see below
 | `summer.heating_days` | 2 | A whole number from 1 to 7, as `summer_days`. |
 | `summer.min_coverage` | 0.75 | The share of a day (0.5 to 1) that must have a value for the day to count. |
 | `summer.missing_days` | 3 | Missing days in a row after which the season is `unknown`; a whole number of at least 1. |
+| `summer.forecast_days` | 2 | How many days of the forecast may end summer early (below): 0, 1 or 2; 0 uses no forecast. 2 is today and tomorrow, 1 today only. Needs a `weather` entity with an hourly forecast as `outdoor_temperature`, such as Met.no's; with a sensor, or with a shortened `summer_day`, it does nothing. |
 | `insights` | none | The heating insights (below): per room and day the hours it called for heat and had its windows open, and a weekly summary. Without it none of their entities, view or notification exists. Its keys: |
 | `insights.summary` | `true` | Whether the weekly summary is sent. |
 | `insights.summary_time` | `"08:00"` | When on Monday the summary of the week before is sent, local time, `"HH:MM"` in quotes. |
@@ -224,7 +225,7 @@ the thermostat is available, and the FRITZ! integration polls the box every 30 s
 
 ## The outdoor temperature and the summer mode
 
-Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
+Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
 
 - **The outdoor temperature** comes from the entity `outdoor_temperature` names. At home that is
   Met.no's `weather.cave_outdoor`, which `./cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`
@@ -243,6 +244,20 @@ Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
   judgement a warm spell followed by a missing day does not make it `summer`: the missing day
   ended the streak, and `off` is set only when the last `summer_days` days were all valid and
   warm (S7).
+- **The forecast ends summer early** (S10), and does nothing else. At a judgement that finds the
+  season `summer` and leaves it `summer`, while `outdoor_temperature` is a `weather` entity with a
+  fresh value, `cave_heating` asks it for its hourly forecast (`weather.get_forecasts`, type
+  `hourly`). When the forecast mean of today, and with `forecast_days: 2` of tomorrow, is below
+  `heating_below` (each day's mean of its hourly values, which must cover `min_coverage` of it),
+  the season becomes `heating` at once, as after `heating_days` cold days, and the warm streak
+  starts again: summer returns only after `summer_days` new measured warm days. The forecast
+  never begins summer and never sets or ends `unknown`, because heating switched on a day early
+  costs almost nothing while heating off too early leaves the flat cold. Without a usable
+  forecast (a sensor as the source, no hourly forecast, an answer that fails or takes more than
+  10 seconds, too few hours, days shorter than 24 hours as in the demo) nothing happens and
+  nothing is told; the measured days decide alone. Met.no's hourly forecast reaches 48 hours
+  ahead, which is why `forecast_days` is at most 2. It comes with the answer Met.no already sends
+  about once an hour: nothing more is asked or sent.
 - **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
   change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
   When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,
@@ -260,7 +275,8 @@ Concept section 5.7 has the rules S1 to S9 and the reasons; in short:
   held or not, and the dashboard says so.
 - **Notifications** (S9) go through `script.cave_notify`, or as a persistent notification while
   that script does not exist, all titled "Heating": `cave_heating_summer_mode` for each change of
-  the home mode it makes, with the days' means that caused it and how to undo it;
+  the home mode it makes, with the days' means that caused it (after S10 the forecast's, dated,
+  and saying it was the forecast) and how to undo it;
   `cave_heating_season_unknown` when the season becomes unknown, saying whether the heating went
   back to `auto`; `cave_heating_outdoor_temperature` for a missing day and for the valid day after
   it (not for the first day after the first start); `cave_heating_heating_season` once when a

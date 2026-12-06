@@ -23,6 +23,7 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.cave_costs.const import DOMAIN as COSTS
 from custom_components.cave_costs.counters import hour_key
+from custom_components.cave_heating.const import STORAGE_KEY
 from tests.cave_costs.rig import write_applied
 from tests.cave_costs.synthetic import config_data, with_factors
 from tests.devices.rig import MIN
@@ -188,6 +189,57 @@ async def test_three_days_without_met_no_return_the_summer_modes_off_to_auto(
     assert home.state("sensor.cave_season").state == "unknown"
     assert home.state(MODE).state == "auto"
     assert home.sent_everywhere() == {room.id: [("target", ECO)] for room in ROOMS}
+
+
+async def test_met_nos_cold_forecast_ends_the_summer_modes_off_just_after_midnight(
+    home: FritzHome, met: MetNo, hass_storage: dict[str, Any]
+) -> None:
+    """Concept section 5.7, S10, with the real Met.no integration: its hourly forecast of 48
+    steps, read through ``weather.get_forecasts``, gives today and tomorrow means below 14 °C,
+    so the summer mode's own off becomes auto at the day's judgement, two days before the
+    measured rule would. The day just ended counts as warm: 22 warm hours were stored before
+    the start (S8)."""
+    met.temperature, met.steps = 9.0, 49
+    evening = dt_util.now().replace(hour=22, minute=0, second=0, microsecond=0)
+    if evening <= dt_util.now():
+        evening += timedelta(days=1)
+    day_start = dt_util.start_of_local_day(evening)
+    covered = (evening - day_start).total_seconds()
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "home": {"mode": "off", "set_by": "summer", "held": False},
+            "rooms": {},
+            "summer": {"season": "summer", "last_known": "summer", "warm": 4},
+            "summer_day": {
+                "day_start": dt_util.as_utc(day_start).isoformat(),
+                "weighted": 20.0 * covered,
+                "covered": covered,
+                "at": dt_util.as_utc(evening).isoformat(),
+            },
+        },
+    }
+    await start(home, with_weather(summer={}), at=(22, 0))
+    assert home.state(MODE).state == "off"
+    assert home.state("sensor.cave_season").state == "summer"
+    home.mark_sent()
+    midnight = day_start + timedelta(days=1)
+
+    def until(moment: datetime) -> float:
+        return (moment - dt_util.now()).total_seconds()
+
+    await home.advance(until(midnight - timedelta(seconds=HOUR)))
+    await refresh(home.hass)  # 23:00: the forecast runs from midnight for 48 hours
+    await home.advance(until(midnight - timedelta(seconds=MIN)))
+    assert home.state(MODE).state == "off"
+    await home.advance(5 * MIN)
+    assert home.state("sensor.cave_season").state == "heating"
+    assert home.state(MODE).state == "auto"
+    assert home.state(MODE).attributes["set_by"] == "summer"
+    assert home.sent_everywhere() == {room.id: [("target", ECO)] for room in ROOMS}
+    assert len(met.seen) <= 4, "the forecast is read from Home Assistant, not asked of Met.no"
 
 
 # --- the costs' outdoor temperature ---------------------------------------------------------------
