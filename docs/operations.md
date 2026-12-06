@@ -973,8 +973,11 @@ reads the power supplies the kernel lists in `/sys/class/power_supply` and runs
 On a machine without a battery of its own, a Raspberry Pi, a mini PC or a desktop, it finds none
 and does nothing. Provisioning prints what the guard sees on the machine, in a line
 `battery guard: …` of its last step: on a mini PC it should say `No battery of this machine's
-own` or `No adapter (Mains or USB)`; on a laptop on its adapter, `Not on battery`. A minute with nothing to do leaves no line in the journal: the unit keeps only
-messages of the level notice and above (`LogLevelMax=notice`). The shutdown is a warning:
+own` or `No adapter (Mains or USB)`; on a laptop on its adapter, `Not on battery`. A minute
+with nothing to do leaves no line in the journal: under its timer the guard writes a line only
+when it shuts down or its threshold is wrong, and the unit keeps only systemd's messages of the
+level notice and above (`LogLevelMax=notice`). The dry run below says what it sees at any time.
+The shutdown is a warning:
 
 ```text
 mains: none online; battery BAT0: 8 % (Discharging); threshold 8 %. On battery at or below the threshold: shutting down (systemctl poweroff). Press the power button once the power is back.
