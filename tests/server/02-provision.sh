@@ -146,7 +146,7 @@ check "the guard sees no battery of the machine's own here (a virtual machine, l
   vm '/usr/local/sbin/cave-power-guard --dry-run'
 check "the guard's service, started as its timer starts it, exits 0 and the machine stays up" \
   equals "success 0" unit_and_still_up
-check "a minute with nothing to do leaves no line in the journal (LogLevelMax=notice)" \
+check "a minute with nothing to do leaves no line in the journal (the guard writes none, LogLevelMax=notice hides systemd's)" \
   equals "" vm 'sudo journalctl -q -b -u cave-power-guard.service --no-pager -o cat'
 
 # Work package 36: Bluetooth only when asked. The machine has no adapter, as a mini PC without

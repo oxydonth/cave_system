@@ -56,17 +56,20 @@ case "${1:-}" in
     ;;
 esac
 
-# log LEVEL TEXT: a line for the journal with its syslog level (4 warning, 6 info), which
-# systemd reads from the prefix <N> when the output goes to the journal; the unit keeps only
-# levels up to notice (LogLevelMax=), so a minute in which nothing happens leaves no line. In a
-# terminal, the text alone.
+# log LEVEL TEXT: a line with its syslog level (4 warning, 6 info). In a terminal, and in the dry
+# run, the text alone or, when the output goes to the journal, with the prefix <N> that systemd
+# reads the level from. Under the timer (the journal, no dry run) a line of info is not written at
+# all, so that a minute in which nothing happens leaves no line. The unit's LogLevelMax=notice is
+# not enough for that: journald applies it to a service's own output by a file that systemd
+# removes once the unit has ended, and a line that journald reads after this run has ended, as it
+# can when it is busy, would be kept (issue #93).
 log() {
   level=$1
   shift
-  if [ -n "${JOURNAL_STREAM:-}" ]; then
-    printf '<%s>%s\n' "$level" "$*"
-  else
+  if [ -z "${JOURNAL_STREAM:-}" ]; then
     printf '%s\n' "$*"
+  elif [ "$level" -le 5 ] || [ "$DRY_RUN" -eq 1 ]; then
+    printf '<%s>%s\n' "$level" "$*"
   fi
 }
 

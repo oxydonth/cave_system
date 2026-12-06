@@ -11,7 +11,9 @@ User=root
 ExecStart=/usr/local/sbin/cave-power-guard
 # Every minute, a minute with nothing to do would leave two lines of systemd's in the journal.
 # Keep only notice and above: the guard's warning when it shuts down, a wrong threshold, and a
-# failure. The threshold: sudo systemctl edit cave-power-guard.service, then
+# failure. The guard itself writes no line of info here: journald applies this limit to its
+# output only while the unit runs, which a line read late would miss (the script says more).
+# The threshold: sudo systemctl edit cave-power-guard.service, then
 # [Service] and Environment=CAVE_POWER_GUARD_LOW=15 (default 8, in percent).
 LogLevelMax=notice
 TimeoutStartSec=30s
