@@ -122,6 +122,8 @@ from .summer import (
     SummerMode,
     forecast_means,
 )
+from .window_reminder import Conditions, Message, WindowReminder
+from .window_reminder import sources as reminder_sources
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -142,6 +144,14 @@ _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
 # key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
 OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
+# Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
+WINDOW_REMINDER: Final = "window_reminder"
+# The platform of each of the home's entities that exist only while heating.yaml configures them.
+HOME_EXTRA_DOMAINS: Final = {
+    OUTDOOR_TEMPERATURE: "sensor",
+    SEASON: "sensor",
+    WINDOW_REMINDER: "switch",
+}
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
 # How long the weather entity may take to answer for its forecast (concept section 5.7, S10).
@@ -353,6 +363,13 @@ class HeatingRuntime:
         self._insights_retry: datetime | None = None  # after a failure, not before
         self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
         self.insight_entities: set[tuple[str, str]] = set()
+        # Concept section 5.10: the window-open reminder. What the state file holds of it is kept
+        # as stored until a valid file says whether the reminder is wanted (W9).
+        self.window_reminder: WindowReminder | None = None
+        stored_reminder = stored.get(WINDOW_REMINDER)
+        self._reminder_stored: Mapping[str, Any] | None = (
+            stored_reminder if isinstance(stored_reminder, Mapping) else None
+        )
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -500,6 +517,7 @@ class HeatingRuntime:
         timing = config.timing
         self._configure_outdoor(config, now)
         self._configure_insights(config, now)
+        self._configure_reminder(config)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -540,6 +558,8 @@ class HeatingRuntime:
         if self._running:
             self._subscribe()
             self._read_all(now)
+            if self._started:
+                self._read_reminder(now, at_start=False)
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
@@ -595,6 +615,30 @@ class HeatingRuntime:
             old.configure(keys)
         self._checkpoint_insights(now)
 
+    def _configure_reminder(self, config: HeatingConfig) -> None:
+        """The window-open reminder (concept section 5.10, W9), kept across a reload.
+
+        Without ``window_reminder`` every opening is forgotten and every notification it showed
+        removed. The first time, what the state file kept before a restart is continued.
+        """
+        reminder = self.window_reminder
+        if config.window_reminder is None:
+            if reminder is not None:
+                for message in reminder.close():
+                    self._send_reminder(message)
+            self.window_reminder = None
+            self._reminder_stored = None
+            return
+        rooms = reminder_sources(config.window_reminder, config.rooms)
+        if reminder is not None:
+            reminder.configure(config.window_reminder, rooms)
+            return
+        reminder = WindowReminder(config.window_reminder, rooms, dt_util.get_default_time_zone())
+        if self._reminder_stored is not None:
+            reminder.restore(self._reminder_stored)
+            self._reminder_stored = None
+        self.window_reminder = reminder
+
     def _checkpoint_insights(self, now: datetime) -> None:
         """Take the insights' figures for the state file (I7)."""
         if self.insights is not None:
@@ -624,6 +668,8 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
+        if self.config.window_reminder is not None:
+            wanted.add(WINDOW_REMINDER)
         return wanted
 
     @callback
@@ -636,14 +682,14 @@ class HeatingRuntime:
         """Remove the devices of rooms no longer in the file; keep the others' names current.
 
         Only called while a valid file is in effect, so a broken file never removes a room.
-        Removing a device removes its entities too. The home's entities of concept section 5.7
-        are removed when the file no longer asks for them.
+        Removing a device removes its entities too. The home's entities of concept sections 5.7
+        and 5.10 are removed when the file no longer asks for them.
         """
         entities = er.async_get(self.hass)
-        for key in (OUTDOOR_TEMPERATURE, SEASON):
+        for key, domain in HOME_EXTRA_DOMAINS.items():
             if key in self.wanted_home_extras():
                 continue
-            entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{HOME_DEVICE_ID}_{key}")
+            entity_id = entities.async_get_entity_id(domain, DOMAIN, f"{HOME_DEVICE_ID}_{key}")
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.home_extras.discard(key)
@@ -694,6 +740,8 @@ class HeatingRuntime:
         now = dt_util.utcnow()
         self._subscribe()
         self._read_all(now)
+        if self._started:
+            self._read_reminder(now, at_start=True)
         for room in self.rooms.values():
             self._write_all_settings(room, now)
         self._evaluate()
@@ -724,7 +772,9 @@ class HeatingRuntime:
         self._unsub_started = None
         self._started = True
         self._enable_last_seen()
-        self._read_all(dt_util.utcnow())
+        now = dt_util.utcnow()
+        self._read_all(now)
+        self._read_reminder(now, at_start=True)
         self._evaluate()
 
     async def async_stop(self) -> None:
@@ -835,6 +885,10 @@ class HeatingRuntime:
                 add(window, lambda _state, _now: None)
             if room.config.schedule:
                 add(room.config.schedule, self._schedule_role(room))
+        if self.window_reminder is not None:
+            for source in self.window_reminder.rooms.values():
+                for entity_id in (*source.contacts, *source.detection):
+                    add(entity_id, self._reminder_role(entity_id))
         if self._roles:
             self._unsub_events.append(
                 async_track_state_change_event(self.hass, set(self._roles), self._on_state_event)
@@ -986,6 +1040,44 @@ class HeatingRuntime:
 
         return role
 
+    def _reminder_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
+        """A window contact or ``window_detection`` entity the reminder reads (section 5.10).
+
+        Nothing is told before Home Assistant has finished starting; the first reading then is
+        the start's (W9).
+        """
+
+        def role(state: State | None, now: datetime) -> None:
+            reminder = self.window_reminder
+            if reminder is None or not self._started:
+                return
+            reminder.observe(entity_id, contact_of(state.state if state else None), now)
+
+        return role
+
+    def _read_reminder(self, now: datetime, *, at_start: bool) -> None:
+        """Tell the reminder every source as it is now: at the start (W9), or after a reload,
+        when a source it did not read before begins an opening at its state's last change."""
+        reminder = self.window_reminder
+        if reminder is None:
+            return
+        entities = dict.fromkeys(
+            entity_id
+            for source in reminder.rooms.values()
+            for entity_id in (*source.contacts, *source.detection)
+        )
+        for entity_id in entities:
+            state = self.hass.states.get(entity_id)
+            changed = now if at_start or state is None else min(state.last_changed, now)
+            reminder.observe(
+                entity_id,
+                contact_of(state.state if state else None),
+                changed,
+                at_start=at_start,
+            )
+        if at_start:
+            reminder.started(now)
+
     def _schedule_role(self, room: RoomRuntime) -> Callable[[State | None, datetime], None]:
         def role(state: State | None, _now: datetime) -> None:
             if room.schedule.update(state.state if state else None):
@@ -1108,6 +1200,10 @@ class HeatingRuntime:
             self._insights_retry = now + INSIGHTS_RETRY
         else:
             self._insights_retry = None
+        try:
+            self._step_reminder(now, away)
+        except Exception:  # the reminder must not stop the heating
+            _LOGGER.exception("The window-open reminder failed")
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)
@@ -1200,6 +1296,48 @@ class HeatingRuntime:
             self._checkpoint_insights(now)
         if note is not None:
             self._notify(note)
+
+    # --- Concept section 5.10: the window-open reminder -------------------------------------------
+
+    def _step_reminder(self, now: datetime, away: bool) -> None:
+        """Send the reminders that are due and that nothing holds back (W3 to W6).
+
+        Nothing is sent before Home Assistant has finished starting (W9). The reminder reads and
+        never sends a command (W11).
+        """
+        reminder = self.window_reminder
+        if reminder is None or not self._started:
+            return
+        conditions = Conditions(
+            outdoor=self.outdoor,
+            summer_off=self.home_mode is HomeMode.OFF,
+            rooms_off=frozenset(
+                room_id for room_id, room in self.rooms.items() if room.state.mode is RoomMode.OFF
+            ),
+            away=away,
+            readings={
+                room_id: self._sensor_value(room, now) for room_id, room in self.rooms.items()
+            },
+        )
+        for message in reminder.step(now, conditions):
+            self._send_reminder(message)
+
+    def _send_reminder(self, message: Message) -> None:
+        """A reminder through ``script.cave_notify``, or its removal from the UI (W8)."""
+        if message.message is None:
+            self._dismiss(message.key)
+        else:
+            self._notify(
+                Notification(message.key, message.title, message.message), copy=message.copy
+            )
+
+    @callback
+    def set_window_reminder(self, on: bool) -> None:
+        """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
+        if self.window_reminder is None:
+            return
+        self.window_reminder.switch_on = on
+        self._evaluate()
 
     def insight_today(self, room_id: str, measure: str) -> tuple[float | None, float]:
         """A room's figure of today up to now, and today's hours not known."""
@@ -1402,16 +1540,25 @@ class HeatingRuntime:
         for note in outcome.notifications:
             self._notify(note)
 
-    def _notify(self, note: Notification) -> None:
-        """Through ``script.cave_notify``, or in the UI while that script does not exist (S9)."""
+    def _notify(self, note: Notification, *, copy: bool = True) -> None:
+        """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
+
+        ``copy`` false shows it in the UI only, also through the script, which then sends nothing
+        to the phone (section 6).
+        """
         notification_id = f"{DOMAIN}_{note.key}"
-        data = {"title": note.title, "message": note.message, "notification_id": notification_id}
+        data: dict[str, Any] = {
+            "title": note.title,
+            "message": note.message,
+            "notification_id": notification_id,
+        }
 
         async def send() -> None:
             try:
                 if self.hass.services.has_service("script", NOTIFY_SCRIPT):
+                    script_data = data if copy else {**data, "copy": False}
                     await self.hass.services.async_call(
-                        "script", NOTIFY_SCRIPT, data, blocking=True
+                        "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )
                     return
             except Exception as err:  # a notification never stops the heating
@@ -1426,6 +1573,10 @@ class HeatingRuntime:
         self.entry.async_create_task(
             self.hass, send(), f"{DOMAIN} notify {note.key}", eager_start=False
         )
+
+    def _dismiss(self, key: str) -> None:
+        """Remove a notification of this integration from the UI; nothing is pushed."""
+        self._call("persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"})
 
     def season_attributes(self) -> dict[str, Any]:
         """The attributes of ``sensor.cave_season``."""
@@ -1689,6 +1840,9 @@ class HeatingRuntime:
                 moments.append(due)
             retry = self._insights_retry
             deadlines.extend(moments if retry is None else (max(m, retry) for m in moments))
+        reminder = self.window_reminder if self._started else None
+        if reminder is not None and (reminder_due := reminder.next_deadline(now)) is not None:
+            deadlines.append(reminder_due)
         if self.days is not None and self._started:
             deadlines.append(self.days.next_boundary())
             if self.outdoor is not None and self.config.outdoor_temperature is not None:
@@ -1766,6 +1920,10 @@ class HeatingRuntime:
             data["summer_day"] = self._stored_day
         if self._insights_saved is not None:
             data["insights"] = self._insights_saved
+        if self.window_reminder is not None:
+            data[WINDOW_REMINDER] = self.window_reminder.to_dict()
+        elif self._reminder_stored is not None:
+            data[WINDOW_REMINDER] = self._reminder_stored
         return data
 
     def _save_if_changed(self) -> None:
@@ -2044,6 +2202,7 @@ class HeatingRuntime:
             "outdoor_temperature": self.outdoor,
             "summer": stored["summer"],
             "summer_day": stored.get("summer_day"),
+            "window_reminder": stored.get(WINDOW_REMINDER),
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
                 room_id: {
