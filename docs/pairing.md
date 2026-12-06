@@ -164,9 +164,9 @@ seen; the buttons above are what AVM's quick guide describes, and stay the way t
 The FRITZ!Box has its own timetable (Zeitschaltung) for the thermostat: a comfort temperature
 (Komforttemperatur) and a setback temperature (Absenktemperatur), and up to 8 switching points
 (Schaltpunkte) a day. This system is the only scheduler. If the box's timetable also switches, the
-two fight: AVM's manual says that a temperature set by hand holds only until the next switching point
-is reached, so a switching point overwrites the target that Home Assistant set. In the thermostat's
-profile under **Smart Home**, **Devices and Groups**:
+two fight: AVM's manual (the quick guide above, page 16) says that a temperature set by hand holds
+only until the next switching point is reached, so a switching point overwrites the target that
+Home Assistant set. In the thermostat's profile under **Smart Home**, **Devices and Groups**:
 
 1. Remove the switching points from the timetable, if the box lets you. This is the intention: a
    timetable without any change.
@@ -174,12 +174,15 @@ profile under **Smart Home**, **Devices and Groups**:
    That does not guarantee anything: whether a switch to either temperature still overwrites the
    target is not settled by AVM's manual.
 3. Look in the profile for a period during which the box turns the heating off ("Heizung aus"), and
-   for a holiday setting (Urlaubsschaltung). AVM's manual says that during a holiday setting the
-   thermostat cannot be operated by hand, and the concept expects the box to refuse commands while
-   its summer or holiday mode or the key lock is active: Home Assistant then shows the thermostat as
-   `blocked`. Test reports and forum posts say that the box ships with a heating-off period of about
-   1 June to 31 August, with the key lock; AVM's manual for the 302 does not mention it. If you see
-   such a period, delete it, and use the home mode `off` in the dashboard for the summer instead.
+   for a holiday setting (Urlaubsschaltung). AVM's manual says (page 13) that during a holiday
+   setting the thermostat cannot be operated by hand, and the concept expects the box to refuse
+   commands while its summer or holiday mode or the key lock is active: Home Assistant then shows
+   the thermostat as `blocked`. Test reports and forum posts say that the box ships with a
+   heating-off period of about 1 June to 31 August, with the key lock. AVM's manual for the 302, the
+   quick guide linked above (28 pages, read on 6 December 2026), does not mention such a period: its
+   pages on the timetable and the holiday setting (12 and 13) name none, and neither does any other
+   page. If you see such a period, delete it, and use the home mode `off` in the dashboard for the
+   summer instead.
 4. The thermostat's own window detection (Fenster-auf-Erkennung) is always on and cannot be
    switched off ([AVM's knowledge base article 3391](https://fritz.com/apps/knowledge-base/FRITZ-Box-6660-Cable/3391_Fenster-auf-Erkennung-fur-FRITZ-Heizkorperregler-nutzen?market=de-de), read on 5 December 2026). In a room
    without a window contact it is the only thing that stops the heating while you air the room

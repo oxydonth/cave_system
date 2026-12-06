@@ -13,6 +13,10 @@ dev = [
     "pytest-cov",
     # Runs the tests in parallel (`make test`). Pinned by the test library below, like pytest.
     "pytest-xdist",
+    # `@pytest.mark.timeout(seconds)`: a test that could hang fails after that long instead. Real
+    # time (a signal), so it also works where freezegun holds the clock, which asyncio.timeout
+    # does not. Only for tests that need it; there is no default timeout.
+    "pytest-timeout",
     # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
     # same number (this one 2026.11.3). Bump together with the image tag in compose.yaml and the
     # hassfest image in ci.yml. Its extras pin, exactly as Home Assistant does, the client libraries
@@ -94,10 +98,14 @@ testpaths = ["tests"]
 # importlib: test files in different directories may share a basename.
 # -p no:respx: the setting pytest-homeassistant asks for. respx's own pytest plugin would import
 # httpx before Home Assistant has made httpx an alias of httpx2, its HTTP client since 2026.11.
-addopts = "-ra --strict-markers --strict-config --import-mode=importlib -p no:respx"
+addopts = "-ra --import-mode=importlib -p no:respx"
+# As ini options, not as --strict-markers and --strict-config in addopts: pytest 9.0.3 ignores
+# those two there, so an unknown mark (a @pytest.mark.timeout without pytest-timeout) passed.
+strict_markers = true
+strict_config = true
 asyncio_mode = "auto"
 # The tests in tests/ops must also run on Python 3.11 (the `cave` command, standard library only),
-# where the project does not install and --strict-config rejects asyncio_mode without
+# where the project does not install and strict_config rejects asyncio_mode without
 # pytest-asyncio. They run with their own ini file and --confcutdir=tests/ops: `make test-py311`.
 # Do not name that file pytest.ini: pytest would find it on its own and silently use it instead
 # of this configuration. That is why the root tests/conftest.py must not import Home Assistant:

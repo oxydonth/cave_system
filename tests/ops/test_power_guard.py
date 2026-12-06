@@ -324,9 +324,11 @@ def test_a_threshold_that_is_no_percentage_is_reported_and_8_is_used(machine, lo
 
     done = machine.run(low=low, journal=True)
 
-    assert f"<4>CAVE_POWER_GUARD_LOW={low} is not a whole number from 1 to 99" in done.stdout
-    assert "threshold 8 %" in done.stdout
+    assert done.stdout.startswith(
+        f"<4>CAVE_POWER_GUARD_LOW={low} is not a whole number from 1 to 99"
+    )
     assert not machine.systemctl_called
+    assert "threshold 8 %" in machine.run(low=low).stdout
 
 
 def test_an_empty_threshold_is_the_default(machine):
@@ -338,14 +340,40 @@ def test_an_empty_threshold_is_the_default(machine):
 
 
 # --------------------------------------------------------------- what it says, and where
-def test_in_the_journal_a_quiet_minute_is_info_and_the_shutdown_a_warning(machine):
-    """The unit keeps only notice and above (LogLevelMax=notice)."""
-    machine.laptop(50)
-    quiet = machine.run(journal=True)
-    assert quiet.stdout.startswith("<6>")
+@pytest.mark.parametrize(
+    "quiet_minute",
+    ["no battery", "no adapter", "on the adapter", "above the threshold", "just booted"],
+)
+def test_in_the_journal_a_quiet_minute_writes_nothing(machine, quiet_minute):
+    """Issue #93: the unit's LogLevelMax=notice did not always hide a line of info. journald
+    reads the limit from a file that systemd removes once the unit has ended, so a line it reads
+    after a run of a few milliseconds was kept. The guard writes no such line under the timer."""
+    if quiet_minute == "no adapter":
+        machine.supply("BAT0", type="Battery", status="Discharging", capacity="0")
+    elif quiet_minute == "on the adapter":
+        machine.laptop(3, status="Not charging", online="1")
+    elif quiet_minute == "above the threshold":
+        machine.laptop(50)
+    elif quiet_minute == "just booted":
+        machine.laptop(5)
+        machine.uptime.write_text("30.00 10.00")
 
-    (machine.supplies / "BAT0" / "capacity").write_text("8\n")
+    quiet = machine.run(journal=True)
+
+    assert quiet.returncode == 0, quiet.stderr
+    assert not machine.systemctl_called
+    assert quiet.stdout == ""
+    # The same minute, in a terminal and in the dry run under the journal, says what it saw.
+    assert "nothing to do" in machine.run().stdout
+    assert machine.run("--dry-run", journal=True).stdout.startswith("<6>")
+
+
+def test_in_the_journal_the_shutdown_is_a_warning(machine):
+    machine.laptop(8)
+
     acting = machine.run(journal=True)
+
+    assert machine.shut_down
     assert acting.stdout.startswith("<4>")
     assert "Press the power button once the power is back." in acting.stdout
 
