@@ -623,7 +623,9 @@ views:
         **{{ state_attr(s, 'change') | replace('_', ' ') }} {{ state_attr(s, 'amount') }} {#
         #}{{ state_attr(s, 'unit_of_change') }}**, {{ state_attr(s, 'room') }} rooms or room, {#
         #}{{ state_attr(s, 'period') | join(' to ') }}:
-        **{{ state_attr(s, 'units') }}** {{ state_attr(s, 'basis') }} units (from {{ r[0] }} to {#
+        {% set basis = state_attr(s, 'basis') -%}
+        **{{ state_attr(s, 'units') }}** {{ 'kWh' if basis == 'kWh' else basis ~ ' units' }} {#
+        #}(from {{ r[0] }} to {#
         #}{{ r[1] }}) against {{ state_attr(s, 'read_units') }} read{#
         #}{% if p %}, **{{ states(s) }} %** (from {{ p[0] }} to {{ p[1] }} %){% endif %}.
         {% set e = state_attr(s, 'euros_range') -%}
@@ -638,7 +640,9 @@ views:
         - {{ c }}
         {% endfor %}
         {% elif status == 'refused' -%}
-        **No answer yet**: not enough readings for this period.
+        {% set cooling = state_attr(s, 'change') == 'cooling_target' -%}
+        **No answer yet**: not enough {{ 'of the verified counter' if cooling else 'readings' }} for {#
+        #}this period.
         {% for m in state_attr(s, 'missing') or [] -%}
         - {{ m }}
         {% endfor %}

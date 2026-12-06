@@ -267,13 +267,13 @@ def _sum(figures: RoomFigures, first: datetime, last: datetime) -> _Sum:
         if not low <= hour.hour < high:
             continue
         found.hours += 1
+        found.kinds.add(figures.kinds[hour.hour])
         if hour.held:
             found.held += hour.held
             found.held_hours.append(hour.hour)
         if not hour.kwh:
             continue
         found.kwh += hour.kwh
-        found.kinds.add(figures.kinds[hour.hour])
         price = figures.prices.get(hour.hour)
         if price is None:
             found.unpriced.append(hour.hour)

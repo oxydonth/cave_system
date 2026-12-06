@@ -1,0 +1,38 @@
+# The cost configuration of the golden home "costs" with the cooling's electricity (work package
+# 29): the bedroom's unit costed, and a room ("cellar") that cooling.yaml does not cool, which the
+# view leaves out. Invented figures.
+version: 1
+reference_date: "12-31"
+rooms:
+  - id: hall
+    name: Flur
+radiators:
+  - id: living_window
+    name: Wohnzimmer Fenster
+    room: living_room
+    allocator: {serial: "90000001", from: 2020-10-01}
+    exchanges:
+      - {date: 2025-03-10, final_value: 650, serial: "90000009"}
+    ratings:
+      - {from: 2020-10-01, to: 2025-03-09, scale: unit, factor: 1.2}
+      - {from: 2025-03-10, scale: unit, factor: 0.9}
+  - id: bedroom_wall
+    name: Schlafzimmer
+    room: bedroom
+    allocator: {serial: "90000002", from: 2020-10-01}
+  - id: hall_wall
+    name: Flur
+    room: hall
+    allocator: {serial: "90000004", from: 2020-10-01}
+advance_payment:
+  monthly: 85
+cooling:
+  rooms:
+    - room: bedroom
+      energy: sensor.air_conditioner_total_energy_consumption
+      rated_input: 1.5
+    - room: cellar
+      energy: sensor.cellar_air_conditioner_total_energy_consumption
+      rated_input: 1.0
+  prices:
+    - {from: 2026-01-01, price_per_kwh: 0.32}

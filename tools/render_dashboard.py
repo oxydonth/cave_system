@@ -992,6 +992,8 @@ class Costs:
     rooms: tuple[tuple[str, str], ...]
     """``(id, name)`` of every room with a radiator or declared in costs.yaml."""
     advance: bool = False
+    cooling: tuple[str, ...] = ()
+    """The rooms whose cooling is costed (``cooling.rooms``), in the order of the file."""
 
 
 def _text(value: Any) -> str:
@@ -1036,7 +1038,24 @@ def parse_costs(data: Any, home: Home) -> Costs:
         room for room in used + declared if room not in [r.id for r in home.rooms]
     ]
     rooms = tuple((room, names[room]) for room in dict.fromkeys(order))
-    return Costs(tuple(radiators), rooms, data.get("advance_payment") is not None)
+    return Costs(
+        tuple(radiators), rooms, data.get("advance_payment") is not None, _costed_rooms(data)
+    )
+
+
+def _costed_rooms(data: Mapping[str, Any]) -> tuple[str, ...]:
+    cooling = data.get("cooling")
+    if cooling is None:
+        return ()
+    if not isinstance(cooling, Mapping) or not isinstance(cooling.get("rooms"), list):
+        raise DashboardError("cooling: expected a mapping with a `rooms` list")
+    found: list[str] = []
+    for index, item in enumerate(cooling["rooms"]):
+        room = item.get("room") if isinstance(item, Mapping) else None
+        if not isinstance(room, str) or not COST_ID.match(room):
+            raise DashboardError(f"cooling.rooms[{index}]: room {room!r} must be a slug")
+        found.append(room)
+    return tuple(dict.fromkeys(found))
 
 
 def load_costs(path: Path, home: Home) -> Costs:
@@ -1271,7 +1290,9 @@ CALCULATOR_TEMPLATE = """\
 **{{ state_attr(s, 'change') | replace('_', ' ') }} {{ state_attr(s, 'amount') }} {#
 #}{{ state_attr(s, 'unit_of_change') }}**, {{ state_attr(s, 'room') }} rooms or room, {#
 #}{{ state_attr(s, 'period') | join(' to ') }}:
-**{{ state_attr(s, 'units') }}** {{ state_attr(s, 'basis') }} units (from {{ r[0] }} to {#
+{% set basis = state_attr(s, 'basis') -%}
+**{{ state_attr(s, 'units') }}** {{ 'kWh' if basis == 'kWh' else basis ~ ' units' }} {#
+#}(from {{ r[0] }} to {#
 #}{{ r[1] }}) against {{ state_attr(s, 'read_units') }} read{#
 #}{% if p %}, **{{ states(s) }} %** (from {{ p[0] }} to {{ p[1] }} %){% endif %}.
 {% set e = state_attr(s, 'euros_range') -%}
@@ -1286,13 +1307,48 @@ The range covers only the spread of the fit. What the model leaves out:
 - {{ c }}
 {% endfor %}
 {% elif status == 'refused' -%}
-**No answer yet**: not enough readings for this period.
+{% set cooling = state_attr(s, 'change') == 'cooling_target' -%}
+**No answer yet**: not enough {{ 'of the verified counter' if cooling else 'readings' }} for {#
+#}this period.
 {% for m in state_attr(s, 'missing') or [] -%}
 - {{ m }}
 {% endfor %}
 {% else -%}
 No calculation yet.
 {% endif %}
+"""
+
+
+COOLING_PERIODS = (
+    ("today", "Today"),
+    ("yesterday", "Yesterday"),
+    ("this_month", "This month"),
+    ("last_month", "Last month"),
+    ("this_year", "This year"),
+    ("last_year", "Last year"),
+)
+
+COOLING_COSTS_TEMPLATE = """\
+{% set scopes = SCOPES %}
+| | Today | Yesterday | This month | Last month | This year | Last year |
+|:--|--:|--:|--:|--:|--:|--:|
+{% for id, name in scopes -%}
+| {{ name }} |
+{%- for period in PERIODS %} {#
+#}{% set s = 'sensor.cave_costs_' ~ id ~ '_cooling_' ~ period -%}
+{{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
+#}{{ (', ' ~ state_attr(s, 'euros') ~ ' €') if state_attr(s, 'euros') is not none else '' }} |
+{%- endfor %}
+{% endfor %}
+{% set s = 'sensor.cave_costs_home_cooling_this_year' -%}
+{% set held = state_attr(s, 'held') or [] -%}
+{% if held %}
+**Held** (not counted, see the problem): {{ held | join(', ') }}.
+{% endif -%}
+{% if state_attr(s, 'not_priced') %}
+No euros: {{ state_attr(s, 'not_priced') }}.
+{% endif %}
+*{{ state_attr(s, 'note') or '' }}*
 """
 
 
@@ -1314,8 +1370,47 @@ def _exchanges_text(costs: Costs) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _costs_view(costs: Costs) -> dict[str, Any]:
+CALCULATOR_COOLING_TEXT = """\
+For the cooling, choose *cooling target* and a cooled room (or all): +2 is cooling to two {#
+#}degrees warmer. It answers in kWh, coarser than for the heating, and only from 30 days of {#
+#}the counter compared with a meter (`cooling.verified`).
+"""
+
+
+def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    """The cooling's electricity (rule K8): kWh per period, euros where a price is configured,
+    and the energy per day from the integration's own statistic."""
+    scopes = _jinja_rows([("home", "Flat"), *cooled])
+    periods = json.dumps([period for period, _title in COOLING_PERIODS])
+    return _section(
+        [
+            {"type": "heading", "heading": "Cooling electricity", "icon": "mdi:snowflake"},
+            {
+                "type": "markdown",
+                "content": _template(COOLING_COSTS_TEMPLATE, SCOPES=scopes, PERIODS=periods),
+                "entity_id": [
+                    f"sensor.cave_costs_{scope}_cooling_{period}"
+                    for scope in ["home", *(room for room, _name in cooled)]
+                    for period, _title in COOLING_PERIODS
+                ],
+            },
+            {
+                "type": "statistics-graph",
+                "title": "Cooling electricity per day (kWh)",
+                "entities": [f"cave_costs:{room}_cooling_energy" for room, _name in cooled],
+                "period": "day",
+                "stat_types": ["change"],
+                "chart_type": "bar",
+                "days_to_show": 31,
+            },
+        ]
+    )
+
+
+def _costs_view(costs: Costs, cooling: Cooling | None = None) -> dict[str, Any]:
     radiator_rows = _jinja_rows([(r.id, r.name) for r in costs.radiators])
+    cooled_names = {room.id: room.name for room in (cooling.rooms if cooling else ())}
+    cooled = [(room, cooled_names[room]) for room in costs.cooling if room in cooled_names]
     scopes = _jinja_rows([("home", "Flat"), *costs.rooms])
     form = _section(
         [
@@ -1433,7 +1528,10 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
     calculator = _section(
         [
             {"type": "heading", "heading": "Calculator", "icon": "mdi:calculator-variant"},
-            {"type": "markdown", "content": CALCULATOR_TEXT},
+            {
+                "type": "markdown",
+                "content": CALCULATOR_TEXT + (CALCULATOR_COOLING_TEXT if cooled else ""),
+            },
             {
                 "type": "entities",
                 "show_header_toggle": False,
@@ -1471,7 +1569,17 @@ def _costs_view(costs: Costs) -> dict[str, Any]:
         "path": "costs",
         "icon": "mdi:currency-eur",
         "type": "sections",
-        "sections": [form, readings, units, weeks, euros, estimate, calculator, bills],
+        "sections": [
+            form,
+            readings,
+            units,
+            weeks,
+            euros,
+            estimate,
+            *([_cooling_costs_section(cooled)] if cooled else []),
+            calculator,
+            bills,
+        ],
     }
 
 
@@ -1649,7 +1757,7 @@ def build_dashboard(
         ],
     }
     if costs is not None:
-        dashboard["views"].append(_costs_view(costs))
+        dashboard["views"].append(_costs_view(costs, cooling))
     if home.insights:
         dashboard["views"].append(_insights_view(home))
     problems = check_dashboard(dashboard)
