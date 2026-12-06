@@ -1,8 +1,9 @@
 name: End-to-end
 
-# Every check that needs containers, in three jobs that run side by side (work package 16 made it
+# Every check that needs containers, in four jobs that run side by side (work package 16 made it
 # one job, to be billed once; WP33 split it, because standard runners cost a public repository
-# nothing and the parts in a row took the longest of the pipeline):
+# nothing and the parts in a row took the longest of the pipeline; the scenarios went from two
+# parts to three in December 2026, when they had grown to more than half an hour):
 #
 # home: one part after the other; the first that fails ends the job.
 # - The stack check (.github/actions/stack): the runtime stack from a clean checkout, `./cave
@@ -16,13 +17,15 @@ name: End-to-end
 #   nothing changed, also after a deleted token file, a revoked token, a changed owner password and
 #   a restart.
 #
-# demo 1/2 and demo 2/2: each on a fresh runner, `./cave demo` (the stack with simulated devices, a
-# Compose project and state of its own), then one half of tests/e2e/test_scenarios.py (schedule,
-# window pause, away, boost, room-sensor feed, a slow FRITZ! thermostat, a dial, offline devices,
-# the garage door, the costs, across both device families): every other scenario, in the order
-# written (CAVE_E2E_SHARD, tests/e2e/shard.py), so that the two halves are every scenario, each
-# once, also those added later. Each scenario leaves the home as it found it. The second half also
-# opens the heating dashboard in a real browser first (tests/e2e/test_dashboard_browser.py: rooms
+# demo 1/3, demo 2/3 and demo 3/3: each on a fresh runner, `./cave demo` (the stack with simulated
+# devices, a Compose project and state of its own), then one part of tests/e2e/test_scenarios.py
+# (schedule, window pause, away, boost, room-sensor feed, a slow FRITZ! thermostat, a dial,
+# offline devices, the garage door, the update, the costs, the summer mode, the insights, the
+# cooling, across both device families). The parts are balanced by each scenario's measured time
+# (CAVE_E2E_SHARD, tests/e2e/shard.py), so that they end at about the same time, and are every
+# scenario, each once, also those added later. Each scenario leaves the home as it found it, and
+# each wait the job log shows with how long it took. The last part also opens the heating
+# dashboard in a real browser first (tests/e2e/test_dashboard_browser.py: rooms
 # and maintenance view, at a desktop and a phone width), and fails if any card shows an error; its
 # screenshots are kept as an artifact for three days. Should an upload fail (while the repository
 # was private, the account's artifact storage was full), it does not fail the job, and the
@@ -185,20 +188,23 @@ jobs:
         run: ./cave down || true
 
   demo:
-    name: demo ${{ matrix.part }}/2
+    name: demo ${{ matrix.part }}/${{ strategy.job-total }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     strategy:
-      # Each half runs to its end, so that one run shows every failing scenario.
+      # Each part runs to its end, so that one run shows every failing scenario.
       fail-fast: false
       matrix:
-        # The halves of the scenarios: CAVE_E2E_SHARD below is "<part>/2"; a third part would be
-        # a third entry here and "/3" there. The second half has fewer and shorter scenarios
-        # (December 2026), so it also takes the dashboard.
+        # The parts of the scenarios: CAVE_E2E_SHARD below is "<part>/<number of parts>"; a
+        # fourth part is a fourth entry here. The dashboard goes with the last part, which
+        # tests/e2e/shard.py gives that much less of the scenarios (LAST_PART_HEAD_START);
+        # tests/e2e/test_shard.py holds the two to it.
         include:
           - part: 1
             dashboard: false
           - part: 2
+            dashboard: false
+          - part: 3
             dashboard: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -350,11 +356,15 @@ jobs:
         run: tests/e2e/print-screenshots.sh "${RUNNER_TEMP}/screenshots/log"
 
       # --- the scenarios
-      - name: The scenarios on the demo, part ${{ matrix.part }} of 2
+      - name: The scenarios on the demo, part ${{ matrix.part }} of ${{ strategy.job-total }}
         env:
           CAVE_E2E: demo
-          CAVE_E2E_SHARD: ${{ matrix.part }}/2
-        run: uv run --locked pytest tests/e2e/test_scenarios.py -v -s -p no:cacheprovider --durations=0
+          CAVE_E2E_SHARD: ${{ matrix.part }}/${{ strategy.job-total }}
+        # --durations: the log ends with how long each scenario took, from which the times that
+        # balance the parts are taken (SECONDS in tests/e2e/shard.py).
+        run: |
+          uv run --locked pytest tests/e2e/test_scenarios.py -v -s -p no:cacheprovider \
+            --durations=0 --durations-min=1
 
       - name: Home Assistant logged no unexpected errors (demo)
         run: |

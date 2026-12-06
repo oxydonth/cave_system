@@ -1521,8 +1521,8 @@ def back_to_winter(home: Home) -> None:
 def test_the_demos_air_conditioner_is_cooled_by_the_rules(home: Home) -> None:
     """C1, C4, C6, C7 and C9 on the demo: cooling starts with the room warm and the radiator
     confirmed off, quiet hours set the silent fan and switch and back, the schedule and presence
-    stop and start it, a change at the remote is held until resume, the room model cooled below
-    the threshold stops it, and the heating's home mode back in auto stops it at once."""
+    stop and start it, a change at the remote is held until resume, the room cooled below the
+    threshold stops it, and the heating's home mode back in auto stops it at once."""
     assert home.state(AIR_CONDITIONER)["state"] == "off"
     before = len(received(home))
     start = ("on", "cool", 23.0, "auto")
@@ -1572,9 +1572,12 @@ def test_the_demos_air_conditioner_is_cooled_by_the_rules(home: Home) -> None:
         so_far.append(start)
         assert received(home)[before:] == so_far
 
-        # The room model: cooled below T - stop_below, the unit goes off by C4.
-        home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 23.7})
-        cooling_is(home, "idle", 900)
+        # The room cooled below T - stop_below (24 - 0.5): the unit goes off by C4. Set below
+        # it, not just above for the unit to cool it the rest of the way: the bedroom's sensor
+        # reports a change of 1 °C only (sim/cave_sim/zigbee/models.py, SNZB-02P), so the room
+        # would decide only once the sensor counted as stale (sensor_stale, ten minutes, C3).
+        home.stack.control("POST", "/api/rooms/bedroom/temperature", {"temperature": 23.4})
+        cooling_is(home, "idle", 60)
         home.wait_until(lambda: unit(home)["mode"] == "off", "off by the room", min_run + 60)
         so_far.append(stop)
         assert received(home)[before:] == so_far

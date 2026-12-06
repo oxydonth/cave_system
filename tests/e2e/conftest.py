@@ -50,7 +50,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     try:
         scenarios = [item for item in items if item.path.name == "test_scenarios.py"]
-        _, dropped = shard.select(scenarios, spec)
+        _, dropped = shard.select(
+            scenarios,
+            spec,
+            weight=lambda item: shard.seconds(item.name),
+            head_start=shard.LAST_PART_HEAD_START,
+        )
     except ValueError as error:
         raise pytest.UsageError(str(error)) from error
     if dropped:

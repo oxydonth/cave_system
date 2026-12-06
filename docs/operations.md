@@ -1170,7 +1170,7 @@ read on 28 November 2026: 4 processors, 16 GB of memory).
 | Part | What it asserts |
 |---|---|
 | `runner and provisioning` | What the runner offers (processor, Docker, `/dev/kvm`), in the job summary. `provision-host.sh --dry-run` names Docker's repository for `arm64`. In a Debian 13 container for ARM64 the script's dry run takes the system for Debian 13, the base packages install from Debian's repository, Docker's key matches the script's fingerprint, and Docker's five packages are in Docker's `trixie` repository for `arm64` and their installation resolves. |
-| `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run and first-run setup in one job; the scenarios on the demo in two halves side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
+| `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run and first-run setup in one job; the scenarios on the demo in three parts side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
 | `arm64` | The one check of the run: both parts succeeded. Its summary lists what the run does not cover, with the reason, and how long each step took. |
 
 **How to start it**: it runs on every push to `main`, so each release has an ARM64 result, once a
