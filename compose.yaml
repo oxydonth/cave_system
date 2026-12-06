@@ -175,10 +175,19 @@ services:
       CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first; wmbusmeters needs it}
       CAVE_WMBUS_RECEIVER: ${CAVE_WMBUS_RECEIVER:-}
       CAVE_WMBUS_DEVICE: ${CAVE_WMBUS_DEVICE:-}
-    # The receiver: a wireless M-Bus stick's /dev/serial/by-id/... path, or /dev/bus/usb for an
-    # RTL-SDR stick. /dev/null while none is set, so that the stack can still be started.
+    # The receiver: a wireless M-Bus stick's /dev/serial/by-id/... path, or an RTL-SDR stick's
+    # one node /dev/bus/usb/BBB/DDD (never all of /dev/bus/usb, which would hand the container
+    # every USB device of the server). /dev/null while none is set, so that the stack can still
+    # be started.
     devices:
       - ${CAVE_WMBUS_DEVICE:-/dev/null}:${CAVE_WMBUS_DEVICE:-/dev/null}
+    # No capability but DAC_READ_SEARCH, and no gaining one: it runs as root in its container and
+    # reads the meter files `./cave apply` writes as the service user (0600 in a 0700 directory).
+    # The receiver's node belongs to root (a stick's /dev/ttyUSB*, root:dialout 0660; an RTL-SDR's
+    # usbfs node, 0664), which root opens as its owner without a capability.
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    security_opt: [no-new-privileges:true]
     volumes:
       # The configuration and meter files `./cave apply` writes from cave/costs.yaml, with the
       # keys: read-only, and nothing else of the state directory.

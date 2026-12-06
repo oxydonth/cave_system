@@ -2,12 +2,14 @@
 package 30); used by ``tests/sim/test_wmbus_decoding.py`` and the device matrix.
 
 One run of the image named in ``compose.yaml``, with the service's own entry point
-(``wmbusmeters/entrypoint.sh``) and the configuration and meter files that ``./cave apply`` writes
-(``cave_ops.radio``). It reads the telegram lines through ``rtlwmbus:CMD(...)``, as the simulated
-home does with the control API's stream, and publishes through a stand-in for ``mosquitto_pub``
-that records what it is asked to publish and the options file it was given. No bind mount: the
-files are copied into the container, which works with every Docker. It needs Docker and pulls the
-image, so the tests that use it are skipped where Docker is missing (``requires_docker``).
+(``wmbusmeters/entrypoint.sh``), its capabilities and security options, and the configuration and
+meter files that ``./cave apply`` writes (``cave_ops.radio``). It reads the telegram lines through
+``rtlwmbus:CMD(...)``, as the simulated home does with the control API's stream, and publishes
+through a stand-in for ``mosquitto_pub`` that records what it is asked to publish and the options
+file it was given. No bind mount: the files are copied into the container, which works with every
+Docker. It needs Docker and the image (pulled before the tests in the pipeline, through
+``.github/actions/retry.sh``), so the tests that use it are skipped where Docker is missing
+(``requires_docker``).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -51,10 +54,27 @@ requires_docker = pytest.mark.skipif(
 )
 
 
+def service() -> dict[str, Any]:
+    """The wmbusmeters service of compose.yaml."""
+    compose = yaml.safe_load((REPOSITORY / "compose.yaml").read_text(encoding="utf-8"))
+    return dict(compose["services"]["wmbusmeters"])
+
+
 def image() -> str:
     """The wmbusmeters image of compose.yaml, tag and digest."""
-    compose = yaml.safe_load((REPOSITORY / "compose.yaml").read_text(encoding="utf-8"))
-    return str(compose["services"]["wmbusmeters"]["image"])
+    return str(service()["image"])
+
+
+def hardening() -> list[str]:
+    """``docker create`` options for the service's capabilities and security options."""
+    spec = service()
+    options: list[str] = []
+    for key, flag in (("cap_drop", "--cap-drop"), ("cap_add", "--cap-add")):
+        for value in spec.get(key, []):
+            options += [flag, str(value)]
+    for value in spec.get("security_opt", []):
+        options += ["--security-opt", str(value)]
+    return options
 
 
 @dataclass
@@ -100,7 +120,7 @@ def run_wmbusmeters(workdir: Path, meters: list[ops_radio.Meter], lines: list[st
         "CAVE_MQTT_PASSWORD": PASSWORD,
         "CAVE_WMBUS_RECEIVER": receiver,
     }
-    create = ["docker", "create", "--name", name, "--entrypoint", "/bin/sh"]
+    create = ["docker", "create", "--name", name, "--entrypoint", "/bin/sh", *hardening()]
     for variable, value in environment.items():
         create += ["-e", f"{variable}={value}"]
     subprocess.run(

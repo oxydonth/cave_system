@@ -137,8 +137,9 @@ VARIABLES: tuple[Variable, ...] = (
         "CAVE_WMBUS_DEVICE",
         "",
         "Optional: the receiver's device on the server, passed into wmbusmeters' container:\n"
-        "a /dev/serial/by-id/... path for a wireless M-Bus stick, /dev/bus/usb for an RTL-SDR\n"
-        "stick.",
+        "a /dev/serial/by-id/... path for a wireless M-Bus stick, or for an RTL-SDR stick its\n"
+        "one node /dev/bus/usb/BBB/DDD from lsusb, which changes when it is plugged in again\n"
+        '(docs/costs.md, "Readings by radio").',
     ),
 )
 

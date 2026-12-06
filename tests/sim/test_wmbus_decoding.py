@@ -205,3 +205,15 @@ def test_without_a_meter_file_the_service_refuses_to_start_and_lists_nobody(tmp_
     assert "no allocator is configured for radio" in run.log
     assert "91000001" not in run.log
     assert run.published == []
+
+
+def test_no_key_of_a_meter_file_appears_in_the_log_or_on_the_broker(season):
+    """The keys are secrets: wmbusmeters' log, every value published and every problem carry
+    none, in any spelling, whether the key decrypts, is wrong, or is not needed."""
+    run, _shown = season
+
+    published = " ".join(" ".join(args) for args, _options in run.published)
+    for key in (KEY, WRONG_KEY):
+        for spelling in (key, key.lower()):
+            assert spelling not in run.log
+            assert spelling not in published

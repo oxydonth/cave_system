@@ -103,6 +103,12 @@ def test_wmbusmeters_reads_its_files_read_only_and_publishes_to_the_broker(compo
     ):
         assert name in environment[name], name
     assert service["depends_on"]["mosquitto"]["condition"] == "service_healthy"
+    # No capability but reading the service user's files, and none to be gained; the receiver
+    # is one device, never a whole directory of them.
+    assert service["cap_drop"] == ["ALL"]
+    assert service["cap_add"] == ["DAC_READ_SEARCH"]
+    assert service["security_opt"] == ["no-new-privileges:true"]
+    assert service["devices"] == ["${CAVE_WMBUS_DEVICE:-/dev/null}:${CAVE_WMBUS_DEVICE:-/dev/null}"]
 
 
 def test_the_broker_is_published_on_localhost_only(compose):
