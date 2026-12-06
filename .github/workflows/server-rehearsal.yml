@@ -80,7 +80,7 @@ jobs:
   rehearsal:
     name: server rehearsal
     runs-on: ubuntu-24.04
-    # A run takes about 50 minutes, about half of it the watch's real-time wait; about 25 without
+    # A run takes about 43 minutes, about 26 of them the watch's real-time wait; about 16 without
     # it (docs/operations.md).
     timeout-minutes: 90
     env:
