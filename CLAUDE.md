@@ -65,8 +65,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   hassfest, `e2e` for checks with containers: `.github/actions/stack/`, `.github/actions/sim/` or a job of `e2e.yml`),
   with `if: ${{ !cancelled() }}` when it is not the first check of its job, except in `e2e.yml`, whose parts depend on
   the one before (each needs the runner the previous part left clean) and keep the default. A new job is the last
-  resort, for wall time only (as `e2e.yml`'s two demo jobs, which run the scenarios in halves beside the home's
-  stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
+  resort, for wall time only (as `e2e.yml`'s three demo jobs, which run the scenarios in parts balanced by their measured
+  times, `tests/e2e/shard.py`, beside the home's stack); in `ci.yml` it goes into `needs` of `ci-ok`, in `e2e.yml` the calling job `e2e` stands for it. `ci-ok` is the one check to look at: it fails when a job failed, was cancelled, or was skipped
   when it should have run. `stack.yml` and `sim.yml` run one check alone on demand (`gh workflow run`).
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
   other jobs. So no test outside `tests/docs` may read a Markdown file. A push to `main` runs everything.
