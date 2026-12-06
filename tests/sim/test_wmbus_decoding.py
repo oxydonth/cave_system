@@ -211,6 +211,9 @@ def test_no_key_of_a_meter_file_appears_in_the_log_or_on_the_broker(season):
     """The keys are secrets: wmbusmeters' log, every value published and every problem carry
     none, in any spelling, whether the key decrypts, is wrong, or is not needed."""
     run, _shown = season
+    # Only a run that decoded with the key and reported the wrong one can show either missing.
+    assert run.messages("cave/radio/telegram/10000002")
+    assert run.messages("cave/radio/problem/10000003")
 
     published = " ".join(" ".join(args) for args, _options in run.published)
     for key in (KEY, WRONG_KEY):

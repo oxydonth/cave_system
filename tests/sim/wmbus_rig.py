@@ -104,7 +104,12 @@ def run_wmbusmeters(workdir: Path, meters: list[ops_radio.Meter], lines: list[st
     (root / "fake").mkdir()
     (root / "fake" / "mosquitto_pub").write_text(FAKE_PUBLISH)
     (root / "fake" / "mosquitto_pub").chmod(0o755)
+    # docker cp keeps the owner of the copied files (the user running the tests). The container's
+    # root, without DAC_OVERRIDE like the service, may read the meter files (DAC_READ_SEARCH) but
+    # not write into a directory of another user, so the stand-in's output directory is open to
+    # all. The service itself writes no file: it publishes over the network.
     (root / "out").mkdir()
+    (root / "out").chmod(0o777)
     (root / "test").mkdir()
     (root / "test" / "telegrams.txt").write_text("\n".join(lines) + "\n")
 
