@@ -1,0 +1,564 @@
+"""Cooling in Home Assistant: what the rules of ``logic.py`` read, and what they do.
+
+The runtime follows each cooled room's unit, its silent switch, room sensor and schedules, the
+heating's entities that rule C1 reads (concept section 14.4: the home mode, the occupancy, the
+heating room's reason, the rooms' problem sensors and the thermostats' own climate entities),
+feeds every change into the room's ``RoomLogic`` and carries out what it answers: commands to
+the unit through Home Assistant's climate and switch services, notifications through
+``script.cave_notify`` (concept sections 4.5 and 6) or, while that script does not exist, a
+persistent notification. What has to outlast a restart (C11) is stored a moment after every
+change and when Home Assistant stops.
+
+Nothing is sent before Home Assistant has finished starting (C8, C11). A reload of the
+integration is a start too.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    APPLIED_FILE_PARTS,
+    DOMAIN,
+    HEATING_APPLIED_PARTS,
+    HOME_MODE_ENTITY,
+    NOTIFICATION_TITLE,
+    NOTIFY_SCRIPT,
+    OCCUPIED_ENTITY,
+    STORAGE_KEY,
+    STORAGE_SAVE_DELAY_SECONDS,
+    STORAGE_VERSION,
+    heating_problem_entity,
+    heating_reason_entity,
+)
+from .logic import (
+    Action,
+    Command,
+    Dismiss,
+    Environment,
+    Heating,
+    Notify,
+    RoomLogic,
+    Stored,
+    Thermostat,
+    UnitReport,
+)
+from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heating_rooms
+
+_LOGGER = logging.getLogger(__package__)
+
+ISSUE_FILE_INVALID: Final = "applied_file_invalid"
+_UNAVAILABLE: Final = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+# The unique ID Zigbee2MQTT gives a device's last_seen sensor (as in cave_heating, section 5.4).
+_LAST_SEEN_PREFIX: Final = "_last_seen_"
+
+type CaveCoolingConfigEntry = ConfigEntry[CoolingRuntime | None]
+
+
+def applied_file_path(hass: HomeAssistant) -> Path:
+    """Where the applied copy of cooling.yaml lives (concept section 4.5)."""
+    return Path(hass.config.path(*APPLIED_FILE_PARTS))
+
+
+@dataclass(frozen=True, slots=True)
+class FileResult:
+    """The outcome of reading the applied copy."""
+
+    config: CoolingConfig | None
+    missing: bool = False
+    errors: tuple[str, ...] = ()
+
+
+def read_applied_file(config_dir: Path) -> FileResult:
+    """Read and validate the applied copy against the applied heating.yaml. Blocking: run it in
+    the executor. Never raises. A home without the file has no cooling."""
+    path = config_dir.joinpath(*APPLIED_FILE_PARTS)
+    try:
+        if not path.is_file():
+            return FileResult(None, missing=True)
+        heating = config_dir.joinpath(*HEATING_APPLIED_PARTS)
+        rooms = load_heating_rooms(heating) if heating.is_file() else ()
+        config = load_file(path, rooms)
+    except ConfigError as err:
+        return FileResult(None, errors=tuple(err.errors))
+    except Exception as err:  # reported as a repair notice, never raised
+        _LOGGER.exception("Reading %s failed", path)
+        return FileResult(None, errors=(f"The file {path} cannot be read: {err!r}.",))
+    if not config.rooms:
+        return FileResult(None)
+    return FileResult(config)
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        result = float(value)  # type: ignore[arg-type]
+    except TypeError, ValueError, OverflowError:
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _local_time(seconds: float) -> str:
+    return dt_util.as_local(datetime.fromtimestamp(seconds, tz=UTC)).strftime("%H:%M")
+
+
+def _local_day(seconds: float) -> str:
+    return dt_util.as_local(datetime.fromtimestamp(seconds, tz=UTC)).date().isoformat()
+
+
+def unit_report(state: State | None) -> UnitReport:
+    """The unit's climate entity as the rules read it."""
+    if state is None or state.state in _UNAVAILABLE:
+        return UnitReport(mode=None)
+    attributes = state.attributes
+    modes = attributes.get("hvac_modes") or ()
+    fan_modes = attributes.get("fan_modes") or ()
+    return UnitReport(
+        mode=state.state,
+        target=_number(attributes.get("temperature")),
+        current=_number(attributes.get("current_temperature")),
+        fan=attributes.get("fan_mode") if isinstance(attributes.get("fan_mode"), str) else None,
+        preset=(
+            attributes.get("preset_mode")
+            if isinstance(attributes.get("preset_mode"), str)
+            else None
+        ),
+        modes=tuple(str(mode) for mode in modes),
+        fan_modes=tuple(str(mode) for mode in fan_modes),
+        min_temp=_number(attributes.get("min_temp")) or 16.0,
+        max_temp=_number(attributes.get("max_temp")) or 30.0,
+    )
+
+
+class CoolingRuntime:
+    """The cooling controller for one config entry: one ``RoomLogic`` per cooled room."""
+
+    def __init__(
+        self, hass: HomeAssistant, config: CoolingConfig, stored: dict[str, Any] | None
+    ) -> None:
+        """Build each room's rules from what was stored."""
+        self.hass = hass
+        self.config = config
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        rooms_stored = stored.get("rooms", {}) if isinstance(stored, dict) else {}
+        self.rooms: dict[str, RoomLogic] = {}
+        for room in config.rooms:
+            data = rooms_stored.get(room.id) if isinstance(rooms_stored, dict) else None
+            self.rooms[room.id] = RoomLogic(
+                room,
+                Stored.from_dict(data) if data is not None else None,
+                day_key=_local_day,
+                format_time=_local_time,
+            )
+        self._listeners: list[Callable[[], None]] = []
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._timers: dict[str, CALLBACK_TYPE] = {}
+        self._stopped = False
+        self._watched: dict[str, set[str]] = {}
+
+    # --- life cycle ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _now() -> float:
+        return dt_util.utcnow().timestamp()
+
+    def _room_entities(self, room: RoomConfig) -> set[str]:
+        entities = {room.unit, HOME_MODE_ENTITY, OCCUPIED_ENTITY}
+        for optional in (
+            room.silent_switch,
+            room.temperature_sensor,
+            room.schedule,
+            room.quiet_schedule,
+        ):
+            if optional:
+                entities.add(optional)
+        if room.heating_room is not None:
+            entities.add(heating_reason_entity(room.heating_room))
+            entities.add(heating_problem_entity(room.heating_room))
+        else:
+            for heating in self.config.heating:
+                entities.add(heating_problem_entity(heating.id))
+        entities.update(self.config.thermostats(room))
+        if room.temperature_sensor:
+            entities.update(self._device_entities(room.temperature_sensor))
+        return entities
+
+    @callback
+    def async_start(self) -> None:
+        """Follow the entities; send nothing before Home Assistant has started."""
+        now = self._now()
+        watched: set[str] = set()
+        for room in self.config.rooms:
+            entities = self._room_entities(room)
+            self._watched[room.id] = entities
+            watched |= entities
+            logic = self.rooms[room.id]
+            logic.unit_report(now, unit_report(self.hass.states.get(room.unit)))
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, sorted(watched), self._on_change)
+        )
+        units = sorted({room.unit for room in self.config.rooms})
+        self._unsubs.append(async_track_state_report_event(self.hass, units, self._on_report))
+        self._unsubs.append(async_at_started(self.hass, self._on_started))
+        for room in self.config.rooms:
+            self._evaluate(room.id)
+
+    async def async_stop(self) -> None:
+        """Stop following and store what has to outlast the stop."""
+        self._stopped = True
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        for unsub in self._timers.values():
+            unsub()
+        self._timers.clear()
+        await self._store.async_save(self._data())
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` whenever something an entity shows may have changed."""
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            self._listeners.remove(listener)
+
+        return remove
+
+    # --- what is heard ------------------------------------------------------------------------
+
+    async def _on_started(self, _hass: HomeAssistant) -> None:
+        now = self._now()
+        for room_id, logic in self.rooms.items():
+            logic.home_assistant_started(now)
+            self._evaluate(room_id)
+
+    @callback
+    def _on_change(self, event: Event[Any]) -> None:
+        entity = event.data["entity_id"]
+        self._heard(entity, event.data.get("new_state"))
+
+    @callback
+    def _on_report(self, event: Event[Any]) -> None:
+        entity = event.data["entity_id"]
+        self._heard(entity, self.hass.states.get(entity))
+
+    def _heard(self, entity: str, state: State | None) -> None:
+        if self._stopped:
+            return
+        now = self._now()
+        for room in self.config.rooms:
+            if entity not in self._watched.get(room.id, ()):
+                continue
+            logic = self.rooms[room.id]
+            if entity == room.unit:
+                self._carry_out(room.id, logic.unit_report(now, unit_report(state)))
+            self._evaluate(room.id)
+
+    # --- what a person does in the UI ---------------------------------------------------------
+
+    @callback
+    def set_mode(self, room_id: str, on: bool) -> None:
+        """The room switched on or off (C5, C9)."""
+        self.rooms[room_id].set_mode(self._now(), on)
+        self._evaluate(room_id)
+
+    @callback
+    def set_target(self, room_id: str, target: float) -> None:
+        """A new cooling target (C4)."""
+        self.rooms[room_id].set_target(self._now(), target)
+        self._evaluate(room_id)
+
+    @callback
+    def resume(self, room_id: str) -> None:
+        """The resume button or service (C9)."""
+        self.rooms[room_id].resume(self._now())
+        self._evaluate(room_id)
+
+    # --- the inputs ---------------------------------------------------------------------------
+
+    def _environment(self, room: RoomConfig, now: float) -> Environment:
+        states = self.hass.states
+        missing: list[str] = []
+        occupied_state = states.get(OCCUPIED_ENTITY)
+        # C7: someone counts as home while the occupancy sensor is unavailable.
+        occupied = occupied_state is None or occupied_state.state != "off"
+
+        def schedule(entity: str | None, missing_means: bool) -> bool:
+            if not entity:
+                return missing_means
+            found = states.get(entity)
+            if found is None:
+                missing.append(entity)
+                return missing_means
+            if found.state in _UNAVAILABLE:
+                return missing_means
+            return found.state == STATE_ON
+
+        # C6: a missing or unavailable cooling schedule counts as on, a quiet one as off.
+        cooling_on = schedule(room.schedule, True)
+        quiet = schedule(room.quiet_schedule, False)
+        silent: bool | None = None
+        if room.silent_switch:
+            found = states.get(room.silent_switch)
+            if found is None:
+                missing.append(room.silent_switch)
+            elif found.state not in _UNAVAILABLE:
+                silent = found.state == STATE_ON
+        sensor, problem = self._sensor(room, now)
+        return Environment(
+            occupied=occupied,
+            schedule=cooling_on,
+            quiet=quiet,
+            sensor=sensor,
+            sensor_problem=problem,
+            silent_switch=silent,
+            missing=tuple(missing),
+        )
+
+    def _sensor(self, room: RoomConfig, now: float) -> tuple[float | None, str | None]:
+        """The room sensor's reading if it is available and fresh (C3, section 5.4)."""
+        entity = room.temperature_sensor
+        if not entity:
+            return None, None
+        state = self.hass.states.get(entity)
+        if state is None:
+            return None, "missing"
+        if state.state in _UNAVAILABLE:
+            return None, "unavailable"
+        value = _number(state.state)
+        if value is None:
+            return None, "unavailable"
+        last = self._last_report(entity)
+        if last is None or now - last >= room.timing.sensor_stale.total_seconds():
+            return None, "stale"
+        return value, None
+
+    def _device_entities(self, entity_id: str) -> list[str]:
+        registry = er.async_get(self.hass)
+        entry = registry.async_get(entity_id)
+        if entry is None or entry.device_id is None:
+            return []
+        return [
+            item.entity_id
+            for item in er.async_entries_for_device(registry, entry.device_id)
+            if item.entity_id != entity_id
+        ]
+
+    def _last_report(self, sensor: str) -> float | None:
+        """When the sensor's device last reported, by the rule of concept section 5.4: its
+        Zigbee2MQTT ``last_seen`` sensor where it has one with a value, at most as late as Home
+        Assistant received it; otherwise the newest report of any entity of the device. The
+        same rule as ``cave_heating``'s, written here so that the heating stays as it is."""
+        registry = er.async_get(self.hass)
+        siblings = self._device_entities(sensor)
+        for entity_id in siblings:
+            entry = registry.async_get(entity_id)
+            if (
+                entry is None
+                or entry.platform != "mqtt"
+                or entry.domain != "sensor"
+                or _LAST_SEEN_PREFIX not in entry.unique_id
+            ):
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in _UNAVAILABLE:
+                continue
+            seen = dt_util.parse_datetime(state.state)
+            if seen is not None and seen.tzinfo is not None:
+                return min(seen, state.last_reported).timestamp()
+        times = []
+        for entity_id in (sensor, *siblings):
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state not in _UNAVAILABLE:
+                times.append(state.last_reported.timestamp())
+        return max(times) if times else None
+
+    def _heating(self, room: RoomConfig) -> Heating:
+        """What rule C1 reads of the heating (concept section 14.4)."""
+        states = self.hass.states
+        home = states.get(HOME_MODE_ENTITY)
+        home_mode = home.state if home is not None and home.state not in _UNAVAILABLE else None
+        reason: str | None = None
+        problems: list[str]
+        if room.heating_room is not None:
+            found = states.get(heating_reason_entity(room.heating_room))
+            if found is not None and found.state not in _UNAVAILABLE:
+                reason = found.state
+            problems = [heating_problem_entity(room.heating_room)]
+        else:
+            problems = [heating_problem_entity(heating.id) for heating in self.config.heating]
+        statuses: dict[str, str] = {}
+        for problem in problems:
+            found = states.get(problem)
+            if found is None or found.state in _UNAVAILABLE:
+                continue
+            attribute = found.attributes.get("thermostats")
+            if isinstance(attribute, dict):
+                statuses.update(
+                    {str(key): str(value) for key, value in attribute.items() if value is not None}
+                )
+        thermostats: list[Thermostat] = []
+        for entity in self.config.thermostats(room):
+            found = states.get(entity)
+            modes = found.attributes.get("hvac_modes") if found is not None else None
+            thermostats.append(
+                Thermostat(
+                    entity=entity,
+                    status=statuses.get(entity),
+                    state=found.state if found is not None else None,
+                    target=_number(found.attributes.get("temperature")) if found else None,
+                    min_temp=_number(found.attributes.get("min_temp")) if found else None,
+                    modes=tuple(str(mode) for mode in modes or ()),
+                )
+            )
+        return Heating(
+            named=room.heating_room is not None,
+            home_mode=home_mode,
+            reason=reason,
+            thermostats=tuple(thermostats),
+        )
+
+    # --- what is done -------------------------------------------------------------------------
+
+    @callback
+    def _evaluate(self, room_id: str) -> None:
+        if self._stopped:
+            return
+        room = next(item for item in self.config.rooms if item.id == room_id)
+        logic = self.rooms[room_id]
+        now = self._now()
+        if room.silent_switch:
+            switch = self.hass.states.get(room.silent_switch)
+            on = None
+            if switch is not None and switch.state not in _UNAVAILABLE:
+                on = switch.state == STATE_ON
+            logic.switch_report(now, on)
+        actions = logic.evaluate(now, self._environment(room, now), self._heating(room))
+        self._carry_out(room_id, actions)
+        self._reschedule(room_id)
+        self._store.async_delay_save(self._data, STORAGE_SAVE_DELAY_SECONDS)
+        for listener in list(self._listeners):
+            listener()
+
+    def _carry_out(self, room_id: str, actions: list[Action]) -> None:
+        for action in actions:
+            if isinstance(action, Command):
+                self.hass.async_create_task(
+                    self._send(room_id, action), f"{DOMAIN} {room_id} {action.kind}"
+                )
+            elif isinstance(action, Notify):
+                self.hass.async_create_task(
+                    self._notify(room_id, action), f"{DOMAIN} {room_id} notify"
+                )
+            elif isinstance(action, Dismiss):
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        "persistent_notification",
+                        "dismiss",
+                        {"notification_id": f"{DOMAIN}_{room_id}_{action.key}"},
+                    ),
+                    f"{DOMAIN} {room_id} dismiss",
+                )
+
+    async def _send(self, room_id: str, command: Command) -> None:
+        _LOGGER.info("%s: %s.%s %s", room_id, command.domain, command.service, dict(command.data))
+        error: str | None = None
+        try:
+            await self.hass.services.async_call(
+                command.domain, command.service, dict(command.data), blocking=True
+            )
+        except Exception as err:  # refused by Home Assistant: not repeated (C10)
+            error = str(err) or type(err).__name__
+            _LOGGER.warning("%s: Home Assistant refused %s: %s", room_id, command.kind, error)
+        if self._stopped:
+            return
+        self.rooms[room_id].command_result(self._now(), command, error)
+        if error is not None:
+            self._evaluate(room_id)
+
+    async def _notify(self, room_id: str, notify: Notify) -> None:
+        notification_id = f"{DOMAIN}_{room_id}_{notify.key}"
+        try:
+            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
+                await self.hass.services.async_call(
+                    "script",
+                    NOTIFY_SCRIPT,
+                    {
+                        "title": NOTIFICATION_TITLE,
+                        "message": notify.message,
+                        "notification_id": notification_id,
+                    },
+                    blocking=True,
+                )
+                return
+        except Exception as err:  # a notification never stops what follows it
+            _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
+        await self.hass.services.async_call(
+            "persistent_notification",
+            "create",
+            {
+                "title": NOTIFICATION_TITLE,
+                "message": notify.message,
+                "notification_id": notification_id,
+            },
+        )
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "rooms": {room_id: logic.stored().to_dict() for room_id, logic in self.rooms.items()}
+        }
+
+    @callback
+    def _reschedule(self, room_id: str) -> None:
+        if (unsub := self._timers.pop(room_id, None)) is not None:
+            unsub()
+        if self._stopped:
+            return
+        now = self._now()
+        times = [t for t in (self.rooms[room_id].next_wakeup(now),) if t is not None]
+        room = next(item for item in self.config.rooms if item.id == room_id)
+        if room.temperature_sensor and (last := self._last_report(room.temperature_sensor)):
+            stale_at = last + room.timing.sensor_stale.total_seconds()
+            if stale_at > now:
+                times.append(stale_at)
+        if not times:
+            return
+
+        @callback
+        def wake(_now: datetime) -> None:
+            self._timers.pop(room_id, None)
+            self._evaluate(room_id)
+
+        self._timers[room_id] = async_track_point_in_utc_time(
+            self.hass, wake, datetime.fromtimestamp(min(times), tz=UTC)
+        )
+
+
+async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
+    """What was stored for the rooms (C11)."""
+    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    try:
+        return await store.async_load()
+    except Exception:  # a damaged file starts the rooms from their first-start values
+        _LOGGER.exception("The stored cooling state cannot be read")
+        return None

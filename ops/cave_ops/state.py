@@ -36,6 +36,7 @@ MOUNT_DIRS = (
     "custom_components/cave_heating",
     "custom_components/cave_costs",
     "custom_components/cave_garage",
+    "custom_components/cave_cooling",
     "custom_components/cave_update",
 )
 

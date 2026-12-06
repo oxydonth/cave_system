@@ -213,6 +213,10 @@ curl -X POST localhost:8481/api/devices/wohnzimmer_fenster/window -d '{"open": t
 curl -X POST localhost:8481/api/devices/bad_heizung/window-detection -d '{"minutes": 10}'
 ```
 
+### The cooling
+
+The demo applies a cooling configuration of its own, `sim/demo/cooling.yaml`: the bedroom (**Schlafzimmer**) is cooled by the simulated PortaSplit, `climate.air_conditioner`, with the room's sensor deciding and timings in seconds. The heating dashboard has the card **Cooling: Schlafzimmer** ([dashboard-and-notifications.md](dashboard-and-notifications.md)). The room cools only while the heating has its radiator confirmed off (concept section 14.3, rule C1), so switch the home mode to `off` first; until then the card's reason says that the heating is on. Two switches stand in for the schedules a real home would name: `input_boolean.demo_cooling_schedule` ("Demo: cooling schedule") and `input_boolean.demo_quiet_hours` ("Demo: quiet hours"). The first run creates both switched on, so the demo starts in quiet hours; switch the second off for the fan as the air conditioner has it, and the first off to keep the room from cooling.
+
 ## The demo's timings
 
 `sim/demo/heating.yaml` sets the timings of concept section 5 to seconds: window delays 3 s, away

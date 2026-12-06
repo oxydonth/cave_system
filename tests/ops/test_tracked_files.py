@@ -71,6 +71,7 @@ def test_home_assistant_is_on_the_host_network_and_mounts_the_contract_paths(com
     assert "./custom_components/cave_heating:/config/custom_components/cave_heating:ro" in volumes
     assert "./custom_components/cave_costs:/config/custom_components/cave_costs:ro" in volumes
     assert "./custom_components/cave_garage:/config/custom_components/cave_garage:ro" in volumes
+    assert "./custom_components/cave_cooling:/config/custom_components/cave_cooling:ro" in volumes
     assert "./tools:/cave/tools:ro" in volumes
     # Code is read-only, and configuration.yaml is the only single-file mount.
     single_files = [v for v in volumes if v.split(":")[0].endswith(".yaml")]
@@ -124,6 +125,7 @@ def test_home_assistant_configuration_has_the_hooks_of_the_work_packages(repo_ro
     assert "cave_costs" in config
     assert config["cave_costs"] is None  # an empty entry: it reads the applied costs.yaml
     assert config["cave_garage"] is None  # an empty entry: the door comes from garage.yaml
+    assert config["cave_cooling"] is None  # an empty entry: the rooms come from cooling.yaml
     assert config["homeassistant"]["packages"] == "packages"
     dashboard = config["lovelace"]["dashboards"]["cave-heating"]
     assert dashboard["mode"] == "yaml"

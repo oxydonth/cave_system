@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Cooling",
+        "description": "Cave Cooling sets itself up from the file cave/cooling.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Cooling is already set up.",
+      "configured_by_file": "Cave Cooling is configured through the file cave/cooling.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "entity": {
+    "climate": {
+      "cooling": {
+        "name": "Cooling",
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "override": "Changed at the unit",
+              "room_off": "Room switched off",
+              "unreachable": "Unit unreachable",
+              "starting": "Starting",
+              "cannot_cool": "Unit cannot cool",
+              "heating": "Radiators not confirmed off",
+              "away": "Nobody home",
+              "schedule": "Schedule off",
+              "no_temperature": "No temperature",
+              "protection": "Compressor protection",
+              "cooling": "Cooling",
+              "start_delay": "Start delay",
+              "idle": "Cool enough"
+            }
+          },
+          "source": {
+            "name": "Temperature from"
+          },
+          "cooling": {
+            "name": "Unit cools"
+          },
+          "unit_target": {
+            "name": "Unit target sent"
+          },
+          "unit_reported_target": {
+            "name": "Unit target reported"
+          },
+          "override_until": {
+            "name": "Change at the unit holds until"
+          },
+          "protection_until": {
+            "name": "Compressor protection until"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "reason": {
+        "name": "Cooling reason",
+        "state": {
+          "override": "Changed at the unit",
+          "room_off": "Room switched off",
+          "unreachable": "Unit unreachable",
+          "starting": "Starting",
+          "cannot_cool": "Unit cannot cool",
+          "heating": "Radiators not confirmed off",
+          "away": "Nobody home",
+          "schedule": "Schedule off",
+          "no_temperature": "No temperature",
+          "protection": "Compressor protection",
+          "cooling": "Cooling",
+          "start_delay": "Start delay",
+          "idle": "Cool enough"
+        }
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Cooling problem",
+        "state_attributes": {
+          "messages": {
+            "name": "Messages"
+          },
+          "unit": {
+            "name": "Unit",
+            "state": {
+              "ok": "OK",
+              "pending": "Waiting for confirmation",
+              "unresponsive": "Unresponsive",
+              "refused": "Refused",
+              "held": "Held (budget)",
+              "unreachable": "Unreachable"
+            }
+          },
+          "radiators": {
+            "name": "Radiators"
+          }
+        }
+      }
+    },
+    "button": {
+      "resume": {
+        "name": "Resume cooling rules"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Cooling is not loaded."
+    },
+    "no_target": {
+      "message": "Name the cooled rooms by their climate entities, climate.cave_cooling_ and the room id, to resume."
+    },
+    "not_a_cooled_room": {
+      "message": "{entity_id} is not a cooled room of Cave Cooling."
+    },
+    "reload_failed": {
+      "message": "The applied cooling.yaml is not valid; the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The applied cooling.yaml is not valid",
+      "description": "Cooling is off until a valid file is applied with ./cave apply:\n{errors}"
+    },
+    "entity_id_taken": {
+      "title": "An entity of Cave Cooling did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}. The dashboard and the notifications use {expected}: remove or rename the other entity, then restart Home Assistant."
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied cooling.yaml again."
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Ends a change made at the unit, so that the rules apply again."
+    }
+  }
+}
