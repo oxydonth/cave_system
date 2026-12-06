@@ -21,10 +21,10 @@ import yaml
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import async_fire_mqtt_message
+from pytest_homeassistant.common import async_fire_mqtt_message, async_fire_time_changed
 from pytest_homeassistant.typing import MqttMockHAClient
 
-from custom_components.cave_costs import meters, radio
+from custom_components.cave_costs import meters, radio, runtime
 from custom_components.cave_costs.const import STORAGE_KEY
 from custom_components.cave_costs.ledger import Ledger
 from custom_components.cave_costs.schema import ConfigError
@@ -278,7 +278,197 @@ def test_a_foreign_device_is_neither_recorded_nor_remembered():
     assert receiver.allocators == {}
     assert not receiver.on_problem(FOREIGN, '{"reason":"key_missing","time":"2026-01-20T10:00Z"}')
     assert receiver.allocators == {}
-    assert receiver.problems() == []
+    assert receiver.problems(at(2026, 1, 20), TZ) == []
+
+
+# --- the period before a reference date (a late clock) -------------------------------------------
+
+
+def rollover(current: int, reference: int) -> str:
+    """A telegram of the new period: the reference date 2025-12-31 with its value."""
+    return payload(LIVING, current, set_date="2025-12-31", consumption_at_set_date_hca=reference)
+
+
+def test_a_telegram_of_the_period_before_received_after_the_reference_date_is_held():
+    """The reviewer's case: the allocator's clock is behind, so its telegram of 1 January 00:03
+    still counts the year before. Recorded, it would be the new period's first reading, 613,
+    and refuse every later, lower value for a year."""
+    receiver = radio.RadioReceiver(load(radio_data()))
+    ledger = Ledger()
+    config = receiver.config
+    first = receiver.on_telegram(LIVING, payload(LIVING, 600), ledger, at(2025, 12, 31, 0, 3), TZ)
+    assert first is not None
+    assert first.record
+    ledger.record(
+        config,
+        first.radiator.id,
+        at(2025, 12, 31, 0, 3),
+        600,
+        "radio",
+        now=at(2025, 12, 31, 0, 3),
+        tz=TZ,
+    )
+
+    late = receiver.on_telegram(LIVING, payload(LIVING, 613), ledger, at(2026, 1, 1, 0, 3), TZ)
+    assert late is not None
+    assert late.held
+    assert not late.record
+
+    rolled = receiver.on_telegram(LIVING, rollover(0, 613), ledger, at(2026, 1, 1, 0, 10), TZ)
+    assert rolled is not None
+    assert rolled.record
+    assert not rolled.held
+    assert rolled.reference_value == 613
+    assert receiver.problems(at(2026, 1, 1, 0, 10), TZ) == []
+
+
+async def test_a_late_clock_after_the_reference_date_does_not_block_the_new_period(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """31 December 600; 1 January 00:03 still 613 (the period before); 00:10 rolled over (0, and
+    613 on 2025-12-31); 2 January 12. The new period counts 12, nothing is refused."""
+    freezer.move_to(at(2025, 12, 31, 0, 3))
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 600))
+    freezer.move_to(at(2026, 1, 1, 0, 3))
+    await receive(hass, LIVING, payload(LIVING, 613))
+    freezer.move_to(at(2026, 1, 1, 0, 10))
+    await receive(hass, LIVING, rollover(0, 613))
+    freezer.move_to(at(2026, 1, 2, 0, 5))
+    await receive(hass, LIVING, rollover(12, 613))
+
+    active = [r for r in stored(hass_storage) if r.get("superseded_by") is None]
+    assert [(r["value"], r.get("reference_value")) for r in active] == [
+        ("600", None),
+        ("0", "613"),
+        ("12", None),
+    ]
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert state.attributes["units_this_period"] == 12
+    assert problems(hass) == []
+
+
+async def test_an_allocator_that_keeps_sending_the_period_before_is_a_problem_after_a_day(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A clock far behind: no radio reading meanwhile, and after a day the problem says why."""
+    freezer.move_to(at(2025, 12, 31, 0, 3))
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 600))
+    for hour in (0, 12, 23):
+        freezer.move_to(at(2026, 1, 1, hour, 3))
+        await receive(hass, LIVING, payload(LIVING, 613 + hour))
+    assert problems(hass) == []
+    freezer.move_to(at(2026, 1, 2, 0, 4))
+
+    await receive(hass, LIVING, payload(LIVING, 640))
+
+    assert [r["value"] for r in stored(hass_storage)] == ["600"]
+    assert problems(hass) == [
+        f"Wohnzimmer Fenster: the allocator {LIVING} still sends the period that ended "
+        "2026-01-01 00:00, since 2026-01-01 00:03 (its clock is behind?); its radio readings "
+        "wait for the new period. Enter a reading on the phone or the dashboard meanwhile"
+    ]
+    freezer.tick(450)
+    await receive(hass, LIVING, rollover(27, 640))
+
+    assert problems(hass) == []
+    assert [r["value"] for r in stored(hass_storage)] == ["600", "27"]
+
+
+# --- an allocator not heard ---------------------------------------------------------------------
+
+
+async def test_an_allocator_unheard_for_a_day_is_a_problem_until_it_is_heard(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """Out of range, a version the driver does not handle (wmbusmeters publishes nothing), or
+    a wrong serial number: the costs see only silence. A day of it is a problem of each
+    allocator in service, shown by the check every five minutes without any message (the
+    subscription at 12:30, so that no hourly refresh shows it instead)."""
+    freezer.move_to(at(2026, 1, 20, 12, 30))
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 150))
+    freezer.move_to(at(2026, 1, 21, 0, 30))
+    await receive(hass, LIVING, payload(LIVING, 155))
+    freezer.move_to(at(2026, 1, 21, 12, 20))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert problems(hass, silence=True) == []
+
+    freezer.move_to(at(2026, 1, 21, 12, 36))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    silent = problems(hass, silence=True)
+    assert [m.split(":")[0] for m in silent] == ["Schlafzimmer", "Bad"]
+    assert silent[0] == (
+        f"Schlafzimmer: no telegram of the allocator {BEDROOM} has arrived since 2026-01-20 "
+        "12:30: out of the receiver's range, a version of the device that wmbusmeters' driver "
+        "does not handle, or a serial number in costs.yaml that is not this allocator's? Enter "
+        "the readings on the phone or the dashboard meanwhile"
+    )
+    await receive(hass, BEDROOM, payload(BEDROOM, 70))
+    assert [m.split(":")[0] for m in problems(hass, silence=True)] == ["Bad"]
+
+
+async def test_mixed_plain_and_encrypted_telegrams_do_not_turn_the_problem_on(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """A plain telegram within a day of a decoded one is a mixed sender, not a key for a device
+    that does not encrypt; a day of plain ones only is."""
+    await start_radio(hass)
+    await receive(hass, LIVING, payload(LIVING, 150))
+    freezer.tick(450)
+    stamp = dt_util.utcnow().replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    await receive(hass, LIVING, json.dumps({"reason": "not_encrypted", "time": stamp}), "problem")
+
+    assert problems(hass) == []
+    freezer.tick(timedelta(hours=24, minutes=1))
+    stamp = dt_util.utcnow().replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    await receive(hass, LIVING, json.dumps({"reason": "not_encrypted", "time": stamp}), "problem")
+    assert len(problems(hass)) == 1
+    assert "costs.yaml has a key for it, but they are not encrypted" in problems(hass)[0]
+
+
+async def test_mqtt_set_up_after_the_costs_started_is_used_without_a_reload(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check every five minutes subscribes once MQTT is there. Home Assistant's MQTT stands
+    in here: the test library's entry cannot be set up after the costs have started."""
+    await start_radio(hass)
+    assert len(problems(hass)) == 1
+    assert "MQTT integration is not set up" in problems(hass)[0]
+    subscribed: list[str] = []
+
+    async def ready(_hass: HomeAssistant) -> bool:
+        return True
+
+    async def subscribe(_hass: HomeAssistant, topic: str, _callback: Any) -> Any:
+        subscribed.append(topic)
+        return lambda: None
+
+    monkeypatch.setattr(runtime.mqtt, "async_wait_for_mqtt_client", ready)
+    monkeypatch.setattr(runtime.mqtt, "async_subscribe", subscribe)
+    hass.config.components.add("mqtt")
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert subscribed == ["cave/radio/telegram/+", "cave/radio/problem/+"]
+    assert problems(hass) == []
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(subscribed) == 2
 
 
 def test_the_telegrams_of_an_exchanged_allocator_count_from_the_exchange_on():
@@ -316,7 +506,10 @@ async def start_radio(hass: HomeAssistant, data: dict[str, Any] | None = None) -
 
 
 async def receive(hass: HomeAssistant, serial: str, body: str, kind: str = "telegram") -> None:
-    async_fire_mqtt_message(hass, f"cave/radio/{kind}/{serial}", body, retain=kind == "problem")
+    """A message as the broker hands it to Home Assistant while subscribed: without the retain
+    flag, which marks only what a new subscription is sent (Home Assistant's MQTT client hands
+    a flagged message of a topic to a subscription once)."""
+    async_fire_mqtt_message(hass, f"cave/radio/{kind}/{serial}", body)
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
@@ -324,10 +517,15 @@ def stored(hass_storage: dict[str, Any]) -> list[dict[str, Any]]:
     return list(hass_storage[STORAGE_KEY]["data"]["ledger"]["readings"])
 
 
-def problems(hass: HomeAssistant) -> list[str]:
+SILENT = "no telegram of the allocator"
+
+
+def problems(hass: HomeAssistant, *, silence: bool = False) -> list[str]:
+    """The problem sensor's messages; without those of allocators unheard for a day unless
+    ``silence``: the tests that move the clock by days send for one radiator only."""
     state = hass.states.get("binary_sensor.cave_costs_problem")
     assert state is not None
-    return list(state.attributes["messages"])
+    return [m for m in state.attributes["messages"] if silence or SILENT not in m]
 
 
 async def test_the_first_telegram_of_a_day_becomes_the_days_radio_reading(

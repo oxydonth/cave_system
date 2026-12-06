@@ -247,6 +247,8 @@ class CostsRuntime:
         )
         self._radio_lock = asyncio.Lock()
         self._radio_problem: str | None = None
+        self._radio_subscribing = False
+        self._radio_shown: list[str] = []
 
     # --- basics ---------------------------------------------------------------------------------
 
@@ -298,7 +300,8 @@ class CostsRuntime:
             if self._radio_problem:
                 problems.append(self._radio_problem)
             if self.radio is not None:
-                problems.extend(self.radio.problems())
+                self._radio_shown = self.radio.problems(now, self.tz)
+                problems.extend(self._radio_shown)
             self.report = report.build(
                 self.config,
                 self.ledger,
@@ -370,7 +373,19 @@ class CostsRuntime:
     # --- the allocators by radio (work package 30) ----------------------------------------------
 
     async def _async_subscribe_radio(self) -> None:
-        """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT."""
+        """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT. Without
+        it, a problem, and another attempt at every check of the reminders (``_async_tick``), so
+        that MQTT set up later needs no reload of the costs."""
+        if self._radio_subscribing:
+            return
+        self._radio_subscribing = True
+        try:
+            await self._async_subscribe_radio_once()
+        finally:
+            self._radio_subscribing = False
+
+    async def _async_subscribe_radio_once(self) -> None:
+        assert self.radio is not None  # noqa: S101  (checked by the callers)
         if "mqtt" not in self.hass.config.components or not (
             await mqtt.async_wait_for_mqtt_client(self.hass)
         ):
@@ -381,6 +396,7 @@ class CostsRuntime:
             self.refresh()
             return
         self._radio_problem = None
+        self.radio.listening_since = dt_util.utcnow()
 
         @callback
         def on_message(message: Any) -> None:
@@ -392,15 +408,18 @@ class CostsRuntime:
 
         for topic in (radio.TELEGRAM_TOPIC, radio.PROBLEM_TOPIC):
             self._unsubscribe.append(await mqtt.async_subscribe(self.hass, topic, on_message))
+        self.refresh()
 
     async def _async_on_radio(self, topic: str, payload: str | bytes) -> None:
         serial = radio.serial_of(topic)
         if serial is None or self.radio is None or self.config is None:
             return
         async with self._radio_lock:
-            before = self.radio.problems()
+            before = self.radio.problems(dt_util.utcnow(), self.tz)
             if topic.startswith(f"{radio.TOPIC_PREFIX}/problem/"):
-                if self.radio.on_problem(serial, payload, dt_util.utcnow()):
+                now = dt_util.utcnow()
+                self.radio.on_problem(serial, payload, now)
+                if self.radio.problems(now, self.tz) != before:
                     self.refresh()
                 return
             await self._async_on_telegram(serial, payload, before)
@@ -412,8 +431,8 @@ class CostsRuntime:
         assert self.config is not None  # noqa: S101  (checked by the caller)
         now = dt_util.utcnow()
         decision = self.radio.on_telegram(serial, payload, self.ledger, now, self.tz)
-        if decision is None:
-            if self.radio.problems() != before:
+        if decision is None or decision.held:
+            if self.radio.problems(now, self.tz) != before:
                 self.refresh()
             return
         radiator = decision.radiator.id
@@ -447,9 +466,9 @@ class CostsRuntime:
             # Without clearing: the finer values of the hours before stay (rule K10).
             await self.async_write_statistics([radiator], clear=decision.complete is not None)
             await self._async_tick()
-        elif self.radio.problems() != before:
+        elif self.radio.problems(now, self.tz) != before:
             self.refresh()
-        self._add_finer(radiator, now, decision.telegram.current)
+        self._add_finer(radiator, serial, now, decision.telegram.current)
 
     async def async_stop(self) -> None:
         for unsubscribe in self._unsubscribe:
@@ -733,13 +752,25 @@ class CostsRuntime:
                 instance.async_clear_statistics([statistic_id(radiator)])
             self._add_statistics(radiator)
 
-    def _add_finer(self, radiator: str, at: datetime, value: Fraction) -> None:
+    def _add_finer(self, radiator: str, serial: str, at: datetime, value: Fraction) -> None:
         """A telegram's current value as the statistics' point of its hour: the units counted
         up to the newest reading plus what the display counted since (work package 30). A value
-        below that reading's (a reference date passed) waits for the next reading."""
-        if not self._recording():
+        below that reading's (a reference date passed) waits for the next reading, and so does
+        the value of an allocator that did not take the newest reading (an exchange since): it
+        counts from another start. A telegram held as the period before (``Decision.held``)
+        never comes here."""
+        if not self._recording() or self.config is None:
             return
         assert self.report is not None  # noqa: S101  (checked by _recording)
+        active = self.ledger.active(radiator)
+        found = self.config.radiator(radiator)
+        taken = (
+            found.device_on(active[-1].time.astimezone(self.tz).date())
+            if found is not None and active
+            else None
+        )
+        if taken is None or taken.serial != serial:
+            return
         points = model.statistic_points(self.report.chains[radiator])
         if not points:
             return
@@ -819,6 +850,18 @@ class CostsRuntime:
         """Send what is due, take back what is answered; one check at a time."""
         async with self._tick_lock:
             await self._async_check_reminders()
+        await self._async_check_radio()
+
+    async def _async_check_radio(self) -> None:
+        """The radio's problems that come with time alone (an allocator unheard, or sending the
+        period before, for a day), and MQTT set up after the costs started: subscribed then,
+        without a reload of the costs."""
+        if self.radio is None:
+            return
+        if self._radio_problem is not None:
+            await self._async_subscribe_radio()
+        elif self.radio.problems(dt_util.utcnow(), self.tz) != self._radio_shown:
+            self.refresh()
 
     async def _async_check_reminders(self) -> None:
         if self.config is None or self.report is None:

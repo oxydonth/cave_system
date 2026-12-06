@@ -340,10 +340,18 @@ set up, the problem sensor says so and everything else works.
   telegram after the reference date carried none yet) is completed by a later telegram that
   has it. A device that sends another reference date is a problem, and its reference-date values
   are not used.
+- **The period before, received after its end**: when a reference date ended between the
+  radiator's reading before and now, a telegram whose `set_date` is not that reference date still
+  counts the period before (the allocator's clock is behind, or it has not rolled over yet). It is
+  held: neither a reading nor a point of the statistic, until a telegram of the new period
+  arrives. Recorded, its value would be the new period's first reading and refuse every later,
+  lower one for a year.
 - **Later telegrams of the day** change no reading: each adds a point to the radiator's
   statistic `cave_costs:<radiator>_units` at the start of its hour, so the statistic shows the
   day's course; the next entry rebuilds the statistic from the readings, which keeps the points
-  of the radio readings only.
+  of the radio readings only. A telegram of an allocator that did not take the newest reading
+  (after an exchange, before the new one's first reading is kept) adds none: it counts from
+  another start.
 - **Last month's value** (`consumption_at_set_date_17_hca`) checks the newest reading before that
   month's end in the same billing period: a reading higher than what the allocator counted by
   then is a problem, naming the reading, its source and both values.
@@ -355,12 +363,23 @@ set up, the problem sensor says so and everything else works.
 - "the radio telegrams of the allocator `<serial>` cannot be decrypted: ..." with the reason
   (`key_missing`: encrypted and no key; `key_wrong`: the key does not decrypt them;
   `not_encrypted`: a key, but they are plain), until a telegram of the allocator is decoded after
-  it;
+  it. `not_encrypted` within a day of a decoded telegram is not shown: an allocator that sends
+  some telegrams plain and the rest encrypted would otherwise turn it on and off with each;
 - "... cannot be decoded: ...": a telegram arrived without the values (a version the driver does
   not know), until one with them arrives;
 - "a value received by radio could not be recorded: ..." with the reason the ledger gave, until
   a value is recorded;
-- the reference date and last month's value, as above.
+- the reference date and last month's value, as above;
+- "... still sends the period that ended ...": a day of telegrams held as the period before (see
+  above), until one of the new period arrives;
+- "no telegram of the allocator `<serial>` has arrived since ...": an allocator in service not
+  heard for a day, counted from the subscription (Home Assistant's start): out of the receiver's
+  range, a version that wmbusmeters' driver does not handle (wmbusmeters publishes nothing of
+  it), or a serial number that is not the allocator's; until it is heard. These two come with
+  time alone: the check every five minutes shows them.
+
+Without Home Assistant's MQTT integration the radio is a problem of its own; the check every five
+minutes subscribes once MQTT is set up, without a reload of the costs.
 
 ## Entities
 

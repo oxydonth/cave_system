@@ -19,7 +19,7 @@ from pytest_homeassistant.typing import MqttMockHAClient
 
 from custom_components.cave_costs.const import STORAGE_KEY
 from tests.cave_costs.rig import start_costs
-from tests.cave_costs.synthetic import LIVING, at, config_data
+from tests.cave_costs.synthetic import LIVING, REPLACEMENT, at, config_data
 
 STATISTIC = "cave_costs:living_window_units"
 
@@ -63,9 +63,9 @@ async def statistics(hass: HomeAssistant) -> list[tuple[datetime, float, float]]
     ]
 
 
-async def telegram(hass: HomeAssistant, current: int) -> None:
-    body = json.dumps({"id": LIVING, "meter": "qcaloric", "current_consumption_hca": current})
-    async_fire_mqtt_message(hass, f"cave/radio/telegram/{LIVING}", body)
+async def telegram(hass: HomeAssistant, current: int, serial: str = LIVING) -> None:
+    body = json.dumps({"id": serial, "meter": "qcaloric", "current_consumption_hca": current})
+    async_fire_mqtt_message(hass, f"cave/radio/telegram/{serial}", body)
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
@@ -96,3 +96,31 @@ async def test_the_telegrams_between_the_daily_readings_are_statistics_only(
     ]
     readings = hass_storage[STORAGE_KEY]["data"]["ledger"]["readings"]
     assert [(r["value"], r["source"]) for r in readings] == [("100", "radio"), ("130", "radio")]
+
+
+async def test_a_new_allocators_telegram_adds_no_point_to_the_old_ones_count(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """After an exchange, until the new allocator's first reading is kept, its values count from
+    another start than the newest reading's: no finer point from them."""
+    data = config_data(radio={"driver": "qcaloric"})
+    data["radiators"][0]["allocator"] = {"serial": LIVING, "from": "2026-01-10", "start_value": 40}
+    data["radiators"][0]["exchanges"] = [
+        {"date": "2026-01-20", "final_value": 101, "serial": REPLACEMENT, "start_value": 500}
+    ]
+    freezer.move_to(at(2026, 1, 19, 0, 5))
+    await start_costs(hass, data)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await telegram(hass, 100)
+    before = await statistics(hass)
+    freezer.move_to(at(2026, 1, 20, 0, 5))
+
+    # Lower than the new allocator's start value: the ledger refuses it as a reading.
+    await telegram(hass, 499, REPLACEMENT)
+
+    readings = hass_storage[STORAGE_KEY]["data"]["ledger"]["readings"]
+    assert [r["value"] for r in readings] == ["100"]
+    assert await statistics(hass) == before

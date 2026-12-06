@@ -239,7 +239,9 @@ encrypted with the demo's key `0123456789ABCDEF0123456789ABCDEF`; `sim/demo/cost
 the same number and key for its radiator `hall_radiator`, so the demo's wmbusmeters decodes it
 and its readings have the source `radio`. Its neighbours are `91000001`, another flat's, and a
 device of the make `LSE` with the number `90000004`; neither may leave a trace. All of them are
-invented.
+invented. The demo's other three allocators are read by hand and send nothing, so a demo left
+running for a day shows each of them on the costs' problem sensor as an allocator not heard for a
+day, as a home would whose allocators are out of the receiver's range.
 
 Settings entries for `heating.yaml` (concept sections 5.1 and 5.6), with the option names the
 devices show:

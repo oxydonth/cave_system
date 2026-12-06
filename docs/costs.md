@@ -310,7 +310,7 @@ them ([README of 3.1.1](https://github.com/wmbusmeters/wmbusmeters/blob/3.1.1/RE
 | IMST iM871A USB stick | `im871a` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1"; with firmware 0x15 to c1 and t1 at once |
 | IMST iU891A USB stick | `iu891a` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1 or c1,t1 at the same time" |
 | Amber AMB8465-M (Metis-II) USB stick | `amb8465` | `/dev/serial/by-id/usb-...` | "can listen to either s1, c1 or t1", and to c1 and t1 at once |
-| An RTL-SDR USB stick (RTL2832U) | `rtlwmbus` | `/dev/bus/usb` | "With the latest rtlwmbus you can listen to s1, c1 and t1 at the same time"; `rtl_sdr` and `rtl_wmbus` are in the image |
+| An RTL-SDR USB stick (RTL2832U) | `rtlwmbus` | `/dev/bus/usb/BBB/DDD` (below) | "With the latest rtlwmbus you can listen to s1, c1 and t1 at the same time"; `rtl_sdr` and `rtl_wmbus` are in the image |
 
 Not suitable: a CUL stick (`cul`) is accepted, but the README warns that it "is limited to
 shorter telegrams", and the allocator's walk-by telegrams between 8 and 18 h are long ones; the
@@ -322,6 +322,15 @@ to detach it. If `./cave logs wmbusmeters` still says that the device is busy, k
 off the stick with a line `blacklist dvb_usb_rtl28xxu` in
 `/etc/modprobe.d/rtl-sdr-blacklist.conf` and plug it in again.
 
+wmbusmeters' container gets the receiver's device and nothing else, and no capability but
+reading the files `apply` writes. For a wireless M-Bus stick the device is its
+`/dev/serial/by-id/` path, which stays the same. For an RTL-SDR stick it is its one USB node,
+`/dev/bus/usb/BBB/DDD`, with the bus and device numbers `lsusb` shows; the device number changes
+when the stick is plugged in again and may change when the server starts, and then `.env` has to
+follow (step 1 below). Passing the whole `/dev/bus/usb` instead would spare that, but would hand
+the container every USB device of the server, the Zigbee coordinator among them; this guide does
+not do it.
+
 ### Where it goes
 
 In a USB port of the server, which must be in the flat: the allocators send weakly, and a
@@ -332,7 +341,8 @@ from the server's own interference. You see within 15 minutes whether every allo
 ### Set it up
 
 1. Plug the receiver in and find its name: `ls -l /dev/serial/by-id/` for a wireless M-Bus stick;
-   an RTL-SDR stick shows in `lsusb` as a Realtek RTL2838 and is passed in as `/dev/bus/usb`.
+   an RTL-SDR stick shows in `lsusb` as a Realtek RTL2838, for example `Bus 001 Device 005: ID
+   0bda:2838 Realtek ...`, and is passed in as `/dev/bus/usb/001/005`.
 2. In `.env` on the server (`/opt/cave/.env`), add `radio` to `COMPOSE_PROFILES` (`radio`, or
    `zigbee,radio` with a Zigbee coordinator) and set `CAVE_WMBUS_RECEIVER` and
    `CAVE_WMBUS_DEVICE` from the table, for example:
@@ -367,7 +377,18 @@ from the server's own interference. You see within 15 minutes whether every allo
    `./cave logs wmbusmeters`.
 
 5. Within 15 minutes, each radiator's reading on the costs view has the source *radio*, or the
-   costs' problem sensor says why not.
+   costs' problem sensor says why not. An allocator that is not heard at all (out of range, a
+   version of the device that wmbusmeters' driver does not handle, which it then does not publish,
+   or a serial number that is not the allocator's) is a problem after a day without a telegram
+   from it, counted from Home Assistant's start; so is an allocator that sends the period before
+   a reference date for a day after it (its clock behind).
+
+**While `radio` is in `COMPOSE_PROFILES`, the receiver is part of the stack.** Unplugged, or with
+an RTL-SDR stick under another device number, wmbusmeters does not start or keeps restarting, so
+the stack is not healthy: `./cave status` says so, the watch sends its alert after 15 minutes,
+and the nightly update does not install a release onto a stack that is not healthy (and rolls one
+back that does not become healthy). Plug it in again (with the new number in `.env`), or take
+`radio` out of `COMPOSE_PROFILES`, then `sudo -u cave ./cave up`.
 
 ### The first telegrams: encrypted or not
 

@@ -9,12 +9,18 @@ concept section 15.9 and hands every message to ``RadioReceiver``, which decides
 * whether the telegram becomes a reading of the source ``radio`` (rule K3): the first decoded
   telegram of a local day per radiator, so that the integration's storage keeps one radio reading
   per allocator and day. It carries the reference-date value when the allocator's reference
-  date is the configured one and its end lies between the reading before and this one;
-* the finer value for the long-term statistics: every telegram's current value;
+  date is the configured one and its end lies between the reading before and this one. When such
+  an end lies between them but the telegram does not show it as its reference date, it still
+  counts the period before (the allocator's clock is behind, or it has not rolled over yet): it
+  is held, neither a reading nor a finer value, until one that shows the new period arrives;
+* the finer value for the long-term statistics: every other telegram's current value;
 * the problems for the problem sensor (rule K11): a telegram wmbusmeters could not decrypt (no
   key, a wrong key, a key for a device that does not encrypt), one it could not decode (no
   current value: an unknown version), an allocator whose reference date is not the configured
-  one, a radio reading the ledger refused, and a reading that last month's value contradicts.
+  one, a radio reading the ledger refused, a reading that last month's value contradicts, an
+  allocator that has sent only the period before for a day, and an allocator in service that has
+  not been heard for a day (out of range, a version the driver does not handle, which
+  wmbusmeters does not publish at all, or a serial number that is not the allocator's).
 
 The payload of ``cave/radio/telegram/<serial>`` is wmbusmeters' JSON of the ``qcaloric`` driver
 (fields ``current_consumption_hca``, ``set_date``, ``consumption_at_set_date_hca``,
@@ -31,13 +37,17 @@ from datetime import date, datetime, timedelta, tzinfo
 from fractions import Fraction
 from typing import Final
 
-from .ledger import Ledger, Reading, boundary, number_text
+from .ledger import Ledger, Reading, boundaries, boundary, number_text
 from .schema import CostsConfig, Radiator
 
 TOPIC_PREFIX: Final = "cave/radio"
 TELEGRAM_TOPIC: Final = f"{TOPIC_PREFIX}/telegram/+"
 PROBLEM_TOPIC: Final = f"{TOPIC_PREFIX}/problem/+"
 SOURCE: Final = "radio"
+SILENCE: Final = timedelta(hours=24)
+"""How long an allocator in service may go unheard, or send only the period before, before it is a
+problem; also how long after a decoded telegram a plain one is taken for a mixed sender rather
+than a key for a device that does not encrypt."""
 
 KEY_MISSING: Final = "key_missing"
 KEY_WRONG: Final = "key_wrong"
@@ -173,6 +183,33 @@ def reference_value_for(
     return telegram.reference_value
 
 
+def period_end_between(
+    config: CostsConfig, ledger: Ledger, radiator: Radiator, at: datetime, tz: tzinfo
+) -> datetime | None:
+    """The latest end of a reference date between the radiator's reading before ``at``, taken
+    with the allocator now in service, and ``at``: a telegram received after it counts the new
+    period only when it shows that reference date. ``None`` without such a reading: the first
+    reading of an allocator starts its count wherever it is."""
+    device = radiator.device_on(_local_day(at, tz))
+    if device is None:
+        return None
+    start = datetime.combine(device.start, datetime.min.time(), tz)
+    before = [reading for reading in ledger.active(radiator.id) if reading.time <= at]
+    if not before or before[-1].time < start:
+        return None
+    ends = boundaries(config.reference_date, tz, before[-1].time, at)
+    return ends[-1] if ends else None
+
+
+def shows_period_end(config: CostsConfig, telegram: Telegram, end: datetime, tz: tzinfo) -> bool:
+    """Whether the telegram's reference date is the one that ended at ``end``."""
+    return (
+        telegram.reference_date is not None
+        and config.is_reference_date(telegram.reference_date)
+        and boundary(config.reference_date, telegram.reference_date.year, tz) == end
+    )
+
+
 def month_problem(
     config: CostsConfig,
     ledger: Ledger,
@@ -214,9 +251,14 @@ class _Allocator:
     """What the receiver knows of one allocator since Home Assistant started."""
 
     last_good: datetime | None = None
+    last_heard: datetime | None = None
+    """The last message of any kind: a decoded telegram, one without values, or a problem."""
     problem: tuple[str, datetime] | None = None
     """wmbusmeters' reason and when it was published."""
     undecoded: datetime | None = None
+    held_since: datetime | None = None
+    """Since when its telegrams show only the period before a reference date that has ended."""
+    stale: str | None = None
     refused: str | None = None
     month: str | None = None
     reference: str | None = None
@@ -235,6 +277,8 @@ class Decision:
     complete: Reading | None = None
     """A reading that still lacks the reference-date value this telegram carries: it is
     corrected with it (the first telegram after a reference date may still show the old one)."""
+    held: bool = False
+    """It counts the period before a reference date that has ended: no reading, no finer value."""
 
 
 @dataclass
@@ -243,6 +287,8 @@ class RadioReceiver:
 
     config: CostsConfig
     allocators: dict[str, _Allocator] = field(default_factory=dict)
+    listening_since: datetime | None = None
+    """When the subscription began: an allocator unheard since then for ``SILENCE`` is a problem."""
 
     def _allocator(self, serial: str) -> _Allocator:
         return self.allocators.setdefault(serial, _Allocator())
@@ -258,6 +304,7 @@ class RadioReceiver:
         problem = parse_problem(payload)
         if problem is not None and now is not None:
             problem = (problem[0], max(problem[1], now))
+            allocator.last_heard = now
         allocator.problem = problem
         return before != allocator.problem
 
@@ -270,6 +317,7 @@ class RadioReceiver:
         if radiator is None:
             return None
         allocator = self._allocator(serial)
+        allocator.last_heard = now
         telegram = parse_telegram(serial, payload)
         if telegram is None:
             allocator.undecoded = now
@@ -288,6 +336,8 @@ class RadioReceiver:
         else:
             allocator.reference = None
         allocator.month = month_problem(self.config, ledger, radiator, telegram, tz)
+        if self._held(allocator, radiator, telegram, ledger, now, tz):
+            return Decision(radiator, telegram, record=False, held=True)
         today = _local_day(now, tz)
         recorded_today = any(
             reading.source == SOURCE and _local_day(reading.time, tz) == today
@@ -310,19 +360,80 @@ class RadioReceiver:
                     decision.complete = reading
         return decision
 
+    def _held(
+        self,
+        allocator: _Allocator,
+        radiator: Radiator,
+        telegram: Telegram,
+        ledger: Ledger,
+        now: datetime,
+        tz: tzinfo,
+    ) -> bool:
+        """Whether the telegram still counts the period before a reference date that ended
+        since the reading before: its value belongs to that period, and recorded now it would be
+        the new period's first reading and refuse every later, lower one. An allocator whose
+        reference date is not the configured one is a problem of its own and is not held."""
+        end = period_end_between(self.config, ledger, radiator, now, tz)
+        if (
+            end is None
+            or allocator.reference is not None
+            or shows_period_end(self.config, telegram, end, tz)
+        ):
+            allocator.held_since = None
+            allocator.stale = None
+            return False
+        if allocator.held_since is None:
+            allocator.held_since = now
+        allocator.stale = (
+            (
+                f"{radiator.name}: the allocator {telegram.serial} still sends the period that "
+                f"ended {end.astimezone(tz):%Y-%m-%d %H:%M}, since "
+                f"{allocator.held_since.astimezone(tz):%Y-%m-%d %H:%M} (its clock is behind?); "
+                "its radio readings wait for the new period. Enter a reading on the phone or "
+                "the dashboard meanwhile"
+            )
+            if now - allocator.held_since >= SILENCE
+            else None
+        )
+        return True
+
     def refused(self, serial: str, reason: str | None) -> None:
         """The ledger's answer to a radio reading: a reason when it was refused."""
         self._allocator(serial).refused = reason
 
-    def problems(self) -> list[str]:
-        """The radio's problems, one sentence each, for the problem sensor."""
+    def problems(self, now: datetime, tz: tzinfo) -> list[str]:
+        """The radio's problems at ``now``, one sentence each, for the problem sensor."""
         found: list[str] = []
         for radiator in self.config.radiators:
             for device in radiator.devices:
                 allocator = self.allocators.get(device.serial)
                 if allocator is not None:
                     found.extend(_problems_of(radiator, device.serial, allocator))
+            silent = self._silence(radiator, now, tz)
+            if silent:
+                found.append(silent)
         return found
+
+    def _silence(self, radiator: Radiator, now: datetime, tz: tzinfo) -> str | None:
+        """An allocator in service that has not been heard for ``SILENCE`` since the
+        subscription began: out of the receiver's range, a version the driver does not handle
+        (wmbusmeters publishes nothing of it), or a serial number that is not the allocator's."""
+        device = radiator.device_on(_local_day(now, tz))
+        if device is None or self.listening_since is None:
+            return None
+        allocator = self.allocators.get(device.serial)
+        since = self.listening_since
+        if allocator is not None and allocator.last_heard is not None:
+            since = max(since, allocator.last_heard)
+        if now - since < SILENCE:
+            return None
+        return (
+            f"{radiator.name}: no telegram of the allocator {device.serial} has arrived since "
+            f"{since.astimezone(tz):%Y-%m-%d %H:%M}: out of the receiver's range, a version of "
+            "the device that wmbusmeters' driver does not handle, or a serial number in "
+            "costs.yaml that is not this allocator's? Enter the readings on the phone or the "
+            "dashboard meanwhile"
+        )
 
 
 def _radio_entries(ledger: Ledger, radiator: str) -> list[Reading]:
@@ -334,7 +445,14 @@ def _problems_of(radiator: Radiator, serial: str, allocator: _Allocator) -> list
     found: list[str] = []
     if allocator.problem is not None:
         reason, when = allocator.problem
-        if allocator.last_good is None or allocator.last_good < when:
+        # An allocator that sends some telegrams plain and the rest encrypted would turn the
+        # problem on and off with each: a plain one within a day of a decoded one is not one.
+        mixed = (
+            reason == NOT_ENCRYPTED
+            and allocator.last_good is not None
+            and when - allocator.last_good < SILENCE
+        )
+        if (allocator.last_good is None or allocator.last_good < when) and not mixed:
             found.append(
                 f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be "
                 f"decrypted: {REASONS[reason]}"
@@ -352,4 +470,6 @@ def _problems_of(radiator: Radiator, serial: str, allocator: _Allocator) -> list
         found.append(allocator.reference)
     if allocator.month:
         found.append(allocator.month)
+    if allocator.stale:
+        found.append(allocator.stale)
     return found
