@@ -480,7 +480,7 @@ added by hand stay, and are reported.
 ```sh
 cd /opt/cave
 sudo -u cave docker compose pull    # fetches the images; about 2 GB the first time
-sudo -u cave ./cave check           # validates compose.yaml and the Home Assistant configuration
+sudo -u cave ./cave check           # validates compose.yaml, the radio settings and Home Assistant's configuration
 sudo -u cave ./cave up              # creates the containers and waits until they are healthy
 sudo -u cave ./cave ps
 ```

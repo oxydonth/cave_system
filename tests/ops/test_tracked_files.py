@@ -100,6 +100,7 @@ def test_wmbusmeters_reads_its_files_read_only_and_publishes_to_the_broker(compo
         "CAVE_MQTT_PASSWORD",
         "CAVE_WMBUS_RECEIVER",
         "CAVE_WMBUS_DEVICE",
+        "CAVE_WMBUS_PPM",
     ):
         assert name in environment[name], name
     assert service["depends_on"]["mosquitto"]["condition"] == "service_healthy"

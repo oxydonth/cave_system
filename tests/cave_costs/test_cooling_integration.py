@@ -487,3 +487,68 @@ async def test_a_part_stopped_by_a_reload_never_overwrites_what_its_successor_ke
     await settle(hass)
     kept = hass_storage["cave_costs.cooling"]["data"]["changes"]
     assert len(kept["bedroom"][ENERGY]) == 3
+
+
+async def test_a_negative_price_is_a_price_and_lowers_the_euros(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A dynamic tariff can briefly show a price below zero: the hours then cost less, and
+    nothing is reported (rule K4 excludes no price)."""
+    freezer.move_to(at(2026, 8, 2, 7, 30))
+    price_state(hass, "0.30")
+    await start(hass, costs(price_entity=PRICE), COOLING_YAML)
+    freezer.move_to(at(2026, 8, 2, 10))
+    price_state(hass, "-0.05")
+    await settle(hass)
+    assert problems(hass) == []
+    freezer.move_to(at(2026, 8, 2, 12, 30))
+    await plant(hass, TODAY)
+    await reload(hass)
+    today = hass.states.get("sensor.cave_costs_bedroom_cooling_today")
+    assert today is not None
+    # 0.9 kWh at 0.30 € and 1.8 kWh at -0.05 €: 0.27 € - 0.09 €.
+    assert today.attributes["euros"] == 0.18
+    assert "not_priced" not in today.attributes
+    assert problems(hass) == []
+
+
+async def test_a_storage_file_of_version_1_keyed_per_room_is_migrated(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """An early build of work package 29 kept the hourly changes per room, under version 1. Its
+    file loads, its hours count as the room's counter's, and it is kept as version 2."""
+    hours = {str(hour_key(at(2026, 8, 2, hour))): [0.9, 1] for hour in (9, 10, 11)}
+    hass_storage["cave_costs.cooling"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": "cave_costs.cooling",
+        "data": {"changes": {"bedroom": hours, "gone": hours}, "price_log": []},
+    }
+    # The database has no statistics: what counts is what the storage kept.
+    await start(hass, costs(), COOLING_YAML)
+    today = hass.states.get("sensor.cave_costs_bedroom_cooling_today")
+    assert today is not None
+    assert float(today.state) == pytest.approx(2.7)
+    kept = hass_storage["cave_costs.cooling"]
+    assert kept["version"] == 2
+    assert kept["data"]["changes"] == {"bedroom": {ENERGY: hours}}
+
+
+async def test_a_storage_file_of_version_1_keyed_per_counter_is_kept_as_it_is(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """The release of work package 29 kept the per-counter layout under version 1."""
+    hours = {str(hour_key(at(2026, 8, 2, hour))): [0.9, 1] for hour in (9, 10, 11)}
+    hass_storage["cave_costs.cooling"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": "cave_costs.cooling",
+        "data": {"changes": {"bedroom": {ENERGY: hours}}, "price_log": []},
+    }
+    await start(hass, costs(), COOLING_YAML)
+    today = hass.states.get("sensor.cave_costs_bedroom_cooling_today")
+    assert today is not None
+    assert float(today.state) == pytest.approx(2.7)
+    kept = hass_storage["cave_costs.cooling"]
+    assert kept["version"] == 2
+    assert kept["data"]["changes"] == {"bedroom": {ENERGY: hours}}
