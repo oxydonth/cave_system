@@ -28,6 +28,7 @@ from tools.render_dashboard import (
     DashboardError,
     build_dashboard,
     check_dashboard,
+    load_cooling,
     load_costs,
     load_home,
     main,
@@ -37,7 +38,16 @@ from tools.render_dashboard import (
 )
 
 GOLDEN = Path(__file__).parent / "golden"
-HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "weather", "insights"]
+HOMES = [
+    "no_rooms",
+    "one_room",
+    "all_optional",
+    "demo_home",
+    "costs",
+    "cooling_costs",
+    "weather",
+    "insights",
+]
 REPO = Path(__file__).parents[2]
 
 # Written out here on purpose, apart from the generator's own allow-list: a card type added to
@@ -64,16 +74,29 @@ BUILT_IN_NAME_ITEMS = {"entity"}
 OWN_NAME = {"type": "entity"}
 
 
+def _optional(home: str, name: str) -> Path | None:
+    path = GOLDEN / home / name
+    return path if path.is_file() else None
+
+
 def rendered(home: str) -> str:
-    """The golden home's dashboard, with its costs view where it has a costs.yaml."""
-    costs = GOLDEN / home / "costs.yaml"
-    return render_file(GOLDEN / home / "heating.yaml", costs if costs.is_file() else None)
+    """The golden home's dashboard, with its costs view where it has a costs.yaml and its
+    cooling where it has a cooling.yaml."""
+    return render_file(
+        GOLDEN / home / "heating.yaml",
+        _optional(home, "costs.yaml"),
+        cooling=_optional(home, "cooling.yaml"),
+    )
 
 
 def built(home: str) -> dict[str, Any]:
-    costs = GOLDEN / home / "costs.yaml"
+    costs, cooling = _optional(home, "costs.yaml"), _optional(home, "cooling.yaml")
     data = load_home(GOLDEN / home / "heating.yaml")
-    return build_dashboard(data, load_costs(costs, data) if costs.is_file() else None)
+    return build_dashboard(
+        data,
+        load_costs(costs, data) if costs else None,
+        cooling=load_cooling(cooling) if cooling else None,
+    )
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:

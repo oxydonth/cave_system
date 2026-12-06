@@ -380,7 +380,7 @@ client's source is the reference, cited by file and function below. Each message
 | Appliance query `A0` | Answered with the message protocol version 3 in the header | client: `message.py` (`MessageQueryAppliance`, `MessageApplianceResponse`) |
 | Status `41 81` (C0) | Power, mode, target with its half degree, fan speed, swings, ECO, sleep, boost, comfort, frost protection, the unit's reading and the outdoor temperature | client: `devices/ac/message.py` (`MessageQuery`, `XC0MessageBody`) |
 | Group queries `41 21 01 4x` (C1) | Groups 0 (times), 1 (compressor, refrigerant circuit, outdoor), 2 (indoor fan), 3 (outdoor fan), 4 (energy and power), 5 (humidity: none), 7 (compressor power); the setting `groups` leaves some unanswered, which costs the client two 5 s timeouts each at every connection | client: `devices/ac/message.py` (`MessageGroupDataQuery`, `XC1MessageBody` and its sub-bodies); the values while the compressor runs: assumed |
-| Power query (group 4) | Total, operating and current energy in 0.01 kWh and the power in 0.1 W, as binary numbers or as BCD (`power_format`): `midea-local` reads binary for the model `00000Q16` and BCD for any other | client: `devices/ac/__init__.py` (`_active_power_analysis_method`), `XC144MessageBody`; which encoding a PortaSplit uses: assumed |
+| Power query (group 4) | Total, operating and current energy in 0.01 kWh (four bytes each) and the power in 0.1 W (three bytes), in one of three formats (`power_format`, below); not answered while the counter is silent | client: `devices/ac/__init__.py` (`_active_power_analysis_method`), `devices/ac/message.py` (`XC144MessageBody`, `PowerFormats`); which format a PortaSplit uses: not known (concept section 15.5) |
 | Capabilities `B5 01 00` | Modes (the B5 mode value of `modes`, or of `capability_modes`), half degrees, the target range in each mode, vertical swing, fan speeds, ECO and the rest | client: `devices/ac/message.py` (`MessageCapabilitiesQuery`, `XB5MessageBody`) |
 | Additional capabilities `B5 01 01 01` | An empty B5 reply | client; assumed |
 | New-protocol query `B1` | The outdoor silent mode (`0x00CD`) and the screen display (`0x0017`); the self-clean query gets an empty reply | client: `NewProtocolQuery`, `SelfCleanQuery`, `XBXMessageBody`; that the models 00000Q11, Q16 and Q18 report the display here: client (`devices/ac/__init__.py`, `_update_capabilities`) |
@@ -410,6 +410,33 @@ The unit itself (`cave_sim.midea.unit.PortaSplit`, settings `UnitSettings`):
   modes the unit has (Midea AC LAN issue 1008).
 - **Energy:** `power_cooling` (900 W) while the compressor runs and `power_fan` (30 W) while the
   unit is on, counted into the energy the power query reports. Assumed figures.
+- **The power query's format** (`power_format`), named as `midea-local`'s `PowerFormats`:
+  `bcd` (format 1: energy and power as BCD, two digits a byte), `binary` (format 12, `BINARY1`:
+  both as binary numbers) or `bcd_energy_binary_power` (format 101). The client does not ask the
+  unit which one it uses; at 15.2.1 it chooses by the model: format 12 for `00000Q16`, `00000Q1B`
+  and `00000Q1F`, format 1 for any other, unless the capabilities report energy statistics
+  (`electricity_capability`, the B5 capability `0x0216`: 2 or 3 BCD, 4 or 5 binary, 0 none),
+  whose BCD flag then wins (`devices/ac/__init__.py`, `_active_power_analysis_method`; the B5
+  values in `devices/ac/message.py`, `B5_ENERGY_STATS_VALUES` and `B5_ENERGY_BCD_VALUES`). It
+  never chooses format 101 by itself. What it decodes from 12.34 kWh and 930 W, recorded by
+  `tests/sim/test_portasplit_client.py`, and through Home Assistant by
+  `tests/devices/test_cooling_costs.py` (`test_cooling_costs_power_formats`, at 100 kWh):
+
+  | The unit's format | Read as format 12 (`00000Q16`) | Read as format 1 (any other model) |
+  |---|---|---|
+  | `binary` | 12.34 kWh, 930 W | 5.32 kWh, 245.4 W |
+  | `bcd` | 46.60 kWh, 3763.2 W | 12.34 kWh, 930 W |
+  | `bcd_energy_binary_power` | 46.60 kWh, 930 W | 12.34 kWh, 245.4 W |
+
+  A counter read in the wrong format still rises, by about 0.6 (binary read as BCD) or 1.6 to
+  2.6 times (BCD read as binary) the true energy, and in steps; only a comparison with a meter
+  shows it (the checklist, `docs/hardware-acceptance.md`, 9.2).
+- **The counter's faults:** `reset_counter(kwh)` starts the reported counter again from a value
+  (0 by default), as after a reset of the unit's memory; `glitch_counter(kwh, seconds)` reports it
+  off by `kwh` for that long, then right again (negative for a dip or a misdecoded drop, positive
+  for a jump; never below zero); `silence_counter(seconds)` leaves the power query unanswered
+  for that long, after which the energy drawn meanwhile shows at once. The energy the unit draws
+  counts on through all of them. Through the control API: `POST /api/portasplit/counter`.
 
 Faults, through the control API or `SimulatedHome`:
 
@@ -467,6 +494,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/portasplit/tank` | `{"full": true}` | Fill the water tank (the unit stops) or empty it |
 | `POST /api/portasplit/power` | `{"on": false}` | Cut the unit's mains, or bring it back |
 | `POST /api/portasplit/network` | `{"network": "silent"}` or `{"refuse_for": 300}` | The unit's Wi-Fi: `online`, `silent` (gone without a word) or `refused` (connections closed and refused); or refuse for that many seconds and then take connections again |
+| `POST /api/portasplit/counter` | `{"action": "reset", "kwh": 0}`, `{"action": "glitch", "kwh": -5, "seconds": 120}` or `{"action": "silent", "seconds": 600}` | The unit's energy counter (above): reset to a value, off by `kwh` for `seconds`, or the power query unanswered for `seconds`. A reset below zero, a glitch without `kwh` and `seconds`, a time that is not positive and an unknown field are refused with 400 |
 | `POST /api/garage/shelly/password` | `{"password": "..."}` | Set the device password, or remove it with `null`; Home Assistant's next call is refused and it asks for the password again |
 
 ### What the control API returns
@@ -545,7 +573,7 @@ a `POST /api/garage/...`:
  "reported_target": 22.0, "fan": "auto", "swing": "off", "preset": "none", "out_silent": false,
  "screen_display": true, "reading": 25.4, "compressor": true, "compressor_mode": "cool",
  "last_stop": null, "tank_full": false, "powered": true, "network": "online", "connections": 1,
- "energy_kwh": 0.31, "power_w": 930.0,
+ "energy_kwh": 0.31, "counter_kwh": 0.31, "counter_silent": false, "power_w": 930.0,
  "commands": [{"time": 1767225660.0, "kind": "set", "fields": {"power": true, "...": "..."}, "lost": false}],
  "settings": {"modes": ["auto", "cool", "dry", "heat"], "capability_modes": null, "half_degree": true,
               "target_range": [16.0, 30.0], "target_handling": "keep", "out_silent": true,
@@ -553,7 +581,8 @@ a `POST /api/garage/...`:
               "lose_quick_commands": false, "quick_window": 2.0, "protection_delay": 180.0,
               "hysteresis": 1.0, "cooling_per_hour": 3.0, "heating_per_hour": 3.0,
               "reading_offset": 0.0, "reading_offset_cooling": -1.0, "power_cooling": 900.0,
-              "power_fan": 30.0, "power_format": "binary", "groups": [0, 1, 2, 3, 4, 5, 7],
+              "power_fan": 30.0, "power_format": "binary", "electricity_capability": null,
+              "groups": [0, 1, 2, 3, 4, 5, 7],
               "hourly_drop": false, "drop_interval": 3600.0, "drop_duration": 60.0},
  "device_id": 150673205697265, "model": "00000Q16", "subtype": 44204}
 ```
@@ -568,7 +597,10 @@ capabilities' half degrees: Home Assistant's step 0.5 or 1), `target_range`, `ta
 `restore`), `tank_full_report` (`off`, `unchanged`), `pushes`, `lose_quick_commands`,
 `quick_window`, `protection_delay`, `hysteresis`, `cooling_per_hour`, `heating_per_hour`,
 `reading_offset`, `reading_offset_cooling`, `power_cooling`, `power_fan`, `power_format`
-(`binary`, `bcd`), `groups`, `hourly_drop`, `drop_interval`, `drop_duration`.
+(`binary`, `bcd`, `bcd_energy_binary_power`), `electricity_capability` (a byte, or `null` to
+leave the capability out, the default), `groups`, `hourly_drop`, `drop_interval`,
+`drop_duration`. `energy_kwh` is what the unit drew since it was created; `counter_kwh` what
+the power query reports (after resets and glitches); `counter_silent` whether it is unanswered.
 
 ### Renamed since the first version of this interface
 

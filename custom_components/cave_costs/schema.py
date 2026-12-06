@@ -10,6 +10,12 @@ binary float nearest to it, so that euros can be summed to the cent (rule K5).
 The rooms a radiator may belong to are the rooms of the applied ``heating.yaml`` (its ``rooms``,
 ``id`` and ``name``, the contract of concept section 5.1) and the rooms the cost configuration
 declares as rooms of its own. Nothing else of the heating's file is read.
+
+The cooling's part (``cooling``, work package 29) names cooled rooms by their ``id`` in the
+cooling's own file (concept section 14.5). That file is applied with the costs by
+``./cave apply`` but is not handed to this validator, so whether each named room is a cooled
+room is checked by the integration against the applied ``cooling.yaml`` when it loads, and a room
+that is not one turns the problem sensor on (``cooling_rooms`` reads that file's ids and names).
 """
 
 from __future__ import annotations
@@ -247,6 +253,59 @@ class Outdoor:
 
 
 @dataclass(frozen=True, slots=True)
+class CoolingRoom:
+    """A cooled room whose unit's electricity is counted (rule K8)."""
+
+    room: str
+    """The ``id`` of a cooled room of ``cooling.yaml``."""
+    energy: str
+    """The unit's energy counter: a ``total_increasing`` sensor in kWh or Wh, Home Assistant's
+    Midea integration's ``total_energy_consumption``, or a metering plug's."""
+    rated_input: Fraction
+    """The unit's rated power input in kW (its rating plate or manual): the bound of rule K8."""
+    outdoor: str | None = None
+    """The outdoor unit's temperature sensor, for the calculator's cooling weight."""
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyPrice:
+    """The electricity price per kWh over a range of days (rule K4)."""
+
+    start: date
+    end: date | None
+    price_per_kwh: Fraction
+
+    def covers(self, day: date) -> bool:
+        return self.start <= day and (self.end is None or day <= self.end)
+
+
+DEFAULT_MARGIN: Final = Fraction(3, 2)
+
+
+@dataclass(frozen=True, slots=True)
+class Cooling:
+    """The cooling's costs: its rooms, the electricity price and the counter's checklist date."""
+
+    rooms: tuple[CoolingRoom, ...]
+    prices: tuple[EnergyPrice, ...] = ()
+    price_entity: str | None = None
+    verified: date | None = None
+    """The day the hardware acceptance checklist compared the counter with a meter: hours from
+    then on are *read*, those before *unverified* (rule K2)."""
+    margin: Fraction = DEFAULT_MARGIN
+
+    @property
+    def priced(self) -> bool:
+        return bool(self.prices) or self.price_entity is not None
+
+    def room(self, room_id: str) -> CoolingRoom | None:
+        for room in self.rooms:
+            if room.room == room_id:
+                return room
+        return None
+
+
+@dataclass(frozen=True, slots=True)
 class Reminder:
     """When the readings are asked for (rule K11): a day of each month, or never."""
 
@@ -277,6 +336,7 @@ class CostsConfig:
     readings_by: str = "notification"
     max_units_per_day: Fraction = DEFAULT_MAX_UNITS_PER_DAY
     radio: Radio | None = None
+    cooling: Cooling | None = None
 
     def radiator(self, radiator_id: str) -> Radiator | None:
         for radiator in self.radiators:
@@ -382,6 +442,11 @@ def heating_rooms(data: object) -> dict[str, str]:
             name = room.get("name")
             rooms[room["id"]] = name.strip() if isinstance(name, str) else room["id"]
     return rooms
+
+
+def cooling_rooms(data: object) -> dict[str, str]:
+    """The cooled rooms of a parsed ``cooling.yaml``: id to name (concept section 14.5)."""
+    return heating_rooms(data)
 
 
 def load_heating_rooms(path: Path) -> dict[str, str]:
@@ -1086,6 +1151,11 @@ _ENTITY_ID: Final = re.compile(r"^(sensor|input_number|number)\.[a-z0-9_]+$")
 _MONTH_VALUE_KEYS: Final = {"mean", "degree_days"}
 _REMINDER_KEYS: Final = {"day", "time"}
 _READINGS_KEYS: Final = {"by", "max_units_per_day"}
+_COOLING_KEYS: Final = {"rooms", "prices", "price_entity", "verified", "margin"}
+_COOLING_ROOM_KEYS: Final = {"room", "energy", "rated_input", "outdoor_temperature"}
+_ENERGY_PRICE_KEYS: Final = {"from", "to", "price_per_kwh"}
+_SENSOR_ID: Final = re.compile(r"^sensor\.[a-z0-9_]+$")
+_MAX_RATED_INPUT: Final = Fraction(20)
 _TOP_KEYS: Final = {
     "version",
     "reference_date",
@@ -1098,6 +1168,7 @@ _TOP_KEYS: Final = {
     "reminder",
     "readings",
     "radio",
+    "cooling",
 }
 _RADIO_KEYS: Final = {"driver"}
 
@@ -1267,6 +1338,186 @@ def _reminder(err: _Collector, value: object) -> Reminder:
     return Reminder(day, at)
 
 
+def _entity(
+    err: _Collector, path: str, value: object, pattern: re.Pattern[str], what: str
+) -> str | None:
+    if not isinstance(value, str) or not pattern.match(value):
+        err.add(path, f"must be the entity ID of {what}, but is {_describe(value)}")
+        return None
+    return value
+
+
+def _cooling_room(err: _Collector, index: int, value: object) -> CoolingRoom | None:
+    path = f"cooling.rooms[{index}]"
+    with err.where(f"cooled room {index + 1} ({path})"):
+        data = _mapping(err, "", value)
+        if data is None:
+            return None
+        _unknown_keys(err, "", data, _COOLING_ROOM_KEYS)
+        room = _id(err, "room", data.get("room")) if _required(err, data, "", "room") else None
+        energy = (
+            _entity(
+                err,
+                "energy",
+                data.get("energy"),
+                _SENSOR_ID,
+                "the unit's energy counter, a sensor such as "
+                "sensor.air_conditioner_total_energy_consumption",
+            )
+            if _required(err, data, "", "energy")
+            else None
+        )
+        rated = (
+            _amount(
+                err,
+                "rated_input",
+                data.get("rated_input"),
+                what="the unit's rated power input in kW, such as 1.5",
+                positive=True,
+            )
+            if _required(err, data, "", "rated_input")
+            else None
+        )
+        if rated is not None and rated > _MAX_RATED_INPUT:
+            err.add(
+                "rated_input",
+                f"must be in kW, at most {_MAX_RATED_INPUT}, but is "
+                f"{_describe(data['rated_input'])} (a value in W? 1500 W is 1.5 kW)",
+            )
+            rated = None
+        outdoor = None
+        if data.get("outdoor_temperature") is not None:
+            outdoor = _entity(
+                err,
+                "outdoor_temperature",
+                data["outdoor_temperature"],
+                _ENTITY_ID,
+                "a sensor, number or input_number entity, such as "
+                "sensor.air_conditioner_outdoor_temperature",
+            )
+        if room is None or energy is None or rated is None:
+            return None
+        return CoolingRoom(room, energy, rated, outdoor)
+
+
+def _energy_price(err: _Collector, index: int, value: object) -> EnergyPrice | None:
+    path = f"cooling.prices[{index}]"
+    with err.where(f"electricity price {index + 1} ({path})"):
+        data = _mapping(err, "", value)
+        if data is None:
+            return None
+        _unknown_keys(err, "", data, _ENERGY_PRICE_KEYS)
+        start = _date(err, "from", data.get("from")) if _required(err, data, "", "from") else None
+        end = _date(err, "to", data["to"]) if data.get("to") is not None else None
+        price = (
+            _amount(
+                err,
+                "price_per_kwh",
+                data.get("price_per_kwh"),
+                what="the electricity price per kWh in euros",
+                positive=True,
+            )
+            if _required(err, data, "", "price_per_kwh")
+            else None
+        )
+        if start is None or price is None:
+            return None
+        if end is not None and end < start:
+            err.add("to", f"{end} is before the range's start {start}")
+            return None
+        return EnergyPrice(start, end, price)
+
+
+def _check_energy_prices(err: _Collector, prices: list[tuple[int, EnergyPrice]]) -> None:
+    ordered = sorted(prices, key=lambda item: item[1].start)
+    for position, (index, price) in enumerate(ordered):
+        if position == 0:
+            continue
+        with err.where(f"electricity price {index + 1} (cooling.prices[{index}])"):
+            previous_index, previous = ordered[position - 1]
+            if previous.end is None or previous.end >= price.start:
+                err.add(
+                    "from",
+                    f"its range overlaps cooling.prices[{previous_index}], which runs "
+                    f"{'without end' if previous.end is None else f'to {previous.end}'}",
+                )
+            elif previous.end + timedelta(days=1) < price.start:
+                err.add(
+                    "from",
+                    f"leaves a gap after cooling.prices[{previous_index}], which ends on "
+                    f"{previous.end}: no price would apply from "
+                    f"{previous.end + timedelta(days=1)} to {price.start - timedelta(days=1)}",
+                )
+
+
+def _cooling(err: _Collector, value: object) -> Cooling | None:
+    data = _mapping(err, "cooling", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "cooling.", data, _COOLING_KEYS)
+    raw_rooms = data.get("rooms")
+    if not isinstance(raw_rooms, list) or not raw_rooms:
+        err.add("cooling.rooms", "must list at least one cooled room with its energy counter")
+        raw_rooms = []
+    rooms: list[CoolingRoom] = []
+    for index, raw in enumerate(raw_rooms):
+        room = _cooling_room(err, index, raw)
+        if room is None:
+            continue
+        if any(other.room == room.room for other in rooms):
+            err.add(f"cooling.rooms[{index}].room", f'"{room.room}" is named twice')
+            continue
+        if any(other.energy == room.energy for other in rooms):
+            err.add(
+                f"cooling.rooms[{index}].energy",
+                f"{room.energy} is already another room's energy counter",
+            )
+            continue
+        rooms.append(room)
+    prices: list[tuple[int, EnergyPrice]] = []
+    for index, raw in enumerate(_list(err, "cooling.prices", data.get("prices"))):
+        price = _energy_price(err, index, raw)
+        if price is not None:
+            prices.append((index, price))
+    _check_energy_prices(err, prices)
+    price_entity = None
+    if data.get("price_entity") is not None:
+        price_entity = _entity(
+            err,
+            "cooling.price_entity",
+            data["price_entity"],
+            _ENTITY_ID,
+            "a sensor, number or input_number entity holding the price per kWh in euros",
+        )
+        if prices:
+            err.add(
+                "cooling.price_entity",
+                "and cooling.prices cannot both be given: the price comes from one of them",
+            )
+    verified = (
+        _date(err, "cooling.verified", data["verified"])
+        if data.get("verified") is not None
+        else None
+    )
+    margin = DEFAULT_MARGIN
+    if data.get("margin") is not None:
+        raw = _number(data["margin"])
+        if raw is None or not 1 <= raw <= 5:
+            err.add(
+                "cooling.margin",
+                f"must be a number from 1 to 5, such as 1.5, but is {_describe(data['margin'])}",
+            )
+        else:
+            margin = raw
+    return Cooling(
+        tuple(rooms),
+        tuple(price for _, price in sorted(prices, key=lambda item: item[1].start)),
+        price_entity,
+        verified,
+        margin,
+    )
+
+
 def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
     """Validate parsed YAML against the heating's rooms. Raises ConfigError on any problem."""
     if data is None:
@@ -1396,6 +1647,7 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
                 max_per_day = bound
 
     radio = _radio(err, data["radio"], radiators) if data.get("radio") is not None else None
+    cooling = _cooling(err, data["cooling"]) if data.get("cooling") is not None else None
 
     if err.errors:
         raise ConfigError(err.errors)
@@ -1418,4 +1670,5 @@ def parse(data: object, heating: Mapping[str, str]) -> CostsConfig:
         readings_by=readings_by,
         max_units_per_day=max_per_day,
         radio=radio,
+        cooling=cooling,
     )

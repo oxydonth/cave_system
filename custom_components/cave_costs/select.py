@@ -9,7 +9,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .calculator import CHANGES
+from .calculator import ALL_CHANGES, CHANGES
 from .entity import CostsEntity, planned_for
 
 if TYPE_CHECKING:
@@ -75,6 +75,11 @@ class CalculatorRoom(CostsEntity, SelectEntity):
         for room in config.rooms if config else ():
             name = room.name if room.name not in names else f"{room.name} ({room.id})"
             names[name] = room.id
+        for room_id, cooled in self.runtime.cooled_names().items():
+            if room_id in names.values():
+                continue
+            name = cooled if cooled not in names else f"{cooled} ({room_id})"
+            names[name] = room_id
         return names
 
     @property
@@ -94,9 +99,12 @@ class CalculatorRoom(CostsEntity, SelectEntity):
 
 
 class CalculatorChange(CostsEntity, SelectEntity):
-    """What the calculator changes: a temperature, the comfort hours or days away."""
+    """What the calculator changes: a temperature, the comfort hours or days away; and, with
+    cooling costs, the cooling target."""
 
-    _attr_options = list(CHANGES)
+    @property
+    def options(self) -> list[str]:
+        return list(ALL_CHANGES if self.runtime.cooled_names() else CHANGES)
 
     @property
     def current_option(self) -> str | None:

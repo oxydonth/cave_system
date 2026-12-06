@@ -10,6 +10,8 @@ DOMAIN: Final = "cave_costs"
 # integration never reads the edited files next to them.
 APPLIED_FILE_PARTS: Final = ("cave", ".applied", "costs.yaml")
 HEATING_APPLIED_PARTS: Final = ("cave", ".applied", "heating.yaml")
+# The applied cooling configuration, whose cooled rooms the cooling's costs name (work package 29).
+COOLING_APPLIED_PARTS: Final = ("cave", ".applied", "cooling.yaml")
 
 # Readings, corrections and what the reminders have asked (K10): the integration's own storage,
 # which every backup contains.

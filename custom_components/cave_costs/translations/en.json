@@ -75,7 +75,8 @@
           "eco_temperature": "Eco temperature (K)",
           "away_temperature": "Away temperature (K)",
           "comfort_hours": "Comfort hours a day (h)",
-          "away_days": "Days away (days)"
+          "away_days": "Days away (days)",
+          "cooling_target": "Cooling target (K)"
         }
       }
     },
@@ -191,6 +192,42 @@
       },
       "calculator": {
         "name": "Calculator: change"
+      },
+      "home_cooling_today": {
+        "name": "Cooling energy today"
+      },
+      "room_cooling_today": {
+        "name": "{room} cooling energy today"
+      },
+      "home_cooling_yesterday": {
+        "name": "Cooling energy yesterday"
+      },
+      "room_cooling_yesterday": {
+        "name": "{room} cooling energy yesterday"
+      },
+      "home_cooling_this_month": {
+        "name": "Cooling energy this month"
+      },
+      "room_cooling_this_month": {
+        "name": "{room} cooling energy this month"
+      },
+      "home_cooling_last_month": {
+        "name": "Cooling energy last month"
+      },
+      "room_cooling_last_month": {
+        "name": "{room} cooling energy last month"
+      },
+      "home_cooling_this_year": {
+        "name": "Cooling energy this year"
+      },
+      "room_cooling_this_year": {
+        "name": "{room} cooling energy this year"
+      },
+      "home_cooling_last_year": {
+        "name": "Cooling energy last year"
+      },
+      "room_cooling_last_year": {
+        "name": "{room} cooling energy last year"
       }
     }
   },
@@ -307,7 +344,7 @@
       "fields": {
         "change": {
           "name": "Change",
-          "description": "comfort_temperature, eco_temperature or away_temperature (in K), comfort_hours (hours a day) or away_days (days)."
+          "description": "comfort_temperature, eco_temperature or away_temperature (in K), comfort_hours (hours a day), away_days (days), or cooling_target (in K, a cooled room's cooling target; with cooling costs)."
         },
         "amount": {
           "name": "Amount",
@@ -315,7 +352,7 @@
         },
         "room": {
           "name": "Room",
-          "description": "A room's id; every room when left out."
+          "description": "A room's id (for cooling_target a cooled room's); every room when left out."
         },
         "from": {
           "name": "From",

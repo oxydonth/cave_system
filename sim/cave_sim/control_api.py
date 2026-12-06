@@ -365,6 +365,19 @@ def create_app(home: SimulatedHome) -> web.Application:
             home.set_portasplit_network(_field(data, "network", str))
         return portasplit_response()
 
+    @routes.post("/api/portasplit/counter")
+    async def portasplit_counter(request: web.Request) -> web.Response:
+        data = await _body(request)
+        unknown = set(data) - {"action", "kwh", "seconds"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        home.portasplit_counter(
+            _field(data, "action", str),
+            kwh=_optional_number(data, "kwh"),
+            seconds=_optional_number(data, "seconds"),
+        )
+        return portasplit_response()
+
     # --- the allocators (work package 30) ---------------------------------------------------
 
     @routes.get("/api/wmbus/rtlwmbus")
