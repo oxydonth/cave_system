@@ -382,7 +382,7 @@ class WindowReminder:
         """W4: ``on`` from ``off``, or from not known when the last available state was ``off``,
         begins a detected opening, unless one of the room's is waiting for its reminder. The
         first state after a start (``previous`` ``None``) begins nothing."""
-        if state is not Contact.OPEN or previous is None or room.id in self.detected:
+        if state is not Contact.OPEN or room.id in self.detected:
             return
         if previous is Contact.CLOSED or (
             previous in (Contact.SILENT, Contact.MISSING) and was_off

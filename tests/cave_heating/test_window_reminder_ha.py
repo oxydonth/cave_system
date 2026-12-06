@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
@@ -360,6 +361,26 @@ async def test_with_detection_one_reminder_asks_and_a_room_sensor_that_warms_vet
     assert len(notes.pushed()) == 1, "0.5 K above its lowest: the window is closed"
 
 
+async def test_a_room_sensor_gone_stale_does_not_veto_the_detections_reminder(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W4a with a sensor that rose 0.5 K and then stopped reporting: stale when the reminder is
+    due, so it says nothing, and the reminder goes out (section 5.4 fails warm)."""
+    home.set(DETECTION, "off")
+    home.set(SENSOR, "18.5", unit_of_measurement="°C")
+    rooms = [
+        room("bathroom", TRV, name="Bad", window_detection=[DETECTION], temperature_sensor=SENSOR)
+    ]
+    cfg = heating(rooms=rooms, reminder={"detection": True})
+    cfg["timing"] = {**TIMING, "sensor_stale": "00:10:00"}
+    await started(home, cfg, closed=())
+    home.set(DETECTION, "on")
+    await home.advance(freezer, 5 * MIN)
+    home.set(SENSOR, "19.0", unit_of_measurement="°C")
+    await home.advance(freezer, 20 * MIN)
+    assert len(notes.pushed()) == 1, "the sensor last reported 15 minutes before: stale"
+
+
 # --- restarts, reloads and the file ---------------------------------------------------------------
 
 
@@ -402,6 +423,30 @@ async def test_a_restart_with_reminders_due_meanwhile_sends_one_at_the_start(
     ]
     await home.advance(freezer, 60 * MIN)
     assert len(notes.pushed()) == 3
+
+
+async def test_nothing_is_sent_before_home_assistant_has_finished_starting(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A detected opening whose reminder fell due while stopped is dropped at the start (W9);
+    before the start nothing is sent at all, not even that one."""
+    home.set(DETECTION, "off")
+    rooms = [room("bathroom", TRV, name="Bad", window_detection=[DETECTION])]
+    await started(home, heating(rooms=rooms, reminder={"detection": True}), closed=())
+    home.set(DETECTION, "on")
+    await home.advance(freezer, 5 * MIN)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    freezer.tick(30 * MIN)
+    hass.set_state(CoreState.not_running)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, 1 * MIN)
+    assert notes.calls == []
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    await home.advance(freezer, 30 * MIN)
+    assert notes.calls == []
 
 
 async def test_a_contact_open_at_a_start_says_since_at_least_the_start(

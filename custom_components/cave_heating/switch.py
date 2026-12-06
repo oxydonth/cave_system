@@ -52,11 +52,6 @@ class WindowReminderSwitch(HomeEntity, SwitchEntity):
         super().__init__(runtime, "switch", WINDOW_REMINDER)
 
     @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.window_reminder is not None
-
-    @property
     def is_on(self) -> bool:
         """Whether the reminder notifies."""
         reminder = self.runtime.window_reminder

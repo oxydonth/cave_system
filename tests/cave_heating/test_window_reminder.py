@@ -796,6 +796,15 @@ def test_a_detected_opening_not_yet_due_keeps_its_lowest_across_a_restart() -> N
     assert home.pushed() == [], "warmer by 0.5 K than the lowest kept from before the restart"
 
 
+def test_a_detected_opening_not_yet_due_is_kept_across_a_restart_and_reminds_at_its_time() -> None:
+    home = detection_home()
+    home.set(DETECTED, "on")
+    home.to(5)
+    home.restart(timedelta(minutes=5), {DETECTED: "off"})
+    home.to(60)
+    assert home.minutes() == [20]
+
+
 def test_the_last_available_state_is_kept_across_a_restart() -> None:
     home = detection_home()
     home.restart(timedelta(minutes=1), {DETECTED: "unavailable"})
@@ -812,6 +821,16 @@ def test_the_switch_and_the_leaving_message_are_kept_across_a_restart() -> None:
     assert home.reminder.switch_on is False
     home.switch(True)
     assert home.pushed(AWAY_KEY) == [], "it was away before the restart"
+
+
+def test_a_home_that_became_away_while_stopped_gets_the_leaving_message_at_the_start() -> None:
+    """Not away when Home Assistant stopped, away when it started: the home became away once,
+    and the leaving message, kept as not yet sent, goes out."""
+    home = opened(Home())
+    home.to(25)
+    home.conditions = replace(home.conditions, away=True)
+    home.restart(timedelta(minutes=5), {BAD: "on"})
+    assert home.pushed(AWAY_KEY) == [(30, "Nobody is home, and a window is open: Bad since 07:12.")]
 
 
 def test_a_reload_keeps_a_staying_rooms_opening_and_removes_the_others() -> None:
@@ -835,6 +854,33 @@ def test_a_reload_keeps_a_staying_rooms_opening_and_removes_the_others() -> None
     assert set(home.reminder.openings) == {"bathroom"}
     home.to(60)
     assert home.minutes() == [50], "the second as before the reload"
+
+
+def test_a_reload_that_leaves_a_room_only_its_detection_ends_its_opening() -> None:
+    """The room still has a source, but no contact: its opening and its notification go (W9)."""
+    both = Room("bathroom", "Bad", windows=(BAD,), window_detection=(DETECTED,))
+    home = opened(Home(both, config=WindowReminderConfig(detection=True)))
+    home.to(25)
+    home.clear()
+    home.rooms = (replace(both, windows=()),)
+    home.reminder.configure(home.config, sources(home.config, home.rooms))
+    home.evaluate()
+    assert home.removed() == [25]
+    assert home.reminder.openings == {}
+    home.to(120)
+    assert home.pushed() == []
+
+
+def test_a_reload_that_drops_a_room_removes_its_detected_reminder_from_the_ui() -> None:
+    home = detection_home()
+    home.set(DETECTED, "on")
+    home.to(25)
+    assert home.minutes() == [20]
+    home.clear()
+    home.rooms = ()
+    home.reminder.configure(home.config, sources(home.config, home.rooms))
+    home.evaluate()
+    assert home.removed() == [25]
 
 
 def test_window_reminder_false_by_a_reload_removes_the_opening_and_its_notification() -> None:
