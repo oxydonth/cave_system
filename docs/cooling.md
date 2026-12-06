@@ -40,13 +40,13 @@ finds it by Midea's discovery [CF], so it belongs in your home network, the one 
 not in the guest network. A change of Wi-Fi network means setting it up again in the app
 [PM 32].
 
-**A fixed address.** The integration connects to the address it stored when the unit was added.
-When it cannot reach the unit at a start, it searches the network for the unit and takes its new
-address [HA-INIT], and a known unit that asks the FRITZ!Box for an address is followed to the new
-one [CF, `async_step_dhcp`]; otherwise it keeps trying the old one
-([concept 14.2](concept.md#142-what-the-system-can-know)). Home Assistant's documentation advises
-a DHCP reservation where its search cannot reach the unit [HA-DOC, Troubleshooting]; a fixed
-address avoids the question. In the FRITZ!Box: **Heimnetz**, **Netzwerk**, the tab **Netzwerkverbindungen**,
+**A fixed address.** The integration connects to the address it stored when the unit was added. When
+it cannot reach the unit at a start, it searches the network for the unit and takes its new address
+[HA-INIT], and a known unit that asks the FRITZ!Box for an address is followed to the new one
+[CF, `async_step_dhcp`]; otherwise it keeps trying the old one
+([concept 14.2](concept.md#142-what-the-system-can-know)). Home Assistant's documentation advises a
+DHCP reservation where its search cannot reach the unit [HA-DOC, Troubleshooting]; a fixed address
+avoids the question. In the FRITZ!Box: **Heimnetz**, **Netzwerk**, the tab **Netzwerkverbindungen**,
 the edit button next to the unit, the tab **Heimnetz**, **IPv4-Adresse dauerhaft zuweisen**, then
 **Übernehmen** [AVM-201]. The unit is the device that appeared when you set it up in the app; its
 name in the box is whatever its Wi-Fi module reports (**not confirmed** which name that is). Note
@@ -64,15 +64,16 @@ and key, then block it and watch it for several days before keeping it so [RP2].
 So: **leave the internet as it is for now**. Midea's app needs it to bind the unit to your account,
 and part 3 needs the unit bound. Block it only after part 3 has succeeded and the checklist's parts
 [9.1 to 9.3](hardware-acceptance.md#9-cooling) went as expected, and then do its part
-[9.4](hardware-acceptance.md#94-the-unit-without-the-internet) over a day. To block it: **Internet**,
-**Filter**, the tab **Kindersicherung**, and **Sperren** next to the unit; the same place unblocks
-it [AVM-8]. Whether the system rides the hourly drop out without a notification is **not
-confirmed**: a drop shorter than two minutes is not noticed at all, a longer one only after about two
-minutes, and a notification comes only after 15 minutes unreachable
-([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner); C8). A unit
-that restarts closes its connection, and then Home Assistant shows it unavailable at once and
-reconnects after 5 seconds or more ([concept 14.2](concept.md#142-what-the-system-can-know)); the
-system then waits two minutes (`confirm_timeout`) before it sends anything (C8).
+[9.4](hardware-acceptance.md#94-the-unit-without-the-internet) over a day. To block it:
+**Internet**, **Filter**, the tab **Kindersicherung**, and **Sperren** next to the unit; the same
+place unblocks it [AVM-8]. Whether the system rides the hourly drop out without a notification is
+**not confirmed**: a drop shorter than two minutes is not noticed at all, a longer one only after
+about two minutes, and a notification comes only after 15 minutes unreachable
+([devices.md](devices.md#midea-portasplit-and-portasplit-cool-air-conditioner); C8). Whether the
+unit closes its connection when it drops off is **not confirmed**; if it does, Home Assistant shows
+it unavailable at once and tries again after 5 seconds, then after longer waits
+([concept 14.2](concept.md#142-what-the-system-can-know)). Either way the system waits two minutes
+(`confirm_timeout`) after the unit is back before it sends anything (C8).
 
 Never forward a port of the FRITZ!Box to the unit: anyone who has its token and key and reaches it
 on the network can control it [RP2].
@@ -84,12 +85,12 @@ offers schedules that "Turn the air conditioner on or off at a specified times" 
 the app and toggled in its **Schedules** menu [MSH 15, 16]. The unit also has a timer of its own
 on the remote and the panel, which switches it on or off after up to 24 hours [PM 31].
 
-**Switch off every schedule of the unit in the app, and do not use the timer.** The system is
-the only scheduler, for the same reason the FRITZ!Box's timetable is kept neutral for the heating
+**Switch off every schedule of the unit in the app, and do not use the timer.** The system is the
+only scheduler, for the same reason the FRITZ!Box's timetable is kept neutral for the heating
 ([pairing.md](pairing.md#give-it-a-timetable-that-changes-nothing)): two schedulers fight. To the
 system, whatever the app's schedule or the timer does is a change at the unit by a person
-([concept 14.2](concept.md#142-what-the-system-can-know)): the system then leaves the unit alone for up
-to six hours (C9), and a schedule that switches the unit off while the system cools also brings
+([concept 14.2](concept.md#142-what-the-system-can-know)): the system then leaves the unit alone for
+up to six hours (C9), and a schedule that switches the unit off while the system cools also brings
 the notification that the unit stopped (C12).
 
 Before part 3, **close the app** on every phone. Home Assistant's documentation says that Midea
@@ -107,8 +108,8 @@ version changes, so that this part is read again.
 
 **To Midea's cloud:** once, your account name and password, a request for the list of your
 account's appliances (for the unit's name and model number), and the unit's appliance ID with the
-request for its token and key [CF, ML]. Home Assistant does not store your
-account or password: they live only while the setup runs [CF].
+request for its token and key [CF, ML]. Home Assistant does not store your account or password:
+they live only while the setup runs [CF].
 
 **In Home Assistant:** the Midea integration's entry holds the unit's name, appliance ID, type,
 protocol, address, port, model, subtype, MAC address and serial number, and its token and
@@ -117,10 +118,10 @@ key [CF, the entry's data]. Home Assistant keeps entries in
 diagnostics download leaves out the token, key, MAC address and serial number [HA-DIAG]; the file
 itself does not.
 
-**The token and key do not expire.** Concept section 14.1 and [RP2] say so. There is no documented way to get them
-from the unit itself [RP2]. Midea may stop issuing them [MAL]. Removing the unit from your Midea
-account, resetting it to factory settings or replacing its Wi-Fi module needs a new token [RP2]:
-do none of these once it works.
+**The token and key do not expire.** Concept section 14.1 and [RP2] say so. There is no documented
+way to get them from the unit itself [RP2]. Midea may stop issuing them [MAL]. Removing the unit
+from your Midea account, resetting it to factory settings or replacing its Wi-Fi module needs a new
+token [RP2]: do none of these once it works.
 
 ### 3.2 Which account
 
@@ -162,8 +163,9 @@ Assistant's integration is **not confirmed**.
    kept [CF, ML]. The entry is created and named as the unit is named in your app [CF, ML]. That
    name makes the entity IDs: a unit called "PortaSplit" in the app becomes `climate.portasplit`
    and `switch.portasplit_outdoor_silent_mode`. (The demo's unit, added by hand, is named "Air
-   Conditioner", which gives `climate.air_conditioner`; [sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids)
-   lists every entity under that name.)
+   Conditioner", which gives `climate.air_conditioner`;
+   [sim/README.md](../sim/README.md#the-demo-home-and-its-entity-ids) lists every entity under
+   that name.)
 
 **What happens when something fails.** The flow's own messages are quoted [CF, CF-STRINGS]:
 
@@ -188,15 +190,16 @@ Assistant's integration is **not confirmed**.
 - "Could not connect with the provided configuration": the unit refused the connection. Close the
   app on every phone (part 2) and try again [HA-DOC, Troubleshooting].
 
-**If no token comes back at all.** This is [concept 14.6, question 1](concept.md#146-what-the-owner-still-decides).
-Check that the **Server** is **SmartHome**, that the account is the one the unit is bound to in
-the app, and try once with **Preset cloud credentials**. A new MSmartHome account with the unit
-added to it again is Midea AC LAN's advice for a migrated account [MAL]; adding the unit again
-resets its Wi-Fi setup [PM 32], and whether it then gets a token from Home Assistant's
-integration is **not confirmed**. If nothing works, the unit cannot be added to Home Assistant's
-integration, and the system cannot cool with it. The remaining way is a board that takes the place
-of the unit's Wi-Fi module, which means opening the unit ([concept 14.1](concept.md#141-hardware-and-path)):
-that is a work package of its own, and the owner decides whether to plan it.
+**If no token comes back at all.** This is
+[concept 14.6, question 1](concept.md#146-what-the-owner-still-decides). Check that the **Server**
+is **SmartHome**, that the account is the one the unit is bound to in the app, and try once with
+**Preset cloud credentials**. A new MSmartHome account with the unit added to it again is Midea AC
+LAN's advice for a migrated account [MAL]; adding the unit again resets its Wi-Fi setup [PM 32], and
+whether it then gets a token from Home Assistant's integration is **not confirmed**. If nothing
+works, the unit cannot be added to Home Assistant's integration, and the system cannot cool with it.
+The remaining way is a board that takes the place of the unit's Wi-Fi module, which means opening
+the unit ([concept 14.1](concept.md#141-hardware-and-path)): that is a work package of its own, and
+the owner decides whether to plan it.
 
 **When it worked:** look at the device's entities: the climate entity with its modes, the
 `switch.…_outdoor_silent_mode`, the indoor temperature and the others. Home Assistant shows the
@@ -205,8 +208,9 @@ outdoor silent switch for every Midea air conditioner, also one that has no outd
 [9.3](hardware-acceptance.md#93-each-rule-once-on-the-real-unit). The PortaSplit has it from a
 firmware of January 2026 on [RP2], which is **not confirmed** for your unit.
 
-**If the address changes.** Should it change although part 1 fixed it, the entry's menu has **Reconfigure**, which
-asks for the new **IP address** and checks that the same unit answers there [CF].
+**If the address changes.** Should it change although part 1 fixed it, the entry's menu has
+**Reconfigure**, which asks for the new **IP address** and checks that the same unit answers there
+[CF].
 
 ### 3.4 The way back without Midea
 
@@ -233,7 +237,8 @@ words, so that the entity IDs are plain: `schedule.bedroom_cooling`, `schedule.b
 Look the IDs up in the helper's settings. Quiet hours outside the cooling schedule do nothing:
 the unit is off then.
 
-**Which temperature decides** (C3, [concept 14.6, question 4](concept.md#146-what-the-owner-still-decides)):
+**Which temperature decides** (C3,
+[concept 14.6, question 4](concept.md#146-what-the-owner-still-decides)):
 
 | Choice | In the file | What it is |
 |---|---|---|
@@ -248,7 +253,8 @@ thermostats has confirmed off (C1). Without it, the whole home's heating has to 
 **Presence.** Cooling uses the heating's presence: the phones listed under `presence` in
 `heating.yaml` ([phone-and-remote.md](phone-and-remote.md#34-tell-the-heating)). Without them the
 home always counts as occupied and cooling ignores presence (C7). Listing them also turns on the
-heating's away setback in winter ([concept 14.6, question 7](concept.md#146-what-the-owner-still-decides)).
+heating's away setback in winter
+([concept 14.6, question 7](concept.md#146-what-the-owner-still-decides)).
 
 **The file.** On the server, as the service user:
 
@@ -284,11 +290,12 @@ sudo -u cave ./cave apply
 ```
 
 `apply` validates the file against `heating.yaml`, names every error by its room and key, and
-changes nothing while it is invalid; then it stores the applied copy, generates the cooling card
-on the heating dashboard and reloads `cave_cooling`
+changes nothing while it is invalid; then it stores the applied copy, generates the cooling card on
+the heating dashboard and reloads `cave_cooling`
 ([README](../custom_components/cave_cooling/README.md#the-file-cavecoolingyaml)). Each room has
-`climate.cave_cooling_bedroom` (its target and its off switch), `sensor.cave_cooling_bedroom_reason`,
-`binary_sensor.cave_cooling_bedroom_problem` and `button.cave_cooling_bedroom_resume`.
+`climate.cave_cooling_bedroom` (its target and its off switch),
+`sensor.cave_cooling_bedroom_reason`, `binary_sensor.cave_cooling_bedroom_problem` and
+`button.cave_cooling_bedroom_resume`.
 
 **What the rules mean at home** ([concept 14.3](concept.md#143-rules)):
 
