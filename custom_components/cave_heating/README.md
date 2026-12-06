@@ -130,6 +130,7 @@ in quotes, or a number of seconds.
 | `presence_unavailable_grace` | 30 min | A presence entity that becomes unavailable keeps its last reading this long. |
 | `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
+| `preheat_check` | 5 min | While a comfort start lies within `max_lead`, the pre-heat looks at the room at least this often, because the room's temperature moves its start; and a pre-heat ends at the latest this long after the comfort start it served. At least 10 seconds. |
 | `insights_day` | 24 h | The insights' day, as `summer_day`: 24 hours is a local calendar day; anything else, at least 30 seconds, days of exactly that length from the Unix epoch. The demo uses an hour. |
 
 ## Turning a dial
@@ -175,7 +176,7 @@ home). Each room is a device in the area named like the room.
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
 | `binary_sensor.cave_<room>_problem` | On when something needs attention. Attribute `thermostats`: thermostat entity ID → `ok`, `pending`, `unresponsive`, `blocked`, `held`, `unavailable` or `missing`. Attribute `messages`: a list of sentences. `held` and `pending` are not problems. |
-| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `away`, `comfort` or `eco`. |
+| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
 | `number.cave_away_temperature` | The setback temperature of the whole home. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. |

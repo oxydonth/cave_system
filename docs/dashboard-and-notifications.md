@@ -18,7 +18,7 @@ The dashboard has two views, **Rooms** and **Maintenance**; with a cost configur
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); and, if `presence` is set in the file, the entities that say who is home |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
-| Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
+| Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the room's pre-heat (only with `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
 
 The comfort, eco and away temperatures are changed here, on the cards, and not in `heating.yaml`
 (concept section 5.1).
@@ -369,6 +369,20 @@ not through these sensors (concept section 5.7, rule S9):
 
 A change of the home mode by hand is not notified. While `script.cave_notify` does not exist, each
 appears as a persistent notification in the UI only.
+
+**The learning pre-heat** (only with `preheat:` in `heating.yaml`) notifies through the same
+script, titled "Heating pre-heat", with the id `cave_heating_preheat`, from `cave_heating` itself
+(concept section 5.9, rule P9):
+
+| When | Message |
+|---|---|
+| A room has learnt, the first time | "Wohnzimmer: pre-heat has learnt the room from 8 warm-ups, about 20 minutes per kelvin. For its usual rise of 2.0 K it starts 65 minutes before the comfort period.", and while `switch.cave_preheat` is off, that it only shows when it would start and how to switch it on |
+| A room becomes doubtful, once per cause | "Wohnzimmer: pre-heat is doubtful (scatter): …", with the cause (its warm-ups scatter, too many did not get warm, its last three pre-heats came late, or it settles too far below its comfort temperature, with how far), and that the room runs its plain schedule meanwhile and goes on learning |
+| It is ready again | "Wohnzimmer: pre-heat is ready again; its warm-ups predict it once more." |
+| A time without heat in the morning first applies to a room, or the time from which the radiators heat moved by 15 minutes or more since the last message | "The radiators give no heat early in the morning, as the pre-heat learnt from the warm-ups; it starts no earlier than the time from which they heat.", then per room "Wohnzimmer: from 05:00" or "now from 04:45 (was 05:00)": one message for every room it concerns |
+
+A single pre-heat, a probe of the time without heat and a step of 5 minutes are not notified. Each
+replaces the one before in the bell.
 
 **The weekly summary of the heating insights** (only with `insights:` in `heating.yaml`, and not
 with `summary: false`) comes from `cave_heating` through the same script, titled "Heating last

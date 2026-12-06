@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -37,7 +38,7 @@ OUTDOOR = "sensor.cave_outdoor_temperature"
 MODE = "select.cave_home_mode"
 NOTHING: dict[str, list[tuple[str, object]]] = {room.id: [] for room in ROOMS}
 HOUR = 60 * MIN
-MET_REQUESTS = 7  # what Met.no is asked from 05:00 to 11:00, with or without pre-heat
+MET_REQUESTS = 6  # Met.no asked every 60 minutes from 05:00 to 10:30: at the start and 5 more
 JANUARY_MEAN = 0.9  # the costs table's long-term mean of January (DWD 1991 to 2020)
 
 
@@ -149,8 +150,10 @@ async def test_an_entry_that_is_not_ready_at_the_start_switches_nothing(
 async def test_the_pre_heat_asks_met_no_nothing_more(
     home: FritzHome, met: MetNo, hass_storage: dict[str, Any], preheat: bool
 ) -> None:
-    """Nothing new leaves the home (concept section 5.9, P12): from 05:00 to 11:00, through the
-    bathroom's pre-heat before 06:00, Met.no is asked exactly as often as without pre-heat."""
+    """Nothing new leaves the home (concept section 5.9, P12): from 05:00 to 10:30, through the
+    bathroom's pre-heat before 06:00, Met.no is asked exactly as often as without pre-heat. The
+    integration asks every 55 to 65 minutes, drawn at random when its entry is set up; here it is
+    60 minutes, so that the count is the same in both runs."""
     reason = f"sensor.cave_{BATHROOM.id}_reason"
     config = with_weather()
     if preheat:
@@ -167,11 +170,12 @@ async def test_the_pre_heat_asks_met_no_nothing_more(
         home.hass.bus.async_listen(EVENT_STATE_CHANGED, record)
         if preheat:
             await seeded(hass_storage, {BATHROOM: learnt(BATHROOM)})(home)
-        await add_entry(home.hass)
+        with patch("homeassistant.components.met.coordinator.randrange", return_value=60):
+            await add_entry(home.hass)
 
     await home.start_home(config=config, before_heating=before, at=(5, 0))
     await home.settle()
-    await home.advance(6 * HOUR)
+    await home.advance(5 * HOUR + 30 * MIN)
     assert ("preheat" in reasons) is preheat
     assert met.seen == [ASKED] * MET_REQUESTS
 

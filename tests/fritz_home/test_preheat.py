@@ -14,6 +14,7 @@ learnt, 19.0 °C and a comfort temperature of 21.0 °C make the living room's le
 from __future__ import annotations
 
 import itertools
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -28,6 +29,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from tests.devices.rig import MIN, SEC
 from tests.fritz_home.preheat_rig import (
     iso,
@@ -535,6 +537,20 @@ async def test_a_restart_during_a_pre_heat_runs_it_on_without_a_command(
     await until(home, local(8, 5))
     assert home.sent(LIVING) == []
     assert home.at(LIVING) == (COMFORT, "comfort", "comfort")
+
+
+async def test_the_diagnostics_hold_the_warm_ups_and_the_pre_heat_that_runs(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """P12: downloaded locally, as the state file keeps them; plain JSON."""
+    await preheating(home, hass_storage, tmp_path)
+    entry = home.hass.config_entries.async_entries(DOMAIN)[0]
+    data = await async_get_config_entry_diagnostics(home.hass, entry)
+    living = data["preheat"]["rooms"][LIVING.id]
+    assert len(living["sample_starts"]) == 8
+    assert living["run"]["comfort_start"] == iso(local(8))
+    assert data["preheat"]["switch"] is True
+    json.dumps(data)
 
 
 async def test_a_reload_without_preheat_removes_its_entities_and_its_decisions(
