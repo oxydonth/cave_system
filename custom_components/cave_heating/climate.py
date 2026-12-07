@@ -104,7 +104,7 @@ class RoomClimate(RoomEntity, ClimateEntity):
 
     @property
     def native_target_temperature(self) -> float | None:
-        """The outcome of rows 4 to 7, also while the radiators are off."""
+        """The outcome of rows 4 to 8, also while the radiators are off."""
         room = self.room
         return room.decision.target if room and room.decision else None
 

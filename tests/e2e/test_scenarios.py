@@ -1171,6 +1171,33 @@ def test_a_window_opened_in_the_living_room_shows_as_minutes_open(home: Home) ->
     home.devices_at("living_room", COMFORT)
 
 
+# ------------------------------------------------------------------------- the learning pre-heat
+# Concept section 5.9 on the demo: every room with a schedule entity learns; none has the 8
+# warm-ups it needs before it acts, so switching the pre-heat on changes no target.
+PREHEAT_SWITCH = "switch.cave_preheat"
+
+
+def test_the_pre_heat_switch_is_turned_on_and_off_by_a_service_call(home: Home) -> None:
+    for room in ("living_room", "bedroom", "bathroom"):
+        shown = home.state(f"sensor.cave_{room}_preheat")
+        assert shown["state"] == "learning", (room, shown)
+        assert shown["attributes"]["samples"] < 8
+    assert home.api.get_state("sensor.cave_hall_preheat") is None, "the hall takes no part"
+    assert home.state(PREHEAT_SWITCH)["state"] == "off", "off when it first appears"
+    home.call("switch", "turn_on", entity_id=PREHEAT_SWITCH)
+    try:
+        home.wait_until(
+            lambda: home.state(PREHEAT_SWITCH)["state"] == "on", "the pre-heat to be on", 10
+        )
+        for room in ("living_room", "bedroom", "bathroom"):
+            assert home.reason(room) != "preheat"
+    finally:
+        home.call("switch", "turn_off", entity_id=PREHEAT_SWITCH)
+    home.wait_until(
+        lambda: home.state(PREHEAT_SWITCH)["state"] == "off", "the pre-heat to be off", 10
+    )
+
+
 # ------------------------------------------------------------------------------------- cooling
 # Concept section 14 and work package 25, on the demo's PortaSplit in the bedroom
 # (sim/demo/cooling.yaml): what the system sends is read where it arrives, in the simulated

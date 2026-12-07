@@ -214,6 +214,17 @@ curl -X POST localhost:8481/api/devices/wohnzimmer_fenster/window -d '{"open": t
 curl -X POST localhost:8481/api/devices/bad_heizung/window-detection -d '{"minutes": 10}'
 ```
 
+### The learning pre-heat
+
+The demo's `heating.yaml` has `preheat: {}` (concept section 5.9), with every default. Each room
+whose schedule is a `schedule` entity (the living room, the bedroom and the bathroom; the hall has
+none) has the line **Pre-heat** on its card, and the home's section the switch **Pre-heat**, off
+when it first appears. A room needs 8 usable warm-ups, each a change from eco to comfort with the
+room at least a kelvin below its comfort temperature, before it is warmed early; the demo's rooms
+do not get there while you watch, so the lines show `Learning`, and switching the pre-heat on
+changes no target. The attribute `warmups` of `sensor.cave_<room>_preheat` (Developer tools,
+States) shows each warm-up the room has recorded and whether it was learnt from or why not.
+
 ### The cooling
 
 The demo applies a cooling configuration of its own, `sim/demo/cooling.yaml`: the bedroom (**Schlafzimmer**) is cooled by the simulated PortaSplit, `climate.air_conditioner`, with the room's sensor deciding and timings in seconds. The heating dashboard has the card **Cooling: Schlafzimmer** ([dashboard-and-notifications.md](dashboard-and-notifications.md)). The room cools only while the heating has its radiator confirmed off (concept section 14.3, rule C1), so switch the home mode to `off` first; until then the card's reason says that the heating is on. Two switches stand in for the schedules a real home would name: `input_boolean.demo_cooling_schedule` ("Demo: cooling schedule") and `input_boolean.demo_quiet_hours` ("Demo: quiet hours"). The first run creates both switched on, so the demo starts in quiet hours; switch the second off for the fan as the air conditioner has it, and the first off to keep the room from cooling.
@@ -233,7 +244,8 @@ The defaults, in hours and minutes, suit real devices; never copy the demo's tim
 
 The pipeline's `e2e` job starts the demo the same way and runs `tests/e2e/test_scenarios.py`
 against it: schedule, window pause, away, boost, the room-sensor feed, a slow FRITZ! thermostat, a
-dial, a thermostat of each family going offline, and the garage door: the first run has set up the
+dial, a thermostat of each family going offline, the pre-heat's switch turned on and off by a
+service call while every room is still learning, and the garage door: the first run has set up the
 Shelly, and an impulse sent through Home Assistant moves the simulated door while the contact
 follows. Each scenario acts through Home Assistant's
 API or the control API, waits for the outcome with a time limit, never for a fixed time, and checks

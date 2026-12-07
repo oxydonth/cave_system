@@ -41,6 +41,12 @@ summer:
 insights:
   summary_time: "08:00"
 
+# The learning pre-heat (concept section 5.9): every room whose schedule is a schedule entity
+# records its warm-ups and shows on sensor.cave_<room>_preheat where the pre-heat stands for it.
+# switch.cave_preheat is off when it first appears, and a room acts only after 8 warm-ups, which
+# takes days, so in the demo it learns and shows. The hall has no schedule and takes no part.
+preheat: {}
+
 defaults:
   comfort_temperature: 21.0
   eco_temperature: 17.5

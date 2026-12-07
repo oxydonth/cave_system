@@ -57,13 +57,31 @@ def test_radiators_off_count_nothing(reason: str | None) -> None:
     assert found.heating_hours(ROOM) == 0
 
 
-@pytest.mark.parametrize("reason", ["comfort", "eco", "away", "boost", "override"])
+@pytest.mark.parametrize("reason", ["comfort", "preheat", "eco", "away", "boost", "override"])
 def test_every_reason_that_wants_the_radiators_on_counts(reason: str) -> None:
     found = Counters()
     found.start([ROOM], T0, outdoor())
     found.observe(ROOM, Observed(reason, 20.0), T0, outdoor())
     found.advance(T0 + timedelta(hours=2), outdoor(5.0))
     assert found.degree_hours(ROOM) == pytest.approx(2 * (20.0 - 5.0))
+    assert found.heating_hours(ROOM) == pytest.approx(2.0)
+
+
+def test_a_pre_heat_counts_at_its_target_beside_the_comfort_period() -> None:
+    """Concept section 5.9: half an hour of pre-heat at the comfort target before the comfort
+    period counts as wanted on, at its target, under its own reason."""
+    found = Counters()
+    found.start([ROOM], T0, outdoor())
+    found.observe(ROOM, Observed("eco", 17.0, 21.0, 17.0, 15.0), T0, outdoor())
+    found.observe(
+        ROOM, Observed("preheat", 21.0, 21.0, 17.0, 15.0), T0 + timedelta(minutes=30), outdoor()
+    )
+    found.observe(ROOM, comfort(), T0 + timedelta(hours=1), outdoor())
+    found.advance(T0 + timedelta(hours=2), outdoor())
+    first = found.hours[ROOM][counters.hour_key(T0)]
+    assert first.on == pytest.approx(1.0)
+    assert first.degree_hours == pytest.approx(0.5 * 16 + 0.5 * 20)
+    assert first.reason_hours("preheat") == (pytest.approx(0.5), pytest.approx(21.0))
     assert found.heating_hours(ROOM) == pytest.approx(2.0)
 
 

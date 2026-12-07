@@ -20,6 +20,7 @@ import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .insights import InsightsConfig
+from .preheat import PreheatConfig, parse_heat_hours
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
 from .window_reminder import OtherRoom, WindowReminderConfig
 
@@ -60,6 +61,9 @@ class Timing:
     outdoor_stale: timedelta = timedelta(hours=3)
     # Concept section 5.8: the length of the insights' day.
     insights_day: timedelta = timedelta(hours=24)
+    # Concept section 5.9: how often the controller evaluates while a comfort start lies within
+    # max_lead (P2).
+    preheat_check: timedelta = timedelta(minutes=5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,8 +97,18 @@ class RoomConfig:
     override_max: timedelta = timedelta(hours=6)
     window_open_delay: timedelta = timedelta(minutes=1)
     window_close_delay: timedelta = timedelta(minutes=2)
+    # Concept section 5.9, P10: False leaves the room out of the pre-heat, True pre-heats one
+    # without a room sensor; None (unset) takes part when its schedule is a schedule entity.
+    preheat: bool | None = None
     # Concept section 5.10: false leaves the room out of the window-open reminder.
     window_reminder: bool = True
+
+    @property
+    def takes_part(self) -> bool:
+        """Whether the room takes part in the pre-heat, once ``preheat:`` is configured (P10):
+        not left out, and with a ``schedule`` entity, which has a comfort start to look ahead
+        to."""
+        return self.preheat is not False and (self.schedule or "").startswith("schedule.")
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the room names, with the field that names it."""
@@ -131,6 +145,8 @@ class HeatingConfig:
     summer: SummerConfig | None = None
     # Concept section 5.8: the heating insights.
     insights: InsightsConfig | None = None
+    # Concept section 5.9: the learning pre-heat.
+    preheat: PreheatConfig | None = None
     # Concept section 5.10: the window-open reminder.
     window_reminder: WindowReminderConfig | None = None
 
@@ -407,6 +423,8 @@ _TIMING_DEFAULTS: Final = Timing()
 _SUMMER_DAY_MIN: Final = timedelta(seconds=30)
 # The timing values that are the length of a day (concept sections 5.7 and 5.8).
 _DAY_LENGTHS: Final = ("summer_day", "insights_day")
+# The shortest preheat_check (concept section 5.9, P2).
+_PREHEAT_CHECK_MIN: Final = timedelta(seconds=10)
 _TIMING_COUNTS: Final = {
     "resend_attempts": 0,
     "command_budget_per_hour": 1,
@@ -452,6 +470,12 @@ def _timing(err: _Collector, value: object) -> Timing:
                     path,
                     f"must be at least {_SUMMER_DAY_MIN.seconds} seconds, but is {_describe(raw)}",
                 )
+            elif name == "preheat_check" and duration is not None and duration < _PREHEAT_CHECK_MIN:
+                err.add(
+                    path,
+                    f"must be at least {_PREHEAT_CHECK_MIN.seconds} seconds, but is "
+                    f"{_describe(raw)}",
+                )
             elif duration is not None:
                 values[name] = duration
     timing = Timing(**values)
@@ -478,6 +502,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "windows",
     "schedule",
     "window_detection",
+    "preheat",
     "window_reminder",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
@@ -492,6 +517,7 @@ _TOP_KEYS: Final = {
     "outdoor_temperature",
     "summer",
     "insights",
+    "preheat",
     "window_reminder",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
@@ -641,6 +667,24 @@ def _room(
                         "insights, so name it in one of the two",
                     )
             optional["window_detection"] = detection
+        if "preheat" in data:
+            if not isinstance(data["preheat"], bool):
+                err.add("preheat", f"must be true or false, but is {_describe(data['preheat'])}")
+            else:
+                optional["preheat"] = data["preheat"]
+                schedule = data.get("schedule")
+                if data["preheat"] and not (
+                    isinstance(schedule, str) and schedule.startswith("schedule.")
+                ):
+                    err.add(
+                        "preheat",
+                        "true needs a schedule that is a schedule entity: pre-heat looks ahead "
+                        "to its next comfort start, which an input_boolean or binary_sensor does "
+                        "not have"
+                        if schedule is not None
+                        else "true needs a schedule: pre-heat looks ahead to the next comfort "
+                        "start of the room's schedule entity",
+                    )
         if "window_reminder" in data:
             if not isinstance(data["window_reminder"], bool):
                 err.add(
@@ -795,6 +839,72 @@ def _insights(err: _Collector, value: object) -> InsightsConfig | None:
         else:
             values["summary_time"] = time(int(match.group(1)), int(match.group(2)))
     return InsightsConfig(**values)
+
+
+_PREHEAT_DURATIONS: Final = {
+    # key: (shortest, longest), concept section 5.9
+    "max_lead": (timedelta(minutes=15), timedelta(hours=4)),
+    "dead_time": (timedelta(0), timedelta(hours=1)),
+    "margin": (timedelta(0), timedelta(hours=1)),
+}
+_PREHEAT_KEYS: Final = {*_PREHEAT_DURATIONS, "min_rise", "min_samples", "heat_hours"}
+
+
+def _span(value: timedelta) -> str:
+    minutes = int(value.total_seconds() // 60)
+    if minutes and minutes % 60 == 0:
+        return f"{minutes // 60} hour{'s' if minutes != 60 else ''}"
+    return f"{minutes} minutes"
+
+
+def _preheat(err: _Collector, value: object) -> PreheatConfig | None:
+    """The ``preheat:`` block (concept section 5.9); an empty mapping means every default."""
+    data = _mapping(err, "preheat", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "preheat.", data, _PREHEAT_KEYS)
+    values: dict[str, Any] = {}
+    for name in sorted(_PREHEAT_DURATIONS.keys() & data.keys()):
+        path = f"preheat.{name}"
+        duration = _duration(err, path, data[name], positive=False)
+        if duration is None:
+            continue
+        low, high = _PREHEAT_DURATIONS[name]
+        if not low <= duration <= high:
+            span = f"up to {_span(high)}" if not low else f"from {_span(low)} to {_span(high)}"
+            err.add(path, f"must be {span}, but is {_describe(data[name])}")
+        else:
+            values[name] = duration
+    if "min_rise" in data:
+        raw = data["min_rise"]
+        if not _finite(raw) or not 0.5 <= raw <= 5:
+            err.add(
+                "preheat.min_rise",
+                f"must be a temperature difference from 0.5 to 5 K, but is {_describe(raw)}",
+            )
+        else:
+            values["min_rise"] = float(raw)
+    if "min_samples" in data:
+        raw = data["min_samples"]
+        if isinstance(raw, bool) or not isinstance(raw, int) or not 3 <= raw <= 30:
+            err.add(
+                "preheat.min_samples",
+                f"must be a whole number from 3 to 30, but is {_describe(raw)}",
+            )
+        else:
+            values["min_samples"] = raw
+    if data.get("heat_hours") is not None:
+        raw = data["heat_hours"]
+        hours = parse_heat_hours(raw) if isinstance(raw, str) else None
+        if hours is None:
+            err.add(
+                "preheat.heat_hours",
+                'must be the local hours the boiler heats, such as "05:00-23:00" (HH:MM-HH:MM, '
+                f"the start before the end), but is {_describe(raw)}",
+            )
+        else:
+            values["heat_hours"] = hours
+    return PreheatConfig(**values)
 
 
 # Concept section 5.10: the window-open reminder's times, from seconds for the demo to 4 hours.
@@ -995,6 +1105,9 @@ def parse(data: object) -> HeatingConfig:
     if data.get("insights") is not None:
         insights = _insights(err, data["insights"])
 
+    preheat: PreheatConfig | None = None
+    if data.get("preheat") is not None:
+        preheat = _preheat(err, data["preheat"])
     window_reminder: WindowReminderConfig | None = None
     other_rooms: list[_OtherRoomAt] = []
     if data.get("window_reminder") is not None:
@@ -1012,14 +1125,22 @@ def parse(data: object) -> HeatingConfig:
             if (
                 room.window_detection
                 and data.get("insights") is None
+                and data.get("preheat") is None
                 and data.get("window_reminder") is None
             ):
                 with err.room(label):
                     err.add(
                         "window_detection",
-                        "is read by the heating insights and the window reminder only, neither "
-                        'of which is configured: add "insights: {}" or "window_reminder: {}", or '
-                        "remove window_detection",
+                        "is read by the heating insights, the pre-heat and the window reminder "
+                        'only, none of which is configured: add "insights: {}", "preheat: {}" or '
+                        '"window_reminder: {}", or remove window_detection',
+                    )
+            if room.preheat is not None and data.get("preheat") is None:
+                with err.room(label):
+                    err.add(
+                        "preheat",
+                        'is a setting of the pre-heat, which is not configured: add "preheat: {}" '
+                        "or remove the room's preheat",
                     )
             if isinstance(raw, dict) and "window_reminder" in raw and window_reminder is None:
                 with err.room(label):
@@ -1042,6 +1163,7 @@ def parse(data: object) -> HeatingConfig:
         outdoor_temperature=outdoor,
         summer=summer,
         insights=insights,
+        preheat=preheat,
         window_reminder=window_reminder,
         **{key: value for key, value in top.items() if value is not None},
     )

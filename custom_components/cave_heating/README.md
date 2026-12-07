@@ -58,11 +58,18 @@ rooms:
     name: Bad
     trvs:
       - entity: climate.bad_heizung
-    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights or window_reminder
+    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights, preheat or window_reminder
     window_reminder: true       # optional; false leaves the room out of the window reminder
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    schedule: schedule.bedroom_heating
+    preheat: false              # optional; this room takes no part in the pre-heat
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
+preheat: {}                     # optional; see "The learning pre-heat" below
 window_reminder: {}             # optional; see "The window-open reminder" below
 timing: {}                      # optional; see below
 ```
@@ -83,7 +90,7 @@ timing: {}                      # optional; see below
 | `trvs[].slow` | `true` for the FRITZ!Box integration, else `false` | Slow thermostats get `confirm_timeout_slow`. |
 | `temperature_sensor`, `humidity_sensor` | none | Without a fresh room sensor (see `sensor_stale`) the room shows the average of its thermostats' readings and the feed stops. |
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
-| `window_detection` | none | Needs `insights` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, and that the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
+| `window_detection` | none | Needs `insights`, `preheat` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, the pre-heat as a window open in a warm-up, and the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
@@ -97,6 +104,14 @@ timing: {}                      # optional; see below
 | `insights` | none | The heating insights (below): per room and day the hours it called for heat and had its windows open, and a weekly summary. Without it none of their entities, view or notification exists. Its keys: |
 | `insights.summary` | `true` | Whether the weekly summary is sent. |
 | `insights.summary_time` | `"08:00"` | When on Monday the summary of the week before is sent, local time, `"HH:MM"` in quotes. |
+| `preheat` | none | The learning pre-heat (below): each room learns how long it takes to warm up and starts that much before its comfort period. Without it none of its entities, recording or notifications exists, and what was stored of it is forgotten. Its keys: |
+| `preheat.max_lead` | `02:00:00` | The earliest a pre-heat starts before the comfort start; from 15 minutes to 4 hours. |
+| `preheat.dead_time` | `00:15:00` | The minutes every warm-up loses before the room's temperature moves (the radio, the valve, the hot water reaching the radiator); up to 1 hour. The same for every room, not learnt. |
+| `preheat.margin` | `00:10:00` | Added to every lead; up to 1 hour. |
+| `preheat.min_rise` | 1.0 | The kelvin a room must be below its reach threshold for a warm-up to count (0.5 to 5); 0.5 K more on the thermostats' reading, which comes in steps of 0.5 K. |
+| `preheat.min_samples` | 8 | Warm-ups a room needs before it is pre-heated; a whole number from 3 to 30. |
+| `preheat.heat_hours` | none | Only when the building's boiler heats at known hours: `"HH:MM-HH:MM"` in quotes, local time, the start before the end, such as `"05:00-23:00"`. No pre-heat starts outside them and a warm-up that begins outside them is not learnt from. Without it the pre-heat learns the boiler's night itself (below), which is what the owner's home does. |
+| `rooms[].preheat` | none | Needs `preheat`. `false` leaves the room out. Unset, a room whose `schedule` is a `schedule` entity takes part and is pre-heated once it has a `temperature_sensor`; one without a room sensor learns and shows, and is pre-heated only with `true`. `true` needs a `schedule` entity. |
 | `window_reminder` | none | The window-open reminder (below): a notification when a window stays open while it is cold. Without it neither its switch nor any reminder exists, and the notification package's "Window left open" is as before. `{}` takes every default. Its keys: |
 | `window_reminder.delay` | `"00:20:00"` | The first reminder comes this long after the window was opened; 10 seconds to 4 hours. |
 | `window_reminder.repeat_every` | `"00:30:00"` | Each next reminder this long after the last one sent; 10 seconds to 4 hours. |
@@ -130,6 +145,7 @@ in quotes, or a number of seconds.
 | `presence_unavailable_grace` | 30 min | A presence entity that becomes unavailable keeps its last reading this long. |
 | `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
+| `preheat_check` | 5 min | While a comfort start lies within `max_lead`, the pre-heat looks at the room at least this often, because the room's temperature moves its start; and a pre-heat ends at the latest this long after the comfort start it served. At least 10 seconds. |
 | `insights_day` | 24 h | The insights' day, as `summer_day`: 24 hours is a local calendar day; anything else, at least 30 seconds, days of exactly that length from the Unix epoch. The demo uses an hour. |
 
 ## Turning a dial
@@ -175,7 +191,7 @@ home). Each room is a device in the area named like the room.
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
 | `binary_sensor.cave_<room>_problem` | On when something needs attention. Attribute `thermostats`: thermostat entity ID → `ok`, `pending`, `unresponsive`, `blocked`, `held`, `unavailable` or `missing`. Attribute `messages`: a list of sentences. `held` and `pending` are not problems. |
-| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `away`, `comfort` or `eco`. |
+| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
 | `number.cave_away_temperature` | The setback temperature of the whole home. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. |
@@ -183,6 +199,8 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
 | `sensor.cave_<room>_heat_call_time` | Only while `insights` is configured. Today's hours during which the room called for heat (device class `duration`, unit `h`, state class `total`, `last_reset` the start of today), to a tenth of an hour; unknown while nothing of today is known. Attributes `unknown_hours` (today's hours not known), `basis` (`thermostat` while a thermostat of the room reports what it does, else `temperature`) and `days` (the last 14 completed days, oldest first: `date`, `hours` or null when nothing of the day is known, `unknown_hours`). Named "Called for heat today" ("Wärme angefordert heute"). |
 | `sensor.cave_<room>_window_open_time` | Only while `insights` is configured and the room has `windows` or `window_detection`. Today's hours with a window open, as above; attribute `sources` (the entities counted) instead of `basis`. Named "Windows open today" ("Fenster offen heute"). |
+| `switch.cave_preheat` | Only while `preheat` is configured. On: a room that has learnt is warmed before its comfort period. Off: the rooms go on learning and their pre-heat sensors show when it would have started, and nothing starts early. Kept across restarts; off the first time it appears. Named "Pre-heat" ("Vorheizen"). |
+| `sensor.cave_<room>_preheat` | Only while `preheat` is configured, for a room that takes part. `learning`, `doubtful`, `waiting`, `planned`, `preheating` or `off`, with the attributes listed below under "The learning pre-heat". Named "Pre-heat" ("Vorheizen"). |
 | `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder and no leaving message. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
@@ -336,6 +354,112 @@ often, not how long. The state is rounded to a tenth of an hour and updated ever
 day's change in the statistics can differ from its figure in `days` by a few minutes; `days` is
 the figure.
 
+## The learning pre-heat
+
+Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisions; in short:
+
+- **What it does** (P1, P2): a room whose schedule is a `schedule` entity is warmed before its
+  comfort period, so that it is warm when the period begins instead of some time after. While it
+  runs, the room's target is its comfort temperature, its preset `comfort` and its reason
+  `preheat`; it sends the same commands the schedule would, only earlier, and nothing more. The
+  lead is `dead_time` plus the room's learnt minutes per kelvin times the kelvin still to go,
+  plus `margin`, and at most `max_lead`; a room already warm gets none. It starts at the first
+  evaluation at or after the comfort start less the lead, and runs until the schedule turns on,
+  or until `preheat_check` after the comfort start at the latest.
+- **What wins over it** (P3): summer, the home mode `away` or `off`, nobody home past the away
+  delay, the room switched off, a boost while it lasts, and an override; one in effect within
+  `max_lead` before a comfort start holds the pre-heat off until that comfort start has passed
+  (choosing `eco` by hand stops one pre-heat), one that ended before then holds nothing.
+  A window pause switches the radiators off as always and ends nothing. A schedule edited so that
+  its next start lies more than `max_lead` ahead ends a pre-heat that runs.
+- **What it learns from** (P4, P5): every warm-up of a room that takes part, from the moment the
+  reason changes from `eco` or `away` to `comfort` or `preheat` until the room's temperature, as
+  `climate.cave_<room>` shows it, reaches its reach threshold, also while
+  `switch.cave_preheat` is off. The reach threshold is 0.2 K below the level the room really
+  settles at in its comfort periods (its reach level, at most 1 K below the comfort
+  temperature), so that a room whose thermostat regulates on its own reading next to the
+  radiator is not judged against a temperature its air never reaches. A warm-up is not learnt
+  from when a window was open in it or in the 30 minutes before, the reason changed, the comfort
+  temperature changed, a thermostat could not follow, the room's temperature was unknown or
+  changed its basis, Home Assistant was stopped, the home mode was not `auto`, or the boiler gave
+  no heat (below); the attribute `warmups` names the cause. A room is ready after `min_samples`
+  usable warm-ups, about two weeks with one comfort start a day, and its rate is the median of
+  them, an odd one left out (P7). It learns live only: the recorder is not read.
+- **What it cannot know.** How a room warms on a cold day against a mild one: the building's
+  boiler sends hotter water when it is cold outside, so the model is one rate per room at every
+  outdoor temperature. Each warm-up records the outdoor mean where `outdoor_temperature` is
+  configured, for a later judgement; nothing uses it. Nor how warm the room's air is in a room
+  without a room sensor: there the thermostats' own reading next to the radiator counts, in
+  steps of 0.5 K, which reaches the comfort temperature before the air does. So such a room
+  learns and shows, and is pre-heated only with `preheat: true` in its entry; without it, it
+  shows `waiting` with `no_room_sensor` when a pre-heat would be due. Adding a
+  `temperature_sensor` forgets its warm-ups, and it learns again on the sensor (P11).
+- **The boiler's night, found by itself** (P6). A boiler with a night setback gives an open
+  valve no heat for a time; nobody has to know when. A warm-up that a pre-heat began early and
+  whose first rise came more than 20 minutes later than the room's usual first rise shows a
+  time without heat: from `max_lead` before the comfort start to when the heat arrived, rounded
+  to 5 minutes, is the room's no-heat time, and later pre-heats start at its end instead of in
+  it. A room has one: a late warm-up at another time of day leaves it alone, and it grows no
+  longer than `max_lead` and 4 hours together. One room's no-heat time is that room's (a stuck
+  valve pin, say); once two rooms have times that overlap, the home has one, which applies to
+  every room, also one that found none. Any room's warm-up
+  that rose in time inside a no-heat time ends it there. Every 14 days a pre-heat starts up to
+  30 minutes before the end to see whether the boiler now starts earlier (a probe; anywhere in
+  a time shorter than that), and while it rises in time it does so again the next morning. The sensor's attributes `no_heat` and
+  `earliest_start` show what it found, and the owner is told when a no-heat time first applies
+  and when the time from which the radiators heat moves by 15 minutes or more. Since pre-heats
+  find it, nothing is found while `switch.cave_preheat` is off. `heat_hours` is only an override
+  for a home that knows its boiler's hours; the owner's does without.
+- **A radiator that is always slow.** A room whose radiator always gets its heat late, at the
+  end of a long pipe, say, learns its usual first rise only from warm-ups begun at the comfort
+  start (or at the end of a no-heat time), never from one begun early in the night. So its slow
+  first rise is its usual one and is not taken for the boiler's night; it needs only a few
+  comfort starts that the schedule began, which the plain schedule brings every day while the
+  room is learning. Once learnt, the usual first rise is kept while too few of the warm-ups the
+  room keeps count for it, so a room pre-heated every morning for months keeps it too.
+- **A test morning, if you want to know the boiler's day.** Not needed, the pre-heat finds it;
+  but to see it at once: set the living room's thermostat to comfort by hand at about 03:00
+  (`climate.cave_living_room`, the override ends by itself after `override_max`), and the next
+  morning find in Home Assistant's history of the room's temperature when it first rose
+  clearly. In the simulator the radiators give heat 12 to 22 minutes before that on a FRITZ!
+  thermostat's reading, as the owner's home showed about 15, and 30 to 43 minutes before on a
+  room sensor's; a real room may differ.
+- **Doubtful** (P8): a room is not pre-heated, and runs its plain schedule while it goes on
+  learning, while its warm-ups scatter too much (`scatter`), more than a third of its last 12
+  did not get warm within 4 hours (`not_reached`), its last three pre-heats each came more than
+  30 minutes late (`late`, cleared after three new usable warm-ups), or it settles more than
+  1 K below its comfort temperature (`low_level`; a FRITZ! thermostat with a room sensor may
+  need its offset set, `docs/bluetooth-sensors.md`, part 6). Each is checked every day.
+- **The sensor** `sensor.cave_<room>_preheat` shows `learning`, `doubtful`, `waiting`
+  (ready, and nothing to do now, or held back, with the cause), `planned` (a comfort start within
+  `max_lead`, with the start the room's temperature now gives), `preheating`, or `off` while the
+  switch is off, with the start it would have taken. Attributes: `basis` (`room_sensor` or
+  `thermostats`), `samples`, `minutes_per_kelvin`, `reach_level`, `no_heat` (each
+  `"HH:MM-HH:MM"`), `earliest_start`, `next_comfort`, `start`, `lead` (minutes), `because`, and
+  `warmups`, the last 14 warm-ups (`start`, `comfort_start`, `reached`, `minutes`, `late` in
+  minutes, negative when early, `outdoor`, `basis`, `result`: `sample`, `outlier`,
+  `not_reached` or the cause it was not learnt from). The recorder keeps neither `lead`,
+  `minutes_per_kelvin` nor `warmups`; the sensor writes a state only when what it shows changes,
+  `lead` aside, and a `start` that alone moves at most once every 5 minutes, so that one comfort
+  start leaves at most 30 states in the recorder.
+- **Notifications** (P9) go through `script.cave_notify`, or as a persistent notification while
+  that script does not exist, titled "Heating pre-heat", with the id `cave_heating_preheat`: once
+  when a room has learnt, with the lead it would take for its usual rise; once when it becomes
+  doubtful, with the cause, also when it is doubtful as soon as it has learnt (then that it has
+  learnt follows once the doubt has gone); once when it is ready again; and the no-heat times above, one message
+  for every room they concern. A single pre-heat and a probe are not notified.
+- **Switching it off** (P10): `switch.cave_preheat` off in the dashboard's header or the app
+  ends a pre-heat that runs and starts none, while the rooms go on learning and showing. It is
+  off the first time it appears, so that what it would do can be watched first. One room is left
+  out with `preheat: false` in its entry: it has no sensor and forgets what it recorded. Without
+  the `preheat` block nothing of it exists, and what it stored is forgotten.
+- **Nothing new leaves the home** (P12): it reads only states Home Assistant holds, asks no
+  forecast and works without the internet and without an outdoor temperature. The warm-ups are in
+  the state file, in every backup and in the integration's diagnostics.
+- **Costs and insights**: an hour of pre-heat counts as wanted on, at its target, in the costs'
+  counters, and as the comfort temperature's hours in the calculator (`docs/costs.md`); the
+  insights count it as calling for heat by the same rule as comfort.
+
 ## The window-open reminder
 
 Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
@@ -429,6 +553,17 @@ shown, the rest serve a summary sent late in its week) and
 the week last summarised, and for the window reminder its switch, each room's opening, the
 reminders sent and the next one's time, each contact's last available state and whether the
 leaving message was sent, stored at the end of each day, every hour, on every change of the
-reminder and when Home Assistant stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
+reminder and when Home Assistant stops. For the pre-heat it keeps each room's warm-ups (the last
+60, none older than a year), its shortfalls, its no-heat time and when it is next probed, its
+usual first rise, whether it is `late`, an override's hold, the notifications already sent,
+`switch.cave_preheat` and a pre-heat that runs, stored when they change and the running day every
+hour: one that ran at a stop runs on after the start, without a command to a thermostat that
+matches, while its comfort start lies ahead; a warm-up that ran at a stop is not learnt from. A
+reload keeps the warm-ups of the rooms that stay, and a room whose `temperature_sensor` or
+thermostats change forgets them. What of the pre-heat's state cannot be read, or cannot be real (a
+moment after the start, a date outside the years 2000 to 2999, a temperature outside −50 to
+100 °C), is left out, and a room whose state cannot be read at all learns again; the heating
+starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule
+(the log names it). Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
 should be.

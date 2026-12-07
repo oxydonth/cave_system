@@ -58,11 +58,15 @@ UNITS_OF_CHANGE: Final = {
     COMFORT_HOURS: "h a day",
     AWAY_DAYS: "days",
 }
-_TEMPERATURE_REASON: Final = {
-    COMFORT_TEMPERATURE: "comfort",
-    ECO_TEMPERATURE: "eco",
-    AWAY_TEMPERATURE: "away",
+_TEMPERATURE_REASONS: Final = {
+    # A pre-heat runs at the comfort target (concept section 5.9), so a changed comfort
+    # temperature changes its hours as it changes the comfort hours.
+    COMFORT_TEMPERATURE: ("comfort", "preheat"),
+    ECO_TEMPERATURE: ("eco",),
+    AWAY_TEMPERATURE: ("away",),
 }
+# The reasons whose hours a day in away spends at the away temperature instead.
+_AWAY_INSTEAD: Final = ("comfort", "preheat", "eco")
 
 MIN_INTERVALS: Final = 3
 MIN_DAYS: Final = 90
@@ -252,8 +256,8 @@ def _day_mean_target(records: Mapping[int, Hour], keys: Sequence[int], reason: s
 def _away_days_change(
     records: Mapping[int, Hour], keys: Sequence[int], amount: float, tz: tzinfo
 ) -> float:
-    """``amount`` days in ``away``: the mean change of a day's degree-hours when its comfort and
-    eco hours are at the away temperature, times the days."""
+    """``amount`` days in ``away``: the mean change of a day's degree-hours when its comfort,
+    pre-heat and eco hours are at the away temperature, times the days."""
     per_day: dict[date, float] = {}
     for key in keys:
         record = records.get(key)
@@ -264,7 +268,7 @@ def _away_days_change(
             continue
         out = record.outdoor
         change = 0.0
-        for reason in ("comfort", "eco"):
+        for reason in _AWAY_INSTEAD:
             hours, target = record.reason_hours(reason)
             if hours and target is not None:
                 change += hours * (_positive(away - out) - _positive(target - out))
@@ -284,8 +288,8 @@ def _changed(
     """The degree-hours over ``keys`` as they were, and with the change."""
     base = sum(_hour_degree_hours(records[k], {}) for k in keys if k in records)
     change = question.change
-    if change in _TEMPERATURE_REASON:
-        shift = {_TEMPERATURE_REASON[change]: question.amount}
+    if change in _TEMPERATURE_REASONS:
+        shift = dict.fromkeys(_TEMPERATURE_REASONS[change], question.amount)
         changed = sum(_hour_degree_hours(records[k], shift) for k in keys if k in records)
         return base, changed
     if change == COMFORT_HOURS:
@@ -300,8 +304,8 @@ def _changes_by_day(
     (rule K4). Days away are the period's mean change of a day, spread evenly over its days."""
     found: dict[date, float] = {}
     change = question.change
-    if change in _TEMPERATURE_REASON:
-        shift = {_TEMPERATURE_REASON[change]: question.amount}
+    if change in _TEMPERATURE_REASONS:
+        shift = dict.fromkeys(_TEMPERATURE_REASONS[change], question.amount)
         for key in keys:
             record = records.get(key)
             if record is not None:

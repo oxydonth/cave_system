@@ -9,9 +9,9 @@ attribute ``temperature`` of ``climate.cave_<room>``) and its schedule temperatu
 time is cut at every full hour into the hour's record.
 
 **The heating weight** of an instant is the room's target minus the outdoor temperature, while
-the reason is one of ``comfort``, ``eco``, ``away``, ``boost`` and ``override`` and only when
-positive; nothing during ``summer``, ``room_off`` and ``window``. Its integral over an hour is the
-hour's degree-hours.
+the reason is one of ``comfort``, ``preheat`` (concept section 5.9: the comfort target, earlier),
+``eco``, ``away``, ``boost`` and ``override`` and only when positive; nothing during ``summer``,
+``room_off`` and ``window``. Its integral over an hour is the hour's degree-hours.
 
 **An hour's record** keeps, besides its degree-hours and the hours wanted on, what the calculator
 needs to compute the hour again with other targets: the hours and the mean target of each reason
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-WANTED_ON: Final = frozenset({"comfort", "eco", "away", "boost", "override"})
+WANTED_ON: Final = frozenset({"comfort", "preheat", "eco", "away", "boost", "override"})
 SETPOINTS: Final = ("comfort", "eco", "away")
 HOUR: Final = timedelta(hours=1)
 

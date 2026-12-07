@@ -213,7 +213,10 @@ system knows, from the heating, when each room's radiators were wanted on and at
 and it takes the outdoor temperature from the table of monthly means (or from your entity, see
 below). From that it counts each room's **degree-hours**: per hour, the target minus the outdoor
 temperature while the radiators are wanted on. The units between two readings are then spread
-over the days in proportion to those degree-hours. The days of an interval add up to what you
+over the days in proportion to those degree-hours. The radiators count as wanted on whenever the
+room's reason wants them on: `comfort`, `eco`, `away`, `boost`, `override` and, with the learning
+pre-heat (concept section 5.9), `preheat`, the hours a room is warmed before its comfort period, at
+its comfort temperature. The days of an interval add up to what you
 read, exactly; after your last reading, each day is estimated from how many units the allocator
 counted per degree-hour so far (its factor), and the next reading replaces that estimate. The
 view's section **Days and weeks** shows today, yesterday, this week and last week per room and
@@ -257,6 +260,11 @@ with readings, 1 July to 30 June), then *Calculate*:
 | Comfort temperature, eco temperature, away temperature | Kelvin; -1 is one degree cooler |
 | Comfort hours a day | Hours; -2 is two comfort hours less a day, at the edges of the comfort time |
 | Days away | Days in `away`, for comparison |
+
+The hours of a pre-heat are the comfort temperature's: a changed comfort temperature changes them
+as it changes the comfort hours, and days away replace them as they replace comfort. Changing the
+comfort hours moves the comfort time's edges and leaves the pre-heat's hours as they were, because
+how early a room would then start is not known in advance.
 
 It answers with the difference to what was read, in units, in percent and, where there is a
 price, in euros of that price's kind (provisional, rough, ...), each with a range. It needs, for

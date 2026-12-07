@@ -3,6 +3,8 @@
 ::
 
     outdoor_temperature: 5.0          # optional, °C
+    heat_hours: "05:00-23:00"         # optional: when the building's boiler heats, local time;
+                                      # outside them an open valve brings no heat (default: always)
     zigbee2mqtt:                      # optional
       passive_timeout_minutes: 1500   # until a silent battery device is unavailable
       device_options: {}              # Zigbee2MQTT's device_options; default: this project's
@@ -88,7 +90,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 
@@ -312,6 +314,16 @@ class HomeSpec:
     outdoor_sensor: OutdoorSensorSpec | None = None
     portasplit: PortaSplitSpec | None = None
     allocators: AllocatorsSpec | None = None
+    heat_hours: tuple[int, int] | None = None
+    """When the building's boiler gives heat, as minutes after local midnight, the start before
+    the end (work package 38); outside them an open valve brings nothing. ``None``: always."""
+
+    def heats(self, moment: datetime) -> bool:
+        """Whether the boiler gives heat at ``moment`` (an aware time, read in its own zone)."""
+        if self.heat_hours is None:
+            return True
+        minute = moment.hour * 60 + moment.minute
+        return self.heat_hours[0] <= minute < self.heat_hours[1]
 
     def devices(self) -> list[tuple[RoomSpec, DeviceSpec]]:
         """Every device with its room."""
@@ -671,6 +683,25 @@ def _parse_allocators(raw: Any) -> AllocatorsSpec:
     return AllocatorsSpec(lists["devices"], lists["neighbours"], interval)
 
 
+def _parse_heat_hours(value: Any) -> tuple[int, int]:
+    """``"HH:MM-HH:MM"`` in local time, the start before the end, as minutes after midnight."""
+    error = HomeError(
+        f'heat_hours: expected "HH:MM-HH:MM" with the start before the end, got {value!r}'
+    )
+    if not isinstance(value, str):
+        raise error
+    match = re.fullmatch(r"\s*(\d\d):(\d\d)\s*-\s*(\d\d):(\d\d)\s*", value)
+    if match is None:
+        raise error
+    start_h, start_m, end_h, end_m = (int(part) for part in match.groups())
+    if start_m > 59 or end_m > 59 or start_h > 23 or end_h > 24 or (end_h == 24 and end_m):
+        raise error
+    start, end = start_h * 60 + start_m, end_h * 60 + end_m
+    if start >= end:
+        raise error
+    return start, end
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
@@ -683,6 +714,7 @@ def parse_home(raw: Any) -> HomeSpec:
         "garage_door",
         "portasplit",
         "allocators",
+        "heat_hours",
     }
     unknown = set(data) - known
     if unknown:
@@ -739,6 +771,9 @@ def parse_home(raw: Any) -> HomeSpec:
         ),
         allocators=(
             _parse_allocators(data["allocators"]) if data.get("allocators") is not None else None
+        ),
+        heat_hours=(
+            _parse_heat_hours(data["heat_hours"]) if data.get("heat_hours") is not None else None
         ),
     )
     _check_unique(home)
