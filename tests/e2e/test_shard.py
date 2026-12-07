@@ -30,7 +30,8 @@ def parts_of(items, parts, weight=lambda _: 1.0, head_start=0.0):
 @pytest.mark.parametrize("parts", [1, 2, 3, 4])
 def test_the_parts_are_every_item_once_in_order(count, parts, weighted, head_start):
     items = list(range(count))
-    times = [random.Random(count).randint(1, 900) if weighted else 1 for _ in items]
+    rng = random.Random(count)
+    times = [rng.randint(1, 900) if weighted else 1 for _ in items]
 
     chosen = parts_of(items, parts, times.__getitem__, head_start)
 
@@ -133,7 +134,9 @@ def pipeline_parts() -> int:
     return len(parts)
 
 
-def test_the_pipelines_parts_collect_every_scenario_once():
+def test_the_pipelines_parts_are_every_scenario_once_split_by_measured_time():
+    """Together every scenario once; and conftest.py splits by ``SECONDS`` with the dashboard's
+    head start, not into every N-th scenario. (One test: each collection is a run of pytest.)"""
     everything = collected(None)
     parts = pipeline_parts()
     chosen = [collected(f"{part}/{parts}") for part in range(1, parts + 1)]
@@ -143,6 +146,20 @@ def test_the_pipelines_parts_collect_every_scenario_once():
     assert sorted(test for kept in chosen for test in kept) == sorted(everything)
     for kept in chosen:
         assert kept == [test for test in everything if test in kept]
+
+    def split(weight, head_start):
+        return [
+            shard.select(everything, f"{part}/{parts}", weight, head_start)[0]
+            for part in range(1, parts + 1)
+        ]
+
+    def measured(test):
+        return shard.seconds(test.split("::", 1)[1])
+
+    assert chosen == split(measured, shard.LAST_PART_HEAD_START)
+    # Both make a difference with today's scenarios, so the assertion above sees either dropped.
+    assert chosen != split(lambda _: 1.0, shard.LAST_PART_HEAD_START)
+    assert chosen != split(measured, 0.0)
 
 
 def test_every_measured_time_names_a_scenario():

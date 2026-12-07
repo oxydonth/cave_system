@@ -187,6 +187,38 @@ def test_dependabot_ignores_every_checked_library(repo_root):
     assert ignored == set(CLIENT_LIBRARIES) | {"pytest-homeassistant", "homeassistant"}
 
 
+def test_dependabot_proposes_every_tool_that_nothing_else_pins(repo_root):
+    """A name of the dev group without an exact pin that the test library does not bring either
+    gets no update unless Dependabot's `allow` names it (pytest-timeout and pytest-cov had none)."""
+    config = yaml.safe_load((repo_root / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    (uv,) = (entry for entry in config["updates"] if entry["package-ecosystem"] == "uv")
+    allowed = {item["dependency-name"] for item in uv["allow"]}
+    lock = {
+        package["name"]: package
+        for package in tomllib.loads((repo_root / "uv.lock").read_text(encoding="utf-8"))["package"]
+    }
+    brought: set[str] = set()
+    pending = ["pytest-homeassistant"]
+    while pending:
+        package = lock[pending.pop()]
+        needed = [*package.get("dependencies", [])]
+        for extra in package.get("optional-dependencies", {}).values():
+            needed += extra
+        for dependency in needed:
+            if dependency["name"] not in brought:
+                brought.add(dependency["name"])
+                pending.append(dependency["name"])
+    project = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    chosen = {
+        re.split(r"[\[=<>~!; ]", requirement, maxsplit=1)[0].lower().replace("_", "-")
+        for requirement in project["dependency-groups"]["dev"]
+        if isinstance(requirement, str) and "==" not in requirement
+    } - brought
+
+    assert {"pytest-cov", "pytest-timeout", "ruff"} <= chosen
+    assert chosen == {name.lower() for name in allowed}
+
+
 def test_the_repository_agrees_with_itself(repo_root):
     # The three places of the Home Assistant version; the client libraries depend on what is
     # installed, which `make versions` covers.

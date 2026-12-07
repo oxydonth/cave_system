@@ -98,6 +98,8 @@ awk '
     block = block $0 "\n"
     if ($0 != "") last = $0
     if ($0 == "Traceback (most recent call last):") tracebacks++
+    # Not covered by counting tracebacks: a cause that was never raised (`raise X from Y()`) has
+    # no traceback of its own, only its last line.
     if (index($0, "During handling of the above exception") > 0) chained++
     if (index($0, "The above exception was the direct cause") > 0) chained++
     if (substr($0, 1, 8) == "  File \"") {

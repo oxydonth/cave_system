@@ -34,13 +34,42 @@ def clock(freezer: FrozenDateTimeFactory) -> FrozenDateTimeFactory:
     return freezer
 
 
+@pytest.fixture
+def expected_errors() -> list[str]:
+    """The errors the test provokes on purpose, as regular expressions for the whole message.
+
+    Empty unless the test adds to it, so a test that provokes nothing allows nothing. A test of
+    a failing notify action adds what that failure logs (``failed_copy`` in helpers.py).
+    """
+    return []
+
+
+@pytest.fixture(autouse=True)
+def no_logged_errors(
+    caplog: pytest.LogCaptureFixture, expected_errors: list[str], hass_fixture_setup: list[bool]
+) -> Iterator[None]:
+    """A test run of the package logs no error, except the ones the test provokes on purpose.
+
+    A template that raises, an action that fails: Home Assistant logs it and carries on, so
+    without this the package could be broken in a way no assertion notices. It looks at what was
+    logged while the fixtures were set up, while the test ran and while the fixtures were torn
+    down (``logged_errors``). ``auto_enable_custom_integrations`` asks for it before ``hass``,
+    so that it is torn down after Home Assistant has stopped and sees what that logs; it fails
+    when Home Assistant was set up before it, which would hide those errors.
+    """
+    assert not hass_fixture_setup, "no_logged_errors must be set up before hass"
+    yield
+    assert unexpected_errors(logged_errors(caplog), expected_errors) == []
+
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(
-    clock: FrozenDateTimeFactory, enable_custom_integrations: None
+    clock: FrozenDateTimeFactory, no_logged_errors: None, enable_custom_integrations: None
 ) -> None:
     """Let every test in this directory load the integrations in this repository.
 
-    It asks for ``clock`` first, so that Home Assistant starts on the frozen clock.
+    It asks for ``clock`` first, so that Home Assistant starts on the frozen clock, and for
+    ``no_logged_errors`` before Home Assistant, so that the check outlasts it.
     """
 
 
@@ -66,27 +95,3 @@ async def home(hass: HomeAssistant) -> FakeHome:
     fake = FakeHome(hass)
     await fake.async_setup()
     return fake
-
-
-@pytest.fixture
-def expected_errors() -> list[str]:
-    """The errors the test provokes on purpose, as regular expressions for the whole message.
-
-    Empty unless the test adds to it, so a test that provokes nothing allows nothing. A test of
-    a failing notify action adds what that failure logs (``failed_copy`` in helpers.py).
-    """
-    return []
-
-
-@pytest.fixture(autouse=True)
-def no_logged_errors(
-    caplog: pytest.LogCaptureFixture, expected_errors: list[str]
-) -> Iterator[None]:
-    """A test run of the package logs no error, except the ones the test provokes on purpose.
-
-    A template that raises, an action that fails: Home Assistant logs it and carries on, so
-    without this the package could be broken in a way no assertion notices. It looks at what was
-    logged while the fixtures were set up and while the test ran (``logged_errors``).
-    """
-    yield
-    assert unexpected_errors(logged_errors(caplog), expected_errors) == []

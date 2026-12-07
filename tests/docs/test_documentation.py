@@ -389,6 +389,24 @@ def test_the_install_guide_quotes_the_bootstraps_last_lines_as_they_are() -> Non
     assert closing.startswith(quoted.group(1))
 
 
+def test_the_guide_says_how_long_bootstrap_can_hold_the_lock() -> None:
+    """docs/operations.md, "Which user": the longest run of `cave bootstrap` at its default
+    timeout, in whole minutes: the waits for the stack before and after and the tool's limit."""
+    from cave_ops.commands import bootstrap as command
+
+    parser = argparse.ArgumentParser()
+    command.add_arguments(parser)
+    timeout = parser.parse_args([]).timeout
+    longest = timeout + (2 * timeout + command.RUN_MARGIN) + timeout
+    guide = (ROOT / "docs" / "operations.md").read_text(encoding="utf-8")
+    said = re.search(
+        r"at most about\s+(\d+)\s+minutes with the default `--timeout` of (\d+) s", guide
+    )
+
+    assert said is not None
+    assert (int(said.group(1)), float(said.group(2))) == (round(longest / 60), timeout)
+
+
 # --- the garage door's guide against cave_garage (work package 23)
 
 GARAGE = ROOT / "custom_components" / "cave_garage"

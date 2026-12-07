@@ -44,6 +44,12 @@ def hass_config_dir(tmp_path: Path) -> str:
 async def test_cave_garage_on_the_demo_home(
     hass: HomeAssistant, simulated_home: Any, freezer: Any, hass_config_dir: str
 ) -> None:
+    """The persistent notifications are set up as Home Assistant always has them (a core
+    integration): on a loaded machine the simulated Shelly's report of its own off can reach Home
+    Assistant only after the fake time has passed the garage's grace for it. The garage then
+    notifies a problem, as it would for a real Shelly that reported its off that late; without
+    the persistent notifications that failed the test with ``ServiceNotFound``."""
+    assert await async_setup_component(hass, "persistent_notification", {})
     sim = await simulated_home(DEMO_HOME)
     door = sim.home.garage_door
     assert door is not None

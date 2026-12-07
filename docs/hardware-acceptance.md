@@ -529,6 +529,7 @@ package for Debian 13 on ARM64.
 | 6.7 The disk over many releases | Stays for your Raspberry Pi. The ARM64 run shows that every image of a release exists for ARM64, so the update's pull finds them. |
 | 6.8 What Docker lists, and what it refuses to remove | Stays for your Raspberry Pi. The ARM64 run asks Docker for each image's processor, but neither lists images with their digests nor tries to remove one, and its Docker is the runner's, not the one `provision-host.sh` installs. |
 | The lock's holder after a reboot | Stays for your Raspberry Pi. |
+| A release whose ARM64 run failed | Stays for your Raspberry Pi. [The ARM64 run](operations.md#the-arm64-run), "A red ARM64 run on `main`", says from reading the code that a Home Assistant image built for x86-64 only changes nothing and is tried again the next night; no run shows it. And it holds only while nothing runs x86-64 programs on the Pi: with an emulator registered (`ls /proc/sys/fs/binfmt_misc/` lists `qemu-x86_64`), Docker would run such an image emulated, slowly, instead of failing. Check that none is registered. |
 | 6.9 The Install button in Home Assistant | Stays for your Raspberry Pi: the path unit and the timer are systemd's, which the ARM64 run does not have. The end-to-end tests that the ARM64 run includes show the entry, an Install that nobody takes, and the check request. |
 
 What stays is below, for your server.
@@ -1073,6 +1074,18 @@ repository or an issue.
 - [ ] **The next day**, each radiator's reading on the costs view has the source *radio* and the
   time of the first telegram after midnight; after the reference date, its reference-date value
   is the one the display shows after **M**.
+
+## The dashboard on your own screens
+
+The browser check of the pipeline looks at the dashboard at one desktop and one phone width,
+and fails only for a card that shows an error; whether a label is cut it cannot judge for your
+screens. On the desktop the labels "Comfort temperature" and "Away temperature" were cut in narrow
+columns, and the tile "Away temperature" on a phone too
+([dashboard-and-notifications.md](dashboard-and-notifications.md) says how rows are named).
+
+- [ ] Open the heating dashboard on your computer and in the phone app, both views. Write down
+  every label that is cut, with the screen (the browser window's width, the phone's model).
+- **Result:** labels cut ______ ; on which screen ______ .
 
 ## The day the first heating bill arrives
 

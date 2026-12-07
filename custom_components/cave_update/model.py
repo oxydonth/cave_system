@@ -606,10 +606,12 @@ def _last_request_text(
 ) -> str | None:
     last, release = files.last, files.release
     withdrawn = max(memory.not_taken.items(), key=lambda item: item[1], default=None)
+    # The server writes its times to the whole second, the withdrawal's has fractions: a request
+    # taken in the same second as the withdrawal is the newer of the two.
     if (
         withdrawn is not None
         and now - withdrawn[1] <= LAST_REQUEST_SHOWN
-        and (last is None or withdrawn[1] > last.taken)
+        and (last is None or _whole_second(withdrawn[1]) > _whole_second(last.taken))
     ):
         what = "Install" if withdrawn[0] == "install" else "Check"
         return f"{what} at {at(withdrawn[1])}: the server did not take the request."
@@ -626,6 +628,10 @@ def _last_request_text(
     if last.kind == "install":
         return _install_text(last, now, when, at)
     return None
+
+
+def _whole_second(moment: datetime) -> datetime:
+    return moment.replace(microsecond=0)
 
 
 def _check_text(last: LastRequest, release: Release | None, now: datetime, when: str) -> str | None:

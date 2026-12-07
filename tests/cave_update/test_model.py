@@ -437,6 +437,34 @@ def test_the_summary_of_a_refusal_and_of_a_request_not_taken() -> None:
     assert text.endswith("Install at 10:01: the server did not take the request.")
 
 
+def test_a_request_taken_in_the_same_second_as_a_withdrawal_is_the_newer() -> None:
+    """The server writes ``taken`` to the whole second; the withdrawal's time has fractions."""
+    withdrawn = NOW + timedelta(microseconds=400_000)
+    memory = model.Memory(not_taken={"check": withdrawn})
+    ended = (NOW + timedelta(seconds=2)).isoformat()
+    same_second = model.Files(
+        release(latest=INSTALLED, auto_update=False),
+        last=last(kind="check", release=None, outcome="checked", newer=False, ended=ended),
+    )
+    assert model.summary(same_second, memory, NOW + timedelta(seconds=3), utc) == (
+        "Manual updates only. Checked at 10:00: no newer release."
+    )
+    before = model.Files(
+        release(latest=INSTALLED, auto_update=False),
+        last=last(
+            kind="check",
+            release=None,
+            outcome="checked",
+            newer=False,
+            taken=(NOW - timedelta(seconds=1)).isoformat(),
+            ended=ended,
+        ),
+    )
+    assert model.summary(before, memory, NOW + timedelta(seconds=3), utc) == (
+        "Manual updates only. Check at 10:00: the server did not take the request."
+    )
+
+
 def test_the_summary_forgets_a_request_older_than_a_day_and_says_the_file_is_old() -> None:
     later = NOW + timedelta(days=1, minutes=1)
     files = model.Files(release(auto_update=False), last=last(outcome="installed"))
