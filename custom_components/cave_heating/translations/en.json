@@ -73,7 +73,8 @@
               "override": "Override",
               "room_off": "Room off",
               "summer": "Summer",
-              "window": "Window open"
+              "window": "Window open",
+              "preheat": "Pre-heat"
             }
           }
         }
@@ -131,7 +132,8 @@
           "override": "Override",
           "room_off": "Room off",
           "summer": "Summer",
-          "window": "Window open"
+          "window": "Window open",
+          "preheat": "Pre-heat"
         }
       },
       "season": {
@@ -191,9 +193,78 @@
             "name": "Days"
           }
         }
+      },
+      "preheat": {
+        "name": "Pre-heat",
+        "state": {
+          "learning": "Learning",
+          "doubtful": "Doubtful",
+          "waiting": "Waiting",
+          "planned": "Planned",
+          "preheating": "Pre-heating",
+          "off": "Off (shows only)"
+        },
+        "state_attributes": {
+          "basis": {
+            "name": "Measured on",
+            "state": {
+              "room_sensor": "Room sensor",
+              "thermostats": "Thermostats"
+            }
+          },
+          "samples": {
+            "name": "Warm-ups used"
+          },
+          "minutes_per_kelvin": {
+            "name": "Minutes per kelvin"
+          },
+          "reach_level": {
+            "name": "Reach level"
+          },
+          "no_heat": {
+            "name": "No heat"
+          },
+          "earliest_start": {
+            "name": "Earliest useful start"
+          },
+          "next_comfort": {
+            "name": "Next comfort start"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "lead": {
+            "name": "Lead"
+          },
+          "because": {
+            "name": "Because",
+            "state": {
+              "scatter": "Warm-ups scatter",
+              "not_reached": "Not reached",
+              "late": "Late",
+              "low_level": "Settles too low",
+              "warm": "Warm already",
+              "away": "Away",
+              "summer": "Summer",
+              "room_off": "Room off",
+              "hand": "Hand change",
+              "heat_hours": "Outside the heat hours",
+              "no_heat": "No heat yet",
+              "no_temperature": "No temperature",
+              "basis": "Other temperature",
+              "no_room_sensor": "No room sensor"
+            }
+          },
+          "warmups": {
+            "name": "Warm-ups"
+          }
+        }
       }
     },
     "switch": {
+      "preheat": {
+        "name": "Pre-heat"
+      },
       "window_reminder": {
         "name": "Window reminder",
         "state_attributes": {

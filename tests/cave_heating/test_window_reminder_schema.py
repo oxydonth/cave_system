@@ -300,9 +300,9 @@ def test_the_room_key_needs_the_block() -> None:
 
 def test_window_detection_needs_the_block_or_insights() -> None:
     assert _errors(room=_room(window_detection=DETECTION)) == [
-        'Room "bathroom" (rooms[0]), field "window_detection": is read by the heating insights '
-        'and the window reminder only, neither of which is configured: add "insights: {}" or '
-        '"window_reminder: {}", or remove window_detection.'
+        'Room "bathroom" (rooms[0]), field "window_detection": is read by the heating insights, '
+        'the pre-heat and the window reminder only, none of which is configured: add "insights: '
+        '{}", "preheat: {}" or "window_reminder: {}", or remove window_detection.'
     ]
 
 

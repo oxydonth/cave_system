@@ -70,6 +70,7 @@ UDP port 6445, whose reply Docker's published UDP port carries back from `127.0.
 
 ```yaml
 outdoor_temperature: 5.0          # optional, °C
+heat_hours: "05:00-23:00"         # optional: the boiler's day, local time; no heat outside it
 fritzbox:
   report_delay: 0                 # seconds until a new setpoint is reported; 0 = at once
   window_target: unchanged        # what <tsoll> shows during window open mode: unchanged or off
@@ -142,6 +143,13 @@ allocators:                       # optional: heat cost allocators received by r
 ```
 
 `outdoor_sensor: null`, or no key, means no outdoor sensor; `outdoor_sensor: {}` one named `Outdoor`.
+
+`heat_hours` (work package 38, for the learning pre-heat of concept section 5.9) is the building's
+boiler's day, `"HH:MM-HH:MM"` in quotes, the start before the end, in the time zone the simulator
+runs in (`TZ`, Europe/Berlin without it): outside it an open valve gives a room no heat, as
+the owner's home showed with no rise of its thermostats' readings between about 23:00 and 05:00.
+Left out, the boiler heats around the clock, as before. `"5:00-23:00"`, an end before the start
+or anything else is refused with the key's name.
 
 A FRITZ!Smart Control 440 reads its room's temperature and humidity; a FRITZ!Smart Control 350 is
 the window it sits on, which the control API opens and closes (`window`), as for a SNZB-04P. Both
@@ -1026,3 +1034,22 @@ the room's and the thermostat's temperatures and the real outdoor temperature. A
 `units_per_heat` units per K·h; `display()` is what its display shows. The tests of
 `custom_components/cave_costs` (`tests/cave_costs/seasons.py`) read it monthly like a flat and
 compare the estimate with the truth. Every figure is invented.
+
+**Rooms side by side, minute by minute** (`MinuteHome`, work package 38). The learning pre-heat's
+tests (`tests/cave_heating/preheat_season.py`) need a warm-up timed to the minute and the rooms of
+one home under one boiler, so `MinuteHome(MinuteSpec(...))` runs several rooms through the same
+weather in steps of one minute, its target set from outside a minute at a time (`want`), and says
+when each room really got warm. It adds what real valves and the owner's home have, each an
+assumption, marked as such in the code: a valve controller with integral action (`IntegralValve`:
+a proportional band of 1 K and an integral time of 40 minutes, with anti-windup), so that the
+reading it regulates on reaches its target; a radiator that starts to warm 8 minutes after its
+valve opens and follows with a time constant of 12 minutes (`DelayedRadiator`); a FRITZ!
+thermostat that has a new target 3 minutes after it was sent; a thermostat that regulates on its
+own reading next to the radiator (`regulates_on: reading`, the bias of 2 K times the radiator's
+warmth, reported in steps of 0.5 K) or on the room sensor (`air`, reported in 0.1 K); a boiler
+with no heat outside `heat_hours` (05:00 to 23:00 unless set); and, on chosen mornings, a radiator
+that gives no heat until a given time (`no_heat_until`, as with a stuck valve pin). Together these
+make a FRITZ! thermostat's reading first rise 12 to 22 minutes after the boiler starts, as the
+owner saw about 15, and the room sensor's 30 to 43 minutes after it
+(`tests/sim/test_preheat_simulator.py`). None of it changes `simulate` or the costs' seasons. The
+room model of the running simulator gains only the boiler's day, from `heat_hours` above.

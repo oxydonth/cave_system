@@ -9,7 +9,7 @@ the simulators are steered.
 import dataclasses
 import os
 from collections.abc import Callable
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, Final, Literal, cast, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -114,6 +114,7 @@ class SimulatedHome:
         self.rooms: dict[str, Room] = {}
         self.devices: dict[str, Device] = {}
         loaded: dict[str, fixtures.Fixture] = {}
+        zone = tz or local_zone()
         for room_spec in spec.rooms:
             room = Room(
                 room_spec.room_id,
@@ -122,6 +123,9 @@ class SimulatedHome:
                 room_spec.humidity,
                 room_spec.parameters,
             )
+            if spec.heat_hours is not None:
+                # The building's boiler day (work package 38): no heat outside it.
+                room.heat_available = lambda: spec.heats(datetime.fromtimestamp(clock.now(), zone))
             self.rooms[room.room_id] = room
             room_devices: list[Device] = []
             for device_spec in room_spec.devices:
@@ -190,7 +194,7 @@ class SimulatedHome:
         if (allocators := spec.allocators) is not None:
             self.allocators = TelegramSource(
                 clock,
-                tz or local_zone(),
+                zone,
                 list(allocators.devices),
                 list(allocators.neighbours),
                 interval=allocators.interval,

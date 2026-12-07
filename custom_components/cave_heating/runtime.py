@@ -19,7 +19,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -111,6 +111,7 @@ from .logic import (
     sensor_fresh,
     someone_home,
 )
+from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
 from .summer import (
     DayClock,
@@ -144,12 +145,15 @@ _LAST_SEEN_UNIQUE_ID: Final = re.compile(r"(0x[0-9a-f]{16})_last_seen_(.+)")
 # key -> the configuration that makes it exist. The key is the entity's unique ID after home_.
 OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
+# Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
+PREHEAT: Final = "preheat"
 # Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
 WINDOW_REMINDER: Final = "window_reminder"
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
+    PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
 }
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
@@ -160,6 +164,15 @@ FORECAST_TIMEOUT: Final = 10.0
 INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
 # After the insights failed, none of their moments is due again before this long.
 INSIGHTS_RETRY: Final = timedelta(minutes=5)
+# How often the pre-heat's running day is stored at the latest (concept section 5.9, P11); what
+# it has to keep at once is stored at the next evaluation.
+PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
+# After the pre-heat failed to say when it is due next, it is asked again this much later.
+PREHEAT_RETRY: Final = timedelta(minutes=5)
+# Thermostat states in which a warm-up is no sample (concept section 5.9, P5, ``thermostat``).
+_PREHEAT_SPOILING: Final = frozenset(
+    {Status.UNRESPONSIVE, Status.BLOCKED, Status.HELD, Status.UNAVAILABLE, Status.MISSING}
+)
 
 
 def applied_file_path(hass: HomeAssistant) -> Path:
@@ -272,6 +285,8 @@ class RoomRuntime:
 
 
 def _datetime(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else None
     if not isinstance(value, str):
         return None
     try:
@@ -363,6 +378,20 @@ class HeatingRuntime:
         self._insights_retry: datetime | None = None  # after a failure, not before
         self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
         self.insight_entities: set[tuple[str, str]] = set()
+        # Concept section 5.9: the learning pre-heat. As the insights, what the state file holds
+        # of it is taken at checkpoints (P11), and kept as stored until a valid file says whether
+        # pre-heat is wanted (P10).
+        self.preheat: Preheat | None = None
+        stored_preheat = stored.get("preheat")
+        self._preheat_saved: Mapping[str, Any] | None = (
+            stored_preheat if isinstance(stored_preheat, Mapping) else None
+        )
+        self._preheat_restore = self._preheat_saved
+        self._preheat_checkpoint: datetime | None = None
+        self._preheat_mark: tuple[Any, ...] | None = None
+        self._preheat_day: date | None = None
+        self._preheat_adders: list[Callable[[set[str]], None]] = []
+        self.preheat_sensors: set[str] = set()  # the rooms whose pre-heat sensor was added
         # Concept section 5.10: the window-open reminder. What the state file holds of it is kept
         # as stored until a valid file says whether the reminder is wanted (W9).
         self.window_reminder: WindowReminder | None = None
@@ -517,6 +546,7 @@ class HeatingRuntime:
         timing = config.timing
         self._configure_outdoor(config, now)
         self._configure_insights(config, now)
+        self._configure_preheat(config, now)
         self._configure_reminder(config)
 
         rooms: dict[str, RoomRuntime] = {}
@@ -555,6 +585,10 @@ class HeatingRuntime:
             figures = self.wanted_insight_entities() - self.insight_entities
             for insight_adder in self._insight_adders:
                 insight_adder(figures)
+        if self._preheat_adders:
+            preheat_rooms = self.wanted_preheat_sensors() - self.preheat_sensors
+            for preheat_adder in self._preheat_adders:
+                preheat_adder(preheat_rooms)
         if self._running:
             self._subscribe()
             self._read_all(now)
@@ -615,6 +649,84 @@ class HeatingRuntime:
             old.configure(keys)
         self._checkpoint_insights(now)
 
+    def _configure_preheat(self, config: HeatingConfig, now: datetime) -> None:
+        """The pre-heat (concept section 5.9), kept across a reload (P11).
+
+        Without ``preheat`` nothing of it exists and what was stored is forgotten (P10). A room
+        takes part unless it has ``preheat: false`` or no ``schedule`` entity; one whose
+        temperature sensor or thermostats changed starts learning anew. The first time, what was
+        stored before a restart is continued.
+        """
+        if config.preheat is None:
+            self.preheat = None
+            self._preheat_saved = None
+            self._preheat_restore = None
+            self._preheat_checkpoint = None
+            self._preheat_mark = None
+            return
+        setups = {
+            room.id: RoomSetup(
+                name=room.name,
+                basis=Basis.ROOM_SENSOR if room.temperature_sensor else Basis.THERMOSTATS,
+                acts=bool(room.temperature_sensor) or room.preheat is True,
+                identity=(room.temperature_sensor or "", *sorted(trv.entity for trv in room.trvs)),
+            )
+            for room in config.rooms
+            if room.takes_part
+        }
+        zone = dt_util.get_default_time_zone()
+        check = config.timing.preheat_check
+        if self.preheat is None:
+            self.preheat = Preheat(config.preheat, zone, check)
+            self.preheat.configure(config.preheat, setups)
+            if self._preheat_restore is not None:
+                try:
+                    self.preheat.restore(self._preheat_restore, now)
+                except Exception:  # the heating starts; the rooms learn again
+                    _LOGGER.exception("The stored pre-heat could not be read; it learns again")
+                    self.preheat = Preheat(config.preheat, zone, check)
+                    self.preheat.configure(config.preheat, setups)
+                self._preheat_restore = None
+        else:
+            self.preheat.zone = zone
+            self.preheat.configure(config.preheat, setups, check)
+        self._checkpoint_preheat(now)
+
+    def _checkpoint_preheat(self, now: datetime) -> None:
+        """Take the pre-heat's state for the state file (P11). When that fails, the state file
+        keeps what it had and the next try is at the next checkpoint."""
+        if self.preheat is None:
+            return
+        try:
+            saved, mark = self.preheat.to_dict(), self.preheat.mark()
+        except Exception:  # the heating goes on
+            _LOGGER.exception("Taking the pre-heat's state for the state file failed")
+        else:
+            self._preheat_saved = saved
+            self._preheat_mark = mark
+        self._preheat_checkpoint = now
+
+    def _stop_preheat(self, now: datetime) -> None:
+        """Home Assistant stops: the warm-ups that run are discarded as ``stopped`` (P11)."""
+        if self.preheat is None:
+            return
+        try:
+            self.preheat.stop(now)
+        except Exception:  # the rest of the stop goes on
+            _LOGGER.exception("Stopping the pre-heat failed")
+        self._checkpoint_preheat(now)
+
+    def wanted_preheat_sensors(self) -> set[str]:
+        """The rooms whose ``sensor.cave_<room>_preheat`` the configuration in effect asks for."""
+        if self.preheat is None:
+            return set()
+        return {room_id for room_id in self.preheat.rooms if room_id in self.rooms}
+
+    @callback
+    def register_preheat_adder(self, adder: Callable[[set[str]], None]) -> None:
+        """The sensor platform adds the pre-heat sensors that a reload asks for through this."""
+        self._preheat_adders.append(adder)
+
     def _configure_reminder(self, config: HeatingConfig) -> None:
         """The window-open reminder (concept section 5.10, W9), kept across a reload.
 
@@ -668,6 +780,8 @@ class HeatingRuntime:
             wanted.add(OUTDOOR_TEMPERATURE)
         if self.config.summer is not None:
             wanted.add(SEASON)
+        if self.config.preheat is not None:
+            wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
         return wanted
@@ -683,7 +797,8 @@ class HeatingRuntime:
 
         Only called while a valid file is in effect, so a broken file never removes a room.
         Removing a device removes its entities too. The home's entities of concept sections 5.7
-        and 5.10 are removed when the file no longer asks for them.
+        and 5.9, the insights' and the pre-heat's sensors and the home's switch of section 5.10
+        are removed when the file no longer asks for them.
         """
         entities = er.async_get(self.hass)
         for key, domain in HOME_EXTRA_DOMAINS.items():
@@ -703,6 +818,13 @@ class HeatingRuntime:
                 if entity_id is not None:
                     entities.async_remove(entity_id)
         self.insight_entities &= figures
+        preheat_rooms = self.wanted_preheat_sensors()
+        for room_id in self.rooms.keys() - preheat_rooms:
+            unique_id = f"{room_id}_{PREHEAT}"
+            entity_id = entities.async_get_entity_id("sensor", DOMAIN, unique_id)
+            if entity_id is not None:
+                entities.async_remove(entity_id)
+        self.preheat_sensors &= preheat_rooms
         registry = dr.async_get(self.hass)
         wanted = {f"{ROOM_DEVICE_PREFIX}{room_id}": room for room_id, room in self.rooms.items()}
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
@@ -765,6 +887,7 @@ class HeatingRuntime:
         if self.insights is not None:
             self.insights.stop(now)
             self._checkpoint_insights(now)
+        self._stop_preheat(now)
         self._save_if_changed()
 
     @callback
@@ -790,6 +913,7 @@ class HeatingRuntime:
             if self.insights is not None:
                 self.insights.stop(now)
                 self._checkpoint_insights(now)
+            self._stop_preheat(now)
         self._running = False
         self._unsubscribe()
         if self._unsub_stop is not None:
@@ -1169,6 +1293,7 @@ class HeatingRuntime:
             away=away,
             schedule_is_on=schedule_on(schedule.state if schedule else None),
             away_temperature=self.away_temperature,
+            preheat=self._plan_preheat(room, now, away, schedule),
         )
 
     def _someone_home(self, now: datetime) -> bool:
@@ -1184,6 +1309,8 @@ class HeatingRuntime:
             self.outdoor = None
         self.away.update(self._someone_home(now), now)
         away = self._is_away(now)
+        if self.preheat is not None:
+            self.preheat.started = self._started
         for room in self.rooms.values():
             try:
                 self._evaluate_room(room, now, away)
@@ -1201,6 +1328,10 @@ class HeatingRuntime:
         else:
             self._insights_retry = None
         try:
+            self._step_preheat(now)
+        except Exception:  # the pre-heat must not stop the heating
+            _LOGGER.exception("The pre-heat failed")
+        try:
             self._step_reminder(now, away)
         except Exception:  # the reminder must not stop the heating
             _LOGGER.exception("The window-open reminder failed")
@@ -1208,6 +1339,14 @@ class HeatingRuntime:
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)
         room.state.expire(now)
+        # The room's temperature before the decision: the pre-heat's lead depends on it (5.9).
+        sensor = self._sensor_value(room, now)
+        readings = [
+            driver.report.current
+            for driver in room.drivers
+            if driver.available and driver.report and driver.report.current is not None
+        ]
+        room.temperature, room.sensor_fresh = room_temperature(sensor, readings)
         decision = self._decide(room, now, away)
         if room.settle is not None and now >= room.settle.due:
             self._finish_settle(room, decision, now, away)
@@ -1221,14 +1360,8 @@ class HeatingRuntime:
             driver.set_want(want, now)
             if (command := driver.tick(now, may_send=may_send)) is not None:
                 self._send(driver, command)
+        self._observe_preheat(room, now, decision)
 
-        sensor = self._sensor_value(room, now)
-        readings = [
-            driver.report.current
-            for driver in room.drivers
-            if driver.available and driver.report and driver.report.current is not None
-        ]
-        room.temperature, room.sensor_fresh = room_temperature(sensor, readings)
         room.humidity = self._number_state(room.config.humidity_sensor)
         # What the available thermostats say they do. A FRITZ! thermostat says nothing (the box
         # does not report whether the valve is open). The room heats if one says it heats; it is
@@ -1251,6 +1384,122 @@ class HeatingRuntime:
                 del room.settings_due[entity_id]
                 self._write_settings(room, room.thermostats[entity_id], now)
         self._write_pending_settings(room, now)
+
+    # --- Concept section 5.9: the learning pre-heat ----------------------------------------------
+
+    def _preheat_basis(self, room: RoomRuntime) -> Basis | None:
+        """The basis of the temperature the room shows (P4)."""
+        if room.temperature is None:
+            return None
+        return Basis.ROOM_SENSOR if room.sensor_fresh else Basis.THERMOSTATS
+
+    def _plan_preheat(
+        self, room: RoomRuntime, now: datetime, away: bool, schedule: State | None
+    ) -> bool:
+        """Whether pre-heat runs for the room now (P2, P3): the schedule's state and its
+        ``next_event`` as they are now, never from the recorder. A failing pre-heat leaves the
+        room on its plain schedule."""
+        preheat = self.preheat
+        if preheat is None or room.config.id not in preheat.rooms:
+            return False
+        try:
+            return preheat.plan(
+                room.config.id,
+                now,
+                Situation(
+                    schedule=schedule.state if schedule else None,
+                    next_comfort=_datetime(schedule.attributes.get("next_event"))
+                    if schedule
+                    else None,
+                    temperature=room.temperature,
+                    basis=self._preheat_basis(room),
+                    comfort=room.state.comfort,
+                    summer=self.home_mode is HomeMode.OFF,
+                    away=away,
+                    room_off=room.state.mode is RoomMode.OFF,
+                    override=isinstance(room.state.hand, Override),
+                ),
+            )
+        except Exception:  # the room runs its plain schedule
+            _LOGGER.exception("The pre-heat of room %s failed", room.config.id)
+            return False
+
+    def _observe_preheat(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
+        """Feed what the room does after its decision to its warm-ups (P4, P5). Nothing is
+        recorded before Home Assistant has finished starting."""
+        preheat = self.preheat
+        if preheat is None or room.config.id not in preheat.rooms or not self._started:
+            return
+        sources = room.config.windows + room.config.window_detection
+        window_open = room.windows.paused or any(
+            (state := self.hass.states.get(entity_id)) is not None and state.state == "on"
+            for entity_id in sources
+        )
+        statuses = [driver.status(now) for driver in room.drivers]
+        schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
+        try:
+            preheat.observe(
+                room.config.id,
+                now,
+                Observation(
+                    reason=decision.reason.value,
+                    temperature=room.temperature,
+                    basis=self._preheat_basis(room),
+                    comfort=room.state.comfort,
+                    window_open=window_open,
+                    thermostats_ok=not any(status in _PREHEAT_SPOILING for status in statuses),
+                    confirmed=decision.heating
+                    and all(
+                        status is Status.OK and driver.matches()
+                        for status, driver in zip(statuses, room.drivers, strict=True)
+                    ),
+                    home_mode=self.home_mode.value,
+                    outdoor=self.outdoor,
+                    schedule_on=schedule is not None and schedule.state == "on",
+                ),
+            )
+        except Exception:  # the heating goes on
+            _LOGGER.exception("Recording the pre-heat of room %s failed", room.config.id)
+
+    def _step_preheat(self, now: datetime) -> None:
+        """Every day P8's check; what the pre-heat tells (P9); its checkpoints (P11)."""
+        preheat = self.preheat
+        if preheat is None or not self._started:
+            return
+        today = now.astimezone(preheat.zone).date()
+        if today != self._preheat_day:
+            self._preheat_day = today
+            preheat.day_check(now)
+        for note in preheat.take_notifications():
+            self._notify(note)
+        checkpoint = self._preheat_checkpoint
+        if (
+            checkpoint is None
+            or now >= checkpoint + PREHEAT_CHECKPOINT
+            or preheat.mark() != self._preheat_mark
+        ):
+            self._checkpoint_preheat(now)
+
+    def preheat_shown(self, room_id: str) -> tuple[str, dict[str, Any]] | None:
+        """``sensor.cave_<room>_preheat``: its state and attributes (P9)."""
+        preheat = self.preheat
+        if preheat is None or room_id not in preheat.rooms:
+            return None
+        try:
+            return preheat.rooms[room_id].plan.state.value, preheat.attributes(
+                room_id, dt_util.utcnow()
+            )
+        except Exception:  # the sensor shows unknown; the heating and other entities go on
+            _LOGGER.exception("Showing the pre-heat of room %s failed", room_id)
+            return None
+
+    @callback
+    def set_preheat_switch(self, on: bool) -> None:
+        """``switch.cave_preheat``: off ends every pre-heat that runs (P10)."""
+        if self.preheat is None:
+            return
+        self.preheat.set_switch(on)
+        self._evaluate()
 
     # --- Concept section 5.8: the heating insights ---------------------------------------------
 
@@ -1840,6 +2089,16 @@ class HeatingRuntime:
                 moments.append(due)
             retry = self._insights_retry
             deadlines.extend(moments if retry is None else (max(m, retry) for m in moments))
+        if self.preheat is not None and self._started:
+            try:
+                moment = self.preheat.next_deadline(now)
+            except Exception:  # the timer must still be armed for everything else
+                _LOGGER.exception("The pre-heat's next moment failed")
+                moment = now + PREHEAT_RETRY
+            if moment is not None:
+                deadlines.append(moment)
+            if self._preheat_checkpoint is not None:
+                deadlines.append(self._preheat_checkpoint + PREHEAT_CHECKPOINT)
         reminder = self.window_reminder if self._started else None
         if reminder is not None and (reminder_due := reminder.next_deadline(now)) is not None:
             deadlines.append(reminder_due)
@@ -1920,6 +2179,8 @@ class HeatingRuntime:
             data["summer_day"] = self._stored_day
         if self._insights_saved is not None:
             data["insights"] = self._insights_saved
+        if self._preheat_saved is not None:
+            data["preheat"] = self._preheat_saved
         if self.window_reminder is not None:
             data[WINDOW_REMINDER] = self.window_reminder.to_dict()
         elif self._reminder_stored is not None:
@@ -2219,6 +2480,7 @@ class HeatingRuntime:
             "outdoor_temperature": self.outdoor,
             "summer": stored["summer"],
             "summer_day": stored.get("summer_day"),
+            "preheat": None if self.preheat is None else self.preheat.to_dict(),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
