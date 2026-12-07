@@ -26,9 +26,9 @@ VARIABLE = "CAVE_E2E_SHARD"
 # the list of durations at the end of each part's job log (pytest --durations), rounded; for a
 # scenario whose time varies, about the mean (the summer mode's depend on where in a demo day
 # they start, the room model takes a step a minute). Measured in December 2026, in the runs
-# 47671592913, 47686013230, 47694059536 and 47695692932. A name missing here, or a time that no
-# longer fits, only unbalances the parts; tests/e2e/test_shard.py fails for a name that is no
-# scenario.
+# 47671592913, 47686013230, 47694059536 and 47695692932, and the pre-heat's in 47720504523. A
+# name missing here, or a time that no longer fits, only unbalances the parts;
+# tests/e2e/test_shard.py fails for a name that is no scenario.
 SECONDS: Final[dict[str, float]] = {
     "test_the_demo_starts_with_both_families_under_control": 5,
     "test_schedule_moves_rooms_between_comfort_and_eco": 3,
@@ -63,6 +63,7 @@ SECONDS: Final[dict[str, float]] = {
     "test_a_window_opened_in_the_living_room_shows_as_minutes_open": 196,
     "test_the_demos_air_conditioner_is_cooled_by_the_rules": 268,
     "test_a_restart_of_home_assistant_sends_nothing_to_a_cooling_unit": 61,
+    "test_the_pre_heat_switch_is_turned_on_and_off_by_a_service_call": 1,
 }
 # A scenario not measured yet: about what a scenario that waits for a rule's time takes.
 DEFAULT_SECONDS: Final = 30.0
