@@ -11,6 +11,8 @@ it gets back through ``script.cave_notify`` and removes the ones whose text is `
 * :class:`WindowReminder` follows the openings from contacts (W2, W3), the detected openings (W4,
   W4a), what holds a reminder back (W5), the leaving message (W6), the reminders shown again
   after a start (W7), and what a restart and a reload keep (W9); the texts and ids are W8's.
+* The buttons of a reminder from contacts on the phone, and what a press of one does (W12):
+  :func:`button_action` names them, :meth:`WindowReminder.press` carries a press out.
 
 It sends no command and changes no room, mode or schedule (W11): all it returns is messages.
 """
@@ -39,6 +41,17 @@ ASK: Final = (
 )
 CLOSE: Final = "Close it once the room is aired."
 LAST: Final = "This is the last reminder until it has been closed."
+
+# W12: the buttons of a reminder from contacts, and their action identifiers on the phone,
+# ``<kind>:<room id>|<opening>``, the opening being its start in whole seconds since the epoch. The
+# prefix keeps another app's actions apart; the opening keeps a press of an earlier opening's
+# button from acting on a later one.
+ACTION_PREFIX: Final = "CAVE_HEATING_WINDOW_"
+SNOOZE_ACTION: Final = f"{ACTION_PREFIX}SNOOZE"
+STOP_ACTION: Final = f"{ACTION_PREFIX}STOP"
+SNOOZE_TITLE: Final = "Remind me in 15 min"
+STOP_TITLE: Final = "Stop reminding"
+SNOOZE: Final = timedelta(minutes=15)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +126,24 @@ def room_key(room_id: str) -> str:
     return f"{ROOM_KEY_PREFIX}{room_id}"
 
 
+def opening_id(start: datetime) -> str:
+    """W12: an opening as its buttons name it, its start in whole seconds since the epoch."""
+    return str(int(start.timestamp()))
+
+
+def button_action(kind: str, room_id: str, start: datetime) -> str:
+    """W12: the action identifier of a button of the room's opening that began at ``start``."""
+    return f"{kind}:{room_id}|{opening_id(start)}"
+
+
+@dataclass(frozen=True, slots=True)
+class Button:
+    """A button of a notification on the phone (W12): what a press sends back, and its label."""
+
+    action: str
+    title: str
+
+
 @dataclass(frozen=True, slots=True)
 class Message:
     """A notification to send, or with ``message`` ``None`` to remove from the UI."""
@@ -121,6 +152,7 @@ class Message:
     title: str
     message: str | None
     copy: bool = True  # False: in the UI only, nothing pushed (W7)
+    buttons: tuple[Button, ...] = ()  # W12; only the phone app shows them
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +175,8 @@ class Opening:
     at_start: bool = False  # begun at a start, its real start not known (W9)
     sent: int = 0  # reminders sent; only these count
     text: str | None = None  # the last reminder's text, shown again after a start (W7)
+    snoozed: bool = False  # W12: "Remind me in 15 min" was pressed; ``due`` is that time
+    stopped: bool = False  # W12: "Stop reminding" was pressed; no more reminders
 
 
 @dataclass(slots=True)
@@ -261,6 +295,8 @@ class WindowReminder:
                     "at_start": opening.at_start,
                     "sent": opening.sent,
                     "text": opening.text,
+                    "snoozed": opening.snoozed,
+                    "stopped": opening.stopped,
                 }
                 for room_id, opening in self.openings.items()
             },
@@ -309,6 +345,8 @@ class WindowReminder:
                 at_start=raw.get("at_start") is True,
                 sent=sent,
                 text=text if isinstance(text, str) else None,
+                snoozed=raw.get("snoozed") is True,
+                stopped=raw.get("stopped") is True,
             )
         detected = data.get("detected")
         for room_id, raw in (detected if isinstance(detected, Mapping) else {}).items():
@@ -424,16 +462,25 @@ class WindowReminder:
         for room_id, opening in self.openings.items():
             room = self.rooms[room_id]
             if (
-                opening.sent >= most
+                not self._pending(opening)
                 or now < opening.due
                 or not self._open(room)
                 or self.held(room, conditions)
             ):
                 continue
             opening.sent += 1
+            opening.snoozed = False
             opening.due = now + self.config.repeat_every
-            opening.text = self._told(room, opening, now, conditions, last=opening.sent == most)
-            self._outbox.append(Message(room_key(room_id), TITLE, opening.text))
+            last = opening.sent >= most
+            opening.text = self._told(room, opening, now, conditions, last=last)
+            self._outbox.append(
+                Message(
+                    room_key(room_id),
+                    TITLE,
+                    opening.text,
+                    buttons=self._buttons(room_id, opening, last=last),
+                )
+            )
         self._leaving(conditions)
         return self._drain()
 
@@ -478,12 +525,52 @@ class WindowReminder:
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When a reminder falls due next without new input."""
-        most = 1 + self.config.repeats
-        moments = [opening.due for opening in self.openings.values() if opening.sent < most] + [
+        moments = [opening.due for opening in self.openings.values() if self._pending(opening)] + [
             detected.start + self.config.delay for detected in self.detected.values()
         ]
         future = [moment for moment in moments if moment > now]
         return min(future) if future else None
+
+    def _pending(self, opening: Opening) -> bool:
+        """Whether the opening has a reminder to come: W3's count not reached, or one asked for
+        with "Remind me in 15 min", and not stopped with "Stop reminding" (W12)."""
+        return not opening.stopped and (opening.sent < 1 + self.config.repeats or opening.snoozed)
+
+    # --- The buttons on the phone (W12) --------------------------------------------------------
+
+    @staticmethod
+    def _buttons(room_id: str, opening: Opening, *, last: bool) -> tuple[Button, ...]:
+        """A reminder from contacts offers "Remind me in 15 min" and, unless it is the last,
+        "Stop reminding"; after the last there is nothing left to stop."""
+        snooze = Button(button_action(SNOOZE_ACTION, room_id, opening.start), SNOOZE_TITLE)
+        if last:
+            return (snooze,)
+        return (snooze, Button(button_action(STOP_ACTION, room_id, opening.start), STOP_TITLE))
+
+    def press(self, action: str, now: datetime) -> bool:
+        """A button pressed on the phone (W12); whether it changed anything.
+
+        "Remind me in 15 min" makes the opening's next reminder due ``SNOOZE`` after the press,
+        also after its last one, which it then follows with one more; "Stop reminding" sends
+        none more for this opening. The later press wins. An action of another app, of a room
+        the reminder does not cover, or of an opening that has ended (closed, or closed and
+        opened again since) does nothing.
+        """
+        kind, separator, rest = action.partition(":")
+        room_id, bar, opened = rest.partition("|")
+        if not separator or not bar or kind not in (SNOOZE_ACTION, STOP_ACTION):
+            return False
+        opening = self.openings.get(room_id)
+        if opening is None or opening_id(opening.start) != opened:
+            return False
+        if kind == SNOOZE_ACTION:
+            opening.due = now + SNOOZE
+            opening.snoozed = True
+            opening.stopped = False
+        else:
+            opening.stopped = True
+            opening.snoozed = False
+        return True
 
     # --- The texts (W8) ------------------------------------------------------------------------
 

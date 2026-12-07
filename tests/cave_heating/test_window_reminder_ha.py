@@ -43,6 +43,22 @@ MAIN_FIRST = (
     "aired."
 )
 OTHER = {"id": "main_bathroom", "name": "Badezimmer", "windows": [MAIN]}
+# The opening that begins at START, as its buttons name it (W12): seconds since the epoch.
+OPENING = str(int(START.timestamp()))
+
+
+def buttons(
+    room_id: str = "bathroom", opening: str = OPENING, *, last: bool = False
+) -> list[dict[str, str]]:
+    """The buttons of a reminder from contacts, as cave_heating hands them to the script."""
+    snooze = {
+        "action": f"CAVE_HEATING_WINDOW_SNOOZE:{room_id}|{opening}",
+        "title": "Remind me in 15 min",
+    }
+    stop = {"action": f"CAVE_HEATING_WINDOW_STOP:{room_id}|{opening}", "title": "Stop reminding"}
+    return [snooze] if last else [snooze, stop]
+
+
 TIMING = {"debounce": 0}
 
 
@@ -517,6 +533,7 @@ async def test_the_start_of_home_assistant_shows_the_last_again_and_sends_what_f
             "message": "Bad: a window has been open for 1 hour and 6 minutes, since 07:12. Close "
             "it once the room is aired.",
             "notification_id": "cave_heating_window_bathroom",
+            "actions": buttons(),
         },
     ]
 
@@ -588,3 +605,134 @@ async def test_a_reload_keeps_a_staying_rooms_opening(
     assert len(notes.pushed()) == 1, "the next was due 30 minutes after the first"
     await home.advance(freezer, 30 * MIN)
     assert len(notes.pushed()) == 3
+
+
+# --- W12: the buttons on the phone ----------------------------------------------------------------
+
+
+def press(hass: HomeAssistant, action: str, **data: Any) -> None:
+    """A button pressed on the Home Assistant phone app: the event it fires."""
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action, **data})
+
+
+async def test_each_reminder_carries_its_buttons_to_the_script(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 100 * MIN)
+    assert [data["actions"] for data in notes.sent()] == [
+        buttons(),
+        buttons(),
+        buttons(last=True),
+    ]
+
+
+async def test_remind_me_in_15_min_pressed_on_the_phone(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    press(hass, buttons()[0]["action"], tag="anything", message=FIRST)  # Android adds its data
+    await home.settle()
+    await home.advance(freezer, 14 * MIN)
+    assert notes.pushed() == [FIRST]
+    await home.advance(freezer, 1 * MIN)
+    assert notes.pushed()[1:] == [
+        "Bad: a window has been open for 36 minutes, since 07:12. Close it once the room is aired."
+    ]
+
+
+async def test_stop_reminding_pressed_on_the_phone(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    press(hass, buttons()[1]["action"])
+    await home.advance(freezer, 120 * MIN)
+    assert notes.pushed() == [FIRST]
+    home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.dismissed() == ["cave_heating_window_bathroom"], "closing removes it as before"
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "CAVE_COSTS_LATER:bathroom|2026-12",
+        "URI",
+        f"CAVE_HEATING_WINDOW_STOP:bathroom|{int(START.timestamp()) - 60}",
+        None,
+    ],
+)
+async def test_another_action_changes_nothing(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    action: str | None,
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    data = {} if action is None else {"action": action}
+    hass.bus.async_fire("mobile_app_notification_action", data)
+    await home.advance(freezer, 100 * MIN)
+    assert len(notes.pushed()) == 3
+
+
+async def test_a_press_after_the_closing_without_the_block_or_unloaded_does_no_harm(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    home.set(CONTACT, "off")
+    await home.settle()
+    press(hass, buttons()[0]["action"])
+    await home.settle()
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 19 * MIN)
+    assert len(notes.pushed()) == 1, "the next opening's first is not brought forward"
+    await home.advance(freezer, 2 * MIN)
+    assert len(notes.pushed()) == 2
+    await home.reload(config(room("bathroom", TRV, name="Bad", windows=[CONTACT]), timing=TIMING))
+    press(hass, buttons()[1]["action"])
+    await home.settle()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    press(hass, buttons()[1]["action"])
+    await home.settle()
+    assert len(notes.pushed()) == 2
+
+
+async def test_remind_me_in_15_min_is_kept_across_a_restart(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    press(hass, buttons()[0]["action"])
+    await home.settle()
+    await restart(hass, freezer, 5 * MIN)
+    await home.advance(freezer, 9 * MIN)
+    assert notes.pushed() == [FIRST]
+    await home.advance(freezer, 1 * MIN)
+    assert len(notes.pushed()) == 2, "15 minutes after the press, not 30 after the reminder"
+
+
+async def test_stop_reminding_is_kept_across_a_restart(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 21 * MIN)
+    press(hass, buttons()[1]["action"])
+    await home.settle()
+    await restart(hass, freezer, 5 * MIN)
+    await home.advance(freezer, 120 * MIN)
+    assert notes.pushed() == [FIRST]
+    stored = home.runtime().diagnostics()["window_reminder"]["openings"]["bathroom"]
+    assert stored["stopped"] is True
