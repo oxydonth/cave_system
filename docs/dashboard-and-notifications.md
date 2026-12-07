@@ -15,6 +15,7 @@ The dashboard has two views, **Rooms** and **Maintenance**; with a cost configur
 
 | Section | Cards |
 |---|---|
+| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and, if `presence` is set in the file, the entities that say who is home |
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); and, if `presence` is set in the file, the entities that say who is home |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
@@ -37,6 +38,18 @@ other tiles are (below). A tap on either opens Home Assistant's dialog with its 
 season changes the home mode by itself only as rule S5 says; a change on the home mode's tile is a
 hand change (rule S6).
 
+**The learning pre-heat.** With `preheat:` in `heating.yaml` (also `preheat: {}`; concept
+section 5.9) the home's section has, after the outdoor temperature and the season and before "Who
+is home", a tile of `switch.cave_preheat` ("Pre-heat"): on, a room that has learnt is warmed
+before its comfort period; off, the rooms go on learning and show when they would have started,
+and nothing starts early. It is off the first time it appears. Each room that takes part has the
+line of `sensor.cave_<room>_preheat` right under its reason: `Learning`, `Doubtful`, `Waiting`,
+`Planned`, `Pre-heating` or `Off (shows only)`; a tap on it opens its dialog, whose attributes
+say why (`because`), when it starts or would start (`start`), the minutes per kelvin it learnt,
+the times without heat it found (`no_heat`, `earliest_start`) and its last warm-ups
+(`custom_components/cave_heating/README.md`, "The learning pre-heat"). A room with
+`preheat: false`, or whose schedule is not a `schedule` entity, has no line. Without the key there
+is neither the tile nor a line, so a home without it has the dashboard it had before.
 **The window reminder's switch.** With `window_reminder` in `heating.yaml` (also
 `window_reminder: {}`; concept section 5.10) the home's section has, after the outdoor temperature
 and the season and before "Who is home", a tile of `switch.cave_window_reminder`, named by the

@@ -189,6 +189,8 @@ class Home:
     """Whether the summer mode is configured (``summer:``, possibly empty)."""
     insights: bool = False
     """Whether the heating insights are configured (``insights:``, possibly empty)."""
+    preheat: bool = False
+    """Whether the learning pre-heat is configured (``preheat:``, possibly empty)."""
     window_reminder: bool = False
     """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
 
@@ -271,6 +273,17 @@ def parse_home(data: Any) -> Home:
     insights = data.get("insights")
     if insights is not None and not isinstance(insights, Mapping):
         raise DashboardError("insights: expected a mapping of the insights' settings, or {}")
+    preheat = data.get("preheat")
+    if preheat is not None and not isinstance(preheat, Mapping):
+        raise DashboardError("preheat: expected a mapping of the pre-heat's settings, or {}")
+    if preheat is not None:
+        rooms = tuple(
+            replace(
+                room,
+                takes_part=room.preheat is not False
+                and (room.schedule or "").startswith("schedule."),
+            )
+            for room in rooms
     reminder = data.get("window_reminder")
     if reminder is not None and not isinstance(reminder, Mapping):
         raise DashboardError(
@@ -284,6 +297,7 @@ def parse_home(data: Any) -> Home:
         ),
         summer=summer is not None,
         insights=insights is not None,
+        preheat=preheat is not None,
         window_reminder=reminder is not None,
     )
 

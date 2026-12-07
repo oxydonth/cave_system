@@ -149,6 +149,8 @@ def test_window_detection_needs_insights_or_preheat() -> None:
     """Read by the insights and, since work package 38, by the pre-heat (concept section 5.9)."""
     assert _errors(room=_room(window_detection=DETECTION)) == [
         'Room "bathroom" (rooms[0]), field "window_detection": is read by the heating insights '
+        'and the pre-heat only, neither of which is configured: add "insights: {}" or '
+        '"preheat: {}", or remove window_detection.'
         'and the window reminder only, neither of which is configured: add "insights: {}" or '
         '"window_reminder: {}", or remove window_detection.'
     ]

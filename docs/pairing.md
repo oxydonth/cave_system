@@ -540,6 +540,41 @@ A room may have the 440 without a 350 or the other way round, and several 350s (
 or door) under its `windows:`. Name the 440 in the FRITZ!Box before Home Assistant has settled on
 its entity IDs, as for the thermostat.
 
+#### The learning pre-heat
+
+The learning pre-heat (concept section 5.9) warms a room before its comfort period, so that it is
+warm when the period begins; it learns from each room's own warm-ups how long that takes, and
+finds by itself when the building's boiler gives no heat at night. Add `preheat: {}` once, and
+leave out a room that should stay cool, such as the bedroom:
+
+```yaml
+preheat: {}                   # the learning pre-heat, with its defaults
+
+rooms:
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    schedule: schedule.bedroom_heating
+    preheat: false            # stays cool: no pre-heat, nothing learnt
+```
+
+After `./cave apply` the dashboard's home section has the switch "Pre-heat", which is off at
+first: every room whose schedule is a `schedule` entity learns and shows on its card when it
+would have started, and nothing starts early until you switch it on. A room is ready after 8
+usable warm-ups, about two weeks
+([what the line shows](dashboard-and-notifications.md#what-it-shows)).
+
+- **A room sensor gives the pre-heat the room's own temperature.** Without one, a room learns on
+  its thermostat's own reading next to the radiator, in steps of 0.5 K, which reaches the comfort
+  temperature before the room's air does; so such a room learns and shows, and is warmed early
+  only with `preheat: true` in its entry. With a 440 (above) or a Bluetooth sensor
+  ([bluetooth-sensors.md](bluetooth-sensors.md)) as its `temperature_sensor` it is warmed early
+  without that. Adding the sensor makes the room forget what it learnt on the thermostat's reading
+  and learn again on the sensor, about two weeks more.
+- **`window_detection:` serves the pre-heat as well.** A warm-up with a window open in it, or in
+  the half hour before, is not learnt from: the pre-heat reads the room's `windows:` and its
+  `window_detection:` (above), also without `insights:`.
 #### The window reminder: a Bluetooth contact, and a room without a thermostat
 
 The window reminder (concept section 5.10,
