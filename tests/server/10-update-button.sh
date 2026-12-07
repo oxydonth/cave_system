@@ -21,8 +21,10 @@
 # refusing an install that comes too soon. What is left of the 5 minutes before the installs of
 # scenarios 6 and 7 is not waited for in real time: the server's memory of the install it last
 # accepted is moved back instead, as if the time had passed (install_age). Before scenario 6 it is
-# first moved to 295 seconds ago, where a valid install is still refused as too soon, and then to
-# 305 seconds ago, where the install is taken: the rule's boundary lies within those 10 seconds.
+# first moved to 290 seconds ago, where a valid install is still refused as too soon, and then to
+# 305 seconds ago, where the install is taken: the rule's boundary lies within those 15 seconds.
+# Not 295: the request takes a few seconds to be judged (at 296 to 299 s in run 47710415887), and
+# on a slow runner it could reach the 300 s boundary, be taken, and spoil the scenarios after it.
 
 . "$(dirname "$0")/lib.sh"
 part update-button
@@ -484,8 +486,8 @@ check "nothing was installed" equals "$(recall tag5)" checkout
 
 # --- 6. Install of the broken release 6
 MARKER_6=${DATA}/homeassistant/written-during-the-switch-to-release-6
-step "the server's memory of scenario 2's install moved to 295 seconds ago" install_age 2 295
-check "a valid install of release 6, 295 seconds after scenario 2's: still too soon" \
+step "the server's memory of scenario 2's install moved to 290 seconds ago" install_age 2 290
+check "a valid install of release 6, 290 seconds after scenario 2's: still too soon" \
   refused 'it came less than 5 minutes after the last install the server accepted' \
   put_file "$(request_text "$(recall tag6)" "$(new_id)")"
 check "and nothing was installed" equals "$(recall tag5)" checkout

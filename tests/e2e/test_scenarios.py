@@ -11,9 +11,7 @@ themselves, since the demo has no systemd to take a request.
 
 The tests run in the order written; each leaves the home as it found it. Those of the costs
 enter readings of the demo's heat cost allocators (``sim/demo/costs.yaml``), look at the costs,
-and receive the hall's allocator by radio (work package 30). They come last, so that in each
-part of the pipeline's (``shard.py``) the radio has started first: the demo's first run sets up
-MQTT after the costs, which then subscribe at their next check, up to five minutes later.
+and receive the hall's allocator by radio (work package 30).
 """
 
 from __future__ import annotations
@@ -831,10 +829,6 @@ def test_home_assistants_check_for_updates_writes_one_check_request(
         if state["entity_id"].startswith("update.")
     ]
     assert UPDATE in updates
-    # The server writes its times to the second: an answer taken in the same second as an
-    # earlier scenario's withdrawn install would count as older than it, and the summary would
-    # keep showing the withdrawal.
-    pause(home, 1, "a second after the scenario before")
     request = ask_until_written(
         home,
         update_files,
@@ -1529,8 +1523,8 @@ NEIGHBOUR_TRACES = ("91000001", "LSE")
 def radio_reading_of_today(home: Home) -> None:
     """Wait until the hall's allocator has its reading by radio of today. A telegram sent before
     Home Assistant subscribed is lost, as at home, so one is asked for, and again every 15
-    seconds: the costs subscribe to the radio only at their first check after the demo's first
-    run has set up MQTT, up to five minutes after the start (``REMINDER_CHECK_INTERVAL``)."""
+    seconds: the costs subscribe as soon as MQTT's client connects, which the demo's first run
+    sets up after the costs, and Home Assistant's MQTT sends a subscription a moment later."""
     sensor = f"sensor.cave_costs_{RADIO_RADIATOR}_reading"
     asked = 0.0
 
@@ -1548,7 +1542,7 @@ def radio_reading_of_today(home: Home) -> None:
             asked = time.monotonic()
         return False
 
-    home.wait_until(today, "the hall's reading of today, received by radio", 300)
+    home.wait_until(today, "the hall's reading of today, received by radio", 60)
 
 
 def costs_problems(home: Home) -> list[str]:

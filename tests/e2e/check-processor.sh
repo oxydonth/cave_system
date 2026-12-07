@@ -14,7 +14,9 @@
 # asked for every running container: the processor its image says it is built for, and what
 # `uname -m` says inside it, which is the emulated processor when it runs emulated. Images are
 # asked too, because a one-off container (`docker compose run`, `docker run --rm`) is gone by now,
-# while its image is still there.
+# while its image is still there. A container whose image has no `uname` fails the check, as one
+# that "runs as unknown": none of today's images lacks it, and a correct image without it would
+# need another way to look inside, not a pass.
 set -euo pipefail
 
 before=${1:-/dev/null}

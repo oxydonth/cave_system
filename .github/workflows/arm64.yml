@@ -126,13 +126,16 @@ jobs:
             exit 1
           fi
           base=$(sed -n 's/^  to install: //p' /tmp/plan.txt)
-          # The plan's last installation is Docker's; the one before it, the base packages'.
-          docker_packages=$(sed -n 's/^  would run: apt-get install -y //p' /tmp/plan.txt | tail -n 1)
+          # Docker's packages as the script names them, and the plan installs exactly those (by
+          # name, not by place: another installation in the plan, such as BlueZ's, cannot be
+          # taken for Docker's).
+          docker_packages=$(sed -n 's/^DOCKER_PACKAGES="\(.*\)"$/\1/p' /repo/scripts/provision-host.sh)
           echo "base packages: ${base}"
           echo "Docker's packages: ${docker_packages}"
           test -n "${base}"
           test -n "${docker_packages}"
           test "${docker_packages}" != "${base}"
+          grep -qxF "  would run: apt-get install -y ${docker_packages}" /tmp/plan.txt
           sed -n '/^  would write \/etc\/apt\/sources.list.d\/docker.sources:$/,/^    Signed-By: /p' /tmp/plan.txt |
             tail -n +2 | sed 's/^    //' > /tmp/docker.sources
           cat /tmp/docker.sources

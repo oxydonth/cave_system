@@ -119,7 +119,9 @@ proxy from the environment is used, and a redirect is not followed (it counts as
 
 * `cave watch`, every five minutes (`cave-watch.timer`, as the service user): once when an incident
   has lasted **15 minutes** (at the fourth run that sees it, not a run later when the timer fires a
-  few seconds off its mark), and once when the stack is **healthy again**. An incident is the stack
+  few seconds off its mark; a third run more than two and a half minutes late, after a suspend or
+  a step of the clock, alerts then, up to 2.5 minutes early, and still says 15 minutes), and once
+  when the stack is **healthy again**. An incident is the stack
   not healthy or stopped, an update that was interrupted (its way back has not finished), or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
   restore, `apply`, `bootstrap`, the hourly release check), it says nothing and skips the run;
@@ -387,6 +389,12 @@ it. It names the holder only while that process lives: a holder that could not w
 command". Where Linux says when a process started, a process that started after the name was
 written is not taken for the holder either: after a reboot, another process may have the same
 number. `cave watch` runs as the service user, who may ask Docker, and takes no lock.
+`bootstrap` holds the lock for as long as it runs: a minute or two as a rule, and at most about
+52 minutes with the default `--timeout` of 300 s (four times the timeout, for the waits for a
+healthy stack before and after and for Home Assistant within the first-run tool, plus the tool's
+own limits for its flows, `RUN_MARGIN` in `ops/cave_ops/commands/bootstrap.py`), which only a hung
+Docker or Home Assistant reaches; during a step that hangs it shows nothing until that step's limit
+has run out. A nightly backup or update that meets it gives up after the two seconds and says so.
 `cave device-check` changes no state of its own and takes no lock; the nightly update does not
 stop the stack while a check holds a thermostat, but a check started while an update is under way
 can still be spoiled by it, not the home: run checks by day. The state directory holds
@@ -1157,7 +1165,7 @@ is removed.
 * Waiting that shows nothing is left out. The part `update-button` shows the server's 5 minutes
   between installs refusing an install that comes too soon; before its next two installs it moves
   the server's memory of the last accepted install (`.cave/ops/requests.json`) instead of waiting
-  for the rest of the 5 minutes. Before the first of them it moves it to 295 seconds ago, where
+  for the rest of the 5 minutes. Before the first of them it moves it to 290 seconds ago, where
   a valid install is still refused, and then to 305, where the install is taken. In its
   scenario 2 the install waits for a backup only seconds, not a minute: the backup's name holds
   the lock until the checks of the wait have run, and its process is then stopped, rather than

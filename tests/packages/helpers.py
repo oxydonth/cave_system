@@ -45,14 +45,15 @@ def check_clock() -> None:
 
 
 def logged_errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    """The errors logged while the test's fixtures were set up and while the test ran.
+    """The errors logged while the test's fixtures were set up, while the test ran, and so far
+    while they are torn down.
 
     ``caplog.records`` alone is the records of the phase that is running, which for a fixture
-    that looks after the test is its own teardown: it would see none of them.
+    that looks after the test is its own teardown: it would see none of the others.
     """
     return [
         record
-        for phase in ("setup", "call")
+        for phase in ("setup", "call", "teardown")
         for record in caplog.get_records(phase)
         if record.levelno >= logging.ERROR
     ]

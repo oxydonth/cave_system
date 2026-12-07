@@ -21,6 +21,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -116,6 +117,12 @@ async def test_the_window_pause_says_what_it_is_not_that_a_window_is_open(
         assert translations[f"{prefix}.name"] == name
         assert translations[f"{prefix}.state.on"] == paused
         assert translations[f"{prefix}.state.off"] == not_paused
+    # Its icon, an open window while it pauses (icons.json), since no device class gives one.
+    icons = (await async_get_icons(hass, "entity", [DOMAIN]))[DOMAIN]
+    assert icons["binary_sensor"]["window_pause"] == {
+        "default": "mdi:window-closed-variant",
+        "state": {"on": "mdi:window-open-variant"},
+    }
 
 
 async def test_room_thermostat_contract(hass: HomeAssistant, home: FakeHome) -> None:

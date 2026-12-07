@@ -48,7 +48,10 @@ class Machine:
             "BAT0", type="Battery", present="1", status=status, capacity=str(percent), scope=""
         )
 
-    def run(self, *args: str, low: str | None = None, journal: bool = False):
+    def run(self, *args: str, low: str | None = None, journal: bool | str = False):
+        """Run the guard. ``journal``: its output goes to the journal, as systemd says by
+        ``JOURNAL_STREAM`` with the device and inode of the stream (``True``), or the variable
+        has this value, inherited from elsewhere (a string)."""
         env = {
             key: value
             for key, value in os.environ.items()
@@ -61,16 +64,27 @@ class Machine:
         }
         if low is not None:
             env["CAVE_POWER_GUARD_LOW"] = low
-        if journal:
-            env["JOURNAL_STREAM"] = "8:12345"
-        return subprocess.run(
-            ["sh", str(self.guard), *args],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-            timeout=30,
-        )
+        read_end, write_end = os.pipe()
+        if journal is True:
+            stream = os.fstat(write_end)
+            env["JOURNAL_STREAM"] = f"{stream.st_dev}:{stream.st_ino}"
+        elif journal:
+            env["JOURNAL_STREAM"] = journal
+        try:
+            done = subprocess.run(
+                ["sh", str(self.guard), *args],
+                stdout=write_end,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                check=False,
+                timeout=30,
+            )
+        finally:
+            os.close(write_end)
+        with os.fdopen(read_end, encoding="utf-8") as output:
+            done.stdout = output.read()
+        return done
 
     @property
     def shut_down(self) -> bool:
@@ -383,6 +397,18 @@ def test_in_a_terminal_it_prints_no_level(machine):
 
     done = machine.run()
 
+    assert not done.stdout.startswith("<")
+
+
+def test_an_inherited_journal_stream_that_is_not_its_output_is_a_terminal(machine):
+    """A shell started from a systemd user service inherits JOURNAL_STREAM; it names the
+    service's stream, not this run's output, so the guard writes as in a terminal."""
+    machine.laptop(50)
+    assert machine.run(journal=True).stdout == ""
+
+    done = machine.run(journal="8:12345")
+
+    assert done.stdout.endswith("On battery, not down to the threshold: nothing to do.\n")
     assert not done.stdout.startswith("<")
 
 

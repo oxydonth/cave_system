@@ -56,6 +56,24 @@ case "${1:-}" in
     ;;
 esac
 
+# The device and inode of this run's standard output, "<device>:<inode>" in decimal, read through
+# file descriptor 3, which the caller points at it: GNU stat (Linux), or BSD stat (macOS, where the
+# tests also run), which reads its standard input when given no file.
+stdout_id() {
+  stat -L -c '%d:%i' /dev/stdin <&3 2>/dev/null || stat -f '%d:%i' <&3 2>/dev/null
+}
+
+# Whether the output goes to the journal. systemd sets JOURNAL_STREAM to the device and inode of
+# the stream it connects a service's output to; the variable is inherited, for example by a shell
+# started from a systemd user service, so it counts only when it names this run's own standard
+# output, as systemd.exec(5) recommends.
+TO_JOURNAL=0
+{
+  if [ -n "${JOURNAL_STREAM:-}" ] && [ "$(stdout_id)" = "$JOURNAL_STREAM" ]; then
+    TO_JOURNAL=1
+  fi
+} 3>&1
+
 # log LEVEL TEXT: a line with its syslog level (4 warning, 6 info). In a terminal, and in the dry
 # run, the text alone or, when the output goes to the journal, with the prefix <N> that systemd
 # reads the level from. Under the timer (the journal, no dry run) a line of info is not written at
@@ -66,7 +84,7 @@ esac
 log() {
   level=$1
   shift
-  if [ -z "${JOURNAL_STREAM:-}" ]; then
+  if [ "$TO_JOURNAL" -eq 0 ]; then
     printf '%s\n' "$*"
   elif [ "$level" -le 5 ] || [ "$DRY_RUN" -eq 1 ]; then
     printf '<%s>%s\n' "$level" "$*"

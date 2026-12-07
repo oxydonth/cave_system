@@ -137,6 +137,14 @@ def test_a_clean_log_passes(run: Run) -> None:
             id="caused-by-own-frame",
         ),
         pytest.param(
+            # `raise ... from KeyError(...)` with a cause that was never raised: the cause has no
+            # traceback, so the block holds one "Traceback" line only; the chain still counts.
+            f"{BEFORE}\n{MESSAGE}\nKeyError: 'office'\n\n"
+            "The above exception was the direct cause of the following exception:\n\n"
+            f"{TRACEBACK}",
+            id="caused-by-an-exception-never-raised",
+        ),
+        pytest.param(
             f"{BEFORE}\n{MESSAGE}\n"
             + TRACEBACK.replace(
                 "Traceback (most recent call last):\n",

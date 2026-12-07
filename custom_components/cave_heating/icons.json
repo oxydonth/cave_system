@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "window_pause": {
+        "default": "mdi:window-closed-variant",
+        "state": {
+          "on": "mdi:window-open-variant"
+        }
+      }
+    }
+  }
+}

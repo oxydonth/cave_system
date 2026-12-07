@@ -368,6 +368,10 @@ class CostsRuntime:
         self._unsubscribe.append(
             self.hass.bus.async_listen(MOBILE_APP_ACTION, self._async_on_action)
         )
+        if self.radio is not None:
+            self._unsubscribe.append(
+                mqtt.async_subscribe_connection_status(self.hass, self._on_mqtt_connection)
+            )
         if self.hass.state is CoreState.running:
             self.entry.async_create_background_task(
                 self.hass, self._async_started(), f"{DOMAIN} start"
@@ -390,10 +394,19 @@ class CostsRuntime:
 
     # --- the allocators by radio (work package 30) ----------------------------------------------
 
+    @callback
+    def _on_mqtt_connection(self, connected: bool) -> None:
+        """MQTT set up after the costs started: subscribed as soon as its client connects."""
+        if connected and self._radio_problem is not None:
+            self.entry.async_create_background_task(
+                self.hass, self._async_subscribe_radio(), f"{DOMAIN} radio subscription"
+            )
+
     async def _async_subscribe_radio(self) -> None:
         """Subscribe to wmbusmeters' telegrams and problems through Home Assistant's MQTT. Without
-        it, a problem, and another attempt at every check of the reminders (``_async_tick``), so
-        that MQTT set up later needs no reload of the costs."""
+        it, a problem, and another attempt when MQTT's client connects (``_on_mqtt_connection``)
+        and at every check of the reminders (``_async_tick``), so that MQTT set up later needs no
+        reload of the costs."""
         if self._radio_subscribing:
             return
         self._radio_subscribing = True
@@ -887,8 +900,8 @@ class CostsRuntime:
 
     async def _async_check_radio(self) -> None:
         """The radio's problems that come with time alone (an allocator unheard, or sending the
-        period before, for a day), and MQTT set up after the costs started: subscribed then,
-        without a reload of the costs."""
+        period before, for a day), and, should ``_on_mqtt_connection`` not have succeeded, MQTT set
+        up after the costs started: subscribed then, without a reload of the costs."""
         if self.radio is None:
             return
         if self._radio_problem is not None:
