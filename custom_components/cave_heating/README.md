@@ -58,7 +58,8 @@ rooms:
     name: Bad
     trvs:
       - entity: climate.bad_heizung
-    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights or preheat
+    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights, preheat or window_reminder
+    window_reminder: true       # optional; false leaves the room out of the window reminder
   - id: bedroom
     name: Schlafzimmer
     trvs:
@@ -69,11 +70,6 @@ outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor tempera
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
 preheat: {}                     # optional; see "The learning pre-heat" below
-    window_detection: [binary_sensor.bad_heizung_open_window_detected]  # needs insights or window_reminder
-    window_reminder: true       # optional; false leaves the room out of the window reminder
-outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
-summer: {}                      # optional, needs outdoor_temperature; {} takes every default
-insights: {}                    # optional; see "The heating insights" below
 window_reminder: {}             # optional; see "The window-open reminder" below
 timing: {}                      # optional; see below
 ```
@@ -94,8 +90,7 @@ timing: {}                      # optional; see below
 | `trvs[].slow` | `true` for the FRITZ!Box integration, else `false` | Slow thermostats get `confirm_timeout_slow`. |
 | `temperature_sensor`, `humidity_sensor` | none | Without a fresh room sensor (see `sensor_stale`) the room shows the average of its thermostats' readings and the feed stops. |
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
-| `window_detection` | none | Needs `insights` or `preheat`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open and the pre-heat as a window open in a warm-up, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
-| `window_detection` | none | Needs `insights` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, and that the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
+| `window_detection` | none | Needs `insights`, `preheat` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, the pre-heat as a window open in a warm-up, and the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
@@ -464,6 +459,7 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
 - **Costs and insights**: an hour of pre-heat counts as wanted on, at its target, in the costs'
   counters, and as the comfort temperature's hours in the calculator (`docs/costs.md`); the
   insights count it as calling for heat by the same rule as comfort.
+
 ## The window-open reminder
 
 Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
@@ -554,21 +550,20 @@ presence entities' last readings, and for the summer mode the season and since w
 streaks, the last seven days, the running day's weighted sum and the time it had a value, who set
 the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
 shown, the rest serve a summary sent late in its week) and
-the week last summarised, stored at the end of each day, every hour and when Home Assistant
-stops. For the pre-heat it keeps each room's warm-ups (the last 60, none older than a year), its
-shortfalls, its no-heat time and when it is next probed, its usual first rise, whether it is
-`late`, an override's hold, the notifications already sent, `switch.cave_preheat` and a pre-heat
-that runs, stored when they change and the running day every hour: one that ran at a stop runs on after
-the start, without a command to a thermostat that matches, while its comfort start lies ahead; a
-warm-up that ran at a stop is not learnt from. A reload keeps the warm-ups of the rooms that stay,
-and a room whose `temperature_sensor` or thermostats change forgets them. What of the pre-heat's
-state cannot be read, or cannot be real (a moment after the start, a date outside the years 2000
-to 2999, a temperature outside −50 to 100 °C), is left out, and a room whose state cannot be read at all learns again; the
-heating starts either way, and a part of the pre-heat that fails leaves the room on its plain
-schedule (the log names it). Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 the week last summarised, and for the window reminder its switch, each room's opening, the
 reminders sent and the next one's time, each contact's last available state and whether the
 leaving message was sent, stored at the end of each day, every hour, on every change of the
-reminder and when Home Assistant stops. Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
+reminder and when Home Assistant stops. For the pre-heat it keeps each room's warm-ups (the last
+60, none older than a year), its shortfalls, its no-heat time and when it is next probed, its
+usual first rise, whether it is `late`, an override's hold, the notifications already sent,
+`switch.cave_preheat` and a pre-heat that runs, stored when they change and the running day every
+hour: one that ran at a stop runs on after the start, without a command to a thermostat that
+matches, while its comfort start lies ahead; a warm-up that ran at a stop is not learnt from. A
+reload keeps the warm-ups of the rooms that stay, and a room whose `temperature_sensor` or
+thermostats change forgets them. What of the pre-heat's state cannot be read, or cannot be real (a
+moment after the start, a date outside the years 2000 to 2999, a temperature outside −50 to
+100 °C), is left out, and a room whose state cannot be read at all learns again; the heating
+starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule
+(the log names it). Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
 Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
 should be.

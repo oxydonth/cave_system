@@ -264,9 +264,7 @@
     "switch": {
       "preheat": {
         "name": "Pre-heat"
-      }
-    },
-    "switch": {
+      },
       "window_reminder": {
         "name": "Window reminder",
         "state_attributes": {

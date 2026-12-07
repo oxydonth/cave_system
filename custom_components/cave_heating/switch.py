@@ -1,7 +1,5 @@
-"""``switch.cave_preheat`` (concept section 5.9, P10), while ``heating.yaml`` configures
-``preheat``."""
-"""The home's switches, each only while ``heating.yaml`` configures it:
-``switch.cave_window_reminder`` (concept section 5.10)."""
+"""The home's switches, each only while ``heating.yaml`` configures it: ``switch.cave_preheat``
+(concept section 5.9, P10) and ``switch.cave_window_reminder`` (concept section 5.10)."""
 
 from __future__ import annotations
 
@@ -12,8 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HomeEntity
-from .runtime import PREHEAT
-from .runtime import WINDOW_REMINDER
+from .runtime import PREHEAT, WINDOW_REMINDER
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime
@@ -26,18 +23,14 @@ async def async_setup_entry(
     entry: CaveHeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the pre-heat's switch while the file asks for it, also after a reload."""
-    runtime = entry.runtime_data
-
-    def add_home(keys: set[str]) -> None:
-        if PREHEAT in keys:
-            runtime.home_extras.add(PREHEAT)
-            async_add_entities([PreheatSwitch(runtime)])
     """Add the switches the file asks for, also after a reload."""
     runtime = entry.runtime_data
 
     def add_home(keys: set[str]) -> None:
         entities: list[SwitchEntity] = []
+        if PREHEAT in keys:
+            runtime.home_extras.add(PREHEAT)
+            entities.append(PreheatSwitch(runtime))
         if WINDOW_REMINDER in keys:
             runtime.home_extras.add(WINDOW_REMINDER)
             entities.append(WindowReminderSwitch(runtime))
@@ -61,11 +54,6 @@ class PreheatSwitch(HomeEntity, SwitchEntity):
         super().__init__(runtime, "switch", PREHEAT)
 
     @property
-    def available(self) -> bool:
-        """Gone from the file: unavailable until the registry entry is removed."""
-        return self.runtime.preheat is not None
-
-    @property
     def is_on(self) -> bool:
         """Whether pre-heat may start early."""
         preheat = self.runtime.preheat
@@ -78,6 +66,8 @@ class PreheatSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """End every pre-heat that runs and start none early; the rooms go on learning."""
         self.runtime.set_preheat_switch(False)
+
+
 class WindowReminderSwitch(HomeEntity, SwitchEntity):
     """On: the window-open reminder notifies. Off: no reminder and no leaving message (W5).
 

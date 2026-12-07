@@ -100,6 +100,8 @@ class RoomConfig:
     # Concept section 5.9, P10: False leaves the room out of the pre-heat, True pre-heats one
     # without a room sensor; None (unset) takes part when its schedule is a schedule entity.
     preheat: bool | None = None
+    # Concept section 5.10: false leaves the room out of the window-open reminder.
+    window_reminder: bool = True
 
     @property
     def takes_part(self) -> bool:
@@ -107,8 +109,6 @@ class RoomConfig:
         not left out, and with a ``schedule`` entity, which has a comfort start to look ahead
         to."""
         return self.preheat is not False and (self.schedule or "").startswith("schedule.")
-    # Concept section 5.10: false leaves the room out of the window-open reminder.
-    window_reminder: bool = True
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the room names, with the field that names it."""
@@ -905,6 +905,8 @@ def _preheat(err: _Collector, value: object) -> PreheatConfig | None:
         else:
             values["heat_hours"] = hours
     return PreheatConfig(**values)
+
+
 # Concept section 5.10: the window-open reminder's times, from seconds for the demo to 4 hours.
 _REMINDER_TIMES: Final = (timedelta(seconds=10), timedelta(hours=4))
 _REMINDER_REPEATS: Final = (0, 5)
@@ -1129,9 +1131,9 @@ def parse(data: object) -> HeatingConfig:
                 with err.room(label):
                     err.add(
                         "window_detection",
-                        "is read by the heating insights and the pre-heat only, neither of which "
-                        'is configured: add "insights: {}" or "preheat: {}", or remove '
-                        "window_detection",
+                        "is read by the heating insights, the pre-heat and the window reminder "
+                        'only, none of which is configured: add "insights: {}", "preheat: {}" or '
+                        '"window_reminder: {}", or remove window_detection',
                     )
             if room.preheat is not None and data.get("preheat") is None:
                 with err.room(label):
@@ -1139,9 +1141,6 @@ def parse(data: object) -> HeatingConfig:
                         "preheat",
                         'is a setting of the pre-heat, which is not configured: add "preheat: {}" '
                         "or remove the room's preheat",
-                        "is read by the heating insights and the window reminder only, neither "
-                        'of which is configured: add "insights: {}" or "window_reminder: {}", or '
-                        "remove window_detection",
                     )
             if isinstance(raw, dict) and "window_reminder" in raw and window_reminder is None:
                 with err.room(label):

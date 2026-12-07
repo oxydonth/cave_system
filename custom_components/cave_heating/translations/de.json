@@ -264,9 +264,7 @@
     "switch": {
       "preheat": {
         "name": "Vorheizen"
-      }
-    },
-    "switch": {
+      },
       "window_reminder": {
         "name": "Fenster-Erinnerung",
         "state_attributes": {

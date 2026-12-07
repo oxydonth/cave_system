@@ -575,6 +575,7 @@ usable warm-ups, about two weeks
 - **`window_detection:` serves the pre-heat as well.** A warm-up with a window open in it, or in
   the half hour before, is not learnt from: the pre-heat reads the room's `windows:` and its
   `window_detection:` (above), also without `insights:`.
+
 #### The window reminder: a Bluetooth contact, and a room without a thermostat
 
 The window reminder (concept section 5.10,

@@ -284,6 +284,7 @@ def parse_home(data: Any) -> Home:
                 and (room.schedule or "").startswith("schedule."),
             )
             for room in rooms
+        )
     reminder = data.get("window_reminder")
     if reminder is not None and not isinstance(reminder, Mapping):
         raise DashboardError(

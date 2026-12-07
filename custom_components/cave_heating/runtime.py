@@ -147,14 +147,13 @@ OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 SEASON: Final = "season"
 # Concept section 5.9: ``switch.cave_preheat``, which exists while ``preheat`` is configured.
 PREHEAT: Final = "preheat"
-# The platform of each of the home's entities that exist only while heating.yaml configures them.
-HOME_EXTRA_DOMAINS: Final = {OUTDOOR_TEMPERATURE: "sensor", SEASON: "sensor", PREHEAT: "switch"}
 # Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
 WINDOW_REMINDER: Final = "window_reminder"
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
+    PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
 }
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
@@ -727,6 +726,7 @@ class HeatingRuntime:
     def register_preheat_adder(self, adder: Callable[[set[str]], None]) -> None:
         """The sensor platform adds the pre-heat sensors that a reload asks for through this."""
         self._preheat_adders.append(adder)
+
     def _configure_reminder(self, config: HeatingConfig) -> None:
         """The window-open reminder (concept section 5.10, W9), kept across a reload.
 
@@ -797,9 +797,8 @@ class HeatingRuntime:
 
         Only called while a valid file is in effect, so a broken file never removes a room.
         Removing a device removes its entities too. The home's entities of concept sections 5.7
-        and 5.9, the insights' and the pre-heat's sensors are removed when the file no longer asks
-        for them.
-        and 5.10 are removed when the file no longer asks for them.
+        and 5.9, the insights' and the pre-heat's sensors and the home's switch of section 5.10
+        are removed when the file no longer asks for them.
         """
         entities = er.async_get(self.hass)
         for key, domain in HOME_EXTRA_DOMAINS.items():
@@ -1332,6 +1331,7 @@ class HeatingRuntime:
             self._step_preheat(now)
         except Exception:  # the pre-heat must not stop the heating
             _LOGGER.exception("The pre-heat failed")
+        try:
             self._step_reminder(now, away)
         except Exception:  # the reminder must not stop the heating
             _LOGGER.exception("The window-open reminder failed")
