@@ -113,7 +113,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
 # (https://www.home-assistant.io/dashboards/cards/, "Layout", its "Full width" switch writes
 # `columns: full`; read in the frontend of Home Assistant 2026.11.3, 20261028.8,
 # hui-card-layout-editor.ts, on 9 December 2026).
-ALLOWED_GRID_OPTIONS = frozenset({"columns", "rows"})
+ALLOWED_GRID_OPTIONS = frozenset({"columns"})
 
 ALLOWED_CARD_TYPES = frozenset(ALLOWED_CARD_OPTIONS)
 
@@ -593,6 +593,9 @@ HOME_MODE = "select.cave_home_mode"
 # shows what was, or is about to be, pushed to the phone, not a threshold of its own.
 ATTENTION_BATTERY = "sensor.cave_attention_battery"
 ATTENTION_UNAVAILABLE = "sensor.cave_attention_unavailable"
+# The two sensors are evaluated only while this automation is on, and keep what they last found
+# while it is off; so the banner reads them only while it is on.
+ATTENTION_AUTOMATION = "automation.cave_notify_about_what_needs_attention"
 
 # The warm-up buttons: a boost of the room for this long (cave_heating.boost). Without a
 # temperature the boost heats to the room's boost_temperature (25 °C unless heating.yaml sets
@@ -642,7 +645,9 @@ def banner_template(rooms: Sequence[Room]) -> str:
 
     The rooms' problem sensors as the maintenance view judges them (anything but ``off``, with
     the sensor's messages), and the low batteries and silent devices as the notifications judge
-    them (the entries of the notification package's attention sensors).
+    them (the entries of the notification package's attention sensors, only while their
+    automation is on, since they keep stale entries while it is off). An entity ID in a room's
+    message is shown by its friendly name.
     """
     lines = ["{% set rooms = ["]
     for room in rooms:
@@ -656,19 +661,30 @@ def banner_template(rooms: Sequence[Room]) -> str:
         "{% for entity, name in rooms -%}",
         "{% set s = states(entity) -%}",
         "{% if s == 'on' -%}",
-        "{% set messages = state_attr(entity, 'messages') or [] -%}",
+        "{% set said = namespace(texts=[]) -%}",
+        "{% for message in state_attr(entity, 'messages') or [] -%}",
+        "{% set m = namespace(text=message | string) -%}",
+        # Longer IDs first (a reverse sort puts climate.a_2 before climate.a).
+        "{% for id in m.text | regex_findall('[a-z_]+\\\\.[a-z0-9_]+') | unique"
+        " | sort(reverse=true) -%}",
+        "{% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}",
+        "{% endfor -%}",
+        "{% set said.texts = said.texts + [m.text] -%}",
+        "{% endfor -%}",
         "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: '",
-        "   ~ (messages | join('; ') if messages else 'needs attention')] -%}",
+        "   ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}",
         "{% elif s != 'off' -%}",
         "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}",
         "{% endif -%}",
         "{% endfor -%}",
+        f"{{% if is_state({json.dumps(ATTENTION_AUTOMATION)}, 'on') -%}}",
         f"{{% for sensor in {attention} -%}}",
         "{% set entries = state_attr(sensor, 'entries') -%}",
         "{% if entries is mapping -%}",
         "{% set ns.lines = ns.lines + (entries.values() | sort) -%}",
         "{% endif -%}",
         "{% endfor -%}",
+        "{% endif -%}",
         "{% if ns.lines -%}",
         '<ha-alert alert-type="warning" title="Needs attention">',
         "",
@@ -696,7 +712,7 @@ def _banner(rooms: Sequence[Room]) -> Card:
     return {
         "type": "markdown",
         "content": banner_template(rooms),
-        "entity_id": [*problems, ATTENTION_BATTERY, ATTENTION_UNAVAILABLE],
+        "entity_id": [*problems, ATTENTION_BATTERY, ATTENTION_UNAVAILABLE, ATTENTION_AUTOMATION],
         "show_empty": False,
         "tap_action": {
             "action": "navigate",

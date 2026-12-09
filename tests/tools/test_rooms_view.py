@@ -20,6 +20,7 @@ GOLDEN = Path(__file__).parent / "golden"
 HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "preheat", "insights"]
 ATTENTION = ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"]
 HOME_MODE = "select.cave_home_mode"
+ATTENTION_AUTOMATION = "automation.cave_notify_about_what_needs_attention"
 
 
 def _data(home: str) -> dict[str, Any]:
@@ -143,7 +144,9 @@ def test_the_banner_watches_exactly_the_rooms_problems_and_the_attention_sensors
         *({"condition": "state", "entity": entity, "state_not": "off"} for entity in problems),
         *({"condition": "numeric_state", "entity": entity, "above": 0} for entity in ATTENTION),
     ]
-    assert banner["entity_id"] == [*problems, *ATTENTION]
+    # The automation too: the banner shows the attention sensors only while it is on.
+    assert banner["entity_id"] == [*problems, *ATTENTION, ATTENTION_AUTOMATION]
+    assert f"is_state(\"{ATTENTION_AUTOMATION}\", 'on')" in banner["content"]
     for entity in [*problems, *ATTENTION]:
         assert f'"{entity}"' in banner["content"]
 

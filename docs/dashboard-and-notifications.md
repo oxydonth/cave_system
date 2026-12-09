@@ -39,14 +39,16 @@ The comfort, eco and away temperatures are changed on the room's page and the ho
 and not in `heating.yaml` (concept section 5.1).
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
-sensor's messages, as the maintenance view shows it ("**Wohnzimmer**: climate.… is unavailable");
+sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is
+unavailable");
 then the low batteries and the devices unavailable for too long, as the notifications judge them,
 with the thresholds of their helpers ("Notify: battery at or below", "Notify: device unavailable
 for", below): it shows the entries of `sensor.cave_attention_battery` and
 `sensor.cave_attention_unavailable`. So a battery appears in the banner when it is pushed to the
 phone, and a device once it has been unavailable for the helper's time, not after a short
-dropout. Those two sensors are evaluated while the automation "Cave: notify about what needs
-attention" is on; turned off, the banner keeps what they last found. While nothing needs
+dropout. Those two sensors are evaluated only while the automation "Cave: notify about what needs
+attention" is on, and keep what they last found while it is off; so the banner shows batteries
+and devices only while that automation is on, and the rooms' problems always. While nothing needs
 attention the banner is not there at all. The garage door and the cooled rooms show their
 problems on their own cards.
 

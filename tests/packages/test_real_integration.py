@@ -163,9 +163,14 @@ async def test_every_cave_entity_in_the_generated_dashboard_exists_in_the_integr
     dashboard = yaml.safe_load(render_file(source))
 
     wanted = set(_entity_ids(dashboard))
-    # The room's and the home's own entities, and the package's attention sensors (the banner).
-    assert len(wanted) == 12
-    assert {"sensor.cave_attention_battery", "sensor.cave_attention_unavailable"} <= wanted
+    # The room's and the home's own entities, and the package's attention sensors and the
+    # automation that evaluates them (the banner).
+    assert len(wanted) == 13
+    assert {
+        "sensor.cave_attention_battery",
+        "sensor.cave_attention_unavailable",
+        "automation.cave_notify_about_what_needs_attention",
+    } <= wanted
     missing = sorted(entity for entity in wanted if hass.states.get(entity) is None)
     assert missing == []
 
@@ -308,7 +313,10 @@ async def test_the_rooms_views_banner_shows_a_real_rooms_problem(
 
     lines = [line for line in shown().splitlines() if line.strip()]
     assert lines[0] == '<ha-alert alert-type="warning" title="Needs attention">'
-    assert lines[1] == "- **Wohnzimmer**: " + "; ".join(messages)
+    # The thermostat by its name, where it has one.
+    trv_state = hass.states.get("climate.trv")
+    name = (trv_state.attributes.get("friendly_name") if trv_state else None) or "climate.trv"
+    assert lines[1] == "- **Wohnzimmer**: " + "; ".join(messages).replace("climate.trv", name)
     assert messages
     assert lines[-2:] == ["Tap here for the maintenance view.", "</ha-alert>"]
 

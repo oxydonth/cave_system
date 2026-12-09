@@ -86,7 +86,7 @@ BUILT_IN_CONDITIONS = {"state", "numeric_state", "or"}
 # The options of a view: a tab, or a subview with a back arrow.
 BUILT_IN_VIEW_OPTIONS = {"title", "path", "icon", "type", "sections", "subview", "back_path"}
 # The size of a card in a section, as the card editor's Layout tab writes it.
-BUILT_IN_GRID_OPTIONS = {"columns", "rows"}
+BUILT_IN_GRID_OPTIONS = {"columns"}
 OWN_NAME = {"type": "entity"}
 
 
@@ -380,6 +380,7 @@ def _walk_types(dashboard: dict[str, Any]) -> Iterator[tuple[str, str]]:
                 for badge in card.get("badges", []):
                     yield "badge", badge["type"]
                 yield from _conditions(card.get("visibility", []))
+                yield from (("grid option", key) for key in card.get("grid_options", {}))
                 rows = [row for row in card.get("entities", []) if isinstance(row, dict)]
                 yield from (("special row", row["type"]) for row in rows if "type" in row)
                 buttons = [button for row in rows for button in row.get("entities", [])]
@@ -406,6 +407,7 @@ def test_only_built_in_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "special row"} <= BUILT_IN_SPECIAL_ROWS
     assert {t for kind, t in used if kind == "condition"} <= BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
+    assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
     assert not [t for _, t in used if t.startswith("custom:")]
 
 
@@ -433,6 +435,7 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
     assert {t for kind, t in used if kind == "special row"} == BUILT_IN_SPECIAL_ROWS
     assert {t for kind, t in used if kind == "condition"} == BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} == BUILT_IN_VIEW_OPTIONS
+    assert {t for kind, t in used if kind == "grid option"} == BUILT_IN_GRID_OPTIONS
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -579,15 +582,17 @@ def test_the_check_rejects_a_view_option_outside_the_list() -> None:
 
 
 def test_the_check_rejects_a_grid_option_outside_the_list() -> None:
-    """The size of a room's line: `columns` and `rows`, not the older `layout_options` names."""
+    """The width of a room's line: `columns` only, not the unused `rows`, nor an older name."""
     dashboard = _dashboard()
     tile = rooms_view(dashboard)["sections"][0]["cards"][2]
+    tile["grid_options"]["rows"] = 2
     tile["grid_options"]["grid_columns"] = 4
     rooms_view(dashboard)["sections"][0]["cards"][3]["grid_options"] = "full"
 
     problems = check_dashboard(dashboard)
 
     assert problems == [
+        "views[0].sections[0].cards[2].grid_options: grid option `rows` is not allowed",
         "views[0].sections[0].cards[2].grid_options: grid option `grid_columns` is not allowed",
         "views[0].sections[0].cards[3].grid_options: expected a mapping",
     ]

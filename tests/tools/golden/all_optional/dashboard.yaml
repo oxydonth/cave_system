@@ -20,19 +20,28 @@ views:
         {% for entity, name in rooms -%}
         {% set s = states(entity) -%}
         {% if s == 'on' -%}
-        {% set messages = state_attr(entity, 'messages') or [] -%}
+        {% set said = namespace(texts=[]) -%}
+        {% for message in state_attr(entity, 'messages') or [] -%}
+        {% set m = namespace(text=message | string) -%}
+        {% for id in m.text | regex_findall('[a-z_]+\\.[a-z0-9_]+') | unique | sort(reverse=true) -%}
+        {% set m.text = m.text | replace(id, state_attr(id, 'friendly_name') or id) -%}
+        {% endfor -%}
+        {% set said.texts = said.texts + [m.text] -%}
+        {% endfor -%}
         {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
-           ~ (messages | join('; ') if messages else 'needs attention')] -%}
+           ~ (said.texts | join('; ') if said.texts else 'needs attention')] -%}
         {% elif s != 'off' -%}
         {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
         {% endif -%}
         {% endfor -%}
+        {% if is_state("automation.cave_notify_about_what_needs_attention", 'on') -%}
         {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
         {% set entries = state_attr(sensor, 'entries') -%}
         {% if entries is mapping -%}
         {% set ns.lines = ns.lines + (entries.values() | sort) -%}
         {% endif -%}
         {% endfor -%}
+        {% endif -%}
         {% if ns.lines -%}
         <ha-alert alert-type="warning" title="Needs attention">
 
@@ -49,6 +58,7 @@ views:
       - binary_sensor.cave_kids_problem
       - sensor.cave_attention_battery
       - sensor.cave_attention_unavailable
+      - automation.cave_notify_about_what_needs_attention
       show_empty: false
       tap_action:
         action: navigate
