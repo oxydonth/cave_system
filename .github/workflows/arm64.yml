@@ -16,18 +16,20 @@ name: ARM64
 # - summary: one check for the whole run, with what it does not cover and why, and how long the
 #   parts took.
 #
-# Not part of `ci-ok`, as the server rehearsal is not, and the release does not wait for it. When
-# it ran on a pull request, it has to be green before the merge (CLAUDE.md). Only the
-# pull_request event, never pull_request_target, and no secrets.
+# Not part of `ci-ok`, as the server rehearsal is not. For every push to main the pipeline
+# (ci.yml) calls it, and the release waits for it as for the server rehearsal: a commit on which
+# it did not pass is not released (issue #35). When it ran on a pull request, it has to be green
+# before the merge (CLAUDE.md). Only the pull_request event, never pull_request_target, and no
+# secrets.
 
 on:
   workflow_dispatch:
   schedule:
     # Tuesdays, 04:41 UTC; the server rehearsal has Monday.
     - cron: "41 4 * * 2"
-  # Every push to main, so that each release has an ARM64 result.
-  push:
-    branches: [main]
+  # Every push to main, from ci.yml, so that each release has a green ARM64 result: the release
+  # needs this run's result, so the pipeline calls it rather than starting it beside itself.
+  workflow_call:
   # What can differ by processor, and what this run is. A pull request that changes only this
   # repository's Python or YAML elsewhere does not start it: that is the same on both processors,
   # the x86-64 pipeline decides it, and the push to main runs this afterwards.
@@ -46,6 +48,7 @@ on:
       - "tests/e2e/**"
 
 # A newer commit of a pull request cancels the run of the one before; every other run completes.
+# Called from ci.yml, `github` is the pipeline's run: a push to main, a group of its own.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request'
@@ -221,9 +224,13 @@ jobs:
             echo
             echo "| Job | Step | Seconds |"
             echo "|---|---|---|"
+            # The jobs on the ARM64 runner but this one: called from ci.yml, the run is the
+            # pipeline's, whose other jobs run on x86-64, and the names of this workflow's jobs
+            # begin with "arm64 / ".
             # shellcheck disable=SC2016  # $job is jq's variable, not the shell's
             gh api --paginate "repos/${REPO}/actions/runs/${RUN}/attempts/${ATTEMPT}/jobs" --jq '
-              .jobs[] | select(.name != "arm64") | .name as $job | .steps[]
+              .jobs[] | select(any(.labels[]; . == "ubuntu-24.04-arm"))
+              | select(.name | test("(^| / )arm64$") | not) | .name as $job | .steps[]
               | select(.conclusion == "success" or .conclusion == "failure")
               | select(.started_at != null and .completed_at != null)
               | "| \($job) | \(.name) | \((.completed_at | fromdate) - (.started_at | fromdate)) |"'

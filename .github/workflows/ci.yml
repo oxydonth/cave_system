@@ -12,6 +12,12 @@ name: CI
 #          in one; the scenarios on the demo in three parts, one of them with the dashboard in a
 #          browser
 #
+# and, for a push to main only, the three jobs a release waits for besides `ci-ok`:
+#
+#   server rehearsal   server-rehearsal.yml, the operations commands on a Debian 13 machine
+#   arm64              arm64.yml, the provisioning and e2e.yml on ARM64
+#   release            release.yml, the tag and the GitHub Release, once all of them passed
+#
 # A check with many steps lives in its own file and runs as a step of the job that has what it
 # needs. `ci-ok` is the one check to wait for: it fails when any job it needs failed or was
 # cancelled, and when one was skipped that should have run. Since 7 December 2026 the ruleset
@@ -217,13 +223,41 @@ jobs:
       packages: read
     uses: ./.github/workflows/e2e.yml
 
+  # The server rehearsal and the ARM64 run of every push to main, here so that the release can wait
+  # for them (the owner's decision of 7 December 2026, issue #35): a release is made only for a
+  # commit on which both passed. They start at once, beside lint, and are not part of ci-ok. On a
+  # pull request they are not called from here: each workflow starts itself for the paths it
+  # names, and it has to be green before the merge when it ran (CLAUDE.md).
+  rehearsal:
+    name: server rehearsal
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A reusable workflow gets no more than its caller grants: the machine pulls from ghcr.io.
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/server-rehearsal.yml
+
+  arm64:
+    name: arm64
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # e2e.yml pulls from ghcr.io; the summary reads this run's job data for its times.
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    uses: ./.github/workflows/arm64.yml
+
   release:
     name: release
-    # The one job that ci-ok does not stand for: it runs after ci-ok, only for pushes to main. A
-    # job of its own, so that the permission to create the tag and the release is held only here,
-    # on main, and a failed release does not turn a good commit's ci-ok red. A reusable workflow
-    # cannot raise the read-only default, so the permission is granted here.
-    needs: ci-ok
+    # The one job that ci-ok does not stand for: it runs only for pushes to main, after ci-ok, the
+    # server rehearsal and the ARM64 run all succeeded (a job runs only when every job it needs
+    # succeeded). One that failed, was cancelled or was skipped means no release for this commit;
+    # the next commit whose run passes releases everything up to it, and re-running the failed
+    # jobs of this run releases this commit if nothing newer has been released meanwhile
+    # (release.yml). A job of its own, so that the permission to create the tag and the release
+    # is held only here, on main, and a failed release does not turn a good commit's ci-ok red. A
+    # reusable workflow cannot raise the read-only default, so the permission is granted here.
+    needs: [ci-ok, rehearsal, arm64]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

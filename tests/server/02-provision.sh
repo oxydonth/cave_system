@@ -6,6 +6,11 @@
 # installs the timers, the battery guard and the drop-in that makes Docker wait for a nameserver.
 # Then Bluetooth (work package 36): nothing of it without --bluetooth, and with it BlueZ on a
 # machine without an adapter, as a server is before its USB adapter is plugged in.
+#
+# The first run meets apt's locks held, as Debian's daily apt run (persistent, with a random delay
+# of up to twelve hours) can hold them after a new server's first boot: hold-apt-lock.py holds the
+# lock of the package lists and dpkg's lock for 30 seconds, and the script has to wait and then
+# succeed (issue #35).
 
 . "$(dirname "$0")/lib.sh"
 part provision
@@ -81,12 +86,39 @@ owner_mode() {
   vm "stat -c '%U:%G %a' $1"
 }
 
+# apt's locks, held by a process of their own for APT_LOCK_SECONDS, detached from the SSH session.
+# Returns once it holds them (or after 10 minutes, should Debian's daily apt run hold them first).
+APT_LOCK_RECORD=/run/rehearsal-apt-lock
+APT_LOCK_SECONDS=30
+hold_the_apt_locks() {
+  vm_put "${SERVER_TESTS}/hold-apt-lock.py" /tmp/hold-apt-lock.py &&
+    vm "sudo rm -f ${APT_LOCK_RECORD} &&
+        sudo systemd-run --quiet --unit=rehearsal-apt-lock /usr/bin/python3 /tmp/hold-apt-lock.py \
+          ${APT_LOCK_SECONDS} ${APT_LOCK_RECORD} /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend" &&
+    wait_until 600 1 vm "grep '^held ' ${APT_LOCK_RECORD}"
+}
+
+# How long the holder held the locks, in whole seconds: nothing while it still holds them.
+apt_locks_held_for() {
+  vm "awk '\$1 == \"held\" { h = \$2 } \$1 == \"released\" { r = \$2 } END { if (r) print int(r - h) }' ${APT_LOCK_RECORD}"
+}
+
 step "copy the provisioning script to the server on its own (install.md, step 3)" copy_the_script
 check "the dry run says what it would do and changes nothing" \
   contains '^Dry run finished: nothing was changed\.$' vm 'sudo ./provision-host.sh --dry-run'
 check "after the dry run there is no Docker and no service user" \
   vm '! command -v docker && ! id cave'
-step "provision the host" vm 'set -o pipefail; sudo ./provision-host.sh 2>&1 | tee provision-1.log'
+step "apt's locks are held, as Debian's daily apt run holds them" hold_the_apt_locks
+step "provision the host while apt's locks are held" \
+  vm 'set -o pipefail; sudo ./provision-host.sh 2>&1 | tee provision-1.log'
+check "apt-get found the locks held, by the holder" \
+  contains 'Could not get lock /var/lib/(apt/lists|dpkg)/lock(-frontend)?\. It is held by process [0-9]+ \(python3\)' \
+  vm 'cat provision-1.log'
+check "the script said that it waits for the lock and tries again" \
+  contains "^  the package lock is held \(Debian's daily apt run\?\); trying again in 10 s$" \
+  vm 'cat provision-1.log'
+check "the holder kept the locks for its ${APT_LOCK_SECONDS} s and let them go before the run ended" \
+  equals "${APT_LOCK_SECONDS}" apt_locks_held_for
 check "copied on its own, the script skips the timers and says to run it again from the checkout" \
   contains 'Run /opt/cave/scripts/provision-host.sh again once the repository is cloned there' \
   vm 'cat provision-1.log'
