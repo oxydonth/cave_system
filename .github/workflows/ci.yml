@@ -12,11 +12,15 @@ name: CI
 #          in one; the scenarios on the demo in three parts, one of them with the dashboard in a
 #          browser
 #
-# and, for a push to main only, the three jobs a release waits for besides `ci-ok`:
+# and, for a push to main only, the two runs the release waits for besides `ci-ok`, and the
+# release itself:
 #
-#   server rehearsal   server-rehearsal.yml, the operations commands on a Debian 13 machine
-#   arm64              arm64.yml, the provisioning and e2e.yml on ARM64
-#   release            release.yml, the tag and the GitHub Release, once all of them passed
+#   server rehearsal (main)   server-rehearsal.yml, the operations commands on a Debian 13 machine
+#   arm64 (main)              arm64.yml, the provisioning and e2e.yml on ARM64
+#   release                   release.yml, the tag and the GitHub Release, once all of them passed
+#
+# On a pull request those three are skipped; the two runs start there from their own workflows,
+# whose checks are named `server rehearsal` and `arm64`.
 #
 # A check with many steps lives in its own file and runs as a step of the job that has what it
 # needs. `ci-ok` is the one check to wait for: it fails when any job it needs failed or was
@@ -229,7 +233,7 @@ jobs:
   # pull request they are not called from here: each workflow starts itself for the paths it
   # names, and it has to be green before the merge when it ran (CLAUDE.md).
   rehearsal:
-    name: server rehearsal
+    name: server rehearsal (main)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # A reusable workflow gets no more than its caller grants: the machine pulls from ghcr.io.
     permissions:
@@ -238,7 +242,7 @@ jobs:
     uses: ./.github/workflows/server-rehearsal.yml
 
   arm64:
-    name: arm64
+    name: arm64 (main)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # e2e.yml pulls from ghcr.io; the summary reads this run's job data for its times.
     permissions:

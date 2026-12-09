@@ -226,7 +226,7 @@ jobs:
             echo "|---|---|---|"
             # The jobs on the ARM64 runner but this one: called from ci.yml, the run is the
             # pipeline's, whose other jobs run on x86-64, and the names of this workflow's jobs
-            # begin with "arm64 / ".
+            # begin with "arm64 (main) / ".
             # shellcheck disable=SC2016  # $job is jq's variable, not the shell's
             gh api --paginate "repos/${REPO}/actions/runs/${RUN}/attempts/${ATTEMPT}/jobs" --jq '
               .jobs[] | select(any(.labels[]; . == "ubuntu-24.04-arm"))

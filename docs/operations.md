@@ -360,10 +360,14 @@ The next commit whose run passes is released, and with it everything merged befo
 the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
 such as the runner), use "Re-run failed jobs" on that run in GitHub: once everything has passed,
 its `release` job runs and releases the commit, unless a newer release already contains it. A
-release is therefore made about three quarters of an hour after its merge, and your server
-installs it at the next nightly update, or sooner with
-[the Install button](#the-install-button-in-home-assistant). Until 7 December 2026 the release
-followed `ci-ok` alone, while the rehearsal and the ARM64 run only reported.
+failure outside the code that stays (the pinned Debian image no longer offered, a change of the
+runners) is not cured by running again: it is fixed in a pull request, and until then GitHub shows
+the red runs on `main` and your server keeps the release it has. A release is therefore made
+about three quarters of an hour after its merge, and your server installs it at the next nightly
+update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
+decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
+made before that merge (up to v2026.12.09.1) followed `ci-ok` alone, while the rehearsal and the
+ARM64 run only reported.
 
 ## The commands
 
@@ -1146,7 +1150,7 @@ gh run watch                                               # follow it
 the weekly one, releases nothing. The job summary lists each part with its outcome and duration,
 every failed assertion and every known finding; the artifact `server-rehearsal-logs` holds the
 machine's journals, `cave status` and the alerts. On `main` they are in the pipeline's run, under
-the job `server rehearsal / server rehearsal`.
+the job `server rehearsal (main) / server rehearsal`.
 
 **When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
 pull request only when it changes a path the part tests; otherwise the part is skipped, its step
@@ -1243,7 +1247,8 @@ gh run watch
 ```
 
 It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge.
-On `main` its jobs are in the pipeline's run, named `arm64 / …`, and its artifacts end in `-arm64`.
+On `main` its jobs are in the pipeline's run, named `arm64 (main) / …`. On ARM64 the names of the
+end-to-end artifacts end in `-arm64`, in every run.
 
 **How long it takes**: about as long as the pipeline's `e2e`, whose four jobs run side by side: about 12 minutes in December 2026, set by the longest of the three parts of the scenarios (`tests/e2e/shard.py` balances them by their measured times). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
@@ -1260,10 +1265,11 @@ runner has no KVM ([`actions/runner-images` issue 14062](https://github.com/acti
 so the rehearsal stays on x86-64. Section 6 of [hardware-acceptance.md](hardware-acceptance.md#6-the-server)
 says what that leaves for a Raspberry Pi.
 
-**A red ARM64 run on `main`.** Since 7 December 2026 no release is made for a commit whose ARM64
-run failed ([When a release is made](#when-a-release-is-made)). A release made before that date
-may have been made with a red ARM64 run (none was: all 48 ARM64 runs on `main` up to then were
-green), and a Raspberry Pi's nightly update would try to install such a release. The update
+**A red ARM64 run on `main`.** Since the merge of pull request #114 no release is made for a
+commit whose ARM64 run failed ([When a release is made](#when-a-release-is-made)). A release made
+before that merge (up to v2026.12.09.1) followed `ci-ok` alone and could have been made with a red
+ARM64 run (none was: no ARM64 run on `main` had failed by 9 December 2026), and a Raspberry Pi's
+nightly update would try to install such a release. The update
 protects itself as on every server ([How an update works](#how-an-update-works)), in one of three
 ways, each with a notification:
 

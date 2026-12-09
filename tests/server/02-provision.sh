@@ -103,6 +103,13 @@ apt_locks_held_for() {
   vm "awk '\$1 == \"held\" { h = \$2 } \$1 == \"released\" { r = \$2 } END { if (r) print int(r - h) }' ${APT_LOCK_RECORD}"
 }
 
+# "before" when the holder let the locks go before the provisioning's first run ended (the time
+# written right after it, provision-1.end), "after" otherwise; nothing without both times.
+apt_locks_released_before_the_run_ended() {
+  vm "awk 'FILENAME == \"provision-1.end\" { e = \$1 } \$1 == \"released\" { r = \$2 }
+         END { if (r && e) print (r < e ? \"before\" : \"after\") }' ${APT_LOCK_RECORD} provision-1.end"
+}
+
 step "copy the provisioning script to the server on its own (install.md, step 3)" copy_the_script
 check "the dry run says what it would do and changes nothing" \
   contains '^Dry run finished: nothing was changed\.$' vm 'sudo ./provision-host.sh --dry-run'
@@ -110,15 +117,16 @@ check "after the dry run there is no Docker and no service user" \
   vm '! command -v docker && ! id cave'
 step "apt's locks are held, as Debian's daily apt run holds them" hold_the_apt_locks
 step "provision the host while apt's locks are held" \
-  vm 'set -o pipefail; sudo ./provision-host.sh 2>&1 | tee provision-1.log'
+  vm 'set -o pipefail; sudo ./provision-host.sh 2>&1 | tee provision-1.log && date +%s.%N > provision-1.end'
 check "apt-get found the locks held, by the holder" \
   contains 'Could not get lock /var/lib/(apt/lists|dpkg)/lock(-frontend)?\. It is held by process [0-9]+ \(python3\)' \
   vm 'cat provision-1.log'
 check "the script said that it waits for the lock and tries again" \
   contains "^  the package lock is held \(Debian's daily apt run\?\); trying again in 10 s$" \
   vm 'cat provision-1.log'
-check "the holder kept the locks for its ${APT_LOCK_SECONDS} s and let them go before the run ended" \
-  equals "${APT_LOCK_SECONDS}" apt_locks_held_for
+check "the holder kept the locks for its ${APT_LOCK_SECONDS} s" equals "${APT_LOCK_SECONDS}" apt_locks_held_for
+check "the holder let the locks go before the run ended" \
+  equals before apt_locks_released_before_the_run_ended
 check "copied on its own, the script skips the timers and says to run it again from the checkout" \
   contains 'Run /opt/cave/scripts/provision-host.sh again once the repository is cloned there' \
   vm 'cat provision-1.log'
