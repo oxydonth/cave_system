@@ -54,10 +54,16 @@ def _actions(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _warm_up_rows(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every row of warm-up buttons: those of the rooms view, then those of the rooms' pages."""
-    cards = [card for card in _actions(dashboard) if card["type"] == "entities"]
-    cards += [page["sections"][1]["cards"][1] for page in room_pages(dashboard)]
-    return [row for card in cards for row in card["entities"] if row.get("type") == "buttons"]
+    """Every row of warm-up buttons in the whole dashboard, in the order of the views."""
+    return [
+        row
+        for view in dashboard["views"]
+        for section in view["sections"]
+        for card in section["cards"]
+        if card["type"] == "entities"
+        for row in card["entities"]
+        if isinstance(row, dict) and row.get("type") == "buttons"
+    ]
 
 
 # --- The order of the rooms view, and the pages -------------------------------------------------
@@ -204,9 +210,11 @@ def test_the_warm_up_buttons_boost_their_own_room_for_30_60_and_120_minutes(home
     dashboard = _dashboard(home)
     ids = _ids(home)
     rows = _warm_up_rows(dashboard)
-    # One row per room on the rooms view, and one on each room's page.
-    assert len(rows) == 2 * len(ids)
-    for row, room in zip(rows, [*ids, *ids], strict=True):
+    # One row on each room's page, and nowhere else (the owner's decision of 9 December 2026).
+    assert rows == [
+        page["sections"][1]["cards"][1]["entities"][0] for page in room_pages(dashboard)
+    ]
+    for row, room in zip(rows, ids, strict=True):
         climate = f"climate.cave_{room}"
         minutes = []
         for button in row["entities"]:
@@ -228,15 +236,24 @@ def test_the_warm_up_buttons_boost_their_own_room_for_30_60_and_120_minutes(home
         assert [button["name"] for button in row["entities"]] == ["30 min", "1 h", "2 h"]
 
 
-def test_the_rooms_view_labels_each_rooms_buttons_with_its_name() -> None:
-    (card,) = [card for card in _actions(_dashboard("demo_home")) if card["type"] == "entities"]
-    labels = [row["label"] for row in card["entities"] if row["type"] == "section"]
-    assert labels == [room["name"] for room in _data("demo_home")["rooms"]]
+@pytest.mark.parametrize("home", ["no_rooms", "demo_home"])
+def test_the_rooms_views_quick_actions_are_leaving_and_back_only(home: str) -> None:
+    """The warm-up buttons are on the rooms' pages, not on the rooms view."""
+    cards = _actions(_dashboard(home))
+    assert [(card["type"], card.get("name")) for card in cards] == [
+        ("heading", None),
+        ("tile", "Leaving now"),
+        ("tile", "Back home"),
+    ]
+    assert "cave_heating.boost" not in yaml.safe_dump(rooms_view(_dashboard(home)))
 
 
-def test_without_rooms_there_are_no_warm_up_buttons() -> None:
-    cards = _actions(_dashboard("no_rooms"))
-    assert [card["type"] for card in cards] == ["heading", "tile", "tile"]
+def test_each_rooms_page_has_its_warm_up_buttons_under_a_heading() -> None:
+    for page in room_pages(_dashboard("demo_home")):
+        heading, buttons, *_ = page["sections"][1]["cards"]
+        assert heading["heading"] == "Warm up now"
+        assert buttons["type"] == "entities"
+        assert [row["type"] for row in buttons["entities"]] == ["buttons"]
 
 
 # --- The week plan ------------------------------------------------------------------------------

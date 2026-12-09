@@ -141,7 +141,6 @@ ALLOWED_ROW_OPTIONS = frozenset({"entity", "name", "icon", "secondary_info"})
 # 7 December 2026; both rows are years older than Home Assistant 2026.11).
 ALLOWED_SPECIAL_ROW_OPTIONS: dict[str, frozenset[str]] = {
     "buttons": frozenset({"type", "entities"}),
-    "section": frozenset({"type", "label"}),
 }
 # One button of a `buttons` row (the same page). Its name shows only with `show_name: true`.
 ALLOWED_BUTTON_OPTIONS = frozenset(
@@ -787,8 +786,10 @@ def _warm_up_row(room: Room) -> Card:
     }
 
 
-def _actions_section(home: Home) -> dict[str, Any]:
-    """Leaving now and Back home (with a confirmation), and each room's warm-up buttons."""
+def _actions_section() -> dict[str, Any]:
+    """Leaving now and Back home, each with a confirmation. The warm-up buttons are on each
+    room's page only (the owner's decision of 9 December 2026: on the rooms view a list of every
+    room's buttons was long on a phone)."""
     cards: list[Card] = [
         {"type": "heading", "heading": "Quick actions", "icon": "mdi:gesture-tap"},
         _home_mode_action(
@@ -798,18 +799,6 @@ def _actions_section(home: Home) -> dict[str, Any]:
             "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
         ),
     ]
-    if home.rooms:
-        rows: list[Card] = []
-        for room in home.rooms:
-            rows += [{"type": "section", "label": room.name}, _warm_up_row(room)]
-        cards.append(
-            {
-                "type": "entities",
-                "title": "Warm up now",
-                "show_header_toggle": False,
-                "entities": rows,
-            }
-        )
     return _section(cards)
 
 
@@ -2164,7 +2153,7 @@ def build_dashboard(
                 "type": "sections",
                 "sections": [
                     _overview_section(home),
-                    _actions_section(home),
+                    _actions_section(),
                     _home_section(home),
                     *([_garage_section(garage)] if garage is not None else []),
                     *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
