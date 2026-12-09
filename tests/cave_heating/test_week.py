@@ -164,7 +164,7 @@ async def test_an_edit_that_changes_no_state_still_changes_the_week(
     they were, so only Home Assistant's ``state_reported`` says that it was written."""
     assert await async_setup_component(hass, "schedule", {})
     item = await _helper(
-        hass, hass_ws_client, "living_room_heating", **{day: ALL_DAY for day in WEEKDAYS}
+        hass, hass_ws_client, "living_room_heating", **dict.fromkeys(WEEKDAYS, ALL_DAY)
     )
     await _start(home, "schedule.living_room_heating")
     await home.settle()
@@ -274,4 +274,4 @@ async def test_the_week_is_not_recorded(
     )
 
     assert "week" in home.state(REASON).attributes
-    assert "week" in entity._Entity__combined_unrecorded_attributes  # noqa: SLF001
+    assert "week" in entity._Entity__combined_unrecorded_attributes

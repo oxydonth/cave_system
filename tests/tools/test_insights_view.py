@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from tests.tools.parts import tabs
 from tools.render_dashboard import build_dashboard, load_costs, load_home, parse_home
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -47,14 +48,14 @@ def _graphs(view: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_the_view_is_the_last_after_the_costs_view_while_insights_are_configured() -> None:
     with_costs = _dashboard(_home(), INSIGHTS / "costs.yaml")
-    assert [view["path"] for view in with_costs["views"]] == [
+    assert [view["path"] for view in tabs(with_costs)] == [
         "rooms",
         "maintenance",
         "costs",
         "insights",
     ]
     without_costs = _dashboard(_home())
-    assert [view["path"] for view in without_costs["views"]] == ["rooms", "maintenance", "insights"]
+    assert [view["path"] for view in tabs(without_costs)] == ["rooms", "maintenance", "insights"]
 
 
 def test_without_insights_there_is_no_view_and_nothing_else_changes() -> None:
@@ -63,9 +64,10 @@ def test_without_insights_there_is_no_view_and_nothing_else_changes() -> None:
     for room in data["rooms"]:
         room.pop("window_detection", None)
     dashboard = _dashboard(data)
-    assert [view["path"] for view in dashboard["views"]] == ["rooms", "maintenance"]
+    assert [view["path"] for view in tabs(dashboard)] == ["rooms", "maintenance"]
     assert "_time" not in yaml.safe_dump(dashboard)
-    assert dashboard["views"] == _dashboard(_home())["views"][:2]
+    with_insights = _dashboard(_home())["views"]
+    assert dashboard["views"] == [view for view in with_insights if view["path"] != "insights"]
 
 
 def test_an_empty_insights_block_is_enough() -> None:

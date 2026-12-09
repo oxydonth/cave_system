@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -38,8 +40,22 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         for card in section["cards"]
     ]
     assert "Garage door" in headings
-    # The demo configures the costs and the heating insights (concept sections 15.8 and 5.8).
-    assert [view["path"] for view in dashboard["views"]] == list(check.VIEWS)
+    # The demo configures the costs and the heating insights (concept sections 15.8 and 5.8);
+    # after the tabs, each room has a page of its own.
+    pages = [f"room-{room['id']}" for room in rooms]
+    assert [view["path"] for view in dashboard["views"]] == [*check.VIEWS, *pages]
+    assert all(view.get("subview") for view in dashboard["views"][len(check.VIEWS) :])
+    # The week plan reads the week of each room's schedule helper from its reason sensor
+    # (concept section 5.2); `cave bootstrap` gave the demo's helpers their default week. The
+    # hall has no schedule and no week.
+    api = stack.api()
+    for room in rooms:
+        attributes = api.get_state(f"sensor.cave_{room['id']}_reason")["attributes"]
+        if room.get("schedule"):
+            assert attributes["week"]["monday"] == ["06:00-08:00", "17:00-22:00"]
+            assert attributes["week"]["sunday"] == ["08:00-22:00"]
+        else:
+            assert "week" not in attributes
     # The demo configures the outdoor temperature and the summer mode (concept section 5.7), so
     # the header shows both, and the check below renders them with every other card.
     tiles = {
@@ -50,28 +66,58 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     }
     assert {"sensor.cave_outdoor_temperature", "sensor.cave_season"} <= tiles
     out = Path(os.environ.get("CAVE_E2E_SCREENSHOTS", REPO / "screenshots"))
+    url = os.environ.get("CAVE_E2E_URL", "http://127.0.0.1:8123")
+    user, password = env["CAVE_HA_OWNER_USER"], env["CAVE_HA_OWNER_PASSWORD"]
+    channel = os.environ.get("CAVE_E2E_BROWSER_CHANNEL") or None
+    # Nothing needs attention on a demo that has just started: the banner is not there.
     report = check.run(
-        os.environ.get("CAVE_E2E_URL", "http://127.0.0.1:8123"),
-        env["CAVE_HA_OWNER_USER"],
-        env["CAVE_HA_OWNER_PASSWORD"],
+        url,
+        user,
+        password,
         out,
-        os.environ.get("CAVE_E2E_BROWSER_CHANNEL") or None,
+        channel,
         tuple(f"climate.cave_{room['id']}" for room in rooms),
+        banner=False,
     )
     assert not report.problems, "the heating dashboard has problems:\n" + "\n".join(report.problems)
     names = sorted(path.name for path in report.screenshots)
-    assert names == [
-        "desktop-costs.png",
-        "desktop-insights.png",
-        "desktop-maintenance.png",
-        "desktop-rooms.png",
-        "phone-costs.png",
-        "phone-insights.png",
-        "phone-maintenance.png",
-        "phone-rooms.png",
+    assert names == sorted(
+        f"{width}-{view}.png" for width in check.VIEWPORTS for view in [*check.VIEWS, *pages]
+    )
+
+    # A thermostat that goes offline turns its room's problem sensor on, and the banner appears
+    # on the rooms view; photographed at both widths, then the thermostat comes back.
+    problem = "binary_sensor.cave_living_room_problem"
+    stack.control("POST", f"/api/devices/{OFFLINE}/availability", {"online": False})
+    try:
+        _wait_for_state(api, problem, "on")
+        with_banner = check.run(
+            url, user, password, out, channel, views=("rooms",), banner=True, suffix="-problem"
+        )
+    finally:
+        stack.control("POST", f"/api/devices/{OFFLINE}/availability", {"online": True})
+    _wait_for_state(api, problem, "off")
+    assert not with_banner.problems, "the banner did not show:\n" + "\n".join(with_banner.problems)
+    assert sorted(path.name for path in with_banner.screenshots) == [
+        "desktop-rooms-problem.png",
+        "phone-rooms-problem.png",
     ]
-    assert all(path.stat().st_size > 10_000 for path in report.screenshots)
-    assert all(path.stat().st_size <= check.LOG_COPY_LIMIT for path in report.log_copies)
+    shots = [*report.screenshots, *with_banner.screenshots]
+    assert all(path.stat().st_size > 10_000 for path in shots)
+    copies = [*report.log_copies, *with_banner.log_copies]
+    assert all(path.stat().st_size <= check.LOG_COPY_LIMIT for path in copies)
+
+
+#: The demo's Zigbee thermostat at the living room's door (sim/README.md).
+OFFLINE = "wohnzimmer_heizung_tuer"
+
+
+def _wait_for_state(api: Any, entity: str, state: str, timeout: float = 90) -> None:
+    deadline = time.monotonic() + timeout
+    while (found := (api.get_state(entity) or {}).get("state")) != state:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{entity} is {found!r}, not {state!r}, after {timeout:.0f} s")
+        time.sleep(1)
 
 
 # A page like the frontend's: the dashboard's elements are in shadow roots.

@@ -9,19 +9,64 @@ concept (section 6) says what they contain; this page says how to use and change
 ### What it shows
 
 The dashboard has two views, **Rooms** and **Maintenance**; with a cost configuration a third,
-**Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below).
+**Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below). Each
+room also has a page of its own, which is not a tab: its line on the rooms view opens it.
 
-**Rooms** has one section for the home and one per room, in the order of `cave/heating.yaml`.
+**Rooms** is made for a phone: what needs attention first, then every room on one line, the
+quick actions, the home's controls, the garage door and the cooled rooms where there are any,
+and the week plan. On a wider screen the sections stand side by side. The rooms are in the order
+of `cave/heating.yaml`.
 
 | Section | Cards |
 |---|---|
+| Needs attention, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets |
+| Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). Then **Warm up now**: per room three buttons, **30 min**, **1 h** and **2 h**, each a boost of that room for that long (below); they act at once, without a question, and only when tapped |
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and, if `presence` is set in the file, the entities that say who is home |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
-| Each room | A heading with the room's name and two badges (window pause, problem). The room thermostat with its modes and presets. A list with the reason the room is at its target, the room's pre-heat (only with `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes the schedule, the room's schedule and window contacts if the file names them. A history graph of the room thermostat and the room's temperature and humidity sensors if the file names them. A room without window contacts has neither the window pause row nor its badge (below) |
+| Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
 
-The comfort, eco and away temperatures are changed here, on the cards, and not in `heating.yaml`
-(concept section 5.1).
+**A room's page** has a back arrow to the rooms view and the room's full card: a heading with
+the room's name and two badges (window pause, problem); the room thermostat with its modes and
+presets; a list with the reason the room is at its target, the room's pre-heat (only with
+`preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes
+the schedule, the room's schedule and window contacts if the file names them; a history graph of
+the room thermostat and the room's temperature and humidity sensors if the file names them. A
+room without window contacts has neither the window pause row nor its badge (below). Beside it,
+the room's warm-up buttons and its week plan. Its address is `/cave-heating/room-<room id>`.
+
+The comfort, eco and away temperatures are changed on the room's page and the home's section,
+and not in `heating.yaml` (concept section 5.1).
+
+**The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
+sensor's messages, as the maintenance view shows it ("**Wohnzimmer**: climate.… is unavailable");
+then the low batteries and the devices unavailable for too long, as the notifications judge them,
+with the thresholds of their helpers ("Notify: battery at or below", "Notify: device unavailable
+for", below): it shows the entries of `sensor.cave_attention_battery` and
+`sensor.cave_attention_unavailable`. So a battery appears in the banner when it is pushed to the
+phone, and a device once it has been unavailable for the helper's time, not after a short
+dropout. Those two sensors are evaluated while the automation "Cave: notify about what needs
+attention" is on; turned off, the banner keeps what they last found. While nothing needs
+attention the banner is not there at all. The garage door and the cooled rooms show their
+problems on their own cards.
+
+**The warm-up buttons** call `cave_heating.boost` on the room with the duration and no
+temperature, so the room heats to its `boost_temperature` (25 °C unless `heating.yaml` sets
+another, in `defaults` or for the room), as the preset "Boost" does; the button "Resume schedule"
+on the room's page ends it early. The dashboard cannot put the room's comfort temperature into the
+action, because that is set in the UI, and a fixed temperature in the dashboard would differ from
+the preset and ignore the file. A room whose radiators make it too warm in two hours at 25 °C gets
+a lower `boost_temperature` in `heating.yaml`. While the home mode is `off` or the room is switched
+off, the boost is refused with a message (concept section 5.3).
+
+**The week plan** comes from the attribute `week` of each room's `sensor.cave_<room>_reason`,
+which the integration reads from the schedule helper whenever the helper is written
+(`custom_components/cave_heating/README.md`): Home Assistant's templates cannot read a schedule
+helper's week. An edit of the helper therefore shows within a moment. "Not known: the schedule
+helper cannot be read." means that the helper does not exist (yet) or `cave_heating` is not
+running. The times are changed in the helper itself, under Settings › Devices & services ›
+Helpers, which the text links to; the week plan only shows them. With pre-heat on, a room may
+start to warm up before its comfort time (below).
 
 **The outdoor temperature and the season.** With the outdoor temperature and the automatic summer
 mode (concept section 5.7) the home's section has, after its three tiles and before "Who is home":

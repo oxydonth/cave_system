@@ -7,8 +7,10 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml]
 
-The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view with
-one section per room, a maintenance view, and with ``--costs`` the costs view of concept section
+The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view made for a
+phone (a banner that appears only while something needs attention, every room on one line, quick
+actions, the home's controls and the week plan of the rooms' schedule helpers), a page per room
+with its full card, a maintenance view, and with ``--costs`` the costs view of concept section
 15.8, generated from the applied cost configuration. With ``--garage`` the room view has the
 garage door's card after the home's controls (concept section 13): its state, opening behind a
 confirmation with the sentence that it is for a person who sees the door, closing only with a
@@ -93,6 +95,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "markdown": frozenset(
         {"type", "content", "title", "card_size", "entity_id", "theme", "show_empty", "text_only"}
         | _ACTION_OPTIONS
+        | {"visibility"}
     ),
     "thermostat": frozenset(
         {"type", "entity", "name", "theme", "show_current_as_primary", "features"}
@@ -102,6 +105,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         | {"hide_state", "state_content", "time_format", "features", "features_position"}
         | _ACTION_OPTIONS
         | {"icon_tap_action", "icon_hold_action", "icon_double_tap_action"}
+        | {"visibility"}
     ),
 }
 
@@ -126,6 +130,27 @@ ALLOWED_BADGE_OPTIONS: dict[str, frozenset[str]] = {
 # Options of an entity row given as a mapping (an entities card row without a `type`).
 ALLOWED_ROW_OPTIONS = frozenset({"entity", "name", "icon", "secondary_info"})
 
+# Special rows of the entities card (https://www.home-assistant.io/dashboards/entities/, "Special
+# row elements", read in the documentation's source, source/_dashboards/entities.markdown, on
+# 7 December 2026; both rows are years older than Home Assistant 2026.11).
+ALLOWED_SPECIAL_ROW_OPTIONS: dict[str, frozenset[str]] = {
+    "buttons": frozenset({"type", "entities"}),
+    "section": frozenset({"type", "label"}),
+}
+# One button of a `buttons` row (the same page). Its name shows only with `show_name: true`.
+ALLOWED_BUTTON_OPTIONS = frozenset(
+    {"entity", "name", "icon", "image", "show_name", "show_icon"} | _ACTION_OPTIONS
+)
+
+# The conditions of a card's `visibility` in a sections view, which are the conditional card's
+# (https://www.home-assistant.io/dashboards/conditional/, "Card conditions", read in
+# source/_dashboards/conditional.markdown on 7 December 2026). `entity` is the documented key.
+ALLOWED_CONDITION_OPTIONS: dict[str, frozenset[str]] = {
+    "state": frozenset({"condition", "entity", "state", "state_not"}),
+    "numeric_state": frozenset({"condition", "entity", "above", "below"}),
+    "or": frozenset({"condition", "conditions"}),
+}
+
 # The `name` of a card, row or badge is a text, or a name item (or a list of them) that the
 # frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.11.3
 # (home-assistant-frontend 20261028.8, `computeEntityNameDisplay`, used by entity rows, tiles
@@ -135,7 +160,12 @@ ALLOWED_NAME_ITEM_OPTIONS: dict[str, frozenset[str]] = {
     "entity": frozenset({"type"}),
 }
 
-ALLOWED_VIEW_OPTIONS = frozenset({"title", "path", "icon", "type", "sections"})
+# `subview` and `back_path`: a view that is not a tab and has a back arrow
+# (https://www.home-assistant.io/dashboards/views/, "Subview", read in
+# source/dashboards/views.markdown on 7 December 2026).
+ALLOWED_VIEW_OPTIONS = frozenset(
+    {"title", "path", "icon", "type", "sections"} | {"subview", "back_path"}
+)
 ALLOWED_SECTION_OPTIONS = frozenset({"type", "cards"})
 
 ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
@@ -540,6 +570,301 @@ def _home_section(home: Home) -> dict[str, Any]:
             }
         )
     return _section(cards)
+
+
+# ---------------------------------------------------------------------------------------------
+# The rooms view on a phone: what needs attention, the rooms at a glance, quick actions and the
+# week plan; each room's full card on a page of its own (a subview)
+# ---------------------------------------------------------------------------------------------
+
+# The dashboard's URL, concept section 4.5 (registered in homeassistant/configuration.yaml).
+DASHBOARD_URL = "/cave-heating"
+ROOMS_PATH = "rooms"
+MAINTENANCE_PATH = "maintenance"
+HOME_MODE = "select.cave_home_mode"
+# The notification package's judgement of batteries and silent devices, with the thresholds
+# the owner sets in its helpers (homeassistant/packages/cave_notifications.yaml): the banner
+# shows what was, or is about to be, pushed to the phone, not a threshold of its own.
+ATTENTION_BATTERY = "sensor.cave_attention_battery"
+ATTENTION_UNAVAILABLE = "sensor.cave_attention_unavailable"
+
+# The warm-up buttons: a boost of the room for this long (cave_heating.boost). Without a
+# temperature the boost heats to the room's boost_temperature (25 °C unless heating.yaml sets
+# another), as the preset "Boost" does: the dashboard cannot put the room's comfort temperature,
+# which is set in the UI, into an action, and a fixed number would ignore the owner's setting.
+WARM_UP: tuple[tuple[str, str], ...] = (
+    ("30 min", "00:30:00"),
+    ("1 h", "01:00:00"),
+    ("2 h", "02:00:00"),
+)
+LEAVING_CONFIRMATION = (
+    "Set the home to away? Every room heats to the away temperature until you choose Back home."
+)
+BACK_CONFIRMATION = "Set the home to auto? Every room follows its schedule again."
+NO_ACTION: Card = {"action": "none"}
+
+
+def room_climate(room: Room) -> str:
+    """``climate.cave_<room>``, concept section 5.2."""
+    return f"climate.cave_{room.id}"
+
+
+def room_path(room: Room) -> str:
+    """The path of the room's own page, a subview of the dashboard."""
+    return f"room-{room.id}"
+
+
+def has_week(room: Room) -> bool:
+    """Whether the room's reason sensor shows a week: its schedule is a schedule helper."""
+    return (room.schedule or "").startswith("schedule.")
+
+
+def _perform(action: str, entity: str, data: Mapping[str, Any], confirmation: str = "") -> Card:
+    card: Card = {
+        "action": "perform-action",
+        "perform_action": action,
+        "target": {"entity_id": entity},
+        "data": dict(data),
+    }
+    if confirmation:
+        card["confirmation"] = {"text": confirmation}
+    return card
+
+
+def banner_template(rooms: Sequence[Room]) -> str:
+    """What needs attention, in a warning box, or nothing at all (so the card is hidden).
+
+    The rooms' problem sensors as the maintenance view judges them (anything but ``off``, with
+    the sensor's messages), and the low batteries and silent devices as the notifications judge
+    them (the entries of the notification package's attention sensors).
+    """
+    lines = ["{% set rooms = ["]
+    for room in rooms:
+        entity = json.dumps(f"binary_sensor.cave_{room.id}_problem")
+        name = json.dumps(markdown_text(room.name), ensure_ascii=False)
+        lines.append(f"  [{entity}, {name}],")
+    attention = json.dumps([ATTENTION_BATTERY, ATTENTION_UNAVAILABLE])
+    lines += [
+        "] -%}",
+        "{% set ns = namespace(lines=[]) -%}",
+        "{% for entity, name in rooms -%}",
+        "{% set s = states(entity) -%}",
+        "{% if s == 'on' -%}",
+        "{% set messages = state_attr(entity, 'messages') or [] -%}",
+        "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: '",
+        "   ~ (messages | join('; ') if messages else 'needs attention')] -%}",
+        "{% elif s != 'off' -%}",
+        "{% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}",
+        "{% endif -%}",
+        "{% endfor -%}",
+        f"{{% for sensor in {attention} -%}}",
+        "{% set entries = state_attr(sensor, 'entries') -%}",
+        "{% if entries is mapping -%}",
+        "{% set ns.lines = ns.lines + (entries.values() | sort) -%}",
+        "{% endif -%}",
+        "{% endfor -%}",
+        "{% if ns.lines -%}",
+        '<ha-alert alert-type="warning" title="Needs attention">',
+        "",
+        "{% for line in ns.lines -%}",
+        "- {{ line }}",
+        "{% endfor %}",
+        "Tap here for the maintenance view.",
+        "",
+        "</ha-alert>",
+        "{%- endif %}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _banner(rooms: Sequence[Room]) -> Card:
+    """Shown only while something needs attention; a tap opens the maintenance view."""
+    problems = [f"binary_sensor.cave_{room.id}_problem" for room in rooms]
+    conditions: list[Card] = [
+        {"condition": "state", "entity": entity, "state_not": "off"} for entity in problems
+    ]
+    conditions += [
+        {"condition": "numeric_state", "entity": entity, "above": 0}
+        for entity in (ATTENTION_BATTERY, ATTENTION_UNAVAILABLE)
+    ]
+    return {
+        "type": "markdown",
+        "content": banner_template(rooms),
+        "entity_id": [*problems, ATTENTION_BATTERY, ATTENTION_UNAVAILABLE],
+        "show_empty": False,
+        "tap_action": {
+            "action": "navigate",
+            "navigation_path": f"{DASHBOARD_URL}/{MAINTENANCE_PATH}",
+        },
+        "visibility": [{"condition": "or", "conditions": conditions}],
+    }
+
+
+def _room_tile(room: Room) -> Card:
+    """One line per room: its temperature, why it is at its target, and the target. A tap opens
+    the room's page; a tap on the icon the thermostat's dialog."""
+    return {
+        "type": "tile",
+        "entity": room_climate(room),
+        "name": room.name,
+        "state_content": ["current_temperature", "reason", "temperature"],
+        "tap_action": {
+            "action": "navigate",
+            "navigation_path": f"{DASHBOARD_URL}/{room_path(room)}",
+        },
+        "icon_tap_action": {"action": "more-info"},
+        "hold_action": {"action": "more-info"},
+    }
+
+
+def _overview_section(home: Home) -> dict[str, Any]:
+    """The top of the rooms view: the banner, then every room on one line."""
+    cards: list[Card] = [_banner(home.rooms)]
+    if home.rooms:
+        cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
+        cards.extend(_room_tile(room) for room in home.rooms)
+    return _section(cards)
+
+
+def _home_mode_action(name: str, icon: str, shown_in: str, option: str, text: str) -> Card:
+    """A home-wide action behind a confirmation, shown only in the home mode it leaves."""
+    action = _perform("select.select_option", HOME_MODE, {"option": option}, text)
+    return {
+        "type": "tile",
+        "entity": HOME_MODE,
+        "name": name,
+        "icon": icon,
+        "hide_state": True,
+        "tap_action": action,
+        "icon_tap_action": dict(action),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [{"condition": "state", "entity": HOME_MODE, "state": shown_in}],
+    }
+
+
+def _warm_up_row(room: Room) -> Card:
+    """The room's warm-up buttons: a boost for each duration, at once, without a question."""
+    climate = room_climate(room)
+    return {
+        "type": "buttons",
+        "entities": [
+            {
+                "entity": climate,
+                "name": name,
+                "icon": "mdi:fire",
+                "show_name": True,
+                "show_icon": True,
+                "tap_action": _perform("cave_heating.boost", climate, {"duration": duration}),
+                "hold_action": dict(NO_ACTION),
+                "double_tap_action": dict(NO_ACTION),
+            }
+            for name, duration in WARM_UP
+        ],
+    }
+
+
+def _actions_section(home: Home) -> dict[str, Any]:
+    """Leaving now and Back home (with a confirmation), and each room's warm-up buttons."""
+    cards: list[Card] = [
+        {"type": "heading", "heading": "Quick actions", "icon": "mdi:gesture-tap"},
+        _home_mode_action(
+            "Leaving now", "mdi:home-export-outline", "auto", "away", LEAVING_CONFIRMATION
+        ),
+        _home_mode_action(
+            "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
+        ),
+    ]
+    if home.rooms:
+        rows: list[Card] = []
+        for room in home.rooms:
+            rows += [{"type": "section", "label": room.name}, _warm_up_row(room)]
+        cards.append(
+            {
+                "type": "entities",
+                "title": "Warm up now",
+                "show_header_toggle": False,
+                "entities": rows,
+            }
+        )
+    return _section(cards)
+
+
+# The week of each room with a schedule helper, from its reason sensor's attribute `week`
+# (concept section 5.2), consecutive days with the same times on one line. Rendered in Home
+# Assistant; tests/tools/templates renders it against a real one.
+WEEK_TEMPLATE = """\
+{% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
+   ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+{% set rooms = ROOMS -%}
+{% for entity, name in rooms -%}
+**{{ name }}**
+{% set week = state_attr(entity, 'week') -%}
+{% if week is mapping -%}
+{% set ns = namespace(groups=[]) -%}
+{% for key, short in days -%}
+{% set periods = week.get(key) or [] -%}
+{% set text = periods | map('replace', '-', '\u2013') | join(', ') if periods else 'eco all day' -%}
+{% if ns.groups and ns.groups[-1][2] == text -%}
+{% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+{% else -%}
+{% set ns.groups = ns.groups + [[short, short, text]] -%}
+{% endif -%}
+{% endfor -%}
+{% for first, last, text in ns.groups -%}
+- {{ first if first == last else first ~ '\u2013' ~ last }}: {{ text }}
+{% endfor %}
+{% else -%}
+Not known: the schedule helper cannot be read.
+
+{% endif -%}
+{% endfor -%}
+"""
+
+# Lines of the note, each short enough for the generated file; Markdown joins them.
+WEEK_TEXT = (
+    "Comfort in these times, eco outside them. Change them in the room's schedule helper\n"
+    "under [Settings → Devices & services → Helpers](/config/helpers)."
+)
+WEEK_PREHEAT_TEXT = "\nWith pre-heat on, a room may start to warm up earlier."
+
+
+def week_template(rooms: Sequence[Room]) -> str:
+    """The week plan of ``rooms``, each with its schedule helper."""
+    pairs = [(f"sensor.cave_{room.id}_reason", room.name) for room in rooms]
+    return _template(WEEK_TEMPLATE, ROOMS=_jinja_rows(pairs))
+
+
+def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
+    """The week plan's heading and card, or nothing when no room has a schedule helper."""
+    shown = [room for room in rooms if has_week(room)]
+    if not shown:
+        return []
+    note = WEEK_TEXT + (WEEK_PREHEAT_TEXT if preheat else "")
+    return [
+        {"type": "heading", "heading": "Week plan", "icon": "mdi:calendar-clock"},
+        {
+            "type": "markdown",
+            "content": week_template(shown) + "\n" + note + "\n",
+            "entity_id": [f"sensor.cave_{room.id}_reason" for room in shown],
+        },
+    ]
+
+
+def _room_view(room: Room, preheat: bool) -> dict[str, Any]:
+    """The room's own page: its full card, its warm-up buttons and its week."""
+    more: list[Card] = [
+        {"type": "heading", "heading": "Warm up now", "icon": "mdi:fire"},
+        {"type": "entities", "show_header_toggle": False, "entities": [_warm_up_row(room)]},
+        *_week_cards([room], preheat),
+    ]
+    return {
+        "title": room.name,
+        "path": room_path(room),
+        "subview": True,
+        "back_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
+        "type": "sections",
+        "sections": [_room_section(room), _section(more)],
+    }
 
 
 # The two templates below run in Home Assistant, not here, so the generator needs no device
@@ -1796,20 +2121,28 @@ def build_dashboard(
     cooling: Cooling | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
-    ``garage`` the garage door's card, with ``cooling`` a card per cooled room."""
+    ``garage`` the garage door's card, with ``cooling`` a card per cooled room.
+
+    The rooms view is made for a phone: what needs attention, every room on one line, the quick
+    actions, the home's controls, the garage door and the cooled rooms, and the week plan. Each
+    room's full card is on a page of its own, a subview after the tabs, which its line opens.
+    """
+    week = _week_cards(home.rooms, home.preheat)
     dashboard: dict[str, Any] = {
         "title": "Heating",
         "views": [
             {
                 "title": "Rooms",
-                "path": "rooms",
+                "path": ROOMS_PATH,
                 "icon": "mdi:radiator",
                 "type": "sections",
                 "sections": [
+                    _overview_section(home),
+                    _actions_section(home),
                     _home_section(home),
                     *([_garage_section(garage)] if garage is not None else []),
                     *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
-                    *(_room_section(room) for room in home.rooms),
+                    *([_section(week)] if week else []),
                 ],
             },
             _maintenance_view(home),
@@ -1819,6 +2152,7 @@ def build_dashboard(
         dashboard["views"].append(_costs_view(costs, cooling))
     if home.insights:
         dashboard["views"].append(_insights_view(home))
+    dashboard["views"].extend(_room_view(room, home.preheat) for room in home.rooms)
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -1889,12 +2223,43 @@ def _check_card(where: str, card: Any) -> list[str]:
     if card_type == "entities":
         for index, row in enumerate(card.get("entities", [])):
             if isinstance(row, Mapping):
-                here = f"{where}.entities[{index}]"
-                if "type" in row:
-                    problems.append(f"{here}: row type `{row['type']}` is not allowed")
-                    continue
-                problems.extend(_check_options("row", here, row, ALLOWED_ROW_OPTIONS))
-                problems.extend(_check_name(here, row))
+                problems.extend(_check_row(f"{where}.entities[{index}]", row))
+    if "visibility" in card:
+        problems.extend(_check_conditions(f"{where}.visibility", card["visibility"]))
+    return problems
+
+
+def _check_row(where: str, row: Mapping[str, Any]) -> list[str]:
+    """An entity row, or a special row on the list with the buttons of a `buttons` row."""
+    if "type" not in row:
+        return _check_options("row", where, row, ALLOWED_ROW_OPTIONS) + _check_name(where, row)
+    allowed = ALLOWED_SPECIAL_ROW_OPTIONS.get(row["type"])
+    if allowed is None:
+        return [f"{where}: row type `{row['type']}` is not allowed"]
+    problems = _check_options("row", where, row, allowed)
+    for index, button in enumerate(row.get("entities", [])):
+        if isinstance(button, Mapping):
+            here = f"{where}.entities[{index}]"
+            problems.extend(_check_options("button", here, button, ALLOWED_BUTTON_OPTIONS))
+            problems.extend(_check_name(here, button))
+    return problems
+
+
+def _check_conditions(where: str, conditions: Any) -> list[str]:
+    """The conditions of a `visibility` list, and those inside an `or`."""
+    if not isinstance(conditions, list):
+        return [f"{where}: expected a list of conditions"]
+    problems: list[str] = []
+    for index, condition in enumerate(conditions):
+        here = f"{where}[{index}]"
+        kind = condition.get("condition") if isinstance(condition, Mapping) else None
+        allowed = ALLOWED_CONDITION_OPTIONS.get(kind) if isinstance(kind, str) else None
+        if allowed is None:
+            problems.append(f"{here}: condition `{kind}` is not allowed")
+            continue
+        problems.extend(_check_options("condition", here, condition, allowed))
+        if "conditions" in condition:
+            problems.extend(_check_conditions(f"{here}.conditions", condition["conditions"]))
     return problems
 
 

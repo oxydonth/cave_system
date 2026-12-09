@@ -16,6 +16,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.template import Template
 
+from tests.tools.parts import home_cards
 from tools.render_dashboard import SEASON, render_file
 
 GOLDEN = Path(__file__).parents[1] / "golden" / "weather"
@@ -27,7 +28,7 @@ HELD = (
 
 def _template() -> str:
     dashboard = yaml.safe_load(render_file(GOLDEN / "heating.yaml"))
-    for card in dashboard["views"][0]["sections"][0]["cards"]:
+    for card in home_cards(dashboard):
         if card["type"] == "markdown" and card.get("entity_id") == [SEASON]:
             return str(card["content"])
     raise AssertionError("no season text in the home's section")

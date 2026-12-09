@@ -9,6 +9,409 @@ views:
   sections:
   - type: grid
     cards:
+    - type: markdown
+      content: |
+        {% set rooms = [
+          ["binary_sensor.cave_living_room_problem", "Wohnzimmer"],
+          ["binary_sensor.cave_kitchen_problem", "Küche"],
+          ["binary_sensor.cave_bedroom_problem", "Schlafzimmer"],
+          ["binary_sensor.cave_bathroom_problem", "Bad"],
+        ] -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s == 'on' -%}
+        {% set messages = state_attr(entity, 'messages') or [] -%}
+        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
+           ~ (messages | join('; ') if messages else 'needs attention')] -%}
+        {% elif s != 'off' -%}
+        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
+        {% set entries = state_attr(sensor, 'entries') -%}
+        {% if entries is mapping -%}
+        {% set ns.lines = ns.lines + (entries.values() | sort) -%}
+        {% endif -%}
+        {% endfor -%}
+        {% if ns.lines -%}
+        <ha-alert alert-type="warning" title="Needs attention">
+
+        {% for line in ns.lines -%}
+        - {{ line }}
+        {% endfor %}
+        Tap here for the maintenance view.
+
+        </ha-alert>
+        {%- endif %}
+      entity_id:
+      - binary_sensor.cave_living_room_problem
+      - binary_sensor.cave_kitchen_problem
+      - binary_sensor.cave_bedroom_problem
+      - binary_sensor.cave_bathroom_problem
+      - sensor.cave_attention_battery
+      - sensor.cave_attention_unavailable
+      show_empty: false
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: binary_sensor.cave_living_room_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_kitchen_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_bedroom_problem
+          state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_bathroom_problem
+          state_not: 'off'
+        - condition: numeric_state
+          entity: sensor.cave_attention_battery
+          above: 0
+        - condition: numeric_state
+          entity: sensor.cave_attention_unavailable
+          above: 0
+    - type: heading
+      heading: Rooms
+      icon: mdi:radiator
+    - type: tile
+      entity: climate.cave_living_room
+      name: Wohnzimmer
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-living_room
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: climate.cave_kitchen
+      name: Küche
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-kitchen
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: climate.cave_bedroom
+      name: Schlafzimmer
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-bedroom
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+    - type: tile
+      entity: climate.cave_bathroom
+      name: Bad
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-bathroom
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+  - type: grid
+    cards:
+    - type: heading
+      heading: Quick actions
+      icon: mdi:gesture-tap
+    - type: tile
+      entity: select.cave_home_mode
+      name: Leaving now
+      icon: mdi:home-export-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: auto
+    - type: tile
+      entity: select.cave_home_mode
+      name: Back home
+      icon: mdi:home-import-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: away
+    - type: entities
+      title: Warm up now
+      show_header_toggle: false
+      entities:
+      - type: section
+        label: Wohnzimmer
+      - type: buttons
+        entities:
+        - entity: climate.cave_living_room
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_living_room
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_living_room
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+      - type: section
+        label: Küche
+      - type: buttons
+        entities:
+        - entity: climate.cave_kitchen
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_kitchen
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_kitchen
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+      - type: section
+        label: Schlafzimmer
+      - type: buttons
+        entities:
+        - entity: climate.cave_bedroom
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+      - type: section
+        label: Bad
+      - type: buttons
+        entities:
+        - entity: climate.cave_bathroom
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bathroom
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bathroom
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+  - type: grid
+    cards:
     - type: heading
       heading: Home
       icon: mdi:home-thermometer
@@ -42,154 +445,47 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Wohnzimmer
-      icon: mdi:radiator
-      badges:
-      - type: entity
-        entity: binary_sensor.cave_living_room_problem
-        show_state: true
-    - type: thermostat
-      entity: climate.cave_living_room
-      features:
-      - type: climate-hvac-modes
-        style: icons
-      - type: climate-preset-modes
-        style: dropdown
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: sensor.cave_living_room_reason
-        name:
-          type: entity
-      - entity: sensor.cave_living_room_preheat
-        name:
-          type: entity
-      - entity: number.cave_living_room_comfort_temperature
-        name:
-          type: entity
-      - entity: number.cave_living_room_eco_temperature
-        name:
-          type: entity
-      - entity: button.cave_living_room_resume_schedule
-        name:
-          type: entity
-      - schedule.living_room_heating
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - climate.cave_living_room
-      - sensor.wohnzimmer_temperature
-  - type: grid
-    cards:
-    - type: heading
-      heading: Küche
-      icon: mdi:radiator
-      badges:
-      - type: entity
-        entity: binary_sensor.cave_kitchen_problem
-        show_state: true
-    - type: thermostat
-      entity: climate.cave_kitchen
-      features:
-      - type: climate-hvac-modes
-        style: icons
-      - type: climate-preset-modes
-        style: dropdown
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: sensor.cave_kitchen_reason
-        name:
-          type: entity
-      - entity: sensor.cave_kitchen_preheat
-        name:
-          type: entity
-      - entity: number.cave_kitchen_comfort_temperature
-        name:
-          type: entity
-      - entity: number.cave_kitchen_eco_temperature
-        name:
-          type: entity
-      - entity: button.cave_kitchen_resume_schedule
-        name:
-          type: entity
-      - schedule.kitchen_heating
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - climate.cave_kitchen
-  - type: grid
-    cards:
-    - type: heading
-      heading: Schlafzimmer
-      icon: mdi:radiator
-      badges:
-      - type: entity
-        entity: binary_sensor.cave_bedroom_problem
-        show_state: true
-    - type: thermostat
-      entity: climate.cave_bedroom
-      features:
-      - type: climate-hvac-modes
-        style: icons
-      - type: climate-preset-modes
-        style: dropdown
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: sensor.cave_bedroom_reason
-        name:
-          type: entity
-      - entity: number.cave_bedroom_comfort_temperature
-        name:
-          type: entity
-      - entity: number.cave_bedroom_eco_temperature
-        name:
-          type: entity
-      - entity: button.cave_bedroom_resume_schedule
-        name:
-          type: entity
-      - schedule.bedroom_heating
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - climate.cave_bedroom
-  - type: grid
-    cards:
-    - type: heading
-      heading: Bad
-      icon: mdi:radiator
-      badges:
-      - type: entity
-        entity: binary_sensor.cave_bathroom_problem
-        show_state: true
-    - type: thermostat
-      entity: climate.cave_bathroom
-      features:
-      - type: climate-hvac-modes
-        style: icons
-      - type: climate-preset-modes
-        style: dropdown
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: sensor.cave_bathroom_reason
-        name:
-          type: entity
-      - entity: number.cave_bathroom_comfort_temperature
-        name:
-          type: entity
-      - entity: number.cave_bathroom_eco_temperature
-        name:
-          type: entity
-      - entity: button.cave_bathroom_resume_schedule
-        name:
-          type: entity
-      - input_boolean.bad_heizen
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - climate.cave_bathroom
+      heading: Week plan
+      icon: mdi:calendar-clock
+    - type: markdown
+      content: |
+        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
+           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {% set rooms = [
+          ["sensor.cave_living_room_reason", "Wohnzimmer"],
+          ["sensor.cave_kitchen_reason", "Küche"],
+          ["sensor.cave_bedroom_reason", "Schlafzimmer"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ name }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key, short in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them. Change them in the room's schedule helper
+        under [Settings → Devices & services → Helpers](/config/helpers).
+        With pre-heat on, a room may start to warm up earlier.
+      entity_id:
+      - sensor.cave_living_room_reason
+      - sensor.cave_kitchen_reason
+      - sensor.cave_bedroom_reason
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
@@ -291,3 +587,524 @@ views:
       - binary_sensor.cave_kitchen_problem
       - binary_sensor.cave_bedroom_problem
       - binary_sensor.cave_bathroom_problem
+- title: Wohnzimmer
+  path: room-living_room
+  subview: true
+  back_path: /cave-heating/rooms
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Wohnzimmer
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_living_room_problem
+        show_state: true
+    - type: thermostat
+      entity: climate.cave_living_room
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_living_room_reason
+        name:
+          type: entity
+      - entity: sensor.cave_living_room_preheat
+        name:
+          type: entity
+      - entity: number.cave_living_room_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_living_room_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_living_room_resume_schedule
+        name:
+          type: entity
+      - schedule.living_room_heating
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_living_room
+      - sensor.wohnzimmer_temperature
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warm up now
+      icon: mdi:fire
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_living_room
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_living_room
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_living_room
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_living_room
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+    - type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+    - type: markdown
+      content: |
+        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
+           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {% set rooms = [
+          ["sensor.cave_living_room_reason", "Wohnzimmer"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ name }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key, short in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them. Change them in the room's schedule helper
+        under [Settings → Devices & services → Helpers](/config/helpers).
+        With pre-heat on, a room may start to warm up earlier.
+      entity_id:
+      - sensor.cave_living_room_reason
+- title: Küche
+  path: room-kitchen
+  subview: true
+  back_path: /cave-heating/rooms
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Küche
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_kitchen_problem
+        show_state: true
+    - type: thermostat
+      entity: climate.cave_kitchen
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_kitchen_reason
+        name:
+          type: entity
+      - entity: sensor.cave_kitchen_preheat
+        name:
+          type: entity
+      - entity: number.cave_kitchen_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_kitchen_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_kitchen_resume_schedule
+        name:
+          type: entity
+      - schedule.kitchen_heating
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_kitchen
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warm up now
+      icon: mdi:fire
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_kitchen
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_kitchen
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_kitchen
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_kitchen
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+    - type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+    - type: markdown
+      content: |
+        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
+           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {% set rooms = [
+          ["sensor.cave_kitchen_reason", "Küche"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ name }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key, short in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them. Change them in the room's schedule helper
+        under [Settings → Devices & services → Helpers](/config/helpers).
+        With pre-heat on, a room may start to warm up earlier.
+      entity_id:
+      - sensor.cave_kitchen_reason
+- title: Schlafzimmer
+  path: room-bedroom
+  subview: true
+  back_path: /cave-heating/rooms
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Schlafzimmer
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_bedroom_problem
+        show_state: true
+    - type: thermostat
+      entity: climate.cave_bedroom
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_bedroom_reason
+        name:
+          type: entity
+      - entity: number.cave_bedroom_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_bedroom_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_bedroom_resume_schedule
+        name:
+          type: entity
+      - schedule.bedroom_heating
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_bedroom
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warm up now
+      icon: mdi:fire
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_bedroom
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bedroom
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bedroom
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+    - type: heading
+      heading: Week plan
+      icon: mdi:calendar-clock
+    - type: markdown
+      content: |
+        {% set days = [['monday', 'Mon'], ['tuesday', 'Tue'], ['wednesday', 'Wed'],
+           ['thursday', 'Thu'], ['friday', 'Fri'], ['saturday', 'Sat'], ['sunday', 'Sun']] -%}
+        {% set rooms = [
+          ["sensor.cave_bedroom_reason", "Schlafzimmer"]
+        ] -%}
+        {% for entity, name in rooms -%}
+        **{{ name }}**
+        {% set week = state_attr(entity, 'week') -%}
+        {% if week is mapping -%}
+        {% set ns = namespace(groups=[]) -%}
+        {% for key, short in days -%}
+        {% set periods = week.get(key) or [] -%}
+        {% set text = periods | map('replace', '-', '–') | join(', ') if periods else 'eco all day' -%}
+        {% if ns.groups and ns.groups[-1][2] == text -%}
+        {% set ns.groups = ns.groups[:-1] + [[ns.groups[-1][0], short, text]] -%}
+        {% else -%}
+        {% set ns.groups = ns.groups + [[short, short, text]] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for first, last, text in ns.groups -%}
+        - {{ first if first == last else first ~ '–' ~ last }}: {{ text }}
+        {% endfor %}
+        {% else -%}
+        Not known: the schedule helper cannot be read.
+
+        {% endif -%}
+        {% endfor -%}
+
+        Comfort in these times, eco outside them. Change them in the room's schedule helper
+        under [Settings → Devices & services → Helpers](/config/helpers).
+        With pre-heat on, a room may start to warm up earlier.
+      entity_id:
+      - sensor.cave_bedroom_reason
+- title: Bad
+  path: room-bathroom
+  subview: true
+  back_path: /cave-heating/rooms
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Bad
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_bathroom_problem
+        show_state: true
+    - type: thermostat
+      entity: climate.cave_bathroom
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_bathroom_reason
+        name:
+          type: entity
+      - entity: number.cave_bathroom_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_bathroom_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_bathroom_resume_schedule
+        name:
+          type: entity
+      - input_boolean.bad_heizen
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_bathroom
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warm up now
+      icon: mdi:fire
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_bathroom
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bathroom
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_bathroom
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_bathroom
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none

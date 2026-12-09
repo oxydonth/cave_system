@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     OUTDOOR_TEMPERATURE,
     SEASON,
@@ -43,10 +44,7 @@ def _data(home: str) -> dict[str, Any]:
 
 
 def _home_cards(data: dict[str, Any]) -> list[dict[str, Any]]:
-    cards: list[dict[str, Any]] = build_dashboard(parse_home(data))["views"][0]["sections"][0][
-        "cards"
-    ]
-    return cards
+    return home_cards(build_dashboard(parse_home(data)))
 
 
 @pytest.mark.parametrize("home", WITHOUT)
@@ -94,19 +92,19 @@ def test_each_key_adds_its_own_cards_and_nothing_else(
     base = build_dashboard(parse_home(_data("all_optional")))
     dashboard = build_dashboard(parse_home(data))
 
-    cards = dashboard["views"][0]["sections"][0]["cards"]
+    cards = home_cards(dashboard)
     assert cards[0]["heading"] == "Home"
     assert [card["entity"] for card in cards[1:4]] == BASE_HOME
     added = cards[4 : 4 + len(expected)]
     assert [(card["type"], card.get("entity")) for card in added] == expected
-    assert cards[4 + len(expected) :] == base["views"][0]["sections"][0]["cards"][4:]
+    assert cards[4 + len(expected) :] == home_cards(base)[4:]
     assert cards[-1]["title"] == "Who is home"
     for card in added:
         if card["type"] == "tile":
             assert card == {"type": "tile", "entity": card["entity"], "name": OWN_NAME}
         else:
             assert card == {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]}
-    assert dashboard["views"][0]["sections"][1:] == base["views"][0]["sections"][1:]
+    assert other_sections(dashboard) == other_sections(base)
     assert dashboard["views"][1:] == base["views"][1:]
     assert check_dashboard(dashboard) == []
     text = render(dashboard)
@@ -128,7 +126,7 @@ def test_the_source_of_the_outdoor_temperature_is_not_shown() -> None:
 def test_the_golden_home_with_both_keys() -> None:
     dashboard = yaml.safe_load(render_file(GOLDEN / "weather" / "heating.yaml"))
 
-    cards = dashboard["views"][0]["sections"][0]["cards"]
+    cards = home_cards(dashboard)
     assert [card.get("entity") for card in cards[1:]] == [
         *BASE_HOME,
         OUTDOOR_TEMPERATURE,

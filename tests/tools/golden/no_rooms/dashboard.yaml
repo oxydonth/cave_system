@@ -9,6 +9,118 @@ views:
   sections:
   - type: grid
     cards:
+    - type: markdown
+      content: |
+        {% set rooms = [
+        ] -%}
+        {% set ns = namespace(lines=[]) -%}
+        {% for entity, name in rooms -%}
+        {% set s = states(entity) -%}
+        {% if s == 'on' -%}
+        {% set messages = state_attr(entity, 'messages') or [] -%}
+        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: '
+           ~ (messages | join('; ') if messages else 'needs attention')] -%}
+        {% elif s != 'off' -%}
+        {% set ns.lines = ns.lines + ['**' ~ name ~ '**: ' ~ s] -%}
+        {% endif -%}
+        {% endfor -%}
+        {% for sensor in ["sensor.cave_attention_battery", "sensor.cave_attention_unavailable"] -%}
+        {% set entries = state_attr(sensor, 'entries') -%}
+        {% if entries is mapping -%}
+        {% set ns.lines = ns.lines + (entries.values() | sort) -%}
+        {% endif -%}
+        {% endfor -%}
+        {% if ns.lines -%}
+        <ha-alert alert-type="warning" title="Needs attention">
+
+        {% for line in ns.lines -%}
+        - {{ line }}
+        {% endfor %}
+        Tap here for the maintenance view.
+
+        </ha-alert>
+        {%- endif %}
+      entity_id:
+      - sensor.cave_attention_battery
+      - sensor.cave_attention_unavailable
+      show_empty: false
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
+      visibility:
+      - condition: or
+        conditions:
+        - condition: numeric_state
+          entity: sensor.cave_attention_battery
+          above: 0
+        - condition: numeric_state
+          entity: sensor.cave_attention_unavailable
+          above: 0
+  - type: grid
+    cards:
+    - type: heading
+      heading: Quick actions
+      icon: mdi:gesture-tap
+    - type: tile
+      entity: select.cave_home_mode
+      name: Leaving now
+      icon: mdi:home-export-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: auto
+    - type: tile
+      entity: select.cave_home_mode
+      name: Back home
+      icon: mdi:home-import-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: away
+  - type: grid
+    cards:
     - type: heading
       heading: Home
       icon: mdi:home-thermometer

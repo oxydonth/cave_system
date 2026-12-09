@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.parts import after_home, room_sections
 from tools.render_dashboard import (
     CLEAR_CONFIRMATION,
     CLOSE_CONFIRMATION,
@@ -72,9 +73,9 @@ def test_no_card_without_a_configured_door() -> None:
 
 
 def test_the_card_comes_right_after_the_homes_controls() -> None:
-    sections = build("garage_no_barrier")["views"][0]["sections"]
-    assert sections[1]["cards"][0]["heading"] == "Garage door"
-    assert sections[2]["cards"][0]["heading"] == "Office"
+    dashboard = build("garage_no_barrier")
+    assert [section["cards"][0]["heading"] for section in after_home(dashboard)] == ["Garage door"]
+    assert [section["cards"][0]["heading"] for section in room_sections(dashboard)] == ["Office"]
 
 
 def test_opening_is_behind_a_confirmation_for_a_person_who_sees_the_door() -> None:
