@@ -1,6 +1,7 @@
-"""``sensor.cave_<room>_reason`` (concept section 5.2), for the home the outdoor temperature and
-the season (section 5.7), and per room the insights' figures (section 5.8) and the pre-heat
-(section 5.9), each only while ``heating.yaml`` configures it."""
+"""``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
+helper, for the home the outdoor temperature and the season (section 5.7), and per room the
+insights' figures (section 5.8) and the pre-heat (section 5.9), each only while ``heating.yaml``
+configures it."""
 
 from __future__ import annotations
 
@@ -9,8 +10,13 @@ from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfTemperature, UnitOfTime
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.util import dt as dt_util
 
 from .entity import HomeEntity, RoomEntity
@@ -19,6 +25,7 @@ from .preheat import ROUNDING
 from .preheat import State as PreheatState
 from .runtime import OUTDOOR_TEMPERATURE, PREHEAT, SEASON
 from .summer import Season
+from .week import Week, week_from_schedule
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -30,6 +37,9 @@ SCAN_INTERVAL = timedelta(minutes=1)
 # The pre-heat sensor's attribute that moves with the room's temperature at every evaluation and
 # alone is no reason to write a state (concept section 5.9, P9).
 _PREHEAT_MOVING: Final = "lead"
+# The reason sensor's attribute with the week of the room's schedule helper (concept section 5.2).
+ATTR_WEEK: Final = "week"
+SCHEDULE_DOMAIN: Final = "schedule"
 
 
 async def async_setup_entry(
@@ -81,21 +91,113 @@ async def async_setup_entry(
 
 
 class ReasonSensor(RoomEntity, SensorEntity):
-    """Why the room is at its current target: one of the reasons of section 5.3."""
+    """Why the room is at its current target: one of the reasons of section 5.3.
+
+    For a room whose ``schedule`` is a schedule helper it also shows the helper's week, as the
+    attribute ``week`` (``week.py``): read with ``schedule.get_schedule`` when the sensor is added,
+    when the room's ``schedule`` changes by a reload, and whenever the helper writes its state,
+    which it does when its week is edited, also when its state stays the same (Home Assistant
+    then fires ``state_reported``). The recorder does not keep it: it says nothing about the
+    past, and would be stored again with every new reason.
+    """
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [reason.value for reason in Reason]
     _attr_translation_key = "reason"
+    _unrecorded_attributes = frozenset({ATTR_WEEK})
 
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
         """Set the entity ID."""
         super().__init__(runtime, room, "sensor", "reason")
+        self._week: Week | None = None
+        self._week_source: str | None = None
+        self._unsub_week: list[CALLBACK_TYPE] = []
 
     @property
     def native_value(self) -> str | None:
         """The reason."""
         room = self.room
         return room.decision.reason.value if room and room.decision else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """``week``, only for a room whose schedule is a schedule helper."""
+        if self._week_source is None:
+            return None
+        return {ATTR_WEEK: self._week}
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the controller and the room's schedule helper."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._stop_week)
+        self._follow_schedule()
+
+    @callback
+    def _on_evaluated(self) -> None:
+        """After every evaluation: a reload may have given the room another schedule."""
+        self._follow_schedule()
+        super()._on_evaluated()
+
+    @callback
+    def _follow_schedule(self) -> None:
+        room = self.room
+        schedule = room.config.schedule if room is not None else None
+        source = schedule if schedule and schedule.startswith(f"{SCHEDULE_DOMAIN}.") else None
+        if source == self._week_source:
+            return
+        self._stop_week()
+        self._week_source = source
+        if source is None:
+            return
+        self._unsub_week = [
+            async_track_state_change_event(self.hass, source, self._schedule_written),
+            async_track_state_report_event(self.hass, source, self._schedule_written),
+        ]
+        self._read_week()
+
+    @callback
+    def _stop_week(self) -> None:
+        for unsub in self._unsub_week:
+            unsub()
+        self._unsub_week = []
+        self._week_source = None
+        self._week = None
+
+    @callback
+    def _schedule_written(self, _event: Event[Any]) -> None:
+        self._read_week()
+
+    @callback
+    def _read_week(self) -> None:
+        """Ask the helper for its week."""
+        self.hass.async_create_task(
+            self._async_read_week(self._week_source),
+            f"{self.entity_id} reads the week of its schedule",
+            eager_start=True,
+        )
+
+    async def _async_read_week(self, source: str | None) -> None:
+        week: Week | None = None
+        try:
+            answer = await self.hass.services.async_call(
+                SCHEDULE_DOMAIN,
+                "get_schedule",
+                {"entity_id": source},
+                blocking=True,
+                return_response=True,
+            )
+        except HomeAssistantError:
+            # No such helper (yet), or the schedule integration is not loaded: not known. The
+            # helper's state appearing later is a state change, which asks again.
+            pass
+        else:
+            if isinstance(answer, dict):
+                week = week_from_schedule(answer.get(source or ""))
+        if source != self._week_source:
+            return  # removed, or another schedule by a reload, meanwhile
+        if week != self._week:
+            self._week = week
+            self.async_write_ha_state()
 
 
 class _HomeExtra(HomeEntity, SensorEntity):

@@ -134,6 +134,11 @@
           "summer": "Sommer",
           "window": "Fenster offen",
           "preheat": "Vorheizen"
+        },
+        "state_attributes": {
+          "week": {
+            "name": "Woche"
+          }
         }
       },
       "season": {
