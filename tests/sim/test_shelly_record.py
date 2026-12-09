@@ -32,8 +32,8 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
                 "debug": {"udp": {"addr": "192.168.178.9:514"}},
             },
             "wifi": {
-                "sta": {"ssid": "Max WLAN", "ip": "192.168.178.50", "gw": "192.168.178.1"},
-                "sta1": {"ssid": "Max Gast"},
+                "sta": {"ssid": "Beispiel WLAN", "ip": "192.168.178.50", "gw": "192.168.178.1"},
+                "sta1": {"ssid": "Beispiel Gast"},
                 "ap": {"ssid": "Musterstrasse-Shelly"},
             },
             "mqtt": {
@@ -51,7 +51,7 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
         "status": {
             "wifi": {
                 "sta_ip": "192.168.178.50",
-                "ssid": "Max WLAN",
+                "ssid": "Beispiel WLAN",
                 "bssid": bssid,
                 "rssi": -61,
             },
@@ -73,8 +73,8 @@ def test_a_recording_keeps_nothing_of_the_devices_identity() -> None:
         "musterstrasse",
         "Mustermann",
         "mustermann",
-        "Max WLAN",
-        "Max Gast",
+        "Beispiel WLAN",
+        "Beispiel Gast",
         "192.168.178",
         "52.52",
         "13.4",

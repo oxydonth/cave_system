@@ -102,7 +102,7 @@ No port is opened to the internet and no cloud is involved. You connect the phon
 2. Enter your email address and click **Apply**.
 3. Open the email from MyFRITZ!Net and click **Register Your FRITZ!Box**. If no email arrives, look in the spam folder.
 
-**Change the FRITZ!Box's address range, if needed. Do it before you install the system.** Both ends of the VPN must be in different IP networks. All FRITZ!Boxes ship with 192.168.178.x. If the phone is in a network that uses the same range (another FRITZ!Box, a friend's home), the VPN does not work. AVM tells you to change your own range, for example to 192.168.10.1 with subnet mask 255.255.255.0:
+**Change the FRITZ!Box's address range, if needed. Do it before you install the system.** Both ends of the VPN must be in different IP networks. All FRITZ!Boxes ship with 192.168.178.x. If the phone is in a network that uses the same range (another FRITZ!Box, a friend's home), the VPN does not work. AVM's advice is to change your own range to another private one with subnet mask 255.255.255.0, for example 192.168.20.1:
 
 1. Open **Home Network**, **Network**, the tab **Network Settings**.
 2. In the section LAN Settings, click **Additional Settings**, then **IPv4 Settings**.
