@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
     OUTDOOR_TEMPERATURE,
     WINDOW_REMINDER,
@@ -42,10 +43,7 @@ def _data(home: str) -> dict[str, Any]:
 
 
 def _home_cards(data: dict[str, Any]) -> list[dict[str, Any]]:
-    cards: list[dict[str, Any]] = build_dashboard(parse_home(data))["views"][0]["sections"][0][
-        "cards"
-    ]
-    return cards
+    return home_cards(build_dashboard(parse_home(data)))
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -67,14 +65,14 @@ def test_the_block_adds_the_switch_after_the_weather_and_nothing_else(
     before = build_dashboard(parse_home(data))
     dashboard = build_dashboard(parse_home({**data, "window_reminder": block}))
 
-    cards = dashboard["views"][0]["sections"][0]["cards"]
-    base = before["views"][0]["sections"][0]["cards"]
+    cards = home_cards(dashboard)
+    base = home_cards(before)
     weather = [card.get("entity") for card in cards].index(OUTDOOR_TEMPERATURE)
     assert cards[weather + 1] == TILE
     assert cards[: weather + 1] == base[: weather + 1]
     assert cards[weather + 2 :] == base[weather + 1 :]
     assert cards[-1]["title"] == "Who is home"
-    assert dashboard["views"][0]["sections"][1:] == before["views"][0]["sections"][1:]
+    assert other_sections(dashboard) == other_sections(before)
     assert dashboard["views"][1:] == before["views"][1:]
     assert check_dashboard(dashboard) == []
     assert render(dashboard).count(WINDOW_REMINDER) == 1

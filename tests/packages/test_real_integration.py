@@ -163,7 +163,14 @@ async def test_every_cave_entity_in_the_generated_dashboard_exists_in_the_integr
     dashboard = yaml.safe_load(render_file(source))
 
     wanted = set(_entity_ids(dashboard))
-    assert len(wanted) == 10
+    # The room's and the home's own entities, and the package's attention sensors and the
+    # automation that evaluates them (the banner).
+    assert len(wanted) == 13
+    assert {
+        "sensor.cave_attention_battery",
+        "sensor.cave_attention_unavailable",
+        "automation.cave_notify_about_what_needs_attention",
+    } <= wanted
     missing = sorted(entity for entity in wanted if hass.states.get(entity) is None)
     assert missing == []
 
@@ -222,14 +229,31 @@ async def test_the_dashboards_entities_have_the_domains_its_cards_need(
     source = tmp_path / "heating.yaml"
     source.write_text(yaml.safe_dump(HEATING, sort_keys=False))
     dashboard = yaml.safe_load(render_file(source))
-    cards = [card for s in dashboard["views"][0]["sections"] for card in s["cards"]]
+    # The rooms view and the room's page.
+    cards = [card for v in dashboard["views"] for s in v["sections"] for card in s["cards"]]
 
     thermostat = next(card for card in cards if card["type"] == "thermostat")
     state = home.state(thermostat["entity"])
     assert state.attributes["preset_modes"] == ["comfort", "eco", "away", "boost", "none"]
     assert set(state.attributes["hvac_modes"]) == {"heat", "off"}
-    mode = next(card for card in cards if card.get("entity") == "select.cave_home_mode")
+    # The home section's tile; "Leaving now" and "Back home" set the mode to an option it has.
+    modes = [card for card in cards if card.get("entity") == "select.cave_home_mode"]
+    (mode,) = [card for card in modes if "features" in card]
     assert mode["features"][0]["type"] == "select-options"
+    options = home.state("select.cave_home_mode").attributes["options"]
+    chosen = {card["tap_action"]["data"]["option"] for card in modes if card is not mode}
+    assert chosen == {"away", "auto"}
+    assert chosen <= set(options)
+    boosts = [
+        button["tap_action"]
+        for card in cards
+        if card["type"] == "entities"
+        for row in card["entities"]
+        if isinstance(row, dict) and row.get("type") == "buttons"
+        for button in row["entities"]
+    ]
+    assert {action["target"]["entity_id"] for action in boosts} == {"climate.cave_living_room"}
+    assert hass.services.has_service("cave_heating", "boost")
     assert home.state("select.cave_home_mode").attributes["options"] == ["auto", "away", "off"]
     away = home.state("number.cave_away_temperature").attributes
     assert (away["min"], away["max"], away["step"]) == (5.0, 30.0, 0.5)
@@ -263,6 +287,38 @@ async def test_the_maintenance_view_shows_a_real_rooms_problem(
     for thermostat, status in attributes["thermostats"].items():
         assert f"- {thermostat}: {status}" in lines
     assert attributes["thermostats"] == {"climate.trv": "unavailable"}
+
+
+async def test_the_rooms_views_banner_shows_a_real_rooms_problem(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, tmp_path: Path
+) -> None:
+    """The banner reads the real problem sensor and the package's real attention sensors."""
+    trv, _ = await start(home, freezer)
+    source = tmp_path / "heating.yaml"
+    source.write_text(yaml.safe_dump(HEATING, sort_keys=False))
+    dashboard = yaml.safe_load(render_file(source))
+    banner = dashboard["views"][0]["sections"][0]["cards"][0]
+
+    def shown() -> str:
+        return str(Template(banner["content"], hass).async_render(parse_result=False)).strip()
+
+    await home.advance(freezer, 2 * MIN)
+    assert shown() == ""
+    for entity in banner["entity_id"]:
+        assert hass.states.get(entity) is not None, entity
+
+    trv.set_available(False)
+    await home.advance(freezer, 2 * MIN)
+    messages = home.state(PROBLEM).attributes["messages"]
+
+    lines = [line for line in shown().splitlines() if line.strip()]
+    assert lines[0] == '<ha-alert alert-type="warning" title="Needs attention">'
+    # The thermostat by its name, where it has one.
+    trv_state = hass.states.get("climate.trv")
+    name = (trv_state.attributes.get("friendly_name") if trv_state else None) or "climate.trv"
+    assert lines[1] == "- **Wohnzimmer**: " + "; ".join(messages).replace("climate.trv", name)
+    assert messages
+    assert lines[-2:] == ["Tap here for the maintenance view.", "</ha-alert>"]
 
 
 async def test_the_room_is_a_device_in_the_area_of_its_name(

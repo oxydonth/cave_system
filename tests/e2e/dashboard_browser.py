@@ -2,9 +2,12 @@
 
 Opens Home Assistant in headless Chromium, logs in through the login form, opens the heating
 dashboard at ``/cave-heating`` (rooms view, maintenance view, the costs view of the demo's
-cost configuration, concept section 15.8, then the insights view, section 5.8), waits until it
-has rendered and fails if any card shows an error or a configuration problem. Each view is
-checked at a desktop width and at a phone width, and each is photographed.
+cost configuration, concept section 15.8, the insights view, section 5.8, then each room's page),
+waits until it has rendered and fails if any card shows an error or a configuration problem.
+Each view is checked at a desktop width (1280) and at a phone width (390), and each is
+photographed. The rooms view's banner is checked to be absent, or, with ``banner=True`` while
+something needs attention, to be shown. Cards with a ``visibility`` are not waited for: they
+are on the page only in some states.
 
 What counts as a failed card was read from the frontend this project pins
 (``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 requires):
@@ -48,12 +51,14 @@ from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 DASHBOARD = "cave-heating"
+#: The tabs of the demo's dashboard. Each room's page, a subview after them, is found in the
+#: dashboard's configuration and checked as well.
 VIEWS = ("rooms", "maintenance", "costs", "insights")
 
 #: The two widths: a desktop window and a phone. The heights are only the first guess: the
 #: window is made as tall as the dashboard before the screenshot, so that every room is on it.
 VIEWPORTS: dict[str, dict[str, Any]] = {
-    "desktop": {"viewport": {"width": 1440, "height": 900}},
+    "desktop": {"viewport": {"width": 1280, "height": 900}},
     "phone": {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True},
 }
 
@@ -170,6 +175,34 @@ JS_CARDS = (
     });
   });
   return out;
+}"""
+)
+
+# Whether the rooms view's banner is on the page: a markdown card with the warning box, shown.
+JS_BANNER = (
+    "() => {"
+    + JS_DEEP
+    + """
+  let shown = false;
+  const root = document.querySelector('home-assistant');
+  if (!root || !root.shadowRoot) return false;
+  deep(root.shadowRoot, (el) => {
+    if (el.localName !== 'hui-markdown-card') return;
+    const config = el._config || {};
+    if (!(config.content || '').includes('ha-alert')) return;
+    const rect = el.getBoundingClientRect();
+    const text = (el.shadowRoot ? el.shadowRoot.textContent : '') || '';
+    let inner = '';
+    deep(el.shadowRoot || el, (n) => {
+      if (n.children.length === 0 && n.shadowRoot === null && n.textContent) {
+        inner += ' ' + n.textContent;
+      }
+    });
+    if (rect.width > 0 && rect.height > 0 && (text + inner).includes('maintenance view')) {
+      shown = true;
+    }
+  });
+  return shown;
 }"""
 )
 
@@ -315,8 +348,19 @@ def _rendered(page: Page) -> list[dict[str, Any]]:
     return result
 
 
+def always_shown(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cards that are on the page whatever the states: not those with a ``visibility`` (the
+    banner, Leaving now and Back home), nor a markdown card hidden while its text is empty."""
+    return [
+        card
+        for card in cards
+        if "visibility" not in card and card.get("show_empty", True) is not False
+    ]
+
+
 def wait_until_rendered(page: Page, cards: list[dict[str, Any]], view: str) -> None:
     """Wait for every card of the view, and for the room thermostats to show live values."""
+    cards = always_shown(cards)
     expected = _expected_counts(cards)
     thermostats = [card["entity"] for card in cards if card["type"] == "thermostat"]
     markdown = [card for card in cards if card["type"] == "markdown"]
@@ -365,7 +409,11 @@ def wait_until_rendered(page: Page, cards: list[dict[str, Any]], view: str) -> N
     if markdown:
 
         def markdown_rendered() -> bool:
-            texts = [c["text"] for c in _rendered(page) if c["tag"] == "hui-markdown-card"]
+            texts = [
+                c["text"]
+                for c in _rendered(page)
+                if c["tag"] == "hui-markdown-card" and c["visible"]
+            ]
             return len(texts) >= len(markdown) and all(len(text) > 3 for text in texts)
 
         _wait(markdown_rendered, "the markdown cards to show their templates' results")
@@ -411,9 +459,13 @@ def check_view(
     view: str,
     out: Path,
     report: Report,
-    required_thermostats: tuple[str, ...] = (),
+    banner: bool | None = None,
+    suffix: str = "",
 ) -> None:
-    where = f"{width_name} {view}"
+    """Render one view at one width, look for errors, and photograph it as
+    ``<width>-<view><suffix>``. With ``banner`` the rooms view's banner must be shown (``True``)
+    or absent (``False``)."""
+    where = f"{width_name} {view}{suffix}"
     page = context.new_page()
     try:
         page.goto(f"{base_url}/{DASHBOARD}/{view}", wait_until="domcontentloaded")
@@ -428,13 +480,12 @@ def check_view(
             cards = dashboard_cards(config, view)
             if not cards:
                 raise DashboardProblem(f"the dashboard configuration has no cards in view '{view}'")
-            if view == "rooms":
-                listed = {card.get("entity") for card in cards if card["type"] == "thermostat"}
-                for entity in required_thermostats:
-                    if entity not in listed:
-                        report.add(where, f"the dashboard has no thermostat card for {entity}")
             wait_until_rendered(page, cards, view)
+            if banner:
+                _wait(lambda: page.evaluate(JS_BANNER), "the banner to show what needs attention")
             page.wait_for_timeout(1000)  # a late failure of a card must still be caught
+            if banner is False and page.evaluate(JS_BANNER):
+                report.add(where, "the banner is shown although nothing needs attention")
         except DashboardProblem as problem:
             report.add(where, f"did not finish rendering: {problem}")
         except PlaywrightError as error:
@@ -442,7 +493,7 @@ def check_view(
         errors = find_errors(page)
         if errors:
             report.add(where, f"{len(errors)} card(s) show an error: {_describe(errors)}")
-        _screenshots(page, f"{width_name}-{view}", out, report)
+        _screenshots(page, f"{width_name}-{view}{suffix}", out, report)
         errors_after = find_errors(page)
         if len(errors_after) > len(errors):
             report.add(where, f"more errors after the layout settled: {_describe(errors_after)}")
@@ -457,8 +508,16 @@ def run(
     out: Path,
     browser_channel: str | None = None,
     required_thermostats: tuple[str, ...] = (),
+    views: tuple[str, ...] | None = None,
+    banner: bool | None = None,
+    suffix: str = "",
 ) -> Report:
-    """Check both views at both widths; return what was found and the screenshots taken."""
+    """Check the views at both widths; return what was found and the screenshots taken.
+
+    Without ``views``, every view of the dashboard: its tabs and each room's page. Each
+    thermostat of ``required_thermostats`` must have its thermostat card on some view. ``banner``
+    and ``suffix`` are passed on for the rooms view (``check_view``).
+    """
     out.mkdir(parents=True, exist_ok=True)
     report = Report()
     with sync_playwright() as playwright:
@@ -469,18 +528,52 @@ def run(
         )
         try:
             storage = login(browser, base_url, user, password)
+            config = _configuration(browser, storage, base_url)
+            listed = {
+                card.get("entity")
+                for view in config.get("views", [])
+                for card in dashboard_cards(config, view.get("path"))
+                if card["type"] == "thermostat"
+            }
+            for entity in required_thermostats:
+                if entity not in listed:
+                    report.add("dashboard", f"it has no thermostat card for {entity}")
+            paths = views or tuple(view["path"] for view in config.get("views", []))
             for width_name, options in VIEWPORTS.items():
                 context = browser.new_context(storage_state=storage, **options)
                 try:
-                    for view in VIEWS:
+                    for view in paths:
                         check_view(
-                            context, base_url, width_name, view, out, report, required_thermostats
+                            context,
+                            base_url,
+                            width_name,
+                            view,
+                            out,
+                            report,
+                            banner if view == "rooms" else None,
+                            suffix,
                         )
                 finally:
                     context.close()
         finally:
             browser.close()
     return report
+
+
+def _configuration(browser: Browser, storage: dict[str, Any], base_url: str) -> dict[str, Any]:
+    """The dashboard's configuration as the frontend gets it."""
+    context = browser.new_context(storage_state=storage)
+    try:
+        page = context.new_page()
+        page.goto(f"{base_url}/{DASHBOARD}/rooms", wait_until="domcontentloaded")
+        _wait(
+            lambda: page.evaluate("() => !!document.querySelector('home-assistant')?.hass?.states"),
+            "Home Assistant's frontend to connect",
+        )
+        config: dict[str, Any] = page.evaluate(JS_DASHBOARD_CONFIG, DASHBOARD)
+        return config
+    finally:
+        context.close()
 
 
 def main(argv: list[str] | None = None) -> int:
