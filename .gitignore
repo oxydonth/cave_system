@@ -23,9 +23,15 @@ secrets.yaml
 # A local Compose override, for example to pass a USB coordinator into Zigbee2MQTT
 compose.override.yaml
 /data/
+# Backup archives copied off the server (`cave backup`): they hold the home's state, tokens
+# and passwords, so they never belong in this public repository, wherever they are put.
+/data-backups/
+cave-backup-*.tar.gz
 
 # Agent worktrees
 .claude/worktrees/
+# Claude Code's local settings: allowed commands can carry tokens or private paths
+.claude/settings.local.json
 
 # Screenshots of the dashboard check (tests/e2e/dashboard_browser.py)
 screenshots/

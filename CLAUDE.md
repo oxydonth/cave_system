@@ -26,9 +26,13 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 
 - One branch `wp/<number>-<slug>` from the current `main` per work package, one pull request, squash merge.
   Nobody merges their own work. No direct pushes to `main`.
-- The repository is public since 23 November 2026. Branch protection and rulesets are available since then, but
-  none is set up: until the owner sets one up, these rules, and the `ci-ok` check being green, are conventions the
-  agents follow; GitHub does not enforce them.
+- The repository is public since 23 November 2026. Since 7 December 2026 two rulesets enforce part of these rules:
+  `main` (no deletion or force push; changes only through a pull request, squash merge only, with `ci-ok` green on a
+  branch up to date with `main`; nobody can bypass it) and `release tags` (a `v*` tag cannot be deleted or moved).
+  The review is a convention GitHub does not enforce: one account cannot approve its own pull request. Workflow runs
+  of a pull request from an outside contributor wait for the owner's approval.
+- A local pre-push hook on the owner's machine may refuse a push whose new lines contain a private value of the
+  owner. Never bypass it (`--no-verify`): remove the value from the commits.
 - The pull request description states what was built, how it was verified, and every deviation.
   A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5 and 15.9) updates the concept in the same pull request.
 - Done means: acceptance criteria demonstrated, review verdict `VERDICT: APPROVE`, and the branch rebased on the
@@ -49,6 +53,9 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   runs on every push to `main` and weekly (`gh workflow enable arm64.yml` after a quiet spell, as above).
 - Tests assert behaviour; a test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without saying what is missing and why.
+- Nothing about the owner's presence goes into the repository, a commit message, a pull request or an issue: no
+  dates or times when the home is empty (a holiday, a trip, a daily routine), nothing that tells when the flat can be
+  entered unnoticed. Write "later" or a date of a decision instead.
 - Every new command, variable or configuration key is documented where a user would look for it.
 - Touch only the work package's own paths plus its named shared files.
 
@@ -71,6 +78,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - A pull request that changes only Markdown files runs `lint` (with the document check, `tests/docs`) and skips the
   other jobs. So no test outside `tests/docs` may read a Markdown file. A push to `main` runs everything.
 - Pin GitHub Actions to a full commit hash with the version in a comment; look the hash up, never guess.
+  The repository's Actions settings enforce it (since 7 December 2026) and allow only GitHub's own actions plus
+  `astral-sh/setup-uv` and `docker/login-action`: another third-party action fails until the owner allows it.
 - A job that pulls from ghcr.io logs in with its own token first (not on a pull request from a fork) and pulls through
   `.github/actions/retry.sh`; see "Shared files" in `docs/work-packages.md`.
 - Do not create `custom_components/__init__.py`: Home Assistant's loader needs a namespace package.

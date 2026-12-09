@@ -425,6 +425,18 @@ run then does nothing; `sudo ./cave update` still updates by hand. The recovery 
 update always runs. To stop the timers entirely: `sudo systemctl disable --now cave-update.timer`
 (or `cave-backup.timer`).
 
+### Withdrawing a bad release
+
+A release that must not reach the server, found before the nightly run:
+
+- **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
+  that one and never the bad one.
+- **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
+  tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
+  **Enforcement** to **Disabled**, run `gh release delete <tag> --cleanup-tag --yes`, and set it back to
+  **Active**. The next nightly run deletes the tag on the server too and does not install it (step 1 above).
+- **On the server itself:** [turn automatic updates off](#turning-automatic-updates-off).
+
 ### The Install button in Home Assistant
 
 Under **Settings › Updates**, Home Assistant shows the entry `cave_system`: the installed release
