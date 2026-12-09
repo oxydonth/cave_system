@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
@@ -1165,6 +1167,10 @@ def test_p6_a_long_end_leaves_the_time_as_it_was_until_a_second_morning() -> Non
     home.toys["living"].boiler = time(6, 30)
     home.morning(1, SIX)
     assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    # A late warm-up showed the time, if with a longer end: it does not give way for 28 days.
+    own = home.preheat.rooms["living"].own
+    assert own is not None
+    assert (own.last_shown, own.late_shown) == (DAY, DAY + timedelta(days=1))
     home.morning(2, SIX)
     assert home.preheat.no_heat_shown("living", DAY) == ["04:00-06:30"]
 
@@ -1385,12 +1391,12 @@ def test_p6_a_slow_radiator_finds_no_no_heat_time_after_twice_the_samples_kept()
     assert not any("give no heat" in note.message for note in notes)
 
 
-def evening_without_heat(home: Home, day: int) -> None:
-    """A pre-heat for 17:00, begun at 15:19, whose radiator gives no heat until 16:40 (air in
-    it, say)."""
+def evening_without_heat(home: Home, day: int, until: time = time(16, 40)) -> None:
+    """A pre-heat of the living room for 17:00, begun at 15:19, whose radiator gives no heat
+    until ``until`` (air in it, say)."""
     toy = home.toys["living"]
-    toy.since, toy.stuck_until = None, time(16, 40)
-    home.run(at(day, 14), at(day, 20), at(day, 17))
+    toy.since, toy.stuck_until = None, until
+    home.run(at(day, 14), at(day, 20), at(day, 17), rooms=("living",))
     toy.stuck_until = None
 
 
@@ -1419,6 +1425,259 @@ def test_p6_a_no_heat_warm_up_at_another_time_of_day_changes_no_no_heat_time() -
     assert hhmm(home.first("living", Reason.PREHEAT, at(3, 6))) == "06:49"
     assert home.last().result == Result.NO_HEAT
     assert home.preheat.no_heat_shown("living", DAY + timedelta(days=3)) == ["04:00-05:00"]
+
+
+def pending_since_an_evening(home: Home) -> None:
+    """An evening whose heat came at 17:30, after its comfort start: a time that applies to
+    nothing until a second evening shows one."""
+    evening_without_heat(home, 0, until=time(17, 30))
+    assert home.last().result == Result.NO_HEAT
+    own = home.preheat.rooms["living"].own
+    assert own is not None
+    assert (own.start, own.end, own.long_end) == (15 * 60, None, 17 * 60 + 30)
+
+
+def forgotten_since_an_afternoon(home: Home) -> None:
+    """A time from 15:00 to 16:40, not due for a probe for weeks, that heat shown from its start
+    has forgotten."""
+    home.preheat.rooms["living"].own = NoHeat(15 * 60, 16 * 60 + 40, DAY, DAY + timedelta(60))
+    home.preheat.proofs.append(Proof(DAY, 15 * 60, 14 * 60 + 55))
+
+
+@pytest.mark.parametrize("before", [pending_since_an_evening, forgotten_since_an_afternoon])
+def test_p6_a_time_that_applies_to_nothing_gives_way_to_one_two_mornings_show(
+    before: Callable[[Home], None],
+) -> None:
+    """Issue #106. The room's time applies to nothing, and a no_heat warm-up at another time of
+    day left it as it was: the boiler's night, which every morning then showed, was never
+    learnt. Now the first morning's time is kept as the room's other time, and the second
+    morning's, which overlaps it, takes the room's time's place."""
+    home = night_home()
+    before(home)
+    learner = home.preheat.rooms["living"]
+    assert home.preheat.own_time(learner) is None
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    home.morning(1, SIX)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(1, 0))) == "04:19"
+    assert home.last().result == Result.NO_HEAT
+    # One morning: kept as the room's other time, which applies to nothing.
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    assert learner.other is not None
+    assert (learner.other.start, learner.other.end) == (4 * 60, 5 * 60)
+    home.morning(2, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    assert learner.other is None
+    assert learner.own is not None
+    assert learner.own.probe_due == DAY + timedelta(days=16)
+    home.morning(3, SIX)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(3, 0))) == "05:00"
+    assert home.last().result == Result.SAMPLE
+
+
+def test_p6_the_other_time_that_takes_the_place_is_told_and_takes_its_samples() -> None:
+    """The second morning's heat came after the comfort start: the other time still takes the
+    place of the room's, which applied to nothing, with the end the first morning showed. The
+    owner is told, and the samples a pre-heat began inside it leave the model, as when a room
+    finds its first no-heat time."""
+    home = night_home()
+    pending_since_an_evening(home)
+    learner = home.preheat.rooms["living"]
+    inside_it = made(at(-3, 4, 30), 20.0, preheat=True, comfort_start=at(-3, 6))
+    learner.samples.append(inside_it)
+    home.preheat.take_notifications()
+    home.morning(1, SIX)
+    assert home.preheat.take_notifications() == []
+    assert inside_it in learner.samples
+    home.toys["living"].boiler = time(6, 30)
+    home.morning(2, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    assert learner.own is not None
+    assert learner.own.long_end == 6 * 60 + 30  # shown once: it takes effect on a second morning
+    (note,) = home.preheat.take_notifications()
+    assert note.message.endswith("living: from 05:00.")
+    assert inside_it not in learner.samples
+    assert inside_it.result == Result.NO_HEAT
+
+
+def test_p6_a_time_no_probe_reaches_gives_way_28_days_after_a_late_warm_up_showed_it() -> None:
+    """Issue #106, the reviewer's first run. An evening without heat before the boiler's night
+    was found leaves the living room 15:00 to 16:40; from then on it is pre-heated in the
+    mornings only, and that time's probe never comes. Every morning in the boiler's night is
+    no_heat and gives no sample, and the office's night makes no home's time with it. Once no
+    late warm-up has shown the evening's time for 28 days, the night the mornings show takes its
+    place: the living room learns its mornings again, and the home has its night."""
+    home = night_home("living", "office")
+    evening_without_heat(home, 0)
+    living = home.preheat.rooms["living"]
+    assert home.preheat.no_heat_shown("living", DAY) == ["15:00-16:40"]
+    assert living.own is not None
+    assert living.own.late_shown == DAY
+    samples = len(living.samples)
+    home.preheat.take_notifications()
+    for day in range(1, 28):
+        home.morning(day, SIX)
+        today = DAY + timedelta(days=day)
+        assert home.last("living").result == Result.NO_HEAT, day
+        assert home.preheat.no_heat_shown("living", today) == ["15:00-16:40"], day
+        assert home.preheat.no_heat_shown("office", today) == ["04:00-05:00"], day
+    assert home.preheat.home_time() is None
+    assert len(living.samples) == samples
+    home.preheat.take_notifications()
+    home.morning(28, SIX)  # 28 days after the evening that showed it
+    assert home.last("living").result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=28)) == ["04:00-05:00"]
+    home_time = home.preheat.home_time()
+    assert home_time is not None
+    assert home_time[:2] == (4 * 60, 5 * 60)
+    (note,) = home.preheat.take_notifications()
+    assert note.message.endswith("living: now from 05:00 (was 16:40).")
+    home.morning(29, SIX)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(29, 0))) == "05:00"
+    assert home.last("living").result == Result.SAMPLE
+    assert len(living.samples) == samples + 1
+
+
+def test_p6_a_time_whose_probes_rise_in_time_gives_way_28_days_after_it_was_shown_late() -> None:
+    """Issue #106 with the room pre-heated every evening too (the review of #112). From day 14
+    the evening's probes rise in time and cut the time to a stub of 20 minutes, which every later
+    probe, rising in time at its end, would show again for ever. A probe that rose in time shows
+    heat, not the time: 28 days after the one evening that rose late, the boiler's night takes
+    its place, and the mornings are samples again."""
+    home = night_home()
+    evening_without_heat(home, 0)
+    living = home.preheat.rooms["living"]
+
+    def day_of(day: int) -> None:
+        home.morning(day, SIX)
+        morning = home.last()
+        home.run(at(day, 14), at(day, 20), at(day, 17))
+        evening = home.last()
+        assert evening.start >= at(day, 14)
+        assert evening.result == Result.SAMPLE, day
+        if day < 28:
+            assert morning.result == Result.NO_HEAT, day
+
+    for day in range(1, 28):
+        day_of(day)
+        assert living.own is not None
+        assert (living.own.start, living.own.late_shown) == (15 * 60, DAY), day
+    # The probes found heat: the time is a stub, and its probe is not due for two weeks.
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=27)) == ["15:00-15:20"]
+    assert living.own.probe_due > DAY + timedelta(days=28)
+    day_of(28)
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=28)) == ["04:00-05:00"]
+    day_of(29)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(29, 0))) == "05:00"
+    assert home.preheat.rooms["living"].warmups[-2].result == Result.SAMPLE
+
+
+@pytest.mark.parametrize(
+    ("days", "stored", "gives_way"),
+    [(27, True, False), (28, True, True), (27, False, False), (28, False, True)],
+    ids=["27 days", "28 days", "27 days, old file", "28 days, old file"],
+)
+def test_p6_a_time_gives_way_only_28_days_after_a_late_warm_up_showed_it(
+    days: int, stored: bool, gives_way: bool
+) -> None:
+    """The boiler's night, last shown by a late warm-up ``days`` days before the second of two
+    evenings without heat, and shortened by a heat arrival since (which sets ``last_shown``):
+    it gives way to the evenings' time on the 28th day. A state file from before that day was
+    kept counts from ``last_shown``."""
+    home = night_home()
+    learner = home.preheat.rooms["living"]
+    late = DAY + timedelta(days=1 - days)
+    if stored:
+        learner.own = NoHeat(4 * 60, 5 * 60, DAY, DAY + timedelta(days=1), late_shown=late)
+    else:
+        learner.own = NoHeat(4 * 60, 5 * 60, late, DAY + timedelta(days=60))
+    evening_without_heat(home, 0)
+    evening_without_heat(home, 1)
+    assert home.last().result == Result.NO_HEAT
+    shown = home.preheat.no_heat_shown("living", DAY + timedelta(days=1))
+    assert shown == (["15:00-16:40"] if gives_way else ["04:00-05:00"])
+
+
+def test_p6_a_time_a_late_warm_up_showed_lately_gives_way_to_no_other() -> None:
+    """The boiler's night, found this morning, and two evenings without heat at the same time
+    of day: the night stays the room's time, and the evenings' is only its other time."""
+    home = night_home()
+    home.morning(0, SIX)  # finds 04:00-05:00
+    for day in (1, 2):
+        evening_without_heat(home, day)
+        assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=2)) == ["04:00-05:00"]
+    other = home.preheat.rooms["living"].other
+    assert other is not None
+    assert (other.start, other.end) == (15 * 60, 16 * 60 + 40)
+    # A morning that shows the night again forgets the other time.
+    learner = home.preheat.rooms["living"]
+    assert learner.own is not None
+    learner.own.probe_due = DAY + timedelta(days=3)
+    home.morning(3, SIX)
+    assert home.last().probe
+    assert home.last().result == Result.NO_HEAT
+    assert learner.other is None
+
+
+def a_later_morning_without_heat(home: Home, day: int) -> None:
+    """A pre-heat for 08:30, begun at 06:49, whose radiator gives no heat until 07:40: a time
+    from 06:30 to 07:40, apart from both the night's and the evening's."""
+    toy = home.toys["living"]
+    toy.since, toy.stuck_until = None, time(7, 40)
+    home.run(at(day, 6), at(day, 10, 30), at(day, 8, 30), rooms=("living",))
+    toy.stuck_until = None
+    assert home.last().result == Result.NO_HEAT
+
+
+def test_p6_a_warm_up_at_a_third_time_of_day_becomes_the_other_time() -> None:
+    """The room's time applies to nothing, and one morning showed the night: a no_heat warm-up
+    at a third time of day shows neither the room's time nor the other time a second time. It
+    leaves the room's time as it was and becomes the other time itself."""
+    home = night_home()
+    pending_since_an_evening(home)
+    home.morning(1, SIX)
+    learner = home.preheat.rooms["living"]
+    own = copy.deepcopy(learner.own)
+    a_later_morning_without_heat(home, 2)
+    assert learner.own == own
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    assert learner.other is not None
+    assert (learner.other.start, learner.other.end) == (6 * 60 + 30, 7 * 60 + 40)
+
+
+def test_p6_a_second_showing_counts_only_within_14_days_of_the_first() -> None:
+    """One morning shows the night, and the next no_heat morning comes 15 days later: it starts
+    over as the other time, and only the morning after it, within 14 days, takes the place of
+    the room's time. So two odd evenings months apart move nothing."""
+    home = night_home()
+    pending_since_an_evening(home)
+    home.morning(1, SIX)
+    learner = home.preheat.rooms["living"]
+    assert learner.other is not None
+    home.morning(16, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    assert learner.other is not None
+    assert learner.other.last_shown == DAY + timedelta(days=16)
+    home.morning(30, SIX)  # 14 days later: still counts
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+
+
+def test_p6_a_room_whose_time_was_forgotten_takes_its_other_time_on_a_second_showing() -> None:
+    """The room's own heat arrival at its time's start forgot its time, while a morning had
+    shown a time with heat only after the comfort start, kept as its other time. The next such
+    morning shows it a second time: it applies at once, as a room's time shown on two mornings
+    does, rather than starting over as one shown on one."""
+    home = night_home(boiler=time(6, 30))
+    learner = home.preheat.rooms["living"]
+    learner.own = None
+    learner.other = NoHeat(4 * 60, None, DAY, DAY + timedelta(days=14), long_end=6 * 60 + 30)
+    home.morning(1, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-06:30"]
+    assert learner.other is None
 
 
 def test_p6_a_no_heat_time_grows_no_longer_than_one_warm_up_can_show() -> None:
@@ -1563,6 +1822,18 @@ def test_p6_the_heat_arrivals_kept_are_those_since_a_time_was_last_shown_at_most
         DAY + timedelta(days=1),
         DAY + timedelta(days=2),
     ]
+    # The room's other time counts too (it may take the room's time's place, P6): shown on day
+    # 1, it keeps day 1's while the room's own time was shown on day 2.
+    learner = preheat.rooms["living"]
+    learner.own = NoHeat(60, 120, DAY + timedelta(days=2), DAY + timedelta(days=16))
+    learner.other = NoHeat(180, 240, DAY + timedelta(days=1), DAY + timedelta(days=15))
+    quick(preheat, at(2, 12))
+    assert [proof.day for proof in preheat.proofs] == [
+        DAY + timedelta(days=1),
+        DAY + timedelta(days=2),
+        DAY + timedelta(days=2),
+    ]
+    learner.own, learner.other = NoHeat(60, 120, DAY, DAY + timedelta(days=14)), None
     preheat.proofs = [Proof(DAY, 60.0, 60)] * PROOFS_KEPT
     quick(preheat, at(3, 7))
     assert len(preheat.proofs) == PROOFS_KEPT
@@ -2158,6 +2429,67 @@ def test_p11_a_restart_keeps_when_the_comfort_period_began() -> None:
     assert home.preheat.rooms["living"].shortfalls == [0.5]
 
 
+def test_p11_a_restart_keeps_the_room_s_other_no_heat_time() -> None:
+    """The time a no_heat warm-up showed at another time of day than the room's is kept across a
+    restart, so that the morning after it still takes the place of a time that applies to
+    nothing (P6)."""
+    home = night_home()
+    pending_since_an_evening(home)
+    home.morning(1, SIX)
+    other = home.preheat.rooms["living"].other
+    assert other is not None
+    home.preheat = restarted(home, at(1, 12))
+    assert home.preheat.rooms["living"].other == other
+    home.morning(2, SIX)
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+
+
+# The pre-heat's part of a state file as work package 38 (#98) wrote it, before a room kept its
+# other no-heat time: two rooms that found the boiler's night, 9 samples each, a pre-heat and its
+# warm-up running at 05:10 on day 2.
+WP38_STATE: Final = Path(__file__).with_name("fixtures") / "preheat" / "wp38_state.json"
+
+
+def test_p11_a_state_file_written_before_the_other_time_was_kept_loads_whole() -> None:
+    """What the rooms learnt before this change loads as it was: every warm-up and sample, the
+    no-heat times and the home's, the usual first rise, what was told; the pre-heat that ran
+    runs on. The room's other time is empty, and the next checkpoint writes it so."""
+    stored = json.loads(WP38_STATE.read_text(encoding="utf-8"))
+    home = night_home("living", "office")
+    after = Preheat(home.config, ZONE)
+    after.configure(home.config, home.setups())
+    after.restore(stored, at(2, 5, 15))
+    assert after.switch_on
+    assert len(after.proofs) == len(stored["proofs"]) > 0
+    for room_id, room in after.rooms.items():
+        old = stored["rooms"][room_id]
+        assert "other" not in old
+        assert room.other is None
+        assert [sample.start for sample in room.samples] == [
+            datetime.fromisoformat(start) for start in old["sample_starts"]
+        ]
+        assert len(room.samples) == 9
+        assert room.own is not None
+        assert room.own.to_dict() == {**old["own"], "late_shown": None}
+        assert room.own.shown_late() == date.fromisoformat(old["own"]["last_shown"])
+        assert room.history == old["history"]
+        assert room.shortfalls == old["shortfalls"]
+        assert (room.usual, room.told_end, room.ready_told) == (25.0, 5 * 60, True)
+        assert room.run is not None
+        assert room.run.comfort_start == at(2, 6)
+        assert room.warmups[-1].start == at(2, 5)
+        assert room.warmups[-1].result == Result.STOPPED
+        assert after.model(room, at(2, 5, 15), COMFORT).rate is not None  # ready
+        assert room.doubt is None
+    assert after.home_time() == (4 * 60, 5 * 60, DAY)
+    written = after.to_dict()
+    assert [room["other"] for room in written["rooms"].values()] == [None, None]
+    again = Preheat(home.config, ZONE)
+    again.configure(home.config, home.setups())
+    again.restore(written, at(2, 5, 16))
+    assert again.to_dict() == written
+
+
 def test_p11_an_unreadable_state_file_is_left_alone() -> None:
     preheat = bare()
     for data in (
@@ -2198,10 +2530,10 @@ def test_p11_a_restore_keeps_the_newest_1000_heat_arrivals_and_60_samples() -> N
     ]
 
 
-def test_p11_moments_a_state_file_holds_in_the_future_are_not_read() -> None:
-    """A window closed, a comfort period begun and a warm-up begun after the restart, as a
-    wrong clock could have written them: left out, so that no warm-up is spoilt by a window
-    that never was."""
+def test_p11_a_window_and_a_comfort_period_after_the_start_are_left_out() -> None:
+    """A window closed and a comfort period begun after the restart, as a clock ahead could have
+    written them: left out, so that no warm-up is spoilt by a window that never was. A warm-up
+    begun after it is kept (the clock may be behind instead), unless its year cannot be real."""
     home = Home(toys={"living": Toy(t0=18.8)})
     home.learnt()
     stored = home.preheat.to_dict()
@@ -2210,15 +2542,93 @@ def test_p11_moments_a_state_file_holds_in_the_future_are_not_read() -> None:
     living["window_at"] = future
     living["comfort_since"] = future
     living["warmups"].append(made(at(400, 5), 20.0).to_dict())
+    living["warmups"].append(made(datetime(3000, 1, 1, 5, tzinfo=UTC), 20.0).to_dict())
     after = Preheat(home.config, ZONE)
     after.configure(home.config, home.setups())
     after.restore(stored, at(0, 0))
     room = after.rooms["living"]
     assert (room.window_at, room.comfort_since) == (None, None)
-    assert len(room.warmups) == 8
+    assert [warmup.start for warmup in room.warmups][-2:] == [at(-23, 7), at(400, 5)]
     home.preheat = after
     home.run(at(0, 5, 30), at(0, 7, 30), at(0, 7))
     assert home.last().result == Result.SAMPLE
+
+
+# An observation of the living room in its comfort period, around its temperature.
+COMFORT_AT: Final = ("comfort",)
+ROOM_AND_COMFORT: Final = (Basis.ROOM_SENSOR, COMFORT, False, True, True, "auto", None, True)
+
+
+def clock_behind(home: Home, now: datetime) -> Preheat:
+    """The pre-heat started at ``now``, from what it stored, as after a boot with the clock
+    behind."""
+    after = Preheat(home.config, ZONE)
+    after.configure(home.config, home.setups())
+    after.restore(home.preheat.to_dict(), now)
+    return after
+
+
+@pytest.mark.parametrize(
+    "now",
+    [at(1, 12), datetime(2015, 1, 1, tzinfo=UTC)],
+    ids=["three days behind", "a clock reset to 2015"],
+)
+def test_p11_a_start_with_the_clock_behind_forgets_no_warm_up(now: datetime) -> None:
+    """Issue #108. A server without a clock battery can start Home Assistant before its time is
+    synced. Warm-ups that began after that moment were once left out as not real, and the next
+    checkpoint stored the room without them: three days behind cost three of its samples, 2015
+    all. Now they are kept, the checkpoint writes them back, and once the clock is right the
+    room is as ready as before."""
+    home = Home()
+    home.learnt()
+    for day in (2, 3, 4):
+        home.morning(day)
+        assert home.last().result == Result.SAMPLE
+    before = home.preheat.rooms["living"]
+    after = clock_behind(home, now)
+    room = after.rooms["living"]
+    assert [w.start for w in room.warmups] == [w.start for w in before.warmups]
+    assert [w.start for w in room.samples] == [w.start for w in before.samples]
+    assert len(room.samples) == 11
+    # The next checkpoint stores what a start with the clock right stores.
+    right = restarted(home, at(5, 0)).to_dict()["rooms"]["living"]
+    stored = after.to_dict()["rooms"]["living"]
+    assert stored["warmups"] == right["warmups"]
+    assert stored["sample_starts"] == right["sample_starts"]
+    assert after.model(room, at(5, 0), COMFORT) == home.preheat.model(before, at(5, 0), COMFORT)
+    home.preheat = after
+    home.morning(5)
+    assert home.first("living", Reason.PREHEAT, at(5, 0)) is not None
+    assert home.last().result == Result.SAMPLE
+
+
+def test_p11_a_reading_before_a_warm_up_s_start_records_nothing() -> None:
+    """A clock behind, or stepped back while a warm-up runs, gives a reading from before the
+    warm-up's start: it records no step, which would be a negative time and a wrong rate. A
+    stored warm-up still recording its steps (P4) stops."""
+    home = Home(toys={"living": Toy(t0=17.5)})
+    home.learnt()
+    home.morning(0)
+    learner = home.preheat.rooms["living"]
+    last = learner.warmups[-1]
+    last.tracking = True
+    last.steps = {step: seconds for step, seconds in last.steps.items() if step <= 25}
+    steps = dict(last.steps)
+    after = clock_behind(home, at(-1, 12))
+    stored = after.rooms["living"].warmups[-1]
+    assert stored.tracking
+    after.observe("living", at(-1, 12), Observation(*COMFORT_AT, 20.5, *ROOM_AND_COMFORT))
+    assert stored.steps == steps
+    assert not stored.tracking
+    # A clock stepped back by an hour while a warm-up runs.
+    home = Home(toys={"living": Toy(t0=17.5)})
+    home.run(at(0, 6, 50), at(0, 7, 30), at(0, 7))
+    running = home.preheat.rooms["living"].running
+    assert running is not None
+    recorded = dict(running.steps)
+    assert len(recorded) == 7  # 0.7 K since 07:15
+    home.preheat.observe("living", at(0, 6, 30), Observation(*COMFORT_AT, 19.5, *ROOM_AND_COMFORT))
+    assert running.steps == recorded
 
 
 def test_p11_a_warm_up_at_the_stop_that_cannot_be_judged_lets_its_room_learn_again(
