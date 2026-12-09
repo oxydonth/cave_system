@@ -290,8 +290,9 @@ uv run python tests/e2e/dashboard_browser.py --user owner --password "<CAVE_HA_O
 
 It prints each screenshot it took and every problem it found, and exits non-zero if there was one.
 
-**The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days), eight
-PNG files: `desktop-` and `phone-` each with `rooms`, `maintenance`, `costs` and `insights`. The
+**The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days; on
+ARM64 `dashboard-screenshots-arm64`), eight PNG files: `desktop-` and `phone-` each with `rooms`,
+`maintenance`, `costs` and `insights`. The
 artifact storage of the account may be full; then the upload step fails without failing the job,
 and the next step prints a smaller copy of each screenshot into the job log between
 `-----BEGIN SCREENSHOT name-----` and `-----END SCREENSHOT name-----` lines. Get them back with the

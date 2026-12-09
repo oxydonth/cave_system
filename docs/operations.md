@@ -249,11 +249,11 @@ share (concept section 4.5):
 1. Fetches the release tags from GitHub, so that the server's tags are exactly GitHub's: a tag
    moved there is moved here, a deleted (withdrawn) one is deleted here. It takes the newest
    release (`vYYYY.MM.DD.N`) **whose commit is on `main`**: only the pipeline creates release
-   tags, and only for `main`, so a matching tag anywhere else (pushed by hand, on a branch) is
-   ignored. Nothing happens if no release is newer than the installed one. A release that failed
-   before is skipped: the newest release between it and the installed one that has not failed is
-   installed instead, and nothing happens if there is none (`--force` takes the newest, failed or
-   not).
+   tags, and only for `main` ([When a release is made](#when-a-release-is-made)), so a matching
+   tag anywhere else (pushed by hand, on a branch) is ignored. Nothing happens if no release is
+   newer than the installed one. A release that failed before is skipped: the newest release
+   between it and the installed one that has not failed is installed instead, and nothing
+   happens if there is none (`--force` takes the newest, failed or not).
 2. **Before anything is touched:** the running stack must be healthy; the checkout must have no
    local changes; the script token must exist (for the nightly run, see below). The new release
    is exported to a temporary directory (`/var/lib/cave/.cave/ops/tmp`); its Compose file must
@@ -349,6 +349,26 @@ does nothing and says so in the journal (a notification cannot reach Home Assist
 token either). A manual `sudo ./cave update` still works, with a warning, for someone who watches
 the result.
 
+### When a release is made
+
+Every push to `main` runs the pipeline (`.github/workflows/ci.yml`), and in the same run
+[the server rehearsal](#the-server-rehearsal) and [the ARM64 run](#the-arm64-run). Its last job,
+`release`, creates the tag and the GitHub Release only when all three passed on that commit:
+`ci-ok`, the rehearsal (about 43 minutes, the longest of them) and the ARM64 run. A commit on
+which one of them failed or was cancelled is not released, and your server keeps what it has.
+The next commit whose run passes is released, and with it everything merged before it. To release
+the commit of a red run after all (when, say, the rehearsal failed for a reason outside the code,
+such as the runner), use "Re-run failed jobs" on that run in GitHub: once everything has passed,
+its `release` job runs and releases the commit, unless a newer release already contains it. A
+failure outside the code that stays (the pinned Debian image no longer offered, a change of the
+runners) is not cured by running again: it is fixed in a pull request, and until then GitHub shows
+the red runs on `main` and your server keeps the release it has. A release is therefore made
+about three quarters of an hour after its merge, and your server installs it at the next nightly
+update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
+decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
+made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
+reported.
+
 ## The commands
 
 | Command | Does |
@@ -431,7 +451,8 @@ A release that must not reach the server, found before the nightly run:
 
 - **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
   that one and never the bad one, provided the release is published before the nightly run (03:30): it appears only
-  after the whole pipeline on `main`. If that is not sure, also turn automatic updates off (below).
+  after the whole pipeline on `main`, the server rehearsal included, about three quarters of an hour after the merge
+  ([When a release is made](#when-a-release-is-made)). If that is not sure, also turn automatic updates off (below).
 - **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
   tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
   **Enforcement** to **Disabled**, run `gh release delete <tag> --repo oxydonth/cave_system --cleanup-tag --yes`,
@@ -1101,7 +1122,7 @@ long it took:
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included), the clone, the second run from the checkout. | The service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
 | `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | A newer release; `cave-update.service`. | `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, `apply` works, no alert. |
@@ -1113,10 +1134,11 @@ long it took:
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
 | `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held by the hourly release check), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
 
-**How to start it**: it runs once a week, on every push to `main` and every pull request that
+**How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
+for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
 changes `ops/`, `cave`, `scripts/`, what an update carries to a server (`compose.yaml`,
 `homeassistant/`, `mosquitto/`, `tools/`), the update's integration in Home Assistant
-(`custom_components/cave_update/`) or the rehearsal itself, and on demand:
+(`custom_components/cave_update/`) or the rehearsal itself; and on demand:
 
 ```sh
 gh workflow run server-rehearsal.yml                       # every part
@@ -1124,9 +1146,11 @@ gh workflow run server-rehearsal.yml -f parts=restore      # the parts up to res
 gh run watch                                               # follow it
 ```
 
-`parts` names the last part to run, for working on the rehearsal itself. The job summary lists
-each part with its outcome and duration, every failed assertion and every known finding; the
-artifact `server-rehearsal-logs` holds the machine's journals, `cave status` and the alerts.
+`parts` names the last part to run, for working on the rehearsal itself. A run on demand, like
+the weekly one, releases nothing. The job summary lists each part with its outcome and duration,
+every failed assertion and every known finding; the artifact `server-rehearsal-logs` holds the
+machine's journals, `cave status` and the alerts. On `main` they are in the pipeline's run, under
+the job `server rehearsal (main) / server rehearsal`.
 
 **When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
 pull request only when it changes a path the part tests; otherwise the part is skipped, its step
@@ -1190,7 +1214,10 @@ is removed.
   watch started as its timer starts it; the part `watch` shows the timer's own runs.
 * The owner's `sudo` asks for no password in the machine. Debian's daily apt timers stay on, as
   on a server: `apt-daily.timer` is persistent and has a random delay of up to twelve hours, so it
-  can hold the package lock right after the first boot. `provision-host.sh` waits for the lock.
+  can hold the package lock right after the first boot. `provision-host.sh` waits for the lock;
+  the part `provision` does not leave that to chance and holds apt's locks itself
+  (`tests/server/hold-apt-lock.py`: the lock of the package lists and dpkg's lock, taken with
+  `fcntl` as apt takes them) while the script's first run starts.
 
 ## The ARM64 run
 
@@ -1207,8 +1234,9 @@ read on 28 November 2026: 4 processors, 16 GB of memory).
 | `e2e` | The same jobs as the pipeline's `e2e` ([CLAUDE.md](../CLAUDE.md) and `e2e.yml` list their parts): the stack check, the simulator image built and run and first-run setup in one job; the scenarios on the demo in three parts side by side, one with the dashboard in a browser. Every running container, and every image the job pulled or built, is built for `arm64` and runs as `aarch64` (`tests/e2e/check-processor.sh`; the pipeline asserts the same for x86-64). |
 | `arm64` | The one check of the run: both parts succeeded. Its summary lists what the run does not cover, with the reason, and how long each step took. |
 
-**How to start it**: it runs on every push to `main`, so each release has an ARM64 result, once a
-week, on a pull request that changes what can differ by processor (`compose.yaml`,
+**How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
+for it, so that every release has passed it ([When a release is made](#when-a-release-is-made));
+once a week; on a pull request that changes what can differ by processor (`compose.yaml`,
 `compose.sim.yaml`, `sim/Dockerfile` and its ignore file, `uv.lock`, `pyproject.toml`,
 `scripts/provision-host.sh`, `e2e.yml`, `.github/actions/`, `tests/e2e/`) or the run itself, and
 on demand:
@@ -1219,6 +1247,8 @@ gh run watch
 ```
 
 It is not part of `ci-ok`: when it ran on a pull request it has to be green before the merge.
+On `main` its jobs are in the pipeline's run, named `arm64 (main) / …`. On ARM64 the names of the
+end-to-end artifacts end in `-arm64`, in every run.
 
 **How long it takes**: about as long as the pipeline's `e2e`, whose four jobs run side by side: about 12 minutes in December 2026, set by the longest of the three parts of the scenarios (`tests/e2e/shard.py` balances them by their measured times). On the runner
 Home Assistant became healthy from a fresh state in about 13 seconds (x86-64: about 8), and the
@@ -1235,10 +1265,13 @@ runner has no KVM ([`actions/runner-images` issue 14062](https://github.com/acti
 so the rehearsal stays on x86-64. Section 6 of [hardware-acceptance.md](hardware-acceptance.md#6-the-server)
 says what that leaves for a Raspberry Pi.
 
-**A red ARM64 run on `main`.** The release follows `ci-ok` alone, so a release is made even when
-its commit's ARM64 run failed, and a Raspberry Pi's nightly update would try to install it. The
-update protects itself as on every server ([How an update works](#how-an-update-works)), in one
-of three ways, each with a notification:
+**A red ARM64 run on `main`.** Since the merge of pull request #114 no release is made for a
+commit whose ARM64 run failed ([When a release is made](#when-a-release-is-made)). A release made
+before that merge followed `ci-ok` alone and could have been made with a red ARM64 run (up to
+9 December 2026 none was: no ARM64 run on `main` had failed), and a Raspberry Pi's
+nightly update would try to install such a release. The update
+protects itself as on every server ([How an update works](#how-an-update-works)), in one of three
+ways, each with a notification:
 
 * An image whose tag has no ARM64 build at all fails the pull ("no matching manifest"): nothing
   is changed, and the next night tries again.
@@ -1251,13 +1284,8 @@ of three ways, each with a notification:
   error`); the stack does not become healthy, the update rolls back to the release before, and
   that release is marked failed and not tried again.
 
-To see it before the night, look at the runs on `main`:
+To see the runs on `main`, each with its release job:
 
 ```sh
-gh run list --repo oxydonth/cave_system --workflow arm64.yml --branch main --limit 5
+gh run list --repo oxydonth/cave_system --workflow ci.yml --branch main --limit 5
 ```
-
-The run of a release's commit is green, red, or still running (it takes as long as the
-pipeline). If you would rather not have a Raspberry Pi try a release whose ARM64 run failed, set
-`CAVE_AUTO_UPDATE=0` ([Turning automatic updates off](#turning-automatic-updates-off)) and update
-by hand with `sudo ./cave update` once the run of the newest release is green.

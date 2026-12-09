@@ -43,14 +43,16 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   before the merge. On a pull request its part `watch` (about 26 minutes of real-time waiting) runs only when the
   pull request changes a path that `tests/server/scope.py` names (the watch's and `cave up`'s code, the watch's
   units, the provisioning, the rehearsal's own files); otherwise the summary lists it as skipped. A push to `main`,
-  the weekly run and a run on demand always run it. It also runs weekly; GitHub turns off scheduled
+  the weekly run and a run on demand always run it. Every push to `main` runs it from `ci.yml`, and the release
+  waits for it (`docs/operations.md`, "When a release is made"). It also runs weekly; GitHub turns off scheduled
   workflows in a public repository after 60 days without activity, so after a quiet spell check that it still runs
   (`gh workflow enable server-rehearsal.yml`).
 - The ARM64 run (`.github/workflows/arm64.yml`, `docs/operations.md`, "The ARM64 run") is not part of `ci-ok`
   either. It runs on a pull request that changes `compose.yaml`, `compose.sim.yaml`, `sim/Dockerfile` or its ignore
   file, `uv.lock`, `pyproject.toml`, `scripts/provision-host.sh`, `.github/workflows/e2e.yml`, `.github/actions/`,
-  `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. It also
-  runs on every push to `main` and weekly (`gh workflow enable arm64.yml` after a quiet spell, as above).
+  `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. Every
+  push to `main` runs it from `ci.yml`, and the release waits for it as for the rehearsal. It also runs weekly
+  (`gh workflow enable arm64.yml` after a quiet spell, as above).
 - Tests assert behaviour; a test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without saying what is missing and why.
 - Nothing about the owner's presence goes into the repository, a commit message, a pull request or an issue: no
