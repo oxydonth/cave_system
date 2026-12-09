@@ -88,6 +88,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
     - type: tile
       entity: climate.cave_bedroom
       name: Schlafzimmer
@@ -102,6 +104,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
     - type: tile
       entity: climate.cave_bathroom
       name: Bad
@@ -116,6 +120,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
   - type: grid
     cards:
     - type: heading

@@ -88,6 +88,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
     - type: tile
       entity: climate.cave_bathroom
       name: Bad
@@ -102,6 +104,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
     - type: tile
       entity: climate.cave_kids
       name: Kid's "room" | {{ 1 }}
@@ -116,6 +120,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
   - type: grid
     cards:
     - type: heading
@@ -405,8 +411,9 @@ views:
         {% endif -%}
         {% endfor -%}
 
-        Comfort in these times, eco outside them. Change them in the room's schedule helper
-        under [Settings → Devices & services → Helpers](/config/helpers).
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
       entity_id:
       - sensor.cave_living_room_reason
       - sensor.cave_bathroom_reason
@@ -654,8 +661,9 @@ views:
         {% endif -%}
         {% endfor -%}
 
-        Comfort in these times, eco outside them. Change them in the room's schedule helper
-        under [Settings → Devices & services → Helpers](/config/helpers).
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
       entity_id:
       - sensor.cave_living_room_reason
 - title: Bad
@@ -801,8 +809,9 @@ views:
         {% endif -%}
         {% endfor -%}
 
-        Comfort in these times, eco outside them. Change them in the room's schedule helper
-        under [Settings → Devices & services → Helpers](/config/helpers).
+        Comfort in these times, eco outside them.
+
+        Change them in the room's schedule helper: [Settings → Devices & services → Helpers](/config/helpers).
       entity_id:
       - sensor.cave_bathroom_reason
 - title: Kid's "room" | {{ 1 }}

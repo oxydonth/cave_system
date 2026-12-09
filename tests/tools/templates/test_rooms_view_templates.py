@@ -167,8 +167,8 @@ async def test_each_rooms_list_ends_before_the_next_rooms_name(hass: HomeAssista
     )
 
     assert "- Sun: eco all day\n\n**Schlafzimmer**" in text
-    # The note is a paragraph of its own after the last room, with the link to the helpers.
+    # The note is paragraphs of their own after the last room, with the link to the helpers.
     assert text.rstrip().endswith(
-        "\n\nComfort in these times, eco outside them. Change them in the room's schedule "
-        "helper\nunder [Settings → Devices & services → Helpers](/config/helpers)."
+        "\n\nComfort in these times, eco outside them.\n\nChange them in the room's schedule "
+        "helper: [Settings → Devices & services → Helpers](/config/helpers)."
     )

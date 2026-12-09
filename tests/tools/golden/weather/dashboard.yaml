@@ -78,6 +78,8 @@ views:
         action: more-info
       hold_action:
         action: more-info
+      grid_options:
+        columns: full
   - type: grid
     cards:
     - type: heading

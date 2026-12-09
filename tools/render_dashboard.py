@@ -105,9 +105,15 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         | {"hide_state", "state_content", "time_format", "features", "features_position"}
         | _ACTION_OPTIONS
         | {"icon_tap_action", "icon_hold_action", "icon_double_tap_action"}
-        | {"visibility"}
+        | {"visibility", "grid_options"}
     ),
 }
+
+# The size of a card in a section (`grid_options`): what the card editor's Layout tab writes
+# (https://www.home-assistant.io/dashboards/cards/, "Layout", its "Full width" switch writes
+# `columns: full`; read in the frontend of Home Assistant 2026.11.3, 20261028.8,
+# hui-card-layout-editor.ts, on 9 December 2026).
+ALLOWED_GRID_OPTIONS = frozenset({"columns", "rows"})
 
 ALLOWED_CARD_TYPES = frozenset(ALLOWED_CARD_OPTIONS)
 
@@ -714,6 +720,8 @@ def _room_tile(room: Room) -> Card:
         },
         "icon_tap_action": {"action": "more-info"},
         "hold_action": {"action": "more-info"},
+        # The whole width of the section: at half of a phone's width the target is cut off.
+        "grid_options": {"columns": "full"},
     }
 
 
@@ -820,12 +828,14 @@ Not known: the schedule helper cannot be read.
 {% endfor -%}
 """
 
-# Lines of the note, each short enough for the generated file; Markdown joins them.
+# Paragraphs of the note, each short enough for a line of the generated file (the markdown card
+# breaks a paragraph where its text has a line break).
 WEEK_TEXT = (
-    "Comfort in these times, eco outside them. Change them in the room's schedule helper\n"
-    "under [Settings → Devices & services → Helpers](/config/helpers)."
+    "Comfort in these times, eco outside them.\n\n"
+    "Change them in the room's schedule helper: [Settings → Devices & services → Helpers]"
+    "(/config/helpers)."
 )
-WEEK_PREHEAT_TEXT = "\nWith pre-heat on, a room may start to warm up earlier."
+WEEK_PREHEAT_TEXT = "\n\nWith pre-heat on, a room may start to warm up earlier."
 
 
 def week_template(rooms: Sequence[Room]) -> str:
@@ -2212,6 +2222,11 @@ def _check_card(where: str, card: Any) -> list[str]:
     problems = _check_options("card", where, card, allowed)
     problems.extend(_check_name(where, card))
     problems.extend(_check_features(where, card))
+    grid = card.get("grid_options", {})
+    if not isinstance(grid, Mapping):
+        problems.append(f"{where}.grid_options: expected a mapping")
+    else:
+        problems.extend(_check_options("grid", f"{where}.grid_options", grid, ALLOWED_GRID_OPTIONS))
     for index, badge in enumerate(card.get("badges", [])):
         here = f"{where}.badges[{index}]"
         allowed_badge = ALLOWED_BADGE_OPTIONS.get(badge.get("type", ""))

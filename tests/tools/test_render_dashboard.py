@@ -85,6 +85,8 @@ BUILT_IN_SPECIAL_ROWS = {"buttons", "section"}
 BUILT_IN_CONDITIONS = {"state", "numeric_state", "or"}
 # The options of a view: a tab, or a subview with a back arrow.
 BUILT_IN_VIEW_OPTIONS = {"title", "path", "icon", "type", "sections", "subview", "back_path"}
+# The size of a card in a section, as the card editor's Layout tab writes it.
+BUILT_IN_GRID_OPTIONS = {"columns", "rows"}
 OWN_NAME = {"type": "entity"}
 
 
@@ -416,6 +418,7 @@ def test_the_generators_allow_list_is_the_written_out_list() -> None:
     assert set(render_dashboard.ALLOWED_SPECIAL_ROW_OPTIONS) == BUILT_IN_SPECIAL_ROWS
     assert set(render_dashboard.ALLOWED_CONDITION_OPTIONS) == BUILT_IN_CONDITIONS
     assert render_dashboard.ALLOWED_VIEW_OPTIONS == BUILT_IN_VIEW_OPTIONS
+    assert render_dashboard.ALLOWED_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
 
 
 def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
@@ -573,6 +576,21 @@ def test_the_check_rejects_a_view_option_outside_the_list() -> None:
     (problem,) = check_dashboard(dashboard)
 
     assert problem == "views[2]: view option `max_columns` is not allowed"
+
+
+def test_the_check_rejects_a_grid_option_outside_the_list() -> None:
+    """The size of a room's line: `columns` and `rows`, not the older `layout_options` names."""
+    dashboard = _dashboard()
+    tile = rooms_view(dashboard)["sections"][0]["cards"][2]
+    tile["grid_options"]["grid_columns"] = 4
+    rooms_view(dashboard)["sections"][0]["cards"][3]["grid_options"] = "full"
+
+    problems = check_dashboard(dashboard)
+
+    assert problems == [
+        "views[0].sections[0].cards[2].grid_options: grid option `grid_columns` is not allowed",
+        "views[0].sections[0].cards[3].grid_options: expected a mapping",
+    ]
 
 
 def test_the_check_rejects_a_view_type_outside_sections() -> None:

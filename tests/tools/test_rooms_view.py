@@ -124,6 +124,8 @@ def test_each_rooms_line_opens_its_page(home: str) -> None:
         assert tile["icon_tap_action"] == {"action": "more-info"}
         assert tile["hold_action"] == {"action": "more-info"}
         assert tile["state_content"] == ["current_temperature", "reason", "temperature"]
+        # The whole width, so that a phone shows the target too.
+        assert tile["grid_options"] == {"columns": "full"}
 
 
 # --- The banner ---------------------------------------------------------------------------------
