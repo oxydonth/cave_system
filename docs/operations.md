@@ -430,11 +430,14 @@ update always runs. To stop the timers entirely: `sudo systemctl disable --now c
 A release that must not reach the server, found before the nightly run:
 
 - **The usual way:** revert the change in a pull request and merge it. Its release is newer, so the server installs
-  that one and never the bad one.
+  that one and never the bad one, provided the release is published before the nightly run (03:30): it appears only
+  after the whole pipeline on `main`. If that is not sure, also turn automatic updates off (below).
 - **When there is no time for that:** delete the bad release and its tag. The ruleset `release tags` keeps a `v*`
   tag from being deleted or moved, so on GitHub open **Settings**, **Rules**, **Rulesets**, `release tags`, set
-  **Enforcement** to **Disabled**, run `gh release delete <tag> --cleanup-tag --yes`, and set it back to
-  **Active**. The next nightly run deletes the tag on the server too and does not install it (step 1 above).
+  **Enforcement** to **Disabled**, run `gh release delete <tag> --repo oxydonth/cave_system --cleanup-tag --yes`,
+  and set it back to **Active**. The next nightly run deletes the tag on the server too and does not install it
+  (step 1 of [How an update works](#how-an-update-works)). The next release made the same day may reuse the deleted
+  tag's name; the server follows the moved tag, unless it had already recorded that name as failed.
 - **On the server itself:** [turn automatic updates off](#turning-automatic-updates-off).
 
 ### The Install button in Home Assistant

@@ -13,7 +13,7 @@ Work packages 1 to 9 build the system. Work packages 10 to 12 close what their r
 5. **Fix and re-review** until the verdict is APPROVE and the pipeline is green on the latest commit, rebased on the current `main`.
 6. **Merge.** Squash merge. Nobody merges their own work package.
 
-The repository is public since 23 November 2026. Since 7 December 2026 the rulesets `main` and `release tags` enforce the pull request, the squash merge, `ci-ok` green on a branch up to date with `main`, and that neither `main` nor a release tag can be deleted or moved; the review stays a convention that everyone working on the repository follows, since one account cannot approve its own pull request. (While the repository was private, the free plan offered neither.)
+The repository is public since 23 November 2026. Since 7 December 2026 the rulesets `main` and `release tags` enforce the pull request, the squash merge, `ci-ok` green on a branch up to date with `main`, and that neither `main` nor a release tag can be deleted or moved; the review stays a convention that everyone working on the repository follows, since one account cannot approve its own pull request. (While the repository was private, the free plan offered no rulesets or branch protection.)
 
 ### Definition of done, for every work package
 
