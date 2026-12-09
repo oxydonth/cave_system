@@ -396,20 +396,25 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
   `temperature_sensor` forgets its warm-ups, and it learns again on the sensor (P11).
 - **The boiler's night, found by itself** (P6). A boiler with a night setback gives an open
   valve no heat for a time; nobody has to know when. A warm-up that a pre-heat began early and
-  whose first rise came more than 20 minutes later than the room's usual first rise shows a
-  time without heat: from `max_lead` before the comfort start to when the heat arrived, rounded
-  to 5 minutes, is the room's no-heat time, and later pre-heats start at its end instead of in
-  it. A room has one: a late warm-up at another time of day leaves it alone, and it grows no
-  longer than `max_lead` and 4 hours together. One room's no-heat time is that room's (a stuck
-  valve pin, say); once two rooms have times that overlap, the home has one, which applies to
-  every room, also one that found none. Any room's warm-up
-  that rose in time inside a no-heat time ends it there. Every 14 days a pre-heat starts up to
-  30 minutes before the end to see whether the boiler now starts earlier (a probe; anywhere in
-  a time shorter than that), and while it rises in time it does so again the next morning. The sensor's attributes `no_heat` and
-  `earliest_start` show what it found, and the owner is told when a no-heat time first applies
-  and when the time from which the radiators heat moves by 15 minutes or more. Since pre-heats
-  find it, nothing is found while `switch.cave_preheat` is off. `heat_hours` is only an override
-  for a home that knows its boiler's hours; the owner's does without.
+  whose first rise came more than 20 minutes later than the room's usual first rise shows a time
+  without heat: from `max_lead` before the comfort start to when the heat arrived, rounded to 5
+  minutes, is the room's no-heat time, and later pre-heats start at its end instead of in it. A
+  room has one: a late warm-up at another time of day leaves it alone, and it grows no longer
+  than `max_lead` and 4 hours together. A late warm-up's time that does not overlap it is kept
+  as the room's other time, and when a second one shows that time within 14 days, it takes the
+  room's time's place if that time applies to nothing yet (found once with its end after the
+  comfort start) or was forgotten, or if no late warm-up has shown it for 28 days (its probes
+  rose in time, or the room is no longer pre-heated at that time of day); so one odd evening
+  cannot keep a room from learning the boiler's night. One room's no-heat time is that room's (a stuck valve pin, say); once two
+  rooms have times that overlap, the home has one, which applies to every room, also one that
+  found none. Any room's warm-up that rose in time inside a no-heat time ends it there. Every 14
+  days a pre-heat starts up to 30 minutes before the end to see whether the boiler now starts
+  earlier (a probe; anywhere in a time shorter than that), and while it rises in time it does so
+  again the next morning. The sensor's attributes `no_heat` and `earliest_start` show what it
+  found, and the owner is told when a no-heat time first applies and when the time from which
+  the radiators heat moves by 15 minutes or more. Since pre-heats find it, nothing is found
+  while `switch.cave_preheat` is off. `heat_hours` is only an override for a home that knows its
+  boiler's hours; the owner's does without.
 - **A radiator that is always slow.** A room whose radiator always gets its heat late, at the
   end of a long pipe, say, learns its usual first rise only from warm-ups begun at the comfort
   start (or at the end of a no-heat time), never from one begun early in the night. So its slow
@@ -553,17 +558,19 @@ shown, the rest serve a summary sent late in its week) and
 the week last summarised, and for the window reminder its switch, each room's opening, the
 reminders sent and the next one's time, each contact's last available state and whether the
 leaving message was sent, stored at the end of each day, every hour, on every change of the
-reminder and when Home Assistant stops. For the pre-heat it keeps each room's warm-ups (the last
-60, none older than a year), its shortfalls, its no-heat time and when it is next probed, its
-usual first rise, whether it is `late`, an override's hold, the notifications already sent,
-`switch.cave_preheat` and a pre-heat that runs, stored when they change and the running day every
-hour: one that ran at a stop runs on after the start, without a command to a thermostat that
+reminder and when Home Assistant stops. For the pre-heat it keeps each room's warm-ups (the last 60,
+none older than a year), its shortfalls, its no-heat time and when it is next probed, its other
+time, its usual first rise, whether it is `late`, an override's hold, the notifications already
+sent, `switch.cave_preheat` and a pre-heat that runs, stored when they change and the running day
+every hour: one that ran at a stop runs on after the start, without a command to a thermostat that
 matches, while its comfort start lies ahead; a warm-up that ran at a stop is not learnt from. A
 reload keeps the warm-ups of the rooms that stay, and a room whose `temperature_sensor` or
 thermostats change forgets them. What of the pre-heat's state cannot be read, or cannot be real (a
-moment after the start, a date outside the years 2000 to 2999, a temperature outside −50 to
-100 °C), is left out, and a room whose state cannot be read at all learns again; the heating
-starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule
-(the log names it). Holds of thermostats are not kept. Nothing is sent to the thermostats until Home
-Assistant has finished starting, so a restart sends nothing to a thermostat that is where it
-should be.
+date outside the years 2000 to 2999, a temperature outside −50 to 100 °C, or a window that closed, a
+comfort period that began or a pre-heat that started after the start), is left out, and a room whose
+state cannot be read at all learns again; a warm-up that began after the start is kept, so that a
+server whose clock is behind when Home Assistant starts (no clock battery, the time not yet synced)
+forgets no warm-up; the heating starts either way, and a part of the pre-heat that
+fails leaves the room on its plain schedule (the log names it). Holds of thermostats are not kept.
+Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
+nothing to a thermostat that is where it should be.

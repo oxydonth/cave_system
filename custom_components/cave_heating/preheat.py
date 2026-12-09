@@ -53,6 +53,11 @@ NO_HEAT_LATE: Final = 20.0  # minutes later than the usual first rise: ``no_heat
 ROUNDING: Final = 5  # minutes: no-heat times are rounded to 5 minutes
 PROBE_EVERY: Final = timedelta(days=14)
 PROBE_DEPTH: Final = 30  # minutes before the end of a no-heat time a probe may start
+# A room's no-heat time that no ``no_heat`` warm-up has shown for this long gives way to another
+# time that two warm-ups showed: its probe found heat, or none came near it (P6).
+GIVE_WAY: Final = timedelta(days=28)
+# A second warm-up shows the room's other time only within this long of the first (P6).
+OTHER_KEPT: Final = timedelta(days=14)
 SAMPLES_KEPT: Final = 60
 SAMPLE_AGE: Final = timedelta(days=365)
 USUAL_MIN: Final = 3  # samples before the usual first rise is their median
@@ -421,6 +426,8 @@ class Warmup:
         basis = _basis(data.get("basis"))
         if start is None or t0 is None or comfort is None or basis is None:
             return None
+        if start.year not in STORED_YEARS:
+            return None
         steps: dict[int, float] = {}
         stored = data.get("steps")
         if isinstance(stored, Mapping):
@@ -484,6 +491,10 @@ class NoHeat:
     probe_due: date
     long_end: int | None = None  # an end at or after the comfort start, shown on one morning
     probed_on: date | None = None
+    # The last day a ``no_heat`` warm-up showed it; a heat arrival that shortened it since does
+    # not count (``last_shown`` does). None in a state file from before it was kept: then
+    # ``last_shown`` stands for it.
+    late_shown: date | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """For the state file."""
@@ -494,7 +505,12 @@ class NoHeat:
             "probe_due": self.probe_due.isoformat(),
             "long_end": self.long_end,
             "probed_on": self.probed_on.isoformat() if self.probed_on else None,
+            "late_shown": self.late_shown.isoformat() if self.late_shown else None,
         }
+
+    def shown_late(self) -> date:
+        """The last day a ``no_heat`` warm-up showed it, as near as the state file knows."""
+        return self.late_shown if self.late_shown is not None else self.last_shown
 
     @classmethod
     def from_dict(cls, data: object) -> NoHeat | None:
@@ -517,6 +533,7 @@ class NoHeat:
             probe_due=probe_due,
             long_end=long_end,
             probed_on=_date(data.get("probed_on")),
+            late_shown=_date(data.get("late_shown")),
         )
 
 
@@ -618,6 +635,9 @@ class RoomPreheat:
     last_at: datetime | None = None
     window_at: datetime | None = None  # the last moment a window was open
     own: NoHeat | None = None
+    # The time the last ``no_heat`` warm-up showed that did not overlap ``own``; it applies to
+    # nothing, and a second one there within 14 days may take the place of ``own`` (P6).
+    other: NoHeat | None = None
     late_list: list[bool] = field(default_factory=list)
     late: bool = False
     since_late: int = 0
@@ -641,8 +661,10 @@ def _iso(moment: datetime | None) -> str | None:
 
 
 def _parse(value: object) -> datetime | None:
-    """A stored moment with its time zone; ``None`` otherwise. Where it is read, it is bounded
-    by the start of Home Assistant or by the warm-up it belongs to."""
+    """A stored moment with its time zone; ``None`` otherwise. Where it is read, it is bounded:
+    a warm-up's start by ``STORED_YEARS``, its other moments by its start, and what matters only
+    near a start (a window, a comfort period, a pre-heat that runs, a hold) by the start of Home
+    Assistant."""
     if isinstance(value, datetime):
         moment = value
     elif isinstance(value, str):
@@ -1333,7 +1355,7 @@ class Preheat:
         temperature = observation.temperature
         if temperature is None or observation.basis is not warmup.basis:
             return
-        if now - warmup.start > WARMUP_MAX:
+        if not _during(warmup, now):
             return
         seconds = (now - warmup.start).total_seconds()
         top = math.floor((temperature - warmup.t0) / STEP + EPSILON)
@@ -1350,7 +1372,7 @@ class Preheat:
             or observation.window_open
             or observation.temperature is None
             or observation.basis is not warmup.basis
-            or now - warmup.start > WARMUP_MAX
+            or not _during(warmup, now)
         ):
             warmup.tracking = False
             return
@@ -1451,10 +1473,32 @@ class Preheat:
         start = down5(minute_of_day(comfort_start - self.config.max_lead, self.zone))
         reaches = rel(arrival, minute_of_day(comfort_start, self.zone)) >= 0
         own = room.own
+        if own is None or not _shows(own, start, arrival):
+            other = room.other
+            second = (
+                other is not None
+                and _shows(other, start, arrival)
+                and today - other.last_shown <= OTHER_KEPT
+            )
+            if own is not None and not (second and self._gives_way(room, today)):
+                # Another time of day (air in the radiator one evening): it changes none, and is
+                # kept as the room's other time, the last that did not overlap its own.
+                room.other = (
+                    NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
+                    if reaches
+                    else NoHeat(start, arrival, today, today + PROBE_EVERY)
+                )
+                room.other.late_shown = today
+                return
+            if second and other is not None:
+                # The second warm-up to show the other time, and the room has none, or its time
+                # applies to nothing or no late warm-up showed it for 28 days: the other takes
+                # its place, and this warm-up sets it.
+                own = room.own = other
+                self._reclassify(room, own)
+                self._no_heat_due = True
+        room.other = None
         if own is not None:
-            known = own.end if own.end is not None else own.long_end
-            if known is not None and not overlaps(own.start, known, start, arrival):
-                return  # another time of day (air in the radiator one evening): it changes none
             earliest = own.start if rel(own.start, start) < 0 else start
             if (arrival - earliest) % DAY_MINUTES > self._no_heat_longest():
                 return  # it would grow longer than one warm-up can show
@@ -1462,23 +1506,41 @@ class Preheat:
             # One morning with an end at or after the comfort start: the room's no-heat time
             # stays as it was, or none applies, until a second morning shows one.
             if own is None:
-                room.own = NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
+                room.own = own = NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
             else:
                 own.long_end = arrival
+            own.late_shown = today
             return
         if own is None:
             own = room.own = NoHeat(start, None, today, today + PROBE_EVERY)
         own.end, own.long_end = arrival, None
         if rel(start, own.start) < 0:
             own.start = start
-        own.last_shown = today
+        own.last_shown = own.late_shown = today
         own.probe_due = today + PROBE_EVERY
+        self._reclassify(room, own)
+        self._no_heat_due = True
+
+    def _gives_way(self, room: RoomPreheat, today: date) -> bool:
+        """Whether the room's no-heat time gives way to another time that two warm-ups showed
+        (P6): one that applies to nothing (an end at or after the comfort start shown on one
+        morning only, or forgotten), or one that no ``no_heat`` warm-up showed for 28 days. A
+        probe that rose in time shows heat, not the time, and holds it no longer."""
+        own = room.own
+        if own is None or self.own_time(room) is None:
+            return True
+        return today >= own.shown_late() + GIVE_WAY
+
+    def _reclassify(self, room: RoomPreheat, own: NoHeat) -> None:
+        """The room's samples that a pre-heat began inside its no-heat time become ``no_heat``
+        and leave the model (P6)."""
+        if own.end is None:
+            return
         for sample in list(room.samples):
             minute = minute_of_day(sample.start, self.zone)
             if sample.preheat and inside(minute, own.start, own.end):
                 sample.result = Result.NO_HEAT
                 room.samples.remove(sample)
-        self._no_heat_due = True
 
     def _no_heat_longest(self) -> float:
         """The longest a no-heat time may be, in minutes: from ``max_lead`` before a comfort
@@ -1495,7 +1557,13 @@ class Preheat:
         home_inside = home is not None and inside(arrival, home[0], home[1])
         self.proofs.append(Proof(today, begun, arrival))
         oldest = min(
-            (r.own.last_shown for r in self.rooms.values() if r.own is not None), default=today
+            (
+                kept.last_shown
+                for r in self.rooms.values()
+                for kept in (r.own, r.other)
+                if kept is not None
+            ),
+            default=today,
         )
         self.proofs = [proof for proof in self.proofs if proof.day >= oldest][-PROOFS_KEPT:]
         own = room.own
@@ -1784,6 +1852,7 @@ class Preheat:
                 "comfort_since": _iso(room.comfort_since),
                 "window_at": _iso(room.window_at),
                 "own": room.own.to_dict() if room.own else None,
+                "other": room.other.to_dict() if room.other else None,
                 "late_list": list(room.late_list),
                 "late": room.late,
                 "since_late": room.since_late,
@@ -1855,12 +1924,13 @@ class Preheat:
     def _restore_room(
         self, room: RoomPreheat, item: Mapping[str, Any], now: datetime
     ) -> Warmup | None:
-        """One room's stored state; returns the warm-up that ran at the stop, if any."""
+        """One room's stored state; returns the warm-up that ran at the stop, if any.
 
-        def read(value: object) -> Warmup | None:
-            warmup = Warmup.from_dict(value)
-            return warmup if warmup is not None and warmup.start <= now else None
-
+        A warm-up that began after ``now`` is kept: the clock can be behind at a start (a server
+        without a clock battery, before its time is synced), and the room's warm-ups must not go
+        with it. What matters only near the start, a window, a comfort period or a pre-heat
+        that began after it, is left out."""
+        read = Warmup.from_dict
         warmups = [w for w in map(read, _items(item.get("warmups"))) if w]
         extra = [w for w in map(read, _items(item.get("samples"))) if w]
         by_start = {w.start: w for w in [*extra, *warmups]}
@@ -1895,6 +1965,8 @@ class Preheat:
         room.comfort_since = past("comfort_since")
         room.window_at = past("window_at")
         room.own = NoHeat.from_dict(item.get("own"))
+        # A state file from before the other time was kept has none: the room starts without.
+        room.other = NoHeat.from_dict(item.get("other"))
         room.late_list = [
             value for value in _items(item.get("late_list")) if isinstance(value, bool)
         ][-LATE_COUNT:]
@@ -1984,6 +2056,19 @@ def _date(value: object) -> date | None:
     except ValueError:
         return None
     return day if day.year in STORED_YEARS else None
+
+
+def _shows(time_: NoHeat, start: int, arrival: int) -> bool:
+    """Whether a ``no_heat`` warm-up's time, from ``start`` to its heat arrival, overlaps a
+    no-heat time: its end, or while that is pending its end shown once (P6)."""
+    known = time_.end if time_.end is not None else time_.long_end
+    return known is None or overlaps(time_.start, known, start, arrival)
+
+
+def _during(warmup: Warmup, now: datetime) -> bool:
+    """Whether ``now`` lies within the 4 hours from a warm-up's start: a reading before its start,
+    as a clock that is behind at a start gives one of a stored warm-up, records nothing (P11)."""
+    return timedelta(0) <= now - warmup.start <= WARMUP_MAX
 
 
 def _round5(moment: datetime | None) -> datetime | None:
