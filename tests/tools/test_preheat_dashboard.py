@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.parts import home_cards, room_sections
 from tools.render_dashboard import (
     PREHEAT_SWITCH,
     DashboardError,
@@ -34,24 +35,21 @@ def _data(home: str) -> dict[str, Any]:
     return data
 
 
-def _sections(data: dict[str, Any]) -> list[dict[str, Any]]:
+def _dashboard(data: dict[str, Any]) -> dict[str, Any]:
     dashboard = build_dashboard(parse_home(data))
-    check_dashboard(dashboard)
-    sections: list[dict[str, Any]] = dashboard["views"][0]["sections"]
-    return sections
+    assert check_dashboard(dashboard) == []
+    return dashboard
 
 
 def _home_entities(data: dict[str, Any]) -> list[str]:
-    return [card["entity"] for card in _sections(data)[0]["cards"] if card["type"] == "tile"]
+    return [card["entity"] for card in home_cards(_dashboard(data)) if card["type"] == "tile"]
 
 
 def _room_rows(data: dict[str, Any]) -> dict[str, list[str]]:
     """Per room heading, the entities of its card's rows."""
     found: dict[str, list[str]] = {}
-    for section in _sections(data)[1:]:
+    for section in room_sections(_dashboard(data)):
         cards = section["cards"]
-        if cards[0].get("icon") != "mdi:radiator":
-            continue
         (rows,) = [card for card in cards if card["type"] == "entities"]
         found[cards[0]["heading"]] = [
             row if isinstance(row, str) else row["entity"] for row in rows["entities"]
@@ -81,7 +79,7 @@ def test_the_switch_comes_after_the_homes_own_controls() -> None:
     ]
     (tile,) = [
         card
-        for card in _sections(_data("preheat"))[0]["cards"]
+        for card in home_cards(_dashboard(_data("preheat")))
         if card.get("entity") == PREHEAT_SWITCH
     ]
     assert tile == {"type": "tile", "entity": PREHEAT_SWITCH, "name": OWN_NAME}

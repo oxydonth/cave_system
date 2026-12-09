@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.tools.parts import home_section_index, room_sections, rooms_view
 from tools.render_dashboard import (
     DashboardError,
     check_dashboard,
@@ -33,7 +34,9 @@ def build(cooling: Path = HOME / "cooling.yaml", **files: Path) -> dict[str, Any
 
 
 def headings(dashboard: dict[str, Any]) -> list[str]:
-    return [section["cards"][0]["heading"] for section in dashboard["views"][0]["sections"]]
+    """The headings of the rooms view from the home's section on, then those of the rooms' pages."""
+    sections = rooms_view(dashboard)["sections"][home_section_index(dashboard) :]
+    return [section["cards"][0]["heading"] for section in [*sections, *room_sections(dashboard)]]
 
 
 def cooling_cards(dashboard: dict[str, Any], name: str) -> list[dict[str, Any]]:
@@ -112,10 +115,15 @@ def test_the_card_shows_what_concept_section_14_5_names() -> None:
 
 def test_the_heatings_card_of_the_same_room_is_unchanged() -> None:
     heating = yaml.safe_load(render_file(HOME / "heating.yaml"))
-    sections = heating["views"][0]["sections"]
-    with_cooling = build()["views"][0]["sections"]
-    assert with_cooling[-2:] == sections[-2:]
-    assert build()["views"][1:] == heating["views"][1:]
+    with_cooling = build()
+    # The rooms' pages and the other views are the same; the rooms view only gains the cards.
+    assert with_cooling["views"][1:] == heating["views"][1:]
+    others = [
+        section
+        for section in rooms_view(with_cooling)["sections"]
+        if not section["cards"][0].get("heading", "").startswith("Cooling: ")
+    ]
+    assert others == rooms_view(heating)["sections"]
 
 
 @pytest.mark.parametrize(

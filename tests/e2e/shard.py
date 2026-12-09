@@ -67,8 +67,9 @@ SECONDS: Final[dict[str, float]] = {
 }
 # A scenario not measured yet: about what a scenario that waits for a rule's time takes.
 DEFAULT_SECONDS: Final = 30.0
-# The dashboard in a browser, before the scenarios of the last part (e2e.yml).
-LAST_PART_HEAD_START: Final = 60.0
+# The dashboard in a browser, before the scenarios of the last part (e2e.yml): every view and
+# room's page at two widths, then the rooms view with its banner, about 74 s in December 2026.
+LAST_PART_HEAD_START: Final = 75.0
 
 
 def parse(spec: str) -> tuple[int, int]:
