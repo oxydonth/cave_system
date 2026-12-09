@@ -1463,7 +1463,8 @@ class Preheat:
         own = room.own
         if own is not None and not _shows(own, start, arrival):
             other = room.other
-            if other is None or not _shows(other, start, arrival) or not self._gives_way(room, today):
+            second = other is not None and _shows(other, start, arrival)
+            if other is None or not second or not self._gives_way(room, today):
                 # Another time of day (air in the radiator one evening): it changes none, and is
                 # kept as the room's other time, the last that did not overlap its own.
                 room.other = (

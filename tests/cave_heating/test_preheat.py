@@ -2448,7 +2448,8 @@ def test_p11_a_start_with_the_clock_behind_forgets_no_warm_up(now: datetime) -> 
     # The next checkpoint stores what a start with the clock right stores.
     right = restarted(home, at(5, 0)).to_dict()["rooms"]["living"]
     stored = after.to_dict()["rooms"]["living"]
-    assert (stored["warmups"], stored["sample_starts"]) == (right["warmups"], right["sample_starts"])
+    assert stored["warmups"] == right["warmups"]
+    assert stored["sample_starts"] == right["sample_starts"]
     assert after.model(room, at(5, 0), COMFORT) == home.preheat.model(before, at(5, 0), COMFORT)
     home.preheat = after
     home.morning(5)
