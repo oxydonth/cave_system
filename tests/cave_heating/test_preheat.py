@@ -1471,6 +1471,32 @@ def test_p6_a_time_that_applies_to_nothing_gives_way_to_one_two_mornings_show(
     assert home.last().result == Result.SAMPLE
 
 
+def test_p6_the_other_time_that_takes_the_place_is_told_and_takes_its_samples() -> None:
+    """The second morning's heat came after the comfort start: the other time still takes the
+    place of the room's, which applied to nothing, with the end the first morning showed. The
+    owner is told, and the samples a pre-heat began inside it leave the model, as when a room
+    finds its first no-heat time."""
+    home = night_home()
+    pending_since_an_evening(home)
+    learner = home.preheat.rooms["living"]
+    inside_it = made(at(-3, 4, 30), 20.0, preheat=True, comfort_start=at(-3, 6))
+    learner.samples.append(inside_it)
+    home.preheat.take_notifications()
+    home.morning(1, SIX)
+    assert home.preheat.take_notifications() == []
+    assert inside_it in learner.samples
+    home.toys["living"].boiler = time(6, 30)
+    home.morning(2, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    assert learner.own is not None
+    assert learner.own.long_end == 6 * 60 + 30  # shown once: it takes effect on a second morning
+    (note,) = home.preheat.take_notifications()
+    assert note.message.endswith("living: from 05:00.")
+    assert inside_it not in learner.samples
+    assert inside_it.result == Result.NO_HEAT
+
+
 def test_p6_a_time_no_probe_reaches_gives_way_14_days_after_its_probe_was_due() -> None:
     """Issue #106, the reviewer's run. An evening without heat before the boiler's night was
     found leaves the living room 15:00 to 16:40; from then on it is pre-heated in the mornings
@@ -1690,6 +1716,18 @@ def test_p6_the_heat_arrivals_kept_are_those_since_a_time_was_last_shown_at_most
         DAY + timedelta(days=1),
         DAY + timedelta(days=2),
     ]
+    # The room's other time counts too (it may take the room's time's place, P6): shown on day
+    # 1, it keeps day 1's while the room's own time was shown on day 2.
+    learner = preheat.rooms["living"]
+    learner.own = NoHeat(60, 120, DAY + timedelta(days=2), DAY + timedelta(days=16))
+    learner.other = NoHeat(180, 240, DAY + timedelta(days=1), DAY + timedelta(days=15))
+    quick(preheat, at(2, 12))
+    assert [proof.day for proof in preheat.proofs] == [
+        DAY + timedelta(days=1),
+        DAY + timedelta(days=2),
+        DAY + timedelta(days=2),
+    ]
+    learner.own, learner.other = NoHeat(60, 120, DAY, DAY + timedelta(days=14)), None
     preheat.proofs = [Proof(DAY, 60.0, 60)] * PROOFS_KEPT
     quick(preheat, at(3, 7))
     assert len(preheat.proofs) == PROOFS_KEPT
