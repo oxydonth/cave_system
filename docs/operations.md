@@ -366,8 +366,8 @@ the red runs on `main` and your server keeps the release it has. A release is th
 about three quarters of an hour after its merge, and your server installs it at the next nightly
 update, or sooner with [the Install button](#the-install-button-in-home-assistant). The owner
 decided this on 7 December 2026; it holds from the merge of pull request #114 on. The releases
-made before that merge (up to v2026.12.09.1) followed `ci-ok` alone, while the rehearsal and the
-ARM64 run only reported.
+made before that merge followed `ci-ok` alone, while the rehearsal and the ARM64 run only
+reported.
 
 ## The commands
 
@@ -1267,8 +1267,8 @@ says what that leaves for a Raspberry Pi.
 
 **A red ARM64 run on `main`.** Since the merge of pull request #114 no release is made for a
 commit whose ARM64 run failed ([When a release is made](#when-a-release-is-made)). A release made
-before that merge (up to v2026.12.09.1) followed `ci-ok` alone and could have been made with a red
-ARM64 run (none was: no ARM64 run on `main` had failed by 9 December 2026), and a Raspberry Pi's
+before that merge followed `ci-ok` alone and could have been made with a red ARM64 run (up to
+9 December 2026 none was: no ARM64 run on `main` had failed), and a Raspberry Pi's
 nightly update would try to install such a release. The update
 protects itself as on every server ([How an update works](#how-an-update-works)), in one of three
 ways, each with a notification:
