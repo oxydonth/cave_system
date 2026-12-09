@@ -1167,6 +1167,10 @@ def test_p6_a_long_end_leaves_the_time_as_it_was_until_a_second_morning() -> Non
     home.toys["living"].boiler = time(6, 30)
     home.morning(1, SIX)
     assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+    # A late warm-up showed the time, if with a longer end: it does not give way for 28 days.
+    own = home.preheat.rooms["living"].own
+    assert own is not None
+    assert (own.last_shown, own.late_shown) == (DAY, DAY + timedelta(days=1))
     home.morning(2, SIX)
     assert home.preheat.no_heat_shown("living", DAY) == ["04:00-06:30"]
 
@@ -1497,19 +1501,19 @@ def test_p6_the_other_time_that_takes_the_place_is_told_and_takes_its_samples() 
     assert inside_it.result == Result.NO_HEAT
 
 
-def test_p6_a_time_no_probe_reaches_gives_way_14_days_after_its_probe_was_due() -> None:
-    """Issue #106, the reviewer's run. An evening without heat before the boiler's night was
-    found leaves the living room 15:00 to 16:40; from then on it is pre-heated in the mornings
-    only, and that time's probe never comes. Every morning in the boiler's night is no_heat and
-    gives no sample, and the office's night makes no home's time with it. Once the evening's
-    time has waited 14 days past the day its probe was due, the night the mornings show takes
-    its place: the living room learns its mornings again, and the home has its night."""
+def test_p6_a_time_no_probe_reaches_gives_way_28_days_after_a_late_warm_up_showed_it() -> None:
+    """Issue #106, the reviewer's first run. An evening without heat before the boiler's night
+    was found leaves the living room 15:00 to 16:40; from then on it is pre-heated in the
+    mornings only, and that time's probe never comes. Every morning in the boiler's night is
+    no_heat and gives no sample, and the office's night makes no home's time with it. Once no
+    late warm-up has shown the evening's time for 28 days, the night the mornings show takes its
+    place: the living room learns its mornings again, and the home has its night."""
     home = night_home("living", "office")
     evening_without_heat(home, 0)
     living = home.preheat.rooms["living"]
     assert home.preheat.no_heat_shown("living", DAY) == ["15:00-16:40"]
     assert living.own is not None
-    assert living.own.probe_due == DAY + timedelta(days=14)
+    assert living.own.late_shown == DAY
     samples = len(living.samples)
     home.preheat.take_notifications()
     for day in range(1, 28):
@@ -1521,7 +1525,7 @@ def test_p6_a_time_no_probe_reaches_gives_way_14_days_after_its_probe_was_due() 
     assert home.preheat.home_time() is None
     assert len(living.samples) == samples
     home.preheat.take_notifications()
-    home.morning(28, SIX)  # 14 days after 14 January, the day its probe was due
+    home.morning(28, SIX)  # 28 days after the evening that showed it
     assert home.last("living").result == Result.NO_HEAT
     assert home.preheat.no_heat_shown("living", DAY + timedelta(days=28)) == ["04:00-05:00"]
     home_time = home.preheat.home_time()
@@ -1535,16 +1539,59 @@ def test_p6_a_time_no_probe_reaches_gives_way_14_days_after_its_probe_was_due() 
     assert len(living.samples) == samples + 1
 
 
-@pytest.mark.parametrize(("overdue", "gives_way"), [(13, False), (14, True)])
-def test_p6_a_time_gives_way_only_once_its_probe_is_14_days_overdue(
-    overdue: int, gives_way: bool
+def test_p6_a_time_whose_probes_rise_in_time_gives_way_28_days_after_it_was_shown_late() -> None:
+    """Issue #106 with the room pre-heated every evening too (the review of #112). From day 14
+    the evening's probes rise in time and cut the time to a stub of 20 minutes, which every later
+    probe, rising in time at its end, would show again for ever. A probe that rose in time shows
+    heat, not the time: 28 days after the one evening that rose late, the boiler's night takes
+    its place, and the mornings are samples again."""
+    home = night_home()
+    evening_without_heat(home, 0)
+    living = home.preheat.rooms["living"]
+
+    def day_of(day: int) -> None:
+        home.morning(day, SIX)
+        morning = home.last()
+        home.run(at(day, 14), at(day, 20), at(day, 17))
+        evening = home.last()
+        assert evening.start >= at(day, 14)
+        assert evening.result == Result.SAMPLE, day
+        if day < 28:
+            assert morning.result == Result.NO_HEAT, day
+
+    for day in range(1, 28):
+        day_of(day)
+        assert living.own is not None
+        assert (living.own.start, living.own.late_shown) == (15 * 60, DAY), day
+    # The probes found heat: the time is a stub, and its probe is not due for two weeks.
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=27)) == ["15:00-15:20"]
+    assert living.own.probe_due > DAY + timedelta(days=28)
+    day_of(28)
+    assert home.preheat.no_heat_shown("living", DAY + timedelta(days=28)) == ["04:00-05:00"]
+    day_of(29)
+    assert hhmm(home.first("living", Reason.PREHEAT, at(29, 0))) == "05:00"
+    assert home.preheat.rooms["living"].warmups[-2].result == Result.SAMPLE
+
+
+@pytest.mark.parametrize(
+    ("days", "stored", "gives_way"),
+    [(27, True, False), (28, True, True), (27, False, False), (28, False, True)],
+    ids=["27 days", "28 days", "27 days, old file", "28 days, old file"],
+)
+def test_p6_a_time_gives_way_only_28_days_after_a_late_warm_up_showed_it(
+    days: int, stored: bool, gives_way: bool
 ) -> None:
-    """The boiler's night, last shown long ago and due for a probe ``overdue`` days before the
-    second of two evenings without heat: it gives way to the evenings' time on the 14th day."""
+    """The boiler's night, last shown by a late warm-up ``days`` days before the second of two
+    evenings without heat, and shortened by a heat arrival since (which sets ``last_shown``):
+    it gives way to the evenings' time on the 28th day. A state file from before that day was
+    kept counts from ``last_shown``."""
     home = night_home()
     learner = home.preheat.rooms["living"]
-    due = DAY + timedelta(days=1 - overdue)
-    learner.own = NoHeat(4 * 60, 5 * 60, due - timedelta(days=14), due)
+    late = DAY + timedelta(days=1 - days)
+    if stored:
+        learner.own = NoHeat(4 * 60, 5 * 60, DAY, DAY + timedelta(days=1), late_shown=late)
+    else:
+        learner.own = NoHeat(4 * 60, 5 * 60, late, DAY + timedelta(days=60))
     evening_without_heat(home, 0)
     evening_without_heat(home, 1)
     assert home.last().result == Result.NO_HEAT
@@ -1552,7 +1599,7 @@ def test_p6_a_time_gives_way_only_once_its_probe_is_14_days_overdue(
     assert shown == (["15:00-16:40"] if gives_way else ["04:00-05:00"])
 
 
-def test_p6_a_time_its_probes_reach_gives_way_to_no_other() -> None:
+def test_p6_a_time_a_late_warm_up_showed_lately_gives_way_to_no_other() -> None:
     """The boiler's night, found this morning, and two evenings without heat at the same time
     of day: the night stays the room's time, and the evenings' is only its other time."""
     home = night_home()
@@ -1571,6 +1618,65 @@ def test_p6_a_time_its_probes_reach_gives_way_to_no_other() -> None:
     home.morning(3, SIX)
     assert home.last().probe
     assert home.last().result == Result.NO_HEAT
+    assert learner.other is None
+
+
+def a_later_morning_without_heat(home: Home, day: int) -> None:
+    """A pre-heat for 08:30, begun at 06:49, whose radiator gives no heat until 07:40: a time
+    from 06:30 to 07:40, apart from both the night's and the evening's."""
+    toy = home.toys["living"]
+    toy.since, toy.stuck_until = None, time(7, 40)
+    home.run(at(day, 6), at(day, 10, 30), at(day, 8, 30), rooms=("living",))
+    toy.stuck_until = None
+    assert home.last().result == Result.NO_HEAT
+
+
+def test_p6_a_warm_up_at_a_third_time_of_day_becomes_the_other_time() -> None:
+    """The room's time applies to nothing, and one morning showed the night: a no_heat warm-up
+    at a third time of day shows neither the room's time nor the other time a second time. It
+    leaves the room's time as it was and becomes the other time itself."""
+    home = night_home()
+    pending_since_an_evening(home)
+    home.morning(1, SIX)
+    learner = home.preheat.rooms["living"]
+    own = copy.deepcopy(learner.own)
+    a_later_morning_without_heat(home, 2)
+    assert learner.own == own
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    assert learner.other is not None
+    assert (learner.other.start, learner.other.end) == (6 * 60 + 30, 7 * 60 + 40)
+
+
+def test_p6_a_second_showing_counts_only_within_14_days_of_the_first() -> None:
+    """One morning shows the night, and the next no_heat morning comes 15 days later: it starts
+    over as the other time, and only the morning after it, within 14 days, takes the place of
+    the room's time. So two odd evenings months apart move nothing."""
+    home = night_home()
+    pending_since_an_evening(home)
+    home.morning(1, SIX)
+    learner = home.preheat.rooms["living"]
+    assert learner.other is not None
+    home.morning(16, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == []
+    assert learner.other is not None
+    assert learner.other.last_shown == DAY + timedelta(days=16)
+    home.morning(30, SIX)  # 14 days later: still counts
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-05:00"]
+
+
+def test_p6_a_room_whose_time_was_forgotten_takes_its_other_time_on_a_second_showing() -> None:
+    """The room's own heat arrival at its time's start forgot its time, while a morning had
+    shown a time with heat only after the comfort start, kept as its other time. The next such
+    morning shows it a second time: it applies at once, as a room's time shown on two mornings
+    does, rather than starting over as one shown on one."""
+    home = night_home(boiler=time(6, 30))
+    learner = home.preheat.rooms["living"]
+    learner.own = None
+    learner.other = NoHeat(4 * 60, None, DAY, DAY + timedelta(days=14), long_end=6 * 60 + 30)
+    home.morning(1, SIX)
+    assert home.last().result == Result.NO_HEAT
+    assert home.preheat.no_heat_shown("living", DAY) == ["04:00-06:30"]
     assert learner.other is None
 
 
@@ -2364,7 +2470,8 @@ def test_p11_a_state_file_written_before_the_other_time_was_kept_loads_whole() -
         ]
         assert len(room.samples) == 9
         assert room.own is not None
-        assert room.own.to_dict() == old["own"]
+        assert room.own.to_dict() == {**old["own"], "late_shown": None}
+        assert room.own.shown_late() == date.fromisoformat(old["own"]["last_shown"])
         assert room.history == old["history"]
         assert room.shortfalls == old["shortfalls"]
         assert (room.usual, room.told_end, room.ready_told) == (25.0, 5 * 60, True)

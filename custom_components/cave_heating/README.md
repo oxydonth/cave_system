@@ -401,11 +401,11 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
   minutes, is the room's no-heat time, and later pre-heats start at its end instead of in it. A
   room has one: a late warm-up at another time of day leaves it alone, and it grows no longer
   than `max_lead` and 4 hours together. A late warm-up's time that does not overlap it is kept
-  as the room's other time, and when a second one shows that time, it takes the room's time's
-  place if that time applies to nothing yet (found once with its end after the comfort start) or
-  was forgotten, or if its probe has been due for 14 days without one (the room is no longer
-  pre-heated at that time of day); so one odd evening cannot keep a room from learning the
-  boiler's night. One room's no-heat time is that room's (a stuck valve pin, say); once two
+  as the room's other time, and when a second one shows that time within 14 days, it takes the
+  room's time's place if that time applies to nothing yet (found once with its end after the
+  comfort start) or was forgotten, or if no late warm-up has shown it for 28 days (its probes
+  rose in time, or the room is no longer pre-heated at that time of day); so one odd evening
+  cannot keep a room from learning the boiler's night. One room's no-heat time is that room's (a stuck valve pin, say); once two
   rooms have times that overlap, the home has one, which applies to every room, also one that
   found none. Any room's warm-up that rose in time inside a no-heat time ends it there. Every 14
   days a pre-heat starts up to 30 minutes before the end to see whether the boiler now starts
@@ -570,7 +570,7 @@ date outside the years 2000 to 2999, a temperature outside −50 to 100 °C, or 
 comfort period that began or a pre-heat that started after the start), is left out, and a room whose
 state cannot be read at all learns again; a warm-up that began after the start is kept, so that a
 server whose clock is behind when Home Assistant starts (no clock battery, the time not yet synced)
-forgets nothing the rooms learnt; the heating starts either way, and a part of the pre-heat that
+forgets no warm-up; the heating starts either way, and a part of the pre-heat that
 fails leaves the room on its plain schedule (the log names it). Holds of thermostats are not kept.
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.

@@ -53,9 +53,11 @@ NO_HEAT_LATE: Final = 20.0  # minutes later than the usual first rise: ``no_heat
 ROUNDING: Final = 5  # minutes: no-heat times are rounded to 5 minutes
 PROBE_EVERY: Final = timedelta(days=14)
 PROBE_DEPTH: Final = 30  # minutes before the end of a no-heat time a probe may start
-# A room's no-heat time whose probe has been due this long without one gives way to another time
-# that two warm-ups showed: no pre-heat of the room comes near it any more (P6).
-GIVE_WAY: Final = timedelta(days=14)
+# A room's no-heat time that no ``no_heat`` warm-up has shown for this long gives way to another
+# time that two warm-ups showed: its probe found heat, or none came near it (P6).
+GIVE_WAY: Final = timedelta(days=28)
+# A second warm-up shows the room's other time only within this long of the first (P6).
+OTHER_KEPT: Final = timedelta(days=14)
 SAMPLES_KEPT: Final = 60
 SAMPLE_AGE: Final = timedelta(days=365)
 USUAL_MIN: Final = 3  # samples before the usual first rise is their median
@@ -489,6 +491,10 @@ class NoHeat:
     probe_due: date
     long_end: int | None = None  # an end at or after the comfort start, shown on one morning
     probed_on: date | None = None
+    # The last day a ``no_heat`` warm-up showed it; a heat arrival that shortened it since does
+    # not count (``last_shown`` does). None in a state file from before it was kept: then
+    # ``last_shown`` stands for it.
+    late_shown: date | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """For the state file."""
@@ -499,7 +505,12 @@ class NoHeat:
             "probe_due": self.probe_due.isoformat(),
             "long_end": self.long_end,
             "probed_on": self.probed_on.isoformat() if self.probed_on else None,
+            "late_shown": self.late_shown.isoformat() if self.late_shown else None,
         }
+
+    def shown_late(self) -> date:
+        """The last day a ``no_heat`` warm-up showed it, as near as the state file knows."""
+        return self.late_shown if self.late_shown is not None else self.last_shown
 
     @classmethod
     def from_dict(cls, data: object) -> NoHeat | None:
@@ -522,6 +533,7 @@ class NoHeat:
             probe_due=probe_due,
             long_end=long_end,
             probed_on=_date(data.get("probed_on")),
+            late_shown=_date(data.get("late_shown")),
         )
 
 
@@ -624,7 +636,7 @@ class RoomPreheat:
     window_at: datetime | None = None  # the last moment a window was open
     own: NoHeat | None = None
     # The time the last ``no_heat`` warm-up showed that did not overlap ``own``; it applies to
-    # nothing, and a second one there may take the place of ``own`` (P6).
+    # nothing, and a second one there within 14 days may take the place of ``own`` (P6).
     other: NoHeat | None = None
     late_list: list[bool] = field(default_factory=list)
     late: bool = False
@@ -1461,10 +1473,14 @@ class Preheat:
         start = down5(minute_of_day(comfort_start - self.config.max_lead, self.zone))
         reaches = rel(arrival, minute_of_day(comfort_start, self.zone)) >= 0
         own = room.own
-        if own is not None and not _shows(own, start, arrival):
+        if own is None or not _shows(own, start, arrival):
             other = room.other
-            second = other is not None and _shows(other, start, arrival)
-            if other is None or not second or not self._gives_way(room, today):
+            second = (
+                other is not None
+                and _shows(other, start, arrival)
+                and today - other.last_shown <= OTHER_KEPT
+            )
+            if own is not None and not (second and self._gives_way(room, today)):
                 # Another time of day (air in the radiator one evening): it changes none, and is
                 # kept as the room's other time, the last that did not overlap its own.
                 room.other = (
@@ -1472,12 +1488,15 @@ class Preheat:
                     if reaches
                     else NoHeat(start, arrival, today, today + PROBE_EVERY)
                 )
+                room.other.late_shown = today
                 return
-            # The second warm-up to show the other time, and the room's applies to nothing or no
-            # probe reaches it any more: the other takes its place, and this warm-up sets it.
-            own = room.own = other
-            self._reclassify(room, own)
-            self._no_heat_due = True
+            if second and other is not None:
+                # The second warm-up to show the other time, and the room has none, or its time
+                # applies to nothing or no late warm-up showed it for 28 days: the other takes
+                # its place, and this warm-up sets it.
+                own = room.own = other
+                self._reclassify(room, own)
+                self._no_heat_due = True
         room.other = None
         if own is not None:
             earliest = own.start if rel(own.start, start) < 0 else start
@@ -1487,16 +1506,17 @@ class Preheat:
             # One morning with an end at or after the comfort start: the room's no-heat time
             # stays as it was, or none applies, until a second morning shows one.
             if own is None:
-                room.own = NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
+                room.own = own = NoHeat(start, None, today, today + PROBE_EVERY, long_end=arrival)
             else:
                 own.long_end = arrival
+            own.late_shown = today
             return
         if own is None:
             own = room.own = NoHeat(start, None, today, today + PROBE_EVERY)
         own.end, own.long_end = arrival, None
         if rel(start, own.start) < 0:
             own.start = start
-        own.last_shown = today
+        own.last_shown = own.late_shown = today
         own.probe_due = today + PROBE_EVERY
         self._reclassify(room, own)
         self._no_heat_due = True
@@ -1504,9 +1524,12 @@ class Preheat:
     def _gives_way(self, room: RoomPreheat, today: date) -> bool:
         """Whether the room's no-heat time gives way to another time that two warm-ups showed
         (P6): one that applies to nothing (an end at or after the comfort start shown on one
-        morning only, or forgotten), or one whose probe has been due for 14 days without one."""
+        morning only, or forgotten), or one that no ``no_heat`` warm-up showed for 28 days. A
+        probe that rose in time shows heat, not the time, and holds it no longer."""
         own = room.own
-        return own is None or self.own_time(room) is None or today >= own.probe_due + GIVE_WAY
+        if own is None or self.own_time(room) is None:
+            return True
+        return today >= own.shown_late() + GIVE_WAY
 
     def _reclassify(self, room: RoomPreheat, own: NoHeat) -> None:
         """The room's samples that a pre-heat began inside its no-heat time become ``no_heat``
@@ -1904,8 +1927,8 @@ class Preheat:
         """One room's stored state; returns the warm-up that ran at the stop, if any.
 
         A warm-up that began after ``now`` is kept: the clock can be behind at a start (a server
-        without a clock battery, before its time is synced), and what the room learnt must not
-        go with it. What matters only near the start, a window, a comfort period or a pre-heat
+        without a clock battery, before its time is synced), and the room's warm-ups must not go
+        with it. What matters only near the start, a window, a comfort period or a pre-heat
         that began after it, is left out."""
         read = Warmup.from_dict
         warmups = [w for w in map(read, _items(item.get("warmups"))) if w]
