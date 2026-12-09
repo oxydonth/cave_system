@@ -9,11 +9,13 @@ name: Server rehearsal
 #
 # One step per part (tests/server/NN-*.sh). A failed check is recorded and the part goes on; a
 # failed step stops its part and the parts after it. The last steps write the summary and keep
-# the machine's journals as an artifact. The ordinary pipeline (ci.yml) does not call this.
+# the machine's journals as an artifact.
 #
-# It runs once a week, on demand, and for a push to main or a pull request that changes the
-# operations commands (ops/, cave), the provisioning (scripts/), what an update carries to a
-# server (compose.yaml, the Home Assistant configuration, the broker's configuration, tools/), the
+# It runs for every push to main, called by the pipeline (ci.yml), whose release waits for it: a
+# commit on which it did not pass is not released (the owner's decision of 7 December 2026, issue
+# #35). It also runs once a week, on demand, and for a pull request that changes the operations
+# commands (ops/, cave), the provisioning (scripts/), what an update carries to a server
+# (compose.yaml, the Home Assistant configuration, the broker's configuration, tools/), the
 # update's integration in Home Assistant (custom_components/cave_update/) or the rehearsal
 # itself. Only the pull_request event, never pull_request_target, and no secrets: the machine's
 # key pair is made in the job, and the machine's Docker logs in to ghcr.io with the job's own
@@ -36,19 +38,9 @@ on:
   schedule:
     # Mondays, 04:17 UTC.
     - cron: "17 4 * * 1"
-  push:
-    branches: [main]
-    paths:
-      - "ops/**"
-      - "cave"
-      - "scripts/**"
-      - "compose.yaml"
-      - "homeassistant/**"
-      - "mosquitto/**"
-      - "tools/**"
-      - "custom_components/cave_update/**"
-      - "tests/server/**"
-      - ".github/workflows/server-rehearsal.yml"
+  # Every push to main, from ci.yml: the release needs this run's result, so the pipeline calls it
+  # rather than starting it beside itself. Every part runs, the watch included.
+  workflow_call:
   pull_request:
     paths:
       - "ops/**"
@@ -63,7 +55,7 @@ on:
       - ".github/workflows/server-rehearsal.yml"
 
 # A newer commit of a pull request cancels the rehearsal of the one before; every other run
-# completes.
+# completes. Called from ci.yml, `github` is the pipeline's run: a push to main, a group of its own.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request'
