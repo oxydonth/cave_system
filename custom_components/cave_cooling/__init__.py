@@ -24,6 +24,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, ROOM_DEVICE_PREFIX
+from .hiding import async_get_hider, async_unhide_all
 from .runtime import (
     ISSUE_FILE_INVALID,
     CaveCoolingConfigEntry,
@@ -70,6 +71,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry) 
     config = result.config
     room_ids = {room.id for room in config.rooms} if config is not None else set()
     _remove_stale(hass, entry, room_ids)
+    # The units' own climate entities leave Home Assistant's own dashboards while a room stands
+    # in for them, and come back with no cooling (``hiding.py``).
+    hider = await async_get_hider(hass, DOMAIN)
+    hider.sync(() if config is None else (room.unit for room in config.rooms))
+    entry.async_on_unload(hider.listen())
     if config is None:
         entry.runtime_data = None
         return True
@@ -90,6 +96,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry)
     if unloaded:
         await runtime.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry) -> None:
+    """Show the units' own climate entities in Home Assistant's own dashboards again."""
+    await async_unhide_all(hass, DOMAIN)
 
 
 def _remove_stale(hass: HomeAssistant, entry: CaveCoolingConfigEntry, rooms: set[str]) -> None:

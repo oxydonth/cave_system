@@ -128,6 +128,17 @@ names one:
 Entity IDs are fixed by the room's `id`. If one is taken by another entity, the room's entity is
 not renamed silently: a repair notice names it.
 
+**The unit is hidden in Home Assistant's own dashboards** (concept section 14.5, work package
+46). Each room's `unit` gets `hidden_by` "integration" in Home Assistant's entity registry, so
+that the Climate page and the area views show the cooled room once, as
+`climate.cave_cooling_<room>`, and not also the unit under "Other devices"; a change at the unit's
+own card would be a change at the remote, an override (C9). The rules are those of the heating's
+thermostats (`custom_components/cave_heating/README.md`, "Entities"), with the records in
+`.storage/cave_cooling.hidden`: only a unit that is not hidden is hidden; one you show again in
+its settings (**Visible**) stays shown, also across a time without cooling; a unit no cooled room names any more, and every unit when
+there is no cooling (no file, an invalid one, or no room) or the config entry is removed, is
+shown again. The unit still takes every command, and the silent switch stays as it is.
+
 ## The services
 
 | Service | Does |

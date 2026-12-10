@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
+from .hiding import async_get_hider, async_unhide_all
 from .runtime import CaveHeatingConfigEntry, HeatingRuntime, applied_file_path, read_applied_file
 from .services import async_setup_services
 
@@ -54,10 +55,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     stored = await store.async_load()
     result = await hass.async_add_executor_job(read_applied_file, applied_file_path(hass))
-    runtime = HeatingRuntime(hass, entry, store, stored)
+    hider = await async_get_hider(hass, DOMAIN)
+    runtime = HeatingRuntime(hass, entry, store, stored, hider)
     runtime.set_file_problem(result)
     if result.config is not None:
         runtime.apply_config(result.config)
+    # From here on, a thermostat that appears in the registry, or is renamed to one the file
+    # names, is hidden at once (``hiding.py``).
+    entry.async_on_unload(hider.listen())
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if runtime.loaded:
@@ -72,3 +77,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry)
     if unloaded:
         await entry.runtime_data.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) -> None:
+    """Show the rooms' thermostats in Home Assistant's own dashboards again (``hiding.py``)."""
+    await async_unhide_all(hass, DOMAIN)

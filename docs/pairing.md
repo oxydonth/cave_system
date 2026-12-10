@@ -261,6 +261,15 @@ Assistant is the final word, and a name that differs from the table is the one t
 file. If the IDs still carry the device's IEEE address, you did not rename the device in
 Zigbee2MQTT with the option on: rename it again.
 
+Once `./cave apply` has put a thermostat into a room, `cave_heating` hides it in the dashboards
+Home Assistant generates, the Climate page and the area views among them: the room's own
+thermostat, `climate.cave_<room>`, shows the room there once, and a change at the radiator's
+entity would only be taken for a turned dial. The thermostat still works and is still listed on
+its device's page; in the entity list, remove any filter that leaves hidden entities out to find
+it. Do not give the thermostat's device an area to bring it back: it would then show in the room
+beside the room. To see it in those dashboards anyway, switch **Visible** on in its settings; it
+then stays shown ([README](../custom_components/cave_heating/README.md#entities)).
+
 ## 5. Describe the rooms
 
 The description of the home is `cave/heating.yaml` in the state directory:
