@@ -22,6 +22,7 @@ import pytest
 from cave_ops.commands import _server, _update_state
 from cave_ops.commands import _update_plan as planning
 from cave_ops.commands import update as update_command
+from cave_ops.paths import Paths
 
 from .conftest import FIRST, SEPARATE_MOUNTS, git, image_line
 
@@ -670,8 +671,9 @@ def test_a_state_directory_written_otherwise_is_still_put_back(
 def test_a_mount_outside_the_checkout_and_the_state_restarts_the_whole_stack(
     server, run_cave, tmp_path
 ):
-    """``/run/dbus`` of compose.bluetooth.yaml, or a state directory spelled in a way no
-    normalisation finds: a snapshot of Home Assistant's entries would not account for it."""
+    """A writable mount of a host path, or a state directory spelled in a way no normalisation
+    finds: a snapshot of Home Assistant's entries would not account for it. (Read-only, as
+    ``/run/dbus`` of compose.bluetooth.yaml, it would not count: below.)"""
     elsewhere = {"type": "bind", "source": str(tmp_path / "dbus"), "target": "/run/dbus"}
     server.release(NEW, with_compose(f"# volume homeassistant {json.dumps(elsewhere)}"))
 
@@ -1137,24 +1139,26 @@ def test_a_service_that_compose_s_hash_does_not_name_restarts_the_whole_stack(se
 
 
 # ---------------------------------------------- a state directory through a link (issue #129, 3)
-def link_state_directory(server, tmp_path, env_names):
-    """A link to the state directory; ``.env`` names the link and Compose writes the directory
-    (``env_names == "link"``, as Compose may resolve it), or the other way round. The containers
-    are made from that definition."""
+def link_state_directory(server, ctx, tmp_path, env_names):
+    """A link to the state directory; ``.env`` names the link (so do the commands) and Compose
+    writes the directory (``env_names == "link"``, as Compose may resolve it), or the other way
+    round. The containers are made from that definition."""
     link = tmp_path / "state-link"
     link.symlink_to(server.data, target_is_directory=True)
     in_env, by_compose = (link, server.data) if env_names == "link" else (server.data, link)
     env = server.root / ".env"
     env.write_text(env.read_text().replace(f"CAVE_DATA={server.data}\n", f"CAVE_DATA={in_env}\n"))
+    ctx.env["CAVE_DATA"] = str(in_env)
+    ctx.paths = Paths(root=ctx.paths.root, data=in_env)
     server.stack.data_spelling = str(by_compose)
     server.stack.start(OLD)
 
 
 @pytest.mark.parametrize("env_names", ["link", "directory"])
 def test_a_state_directory_through_a_link_gets_a_snapshot_of_home_assistant_alone(
-    server, run_cave, state_tree, tmp_path, env_names
+    server, ctx, run_cave, state_tree, tmp_path, env_names
 ):
-    link_state_directory(server, tmp_path, env_names)
+    link_state_directory(server, ctx, tmp_path, env_names)
     before = state_tree(server.data)
     server.release(NEW, HOME_ASSISTANT)
 
@@ -1171,9 +1175,9 @@ def test_a_state_directory_through_a_link_gets_a_snapshot_of_home_assistant_alon
 
 @pytest.mark.parametrize("env_names", ["link", "directory"])
 def test_a_state_directory_through_a_link_is_put_back(
-    server, run_cave, notifications, state_tree, tmp_path, env_names
+    server, ctx, run_cave, notifications, state_tree, tmp_path, env_names
 ):
-    link_state_directory(server, tmp_path, env_names)
+    link_state_directory(server, ctx, tmp_path, env_names)
     before = state_tree(server.data)
     server.release(NEW, HOME_ASSISTANT)
     server.stack.unhealthy.add(NEW)
