@@ -382,10 +382,15 @@ A service for which nothing differs keeps running. It is conservative everywhere
   * a service has not exactly one container of its own that runs and carries Compose's hash of
     its definition, or the release's image cannot be inspected;
   * a service to restart mounts something that is neither in the checkout nor a part of the state
-    that exists (nor one of the update's own records in `.cave`), for example `/run/dbus` of
-    `compose.bluetooth.yaml`, or it mounts no part of the state at all: a snapshot of its part
-    alone could miss what it writes, so in a home with Bluetooth a change to Home Assistant
-    restarts the whole stack, and a release that changes nothing it runs still restarts nothing;
+    that exists (nor one of the update's own records in `.cave`), or it mounts no part of the
+    state at all: a snapshot of its part alone could miss what it writes. A read-only bind mount
+    of a host path that is apart from the checkout and the state directory (neither in, nor at,
+    nor above either, followed through links), such as `/run/dbus:/run/dbus:ro` of
+    `compose.bluetooth.yaml`, does not count: no snapshot holds it, of some services or of the
+    whole stack, and the service cannot write into it. So in a home with Bluetooth a change to
+    Home Assistant restarts Home Assistant alone, as in one without. A writable mount from
+    outside still restarts the whole stack, and a read-only one of a part of the state counts as
+    that part of the state;
   * the state directory is inside the checkout (a development checkout's `./data`);
   * or anything cannot be found out (a Docker or Git command that fails).
 
