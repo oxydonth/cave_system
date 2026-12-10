@@ -284,8 +284,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         if dashboard.owed(ctx) is None:
             ctx.say("No interrupted update: nothing to recover.")
             return OK
-        # Only the heating dashboard is owed (_update_dashboard): it takes the lock if it is
-        # free, and is left for the next run if not.
+        # Only the heating dashboard is owed (_update_dashboard): it takes the lock as `apply`
+        # does (two seconds against a holder, up to lock.CHECK_WAIT while the release check holds
+        # it), and is left for the next run if it cannot.
         dashboard_only = True
     lock = ctx.lock("update")
     try:
@@ -1694,6 +1695,9 @@ class _Update:
         self.ctx.journal(f"{TITLE}: {message}")
         if make_dashboard:
             self.refresh_dashboard()
+            if self.message != message:  # the dashboard failed: `status` shows it too
+                self.record.last_check = {"time": state.now(), "message": self.message}
+                self.save_quietly()
         return OK
 
     def refresh_dashboard(self, release: str | None = None) -> None:

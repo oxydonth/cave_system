@@ -46,11 +46,6 @@ dashboard_head() {
   vm 'sudo head -n 3 /var/lib/cave/homeassistant/dashboards/heating.yaml'
 }
 
-# The release the update's record says made the dashboard (docs/operations.md, step 5).
-dashboard_made_by() {
-  vm "sudo python3 -c 'import json; print(json.load(open(\"/var/lib/cave/.cave/ops/dashboard.json\"))[\"commit\"])'"
-}
-
 commit_of() {
   vm "sudo -u cave git -C /opt/cave rev-parse $1^{commit}"
 }
@@ -69,8 +64,8 @@ check "the dashboard is release 2's: the update made it with release 2's generat
   contains '^# Rehearsal release 2\.$' dashboard_head
 check "the journal says the dashboard was regenerated with release 2" \
   contains "^The heating dashboard was regenerated with $(recall tag2)\.\$" update_journal
-check "the update's record names release 2 as the dashboard's maker" \
-  equals "$(commit_of "$(recall tag2)")" dashboard_made_by
+check "the record names release 2 as the dashboard's maker, root left it the service user's" \
+  equals "cave $(commit_of "$(recall tag2)") same" dashboard_record
 check "the recovery after the run (ExecStopPost) found nothing to recover" \
   contains '^No interrupted update: nothing to recover\.$' update_journal
 check "the fetch as the service user, started by root, left no message about /root (6.1)" \

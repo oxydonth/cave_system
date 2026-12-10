@@ -35,8 +35,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Regenerated:
-    """What became of a regeneration: the generator's ``result``, and whether the dashboard
-    file's bytes differ from before (``changed``; never for a generator that failed)."""
+    """What became of a regeneration: the generator's ``result``, and whether it wrote the
+    dashboard file (``changed``: its bytes or its mode differ from before; never for a generator
+    that failed)."""
 
     result: Result
     changed: bool
@@ -58,9 +59,10 @@ def generator_arguments(paths: Paths) -> list[str]:
     return arguments
 
 
-def _content(path: Path) -> bytes | None:
+def _content(path: Path) -> tuple[bytes, int] | None:
+    """The file's bytes and mode: the generator writes it when either is not what it makes."""
     try:
-        return path.read_bytes()
+        return path.read_bytes(), path.stat().st_mode & 0o777
     except OSError:
         return None
 

@@ -3,24 +3,28 @@ the dashboard from the applied copies (``dashboard.regenerate``, as ``apply`` do
 edits that were not applied), so that a release that changes the dashboard shows it without a
 ``./cave apply``.
 
-What the update has done about it is in ``CAVE_DATA/.cave/ops/dashboard.json``, which neither a
-snapshot nor a backup contains:
+What was last made is recorded in ``CAVE_DATA/.cave/dashboard.json`` (``save``), by the update
+and by ``apply`` (``made_by_apply``), which neither a snapshot nor a backup contains
+(``_server.NOT_STATE``). It lies in ``.cave``, not in ``.cave/ops``, because ``apply`` runs as the
+service user, who cannot write in ``.cave/ops``; written by root, it is given to the owner of
+``.cave`` as ``stopped.json`` is.
 
 ``commit``
     The checked-out commit whose generator last made the dashboard or found it right.
 ``dashboard``
     The SHA-256 of the dashboard file it made or found right.
 ``notified``
-    The commit for which a regeneration that failed was notified, so that the owner is told once
-    per release however often the next runs try again.
+    The commit for which a regeneration that failed was notified in Home Assistant, so that the
+    owner is told once per release however often the next runs try again. A notification that only
+    reached the journal (Home Assistant down) is not recorded, so the next failure tries again.
 
 The dashboard is **owed** while an applied ``heating.yaml`` exists and the checked-out commit or
 the dashboard file is not the recorded one. Nothing else decides it, so every way a regeneration
 can be missed ends the same: an install whose regeneration was cut off (a kill, a power cut,
 ``systemctl stop``) or failed; a release installed by an update of a version without this step;
 a restore, which puts back a dashboard made by the release of its backup; a file edited by hand
-or gone. After ``apply``, whose generator is the checked-out one, the next run finds the file
-right and leaves it alone.
+or gone. After ``apply``, whose generator is the checked-out one, nothing is owed: it records what
+it made, so no later run starts the generator for it.
 
 The update regenerates right after an install, once it is recorded; ``--recover`` (after every run
 of the update units, and at boot) and a run that finds nothing to install regenerate an owed
@@ -39,12 +43,13 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .. import dashboard
+from .. import dashboard, records
 from ..context import Context
 from ..notify import notify
 from . import _server
 
 STAMP_FILE = "dashboard.json"
+"""In ``CAVE_DATA/.cave``; ``_server.NOT_STATE`` names it: no snapshot or backup holds it."""
 TIMEOUT = 300.0
 """Seconds the generator may take; it needs one or two, the image is there already."""
 GIT_TIMEOUT = 30.0
@@ -59,7 +64,7 @@ class Stamp:
 
 
 def stamp_file(ctx: Context) -> Path:
-    return _server.ops_dir(ctx) / STAMP_FILE
+    return _server.cave_dir(ctx) / STAMP_FILE
 
 
 def load(ctx: Context) -> Stamp:
@@ -76,9 +81,12 @@ def load(ctx: Context) -> Stamp:
 
 
 def save(ctx: Context, stamp: Stamp) -> None:
-    _server.ops_dir(ctx).mkdir(parents=True, exist_ok=True)
+    """Write the record; as root, give it to the owner of ``.cave``, so that ``apply``, run as the
+    service user, can replace it."""
+    path = stamp_file(ctx)
     text = json.dumps(asdict(stamp), indent=2) + "\n"
-    _server.write_atomic(stamp_file(ctx), text.encode(), 0o644)
+    records.write_atomic(path, text.encode(), 0o644)
+    records.give_to_directory_owner(path)
 
 
 def digest(path: Path) -> str | None:
@@ -105,6 +113,22 @@ def owed(ctx: Context) -> str | None:
         return None if stamp.commit == commit and made else commit
     except Exception:  # whatever goes wrong, the recovery goes on
         return None
+
+
+def made_by_apply(ctx: Context) -> None:
+    """Record that the dashboard, which ``apply`` has just regenerated with the checked-out
+    release's generator, is what that release makes; so that nothing is owed after an apply and
+    no later run (the boot's recovery, beside a backup) starts the generator for it. ``apply``
+    holds the lock meanwhile. Never raises and says nothing: a record that cannot be written
+    leaves the dashboard owed, and the next run of ``cave update`` finds it right and leaves it."""
+    try:
+        head = _server.git(ctx, "rev-parse", "--verify", "HEAD", timeout=GIT_TIMEOUT)
+        commit = head.stdout.strip() if head.ok else ""
+        made = digest(ctx.paths.dashboard)
+        if commit and made is not None:
+            save(ctx, Stamp(commit=commit, dashboard=made))
+    except Exception:  # whatever goes wrong here, apply's outcome stands
+        return
 
 
 def _label(ctx: Context, commit: str) -> str:
@@ -182,7 +206,11 @@ def _failed(ctx: Context, title: str, commit: str, label: str, reason: str) -> s
         if stamp.notified == commit:
             ctx.journal(f"{title}: {message}")
             return message
-        notify(ctx, title, message)  # which writes the journal line too
+        # notify writes the journal line too. Only a notification that reached Home Assistant
+        # counts as told: one that reached the journal alone (Home Assistant down, as it can be
+        # at a boot's recovery) is tried again by the next run that fails.
+        if not notify(ctx, title, message).delivered:
+            return message
         stamp.notified = commit
         save(ctx, stamp)
     except OSError as error:

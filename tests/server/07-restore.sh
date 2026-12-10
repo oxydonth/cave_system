@@ -22,7 +22,7 @@ AFTER_THE_BACKUP=/var/lib/cave/homeassistant/written-after-the-backup
 BEFORE_THE_RESTORE=/var/lib/cave/homeassistant/written-before-the-half-way-restore
 # Files that Home Assistant writes, rotates or removes while it runs, and the commands' records
 # in .cave, which no backup holds: a list of owners taken at another moment may lack them.
-TRANSIENT='home-assistant\.log(\.[0-9]+)?$|\.db-(shm|wal|journal)$|^\.cave/(watch|stopped)\.json$'
+TRANSIENT='home-assistant\.log(\.[0-9]+)?$|\.db-(shm|wal|journal)$|^\.cave/(watch|stopped|dashboard)\.json$'
 
 # The owners and modes of a state directory, relative paths, without the commands' own records
 # (hardware-acceptance 6.2): .cave/ops, and .cave/update, which Home Assistant and the update

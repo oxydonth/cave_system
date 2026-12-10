@@ -11,13 +11,14 @@ applied copy; a release with its own ``tools/render_dashboard.py`` has another g
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 
 import pytest
 
+from cave_ops.commands import _server, update
 from cave_ops.commands import _update_button as button
-from cave_ops.commands import update
 from cave_ops.lock import Lock
 
 from .conftest import FIRST, FIRST_GENERATOR, GENERATOR_FILE, fake_dashboard
@@ -38,7 +39,7 @@ def made_by(generator, applied=APPLIED):
 
 
 def stamp(server):
-    path = server.data / ".cave/ops/dashboard.json"
+    path = server.data / ".cave/dashboard.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -54,7 +55,7 @@ def dashboard_notifications(notifications):
 
 def forget_stamp(server):
     """The state after an install by a version of `cave` without this step."""
-    (server.data / ".cave/ops/dashboard.json").unlink()
+    (server.data / ".cave/dashboard.json").unlink()
 
 
 # ------------------------------------------------------------------------------- an install
@@ -143,6 +144,24 @@ def test_a_dashboard_that_comes_out_the_same_is_left_as_it_is(server, run_cave, 
     assert stamp(server)["commit"] == server.commit_of(NEWER)
 
 
+def test_a_dashboard_whose_mode_the_generator_corrects_counts_as_regenerated(server, run_cave):
+    """The same bytes with another mode: the generator writes the file again, and the run says it
+    regenerated it, not that it left it as it was."""
+    forget_stamp(server)
+    assert run_cave("update", "--recover").code == 0
+    file = server.data / "homeassistant/dashboards/heating.yaml"
+    assert dashboard(server) == made_by(FIRST_GENERATOR)
+    file.chmod(0o600)
+    forget_stamp(server)
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == 0
+    assert file.stat().st_mode & 0o777 == 0o644
+    assert f"The heating dashboard was regenerated with {FIRST}." in result.out
+    assert "left as it is" not in result.out
+
+
 def test_a_right_dashboard_is_not_made_again(server, run_cave):
     """Up to date, and a recovery with nothing to do: the record says the dashboard is right."""
     assert run_cave("update").code == 0
@@ -203,6 +222,7 @@ def test_a_generator_that_fails_leaves_the_old_dashboard_and_the_install_stands(
     assert any(line == f"cave update: {message}" for line in journal)
     assert alert_endpoint.received == [], "the home works: a notification, not an alert"
     assert stamp(server)["commit"] == server.commit_of(FIRST)
+    assert stamp(server)["notified"] == server.commit_of(NEW), "it reached Home Assistant"
 
 
 def test_a_failure_is_notified_once_tried_again_and_a_later_success_says_so(
@@ -229,6 +249,47 @@ def test_a_failure_is_notified_once_tried_again_and_a_later_success_says_so(
     assert len(dashboard_notifications(notifications)) == 1
     assert run_cave("update", "--recover").code == 0
     assert server.stack.generated == [NEW, NEW, NEW]
+
+
+def test_a_failure_that_reached_only_the_journal_is_notified_by_the_next_run_that_fails(
+    server, run_cave, fake_ha, notifications, journal
+):
+    """Home Assistant down (a boot's recovery before it is up): the notification reaches only the
+    journal and is not counted as told; the next failure with Home Assistant up notifies, once."""
+    forget_stamp(server)
+    server.stack.fail["dashboard"] = 1
+    fake_ha.down = True
+
+    unheard = run_cave("update", "--recover")
+
+    assert unheard.code == 0
+    assert server.stack.generated == [FIRST]
+    assert any(line.startswith("cave update: The heating dashboard was not") for line in journal)
+    assert stamp(server) is None, "neither made nor told: nothing to record"
+    fake_ha.down = False
+
+    told = run_cave("update", "--recover")
+
+    assert told.code == 0
+    [message] = dashboard_notifications(notifications)
+    assert message.startswith(f"The heating dashboard was not regenerated with {FIRST} (")
+    assert stamp(server)["notified"] == server.commit_of(FIRST)
+    assert run_cave("update", "--recover").code == 0
+    assert server.stack.generated == [FIRST, FIRST, FIRST]
+    assert len(dashboard_notifications(notifications)) == 1
+
+
+def test_a_failure_at_a_run_that_installs_nothing_is_in_its_last_check_too(server, run_cave):
+    """`cave status` and the Install button show the last check: it names the failure."""
+    forget_stamp(server)
+    server.stack.fail["dashboard"] = 1
+
+    result = run_cave("update")  # up to date
+
+    assert result.code == 0
+    message = server.record()["last_check"]["message"]
+    assert message.startswith(f"Up to date: {FIRST} is installed")
+    assert f"The heating dashboard was not regenerated with {FIRST} (" in message
 
 
 def test_a_generator_that_cannot_be_started_changes_no_outcome(
@@ -426,6 +487,93 @@ def test_without_an_applied_heating_yaml_nothing_is_owed(server, run_cave):
     assert result.code == 0
     assert result.out == "No interrupted update: nothing to recover.\n"
     assert server.stack.generated == []
+
+
+def test_a_recovery_that_finds_an_unfinished_restore_makes_no_dashboard(server, run_cave):
+    """The state may be half restored: the recovery refuses, as it does with nothing owed, and
+    does not start the generator on it."""
+    forget_stamp(server)
+    marker = server.data / ".cave/ops/restore.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text('{"archive": "cave-backup-20261201T023000Z.tar.gz"}\n')
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == update.NOT_UPDATED
+    assert "a restore of cave-backup-20261201T023000Z.tar.gz was interrupted" in result.err
+    assert server.stack.generated == []
+    assert dashboard(server) == OLD_DASHBOARD
+    assert stamp(server) is None
+
+
+def test_the_record_is_in_no_snapshot_and_no_backup(server):
+    """It lies in `.cave`, where the service user can write it; a rollback or a restore must not
+    bring back an older one, nor its temporary file."""
+    (server.data / ".cave/.dashboard.json.tmp").write_text("{}\n")
+
+    entries = _server.state_entries(server.data)
+
+    assert (server.data / ".cave/dashboard.json").is_file()
+    assert ".cave/mqtt-credentials" in entries
+    assert not [name for name in entries if "dashboard.json" in name]
+
+
+def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
+    server, ctx, monkeypatch
+):
+    """The update runs as root, `apply` as the service user, who must be able to replace it."""
+    from cave_ops import records
+    from cave_ops.commands import _update_dashboard
+
+    given = []
+    monkeypatch.setattr(records.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(records.os, "lchown", lambda path, uid, gid: given.append(path))
+
+    _update_dashboard.save(ctx, _update_dashboard.Stamp(commit="abc", dashboard="def"))
+
+    assert given == [server.data / ".cave/dashboard.json"]
+    assert stamp(server) == {"commit": "abc", "dashboard": "def", "notified": None}
+
+
+# ---------------------------------------------------------------------------------- apply
+def test_after_an_apply_nothing_is_owed_so_the_recovery_at_boot_leaves_the_lock_alone(
+    server, run_cave, ctx, fake_ha, clock
+):
+    """`apply` records what it made. Before, the boot's recovery found the dashboard owed after
+    every apply and held the lock for the generator while the backup a night switched off owes
+    started beside it, which gave up after two seconds and alerted."""
+    forget_stamp(server)  # owed before the apply, say after a failed regeneration
+    fake_ha.services["cave_heating"] = ["reload"]
+    edited = server.data / "homeassistant/cave/heating.yaml"
+    edited.write_text("version: 1\nrooms:\n  - {id: office, name: Office}\n")
+
+    assert run_cave("apply").code == 0
+
+    assert len(server.stack.generated) == 1
+    assert "Office" in dashboard(server)
+    made = stamp(server)
+    assert made["commit"] == server.commit_of(FIRST)
+    assert made["dashboard"] == hashlib.sha256(dashboard(server).encode()).hexdigest()
+    with Lock(ctx.paths.lock_file, "backup"):
+        result = run_cave("update", "--recover")
+    assert result.code == 0
+    assert result.out == "No interrupted update: nothing to recover.\n"
+    assert len(server.stack.generated) == 1
+
+
+def test_a_dashboard_that_apply_could_not_make_stays_owed(server, run_cave, fake_ha):
+    forget_stamp(server)
+    fake_ha.services["cave_heating"] = ["reload"]
+    server.stack.fail["dashboard"] = 1
+
+    assert run_cave("apply").code != 0
+
+    assert stamp(server) is None, "nothing made, nothing recorded"
+    assert dashboard(server) == OLD_DASHBOARD
+    server.stack.fail.clear()
+    assert run_cave("update", "--recover").code == 0
+    assert len(server.stack.generated) == 2
+    assert dashboard(server) == made_by(FIRST_GENERATOR)
 
 
 def test_an_owed_dashboard_never_makes_the_recovery_wait_for_the_lock(

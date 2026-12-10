@@ -199,7 +199,9 @@ class FakeStack:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
             op = command
-        if project != "cave":
+        if project == "cave" and op == "validate":
+            pass  # `cave apply` validates the edited heating.yaml in the running project
+        elif project != "cave":
             assert project == "cave-update", project
             assert op in (
                 "pull",
@@ -240,7 +242,8 @@ class FakeStack:
         self, args: tuple[str, ...], root: Path, release: str | None, command: list[str]
     ) -> Result:
         """``tools/render_dashboard.py`` of the checkout, in a one-off container: it reads the
-        applied copies and replaces the dashboard in one step, or leaves it as it is."""
+        applied copies and replaces the dashboard in one step, or leaves it as it is when it
+        already holds that text with mode 0644."""
         _, applied, output, *options = command
         assert applied == "/config/cave/.applied/heating.yaml", command
         assert output == "/config/dashboards/heating.yaml", command
@@ -258,9 +261,11 @@ class FakeStack:
         ha = self.data / "homeassistant"
         text = fake_dashboard(generator, (ha / "cave/.applied/heating.yaml").read_text(), options)
         target = ha / "dashboards/heating.yaml"
-        if not target.is_file() or target.read_text() != text:
+        right = target.is_file() and target.read_text() == text
+        if not right or target.stat().st_mode & 0o777 != 0o644:
             temporary = target.with_name(".heating.yaml.fake")
             temporary.write_text(text)
+            temporary.chmod(0o644)
             temporary.replace(target)
         if "dashboard" in self.after:
             self.after["dashboard"](release)
@@ -485,9 +490,8 @@ def dashboard_made_by(data: Path, commit: str) -> None:
     generator makes: the state of a server that has run this release for a while."""
     made = hashlib.sha256((data / "homeassistant/dashboards/heating.yaml").read_bytes())
     record = {"commit": commit, "dashboard": made.hexdigest(), "notified": None}
-    ops = data / ".cave/ops"
-    ops.mkdir(parents=True, exist_ok=True)
-    (ops / "dashboard.json").write_text(json.dumps(record) + "\n")
+    (data / ".cave").mkdir(parents=True, exist_ok=True)
+    (data / ".cave/dashboard.json").write_text(json.dumps(record) + "\n")
 
 
 @pytest.fixture
@@ -531,8 +535,9 @@ def tree(path: Path) -> dict[str, bytes]:
 @pytest.fixture
 def state_tree() -> Callable[[Path], dict[str, bytes]]:
     """``state_tree(data)``: the state entries' files, without the commands' own records: the
-    lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory and the
-    files Home Assistant and the update exchange (``.cave/update``)."""
+    lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory, the record
+    of the heating dashboard and the files Home Assistant and the update exchange
+    (``.cave/update``)."""
 
     def read(data: Path) -> dict[str, bytes]:
         records = (
@@ -540,6 +545,7 @@ def state_tree() -> Callable[[Path], dict[str, bytes]]:
             ".cave/lock",
             ".cave/stopped.json",
             ".cave/watch.json",
+            ".cave/dashboard.json",
             ".cave/update/",
         )
         return {

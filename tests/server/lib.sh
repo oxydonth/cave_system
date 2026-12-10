@@ -283,6 +283,29 @@ state_dir() {
   cat "${FACTS}/data" 2> /dev/null || echo /var/lib/cave
 }
 
+# dashboard_record: "<owner> <commit> same|differs" of the heating dashboard's record in the state
+# directory in use (docs/operations.md, "How an update works", step 5): who owns it, which commit's
+# generator it names, and whether its checksum is the dashboard file's. While it is the same,
+# nothing is owed and no run starts the generator.
+dashboard_record() {
+  local data owner record file
+  data=$(state_dir)
+  owner=$(vm "sudo stat -c %U ${data}/.cave/dashboard.json") || return 1
+  record=$(vm "sudo python3 -c 'import json; r = json.load(open(\"${data}/.cave/dashboard.json\")); print(r[\"commit\"], r[\"dashboard\"])'") ||
+    return 1
+  file=$(vm "sudo sha256sum ${data}/homeassistant/dashboards/heating.yaml") || return 1
+  if [ "${record#* }" = "${file%% *}" ]; then
+    echo "${owner} ${record%% *} same"
+  else
+    echo "${owner} ${record%% *} differs"
+  fi
+}
+
+# head_commit: the commit checked out in /opt/cave.
+head_commit() {
+  vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'
+}
+
 # broker_tag_of RELEASE: the broker image that the release's compose.yaml names.
 broker_tag_of() {
   vm "sudo -u cave git -C /opt/cave show $1:compose.yaml" |
