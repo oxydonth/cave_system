@@ -1,7 +1,7 @@
 """``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
 helper, for the home the outdoor temperature and the season (section 5.7) and the holiday
-(section 5.11), and per room the insights' figures (section 5.8) and the pre-heat (section 5.9),
-each only while ``heating.yaml`` configures it."""
+(section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section 5.9) and
+the mould risk (section 5.12), each only while ``heating.yaml`` configures it."""
 
 from __future__ import annotations
 
@@ -22,9 +22,10 @@ from homeassistant.util import dt as dt_util
 from .entity import HomeEntity, RoomEntity
 from .holiday import Phase
 from .logic import Reason
+from .mould import Level
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
-from .runtime import HOLIDAY, OUTDOOR_TEMPERATURE, PREHEAT, SEASON
+from .runtime import HOLIDAY, MOULD_RISK, OUTDOOR_TEMPERATURE, PREHEAT, SEASON
 from .summer import Season
 from .week import Week, week_from_schedule
 
@@ -83,14 +84,25 @@ async def async_setup_entry(
         runtime.preheat_sensors |= room_ids
         async_add_entities(entities)
 
+    def add_mould(room_ids: set[str]) -> None:
+        entities = [
+            MouldRiskSensor(runtime, runtime.rooms[room_id])
+            for room_id in sorted(room_ids)
+            if room_id in runtime.rooms
+        ]
+        runtime.mould_sensors |= room_ids
+        async_add_entities(entities)
+
     add(list(runtime.rooms.values()))
     add_home(runtime.wanted_home_extras())
     add_insights(runtime.wanted_insight_entities())
     add_preheat(runtime.wanted_preheat_sensors())
+    add_mould(runtime.wanted_mould_sensors())
     runtime.register_room_adder(add)
     runtime.register_home_adder(add_home)
     runtime.register_insight_adder(add_insights)
     runtime.register_preheat_adder(add_preheat)
+    runtime.register_mould_adder(add_mould)
 
 
 class ReasonSensor(RoomEntity, SensorEntity):
@@ -406,3 +418,39 @@ class PreheatSensor(RoomEntity, SensorEntity):
         """``basis``, ``samples``, ``minutes_per_kelvin``, ``reach_level``, ``no_heat``,
         ``earliest_start``, ``next_comfort``, ``start``, ``lead``, ``because`` and ``warmups``."""
         return dict(self._shown[1]) if self._shown is not None else {}
+
+
+class MouldRiskSensor(RoomEntity, SensorEntity):
+    """``sensor.cave_<room>_mould_risk``: ``low``, ``elevated`` or ``high`` (concept section
+    5.12, M5, M6), with the dew point, the surface's temperature and humidity and what they come
+    from. Unavailable while the room's readings are not known."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [level.value for level in Level]
+    _attr_translation_key = MOULD_RISK
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``sensor.cave_<room>_mould_risk``."""
+        super().__init__(runtime, room, "sensor", MOULD_RISK)
+
+    @property
+    def available(self) -> bool:
+        """Only while the room takes part and its readings are known."""
+        return (
+            super().available
+            and self.room_id in self.runtime.wanted_mould_sensors()
+            and self.runtime.mould_shown(self.room_id) is not None
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """The level."""
+        shown = self.runtime.mould_shown(self.room_id)
+        return shown[0] if shown is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``dew_point``, ``surface_humidity``, ``surface_temperature``, ``temperature``,
+        ``humidity``, ``outdoor``, ``outdoor_assumed``, ``high_since`` and ``protection``."""
+        shown = self.runtime.mould_shown(self.room_id)
+        return dict(shown[1]) if shown is not None else {}

@@ -126,6 +126,16 @@ already past. It switches itself off when the holiday is over, and "End holiday"
 from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
 rule. Without the key there is no card.
 
+**The mould guard.** With `mould` in `heating.yaml` (also `mould: {}`; concept section 5.12) the
+rooms view has a section of its own right after the home's: the heading "Mould risk", one tile
+per room that takes part (a room with a `temperature_sensor` and a `humidity_sensor`, unless it
+says `mould: false`), named by the room and showing `low`, `elevated` or `high`; the tile of
+`switch.cave_mould_protection`, named "Mould protection", which switches the protection; and
+`number.cave_mould_protection_temperature` with buttons to change it. The page of each such room
+has one more card, "Mould risk": the risk, the estimated humidity at the coldest wall and the dew
+point. The mould guard's notification opens that page on the phone (below). Without the key there
+is neither the section nor the card.
+
 **Maintenance** has three sections.
 
 | Section | Shows |
@@ -409,6 +419,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Notification | Buttons | What a press does |
 |---|---|---|
 | Low battery, Device unavailable, Heating problem, and the summary of many of one kind | **Open dashboard** | Opens the maintenance view of the heating dashboard (`/cave-heating/maintenance`) in the app. It changes nothing |
+| Mould risk (the mould guard, below), when the risk has stayed high | **Open dashboard** | Opens the room's page of the heating dashboard (`/cave-heating/room-<room id>`), with its risk and the protection's switch. It changes nothing |
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
 | Holiday (holiday mode, below) | **Open dashboard** | Opens the rooms view of the heating dashboard (`/cave-heating/rooms`), whose holiday card moves the end of a late return. It changes nothing |
@@ -453,7 +464,7 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked, nor that of a device with the label "Cave ignore"; "Cave watch" has it checked (see "Which devices are watched", below) | 20 %, clears at 30 % |
 | Device unavailable | Every entity of a device that matters has been unavailable for this long: not a guest's phone or a PC that the FRITZ!Box tracks (see "Which devices are watched", below). Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
-| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it | 70 %, ends below 65 % |
+| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
@@ -591,6 +602,31 @@ begins, so the holiday ends now and every room follows its schedule again." It i
 for the same holiday, also not after a restart. On the phone app it carries the button **Open
 dashboard** ("Buttons on the phone", above).
 
+**The mould guard** (only with `mould:` in `heating.yaml`) comes from `cave_heating` through the
+same script, titled "Mould risk", when a room's air is so damp for its temperature that the
+coldest spot of its outer walls is at 80 % humidity or more, and has stayed so for `high_for`
+(2 hours), so that a shower or cooking does not count (concept section 5.12;
+`custom_components/cave_heating/README.md`, "The mould guard", has every rule and the physics).
+The coldest wall is estimated from the room's temperature and humidity sensors and the outdoor
+temperature; without `outdoor_temperature`, the month's long-term mean less 5 K is assumed, and
+the text says so ("an assumed -4.1 °C outside"). That assumption errs on the cold side (in
+January 20 °C and 51 % in a room are already high), so configure `outdoor_temperature` with the
+guard. Once the risk is no longer high, one more notification says so, pushed as the first was.
+
+| Notification id | When | Text |
+|---|---|---|
+| `cave_heating_mould_<room id>` | The room's risk has been high for `high_for` | `Schlafzimmer: risk of mould for 2 hours. On the coldest spot of its outer walls the humidity is about 86 % (17.5 °C and 64 % in the room, dew point 10.6 °C, 2 °C outside). Air the room briefly with the window wide open, and heat it to at least 16 °C.`; with the protection switched on it ends `the mould protection heats it to at least 16 °C until the risk is low.` |
+| `cave_heating_mould_<room id>` | The risk is no longer high (below 75 % at the wall) | `Schlafzimmer: the risk of mould is over. On the coldest spot of its outer walls the humidity is about 74 % now.` |
+
+After a restart a notification whose risk is not over is shown in the bell again, without a
+push. **Mould protection** (`switch.cave_mould_protection`, off until you switch it on) keeps a
+room whose risk has been high for `high_for` (2 hours) from being set back below **Mould
+protection temperature** (16 °C) by eco, away, the schedule or a holiday, until the risk is low;
+the room's reason is then "Mould protection".
+A boost, a temperature set by hand, an open window's pause, a room switched off and the home mode
+`off` win. While the switch is on or off, **High humidity** leaves out the rooms in its attribute
+`rooms`; while it is unavailable, or without `mould`, every room gets **High humidity** as before.
+
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also
 has a low-battery flag, `binary_sensor.<name>_battery`, but Home Assistant creates it disabled, so
@@ -600,7 +636,8 @@ after ten minutes; and **Heating problem** for anything else the controller repo
 FRITZ!Smart Control devices it never gets **Window left open** (no room has a contact, so no window
 pause starts) nor **High humidity** (no room has a humidity sensor). A FRITZ!Smart Control 350
 under a room's `windows:` brings **Window left open**, and a FRITZ!Smart Control 440 as its
-`humidity_sensor` brings **High humidity**, as their Zigbee counterparts do; both also report a
+`humidity_sensor` brings **High humidity**, or with `mould:` the mould guard (above), as their
+Zigbee counterparts do; both also report a
 **Low battery** from `sensor.<name>_battery`, and **Device unavailable** after an hour out of reach
 (a 350 that is unavailable while its window is closed turns no problem sensor on). With
 `window_reminder:` such a home gets **the window reminder** (above) instead of **Window left open**

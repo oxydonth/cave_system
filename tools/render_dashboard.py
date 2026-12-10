@@ -143,6 +143,9 @@ ALLOWED_ROW_OPTIONS = frozenset({"entity", "name", "icon", "secondary_info"})
 # 7 December 2026; both rows are years older than Home Assistant 2026.11).
 ALLOWED_SPECIAL_ROW_OPTIONS: dict[str, frozenset[str]] = {
     "buttons": frozenset({"type", "entities"}),
+    # An entity's attribute as a row of its own, the same page, "Attribute" (read in
+    # source/_dashboards/entities.markdown on 10 December 2026; its `time_format` is left out).
+    "attribute": frozenset({"type", "entity", "attribute", "prefix", "suffix", "name", "icon"}),
 }
 # One button of a `buttons` row (the same page). Its name shows only with `show_name: true`.
 ALLOWED_BUTTON_OPTIONS = frozenset(
@@ -206,6 +209,11 @@ class Room:
     takes_part: bool = False
     """Whether the room has ``sensor.cave_<room>_preheat``: the pre-heat is configured, the room
     is not left out, and its schedule is a schedule entity (concept section 5.9, P10)."""
+    mould: bool | None = None
+    """The room's ``mould`` (concept section 5.12): ``False`` leaves it out of the mould guard."""
+    mould_guarded: bool = False
+    """Whether the room has ``sensor.cave_<room>_mould_risk``: the mould guard is configured, the
+    room is not left out, and it has a temperature and a humidity sensor (M1)."""
 
     @property
     def window_sources(self) -> bool:
@@ -232,6 +240,8 @@ class Home:
     """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
     holiday: bool = False
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
+    mould: bool = False
+    """Whether the mould guard is configured (``mould:``, possibly empty)."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -276,6 +286,7 @@ def _parse_room(raw: Any, index: int) -> Room:
         schedule=_optional_entity(raw.get("schedule"), f"{where}, schedule"),
         window_detection=_entity_list(raw.get("window_detection"), f"{where}, window_detection"),
         preheat=_optional_bool(raw.get("preheat"), f"{where}, preheat"),
+        mould=_optional_bool(raw.get("mould"), f"{where}, mould"),
     )
 
 
@@ -332,6 +343,19 @@ def parse_home(data: Any) -> Home:
     holiday = data.get("holiday")
     if holiday is not None and not isinstance(holiday, Mapping):
         raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
+    mould = data.get("mould")
+    if mould is not None and not isinstance(mould, Mapping):
+        raise DashboardError("mould: expected a mapping of the mould guard's settings, or {}")
+    if mould is not None:
+        rooms = tuple(
+            replace(
+                room,
+                mould_guarded=room.mould is not False
+                and room.temperature_sensor is not None
+                and room.humidity_sensor is not None,
+            )
+            for room in rooms
+        )
     return Home(
         presence=_entity_list(data.get("presence"), "presence"),
         rooms=rooms,
@@ -343,6 +367,7 @@ def parse_home(data: Any) -> Home:
         preheat=preheat is not None,
         window_reminder=reminder is not None,
         holiday=holiday is not None,
+        mould=mould is not None,
     )
 
 
@@ -954,6 +979,71 @@ def _week_cards(rooms: Sequence[Room], preheat: bool) -> list[Card]:
     ]
 
 
+# Concept section 5.12: the mould guard's entities, each only while ``mould`` is in heating.yaml.
+MOULD_PROTECTION = "switch.cave_mould_protection"
+MOULD_PROTECTION_TEMPERATURE = "number.cave_mould_protection_temperature"
+
+
+def mould_risk(room: Room) -> str:
+    """``sensor.cave_<room>_mould_risk``, concept section 5.12."""
+    return f"sensor.cave_{room.id}_mould_risk"
+
+
+def _mould_sections(home: Home) -> list[dict[str, Any]]:
+    """The rooms view's section of the mould guard, only while ``mould`` is configured: each
+    guarded room's risk, named by the room, the protection's switch and its temperature."""
+    if not home.mould:
+        return []
+    cards: list[Card] = [
+        {"type": "heading", "heading": "Mould risk", "icon": "mdi:water-percent"},
+        *(
+            {"type": "tile", "entity": mould_risk(room), "name": room.name}
+            for room in home.rooms
+            if room.mould_guarded
+        ),
+        {"type": "tile", "entity": MOULD_PROTECTION, "name": dict(OWN_NAME)},
+        {
+            "type": "tile",
+            "entity": MOULD_PROTECTION_TEMPERATURE,
+            "name": dict(OWN_NAME),
+            "features": [{"type": "numeric-input", "style": "buttons"}],
+        },
+    ]
+    return [_section(cards)]
+
+
+def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
+    """On a guarded room's page: its risk, the humidity at the coldest wall and the dew point."""
+    if not room.mould_guarded:
+        return []
+    risk = mould_risk(room)
+    rows: list[Card] = [
+        _own_name(risk),
+        {
+            "type": "attribute",
+            "entity": risk,
+            "attribute": "surface_humidity",
+            "name": "Humidity at the coldest wall",
+            "suffix": " %",
+        },
+        {
+            "type": "attribute",
+            "entity": risk,
+            "attribute": "dew_point",
+            "name": "Dew point",
+            "suffix": " °C",
+        },
+    ]
+    return [
+        _section(
+            [
+                {"type": "heading", "heading": "Mould risk", "icon": "mdi:water-percent"},
+                {"type": "entities", "show_header_toggle": False, "entities": rows},
+            ]
+        )
+    ]
+
+
 def _room_view(room: Room, preheat: bool) -> dict[str, Any]:
     """The room's own page: its full card, its warm-up buttons and its week."""
     more: list[Card] = [
@@ -967,7 +1057,7 @@ def _room_view(room: Room, preheat: bool) -> dict[str, Any]:
         "subview": True,
         "back_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
         "type": "sections",
-        "sections": [_room_section(room), _section(more)],
+        "sections": [_room_section(room), _section(more), *_mould_room_sections(room)],
     }
 
 
@@ -2244,6 +2334,7 @@ def build_dashboard(
                     _overview_section(home),
                     _actions_section(),
                     _home_section(home),
+                    *_mould_sections(home),
                     *([_garage_section(garage)] if garage is not None else []),
                     *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
                     *([_section(week)] if week else []),

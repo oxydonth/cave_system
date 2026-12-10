@@ -138,10 +138,12 @@ def button_action(kind: str, room_id: str, start: datetime) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Button:
-    """A button of a notification on the phone (W12): what a press sends back, and its label."""
+    """A button of a notification on the phone (W12): what a press sends back, and its label;
+    with ``action`` ``URI`` the page it opens instead (section 5.12, M7)."""
 
     action: str
     title: str
+    uri: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

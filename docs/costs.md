@@ -216,7 +216,9 @@ temperature while the radiators are wanted on. The units between two readings ar
 over the days in proportion to those degree-hours. The radiators count as wanted on whenever the
 room's reason wants them on: `comfort`, `eco`, `away`, `boost`, `override` and, with the learning
 pre-heat (concept section 5.9), `preheat`, the hours a room is warmed before its comfort period, at
-its comfort temperature. The days of an interval add up to what you
+its comfort temperature, with holiday mode (concept section 5.11), `holiday` and `warmup`, a
+holiday and its warm-up for the return, and, with the mould guard (concept section 5.12), `mould`,
+the hours a damp room is kept at its protection temperature. The days of an interval add up to what you
 read, exactly; after your last reading, each day is estimated from how many units the allocator
 counted per degree-hour so far (its factor), and the next reading replaces that estimate. The
 view's section **Days and weeks** shows today, yesterday, this week and last week per room and

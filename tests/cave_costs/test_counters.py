@@ -58,7 +58,8 @@ def test_radiators_off_count_nothing(reason: str | None) -> None:
 
 
 @pytest.mark.parametrize(
-    "reason", ["comfort", "preheat", "eco", "away", "boost", "override", "holiday", "warmup"]
+    "reason",
+    ["comfort", "preheat", "eco", "away", "boost", "override", "mould", "holiday", "warmup"],
 )
 def test_every_reason_that_wants_the_radiators_on_counts(reason: str) -> None:
     found = Counters()

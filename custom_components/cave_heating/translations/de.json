@@ -83,6 +83,7 @@
               "summer": "Sommer",
               "window": "Fenster offen",
               "preheat": "Vorheizen",
+              "mould": "Schimmelschutz",
               "holiday": "Urlaub",
               "warmup": "Aufheizen"
             }
@@ -108,6 +109,9 @@
       },
       "holiday_warmup_lead": {
         "name": "Aufheizvorlauf"
+      },
+      "mould_protection_temperature": {
+        "name": "Schimmelschutz-Temperatur"
       }
     },
     "select": {
@@ -153,6 +157,7 @@
           "summer": "Sommer",
           "window": "Fenster offen",
           "preheat": "Vorheizen",
+          "mould": "Schimmelschutz",
           "holiday": "Urlaub",
           "warmup": "Aufheizen"
         },
@@ -315,6 +320,43 @@
             "name": "Aufheizen bis"
           }
         }
+      },
+      "mould_risk": {
+        "name": "Schimmelrisiko",
+        "state": {
+          "low": "Gering",
+          "elevated": "Erhöht",
+          "high": "Hoch"
+        },
+        "state_attributes": {
+          "dew_point": {
+            "name": "Taupunkt"
+          },
+          "surface_humidity": {
+            "name": "Feuchte an der kältesten Wand"
+          },
+          "surface_temperature": {
+            "name": "Temperatur der kältesten Wand"
+          },
+          "temperature": {
+            "name": "Raumtemperatur"
+          },
+          "humidity": {
+            "name": "Raumfeuchte"
+          },
+          "outdoor": {
+            "name": "Außentemperatur"
+          },
+          "outdoor_assumed": {
+            "name": "Außentemperatur angenommen"
+          },
+          "high_since": {
+            "name": "Hoch seit"
+          },
+          "protection": {
+            "name": "Braucht Schutz"
+          }
+        }
       }
     },
     "switch": {
@@ -334,6 +376,14 @@
       },
       "holiday_warmup": {
         "name": "Aufheizen vor der Rückkehr"
+      },
+      "mould_protection": {
+        "name": "Schimmelschutz",
+        "state_attributes": {
+          "rooms": {
+            "name": "Räume"
+          }
+        }
       }
     },
     "datetime": {
