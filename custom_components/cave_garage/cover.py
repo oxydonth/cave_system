@@ -51,6 +51,9 @@ class GarageDoorCover(GarageEntity, CoverEntity):
     _attr_device_class = CoverDeviceClass.GARAGE
     _attr_name = None
     _attr_translation_key = "door"
+    # What the file names, not a reading (for the notification package, which tells the phones
+    # the door relies on from a guest's phone): the recorder leaves it out.
+    _unrecorded_attributes = frozenset({"phones", "arrival_entity"})
 
     def __init__(self, runtime: GarageRuntime) -> None:
         """Set the entity ID and what is offered."""
@@ -77,14 +80,18 @@ class GarageDoorCover(GarageEntity, CoverEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Why a command would wait, what was done last, and what was refused last."""
+        """Why a command would wait, what was done last, what was refused last; the phones and
+        the arrival entity of the file."""
         logic = self.runtime.logic
         now = dt_util.utcnow().timestamp()
         blocked = logic.blocked_until > now
         command = logic.last_command
         refusal = logic.last_refusal
+        config = self.runtime.config
         return {
-            "light_barrier": self.runtime.config.light_barrier,
+            "light_barrier": config.light_barrier,
+            "phones": list(config.phones),
+            "arrival_entity": config.arrival.entity if config.arrival is not None else None,
             "blocked_until": _iso(logic.blocked_until) if blocked else None,
             "blocked_by": BLOCKED_BY.get(logic.blocked_by) if blocked else None,
             "last_command": command.kind if command else None,

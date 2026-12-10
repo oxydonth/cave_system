@@ -38,6 +38,9 @@
     "cover": {
       "door": {
         "state_attributes": {
+          "arrival_entity": {
+            "name": "Ankunfts-Entität"
+          },
           "blocked_by": {
             "name": "Wartet wegen",
             "state": {
@@ -74,6 +77,9 @@
           },
           "light_barrier": {
             "name": "Lichtschranke"
+          },
+          "phones": {
+            "name": "Telefone"
           }
         }
       }

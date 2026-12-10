@@ -48,7 +48,7 @@ with the thresholds of their helpers ("Notify: battery at or below", "Notify: de
 for", below): it shows the entries of `sensor.cave_attention_battery` and
 `sensor.cave_attention_unavailable`. So a battery appears in the banner when it is pushed to the
 phone, and a device once it has been unavailable for the helper's time, not after a short
-dropout. Those two sensors are evaluated only while the automation "Cave: notify about what needs
+dropout, and only a device that matters: not a guest's phone ("Which devices are watched", below). Those two sensors are evaluated only while the automation "Cave: notify about what needs
 attention" is on, and keep what they last found while it is off; so the banner shows batteries
 and devices only while that automation is on, and the rooms' problems always. While nothing needs
 attention the banner is not there at all. The garage door and the cooled rooms show their
@@ -111,7 +111,7 @@ message (below). Without the key there is no tile.
 | Section | Shows |
 |---|---|
 | Batteries | Every battery sensor Home Assistant knows, lowest first: percentage sensors and low-battery flags. The generator knows no device names; the card asks Home Assistant, so a newly paired device appears without regenerating |
-| Unavailable devices | Every device all of whose entities are unavailable |
+| Unavailable devices | Every device all of whose entities are unavailable, also the network clients and devices with the label "Cave ignore" that the notifications leave out ("Which devices are watched", below) |
 | Rooms needing attention | The rooms whose problem sensor is not `off`: `needs attention` with the sensor's `messages` and the state of each thermostat from its `thermostats` attribute. "All rooms are ok." when there is none |
 
 A home without rooms still has both views; the room view says that no rooms are configured yet.
@@ -429,8 +429,8 @@ happens from then on. The same holds for a kind of notification that a new relea
 
 | Notification | Condition | Default |
 |---|---|---|
-| Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked | 20 %, clears at 30 % |
-| Device unavailable | Every entity of a device has been unavailable for this long. Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
+| Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked, nor that of a device with the label "Cave ignore"; "Cave watch" has it checked (see "Which devices are watched", below) | 20 %, clears at 30 % |
+| Device unavailable | Every entity of a device that matters has been unavailable for this long: not a guest's phone or a PC that the FRITZ!Box tracks (see "Which devices are watched", below). Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
 | High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
@@ -635,6 +635,51 @@ and with it every nightly update, empties the bell. What happens next:
 sensors. That is treated like a start: what they list is shown, nothing is dismissed and nothing
 is sent to the phone.
 
+### Which devices are watched
+
+**Device unavailable** names only devices that matter to the home. Without any setting, that is
+every device except a **network client of a router**: the FRITZ!Box Tools integration adds each
+phone, PC, television or console the FRITZ!Box has seen as a device of its own (model "FRITZ!Box
+Tracked device", under the FRITZ!Box), with its device tracker and its switch for internet
+access. When a guest leaves, or the box forgets a device, those become unavailable; that is no
+news. The package recognises such a device by what Home Assistant knows of it, whichever router
+integration added it: no identifiers of an integration, a MAC address, nothing but device trackers,
+switches and buttons, and linked to the router or with a tracker of its own. Everything else is
+watched as before: the thermostats, sensors and contacts, the FRITZ!Box itself, the Zigbee
+coordinator, the Shelly, the air conditioner, and the devices of any other integration.
+
+A network client is still watched while one of its device trackers is one the home relies on:
+
+- a tracker of a **person** (Settings, People, a person, "Track device");
+- a tracker listed under `presence` in `heating.yaml`, which the heating shows in the attribute
+  `presence` of `binary_sensor.cave_home_occupied`;
+- a tracker of the garage door's `phones` or its `arrival.entity` in `garage.yaml`, which the
+  door shows in the attributes `phones` and `arrival_entity` of `cover.cave_garage_door`.
+
+So when the FRITZ!Box forgets your phone, which stops presence from working, you hear of it as
+before. While the heating or the garage door is not loaded (its entity unavailable), a network
+client keeps a notification it already has and gets no new one, until it is back.
+
+**Deciding yourself, with labels.** Home Assistant's labels on a device override the rule. Create
+them once, on any device: Settings, Devices & services, Devices, open the device, the pencil at the
+top, **Labels**, type the name and choose "Add" to create it; the next device picks it from the
+list.
+
+| Label | Effect |
+|---|---|
+| `Cave ignore` | The device never raises **Device unavailable** or **Low battery**: a device you unplugged for the summer, a guest's phone you once added to a person |
+| `Cave watch` | The device is always watched, also a network client (your PC, which should be on) or a phone with the Home Assistant app whose battery you want to hear of (a tablet on the wall). It wins over `Cave ignore` |
+
+The name is matched in any case and spacing (`cave watch`, `Cave Watch`); `cave: ignore` works too,
+because Home Assistant gives it the same ID, `cave_ignore`, and a label you rename later keeps
+its ID and keeps working. Labels are stored by Home Assistant, not in a file, so updates keep
+them. A change takes effect at the next minute's check: a notification of a device that no longer
+counts is dismissed, and nothing is sent to the phone.
+
+**The maintenance view** still lists every unavailable device, the ones above included, so that
+you can see everything Home Assistant has lost; the rooms view's banner shows what the
+notifications report.
+
 ### The system's own update
 
 Not on the dashboard, but under **Settings › Updates**: the entry `cave_system`
@@ -747,7 +792,7 @@ uv run pytest tests/packages
 `heating.yaml`: the window and problem notifications come from the integration's own
 `binary_sensor.cave_<room>_window_open` and `_problem`, every `cave_*` entity of the generated
 dashboard exists in the integration, and the maintenance card shows the real `messages` and
-`thermostats` attributes. `tests/packages/test_window_reminder.py` shows **Window left open**
+`thermostats` attributes. `tests/packages/test_relevant_devices.py` registers devices the way FRITZ!Box Tools and other integrations do and shows which are reported, the labels, the banner with the real `cave_heating`, and the start after the update that brought the rule. `tests/packages/test_window_reminder.py` shows **Window left open**
 with `switch.cave_window_reminder` on, off, unavailable and missing, and once with the real
 `cave_heating` and its reminder. The stack check of the pipeline's `e2e` job runs `./cave apply` with the real validator
 and generator: the starter configuration, a valid file with a room, a well-formed invalid file,
