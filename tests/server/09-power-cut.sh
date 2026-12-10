@@ -4,12 +4,15 @@
 # and started again. docs/operations.md, "Interrupted updates", says what the recovery at boot
 # (cave-recover.service) must then do for the phase that was hit:
 #
-# 1. While stopping the stack (the record says "before-switch", the snapshot is not complete):
-#    start the previous release again; the release is not marked as failed.
+# 1. While stopping Home Assistant (the record says "before-switch", the snapshot is not
+#    complete): start the previous release again; the release is not marked as failed.
 # 2. After the snapshot, while the new release is being started ("switching"): the full rollback,
 #    with the new release's own file removed from the checkout; the release is marked as failed.
 #
-# Release 4 is healthy; only the power cut stops it. The nightly unit runs both updates.
+# Release 4 is healthy; only the power cut stops it. It changes what Home Assistant runs and
+# nothing the broker runs, so its switch stops and snapshots Home Assistant alone (work package
+# 47), and the marker written into Home Assistant's state during the switch is in what the
+# snapshot puts back. The nightly unit runs both updates.
 
 . "$(dirname "$0")/lib.sh"
 part power-cut
@@ -115,7 +118,7 @@ check "while the update ran, cave status named it as the lock's holder" \
   contains '^Running now: +`cave update` \(pid [0-9]+, since [0-9-]+ [0-9:]+\)$' \
   cat "${REHEARSAL_DIR}/status-during-update.txt"
 check "while the update ran, its journal already showed how far it got" \
-  contains "^Stopping the stack to switch from $(recall tag2) to $(recall tag4) \.\.\.\$" \
+  contains "^Stopping homeassistant to switch from $(recall tag2) to $(recall tag4) \(the other services keep running\) \.\.\.\$" \
   cat "${REHEARSAL_DIR}/journal-before-the-cut.txt"
 step "power on again" power_on_after_the_cut
 check "it is a new boot" lacks "${boot}" boot_id

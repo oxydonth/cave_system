@@ -9,9 +9,13 @@ restoring one never turns back this record:
     the last check. Readable by everyone (``status`` runs as the service user), written
     atomically by root.
 ``snapshots/NNNN-<from>-to-<to>/``
-    ``data/`` (a copy of the state entries taken with the stack stopped) and ``snapshot.json``.
-    A snapshot is written as ``<name>.partial`` and renamed when complete and on disk, so a
-    directory without the suffix is always whole. The last ``KEEP_SNAPSHOTS`` are kept.
+    ``data/`` (a copy of the state entries taken with every service that writes them stopped)
+    and ``snapshot.json``: the ``entries`` copied and the state entries ``present`` when it was
+    taken. A switch that restarts the whole stack copies every entry; one that restarts some
+    services (``_update_plan``) only the entries those services mount, while the others keep
+    running and writing their own. A snapshot is written as ``<name>.partial`` and renamed when
+    complete and on disk, so a directory without the suffix is always whole. The last
+    ``KEEP_SNAPSHOTS`` are kept.
 ``discard/``
     Where the current state entries go while a snapshot is put back; removed afterwards.
 
@@ -44,7 +48,8 @@ PARTIAL = ".partial"
 BEFORE_SWITCH = "before-switch"
 """Stopping the stack or taking the snapshot: the checkout and the state are as they were."""
 SWITCHING = "switching"
-"""The snapshot is complete; the checkout, the containers and the state may have changed."""
+"""The snapshot is complete, or none is needed because the switch restarts nothing; the checkout,
+the containers and the state may have changed."""
 ROLLING_BACK = "rolling-back"
 """Putting back the snapshot and the previous release."""
 
@@ -66,6 +71,10 @@ class Switch:
     started: str = field(default_factory=now)
     restored: bool = False
     """The snapshot has been put back (and so used up)."""
+    restarts: list[str] | None = None
+    """The services the switch stops and starts again (``_update_plan``): ``None`` the whole
+    stack, as every switch before work package 47; an empty list none, and then no snapshot is
+    taken. The way back always stops and starts the whole stack."""
 
 
 @dataclass
@@ -222,8 +231,10 @@ def remove_partial_snapshots(ctx: Context) -> list[str]:
     return removed
 
 
-def take_snapshot(ctx: Context, label: str) -> str:
-    """Copy the state entries, with the stack stopped, into a new snapshot; return its name.
+def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) -> str:
+    """Copy the state entries, with every service that writes them stopped, into a new snapshot;
+    return its name. ``entries``: only those that exist of them (a switch that restarts some
+    services); ``None``: all of them.
 
     The copy is written as ``<name>.partial``, flushed to disk and only then renamed. On any
     failure the partial copy is removed and the error raised.
@@ -235,14 +246,15 @@ def take_snapshot(ctx: Context, label: str) -> str:
     safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", label)[:80].rstrip(".")
     name = f"{max(existing, default=0) + 1:04d}-{safe_label}"
     partial = folder / f"{name}{PARTIAL}"
-    entries = _server.state_entries(ctx.paths.data)
+    present = _server.state_entries(ctx.paths.data)
+    copied = present if entries is None else [entry for entry in present if entry in entries]
     try:
         (partial / "data").mkdir(parents=True, mode=0o700)
-        for entry in entries:
+        for entry in copied:
             target = partial / "data" / entry
             target.parent.mkdir(parents=True, exist_ok=True)
             _server.copy_entry(ctx.paths.data / entry, target)
-        manifest = {"entries": entries, "label": label, "created": now()}
+        manifest = {"entries": copied, "present": present, "label": label, "created": now()}
         (partial / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n")
         _server.sync()
         os.rename(partial, folder / name)
@@ -258,11 +270,15 @@ def restore_snapshot(ctx: Context, name: str) -> None:
 
     Needs no free space. Entry by entry: the current one goes to ``discard/``, the snapshot's
     takes its place. An entry the snapshot no longer holds was put back by an earlier, interrupted
-    run and stays. Entries that only the new release created go to ``discard/`` too. So this can
-    be repeated after an interruption until it completes. The stack must be stopped.
+    run and stays. Entries that only the new release created (not ``present`` when the snapshot
+    was taken) go to ``discard/`` too; an entry that was present and not copied (a service that
+    kept running wrote it) stays as it is. So this can be repeated after an interruption until it
+    completes. The stack must be stopped.
     """
     source = snapshots_dir(ctx) / name
-    entries = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))["entries"]
+    manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
+    entries = manifest["entries"]
+    present = set(manifest.get("present", entries))
     discard = _server.ops_dir(ctx) / "discard"
     discard.mkdir(parents=True, exist_ok=True, mode=0o700)
     data = ctx.paths.data
@@ -282,7 +298,7 @@ def restore_snapshot(ctx: Context, name: str) -> None:
         (data / entry).parent.mkdir(parents=True, exist_ok=True)
         os.rename(saved, data / entry)
     for entry in _server.state_entries(data):
-        if entry not in entries:
+        if entry not in entries and entry not in present:
             set_aside(entry)
     _server.sync()
 

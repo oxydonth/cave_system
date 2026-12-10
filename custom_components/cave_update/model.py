@@ -103,6 +103,9 @@ class Release:
     button: str
     concerned: tuple[str, ...]
     run: Run | None
+    restarts: tuple[str, ...] | None = None
+    """The services that installing ``latest`` restarts, as far as the server can tell before
+    the install; ``None`` when it cannot, or the file is older than the key."""
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,13 @@ RELEASE_KEYS: Final = (
 )
 
 
+def _restarts(value: object) -> tuple[str, ...] | None:
+    """The optional key ``restarts``: a list of service names, or unknown."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    return None
+
+
 def parse_release(raw: bytes) -> Release:
     """The release file, or ``FileProblem`` saying what is wrong with it."""
     try:
@@ -213,6 +223,7 @@ def parse_release(raw: bytes) -> Release:
             button=str(button["state"]),
             concerned=_strings(button.get("concerned", [])),
             run=_run(data["run"]),
+            restarts=_restarts(data.get("restarts")),
         )
     except (KeyError, TypeError, ValueError) as error:
         raise FileProblem(f"incomplete: {error}") from None
@@ -541,16 +552,43 @@ def next_check(files: Files, memory: Memory) -> datetime | None:
     return None if end is None else end + CHECK_SPACING
 
 
+HOME_ASSISTANT: Final = "homeassistant"
+"""Home Assistant's Compose service (concept section 4.1)."""
+
+
+def restart_text(release: Release | None) -> str | None:
+    """What installing ``latest`` restarts, in a sentence; ``None`` when nothing is offered."""
+    if release is None or release.latest is None or release.latest == release.installed:
+        return None
+    restarts = release.restarts
+    if restarts is None:
+        return (
+            "Installing may restart Home Assistant for about a minute; this page then reconnects "
+            "by itself."
+        )
+    if HOME_ASSISTANT in restarts:
+        return (
+            "Installing restarts Home Assistant for about a minute; this page reconnects by itself."
+        )
+    if restarts:
+        return f"Installing restarts {', '.join(restarts)}; Home Assistant keeps running."
+    return "Installing should not restart Home Assistant: the release changes nothing it runs."
+
+
 def release_notes(release: Release | None) -> str | None:
-    """The notes as a list, as plain text: whatever Markdown would read is escaped. The first line
-    names the release they belong to and the installed one, both from the same reading of the
-    release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
-    keeps them while the offer changes, so notes that are not the offer's say so themselves."""
+    """The notes as a list, as plain text: whatever Markdown would read is escaped. First, what
+    installing restarts (``restart_text``); then a line that names the release they belong to and
+    the installed one, both from the same reading of the release file as the notes: Home
+    Assistant's dialog fetches the notes once, when it opens, and keeps them while the offer
+    changes, so notes that are not the offer's say so themselves."""
     if release is None or not release.notes:
         return None
     since = f", since the installed {release.installed}" if release.installed else ""
     heading = _plain(f"What {release.latest} brings{since}, newest first:")
-    return "\n".join([heading, "", *(f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes)])
+    notes = [f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes]
+    restart = restart_text(release)
+    first = [_plain(restart), ""] if restart else []
+    return "\n".join([*first, heading, "", *notes])
 
 
 def _plain(text: str) -> str:
@@ -568,7 +606,8 @@ def summary(
 ) -> str | None:
     """The release summary, at most 255 characters.
 
-    In reading order: whether updates are automatic; the releases that failed and are skipped;
+    In reading order: whether updates are automatic; what installing restarts, while nothing
+    runs (``restart_text``); the releases that failed and are skipped;
     what became of the last request while it is less than a day old; a run that ended without a
     word; that the file is old; that the button is not set up, with the command. When they do
     not all fit, the ones at the end are kept first, and the command always.
@@ -596,6 +635,9 @@ def summary(
     if release is not None:
         automatic = "Automatic updates at night." if release.auto_update else "Manual updates only."
         parts.append((0, 5, automatic))
+        restart = restart_text(release)
+        if restart and not run_active(release, now):
+            parts.append((1, 2, restart))
         if release.failed:
             parts.append((1, 4, f"Failed and skipped: {', '.join(release.failed)}."))
         if run_stale(release, now):

@@ -138,6 +138,16 @@ checkout() {
   vm 'sudo -u cave git -C /opt/cave describe --tags --exact-match'
 }
 
+# What the release file says installing the offered release restarts, as compact JSON.
+restarts_offered() {
+  release_field '.restarts | tojson'
+}
+
+# Home Assistant's container: its id and when it started, as Docker says.
+ha_container() {
+  vm "sudo docker inspect --format '{{.Id}} {{.State.StartedAt}}' ${HOME_ASSISTANT}"
+}
+
 # The last request as a request run leaves it when it is killed while it waits for the lock:
 # accepted, waiting, not ended. Written as the service user, who owns the directory.
 cut_off_request() {
@@ -417,6 +427,13 @@ check "and its commits, each after the release that brought it" \
   ha notes
 check "the failed releases 3 and 4 in between included" \
   contains "^- $(recall tag3): Rehearsal release 3: " ha notes
+check "the release file says that installing release 5 restarts nothing (work package 47)" \
+  equals "[]" restarts_offered
+check "the dialog's summary says so beforehand" \
+  contains 'Installing should not restart Home Assistant: the release changes nothing it runs\.' \
+  ha_attribute release_summary
+check "and the notes begin with it" \
+  contains '^Installing should not restart Home Assistant: the release changes nothing it runs\.$' ha notes
 
 # --- 1b. The release check's timer of an earlier release, renewed by the nightly unit
 check "the release check's timer runs every 15 minutes" \
@@ -440,6 +457,7 @@ check "the release file says ready" equals "ready: " release_button
 # --- 2. Install while a backup's name holds the lock, until the backup ends
 # The backup holds the lock until the two checks of the wait have run (5 minutes at most), not for
 # a fixed time: the install is not held up longer than they take, and they are not cut short.
+step "note Home Assistant's container" remember ha-before-5 "$(ha_container)"
 started_2=$(machine_time)
 step "a backup's name holds the lock" \
   vm "sudo systemd-run --quiet --collect --unit=rehearsal-backup-lock --uid=cave --gid=cave \
@@ -465,6 +483,11 @@ check "the notification Installed v… arrived" \
   contains "^\"Installed $(recall tag5) \(was $(recall tag2)\); the stack is healthy\." ha notifications
 check "cave status shows the request" \
   contains "^Last request: +[^ ]+: install of $(recall tag5), installed\. Installed $(recall tag5) " cave status
+check "and the notification says that nothing was restarted" \
+  contains "^\"Installed $(recall tag5) \\(was $(recall tag2)\\); the stack is healthy\\. Nothing was restarted: " \
+  ha notifications
+check "Home Assistant kept running in the same container through the install" \
+  equals "$(recall ha-before-5)" ha_container
 check "the checkout is release 5" equals "$(recall tag5)" checkout
 
 # --- 3. Forged requests, written from inside the Home Assistant container
@@ -516,6 +539,11 @@ started_4=$(machine_time)
 check "Check for updates (homeassistant.update_entity) answers without an error" equals "done" ha check
 check "within the check's 90 seconds, release 6 is offered" \
   wait_until 90 3 ha_shows latest_version "$(recall tag6)"
+check "the release file says that installing release 6 restarts Home Assistant and the broker" \
+  equals '["homeassistant","mosquitto"]' restarts_offered
+check "the dialog's summary says that Home Assistant restarts" \
+  contains 'Installing restarts Home Assistant for about a minute; this page reconnects by itself\.' \
+  ha_attribute release_summary
 check "the last request: a check that found release 6" \
   equals "check checked true" last_field '"\(.kind) \(.outcome) \(.newer)"'
 check "a press of the button within the minute is refused" \
@@ -582,6 +610,8 @@ check "the service was not started again: it ran once" \
 step "publish release 7" publish 7
 check "a check offers release 7" equals "done" ha check
 check "release 7 is offered" wait_until 90 3 ha_shows latest_version "$(recall tag7)"
+check "the release file says that installing release 7 restarts Home Assistant alone" \
+  equals '["homeassistant"]' restarts_offered
 step "the server's memory of scenario 6's install moved to 305 seconds ago" install_age 6 305
 alerts_before_7=$(alert_count)
 started_7=$(machine_time)

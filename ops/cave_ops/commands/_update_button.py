@@ -44,6 +44,7 @@ from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
 from . import _releases, _server
+from . import _update_plan as planning
 
 UPDATE_DIR = Path(".cave") / "update"
 STATUS = "status"
@@ -678,14 +679,23 @@ class Offer:
     notes_url: str = ""
     newer_listed: list[str] = field(default_factory=list)
     """Every release on main newer than the installed one, newest first (failed ones included)."""
+    restarts: list[str] | None = None
+    """The services that installing ``latest`` restarts, as far as the release's files tell
+    (``_update_plan.forecast``); ``None`` when there is nothing to install or it cannot be told."""
 
 
 def offer(
-    ctx: Context, git: Callable[..., Any], failed: dict[str, Any], head: str = "HEAD"
+    ctx: Context,
+    git: Callable[..., Any],
+    failed: dict[str, Any],
+    head: str = "HEAD",
+    forecast: bool = True,
 ) -> Offer:
     """The releases as the tags this server has fetched show them, for the checkout at ``head``:
     ``latest`` is what ``cave update`` without ``--force`` would install now, the installed release
-    when there is none. Raises ``CaveError`` when Git cannot say."""
+    when there is none. Raises ``CaveError`` when Git cannot say. With ``forecast``, also which
+    services installing ``latest`` restarts (``restarts``); without, while a switch is in flight
+    and the checkout may be half the new release's, that is left unknown."""
     installed = _releases.newest(
         git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head)
     )
@@ -718,6 +728,8 @@ def offer(
     origin = git(ctx, "remote", "get-url", "origin")
     if origin.ok:
         found.notes_url = release_url(origin.stdout, found.latest)
+    if forecast and latest is not None and latest != installed:
+        found.restarts = planning.forecast(ctx, head, latest.tag)
     return found
 
 
@@ -743,6 +755,7 @@ def release_document(
         "auto_update": auto_update,
         "button": button.as_json(),
         "run": run,
+        "restarts": offered.restarts,
     }
 
 

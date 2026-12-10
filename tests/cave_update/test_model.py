@@ -19,6 +19,7 @@ NOW = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 INSTALLED = "v2026.12.03.1"
 LATEST = "v2026.12.03.2"
 COMMAND = "sudo /opt/cave/scripts/provision-host.sh"
+RESTARTS = "Installing restarts Home Assistant for about a minute; this page reconnects by itself."
 
 
 def utc(moment: datetime) -> datetime:
@@ -39,6 +40,7 @@ def release_data(**changes: Any) -> dict[str, Any]:
         "auto_update": True,
         "button": {"state": "ready", "concerned": []},
         "run": None,
+        "restarts": ["homeassistant", "mosquitto"],
     }
     data.update(changes)
     return data
@@ -322,8 +324,8 @@ def test_an_interrupted_install_has_ended_at_once_and_says_so() -> None:
     assert model.update_running(files, memory, NOW) is False
     assert model.in_progress(files, memory, NOW) is False
     assert model.summary(files, memory, NOW, utc) == (
-        "Automatic updates at night. Install of v2026.12.03.2 at 09:59 was interrupted: press "
-        "Install again if it is still offered."
+        f"Automatic updates at night. {RESTARTS} Install of v2026.12.03.2 at 09:59 was "
+        "interrupted: press Install again if it is still offered."
     )
 
 
@@ -341,7 +343,7 @@ def test_an_interrupted_check_answers_an_own_check_and_says_so() -> None:
     assert model.check_under_way(files, memory, NOW) is False
     assert model.next_check(files, memory) == ended + timedelta(minutes=1)
     assert model.summary(files, memory, NOW, utc) == (
-        "Automatic updates at night. Check at 09:59 was interrupted."
+        f"Automatic updates at night. {RESTARTS} Check at 09:59 was interrupted."
     )
 
 
@@ -387,10 +389,11 @@ def test_the_answer_to_an_own_check_ends_it() -> None:
 
 
 def test_the_summary_says_whether_updates_are_automatic() -> None:
-    assert model.summary(model.Files(release()), model.Memory(), NOW, utc) == (
+    nothing_offered = model.Files(release(latest=INSTALLED))
+    assert model.summary(nothing_offered, model.Memory(), NOW, utc) == (
         "Automatic updates at night."
     )
-    manual = model.Files(release(auto_update=False))
+    manual = model.Files(release(latest=INSTALLED, auto_update=False))
     assert model.summary(manual, model.Memory(), NOW, utc) == "Manual updates only."
 
 
@@ -408,7 +411,7 @@ def test_the_summary_after_a_check() -> None:
         last=last(kind="check", release=None, outcome="checked", newer=True, ended=ended),
     )
     assert model.summary(newer, model.Memory(), NOW, utc) == (
-        "Manual updates only. Checked at 09:58: v2026.12.03.2 is available."
+        f"Manual updates only. {RESTARTS} Checked at 09:58: v2026.12.03.2 is available."
     )
 
 
@@ -467,7 +470,9 @@ def test_a_request_taken_in_the_same_second_as_a_withdrawal_is_the_newer() -> No
 
 def test_the_summary_forgets_a_request_older_than_a_day_and_says_the_file_is_old() -> None:
     later = NOW + timedelta(days=1, minutes=1)
-    files = model.Files(release(auto_update=False), last=last(outcome="installed"))
+    files = model.Files(
+        release(latest=INSTALLED, auto_update=False), last=last(outcome="installed")
+    )
     assert model.summary(files, model.Memory(), later, utc) == (
         "Manual updates only. The server last wrote this on 2026-12-03 10:00."
     )
@@ -513,7 +518,7 @@ def test_the_summary_stays_within_255_characters_and_keeps_the_command() -> None
 
 def test_release_notes_are_plain_text() -> None:
     notes = ["Fix *bold* [link](x) <b>", "y" * 200]
-    text = model.release_notes(release(notes=notes))
+    text = model.release_notes(release(notes=notes, latest=INSTALLED))
     assert text is not None
     heading, blank, first, second = text.split("\n")
     assert heading == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
@@ -534,3 +539,65 @@ def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> No
     without = model.release_notes(release(installed=None, notes=["x"]))
     assert without is not None
     assert without.splitlines()[0] == f"What {LATEST} brings, newest first:"
+
+
+# --- what installing restarts (work package 47) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("restarts", "text"),
+    [
+        (
+            [],
+            "Installing should not restart Home Assistant: the release changes nothing it runs.",
+        ),
+        (["homeassistant"], RESTARTS),
+        (["homeassistant", "mosquitto"], RESTARTS),
+        (["mosquitto"], "Installing restarts mosquitto; Home Assistant keeps running."),
+        (
+            None,
+            "Installing may restart Home Assistant for about a minute; this page then reconnects "
+            "by itself.",
+        ),
+    ],
+)
+def test_the_dialog_says_beforehand_what_installing_restarts(
+    restarts: list[str] | None, text: str
+) -> None:
+    offered = release(restarts=restarts)
+    assert model.restart_text(offered) == text
+    notes = model.release_notes(offered)
+    assert notes is not None
+    assert notes.split("\n")[:3] == [text, "", "- WP34: the update in Home Assistant \\(\\#74\\)"]
+    summary = model.summary(model.Files(offered), model.Memory(), NOW, utc)
+    assert summary == f"Automatic updates at night. {text}"
+
+
+@pytest.mark.parametrize("value", ["homeassistant", [1], {"homeassistant": True}, 7])
+def test_a_restarts_key_that_is_not_a_list_of_names_counts_as_unknown(value: object) -> None:
+    offered = release(restarts=value)
+    assert offered.restarts is None
+    assert model.restart_text(offered) == (
+        "Installing may restart Home Assistant for about a minute; this page then reconnects by "
+        "itself."
+    )
+
+
+def test_a_release_file_without_the_key_is_read_and_says_it_may_restart() -> None:
+    data = release_data()
+    del data["restarts"]
+    offered = model.parse_release(json.dumps(data).encode())
+    assert offered.restarts is None
+    restart = model.restart_text(offered)
+    assert restart is not None
+    assert restart.startswith("Installing may restart Home Assistant")
+
+
+def test_nothing_is_said_about_restarts_when_nothing_is_offered_or_a_run_is_under_way() -> None:
+    assert model.restart_text(None) is None
+    assert model.restart_text(release(latest=INSTALLED)) is None
+    assert model.restart_text(release(latest=None)) is None
+    under_way = model.Files(release(restarts=[], run=run("switching")))
+    text = model.summary(under_way, model.Memory(), NOW, utc)
+    assert text is not None
+    assert "restart" not in text

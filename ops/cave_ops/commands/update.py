@@ -10,11 +10,18 @@ Concept section 9, in this order, holding the lock of section 4.5:
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door or
    cooling, the applied ``costs.yaml``, ``garage.yaml`` and ``cooling.yaml`` are validated by
    that release in its image.
-   A failure here costs no downtime.
-3. **The switch:** stop the stack, snapshot the state, check out the release, start it, wait for
-   healthy.
-4. **On failure:** stop, put back the snapshot and the previous release, start, wait for healthy.
-   If even that is not healthy, the previous release is left running and the message says so.
+   A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
+   services run anything the release changes.
+3. **The switch:** stop what has to restart, snapshot the state it writes, check out the
+   release, start what was stopped, wait for healthy. What has to restart is the whole stack, as
+   before work package 47, when every service or anything outside the services changes; some
+   services, whose state entries alone the snapshot copies while the others keep running; or
+   none, when no service runs anything the release changes: then nothing is stopped, no snapshot
+   is taken (with the services writing, it could not be consistent, and nothing it would keep
+   is changed by the switch), and the switch is the checkout and a look at the health.
+4. **On failure:** stop the whole stack, put back the snapshot (if one was taken) and the
+   previous release, start, wait for healthy. If even that is not healthy, the previous release
+   is left running and the message says so.
 5. **After an install,** once it is recorded: the new release's generator makes the heating
    dashboard from the applied copies (``_update_dashboard``). That changes no outcome; a failure
    is notified once per release. ``--recover`` and a run that finds nothing to install make a
@@ -84,6 +91,7 @@ from ..runner import Result
 from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
+from . import _update_plan as planning
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -145,6 +153,9 @@ two minutes."""
 PULL_TIMEOUT = 3600.0
 DOWN_TIMEOUT = 300.0
 UP_TIMEOUT = 900.0
+HEALTH_POLL = 2.0
+"""Seconds between two looks at the stack while a switch waits for it to become healthy: Home
+Assistant's own check probes every 5 seconds while it starts (compose.yaml)."""
 RECOVER_WAIT = 4 * 3600.0
 """How long ``--recover`` waits for the lock (a backup may hold it at boot)."""
 DISK_MARGIN = 256 * 1024 * 1024
@@ -876,6 +887,10 @@ class _Update:
         self.message = ""
         self.judged = False
         self.attempted = False
+        # What the switch restarts (``_update_plan``), found before anything is touched.
+        self.plan: planning.Plan | None = None
+        self.restarted: list[str] | None = None
+        """The services an install restarted, for the record (``last_result``)."""
 
     def tell(self, stage: str | None) -> None:
         """Write the release file: this run at ``stage``, or with ``None`` its end. While an update
@@ -889,7 +904,9 @@ class _Update:
             if stage is None or self.offered is None:
                 switch = self.record.switch
                 head = switch.from_commit if switch is not None else "HEAD"
-                self.offered = button.offer(ctx, _server.git, self.record.failed, head=head)
+                self.offered = button.offer(
+                    ctx, _server.git, self.record.failed, head=head, forecast=switch is None
+                )
             run = (
                 None
                 if stage is None
@@ -1122,7 +1139,7 @@ class _Update:
 
         work = _server.ops_dir(ctx) / "tmp"
         try:
-            failure = self.check_release(tag, to_commit, work)
+            failure = self.check_release(tag, to_commit, work, from_commit)
         finally:
             _server.remove(work)
         if failure is not None:
@@ -1160,8 +1177,9 @@ class _Update:
                 held += sorted(str(name) for name, status in statuses.items() if status == "held")
         return held
 
-    def check_release(self, tag: str, commit: str, work: Path) -> int | None:
-        """Export the release, pull its images and validate with it; ``None`` when all passed."""
+    def check_release(self, tag: str, commit: str, work: Path, installed: str) -> int | None:
+        """Export the release, pull its images and validate with it; ``None`` when all passed.
+        Then find out what the switch from ``installed`` restarts (``self.plan``)."""
         ctx = self.ctx
         ctx.say(f"Exporting {tag} ...")
         _server.remove(work)
@@ -1296,6 +1314,8 @@ class _Update:
                     "cooling validator",
                     messages,
                 )
+        self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
+        ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
         return None
 
     def check_failed(
@@ -1341,7 +1361,11 @@ class _Update:
     def switch(self, tag: str, to_commit: str, from_commit: str, from_label: str) -> int:
         ctx, record = self.ctx, self.record
         self.attempted = True
-        switch = state.Switch(state.BEFORE_SWITCH, from_commit, from_label, tag, to_commit)
+        plan = self.plan
+        restarts = None if plan is None or plan.whole else list(plan.restart)
+        switch = state.Switch(
+            state.BEFORE_SWITCH, from_commit, from_label, tag, to_commit, restarts=restarts
+        )
         record.switch = switch
         record.last_switch = {"release": from_label, "commit": from_commit}
         state.save(ctx, record)
@@ -1357,13 +1381,27 @@ class _Update:
 
         record.failed.pop(tag, None)
         record.previous = {"release": from_label, "commit": from_commit}
-        status = self.conclude(
-            tag,
-            "installed",
-            OK,
-            f"Installed {tag} (was {from_label}); the stack is healthy. The snapshot of the state "
-            f"from before the update is kept as {switch.snapshot}.",
-        )
+        head = f"Installed {tag} (was {from_label}); the stack is healthy."
+        if switch.restarts is None:
+            told = (
+                f"{head} The snapshot of the state from before the update is kept as "
+                f"{switch.snapshot}."
+            )
+        elif not switch.restarts:
+            told = (
+                f"{head} Nothing was restarted: the release changes nothing a service runs, so "
+                "Home Assistant kept running, and no snapshot was needed."
+            )
+        else:
+            named = ", ".join(switch.restarts)
+            told = (
+                f"{head} Only {named} restarted, the other services kept running: they run "
+                f"nothing the release changes. The snapshot of {named}'s state from before the "
+                f"update is kept as {switch.snapshot}."
+            )
+        everything = list(self.plan.services) if self.plan is not None else None
+        self.restarted = everything if switch.restarts is None else list(switch.restarts)
+        status = self.conclude(tag, "installed", OK, told)
         # Only now that the install is recorded: a rollback, which puts back the snapshot with
         # the dashboard from before, can no longer follow.
         self.refresh_dashboard(tag)
@@ -1371,35 +1409,62 @@ class _Update:
 
     def do_switch(self, switch: state.Switch) -> str | None:
         """Stop, snapshot, check out, start, wait. ``None`` on success, else what went wrong;
-        ``switch.phase`` then says whether the snapshot is complete."""
+        ``switch.phase`` then says whether the snapshot is complete.
+
+        ``switch.restarts`` says what is stopped and started (``_update_plan``): the whole stack
+        (``None``), as before; some services, whose state entries alone the snapshot copies while
+        the others keep running; or none, and then nothing is stopped and no snapshot is taken:
+        the switch is the checkout, which changes nothing that runs."""
         ctx, tag = self.ctx, switch.to_release
         self.tell("switching")
-        ctx.say(f"Stopping the stack to switch from {switch.from_label} to {tag} ...")
-        down = ctx.compose("down", timeout=DOWN_TIMEOUT)
-        if not down.ok:
-            return f"the stack could not be stopped: {_tail(down)}"
-        ctx.say("Taking a snapshot of the state ...")
-        try:
-            name = state.take_snapshot(ctx, f"{switch.from_label}-to-{tag}")
-        except OSError as error:
-            return f"the snapshot of the state failed: {error}"
-        switch.snapshot = name
-        switch.phase = state.SWITCHING
-        state.save(ctx, self.record)
+        restarts = switch.restarts
+        if restarts is not None and not restarts:
+            ctx.say(
+                f"Switching from {switch.from_label} to {tag} without restarting anything: no "
+                "service runs anything the release changes, so nothing is stopped and no "
+                "snapshot is needed ..."
+            )
+            switch.phase = state.SWITCHING
+            state.save(ctx, self.record)
+        else:
+            if restarts is None:
+                ctx.say(f"Stopping the stack to switch from {switch.from_label} to {tag} ...")
+                halted = ctx.compose("down", timeout=DOWN_TIMEOUT)
+            else:
+                ctx.say(
+                    f"Stopping {', '.join(restarts)} to switch from {switch.from_label} to {tag} "
+                    "(the other services keep running) ..."
+                )
+                halted = ctx.compose("stop", *restarts, timeout=DOWN_TIMEOUT)
+            if not halted.ok:
+                return f"the stack could not be stopped: {_tail(halted)}"
+            ctx.say("Taking a snapshot of the state ...")
+            entries = None
+            if restarts is not None and self.plan is not None and self.plan.entries is not None:
+                entries = list(self.plan.entries)
+            try:
+                name = state.take_snapshot(ctx, f"{switch.from_label}-to-{tag}", entries)
+            except OSError as error:
+                return f"the snapshot of the state failed: {error}"
+            switch.snapshot = name
+            switch.phase = state.SWITCHING
+            state.save(ctx, self.record)
 
         ctx.say(f"Checking out {tag} ...")
         self.remove_stale_git_locks()
         checked_out = _server.git(ctx, "checkout", "--detach", switch.to_commit)
         if not checked_out.ok:
             return f"{tag} could not be checked out: {_tail(checked_out)}"
-        ctx.say(f"Starting {tag} ...")
-        radio.prepare(ctx)
-        started = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
-        if not started.ok:
-            return f"{tag} could not be started: {_tail(started)}"
+        if restarts is None or restarts:
+            ctx.say(f"Starting {tag} ...")
+            radio.prepare(ctx)
+            which = [] if restarts is None else ["--no-deps", *restarts]
+            started = ctx.compose("up", "--detach", "--force-recreate", *which, timeout=UP_TIMEOUT)
+            if not started.ok:
+                return f"{tag} could not be started: {_tail(started)}"
         self.tell("starting")
         ctx.say("Waiting until healthy ...")
-        health = wait_healthy(ctx, timeout=self.args.timeout)
+        health = wait_healthy(ctx, timeout=self.args.timeout, interval=HEALTH_POLL)
         if not health.healthy:
             return f"{tag} did not become healthy within {self.args.timeout:.0f} s: " + "; ".join(
                 health.problems
@@ -1449,11 +1514,19 @@ class _Update:
         self.save_quietly()
 
         problems: list[str] = []
+        # The whole stack is stopped and started again, whatever the switch restarted: what kept
+        # running ran nothing the release changes, so starting it again changes nothing, and
+        # the way back does not depend on which services the switch had reached.
         down = ctx.compose("down", timeout=DOWN_TIMEOUT)
         if not down.ok:
             ctx.sleep(10)  # Docker may still be starting (after a power cut)
             down = ctx.compose("down", timeout=DOWN_TIMEOUT)
-        if not down.ok:
+        if switch.restarts is not None and not switch.restarts:
+            # The switch restarted nothing, so it took no snapshot and changed no state: the
+            # services that kept running wrote it as they always do.
+            if not down.ok:
+                ctx.warn(f"The containers could not be stopped: {_tail(down)}.")
+        elif not down.ok:
             problems.append(
                 f"the containers could not be stopped ({_tail(down)}), so the snapshot "
                 f"{switch.snapshot} was NOT put back: something might still be writing the state"
@@ -1486,14 +1559,22 @@ class _Update:
         retry = not started or (switch.snapshot is not None and not switch.restored)
         head = f"Update to {switch.to_release} failed: {reason}."
         if started and health.healthy and not problems:
+            if switch.snapshot is None:
+                what = (
+                    f"the previous release {switch.from_label} is running and healthy; no state "
+                    "was put back, since the switch had restarted nothing and so changed none"
+                )
+            else:
+                what = (
+                    f"the previous release {switch.from_label} with the state from before the "
+                    f"update (snapshot {switch.snapshot}) is running and healthy"
+                )
             return self.conclude(
                 switch.to_release,
                 "rolled-back",
                 ROLLED_BACK,
-                f"{head} Rolled back: the previous release {switch.from_label} with the state "
-                f"from before the update (snapshot {switch.snapshot}) is running and healthy. "
-                f"{switch.to_release} is skipped until a newer release appears or "
-                "`sudo ./cave update --force` is run.",
+                f"{head} Rolled back: {what}. {switch.to_release} is skipped until a newer "
+                "release appears or `sudo ./cave update --force` is run.",
             )
         return self.broken(head, started, health, problems, retry=retry)
 
@@ -1503,10 +1584,14 @@ class _Update:
             f"An update from {switch.from_label} to {switch.to_release}, started "
             f"{switch.started}, was interrupted ({switch.phase}). Finishing it first."
         )
-        if (
-            switch.phase != state.BEFORE_SWITCH
-            and switch.snapshot is not None
-            and state.snapshot_put_back(self.ctx, switch.snapshot)
+        snapshot_back = switch.snapshot is not None and state.snapshot_put_back(
+            self.ctx, switch.snapshot
+        )
+        # A switch that restarted nothing has no snapshot: its way back had begun once the record
+        # says so.
+        needs_none = switch.restarts is not None and not switch.restarts
+        if switch.phase != state.BEFORE_SWITCH and (
+            snapshot_back or (needs_none and switch.phase == state.ROLLING_BACK)
         ):
             done = self.way_back_already_done()
             if done is not None:
@@ -1704,6 +1789,8 @@ class _Update:
             "message": message,
             "status": status,
         }
+        if outcome == "installed" and self.restarted is not None:
+            record.last_result["restarted"] = self.restarted
         record.last_check = {"time": state.now(), "message": message}
         if not self.save_quietly():
             message += (

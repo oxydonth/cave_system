@@ -5,9 +5,10 @@
 # a separate repository until they are published.
 #
 #   forge.sh setup BUNDLE    create both repositories and start the service
-#   forge.sh publish NAME    publish r1 ... r7 as the pipeline does: main moves to the commit and
-#                            the release job's planner (ops/cave_ops/commands/_releases.py, of the
-#                            commit under test) names its tag; prints the tag
+#   forge.sh publish NAME    publish a release of releases.sh (r1n, r2, ...) as the pipeline
+#                            does: main moves to the commit and the release job's planner
+#                            (ops/cave_ops/commands/_releases.py, of the commit under test)
+#                            names its tag; prints the tag
 #
 # The URL to clone is git://127.0.0.1/cave_system.git.
 

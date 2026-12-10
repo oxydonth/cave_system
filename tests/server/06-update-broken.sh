@@ -70,12 +70,12 @@ check "it removed release 3's broker image and the one with only a digest, which
   the_update
 check "the image with only a digest is gone" lacks "${DIGEST_ONLY#*@}" \
   vm "sudo docker image ls --digests --format '{{.Repository}}\t{{.Tag}}\t{{.Digest}}'"
-check "the broker images left are release 1's and release 2's" \
-  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag1)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
+check "the broker images left are release 1h's (the previous release's) and release 2's" \
+  equals "$(printf '%s\n' "$(broker_tag_of "$(recall tag-r1h)")" "$(broker_tag_of "$(recall tag2)")" | sort | xargs)" \
   broker_images
 check "the state is the one from before the update" equals "${before}" state_sum
 check "the used-up snapshot is gone, the one of the installed update is kept" \
-  equals "0001-$(recall tag1)-to-$(recall tag2)" vm 'sudo ls /var/lib/cave/.cave/ops/snapshots'
+  equals "0002-$(recall tag-r1h)-to-$(recall tag2)" vm 'sudo ls /var/lib/cave/.cave/ops/snapshots'
 check "cave status: release 2, healthy, release 3 failed" \
   contains "^Failed: +$(recall tag3) on .*; skipped until a newer release or \`sudo \./cave update --force\`\$" \
   cave status
