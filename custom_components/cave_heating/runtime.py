@@ -76,6 +76,7 @@ from .driver import (
     setting_call,
     setting_matches,
 )
+from .hiding import Hider
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, Phase, Refused, calendar_spans
 from .insights import (
@@ -345,11 +346,14 @@ class HeatingRuntime:
         entry: ConfigEntry[Any],
         store: Store[dict[str, Any]],
         stored: Mapping[str, Any] | None,
+        hider: Hider,
     ) -> None:
         """Start without rooms, with the state kept from the last run."""
         self.hass = hass
         self.entry = entry
         self._store = store
+        # Hides the rooms' thermostats in Home Assistant's own dashboards (``hiding.py``).
+        self._hider = hider
         now = dt_util.utcnow()
         stored = stored if isinstance(stored, Mapping) else {}
         raw_home = stored.get("home")
@@ -629,6 +633,7 @@ class HeatingRuntime:
             )
         self.rooms = rooms
         self.drivers = drivers
+        self._hider.sync(drivers)
         self._stored_rooms = {
             key: value for key, value in self._stored_rooms.items() if key in rooms
         }
@@ -1017,6 +1022,7 @@ class HeatingRuntime:
             EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
         )
         self._unsub_phone = self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action)
+        self._hider.listen()
 
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
@@ -1061,6 +1067,7 @@ class HeatingRuntime:
             self._stop_preheat(now)
         self._running = False
         self._unsubscribe()
+        self._hider.stop()
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None

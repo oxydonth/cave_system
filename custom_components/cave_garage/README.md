@@ -96,6 +96,16 @@ All belong to one device, "Garage door". The entity IDs are fixed (concept secti
 A command that is refused fails with its reason, which the dashboard shows as the frontend's
 message and in the card; the reasons are in `translations/en.json` under `exceptions`.
 
+**The relay is hidden in Home Assistant's own dashboards** (concept section 13.5, work package
+46). The `relay` gets `hidden_by` "integration" in Home Assistant's entity registry, so that the
+dashboards Home Assistant generates offer no switch that moves the door past every rule; the
+door's card is the way to open it. The rules are those of the heating's thermostats
+(`custom_components/cave_heating/README.md`, "Entities"), with the records in
+`.storage/cave_garage.hidden`: only a relay that is not hidden is hidden (one you hid as
+`docs/garage-door.md` said stays yours); one you show again in its settings (**Visible**) stays
+shown; without a door (no file, or an invalid one) and when the config entry is removed, it is
+shown again. The relay still takes the door's impulse, and the contact stays as it is.
+
 ## Services
 
 | Service | Does |
@@ -244,3 +254,4 @@ id yet; it is an open point for `cave_heating`'s validator.
 | `kinds.py` | Rule G9's check of an entity's kind in the running system. |
 | `runtime.py` | Follows the entities, feeds the rules, carries out what they answer. |
 | `validate.py` | `python -m custom_components.cave_garage.validate <file>`, as `./cave apply` and `./cave update` run it. |
+| `hiding.py` | Hides the relay in Home Assistant's own dashboards; the same file as in `cave_heating` and `cave_cooling`. |

@@ -337,9 +337,10 @@ sensor [HA-SHELLY]; then line 14 of part 3.1 is wrong.
 
 **`switch.garage` is a button on your door.** Switching it on gives the opener an impulse, past
 every rule of this system (which then raises a problem: "The Shelly's relay switched on without
-a command from this system …"). Use only the door's card. Hide the entity (its settings,
-**Visible** off) so that dashboards Home Assistant generates do not show it, and expose neither it
-nor `cover.cave_garage_door` to a voice assistant. Home Assistant's Shelly integration loads
+a command from this system …"). Use only the door's card. Once the door is applied below,
+`cave_garage` hides the relay itself, so that dashboards Home Assistant generates do not show it
+(its settings then show **Visible** off; leave it so); a relay you hid before stays hidden. Expose
+neither it nor `cover.cave_garage_door` to a voice assistant. Home Assistant's Shelly integration loads
 Home Assistant's Bluetooth support; on a server whose container cannot use Bluetooth the log
 shows a Bluetooth `PermissionError` (seen on the live server and accepted): the door does not
 use Bluetooth.

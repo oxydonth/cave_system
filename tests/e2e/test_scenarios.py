@@ -205,6 +205,16 @@ def test_the_demo_starts_with_both_families_under_control(home: Home) -> None:
     for room in ROOMS:
         assert f"climate.cave_{room}" in text
     assert "No rooms yet" not in text
+    # Home Assistant's own dashboards show each room, the cooled room and the door once: what the
+    # system stands in for is hidden there (work package 46).
+    hidden = [entity for thermostats in ROOMS.values() for entity, _, _ in thermostats]
+    hidden += [AIR_CONDITIONER, GARAGE.relay]
+    entries = home.stack.ws(
+        *(("config/entity_registry/get", {"entity_id": entity}) for entity in hidden)
+    )
+    assert {entry["entity_id"]: entry["hidden_by"] for entry in entries} == dict.fromkeys(
+        hidden, "integration"
+    )
 
 
 def test_schedule_moves_rooms_between_comfort_and_eco(home: Home) -> None:

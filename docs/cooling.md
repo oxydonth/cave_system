@@ -317,7 +317,11 @@ the heating dashboard and reloads `cave_cooling`
 ([README](../custom_components/cave_cooling/README.md#the-file-cavecoolingyaml)). Each room has
 `climate.cave_cooling_bedroom` (its target and its off switch),
 `sensor.cave_cooling_bedroom_reason`, `binary_sensor.cave_cooling_bedroom_problem` and
-`button.cave_cooling_bedroom_resume`.
+`button.cave_cooling_bedroom_resume`. The unit's own climate entity (`climate.portasplit`) is then
+hidden in the dashboards Home Assistant generates, so that its Climate page shows the room once;
+it still takes every command, and its device page still lists it. Shown again in its settings
+(**Visible** on), it stays shown
+([README](../custom_components/cave_cooling/README.md#the-entities)).
 
 **What the rules mean at home** ([concept 14.3](concept.md#143-rules)):
 

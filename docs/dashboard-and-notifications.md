@@ -358,6 +358,22 @@ When a golden file differs without `UPDATE_GOLDEN`, the test fails with a unifie
 The maintenance cards are templates that Home Assistant runs; `tests/tools/templates/` renders
 them in a real Home Assistant against stand-in entities.
 
+### Home Assistant's own dashboards
+
+Home Assistant also generates dashboards of its own: the Overview, the area pages, and the
+Climate and Security pages in the sidebar. The system stands in for some of the devices' own
+entities, so it hides those there (work package 46): each radiator thermostat named in
+`heating.yaml`, each cooling unit named in `cooling.yaml`, and the garage door's relay. On the
+Climate page each room then shows once, as `climate.cave_<room>` in its area (and a cooled room
+as `climate.cave_cooling_<room>`), and not also as its FRITZ! thermostat under "Other devices" with
+a target of its own; a change made there would be taken for a turned dial, and the relay would
+move the door past every rule. Hidden entities keep working, this dashboard's maintenance view
+still lists their batteries, and the notifications still report them. To see one in Home
+Assistant's dashboards anyway, open it under **Settings**, **Devices & services**, **Entities**
+(remove any filter that leaves hidden entities out), its settings, and switch **Visible** on: it
+then stays shown. Do not give the devices an area to bring them back; they would then show beside
+the room. The rules are in `custom_components/cave_heating/README.md`, "Entities".
+
 ## Notifications
 
 ### script.cave_notify
