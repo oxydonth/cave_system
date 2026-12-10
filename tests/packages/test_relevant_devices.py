@@ -385,17 +385,25 @@ async def test_the_label_cave_ignore_silences_any_device(
     phone: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A thermostat with the label: neither unavailable nor its low battery."""
+    """A thermostat with the label: neither unavailable nor its low battery, in percent or as
+    the low-battery flag that a FRITZ! thermostat has."""
     thermostat = home.device(
         "fritzbox",
         "Heizung Bad",
-        {"climate.heizung_bad": "heat", "sensor.heizung_bad_battery": "80"},
+        {
+            "climate.heizung_bad": "heat",
+            "sensor.heizung_bad_battery": "80",
+            "binary_sensor.heizung_bad_battery_low": "off",
+        },
         identifier="11960 0000001",
     )
     hass.states.async_set(
         thermostat[1],
         "10",
         {"device_class": "battery", "unit_of_measurement": "%", "friendly_name": "Heizung Bad"},
+    )
+    hass.states.async_set(
+        thermostat[2], "on", {"device_class": "battery", "friendly_name": "Heizung Bad battery"}
     )
     home.label(thermostat[0], "Cave ignore")
     await advance(hass, freezer, 1)
@@ -427,25 +435,33 @@ async def test_the_label_cave_watch_reports_a_network_client(
 async def test_the_label_cave_watch_checks_a_phones_battery(
     hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory
 ) -> None:
-    """A tablet with the Home Assistant app on the wall: its battery is checked once watched."""
+    """A tablet with the Home Assistant app on the wall: its battery, in percent and as a
+    low-battery flag, is checked once watched, also with "Cave ignore"."""
     tablet = home.device(
-        "mobile_app", "Wall tablet", {"sensor.wall_tablet_battery_level": "80"}, identifier="t"
+        "mobile_app",
+        "Wall tablet",
+        {"sensor.wall_tablet_battery_level": "80", "binary_sensor.wall_tablet_battery_low": "off"},
+        identifier="t",
     )
     # `integration_entities('mobile_app')` asks which integration added an entity, which Home
     # Assistant records for every entity a platform adds; the test records it by hand.
-    entity_sources(hass)[tablet[0]] = {"domain": "mobile_app", "custom_component": False}
+    for entity_id in tablet:
+        entity_sources(hass)[entity_id] = {"domain": "mobile_app", "custom_component": False}
     battery = {"device_class": "battery", "unit_of_measurement": "%", "friendly_name": "Tablet"}
     hass.states.async_set(tablet[0], "15", battery)
+    flag = {"device_class": "battery", "friendly_name": "Tablet battery"}
+    hass.states.async_set(tablet[1], "on", flag)
     await advance(hass, freezer, 1)
     assert entries(hass, BATTERY) == []
 
+    low = ["Tablet battery reports a low battery", "Tablet is at 15 %"]
     home.label(tablet[0], "Cave watch")
     await advance(hass, freezer, 1)
-    assert entries(hass, BATTERY) == ["Tablet is at 15 %"]
+    assert entries(hass, BATTERY) == low
 
     home.label(tablet[0], "Cave ignore")
     await advance(hass, freezer, 1)
-    assert entries(hass, BATTERY) == ["Tablet is at 15 %"]
+    assert entries(hass, BATTERY) == low
 
 
 async def test_the_label_is_found_by_its_name_or_by_its_id(
