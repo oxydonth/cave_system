@@ -246,8 +246,12 @@ JS_CUT_LABELS = (
   deep(root.shadowRoot, (el) => {
     if (el.localName !== 'hui-select-options-card-feature') return;
     deep(el.shadowRoot || el, (n) => {
-      if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0) {
-        cut.push((n.textContent || n.localName).trim().slice(0, 40));
+      if (n.nodeType !== 1 || !n.textContent || !n.textContent.trim()) return;
+      const style = getComputedStyle(n);
+      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1 && style.overflowX !== 'visible'
+          && style.visibility !== 'hidden' && Number(style.opacity) > 0) {
+        cut.push(`${n.localName}.${n.className} '${n.textContent.trim().slice(0, 40)}' `
+          + `${n.scrollWidth}>${n.clientWidth}`);
       }
     });
   });
