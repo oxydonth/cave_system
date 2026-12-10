@@ -37,6 +37,8 @@ To enter it:
 2. Search for `input_text.cave_notify_service` and open it. Enter the full name, for example `notify.mobile_app_pixel_8`, and save. What you enter stays across restarts and updates.
 3. To test, run `script.cave_notify` from **Developer tools**, **Actions** with a `title` and a `message`. The phone should show it within seconds.
 
+Because the helper names the app's own notify action, some notifications arrive with buttons, on Android and on an iPhone alike: **Open dashboard** on a low battery, a device unavailable and a heating problem, and **Remind me in 15 min** and **Stop reminding** on the window reminder. A press travels from the app to Home Assistant as the app's own requests do, so away from home only while the VPN is connected (part 4). [Buttons on the phone](dashboard-and-notifications.md#buttons-on-the-phone) lists them all. Any other notify action in the helper, a notify group for example, gets the same notifications without buttons.
+
 Notifications to a phone away from home pass through Apple's or Google's push service. This is the only place the internet is involved. If it is down, the notification still appears in Home Assistant.
 
 ## 3. Presence: setting the heating back when nobody is home
