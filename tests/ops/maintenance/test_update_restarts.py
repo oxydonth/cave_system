@@ -581,3 +581,30 @@ def test_a_whole_stack_whose_services_are_unknown_names_none_as_restarted(
     assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
     assert server.record()["last_result"]["outcome"] == "installed"
     assert "restarted" not in server.record()["last_result"]
+
+
+def test_a_service_that_shares_state_with_a_restarted_one_restarts_too(
+    server, run_cave, notifications
+):
+    """The broker mounting Home Assistant's state as well: it would write into what the snapshot
+    of Home Assistant copies, so it stops too, and with both the whole stack restarts."""
+    server.stack.shared = {"mosquitto": ("homeassistant",)}
+    server.stack.start(OLD)
+    server.release(NEW, HOME_ASSISTANT)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert "mosquitto, because it shares state with homeassistant" in result.out
+    assert manifest(server)["entries"] == manifest(server)["present"]
+
+
+def test_a_release_that_adds_a_service_restarts_the_whole_stack(server, run_cave):
+    server.release(NEW, {"compose.yaml": "name: cave\nservices: {}\n# service extra\n"})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert "the whole stack, because the release adds extra" in result.out

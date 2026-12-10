@@ -143,8 +143,10 @@ class FakeStack:
     What ``_update_plan`` looks at: ``docker compose config --format json`` describes each service
     with its image (``# image <service> <reference>`` in the project's ``compose.yaml``, else
     ``example/<service>:1``), a bind mount of each of its ``mounts`` below the project's
-    directory and one of its state directory ``CAVE_DATA/<service>``; Home Assistant depends on
-    the broker. ``containers`` holds each service's container: ``up`` (all services, or with
+    directory and one of its state directory ``CAVE_DATA/<service>`` (and of those named in
+    ``shared``); Home Assistant depends on the broker; ``# service <name>`` in ``compose.yaml``
+    adds a service that mounts nothing and has no container. ``containers`` holds each service's
+    container: ``up`` (all services, or with
     ``--no-deps`` the named ones) creates it from the checkout with that image's id
     (``image_ids``, else one made from the reference) and the hash of its definition, which
     ``config --hash`` gives for the checkout now; ``stop`` stops the named ones (op ``stop``). A
@@ -159,6 +161,8 @@ class FakeStack:
     mounts: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(MOUNTS))
     image_ids: dict[str, str] = field(default_factory=dict)
     """Reference -> the id of the image it names now (a tag moved by its publisher)."""
+    shared: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Service -> the state directories of other services that it mounts too."""
     containers: dict[str, FakeContainer] = field(default_factory=dict)
     created: int = 0
     running: str | None = None
@@ -223,11 +227,16 @@ class FakeStack:
         compose = directory / "compose.yaml"
         text = compose.read_text() if compose.is_file() else ""
         images = {service: f"example/{service}:1" for service in SERVICES}
+        added = []
         for line in text.splitlines():
             words = line.split()
             if len(words) == 4 and words[:2] == ["#", "image"] and words[2] in images:
                 images[words[2]] = words[3]
-        services: dict[str, Any] = {}
+            if len(words) == 3 and words[:2] == ["#", "service"]:
+                added.append(words[2])
+        services: dict[str, Any] = {
+            name: {"image": f"example/{name}:1", "networks": {"default": None}} for name in added
+        }
         for service in SERVICES:
             volumes = [
                 {
@@ -239,6 +248,10 @@ class FakeStack:
                 for path in self.mounts.get(service, ())
             ]
             volumes.append({"type": "bind", "source": str(self.data / service), "target": "/data"})
+            for other in self.shared.get(service, ()):
+                volumes.append(
+                    {"type": "bind", "source": str(self.data / other), "target": f"/{other}"}
+                )
             definition: dict[str, Any] = {
                 "image": images[service],
                 "networks": {"default": None},
