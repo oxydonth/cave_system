@@ -9,6 +9,7 @@ Nothing here imports Home Assistant.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -236,6 +237,44 @@ def test_applying_an_unchanged_file_still_regenerates_and_reloads(
     assert "Applied copy:    unchanged" in result.out
     assert home.dashboard.read_text().startswith("# generated from")
     assert fake_ha.service_calls == [("cave_heating", "reload", {})]
+
+
+# ------------------------------------------------- the record of the dashboard (cave update)
+DASHBOARD_RECORD = ".cave/dashboard.json"
+HEAD = "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_owed(
+    ctx, run_cave, home, fake_runner, write_token
+):
+    edit(home)
+    write_token()
+    containers(fake_runner, home)
+    fake_runner.on(["git", "rev-parse", "--verify", "HEAD"], out=HEAD + "\n")
+
+    assert run_cave("apply").code == 0
+
+    record = json.loads((ctx.paths.data / DASHBOARD_RECORD).read_text())
+    made = hashlib.sha256(home.dashboard.read_bytes()).hexdigest()
+    assert record == {"commit": HEAD, "dashboard": made, "notified": None}
+
+
+@pytest.mark.parametrize("failed", ["generator", "git"])
+def test_nothing_is_recorded_when_the_dashboard_or_the_release_is_not_known(
+    ctx, run_cave, home, fake_runner, write_token, failed
+):
+    """A generator that failed made nothing; a checkout whose commit cannot be read cannot name
+    the generator. Either way the record stays as it was, and apply's outcome is its own."""
+    edit(home)
+    write_token()
+    containers(fake_runner, home, generator=(1, "boom\n") if failed == "generator" else (0, ""))
+    fake_runner.on(["git", "rev-parse"], rc=128 if failed == "git" else 0, out=HEAD + "\n")
+
+    result = run_cave("apply")
+
+    assert result.code == (1 if failed == "generator" else 0), result.err
+    assert not (ctx.paths.data / DASHBOARD_RECORD).exists()
+    assert fake_runner.ran("git", "rev-parse") is (failed == "git")
 
 
 # ---------------------------------------------------------------- what is left after a failure

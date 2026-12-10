@@ -33,7 +33,8 @@ def test_nothing_to_recover_does_nothing(server, run_cave, fake_runner):
 
     assert result.code == 0
     assert "nothing to recover" in result.out
-    assert fake_runner.calls == []
+    # It only read which commit is checked out, to see that the dashboard is that release's.
+    assert [call.args for call in fake_runner.calls] == [("git", "rev-parse", "--verify", "HEAD")]
 
 
 def test_killed_after_stopping_before_the_snapshot(server, run_cave, killed, notifications):

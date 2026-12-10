@@ -104,6 +104,20 @@ def test_the_recovery_runs_at_boot_after_docker(repo_root):
     assert "docker.service" in service["Unit"]["After"]
 
 
+def test_a_backup_at_boot_waits_for_the_recovery(repo_root):
+    """A backup missed while the server was off runs at boot (Persistent=true). Started beside
+    the boot's recovery, which holds the lock while it finishes an update or makes the heating
+    dashboard, it would give up after two seconds and alert; ordered after it, it waits."""
+    backup = unit(repo_root, "cave-backup.service")["Unit"]["After"].split()
+    recover = unit(repo_root, "cave-recover.service")["Unit"]["After"].split()
+
+    assert unit(repo_root, "cave-backup.timer")["Timer"]["Persistent"] == "true"
+    assert "cave-recover.service" in backup
+    assert {"docker.service", "time-sync.target"} <= set(backup)
+    # No cycle: the recovery never waits for the backup's unit, only for its lock.
+    assert not any(name.startswith("cave-backup") for name in recover)
+
+
 def test_backup_runs_before_the_update(repo_root):
     backup = unit(repo_root, "cave-backup.timer")["Timer"]
     update = unit(repo_root, "cave-update.timer")["Timer"]

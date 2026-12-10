@@ -100,6 +100,8 @@ step "cave bootstrap" cave bootstrap
 check "the script token is the service user's, mode 600" \
   equals "cave 600" vm "sudo stat -c '%U %a' /var/lib/cave/homeassistant/.cave/token"
 step "describe a room and apply it" apply_a_room
+check "apply recorded the dashboard it made, so nothing is owed: release 1, the file's checksum" \
+  equals "cave $(head_commit) same" dashboard_record
 check "a second bootstrap changes nothing and leaves the stack healthy" \
   contains '^Stack healthy\.$' cave bootstrap
 check "cave status exits 0: healthy, the starter release, heating.yaml applied" exits 0 cave status

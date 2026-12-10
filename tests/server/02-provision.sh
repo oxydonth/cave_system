@@ -164,6 +164,8 @@ check "the timers and the recovery at boot are enabled" \
 check "the watch runs as the service user, update, backup and recovery as root" \
   equals "cave root root root" \
   vm 'for u in watch update backup recover; do systemctl show -p User --value cave-$u.service; done | xargs'
+check "a backup at boot waits for the recovery (systemd loaded the order)" \
+  contains '(^| )cave-recover\.service( |$)' vm 'systemctl show -p After --value cave-backup.service'
 check "a third run finds everything done, and says so for every step" third_run_does_nothing
 # Work package 35: Docker waits for a nameserver at boot, and the battery guard runs every minute.
 # Docker is not restarted by the provisioning; the drop-in counts from its next start, which the

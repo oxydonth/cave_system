@@ -2354,7 +2354,20 @@ def render_file(
 
 
 def _write_atomically(target: Path, text: str) -> None:
-    """Replace ``target`` in one step, so Home Assistant never reads half a file."""
+    """Replace ``target`` in one step, so Home Assistant never reads half a file.
+
+    A file that already holds exactly these bytes with mode 0644 is left alone: Home Assistant
+    reads a dashboard in YAML mode again whenever its file is newer than what it read, and then
+    reloads it in every open browser, which an unchanged dashboard must not cause.
+    """
+    try:
+        unchanged = (
+            target.read_bytes() == text.encode("utf-8") and target.stat().st_mode & 0o777 == 0o644
+        )
+    except OSError:
+        unchanged = False
+    if unchanged:
+        return
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     try:

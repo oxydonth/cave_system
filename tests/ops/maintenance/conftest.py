@@ -17,11 +17,16 @@ These build on ``tests/ops/conftest.py`` (``fake_runner``, ``fake_ha``, ``clock`
 Each file of a release says which release it is (``RELEASE``), so the fake knows what was
 checked out when ``up`` runs, and which release's files the checks ran with. Starting a release
 leaves traces in the state, as a migration would: ``homeassistant/schema`` moves forward to the
-release, and ``homeassistant/started-<release>`` appears.
+release, and ``homeassistant/started-<release>`` appears. The dashboard generator of a release is
+its file ``tools/render_dashboard.py`` (``GENERATOR_FILE``); a release without one has the first
+release's (``FIRST_GENERATOR``). ``server.release(tag, {GENERATOR_FILE: "..."})`` publishes one
+whose dashboard differs. The server starts with the update's record that its dashboard is the one
+the checked-out release makes (``dashboard_made_by``), as a server has once this release ran.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -40,6 +45,17 @@ from cave_ops.runner import CommandError, Result
 
 FIRST = "v2026.11.14.1"
 SERVICES = ("homeassistant", "mosquitto")
+GENERATOR_FILE = "tools/render_dashboard.py"
+FIRST_GENERATOR = "the first release's generator"
+GENERATOR_IN_CONTAINER = "/cave/tools/render_dashboard.py"
+
+
+def fake_dashboard(generator: str, applied: str, options: Sequence[str] = ()) -> str:
+    """What the fake generator writes: which generator made it, from which applied copy, and the
+    options it was given."""
+    lines = [f"# made by {generator}", f"# from {applied!r}", *(f"# {o}" for o in options)]
+    return "\n".join(lines) + "\n"
+
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -79,12 +95,15 @@ class FakeStack:
     ``unhealthy`` (releases that start but never become healthy), ``fail`` (operation to exit
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
     cost configuration's validator), ``validate_garage`` (the garage door's), ``validate_cooling``
-    (the cooling's), and ``config`` for the check of a release's Compose files), ``fail_times``
+    (the cooling's), ``dashboard`` (the dashboard generator, in the home's project) and ``config``
+    for the check of a release's Compose files), ``fail_times``
     (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
     fails), ``starting`` (releases that report "starting" for a number of polls), and run code
     at an operation with
     ``before``/``after`` (for example a ``SimulatedKill``). ``ops`` lists
-    ``(operation, release)`` in order.
+    ``(operation, release)`` in order. The dashboard generator is not in ``ops``: ``generated``
+    lists the releases whose generator ran, and it writes ``homeassistant/dashboards/heating.yaml``
+    (``fake_dashboard``) only when that changes the file, as the real one does.
     """
 
     data: Path
@@ -110,6 +129,8 @@ class FakeStack:
     """The ``COMPOSE_FILE`` of every ``config`` check of a release."""
     docker_down: bool = False
     """The Docker daemon does not answer: every Compose command fails."""
+    generated: list[str | None] = field(default_factory=list)
+    """The release whose dashboard generator ran, for each run of it."""
 
     def start(self, release: str) -> None:
         self.running = release
@@ -159,6 +180,10 @@ class FakeStack:
             ]
             return Result(args, 0, "\n".join(lines) + "\n")
 
+        if command == "run" and GENERATOR_IN_CONTAINER in rest:
+            assert project == "cave", project
+            assert cwd is not None
+            return self.generate(args, cwd, release, rest[rest.index(GENERATOR_IN_CONTAINER) :])
         if command == "run":
             if "check_config" in rest:
                 op = "check_config"
@@ -174,7 +199,9 @@ class FakeStack:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
             op = command
-        if project != "cave":
+        if project == "cave" and op == "validate":
+            pass  # `cave apply` validates the edited heating.yaml in the running project
+        elif project != "cave":
             assert project == "cave-update", project
             assert op in (
                 "pull",
@@ -209,6 +236,39 @@ class FakeStack:
             self.start(release)
         if op in self.after:
             self.after[op](release)
+        return Result(args, 0, "")
+
+    def generate(
+        self, args: tuple[str, ...], root: Path, release: str | None, command: list[str]
+    ) -> Result:
+        """``tools/render_dashboard.py`` of the checkout, in a one-off container: it reads the
+        applied copies and replaces the dashboard in one step, or leaves it as it is when it
+        already holds that text with mode 0644."""
+        _, applied, output, *options = command
+        assert applied == "/config/cave/.applied/heating.yaml", command
+        assert output == "/config/dashboards/heating.yaml", command
+        if "dashboard" in self.before:
+            self.before["dashboard"](release)
+        self.generated.append(release)
+        status = self.fail.get("dashboard", 0)
+        if self.fail_times.get("dashboard", 0) > 0:
+            self.fail_times["dashboard"] -= 1
+            status = 1
+        if status:
+            return Result(args, status, "", "render_dashboard: rooms[0]: broken in the fake\n")
+        source = root / GENERATOR_FILE
+        generator = source.read_text().strip() if source.is_file() else FIRST_GENERATOR
+        ha = self.data / "homeassistant"
+        text = fake_dashboard(generator, (ha / "cave/.applied/heating.yaml").read_text(), options)
+        target = ha / "dashboards/heating.yaml"
+        right = target.is_file() and target.read_text() == text
+        if not right or target.stat().st_mode & 0o777 != 0o644:
+            temporary = target.with_name(".heating.yaml.fake")
+            temporary.write_text(text)
+            temporary.chmod(0o644)
+            temporary.replace(target)
+        if "dashboard" in self.after:
+            self.after["dashboard"](release)
         return Result(args, 0, "")
 
 
@@ -419,9 +479,19 @@ def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
     env_file.write_text(f"CAVE_DATA={data}\nCAVE_AUTO_UPDATE=1\n")
     env_file.chmod(0o600)
     _state(data, fake_ha.token)
+    dashboard_made_by(data, git("rev-parse", "HEAD", cwd=root))
     fake_ha.services["script"] = ["cave_notify"]
     stack.start(FIRST)
     return server
+
+
+def dashboard_made_by(data: Path, commit: str) -> None:
+    """Record, as the update does, that the dashboard file as it is now is what ``commit``'s
+    generator makes: the state of a server that has run this release for a while."""
+    made = hashlib.sha256((data / "homeassistant/dashboards/heating.yaml").read_bytes())
+    record = {"commit": commit, "dashboard": made.hexdigest(), "notified": None}
+    (data / ".cave").mkdir(parents=True, exist_ok=True)
+    (data / ".cave/dashboard.json").write_text(json.dumps(record) + "\n")
 
 
 @pytest.fixture
@@ -465,8 +535,9 @@ def tree(path: Path) -> dict[str, bytes]:
 @pytest.fixture
 def state_tree() -> Callable[[Path], dict[str, bytes]]:
     """``state_tree(data)``: the state entries' files, without the commands' own records: the
-    lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory and the
-    files Home Assistant and the update exchange (``.cave/update``)."""
+    lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory, the record
+    of the heating dashboard and the files Home Assistant and the update exchange
+    (``.cave/update``)."""
 
     def read(data: Path) -> dict[str, bytes]:
         records = (
@@ -474,6 +545,7 @@ def state_tree() -> Callable[[Path], dict[str, bytes]]:
             ".cave/lock",
             ".cave/stopped.json",
             ".cave/watch.json",
+            ".cave/dashboard.json",
             ".cave/update/",
         )
         return {

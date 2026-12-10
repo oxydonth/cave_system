@@ -22,7 +22,10 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5 and 15.9):
 2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
-   cooling the cooling card.
+   cooling the cooling card. ``dashboard.regenerate`` does it, which ``update`` uses after an
+   install too; a dashboard that comes out the same is left untouched. What it made is recorded
+   in ``CAVE_DATA/.cave/dashboard.json`` (``_update_dashboard.made_by_apply``), so that the next
+   run of ``cave update`` does not make it again.
 3. Tell Home Assistant to reload ``cave_heating``, ``cave_costs`` while costs are or were
    configured, ``cave_garage`` while a garage door is or was configured, and ``cave_cooling``
    while cooling is or was configured (its rooms read the heating's thermostats, so it is
@@ -56,22 +59,14 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from .. import cooling, costs, garage, radio
-from ..container import run_in_homeassistant
+from .. import cooling, costs, dashboard, garage, radio
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
 from ..heating import store_applied, validate_bytes
 from ..lock import LockBusy
-from ..paths import (
-    APPLIED_IN_CONTAINER,
-    COOLING_APPLIED_IN_CONTAINER,
-    COSTS_APPLIED_IN_CONTAINER,
-    DASHBOARD_IN_CONTAINER,
-    GARAGE_APPLIED_IN_CONTAINER,
-    GENERATOR,
-)
 from ._common import require_initialised
+from ._update_dashboard import made_by_apply
 from ._update_state import maintenance_pending
 
 HELP = (
@@ -98,16 +93,12 @@ class _Outcome:
 
 
 def _regenerate_dashboard(ctx: Context, outcome: _Outcome) -> None:
-    """Run the generator; on failure show its message and say that the old dashboard stands."""
-    arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
-    if ctx.paths.costs_applied.is_file():
-        arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
-    if ctx.paths.garage_applied.is_file():
-        arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
-    if ctx.paths.cooling_applied.is_file():
-        arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
-    result = run_in_homeassistant(ctx, arguments)
+    """Run the generator (``dashboard.regenerate``, which ``update`` runs too) and record what it
+    made, so that the update finds nothing owed (``_update_dashboard``); on failure show its
+    message and say that the old dashboard stands."""
+    result = dashboard.regenerate(ctx).result
     if result.ok:
+        made_by_apply(ctx)
         outcome.dashboard = "regenerated (dashboards/heating.yaml, shown at /cave-heating)"
         return
     for line in result.output.splitlines():

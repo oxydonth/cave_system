@@ -26,6 +26,9 @@ Find the start of the message in the left column.
 | `Not updated: Home Assistant asked for v…, but …` | Install was pressed in Home Assistant, but the release it showed is no longer the one the server would install: installed already, failed before, or a newer release has appeared since ([The Install button](#the-install-button-in-home-assistant)). | Unchanged. | Press Install again for the release the entry offers now. |
 | `Not updated: … held the lock for 30 minutes, so v… was not installed` | Install was pressed while a long backup or restore ran. | Unchanged. | Press Install again. |
 | `… The request for v… was not carried out and is not tried again: press Install again.` | An install from Home Assistant found an interrupted update or an unfinished restore, finished that first (the rest of the message), and did not install. | As the rest of the message says. | Press Install again. |
+| `The heating dashboard was not regenerated with v… (…)` (once per release; every run that tries again says it in the journal, and while Home Assistant cannot be reached only the journal has it, so the next run that fails sends it again) | After an install, or at a later run that found the dashboard not to be the installed release's ([How an update works](#how-an-update-works), step 5), the release's dashboard generator could not make it from the applied copies; the parenthesis has its message, or why it could not run. The install itself stands. After an install from Home Assistant the last request's message ends with the same sentence. | The release runs; Home Assistant shows the dashboard file as it was, which may lack what the release changes in it. The heating is not affected. | `sudo -u cave ./cave apply` on the server, which regenerates it and shows the generator's message if it fails again (fix what it names in `cave/heating.yaml`, then apply). Otherwise every following update run, and the recovery after it, tries again by itself. |
+| `The heating dashboard was regenerated with v…` / `The heating dashboard is already the one v… makes` (journal and output only) | After an install, or at a recovery or a run that found nothing to install, the dashboard was made with the checked-out release's generator: changed, or found right and left untouched. | Fine. | Nothing. |
+| `The regeneration of the heating dashboard was interrupted` (journal and output only) | Ctrl-C or `systemctl stop` while the dashboard was made. The install, if one was made, stands. | The dashboard file is the old one or the new one, never half of one. | Nothing; the recovery after the run, or the next run, makes it. |
 | `The Install button in Home Assistant is not set up: …` (once per installed release; every run says it in the journal) | The units of the Install button are missing, not enabled, failed or out of date, or its directories are not right. The nightly update and `sudo ./cave update` work as before. | Fine. | `sudo /opt/cave/scripts/provision-host.sh` ([The Install button](#the-install-button-in-home-assistant)). |
 | `Backup cave-backup-… written` | The nightly backup worked. | Fine. | Nothing. |
 | `Up to date` (journal only, no notification) | There was no newer release. | Fine. | Nothing. |
@@ -274,6 +277,32 @@ share (concept section 4.5):
    ignored during the way back, because interrupting it would leave the stack stopped. If the
    way back could not finish (the snapshot is not back, or nothing runs), the update stays
    recorded as in flight and the way back is tried again by the next run.
+5. **After an install,** once it is recorded: the new release's dashboard generator makes the
+   heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
+   copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
+   an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml` and
+   `cooling.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
+   and applies nothing. The file is replaced in one step, and left untouched when it comes out
+   the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
+   dashboard file by itself the next time the page is opened. If the generator fails, the release
+   stays installed (exit status 0), the dashboard stays as it was, and one notification says so
+   ([below](#a-notification-arrived-what-now)); the heating is never affected.
+
+The dashboard is the update's to keep right in one more way: `cave update --recover` (after every
+run of the update units, and at boot) and a run that finds nothing to install make it again when
+it is not the one the checked-out release makes from the applied copies. That covers a
+regeneration that was cut off or failed (tried at every such run, notified once per release), a
+release installed by a version of `cave update` without step 5 (the first release with it is
+installed by the one before; its recovery right after makes the dashboard), a dashboard put back
+by a restore, and one edited by hand or gone. A recovery with only this to do takes the lock as
+`./cave apply` does: it tries for two seconds while another command holds it, and waits up to 2
+minutes and 10 seconds while the release check holds it; when it still cannot, it leaves the
+dashboard to the next run and exits 0, never waiting for a backup. What was made last is recorded
+in `/var/lib/cave/.cave/dashboard.json` (the release whose generator made the file and the
+file's checksum), by the update and by `./cave apply`, so that nothing is owed after an apply. It
+is the service user's, and no snapshot and no backup contains it. A rollback needs none of this:
+the snapshot it puts back holds the dashboard from before the update, and step 5 runs only once
+the install is recorded, after which nothing rolls back.
 
 At the end of every run except `--recover`, still holding the lock, the update removes the
 images of releases that are no longer needed: see [Old images](#old-images).
@@ -672,7 +701,8 @@ stops for any reason, or any later `cave update`. `sudo ./cave update --recover`
 | Before stopping the stack | No update in flight (only a temporary export, removed) | Nothing special; a normal update. |
 | While stopping, or while copying the snapshot | Stack stopped or stopping; a snapshot `….partial`; checkout and state unchanged | Removes the partial snapshot, starts the previous release, waits for healthy. The release is not marked as failed. |
 | After the snapshot: during the checkout, before or after starting the new release | Stack stopped or running the new release; the checkout possibly half changed, with Git's lock file left behind; a complete snapshot | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release (a file the new release added is removed only if its content is the release's own; anything else, such as a file of yours at that path, is left in place and named in the message), start, wait. The release is marked as failed (an update that died during the switch is suspect); `--force` tries it again. |
-| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching" | Rolls back, as above. Conservative: an update is only done once it is recorded. |
+| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching" | Rolls back, as above. Conservative: an update is only done once it is recorded. The snapshot brings back the dashboard from before; the new release's generator had not run. |
+| After the result was recorded, before or while the dashboard was made (step 5) | The new release running and recorded as installed; the dashboard file the old one or the new one, never half of one (it is replaced in one step) | Makes the dashboard with the new release's generator, without stopping anything; a file that is right already is left untouched. A `systemctl stop` or Ctrl-C there ends only that step, and the run ends as installed. |
 | While rolling back (also half-way through putting the snapshot back) | State possibly half replaced | Rolls back again: entries the snapshot still holds are moved into place, those already moved stay. Safe to repeat until it completes. |
 | A way back that could not finish | The update still recorded as in flight | Tries the way back again. |
 
@@ -700,6 +730,13 @@ backup of everything else. Other files are copied as they are at that moment.
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time.
+
+A backup missed while the server was off is made after the next start. It waits for the recovery
+at boot (`cave-backup.service` is ordered after `cave-recover.service`), which holds the lock while
+it finishes an interrupted update or makes the heating dashboard; started beside it, the backup
+would give up after two seconds and send an alert. A server provisioned before 10 December 2026
+gets this order once `sudo /opt/cave/scripts/provision-host.sh` is run again, which installs the
+changed unit.
 
 Home Assistant's integrations are part of its state, so every backup holds them. With
 `CAVE_WEATHER_LOCATION` set, that includes the Met.no entry `cave_system Met.no` with the rounded
@@ -1122,10 +1159,10 @@ long it took:
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
-| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD. |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
+| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
-| `update` | A newer release; `cave-update.service`. | `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, `apply` works, no alert. |
+| `update` | A newer release; `cave-update.service`. | `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), `apply` works, no alert. |
 | `update-broken` | An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no alert. |
