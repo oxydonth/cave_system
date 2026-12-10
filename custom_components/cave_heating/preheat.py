@@ -46,6 +46,12 @@ SETTLED_MIN: Final = timedelta(hours=1)  # a day counts with at least an hour of
 WARMUP_MAX: Final = timedelta(hours=4)  # not reached after this long
 WINDOW_BEFORE: Final = timedelta(minutes=30)  # a window open this long before spoils it
 UNKNOWN_MAX: Final = timedelta(minutes=10)  # the temperature unknown for longer spoils it
+# The longest time between two readings of a room that counts (P4, P5, P11). The controller
+# evaluates every room at least once an hour while the pre-heat is configured (its checkpoint,
+# ``PREHEAT_CHECKPOINT`` in ``runtime.py``), and a quiet comfort period may bring no other
+# reading, so a running Home Assistant never leaves more than about an hour between two; a
+# longer gap is a clock that jumped forward or a host that slept, and counts nothing.
+GAP_MAX: Final = timedelta(hours=2)
 OUTDOOR_COVERAGE: Final = 0.75  # the outdoor mean counts with values for 3/4 of the warm-up
 RATE_MIN: Final = 1.0  # minutes per kelvin; outside these a warm-up is discarded as ``rate``
 RATE_MAX: Final = 240.0
@@ -1176,19 +1182,29 @@ class Preheat:
         if room is None:
             return
         now = now.astimezone(UTC)
-        if room.last is not None and room.last_at is not None and now > room.last_at:
-            self._advance(room, room.last_at, now, room.last)
+        previous = room.last
+        jumped = False
+        if previous is not None and room.last_at is not None:
+            if now < room.last_at or now - room.last_at > GAP_MAX:
+                # The clock stepped back, or jumped forward, or nothing observed the room for
+                # longer than a running Home Assistant leaves: the time between counts nothing,
+                # and what the room did before it is not what it did up to now (P5, P11).
+                jumped = True
+                self._jumped(room, room.last_at)
+                previous = None
+            elif now > room.last_at:
+                self._advance(room, room.last_at, now, previous)
         self._roll_day(room, now)
         if observation.window_open:
             room.window_at = now
-        if observation.schedule_on and (
-            (room.last is None and room.comfort_since is None)
-            or (room.last is not None and not room.last.schedule_on)
+        if not observation.schedule_on:
+            room.comfort_since = None
+        elif (
+            jumped
+            or (previous is None and room.comfort_since is None)
+            or (previous is not None and not previous.schedule_on)
         ):
             room.comfort_since = now
-        elif not observation.schedule_on:
-            room.comfort_since = None
-        previous = room.last
         room.last = observation
         room.last_at = now
         warmup = room.running
@@ -1204,6 +1220,17 @@ class Preheat:
         for completed in room.warmups[-1:]:
             if completed.tracking and completed is not room.running:
                 self._track(completed, now, observation)
+
+    def _jumped(self, room: RoomPreheat, last_at: datetime) -> None:
+        """The time since the room's last reading at ``last_at`` cannot be counted: a warm-up
+        that runs would time its steps against a clock that jumped, so it is discarded as
+        ``stopped``, and the last one that ended records no more steps (P5, P11)."""
+        for completed in room.warmups[-1:]:
+            completed.tracking = False
+        warmup = room.running
+        if warmup is not None:
+            warmup.flags.add(Result.STOPPED)
+            self._end(room, warmup, max(last_at, warmup.start), reached=False)
 
     def _advance(
         self, room: RoomPreheat, start: datetime, end: datetime, held: Observation

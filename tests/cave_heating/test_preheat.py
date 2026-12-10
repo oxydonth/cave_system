@@ -26,6 +26,7 @@ import pytest
 
 from custom_components.cave_cooling.logic import Heating, radiators_off
 from custom_components.cave_cooling.logic import Thermostat as CoolingThermostat
+from custom_components.cave_heating import preheat as preheat_module
 from custom_components.cave_heating.logic import (
     Boost,
     HomeMode,
@@ -38,6 +39,7 @@ from custom_components.cave_heating.logic import (
 )
 from custom_components.cave_heating.preheat import (
     DAY_MINUTES,
+    GAP_MAX,
     PROOFS_KEPT,
     SAMPLES_KEPT,
     Basis,
@@ -56,6 +58,7 @@ from custom_components.cave_heating.preheat import (
     overlaps,
     parse_heat_hours,
 )
+from custom_components.cave_heating.runtime import PREHEAT_CHECKPOINT
 from tests.cave_heating.preheat_helpers import made
 
 ZONE: Final = ZoneInfo("Europe/Berlin")
@@ -1041,6 +1044,7 @@ def test_p5_home_mode_heat_hours_and_rate() -> None:
     preheat = slow
     observe(at(2, 6, 59), "eco", 20.3)
     observe(at(2, 7), "comfort", 20.3)
+    observe(at(2, 8, 40), "comfort", 20.3)
     observe(at(2, 10, 20), "comfort", 20.8)
     assert preheat.rooms["living"].warmups[-1].result == Result.RATE
 
@@ -1868,6 +1872,12 @@ def quick(
 
     observe(start - MIN, "eco", t0)
     observe(start, reason, t0, window)
+    # Still at t0 every hour, as the controller reads every room at least once an hour.
+    end = start + (timedelta(hours=4) if minutes is None else timedelta(minutes=minutes))
+    for hour in itertools.count(1):
+        if start + timedelta(hours=hour) >= end:
+            break
+        observe(start + timedelta(hours=hour), reason, t0)
     if minutes is None:
         observe(start + timedelta(hours=4, minutes=1), reason, 20.0)
     else:
@@ -2629,6 +2639,153 @@ def test_p11_a_reading_before_a_warm_up_s_start_records_nothing() -> None:
     assert len(recorded) == 7  # 0.7 K since 07:15
     home.preheat.observe("living", at(0, 6, 30), Observation(*COMFORT_AT, 19.5, *ROOM_AND_COMFORT))
     assert running.steps == recorded
+
+
+# A reading of the living room in its comfort period, 1.5 K below its comfort temperature.
+COLD: Final = Observation(*COMFORT_AT, 19.5, *ROOM_AND_COMFORT)
+
+
+def jump_after_a_start_behind(behind: datetime) -> Preheat:
+    """Issue #115: the room settled at its comfort temperature from 09:00 to 12:00, Home
+    Assistant starts with the clock at ``behind`` and reads the room 1.5 K low, and the clock
+    is synced to 12:10, the true time; ten readings each side."""
+    home = Home(toys={"living": Toy(t0=COMFORT, top=COMFORT)})
+    home.learnt()
+    home.preheat.day_check(at(0, 0))
+    home.run(at(0, 6, 50), at(0, 12), at(0, 7), period=timedelta(hours=16))
+    after = clock_behind(home, behind)
+    for moment in (behind, at(0, 12, 10)):
+        for minute in range(10):
+            after.observe("living", moment + minute * MIN, COLD)
+    after.day_check(at(0, 12, 20))
+    return after
+
+
+@pytest.mark.parametrize(
+    ("behind", "counted"),
+    [(at(-3, 12), [0.0, 1.5, 1.5, 1.5]), (datetime(2015, 1, 1, tzinfo=UTC), [1.5] * 7)],
+    ids=["three days behind", "a clock reset to 2015"],
+)
+def test_p11_a_clock_that_jumps_forward_after_a_start_behind_counts_no_gap(
+    behind: datetime, counted: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #115, 1. Counted, the gap from the clock behind to the synced time was settled
+    comfort at the last reading, day by day: the reviewer's shortfalls, low_level and a
+    notification. A gap longer than ``GAP_MAX`` counts nothing: the shortfalls are as they
+    were before the jump, the day of the stop completed early with its own 0.0."""
+    monkeypatch.setattr(preheat_module, "GAP_MAX", timedelta.max)
+    counting = jump_after_a_start_behind(behind)
+    living = counting.rooms["living"]
+    assert living.shortfalls == counted
+    assert living.doubt is Doubt.LOW_LEVEL
+    notes = counting.take_notifications()
+    assert len(notes) == 1
+    assert "living: pre-heat is doubtful (low_level): it settles 1.5 K below" in notes[0].message
+    monkeypatch.undo()
+    after = jump_after_a_start_behind(behind)
+    living = after.rooms["living"]
+    assert living.shortfalls == [0.0]
+    assert living.doubt is None
+    assert after.take_notifications() == []
+    # Nothing tells how long the comfort period has run: it counts from the reading after the gap.
+    assert living.comfort_since == at(0, 12, 10)
+
+
+def test_p4_an_hour_between_two_readings_counts() -> None:
+    """A quiet comfort period brings a reading only at the controller's hourly checkpoint: that
+    time counts in full, so the bound on a gap must lie above an hour."""
+    assert PREHEAT_CHECKPOINT < GAP_MAX
+    preheat = Home().preheat
+    preheat.day_check(at(0, 0))
+    for hour in range(7, 23):
+        preheat.observe("living", at(0, hour), Observation(*COMFORT_AT, 20.5, *ROOM_AND_COMFORT))
+    preheat.day_check(at(1, 0))
+    assert preheat.rooms["living"].shortfalls == [0.5]
+
+
+def test_p5_a_gap_while_a_warm_up_runs_discards_it() -> None:
+    """A clock that jumps forward by three hours, or a host that sleeps as long, while a
+    warm-up runs: counted, it would end not reached at 4 hours and count against the room
+    (P8). It is discarded as ``stopped``, and no warm-up begins at the reading after the gap."""
+    home = Home()
+    home.run(at(0, 6, 50), at(0, 7, 30), at(0, 7))
+    assert home.preheat.rooms["living"].running is not None
+    home.run(at(0, 10, 30), at(0, 11), at(0, 7), period=timedelta(hours=8))
+    living = home.preheat.rooms["living"]
+    assert living.running is None
+    assert [warmup.result for warmup in living.warmups] == [Result.STOPPED]
+    assert living.warmups[0].ended == at(0, 7, 29)
+    assert living.history == []
+    # Read last at eco before 07:00 and next in comfort at 09:30: the comfort period began in the
+    # gap, and the room warmed meanwhile as far as anyone knows, so no warm-up begins.
+    home = Home()
+    home.run(at(0, 6, 30), at(0, 6, 40), at(0, 7))
+    home.run(at(0, 9, 30), at(0, 9, 40), at(0, 7))
+    living = home.preheat.rooms["living"]
+    assert (living.running, living.warmups) == (None, [])
+
+
+def stepped_back(home: Home) -> Warmup:
+    """The living room warms up from 07:00, 20 minutes per kelvin after 15 minutes; at 07:30
+    the clock steps back by 20 minutes and runs on from there until 09:00, true time."""
+    home.run(at(0, 6, 50), at(0, 7, 30), at(0, 7))
+    toy = home.toys["living"]
+    true = at(0, 7, 30)
+    while true < at(0, 9):
+        home.minute(
+            "living",
+            true - 20 * MIN,
+            at(0, 7),
+            timedelta(hours=3),
+            Minute(temperature=toy.temperature(true)),
+        )
+        true += MIN
+    return home.last()
+
+
+def test_p5_a_clock_stepped_back_while_a_warm_up_runs_discards_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #115, 2. Timed against a clock stepped back, the warm-up reached its threshold 20
+    minutes sooner than it did: 13.9 minutes per kelvin for the room's true 20, the reviewer's
+    number. A reading before the room's last one discards the warm-up as ``stopped``."""
+    monkeypatch.setattr(Preheat, "_jumped", lambda _self, _room, _last_at: None)
+    home = Home()
+    timed = stepped_back(home)
+    assert timed.result == Result.SAMPLE
+    assert timed.rate(20.8, 15.0) == pytest.approx(13.9, abs=0.05)
+    monkeypatch.undo()
+    home = Home()
+    discarded = stepped_back(home)
+    living = home.preheat.rooms["living"]
+    assert (discarded.result, discarded.ended) == (Result.STOPPED, at(0, 7, 29))
+    assert living.running is None
+    assert living.samples == []
+    assert living.history == []
+    # A warm-up that ended and still records its steps (P4) records none after a step back.
+    home = Home()
+    home.morning(0)
+    last = home.last()
+    last.tracking = True
+    last.steps = {step: seconds for step, seconds in last.steps.items() if step <= 25}
+    steps = dict(last.steps)
+    home.preheat.observe("living", at(0, 10), Observation(*COMFORT_AT, 20.9, *ROOM_AND_COMFORT))
+    assert last.steps == steps
+    assert not last.tracking
+
+
+def test_p11_a_restart_after_days_down_counts_nothing_of_them() -> None:
+    """Home Assistant down for three days: nothing of that time counts. The day of the stop
+    completes with what it counted, the days between have no settled comfort, and the
+    comfort period that ran at the stop runs on, because its thermostats kept its target."""
+    home = Home(toys={"living": Toy(t0=COMFORT, top=COMFORT)})
+    home.preheat.day_check(at(0, 0))
+    home.run(at(0, 6, 50), at(0, 12), at(0, 7), period=timedelta(hours=16))
+    after = restarted(home, at(3, 12))
+    for minute in range(90):
+        after.observe("living", at(3, 12) + minute * MIN, COLD)
+    after.day_check(at(4, 0))
+    assert after.rooms["living"].shortfalls == [0.0, 1.5]
 
 
 def test_p11_a_warm_up_at_the_stop_that_cannot_be_judged_lets_its_room_learn_again(
