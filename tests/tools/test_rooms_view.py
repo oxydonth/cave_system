@@ -13,7 +13,14 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import home_section_index, room_pages, room_sections, rooms_view, tabs
+from tests.tools.parts import (
+    home_cards,
+    home_section_index,
+    room_pages,
+    room_sections,
+    rooms_view,
+    tabs,
+)
 from tools.render_dashboard import build_dashboard, load_cooling, load_garage, load_home, parse_home
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -321,3 +328,10 @@ def test_a_room_without_a_schedule_helper_is_left_out_of_the_week_plan() -> None
     assert week is not None
     assert week["entity_id"] == ["sensor.cave_living_room_reason", "sensor.cave_bathroom_reason"]
     assert home_section_index(dashboard) == len(rooms_view(dashboard)["sections"]) - 2
+
+
+def test_the_home_mode_is_a_dropdown_so_no_label_is_cut_off_on_a_phone() -> None:
+    """Three buttons, one of them "Off (summer)", do not fit 390 px: the label was cut."""
+    cards = home_cards(_dashboard("demo_home"))
+    (card,) = [c for c in cards if c["type"] == "tile" and c.get("entity") == HOME_MODE]
+    assert card["features"] == [{"type": "select-options", "style": "dropdown"}]

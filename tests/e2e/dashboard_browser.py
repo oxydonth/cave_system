@@ -234,6 +234,33 @@ JS_CONTENT_HEIGHT = (
 )
 
 
+# The home mode's selector: any text inside a select-options feature that is wider than its box
+# is cut off (the "Off (summer)" label was, as a button, at phone width).
+JS_CUT_LABELS = (
+    "() => {"
+    + JS_DEEP
+    + """
+  const cut = [];
+  const root = document.querySelector('home-assistant');
+  if (!root || !root.shadowRoot) return cut;
+  deep(root.shadowRoot, (el) => {
+    if (el.localName !== 'hui-select-options-card-feature') return;
+    deep(el.shadowRoot || el, (n) => {
+      if (n.nodeType !== 1 || !n.textContent || !n.textContent.trim()) return;
+      const style = getComputedStyle(n);
+      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1 && style.overflowX !== 'visible'
+          && style.visibility !== 'hidden' && Number(style.opacity) > 0
+          && !n.classList.contains('visually-hidden')) {
+        cut.push(`${n.localName}.${n.className} '${n.textContent.trim().slice(0, 40)}' `
+          + `${n.scrollWidth}>${n.clientWidth}`);
+      }
+    });
+  });
+  return cut;
+}"""
+)
+
+
 class DashboardProblem(AssertionError):
     """The dashboard did not render, or shows an error."""
 
@@ -493,6 +520,9 @@ def check_view(
         errors = find_errors(page)
         if errors:
             report.add(where, f"{len(errors)} card(s) show an error: {_describe(errors)}")
+        cut = page.evaluate(JS_CUT_LABELS)
+        if cut:
+            report.add(where, f"a selector's text is cut off: {cut}")
         _screenshots(page, f"{width_name}-{view}{suffix}", out, report)
         errors_after = find_errors(page)
         if len(errors_after) > len(errors):

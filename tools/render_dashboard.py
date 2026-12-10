@@ -541,7 +541,7 @@ def _home_section(home: Home) -> dict[str, Any]:
             "type": "tile",
             "entity": "select.cave_home_mode",
             "name": dict(OWN_NAME),
-            "features": [{"type": "select-options", "style": "buttons"}],
+            "features": [{"type": "select-options", "style": "dropdown"}],
         },
         {
             "type": "tile",
