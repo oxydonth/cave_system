@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -920,21 +919,19 @@ def test_a_symbolic_link_a_service_reads_through_restarts_the_whole_stack(server
 def test_the_forecast_lets_the_release_checks_time_limit_end_the_check(
     server, run_cave, monkeypatch
 ):
-    monkeypatch.setattr(update_command, "CHECK_LIMIT", 1)
+    """The check's alarm (``_CheckTooLong``) arriving while the forecast runs ends the check, as
+    anywhere else in it: the forecast does not take it for a forecast that cannot be told."""
 
-    def slow(argv):
-        if argv[-1].endswith(":compose.yaml"):
-            time.sleep(5)
+    def alarm(*args, **kwargs):
+        raise update_command._CheckTooLong
 
-    server.runner.git_before["show"] = slow
+    monkeypatch.setattr(planning, "configuration", alarm)
     server.release(NEW, HOME_ASSISTANT)
-    started = time.monotonic()
 
     result = run_cave("update", "--check")
 
     assert result.code == update_command.CHECK_FAILED, result.out
-    assert time.monotonic() - started < 4.5
-    assert "ended itself after 1 s" in result.err
+    assert f"ended itself after {update_command.CHECK_LIMIT} s" in result.err
 
 
 # ------------------------------------------------- a way back cut off before it stopped (6)
