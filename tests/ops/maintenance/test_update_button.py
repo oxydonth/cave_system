@@ -17,6 +17,8 @@ from cave_ops.commands import _update_button as button
 from cave_ops.commands import _update_state as state
 from cave_ops.lock import CHECK_NAME, CHECK_WAIT, Lock, held_by
 
+from .conftest import git
+
 FIRST = "v2026.11.14.1"
 NEW = "v2026.11.15.1"
 NEWER = "v2026.11.16.1"
@@ -165,10 +167,8 @@ def test_the_notes_name_every_release_in_between_for_each_change(server, run_cav
     is not offered, and its change is not in the notes."""
     server.release(NEW)
     (server.origin / "a-fix").write_text("1\n")
-    subprocess.run(["git", "add", "a-fix"], cwd=server.origin, check=True)
-    subprocess.run(
-        ["git", "commit", "-qm", "A fix without its own release"], cwd=server.origin, check=True
-    )
+    git("add", "a-fix", cwd=server.origin)
+    git("commit", "-qm", "A fix without its own release", cwd=server.origin)
     server.release(NEWER)
     for tag in ("v2026.11.17.1", "v2026.11.18.1", NEWEST := "v2026.11.19.1"):
         server.release(tag)
