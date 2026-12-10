@@ -897,7 +897,14 @@ WINDOW_REMINDER_DOCUMENTS = (
 
 
 def window_reminder_texts() -> list[str]:
-    from custom_components.cave_heating.window_reminder import ASK, CLOSE, LAST, TITLE
+    from custom_components.cave_heating.window_reminder import (
+        ASK,
+        CLOSE,
+        LAST,
+        SNOOZE_TITLE,
+        STOP_TITLE,
+        TITLE,
+    )
 
     outside = ", and it is 3 °C outside"
     return [
@@ -910,6 +917,8 @@ def window_reminder_texts() -> list[str]:
         f"{CLOSE}",
         f"Bad: the thermostat noticed an open window at 07:12, 20 minutes ago{outside}. {ASK}",
         "Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.",
+        SNOOZE_TITLE,  # the buttons (work package 41)
+        STOP_TITLE,
     ]
 
 

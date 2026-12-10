@@ -23,6 +23,7 @@ from custom_components.cave_heating.logic import contact_of
 from custom_components.cave_heating.window_reminder import (
     AWAY_KEY,
     TITLE,
+    Button,
     Conditions,
     Message,
     OtherRoom,
@@ -97,6 +98,12 @@ class Home:
     def switch(self, on: bool) -> None:
         self.reminder.switch_on = on
         self.evaluate()
+
+    def press(self, action: str) -> bool:
+        """A button pressed on the phone (W12), then an evaluation, as the controller does."""
+        changed = self.reminder.press(action, self.now)
+        self.evaluate()
+        return changed
 
     def advance(self, delta: timedelta) -> None:
         """Move on by ``delta``, evaluating at every deadline on the way (the timer)."""
@@ -927,6 +934,219 @@ def test_a_damaged_state_file_loses_what_cannot_be_read_and_nothing_else() -> No
         "openings": {},
         "detected": {},
     }
+
+
+# --- W12: the buttons on the phone ----------------------------------------------------------------
+
+OPENING = str(int(START.timestamp()))
+SNOOZE = f"CAVE_HEATING_WINDOW_SNOOZE:bathroom|{OPENING}"
+STOP = f"CAVE_HEATING_WINDOW_STOP:bathroom|{OPENING}"
+SNOOZE_BUTTON = Button(SNOOZE, "Remind me in 15 min")
+STOP_BUTTON = Button(STOP, "Stop reminding")
+
+
+def buttons(home: Home, key: str = "window_bathroom") -> list[tuple[Button, ...]]:
+    """The buttons of each reminder pushed under ``key``."""
+    return [
+        message.buttons
+        for _at, message in home.messages
+        if message.key == key and message.message is not None and message.copy
+    ]
+
+
+def test_a_reminder_offers_both_buttons_and_the_last_only_remind_me_in_15_min() -> None:
+    home = opened(Home())
+    home.to(240)
+    assert home.minutes() == [20, 50, 80]
+    assert buttons(home) == [(SNOOZE_BUTTON, STOP_BUTTON)] * 2 + [(SNOOZE_BUTTON,)]
+
+
+def test_the_buttons_name_the_room_and_the_opening() -> None:
+    config = WindowReminderConfig(other_rooms=(MAIN_BATHROOM,))
+    home = opened(Home(BATHROOM, config=config), MAIN)
+    home.to(10)
+    opened(home)
+    home.to(40)
+    (main,) = buttons(home, "window_main_bathroom")
+    (bathroom,) = buttons(home, "window_bathroom")
+    later = str(int((START + timedelta(minutes=10)).timestamp()))
+    assert [button.action for button in main] == [
+        f"CAVE_HEATING_WINDOW_SNOOZE:main_bathroom|{OPENING}",
+        f"CAVE_HEATING_WINDOW_STOP:main_bathroom|{OPENING}",
+    ]
+    assert [button.action for button in bathroom] == [
+        f"CAVE_HEATING_WINDOW_SNOOZE:bathroom|{later}",
+        f"CAVE_HEATING_WINDOW_STOP:bathroom|{later}",
+    ]
+
+
+def test_no_buttons_on_a_detection_the_leaving_message_or_a_reminder_shown_again() -> None:
+    home = detection_home()
+    home.set(DETECTED, "on")
+    home.to(25)
+    assert len(home.pushed()) == 1
+    assert buttons(home) == [()]
+
+    home = opened(Home())
+    home.to(25)
+    home.change(away=True)
+    assert buttons(home, AWAY_KEY) == [()]
+    home.clear()
+    home.restart(timedelta(minutes=1), {BAD: "on"})
+    assert [message.buttons for _at, message in home.messages] == [()]
+
+
+def test_remind_me_in_15_min_brings_the_next_reminder_15_minutes_after_the_press() -> None:
+    home = opened(Home())
+    home.to(22)
+    assert home.press(SNOOZE)
+    home.to(36)
+    assert home.minutes() == [20]
+    home.to(240)
+    assert home.minutes() == [20, 37, 67], "15 after the press, then every 30, three in all"
+
+
+def test_remind_me_in_15_min_after_the_last_reminder_gives_one_more() -> None:
+    home = opened(Home())
+    home.to(100)
+    assert home.minutes() == [20, 50, 80]
+    assert home.press(SNOOZE)
+    home.to(240)
+    assert home.minutes() == [20, 50, 80, 115], "one more, and none after it"
+    assert home.pushed()[-1][1].endswith("This is the last reminder until it has been closed.")
+    assert buttons(home)[-1] == (SNOOZE_BUTTON,), "and it can be asked for again"
+
+
+def test_a_reminder_asked_for_waits_for_what_holds_it_back() -> None:
+    home = opened(Home())
+    home.to(22)
+    home.press(SNOOZE)
+    home.change(outdoor=16.0)
+    home.to(60)
+    assert home.minutes() == [20]
+    home.change(outdoor=10.0)
+    assert home.minutes() == [20, 60]
+
+
+def test_stop_reminding_sends_none_more_for_this_opening_and_the_next_opening_reminds() -> None:
+    home = opened(Home())
+    home.to(22)
+    assert home.press(STOP)
+    home.to(240)
+    assert home.minutes() == [20]
+    assert home.reminder.next_deadline(home.now) is None
+    home.set(BAD, "off")
+    assert home.removed() == [240], "closing removes its notification as before"
+    home.set(BAD, "on")
+    home.to(261)
+    assert home.minutes() == [20, 260]
+
+
+def test_the_later_press_wins() -> None:
+    home = opened(Home())
+    home.to(22)
+    home.press(STOP)
+    home.to(30)
+    home.press(SNOOZE)
+    home.to(46)
+    assert home.minutes() == [20, 45]
+    home.press(STOP)
+    home.to(240)
+    assert home.minutes() == [20, 45]
+
+
+def test_a_stopped_opening_is_still_named_when_leaving() -> None:
+    """The leaving message is not a reminder of the room (W6): nobody is left to close it."""
+    home = opened(Home())
+    home.to(22)
+    home.press(STOP)
+    home.change(away=True)
+    assert [text for _minutes, text in home.pushed(AWAY_KEY)] == [
+        "Nobody is home, and a window is open: Bad since 07:12."
+    ]
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "CAVE_COSTS_LATER:bathroom|2026-12",  # another integration's
+        "OPEN_GARAGE",  # another app's
+        "URI",
+        f"CAVE_HEATING_WINDOW_SNOOZE:living_room|{OPENING}",  # a room the reminder does not cover
+        f"CAVE_HEATING_WINDOW_SNOOZE:bathroom|{int(START.timestamp()) - 3600}",  # an older opening
+        f"CAVE_HEATING_WINDOW_OPEN:bathroom|{OPENING}",
+        f"CAVE_HEATING_WINDOW_SNOOZE:bathroom{OPENING}",
+        "CAVE_HEATING_WINDOW_SNOOZE:bathroom",
+        "",
+    ],
+)
+def test_another_action_or_an_ended_openings_changes_nothing(action: str) -> None:
+    home = opened(Home())
+    home.to(22)
+    assert not home.press(action)
+    home.to(240)
+    assert home.minutes() == [20, 50, 80]
+
+
+def test_a_press_after_the_closing_changes_nothing_and_not_the_next_opening() -> None:
+    home = opened(Home())
+    home.to(22)
+    home.set(BAD, "off")
+    assert not home.press(STOP)
+    assert not home.press(SNOOZE)
+    assert home.reminder.openings == {}
+    home.set(BAD, "on")
+    assert not home.press(STOP), "the next opening has a button of its own"
+    home.to(300)
+    assert home.minutes() == [20, 42, 72, 102]
+
+
+def test_remind_me_in_15_min_and_stop_reminding_are_kept_across_a_restart() -> None:
+    home = opened(Home())
+    home.to(22)
+    home.press(SNOOZE)
+    home.restart(timedelta(minutes=5), {BAD: "on"})
+    home.to(36)
+    assert home.minutes() == [20]
+    home.to(38)
+    assert home.minutes() == [20, 37]
+
+    home = opened(Home())
+    home.to(22)
+    home.press(STOP)
+    home.restart(timedelta(minutes=5), {BAD: "on"})
+    home.to(240)
+    assert home.minutes() == [20]
+    assert home.press(SNOOZE), "the opening, and so its buttons, outlive the restart"
+    home.to(256)
+    assert home.minutes() == [20, 255]
+
+    home = opened(Home())
+    home.to(100)
+    home.press(SNOOZE)  # after the last reminder: one more, at 115
+    home.restart(timedelta(minutes=5), {BAD: "on"})
+    home.to(240)
+    assert home.minutes() == [20, 50, 80, 115]
+
+
+def test_a_damaged_snooze_or_stop_in_the_state_file_counts_as_not_pressed() -> None:
+    home = Home()
+    due = (START + timedelta(minutes=20)).isoformat()
+    home.reminder.restore(
+        {
+            "openings": {
+                "bathroom": {
+                    "start": START.isoformat(),
+                    "due": due,
+                    "sent": 3,
+                    "snoozed": "yes",
+                    "stopped": 1,
+                }
+            }
+        }
+    )
+    opening = home.reminder.to_dict()["openings"]["bathroom"]
+    assert (opening["snoozed"], opening["stopped"]) == (False, False)
 
 
 # --- W11: it changes nothing ----------------------------------------------------------------------
