@@ -405,7 +405,7 @@ check "both runs said it in the journal" \
   equals 2 vm "sudo journalctl -u cave-update.service --since @${started_1} -o cat --no-pager | grep -c -F 'cave update: ${NOT_SET_UP}'"
 step "sudo ${PROVISION}" \
   vm "set -o pipefail; sudo ${PROVISION} 2>&1 | tee provision-button.log"
-check "the release file says ready at once, without waiting for the hourly check" \
+check "the release file says ready at once, without waiting for the next release check" \
   equals "ready: " release_button
 check "cave status says ready" contains '^Install button: +ready$' cave status
 check "the repair issue is gone" wait_until 90 5 no_repair_issue

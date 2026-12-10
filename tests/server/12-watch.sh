@@ -36,9 +36,9 @@ alert_delay() {
   echo $((arrived - incident_started))
 }
 
-# The runs of the watch since the incident started that found the lock held (the hourly release
-# check runs at :00 plus up to 5 minutes, and the part may span an hour's start): each is skipped,
-# and the incident's count goes on.
+# The runs of the watch since the incident started that found the lock held (a release check holds
+# it for seconds and is timed to miss the watch's runs, but one that starts late may still meet
+# one): each is skipped, and the incident's count goes on.
 skipped_runs() {
   vm "sudo journalctl -u cave-watch.service --since @${incident_started} --no-pager -o cat" |
     grep -c ' is at work: nothing to say until it has finished\.$' || true

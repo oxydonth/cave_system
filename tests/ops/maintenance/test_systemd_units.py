@@ -348,7 +348,7 @@ def test_provisioning_installs_and_enables_the_units(repo_root, stubs):
     assert "would run: systemctl enable --now cave-update-request.path" in done.stdout
     assert "would run: systemctl enable --now cave-release-check.timer" in done.stdout
     # A path unit stopped by systemd is started afresh, and Home Assistant shows the button at
-    # once, not after the first hourly check.
+    # once, not after the first scheduled release check.
     assert "would run: systemctl restart cave-update-request.path" in done.stdout
     assert "would run: systemctl start cave-release-check.service" in done.stdout
     assert not record.exists(), record.read_text()
