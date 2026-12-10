@@ -171,10 +171,9 @@ _LATE_REPORT = {
     **dict.fromkeys(SENSORS, NOT_A_THERMOSTAT),
 }
 _CLAMP = {
-    "TRV-ZBT": "its range, 5 to 30 °C, is the room's: no room target lies outside it",
-    "TRVZB": "its range, 4 to 35 °C, contains the room's 5 to 30 °C: no room target lies "
-    "outside it",
-    "BTH-RA": "its range, 5 to 30 °C, is the room's: no room target lies outside it",
+    "TRV-ZBT": "its range, 5 to 30 °C, is the default: the check needs a range narrower than it",
+    "TRVZB": "its range, 4 to 35 °C, is wider than the default: the check needs a narrower one",
+    "BTH-RA": "its range, 5 to 30 °C, is the default: the check needs a range narrower than it",
     **dict.fromkeys(SENSORS, NOT_A_THERMOSTAT),
 }
 _ROOMS = {
@@ -216,7 +215,7 @@ CAPABILITIES: Final[dict[str, Capability]] = {
         },
     ),
     "clamping_to_the_range": _only(
-        "A target outside the device's range is clamped to it, and compared as such",
+        "The room offers the device's range: a target beyond it is refused, its ends are sent",
         "Every thermostat",
         ("FRITZ-302",),
         _CLAMP,

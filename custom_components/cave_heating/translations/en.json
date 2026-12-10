@@ -429,6 +429,9 @@
     "reload_failed": {
       "message": "The applied heating.yaml cannot be used, so the previous configuration stays in effect: {errors}"
     },
+    "temperature_out_of_range": {
+      "message": "{temperature} °C is outside what the thermostats accept: from {min} to {max} °C, in steps of {step} °C."
+    },
     "unknown_thermostat": {
       "message": "{entity} is not a thermostat of any room in heating.yaml."
     }
@@ -474,7 +477,7 @@
         },
         "temperature": {
           "name": "Temperature",
-          "description": "The temperature to heat at. Default: the room's boost_temperature from heating.yaml."
+          "description": "The temperature to heat at, within what the room's thermostats accept (their range, as the room's climate entity shows it). Default: the room's boost_temperature from heating.yaml."
         }
       }
     },

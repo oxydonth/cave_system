@@ -78,11 +78,21 @@ async def past_start_window(home: FakeHome, freezer: FrozenDateTimeFactory) -> N
 async def test_target_is_rounded_half_up_to_the_thermostat_step(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
-    """A whole-degree thermostat gets 21.5 as 22 (half up); a half-degree one gets 21.5."""
+    """A whole-degree thermostat gets 21.5 as 22 (half up); a half-degree one gets 21.5.
+
+    Each is a room of its own: in one room the room's step is the coarser of the two (work
+    package 48), and both would get 22.
+    """
     whole = await home.thermostat("climate.whole", target=21.0, step=1.0)
     half = await home.thermostat("climate.half", target=21.0, step=0.5)
-    await start(home, "climate.whole", "climate.half")
+    await home.start(config(room("living_room", "climate.half"), room("bedroom", "climate.whole")))
     await set_comfort(hass, 21.5)
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_bedroom_comfort_temperature", "value": 21.5},
+        blocking=True,
+    )
     await home.advance(freezer, 3 * SEC)
     assert whole.commands == [heat(22.0)]
     assert half.commands == [heat(21.5)]

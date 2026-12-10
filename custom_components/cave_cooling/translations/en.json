@@ -115,6 +115,9 @@
     "not_a_cooled_room": {
       "message": "{entity_id} is not a cooled room of Cave Cooling."
     },
+    "temperature_out_of_range": {
+      "message": "{temperature} °C is outside what the air conditioner accepts: from {min} to {max} °C, in steps of {step} °C."
+    },
     "reload_failed": {
       "message": "The applied cooling.yaml is not valid; the running configuration stays: {errors}"
     }

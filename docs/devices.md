@@ -71,7 +71,8 @@ simulator and the real device that matter here are listed with it; the full list
 ### Every thermostat
 
 Discovery (entity IDs, range and step); a room target arriving on the thermostat's step (every
-model has 0.5 K, like the room) and, on the FRITZ!, clamped to its narrower 8 to 28 °C range; off
+model has 0.5 K, like the room) and, on the FRITZ!, the room offering only its narrower 8 to 28 °C
+range (concept 5.2: a target beyond it is refused, its ends are sent and compared as they are); off
 and back to heat, with the command forms of concept 5.5; confirmation by the
 device's report; an unanswered command resent three times, then `unresponsive` with a repair
 notice and retried every 30 minutes; a dial turned on the device becoming the room's override; a
