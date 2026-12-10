@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import storage
 from .const import DEVICE_ID, DOMAIN, STATE_STORAGE_KEY, SWITCH_STORAGE_KEY
+from .hiding import async_get_hider, async_unhide_all
 from .runtime import (
     ISSUE_FILE_INVALID,
     CaveGarageConfigEntry,
@@ -70,6 +71,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_INVALID)
     config = result.config
+    # The relay leaves Home Assistant's own dashboards while the door stands in for it, and
+    # comes back without a door (``hiding.py``).
+    hider = await async_get_hider(hass, DOMAIN)
+    hider.sync(() if config is None else (config.relay,))
+    entry.async_on_unload(hider.listen())
     switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
     if config is None or config.arrival is None:
         # No arrival rule (any more): a rule configured later starts off, as after the install
@@ -107,6 +113,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) 
     if unloaded:
         await runtime.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -> None:
+    """Show the relay in Home Assistant's own dashboards again."""
+    await async_unhide_all(hass, DOMAIN)
 
 
 def _remove_entities(hass: HomeAssistant, entry: CaveGarageConfigEntry, keep: set[str]) -> None:

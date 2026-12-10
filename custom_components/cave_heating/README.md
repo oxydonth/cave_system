@@ -226,6 +226,41 @@ home). Each room is a device in the area named like the room.
 | `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, 5 to 30 °C in 0.5 K steps; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
+**The radiator thermostats are hidden in Home Assistant's own dashboards** (concept section 5.2,
+work package 46). Each thermostat named under `trvs` gets `hidden_by` "integration" in Home
+Assistant's entity registry, so that the Climate page, the area views and the other dashboards
+Home Assistant generates show each room once, as `climate.cave_<room>`, and not also the
+thermostat under "Other devices" with a target of its own; a change made there would be taken
+for a turned dial. A hidden thermostat still works: the controller's commands reach it,
+`cave device-check`, `cave_heating.hold` and `cave_heating.release` take it, and a card that
+names it shows it. It is listed on its device's page and under **Settings**, **Devices &
+services**, **Entities** (with no filter that leaves hidden entities out).
+
+- Only a thermostat that is not hidden is hidden. One you hid yourself, or that its own
+  integration hid, is left as it is.
+- To see a thermostat there again, open it, its settings (the cog), and switch **Visible** on.
+  `cave_heating` remembers per registry entry what it decided, in `.storage/cave_heating.hidden`,
+  and never hides that thermostat again: yours stays shown, also after a restart, `./cave apply`,
+  and a time in which the file did not name it. There is no key in the file to turn the hiding
+  off; this is the switch, per thermostat.
+- A thermostat a valid file no longer names (a room removed, a thermostat moved out, or its
+  entity ID renamed) is shown again if `cave_heating` hid it and it is still hidden by an
+  integration, and that record is dropped, so that naming it again hides it again. Removing the
+  integration's entry under **Settings**, **Devices & services** shows every one it hid;
+  disabling the entry does not. An invalid file changes nothing.
+- A thermostat removed from Home Assistant for now (a Zigbee thermostat paired again, the
+  FRITZ! integration removed and added again) keeps its record: Home Assistant brings it back
+  with the same registry entry and the visibility it had, and `cave_heating` still knows whether
+  it hid it.
+- A thermostat without a unique ID is not in the entity registry and cannot be hidden; it is
+  left alone, with a line in the debug log. A thermostat named before it was paired is hidden
+  when its integration adds it, and one renamed to an entity ID the file names when it is
+  renamed.
+- If `.storage/cave_heating.hidden` cannot be read, the log says so with a warning and
+  `cave_heating` starts as without it: it hides what is visible and leaves the rest.
+- Its device gets no area, which would show it in the room's area beside the room, and the
+  device's other entities (battery, window detection) are not touched.
+
 ## Services
 
 | Service | Fields | Does |

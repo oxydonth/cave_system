@@ -10,6 +10,8 @@ and the bedroom's schedule on.
 from __future__ import annotations
 
 import pytest
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from tests.devices.rig import HOUR, MIN, SEC
 from tests.fritz_home.rig import (
@@ -139,6 +141,36 @@ async def test_a_boost_is_for_its_room_only(home: FritzHome) -> None:
     await home.advance(30 * MIN)
     assert home.at(BATHROOM) == (ECO, "eco", "eco")
     assert home.sent(BATHROOM) == [("target", ECO)]
+
+
+async def test_each_room_shows_once_and_its_hidden_thermostat_is_still_driven(
+    home: FritzHome,
+) -> None:
+    """Work package 46: the FRITZ! thermostats leave Home Assistant's own dashboards, where the
+    rooms stand in for them; the devices' other entities and their areas stay as they are."""
+    await home.start_home()
+    await home.settle()
+
+    entities = er.async_get(home.hass)
+    hidden = {e.entity_id: e.hidden_by for e in entities.entities.values() if e.hidden_by}
+    assert hidden == {room.thermostat: er.RegistryEntryHider.INTEGRATION for room in ROOMS}
+    devices = dr.async_get(home.hass)
+    for room in ROOMS:
+        thermostat = entities.async_get(room.thermostat)
+        assert thermostat is not None
+        assert thermostat.platform == "fritzbox"
+        assert thermostat.device_id is not None
+        device = devices.async_get(thermostat.device_id)
+        assert device is not None
+        assert device.area_id is None
+        # Its battery, window and other entities are there, and none of them is hidden.
+        assert len(er.async_entries_for_device(entities, thermostat.device_id)) > 1
+        assert room.climate not in hidden
+
+    home.mark_sent()
+    await home.call("cave_heating", "boost", entity_id=BATHROOM.climate)
+    await home.advance(5 * SEC)
+    assert home.sent_everywhere() == only({BATHROOM.id: [("target", BOOST)]})
 
 
 async def test_a_room_switched_off_and_on_again(home: FritzHome) -> None:
