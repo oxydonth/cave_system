@@ -196,6 +196,9 @@ INSIGHTS_RETRY: Final = timedelta(minutes=5)
 PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
 # After the pre-heat failed to say when it is due next, it is asked again this much later.
 PREHEAT_RETRY: Final = timedelta(minutes=5)
+# After the holiday failed, none of its moments, the calendar's read among them, is due again
+# before this long (concept section 5.11).
+HOLIDAY_RETRY: Final = timedelta(minutes=5)
 # Thermostat states in which a warm-up is no sample (concept section 5.9, P5, ``thermostat``).
 _PREHEAT_SPOILING: Final = frozenset(
     {Status.UNRESPONSIVE, Status.BLOCKED, Status.HELD, Status.UNAVAILABLE, Status.MISSING}
@@ -436,6 +439,7 @@ class HeatingRuntime:
         )
         self._calendar_due: datetime | None = None  # when the calendar is read next
         self._calendar_asking = False
+        self._holiday_retry: datetime | None = None  # after a failure, not before
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -1391,6 +1395,10 @@ class HeatingRuntime:
             self._step_holiday(now)
         except Exception:  # the holiday must not stop the rooms
             _LOGGER.exception("The holiday mode failed")
+            # Its moments may now lie in the past; the timer must not fire again at once.
+            self._holiday_retry = now + HOLIDAY_RETRY
+        else:
+            self._holiday_retry = None
         if self.preheat is not None:
             self.preheat.started = self._started
         for room in self.rooms.values():
@@ -1630,7 +1638,8 @@ class HeatingRuntime:
             and not self._calendar_asking
         ):
             moments.append(max(self._calendar_due, now + timedelta(seconds=1)))
-        return moments
+        retry = self._holiday_retry
+        return moments if retry is None else [max(moment, retry) for moment in moments]
 
     def _calendar_role(self, _state: State | None, now: datetime) -> None:
         """The holiday calendar changed (an event began or ended, or the next one changed): it

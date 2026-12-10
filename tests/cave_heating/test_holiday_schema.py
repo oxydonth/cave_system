@@ -54,12 +54,12 @@ def test_wait_after_end_from_0_to_24_hours(raw: object, wait: timedelta) -> None
     ("fields", "message"),
     [
         (
-            {"calendar": "sensor.holidays"},
+            {"calendar": "sensor.holidays", "title": "Holiday"},
             'Field "holiday.calendar": must be an entity of the domain calendar, but is '
             '"sensor.holidays".',
         ),
         (
-            {"calendar": "holidays"},
+            {"calendar": "holidays", "title": "Holiday"},
             'Field "holiday.calendar": must be an entity ID such as climate.living_room, but is '
             '"holidays".',
         ),
@@ -67,6 +67,18 @@ def test_wait_after_end_from_0_to_24_hours(raw: object, wait: timedelta) -> None
             {"title": "Holiday"},
             'Field "holiday.title": is the text a calendar event\'s title must contain, but no '
             "holiday.calendar is named: name the calendar, or remove the title.",
+        ),
+        (
+            {"calendar": "calendar.holidays"},
+            'Field "holiday.title": is needed with holiday.calendar: the text an event\'s title '
+            'must contain, such as "Holiday", so that not every event of the calendar is a '
+            "holiday.",
+        ),
+        (
+            {"calendar": "calendar.holidays", "title": None},
+            'Field "holiday.title": is needed with holiday.calendar: the text an event\'s title '
+            'must contain, such as "Holiday", so that not every event of the calendar is a '
+            "holiday.",
         ),
         (
             {"calendar": "calendar.holidays", "title": "  "},

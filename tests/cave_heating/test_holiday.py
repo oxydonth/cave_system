@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import itertools
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -419,14 +419,12 @@ def test_the_dashboards_holiday_wins_over_the_calendars() -> None:
     current = holiday.current(now)
     assert current is not None
     assert (current.source, current.phase) == (Source.DASHBOARD, Phase.WARMUP)
-    holiday.step(now, home=True)  # someone home ends the dashboard's warm-up
-    current = holiday.current(now)
-    assert current is not None
-    assert (current.source, current.phase, current.span.end) == (
-        Source.CALENDAR,
-        Phase.HOLIDAY,
-        later_end,
-    )
+    holiday.step(now, home=True)  # someone home ends every holiday in effect (H5)
+    assert not holiday.armed
+    assert holiday.done == {Span(START, later_end)}
+    for later in (now + timedelta(hours=3), later_end - timedelta(hours=1), later_end):
+        assert holiday.step(later, home=False) == []
+        assert holiday.current(later) is None, "the calendar's holiday under it does not take over"
 
 
 def test_a_calendar_holiday_ended_by_someone_home_does_not_come_back_at_the_next_read() -> None:
@@ -472,6 +470,52 @@ def test_another_calendar_or_title_forgets_what_was_read() -> None:
     assert not holiday.done
 
 
+# --- Changes of the clocks to and from summer time (H10) ---------------------------------------
+
+UTC_ZONE = ZoneInfo("UTC")
+
+
+def _over_the_change(source: str, end: str, config: HolidayConfig) -> Holiday:
+    """A holiday from ten days before ``end`` to midnight before ``end``, from either source."""
+    holiday = Holiday(config, ZONE)
+    first = (date.fromisoformat(end) - timedelta(days=10)).isoformat()
+    if source == "dashboard":
+        holiday.set_start(datetime.fromisoformat(first).replace(tzinfo=ZONE))
+        holiday.set_end(datetime.fromisoformat(end).replace(tzinfo=ZONE))
+        holiday.arm(True, datetime.fromisoformat(first).replace(tzinfo=ZONE) - timedelta(days=1))
+    else:
+        events = [{"summary": "Holiday", "start": first, "end": end}]
+        holiday.read(calendar_spans(events, "Holiday", ZONE), START)
+    return holiday
+
+
+@pytest.mark.parametrize("source", ["dashboard", "calendar"])
+def test_the_lead_is_real_hours_across_the_change_to_summer_time(source: str) -> None:
+    """The clocks go from 02:00 to 03:00 on 31 March 2030. A holiday that ends at midnight before
+    1 April, with a lead of 24 hours, warms up from 23:00 on 30 March: 24 real hours, not 23."""
+    holiday = _over_the_change(source, "2030-04-01", HolidayConfig(calendar="calendar.holidays"))
+    holiday.warmup_lead = timedelta(hours=24)
+    begins = datetime(2030, 3, 30, 22, 0, tzinfo=UTC_ZONE)  # 23:00 local, winter time
+    assert holiday.target(begins - MIN) == HOLIDAY
+    assert holiday.target(begins) == WARMUP
+    end = datetime(2030, 4, 1, tzinfo=ZONE)
+    assert end.timestamp() - begins.timestamp() == 24 * 3600
+
+
+@pytest.mark.parametrize("source", ["dashboard", "calendar"])
+def test_the_wait_is_real_hours_across_the_change_to_winter_time(source: str) -> None:
+    """The clocks go from 03:00 back to 02:00 on 27 October 2030. A holiday that ends at midnight
+    before 27 October, waiting 4 hours, is over at 03:00 winter time: 4 real hours, not 5."""
+    config = HolidayConfig(calendar="calendar.holidays", wait_after_end=timedelta(hours=4))
+    holiday = _over_the_change(source, "2030-10-27", config)
+    over = datetime(2030, 10, 27, 2, 0, tzinfo=UTC_ZONE)  # 03:00 local, winter time
+    assert holiday.target(over - MIN) == WARMUP
+    assert holiday.target(over) is None
+    assert holiday.step(over, home=False) == []
+    end = datetime(2030, 10, 27, tzinfo=ZONE)
+    assert over.timestamp() - end.timestamp() == 4 * 3600
+
+
 # --- The calendar's events (H1) ---------------------------------------------------------------
 
 
@@ -506,6 +550,26 @@ def test_the_title_filters_case_ignored_and_overlapping_or_touching_events_merge
         Span(datetime(2030, 3, 1, tzinfo=ZONE), datetime(2030, 3, 2, tzinfo=ZONE)),
     )
     assert calendar_spans("no list", None, ZONE) == ()
+
+
+@pytest.mark.parametrize("home", [True, False])
+def test_a_merged_holiday_keeps_its_end_and_what_was_told_when_its_first_event_drops_out(
+    home: bool,
+) -> None:
+    """Two events that touch are one holiday (H1). A later read, from ``wait_after_end`` ago, no
+    longer holds the first; the holiday is known by its end, so one ended by someone home stays
+    ended, and a warm-up told is not told again."""
+    first = {"summary": "Holiday", "start": START.isoformat(), "end": "2030-01-15T00:00:00+01:00"}
+    second = {"summary": "Holiday", "start": "2030-01-15T00:00:00+01:00", "end": END.isoformat()}
+    holiday = Holiday(HolidayConfig(calendar="calendar.holidays", title="Holiday"), ZONE)
+    holiday.read(calendar_spans([first, second], "Holiday", ZONE), START - timedelta(days=1))
+    assert holiday.spans == (Span(START, END),)
+    assert len(holiday.step(WARMUP_FROM, home)) == 1
+    later = WARMUP_FROM + timedelta(hours=1)
+    holiday.read(calendar_spans([second], "Holiday", ZONE), later)
+    assert holiday.spans == (Span(datetime(2030, 1, 15, tzinfo=ZONE), END),)
+    assert holiday.step(later, home=False) == [], "told once"
+    assert holiday.target(later) == (None if home else WARMUP)
 
 
 # --- Changes on the dashboard (H9) ------------------------------------------------------------

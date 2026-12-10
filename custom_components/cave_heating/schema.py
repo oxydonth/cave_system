@@ -1086,6 +1086,12 @@ def _holiday(err: _Collector, value: object) -> HolidayConfig | None:
             )
         else:
             values["title"] = raw.strip()
+    elif data.get("calendar") is not None:
+        err.add(
+            "holiday.title",
+            "is needed with holiday.calendar: the text an event's title must contain, such as "
+            '"Holiday", so that not every event of the calendar is a holiday',
+        )
     if "wait_after_end" in data:
         wait = _duration(err, "holiday.wait_after_end", data["wait_after_end"], positive=False)
         if wait is not None and wait > WAIT_MOST:

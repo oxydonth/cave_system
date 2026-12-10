@@ -123,8 +123,8 @@ timing: {}                      # optional; see below
 | `window_reminder.other_rooms` | none | Rooms without a thermostat that get reminders and nothing else, each with `id` (as a room's, distinct from every room's and from each other's), `name` (for the messages) and `windows` (one entity or a list of `binary_sensor` or `input_boolean` entities named nowhere else in the file). |
 | `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder. |
 | `holiday` | none | Holiday mode (below): a holiday set on the dashboard or in a calendar holds every room low, and warms every room high before its end. Without it none of its entities exists, and every room does what it did before. `{}` takes every default. Its keys: |
-| `holiday.calendar` | none | A `calendar` entity whose events are holidays. |
-| `holiday.title` | none | Only with `calendar`: a text an event's title must contain, case ignored, to be a holiday. Without it every event of the calendar is one. |
+| `holiday.calendar` | none | A `calendar` entity whose events are holidays. Needs `title`. |
+| `holiday.title` | none | Required with `calendar`, not allowed without it: a text an event's title must contain, case ignored, to be a holiday, so that not every event of the calendar is one. |
 | `holiday.wait_after_end` | `"02:00:00"` | How long after a holiday's end its warm-up waits for someone to come home; 0 to 24 hours. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
@@ -207,7 +207,7 @@ home). Each room is a device in the area named like the room.
 | `switch.cave_preheat` | Only while `preheat` is configured. On: a room that has learnt is warmed before its comfort period. Off: the rooms go on learning and their pre-heat sensors show when it would have started, and nothing starts early. Kept across restarts; off the first time it appears. Named "Pre-heat" ("Vorheizen"). |
 | `sensor.cave_<room>_preheat` | Only while `preheat` is configured, for a room that takes part. `learning`, `doubtful`, `waiting`, `planned`, `preheating` or `off`, with the attributes listed below under "The learning pre-heat". Named "Pre-heat" ("Vorheizen"). |
 | `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder and no leaving message. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
-| `switch.cave_holiday` | Only while `holiday` is configured, as the seven below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
+| `switch.cave_holiday` | Only while `holiday` is configured, as the eight below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
 | `datetime.cave_holiday_start`, `datetime.cave_holiday_end` | The dashboard's holiday, in local time; unknown until set. While `switch.cave_holiday` is on, a date that puts the end before the start is refused. Named "Holiday start" and "Holiday end" ("Urlaubsbeginn", "Urlaubsende"). |
 | `number.cave_holiday_temperature` | Every room's target during a holiday; 8 °C at first. Named "Holiday temperature" ("Urlaubstemperatur"). |
 | `switch.cave_holiday_warmup` | On: a holiday ends with the warm-up for the return. On the first time it appears. Named "Warm-up before the return" ("Aufheizen vor der Rückkehr"). |
@@ -584,8 +584,10 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 
 - **Two sources** (H1, H4). On the dashboard, the two dates and `switch.cave_holiday`. From a
   calendar, with `holiday.calendar`: every event whose title contains `holiday.title`, case
-  ignored, or every event without a title set; events that overlap or touch are one holiday, and
-  an all-day event runs from midnight to midnight. The calendar is read at the start, after a
+  ignored; events that overlap or touch are one holiday, and an all-day event runs from midnight
+  to midnight. An all-day event ends at the midnight after its last day, so its warm-up begins
+  the lead before that midnight, in the evening of its last day: for the day of the return use a
+  timed event that ends when you arrive, or set the end on the dashboard. The calendar is read at the start, after a
   reload, whenever its entity writes its state and every 15 minutes, 60 days ahead; a read that
   fails changes nothing. When both are in effect, the dashboard's wins.
 - **The holiday** (H2). From its start every room is at `number.cave_holiday_temperature`, preset
@@ -598,10 +600,14 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   Each thermostat gets the target clamped to its own maximum: a FRITZ!Smart Thermo 302 heats to at
   most 28 °C.
 - **The end** (H5). Someone home during the warm-up (`binary_sensor.cave_home_occupied` on) ends
-  the holiday at once, and the rooms follow their schedule again; someone home before the warm-up
-  ends nothing. Without `presence` the warm-up lasts until `wait_after_end` after the end.
+  every holiday in effect at once, also a longer one from the calendar under the dashboard's, and
+  the rooms follow their schedule again; someone home before the warm-up ends nothing. One reading
+  of "home" is enough, and the holiday stays ended when it changes back: a presence entity that is
+  unavailable for longer than `presence_unavailable_grace` counts as home, so a phone or router
+  that drops out during the warm-up ends the holiday as a return would. Without `presence` nobody
+  is ever known to be home, and the warm-up runs until `wait_after_end` after the end.
   `button.cave_end_holiday` ends a holiday at once. The dashboard's holiday turns its switch off
-  when it ends; one from the calendar that was ended early stays ended unless its dates change in
+  when it ends; one from the calendar that was ended early stays ended unless its end changes in
   the calendar.
 - **Refused** (H9): switching the holiday on without both dates, with the end not after the
   start, or with an end already past; while it is on, a date that puts the end before the start.

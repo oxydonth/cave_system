@@ -12,6 +12,7 @@ diagnostics. Every date is synthetic, in 2030, in Europe/Berlin.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -27,10 +28,18 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockModule, MockPlatform, mock_integration, mock_platform
+from pytest_homeassistant.common import (
+    MockModule,
+    MockPlatform,
+    async_fire_time_changed_exact,
+    mock_integration,
+    mock_platform,
+)
 
+from custom_components.cave_heating import runtime as runtime_module
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
+from custom_components.cave_heating.holiday import Holiday
 from custom_components.cave_heating.runtime import HOLIDAY_ENTITIES
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 from tools.render_dashboard import DASHBOARD_URL, ROOMS_PATH
@@ -104,6 +113,7 @@ class FakeCalendar(CalendarEntity):
         self.entity_id = CALENDAR
         self.events: list[CalendarEvent] = []
         self.fail = False
+        self.hang = False  # the answer never comes
         self.asked: list[tuple[datetime, datetime]] = []
 
     @property
@@ -119,6 +129,8 @@ class FakeCalendar(CalendarEntity):
         self.asked.append((start_date, end_date))
         if self.fail:
             raise HomeAssistantError("the calendar's server does not answer")
+        if self.hang:
+            await asyncio.Event().wait()
         return [
             event
             for event in self.events
@@ -528,7 +540,7 @@ async def test_an_all_day_event_runs_from_midnight_to_midnight(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     await add_calendar(hass, event(START.date(), END.date() + timedelta(days=1)))
-    await started(home, heating({"calendar": CALENDAR}))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     attributes = home.state(SENSOR).attributes
     assert dt_util.parse_datetime(attributes["start"]) == datetime(2030, 1, 9, tzinfo=ZONE)
     assert dt_util.parse_datetime(attributes["end"]) == datetime(2030, 1, 12, tzinfo=ZONE)
@@ -538,7 +550,7 @@ async def test_a_changed_calendar_is_read_again_and_a_failing_one_changes_nothin
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     calendar = await add_calendar(hass, event(START, END))
-    await started(home, heating({"calendar": CALENDAR}))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, START + timedelta(hours=1))
     assert why(home)[2] == "holiday"
@@ -555,9 +567,58 @@ async def test_a_changed_calendar_is_read_again_and_a_failing_one_changes_nothin
     calendar.fail = True
     asked = len(calendar.asked)
     await home.advance(freezer, timedelta(hours=1))
-    assert len(calendar.asked) > asked
+    assert len(calendar.asked) >= asked + 4, "every 15 minutes, also after a failing read"
     assert why(home)[2] == "holiday", "what was last read stands"
     assert dt_util.parse_datetime(home.state(SENSOR).attributes["end"]) == END
+
+    calendar.fail = False
+    calendar.events = [event(START, earlier)]
+    await home.advance(freezer, timedelta(minutes=16))
+    assert dt_util.parse_datetime(home.state(SENSOR).attributes["end"]) == earlier, "read again"
+
+
+def calendar_reads() -> list[asyncio.Task[Any]]:
+    """The controller's reads of the holiday calendar, still running."""
+    return [
+        task
+        for task in asyncio.all_tasks()
+        if task.get_name().startswith(f"{DOMAIN} holiday calendar") and not task.done()
+    ]
+
+
+async def tick(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delta: timedelta) -> None:
+    """Move the clock by hand: ``home.advance`` would wait for every task, an unanswered read
+    too, so that without the timeout the test would hang instead of failing."""
+    freezer.tick(delta)
+    async_fire_time_changed_exact(hass)
+    for _ in range(50):
+        await asyncio.sleep(0)
+
+
+async def test_a_calendar_that_does_not_answer_in_time_changes_nothing_and_is_read_again(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """H1: an answer that takes longer than 10 seconds is not waited for, what was last read
+    stands, and the reads go on."""
+    calendar = await add_calendar(hass, event(START, END))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
+    home.set(PHONE, "not_home")
+    await advance_to(home, freezer, START + timedelta(hours=1))
+    earlier = END - timedelta(days=1)
+    calendar.hang = True
+    calendar.change(event(START, earlier))  # read at once; the answer never comes
+    await tick(hass, freezer, timedelta(0))
+    assert calendar_reads(), "the calendar is being read"
+    assert runtime_module.CALENDAR_TIMEOUT == 10.0
+    await tick(hass, freezer, timedelta(seconds=9))
+    assert calendar_reads(), "still waiting after nine seconds"
+    await tick(hass, freezer, timedelta(seconds=2))
+    assert not calendar_reads(), "given up after ten seconds"
+    assert dt_util.parse_datetime(home.state(SENSOR).attributes["end"]) == END
+    assert why(home)[2] == "holiday"
+    calendar.hang = False
+    await home.advance(freezer, timedelta(minutes=16))
+    assert dt_util.parse_datetime(home.state(SENSOR).attributes["end"]) == earlier
 
 
 async def test_the_dashboards_holiday_wins_over_the_calendars(
@@ -565,7 +626,7 @@ async def test_the_dashboards_holiday_wins_over_the_calendars(
 ) -> None:
     """H4: both in effect, the dashboard's end decides when the warm-up begins."""
     await add_calendar(hass, event(START, END))
-    await started(home, heating({"calendar": CALENDAR}))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     later = END + timedelta(days=1)
     await set_holiday(hass, START, later)
     home.set(PHONE, "not_home")
@@ -576,10 +637,33 @@ async def test_the_dashboards_holiday_wins_over_the_calendars(
     assert why(home)[2] == "warmup"
 
 
+async def test_someone_home_in_the_dashboards_warmup_ends_a_longer_calendar_holiday_too(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """H5: the calendar's holiday lasts two days longer than the dashboard's. Someone home in
+    the dashboard's warm-up ends both: the rooms follow their schedule, also 3 hours later."""
+    await add_calendar(hass, event(START, END + timedelta(days=2)))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
+    await set_holiday(hass)
+    home.set(PHONE, "not_home")
+    await advance_to(home, freezer, WARMUP_FROM + timedelta(minutes=30))
+    assert why(home) == (26.0, "boost", "warmup")
+    assert home.state(SENSOR).attributes["source"] == "dashboard"
+    home.set(PHONE, "home")
+    await home.settle()
+    assert why(home) == (21.0, "comfort", "comfort")
+    assert home.state(SWITCH).state == "off"
+    await home.advance(freezer, timedelta(hours=3))
+    assert why(home) == (21.0, "comfort", "comfort"), "the calendar's holiday did not take over"
+    assert targets(home) == (21.0, 21.0)
+    assert home.state(SENSOR).state == "off"
+    assert notes.told() == [TOLD]
+
+
 async def test_a_missing_calendar_is_a_repair_issue_and_the_dashboard_still_works(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
-    await started(home, heating({"calendar": CALENDAR}))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, f"missing_calendar_{CALENDAR}")
     assert issue is not None
     assert issue.translation_key == "missing_calendar"
@@ -679,6 +763,54 @@ async def test_what_is_set_is_kept_across_a_restart_and_forgotten_with_the_block
     await home.reload(heating())
     assert (home.state(SWITCH).state, home.state(WARMUP).state) == ("off", "on")
     assert float(home.state("number.cave_holiday_temperature").state) == 8
+
+
+async def test_an_applied_file_that_cannot_be_read_at_a_start_forgets_no_holiday(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """H8: what the state file holds of the holiday waits, also across a further restart, until a
+    valid file says whether it is wanted."""
+    await started(home)
+    await set_holiday(hass)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_add_executor_job(home.write_applied, "not: [valid")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (state := hass.states.get(SWITCH)) is None or state.state == "unavailable"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    stored = hass_storage[STORAGE_KEY]["data"]["holiday"]
+    assert stored["armed"] is True
+
+    await hass.async_add_executor_job(home.write_applied, heating())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert home.state(SWITCH).state == "on"
+    assert dt_util.parse_datetime(home.state(TO).state) == END
+
+
+async def test_a_failing_holiday_is_tried_again_after_5_minutes_not_every_second(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A holiday that fails holds its moments back, the calendar's read among them, as the
+    insights do; the rooms go on."""
+    calendar = await add_calendar(hass, event(START, END))
+    await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
+    tried: list[datetime] = []
+
+    def failing(_self: Holiday, now: datetime, _home: bool | None) -> list[Any]:
+        tried.append(now)
+        raise RuntimeError("the holiday is broken")
+
+    monkeypatch.setattr(Holiday, "step", failing)
+    calendar.change(event(START, END - timedelta(days=1)))  # a read is due now
+    await home.settle()
+    await home.advance(freezer, timedelta(minutes=10))
+    assert 1 <= len(tried) <= 6
+    assert why(home)[2] == "comfort"
 
 
 async def test_the_diagnostics_redact_the_holidays_moments(

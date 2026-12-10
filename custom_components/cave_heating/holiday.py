@@ -1,4 +1,4 @@
-"""Holiday mode: rules H1 to H10 of concept section 5.11.
+"""Holiday mode: rules H1 to H11 of concept section 5.11.
 
 Pure logic without Home Assistant, as ``logic.py``, ``summer.py`` and ``window_reminder.py``:
 every function takes the time as an argument, so the tests drive simulated time, clock jumps
@@ -12,7 +12,13 @@ tells through ``script.cave_notify``.
   (H1). When both are in effect, the dashboard's wins (H4).
 * A holiday's phase (:class:`Phase`) follows from the time alone: planned before its start, the
   holiday temperature from its start, the warm-up from its end less the lead until its end plus
-  ``wait_after_end``, then over (H2, H3); someone home during the warm-up ends it (H5).
+  ``wait_after_end``, then over (H2, H3); someone home during the warm-up ends every holiday in
+  effect (H5).
+* Every moment is kept in UTC, so that the lead and the wait are real hours also across a change
+  of the clocks to or from summer time (H10).
+* A holiday is known by its end, the return: one from the calendar that was ended early, or whose
+  warm-up was told, stays so while its end stays, also when the calendar's answer no longer holds
+  an event merged into its start (H5, H7).
 
 It never changes the home mode or a room's state: all it gives is a target for rows 4a and 4b.
 """
@@ -21,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
@@ -90,10 +96,15 @@ class Source(StrEnum):
 
 @dataclass(frozen=True, slots=True, order=True)
 class Span:
-    """A holiday's start and end."""
+    """A holiday's start and end, both kept in UTC (H10)."""
 
     start: datetime
     end: datetime
+
+    def __post_init__(self) -> None:
+        """Hours added to either are real hours, also across a change of the clocks."""
+        object.__setattr__(self, "start", self.start.astimezone(UTC))
+        object.__setattr__(self, "end", self.end.astimezone(UTC))
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,18 +126,23 @@ class Refused(Exception):
         self.placeholders = placeholders
 
 
+def utc(value: datetime, zone: tzinfo) -> datetime:
+    """A moment in UTC; one without a zone is local time. Hours added to or taken from it are
+    real hours, also across a change of the clocks (H10)."""
+    return (value if value.tzinfo is not None else value.replace(tzinfo=zone)).astimezone(UTC)
+
+
 def moment(value: object, zone: tzinfo) -> datetime | None:
-    """A calendar event's start or end as ``calendar.get_events`` gives it: a date
+    """A calendar event's start or end as ``calendar.get_events`` gives it, in UTC: a date
     (``YYYY-MM-DD``, an all-day event: local midnight) or a date and time with its offset."""
     if not isinstance(value, str):
         return None
     try:
         if len(value) == len("YYYY-MM-DD"):
-            return datetime.combine(date.fromisoformat(value), time(), zone)
-        parsed = datetime.fromisoformat(value)
+            return utc(datetime.combine(date.fromisoformat(value), time()), zone)
+        return utc(datetime.fromisoformat(value), zone)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=zone)
 
 
 def calendar_spans(events: object, title: str | None, zone: tzinfo) -> tuple[Span, ...]:
@@ -164,7 +180,7 @@ def _aware(value: object) -> datetime | None:
         return None
     if parsed.tzinfo is None or not _YEARS[0] <= parsed.year <= _YEARS[1]:
         return None
-    return parsed
+    return parsed.astimezone(UTC)
 
 
 def _spans(data: object) -> list[Span]:
@@ -175,6 +191,11 @@ def _spans(data: object) -> list[Span]:
             if start is not None and end is not None and start < end:
                 result.append(Span(start, end))
     return result
+
+
+def _known(span: Span, spans: set[Span] | tuple[Span, ...]) -> bool:
+    """Whether ``spans`` holds the holiday of ``span``: one with the same end, the return."""
+    return any(item.end == span.end for item in spans)
 
 
 def _temperature(value: object, default: float) -> float:
@@ -245,7 +266,7 @@ class Holiday:
         if (span := self.dashboard()) is not None:
             yield span, Source.DASHBOARD
         for span in self.spans:
-            if span not in self.done:
+            if not _known(span, self.done):
                 yield span, Source.CALENDAR
 
     def current(self, now: datetime) -> Effective | None:
@@ -292,27 +313,30 @@ class Holiday:
         nobody is, None in a home without presence, where nobody is ever known to come home.
 
         The dashboard's holiday that is over switches itself off. A warm-up seen for the first
-        time is told once (H7); someone home during it ends the holiday at once (H5).
+        time is told once (H7); someone home during it ends every holiday in effect at once, as
+        the end button does, so that a longer one from the calendar under it does not take over
+        with someone home (H5).
         """
         self._forget(now)
         notes: list[Notification] = []
         dashboard = self.dashboard()
         if dashboard is not None and now >= self.over_at(dashboard):
             self.armed = False
-        while (current := self.current(now)) is not None and current.phase is Phase.WARMUP:
-            if current.span not in self.told:
-                self.told.add(current.span)
-                notes.append(self._warmup_note(current.span, home))
-            if not home:
-                break
-            self._end(current)
+        current = self.current(now)
+        if current is None or current.phase is not Phase.WARMUP:
+            return notes
+        if not _known(current.span, self.told):
+            self.told.add(current.span)
+            notes.append(self._warmup_note(current.span, home))
+        if home:
+            self.end_now(now)
         return notes
 
     def read(self, spans: tuple[Span, ...], now: datetime) -> None:
         """H1: the calendar's holidays as just read. One first seen after its end is in the past
         and does nothing: it counts as ended (H9)."""
         known = set(self.spans)
-        self.done |= {span for span in spans if span not in known and span.end <= now}
+        self.done |= {span for span in spans if not _known(span, known) and span.end <= now}
         self.spans = spans
 
     def end_now(self, now: datetime) -> bool:
@@ -373,6 +397,7 @@ class Holiday:
     def set_start(self, value: datetime) -> None:
         """``datetime.cave_holiday_start``: refused while the switch is on and it is not before
         the end."""
+        value = utc(value, self.zone)
         if self.armed and self.end is not None and value >= self.end:
             raise Refused(
                 "holiday_end_before_start", start=self.stamp(value), end=self.stamp(self.end)
@@ -382,6 +407,7 @@ class Holiday:
     def set_end(self, value: datetime) -> None:
         """``datetime.cave_holiday_end``: refused while the switch is on and it is not after the
         start."""
+        value = utc(value, self.zone)
         if self.armed and self.start is not None and value <= self.start:
             raise Refused(
                 "holiday_end_before_start", start=self.stamp(self.start), end=self.stamp(value)
