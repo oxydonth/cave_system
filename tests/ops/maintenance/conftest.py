@@ -175,6 +175,11 @@ class FakeStack:
     """Services that mount no state directory."""
     uninspectable: set[str] = field(default_factory=set)
     containers: dict[str, FakeContainer] = field(default_factory=dict)
+    extra: list[tuple[str, FakeContainer]] = field(default_factory=list)
+    """More containers of a service, beside its one in ``containers`` (a service scaled up by
+    hand, or a container left behind): ``ps`` and ``inspect`` show them; ``down`` removes them."""
+    unhashed: set[str] = field(default_factory=set)
+    """Services that ``config --hash`` leaves out."""
     created: int = 0
     running: str | None = None
     unhealthy: set[str] = field(default_factory=set)
@@ -298,7 +303,7 @@ class FakeStack:
         """``docker inspect <container>...``: Docker's JSON for the containers named."""
         found = []
         for wanted in args[2:]:
-            for service, container in self.containers.items():
+            for service, container in [*self.containers.items(), *self.extra]:
                 if container.id == wanted:
                     found.append(
                         {
@@ -355,7 +360,11 @@ class FakeStack:
             assert project == "cave", project
             assert not env.get("COMPOSE_FILE"), env
             config = self.config_of(directory)["services"]
-            lines = [f"{service} {_hash(config[service])}" for service in SERVICES]
+            lines = [
+                f"{service} {_hash(config[service])}"
+                for service in SERVICES
+                if service not in self.unhashed
+            ]
             return Result(args, 0, "\n".join(lines) + "\n")
         if command == "config" and project != "cave":
             # The update's check of the release's Compose files (not recorded in ``ops``).
@@ -386,6 +395,14 @@ class FakeStack:
                     "Service": service,
                     "State": "running" if up else "exited",
                     "Health": health if up else "",
+                }
+                lines.append(json.dumps(item))
+            for service, container in self.extra:
+                item = {
+                    "ID": container.id,
+                    "Service": service,
+                    "State": "running" if container.up else "exited",
+                    "Health": "healthy" if container.up else "",
                 }
                 lines.append(json.dumps(item))
             return Result(args, 0, "\n".join(lines) + "\n")
@@ -442,6 +459,7 @@ class FakeStack:
         if op == "down":
             self.running = None
             self.containers.clear()
+            self.extra.clear()
             self.ha.down = True
         elif op == "stop":
             assert named, "the fake stops named services only"

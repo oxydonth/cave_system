@@ -51,7 +51,11 @@ Conservative whenever it cannot be sure:
   of its own that runs and carries Compose's hash label; an image that cannot be inspected; a
   service to restart that mounts a path that is neither in the checkout nor a state entry or a
   record of the commands (``_server.NOT_STATE``) that exists, or whose restart would leave the
-  snapshot nothing to copy; or anything else that cannot be found out.
+  snapshot nothing to copy; or anything else that cannot be found out. A read-only bind mount
+  of a host path that is apart from the checkout and the state directory (neither in, nor at,
+  nor above either, its links followed), such as ``/run/dbus`` of ``compose.bluetooth.yaml``,
+  does not count: no snapshot holds it, of some services or of the whole stack, and the
+  service cannot write into it.
 
 The snapshot then copies the state entries that the restarted services mount; with the whole
 stack, every state entry as before; with nothing to restart, none is taken (``update``).
@@ -263,12 +267,45 @@ def _a_record(path: str) -> bool:
     return len(parts) >= 2 and parts[0] == ".cave" and parts[1] in _server.NOT_STATE
 
 
-def unaccounted(definition: Any, data: Path, present: Iterable[str]) -> list[str]:
+def _apart(source: str, directories: tuple[str, ...]) -> bool:
+    """Whether the absolute path ``source`` is none of ``directories``, lies below none of them
+    and contains none of them, as written (normalised) and with its links resolved."""
+    if not source.startswith("/"):
+        return False
+    for candidate in (_normal(source), os.path.realpath(source)):
+        above = candidate.rstrip("/") + "/"
+        for directory in directories:
+            if (
+                candidate == directory
+                or candidate.startswith(directory.rstrip("/") + "/")
+                or directory.startswith(above)
+            ):
+                return False
+    return True
+
+
+def read_only_from_outside(volume: Any, data: Path, checkout: Path) -> bool:
+    """Whether ``volume`` is a read-only bind mount of a host path that neither lies in, nor is,
+    nor contains the checkout or ``CAVE_DATA`` (``/run/dbus`` of ``compose.bluetooth.yaml``).
+    No snapshot holds such a path, of some services or of the whole stack, and the service
+    cannot write into it, so it does not decide what the snapshot copies. A link is followed."""
+    if not isinstance(volume, dict) or volume.get("type") != "bind":
+        return False
+    if volume.get("read_only") is not True:
+        return False
+    source = str(volume.get("source", ""))
+    if source == CHECKOUT or source.startswith(CHECKOUT + "/"):
+        return False
+    return _apart(source, _spellings(data) + _spellings(checkout))
+
+
+def unaccounted(definition: Any, data: Path, present: Iterable[str], checkout: Path) -> list[str]:
     """What a service's definition mounts or names that a snapshot of its state entries would
     not account for: a path of ``CAVE_DATA`` that is no state entry that exists (nor lies at,
     below or above one) and no record of the commands, and the source of a bind mount that is
-    neither in the checkout nor in ``CAVE_DATA``; also a mount of a kind other than a bind, a
-    named volume or a tmpfs."""
+    neither in the checkout nor in ``CAVE_DATA``, unless it is read-only and apart from both
+    (``read_only_from_outside``); also a mount of a kind other than a bind, a named volume or a
+    tmpfs. ``checkout`` is the home's checkout."""
     listed = list(present)
     found = [
         f"{CHECKOUT_DATA}/{path}" if path else CHECKOUT_DATA
@@ -282,9 +319,10 @@ def unaccounted(definition: Any, data: Path, present: Iterable[str]) -> list[str
         if kind in ("volume", "tmpfs"):
             continue
         source = str(volume.get("source", "")) if isinstance(volume, dict) else str(volume)
+        in_checkout = source == CHECKOUT or source.startswith(CHECKOUT + "/")
         if kind != "bind":
             found.append(f"{source} ({kind or 'a mount of no known kind'})")
-        elif source == CHECKOUT or source.startswith(CHECKOUT + "/"):
+        elif in_checkout or read_only_from_outside(volume, data, checkout):
             continue
         elif _below(source, directories, resolve=True) is None:
             found.append(source)
@@ -529,7 +567,10 @@ def _close(ctx: Context, comparison: _Comparison) -> Plan:
     # Some services: the snapshot copies their state entries alone, so each of them must mount
     # nothing that it would not account for.
     for name in ordered:
-        loose = unaccounted(old[name], data, present) + unaccounted(new[name], data, present)
+        root = ctx.paths.root
+        loose = unaccounted(old[name], data, present, root) + unaccounted(
+            new[name], data, present, root
+        )
         if loose:
             return whole(
                 services,

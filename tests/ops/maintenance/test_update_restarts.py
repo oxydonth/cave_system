@@ -11,8 +11,10 @@ in its state (``started-<release>``, ``schema``), as a migration would.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -1087,3 +1089,291 @@ def test_a_service_to_restart_that_mounts_no_state_restarts_the_whole_stack(serv
     whole_stack(
         server, run_cave("update"), "homeassistant mount no state entry a snapshot could hold"
     )
+
+
+# ---------------------------------------------- the remaining fall-back rules (issue #129, 1, 2)
+def test_a_second_container_of_a_service_restarts_the_whole_stack(server, run_cave):
+    """Home Assistant scaled up by hand: which container's image and hash are the service's is
+    not known, so the update does not guess, though the release changes nothing it runs."""
+    first = server.stack.containers["homeassistant"]
+    server.stack.extra.append(
+        ("homeassistant", dataclasses.replace(first, id="cave-homeassistant-second"))
+    )
+    server.release(NEW, NOTHING)
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "what the release changes could not be found out: homeassistant has 2 containers, not one",
+    )
+    assert container_ids(server)["homeassistant"] != first.id
+    assert not server.stack.extra  # `down` removed it
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["scaled", "left-behind"])
+def test_one_container_of_a_service_is_never_picked_out_of_two(running):
+    found = {"running": True, "image": "sha256:" + "a" * 64, "hash": "abc"}
+    other = {**found, "running": running}
+
+    for containers in ([found, other], [other, found]):
+        with pytest.raises(planning.Unknown, match="homeassistant has 2 containers, not one"):
+            planning._container("homeassistant", containers)
+    with pytest.raises(planning.Unknown, match="homeassistant has 0 containers, not one"):
+        planning._container("homeassistant", [])
+    assert planning._container("homeassistant", [found]) is found
+
+
+def test_a_service_that_compose_s_hash_does_not_name_restarts_the_whole_stack(server, run_cave):
+    """Whether its container was made from the checkout's definition cannot be told."""
+    server.stack.unhashed.add("homeassistant")
+    server.release(NEW, NOTHING)
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "what the release changes could not be found out: `docker compose config --hash` names "
+        "no homeassistant",
+    )
+
+
+# ---------------------------------------------- a state directory through a link (issue #129, 3)
+def link_state_directory(server, tmp_path, env_names):
+    """A link to the state directory; ``.env`` names the link and Compose writes the directory
+    (``env_names == "link"``, as Compose may resolve it), or the other way round. The containers
+    are made from that definition."""
+    link = tmp_path / "state-link"
+    link.symlink_to(server.data, target_is_directory=True)
+    in_env, by_compose = (link, server.data) if env_names == "link" else (server.data, link)
+    env = server.root / ".env"
+    env.write_text(env.read_text().replace(f"CAVE_DATA={server.data}\n", f"CAVE_DATA={in_env}\n"))
+    server.stack.data_spelling = str(by_compose)
+    server.stack.start(OLD)
+
+
+@pytest.mark.parametrize("env_names", ["link", "directory"])
+def test_a_state_directory_through_a_link_gets_a_snapshot_of_home_assistant_alone(
+    server, run_cave, state_tree, tmp_path, env_names
+):
+    link_state_directory(server, tmp_path, env_names)
+    before = state_tree(server.data)
+    server.release(NEW, HOME_ASSISTANT)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert compose_calls(server, "stop") == [("stop", "homeassistant")]
+    assert manifest(server)["copied"] == ["homeassistant"]
+    copied = state_tree(server.data / ".cave/ops/snapshots" / SNAPSHOT / "data")
+    assert copied == {
+        name: data for name, data in before.items() if name.startswith("homeassistant/")
+    }
+
+
+@pytest.mark.parametrize("env_names", ["link", "directory"])
+def test_a_state_directory_through_a_link_is_put_back(
+    server, run_cave, notifications, state_tree, tmp_path, env_names
+):
+    link_state_directory(server, tmp_path, env_names)
+    before = state_tree(server.data)
+    server.release(NEW, HOME_ASSISTANT)
+    server.stack.unhealthy.add(NEW)
+
+    result = run_cave("update", "--timeout", "10")
+
+    assert result.code == update_command.ROLLED_BACK, result.err
+    assert compose_calls(server, "stop") == [("stop", "homeassistant")]
+    assert server.schema() == OLD
+    assert not (server.data / f"homeassistant/started-{NEW}").exists()
+    assert without_dashboard_and_starts(state_tree(server.data)) == without_dashboard_and_starts(
+        before
+    )
+    assert f"with the state from before the update (snapshot {SNAPSHOT})" in notifications()[-1]
+
+
+# ---------------------------------------------- a read-only mount from outside (issue #129, 4)
+def bind(source, read_only):
+    """A line of the fake ``compose.yaml`` that bind-mounts ``source`` into Home Assistant;
+    ``read_only`` ``None`` leaves the key out."""
+    volume = {"type": "bind", "source": str(source), "target": "/run/dbus"}
+    if read_only is not None:
+        volume["read_only"] = read_only
+    return f"# volume homeassistant {json.dumps(volume)}"
+
+
+def test_a_read_only_mount_from_outside_lets_home_assistant_restart_alone(
+    server, run_cave, notifications, tmp_path
+):
+    """``/run/dbus:/run/dbus:ro`` of compose.bluetooth.yaml: no snapshot holds the host's D-Bus,
+    of Home Assistant or of the whole stack, and Home Assistant cannot write into it."""
+    dbus = tmp_path / "run/dbus"
+    dbus.mkdir(parents=True)
+    server.release(MIDDLE, with_compose(bind(dbus, True)))
+    assert run_cave("update").code == 0
+    ids = container_ids(server)
+    server.stack.ops.clear()
+    server.release(NEW, {**with_compose(bind(dbus, True)), **HOME_ASSISTANT})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("stop", MIDDLE), ("up", NEW)]
+    assert container_ids(server)["mosquitto"] == ids["mosquitto"]
+    assert manifest(server, f"0002-{MIDDLE}-to-{NEW}")["copied"] == ["homeassistant"]
+    assert notifications()[-1].startswith(
+        f"Installed {NEW} (was {MIDDLE}); the stack is healthy. Only homeassistant restarted"
+    )
+
+
+@pytest.mark.parametrize("read_only", [False, None], ids=["writable", "unsaid"])
+def test_a_writable_mount_from_outside_restarts_the_whole_stack(
+    server, run_cave, tmp_path, read_only
+):
+    dbus = tmp_path / "run/dbus"
+    server.release(NEW, {**with_compose(bind(dbus, read_only)), **HOME_ASSISTANT})
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        f"homeassistant mounts {dbus}, which is neither in the checkout nor a state entry",
+    )
+
+
+def test_a_read_only_mount_of_the_state_directory_counts_as_state(server, run_cave):
+    """Read-only or not, a path of the state directory is a state entry the snapshot has to
+    hold, or one it would not account for."""
+    server.release(NEW, {**with_compose(bind(f"{server.data}/absent", True)), **HOME_ASSISTANT})
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "homeassistant mounts CAVE_DATA/absent, which is neither in the checkout nor a state entry",
+    )
+
+
+def test_a_read_only_mount_of_another_service_s_state_restarts_both(server, run_cave):
+    server.release(NEW, {**with_compose(bind(f"{server.data}/mosquitto", True)), **HOME_ASSISTANT})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert "mosquitto, because it shares state with homeassistant" in result.out
+
+
+def test_a_read_only_mount_that_holds_the_checkout_and_the_state_restarts_the_whole_stack(
+    server, run_cave, tmp_path
+):
+    server.release(NEW, {**with_compose(bind(tmp_path, True)), **HOME_ASSISTANT})
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        f"homeassistant mounts {tmp_path}, which is neither in the checkout nor a state entry",
+    )
+
+
+def place(tmp_path, where):
+    """A checkout, a state directory, a host path apart from both, links to each, and the
+    source named by ``where``."""
+    root, data, host = tmp_path / "opt/cave", tmp_path / "var/lib/cave", tmp_path / "run/dbus"
+    for directory in (root / "homeassistant", data / "homeassistant", host):
+        directory.mkdir(parents=True)
+    links = tmp_path / "links"
+    links.mkdir()
+    for name, target in (("checkout", root / "homeassistant"), ("state", data), ("host", host)):
+        (links / name).symlink_to(target, target_is_directory=True)
+    sources = {
+        "host": host,
+        "host through a link": links / "host",
+        "host, not there yet": tmp_path / "run/other",
+        "the checkout's parent": root.parent,
+        "the state's parent": data.parent,
+        "the root": Path("/"),
+        "the state": data,
+        "in the state": data / "homeassistant",
+        "the checkout": root,
+        "in the checkout": root / "homeassistant",
+        "a link into the checkout": links / "checkout",
+        "a link to the state": links / "state",
+        "in the state through a link": links / "state/homeassistant",
+    }
+    return root, data, str(sources[where])
+
+
+@pytest.mark.parametrize(
+    ("where", "apart"),
+    [
+        ("host", True),
+        ("host through a link", True),
+        ("host, not there yet", True),
+        ("the checkout's parent", False),
+        ("the state's parent", False),
+        ("the root", False),
+        ("the state", False),
+        ("in the state", False),
+        ("the checkout", False),
+        ("in the checkout", False),
+        ("a link into the checkout", False),
+        ("a link to the state", False),
+        ("in the state through a link", False),
+    ],
+)
+def test_which_read_only_mounts_count_as_from_outside(tmp_path, where, apart):
+    root, data, source = place(tmp_path, where)
+    volume = {"type": "bind", "source": source, "target": "/mounted", "read_only": True}
+
+    assert planning.read_only_from_outside(volume, data, root) is apart
+    assert not planning.read_only_from_outside({**volume, "read_only": False}, data, root)
+    assert not planning.read_only_from_outside({**volume, "type": "volume"}, data, root)
+    loose = planning.unaccounted({"volumes": [volume]}, data, ["homeassistant"], root)
+    state = ("the state", "in the state", "a link to the state", "in the state through a link")
+    if apart or where in state:
+        # From outside; or the state entries it mounts, as before (all of them for the state
+        # directory itself, which then shares state with every other service).
+        assert loose == []
+    else:
+        assert loose, where
+
+
+def test_a_mount_of_the_checkout_written_as_such_is_never_from_outside(tmp_path):
+    root, data, _ = place(tmp_path, "host")
+    volume = {"type": "bind", "source": planning.CHECKOUT + "/x", "read_only": True}
+
+    assert not planning.read_only_from_outside(volume, data, root)
+
+
+# ---------------------------------------- the forecast while a switch is in flight (issue #129, 5)
+def test_no_forecast_is_made_while_a_switch_is_in_flight(server, run_cave, killed, monkeypatch):
+    """The checkout may be half the new release's then: the release file says nothing of what
+    installing restarts (``null``) until the switch is finished, and the forecast is not made."""
+    real = planning.forecast
+    in_flight = []
+
+    def recorded(ctx, installed, release):
+        record = server.data / ".cave/ops/update.json"
+        in_flight.append(record.is_file() and server.record()["switch"] is not None)
+        return real(ctx, installed, release)
+
+    monkeypatch.setattr(planning, "forecast", recorded)
+    server.release(NEW, HOME_ASSISTANT)
+
+    def power_cut(release):
+        if release == NEW:
+            raise killed
+
+    server.stack.after["up"] = power_cut
+    with pytest.raises(killed):
+        run_cave("update")
+    assert server.checked_out() == NEW  # half switched
+    assert server.record()["switch"]["phase"] == "switching"
+    assert release_file(server)["restarts"] is None
+    server.stack.after.clear()
+    written = []
+    server.stack.before["down"] = once(lambda release: written.append(release_file(server)))
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == update_command.ROLLED_BACK, result.err
+    assert written[0]["run"]["kind"] == "recover"
+    assert written[0]["restarts"] is None
+    assert in_flight == [False]  # the first run's, before its switch
