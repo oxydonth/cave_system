@@ -31,7 +31,8 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
-from custom_components.cave_heating.preheat import Preheat
+from custom_components.cave_heating.preheat import GAP_MAX, Observation, Preheat
+from custom_components.cave_heating.runtime import PREHEAT_CHECKPOINT
 from tests.devices.rig import MIN, SEC
 from tests.fritz_home.preheat_rig import (
     iso,
@@ -803,6 +804,42 @@ async def test_the_running_day_is_in_the_state_file_within_the_hour(
         await until(home, local(hour, 30))
         stored = hass_storage[STORAGE_KEY]["data"]["preheat"]["rooms"][LIVING.id]["day_hist"]
         assert sum(stored.values()) == pytest.approx((hour - 10) * 3600, abs=120)
+
+
+async def test_the_hourly_checkpoint_reads_every_room_of_a_quiet_home(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #115: the pre-heat counts no gap longer than ``GAP_MAX`` between two readings of a
+    room, and relies on the controller's hourly checkpoint for a quiet room. Nothing changes in
+    this home from 09:21 to 14:00, with ``switch.cave_preheat`` off; the living room's comfort
+    period runs from 08:00 to 14:00. Its readings come at most ``PREHEAT_CHECKPOINT`` apart, and
+    its settled time from 10:00 counts in full (P4)."""
+    readings: list[datetime] = []
+    observe = Preheat.observe
+
+    def recorded(self: Preheat, room_id: str, now: datetime, observation: Observation) -> None:
+        if room_id == LIVING.id:
+            readings.append(now)
+        observe(self, room_id, now, observation)
+
+    monkeypatch.setattr(Preheat, "observe", recorded)
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}, switch=False),
+        at=(6, 30),
+    )
+    await home.settle()
+    assert home.state(SWITCH).state == "off"
+    await edit_schedule(home, LIVING, ("08:00:00", "14:00:00"))
+    await until(home, local(13, 59))
+    quiet = [moment for moment in readings if moment >= local(9, 30)]
+    assert len(quiet) >= 4
+    gaps = [after - before for before, after in itertools.pairwise(readings)]
+    assert max(gaps) <= PREHEAT_CHECKPOINT < GAP_MAX
+    preheat = home.hass.config_entries.async_entries(DOMAIN)[0].runtime_data.preheat
+    settled = sum(preheat.rooms[LIVING.id].day_hist.values())
+    assert settled == pytest.approx(3 * 3600, abs=120), "10:00 to 13:00, the last checkpoint"
 
 
 async def test_a_reload_reads_heat_hours_in_home_assistant_s_new_time_zone(
