@@ -146,17 +146,24 @@ class Home:
         *,
         identifier: str | None = None,
         mac: str | None = None,
+        zigbee: str | None = None,
+        linked: bool = False,
     ) -> list[str]:
-        """A device of another integration, with an identifier, a MAC address or both."""
+        """A device of another integration, with an identifier, a MAC address or a Zigbee
+        address; ``linked`` links it through the router, as a hub's devices are linked."""
         entry = self._entry(domain)
+        connections = {(dr.CONNECTION_NETWORK_MAC, mac)} if mac else set()
+        if zigbee:
+            connections.add((dr.CONNECTION_ZIGBEE, zigbee))
         device = self.devices.async_get_or_create(
             config_entry_id=entry.entry_id,
             identifiers={(domain, identifier)} if identifier else None,
-            connections={(dr.CONNECTION_NETWORK_MAC, mac)} if mac else None,
+            connections=connections or None,
             name=name,
+            via_device_id=self.router.id if linked else None,
         )
         return [
-            self._entity(entry, device, *entity_id.split("."), state)
+            self._entity(entry, device, entity_id.split(".")[0], entity_id.split(".")[1], state)
             for entity_id, state in states.items()
         ]
 
@@ -188,6 +195,12 @@ class Home:
 @pytest.fixture
 def home(hass: HomeAssistant) -> Home:
     return Home(hass)
+
+
+def label_id(hass: HomeAssistant, name: str) -> str:
+    label = lr.async_get(hass).async_get_label_by_name(name)
+    assert label is not None
+    return label.label_id
 
 
 def entries(hass: HomeAssistant, sensor: str = UNAVAILABLE) -> list[str]:
@@ -303,9 +316,11 @@ async def test_a_phone_the_garage_door_reads_is_reported(
 async def test_the_systems_devices_and_other_integrations_devices_are_reported_as_before(
     hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory
 ) -> None:
-    """A thermostat, the weather service, and two devices known only by their MAC address
-    that are not a router's clients: a relay with a contact (a Shelly) and a plug with nothing
-    but a switch (an ESPHome device), which is linked to no router and has no tracker."""
+    """A thermostat and the weather service; and devices that each lack one mark of a router's
+    client: a relay with a contact (a Shelly, known by its MAC address), a plug with nothing but
+    a switch that is linked to no router and has no tracker (an ESPHome device), a plug linked
+    through a hub with identifiers of its integration, a plug linked through a hub with a Zigbee
+    address and not a MAC address, and a car with a GPS tracker and a battery sensor."""
     home.off(
         home.device(
             "fritzbox",
@@ -321,11 +336,40 @@ async def test_the_systems_devices_and_other_integrations_devices_are_reported_a
             mac="02:00:00:00:00:05",
         ),
         home.device("esphome", "Plug", {"switch.plug": "on"}, mac="02:00:00:00:00:06"),
+        home.device(
+            "tplink",
+            "Hub plug",
+            {"switch.hub_plug": "on", "button.hub_plug_restart": "unknown"},
+            identifier="hub-plug",
+            mac="02:00:00:00:00:08",
+            linked=True,
+        ),
+        home.device(
+            "zigbee_hub",
+            "Hub socket",
+            {"switch.hub_socket": "on"},
+            zigbee="00:12:4b:00:00:00:00:02",
+            linked=True,
+        ),
+        home.device(
+            "car",
+            "Car",
+            {"device_tracker.car": "home", "sensor.car_battery": "80"},
+            mac="02:00:00:00:00:09",
+        ),
     )
 
     await advance(hass, freezer, 61)
 
-    assert shown.messages == [gone("Forecast"), gone("Garage"), gone("Heizung Bad"), gone("Plug")]
+    assert shown.messages == [
+        gone("Car"),
+        gone("Forecast"),
+        gone("Garage"),
+        gone("Heizung Bad"),
+        gone("Hub plug"),
+        gone("Hub socket"),
+        gone("Plug"),
+    ]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -399,38 +443,31 @@ async def test_the_label_cave_watch_checks_a_phones_battery(
     assert entries(hass, BATTERY) == ["Tablet is at 15 %"]
 
 
-@pytest.mark.parametrize("name", ["cave: ignore", "CAVE IGNORE"])
-async def test_the_label_is_found_by_its_name_in_any_case_or_by_its_id(
-    hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory, name: str
-) -> None:
-    """ "cave: ignore" has the ID cave_ignore; "CAVE IGNORE" is the name in other letters."""
-    thermostat = home.device("fritzbox", "Heizung", {"climate.heizung": "heat"}, identifier="1")
-    home.label(thermostat[0], name)
-    home.off(thermostat)
-
-    await advance(hass, freezer, 61)
-
-    assert entries(hass) == []
-
-
-async def test_a_renamed_label_keeps_working_and_another_label_does_nothing(
+async def test_the_label_is_found_by_its_name_or_by_its_id(
     hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory
 ) -> None:
-    """Renamed, the label keeps its ID cave_ignore; a label of another name is not it."""
-    first = home.device("fritzbox", "Heizung", {"climate.heizung": "heat"}, identifier="1")
-    second = home.device("fritzbox", "Heizung 2", {"climate.heizung_2": "heat"}, identifier="2")
-    home.label(first[0], "Cave ignore")
+    """The first "Cave ignore" gets the ID cave_ignore and is renamed: found by its ID. A new
+    label "cave IGNORE" then gets the ID cave_ignore_2: found by its name, in other letters.
+    "cave: watch" gets the ID cave_watch. A label of another name is neither."""
     labels = lr.async_get(hass)
-    ignore = labels.async_get_label_by_name("Cave ignore")
-    assert ignore is not None
-    assert ignore.label_id == "cave_ignore"
-    labels.async_update(ignore.label_id, name="Nicht melden")
-    home.label(second[0], "Ignore")
-    home.off(first, second)
+    by_id = home.device("fritzbox", "Heizung 1", {"climate.heizung_1": "heat"}, identifier="1")
+    home.label(by_id[0], "Cave ignore")
+    renamed = labels.async_get_label("cave_ignore")
+    assert renamed is not None
+    labels.async_update(renamed.label_id, name="Nicht melden")
+    by_name = home.device("fritzbox", "Heizung 2", {"climate.heizung_2": "heat"}, identifier="2")
+    home.label(by_name[0], "cave IGNORE")
+    assert label_id(hass, "Cave ignore") == "cave_ignore_2"
+    other = home.device("fritzbox", "Heizung 3", {"climate.heizung_3": "heat"}, identifier="3")
+    home.label(other[0], "Ignore")
+    pc = home.client("PC", "02:00:00:00:00:02", tracker=False)
+    home.label(pc[0], "cave: watch")
+    assert label_id(hass, "cave: watch") == "cave_watch"
+    home.off(by_id, by_name, other, pc)
 
     await advance(hass, freezer, 61)
 
-    assert entries(hass) == [gone("Heizung 2")]
+    assert entries(hass) == [gone("Heizung 3"), gone("PC")]
 
 
 # ---------------------------------------------------------------------------------------------
