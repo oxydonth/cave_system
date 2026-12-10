@@ -546,13 +546,15 @@ restart the last reminder of a window still open is shown in the bell again, wit
 **Its buttons**, on the phone app only (concept section 5.10, W12): each reminder from a window
 contact offers **Remind me in 15 min** and **Stop reminding**, the last one of an opening only
 **Remind me in 15 min**. **Remind me in 15 min** brings the room's next reminder 15 minutes after
-the press, instead of 30 minutes after the last one; pressed on the last reminder it brings one
+the press, instead of `repeat_every` (30 minutes by default) after the last one; pressed on the last reminder it brings one
 more. **Stop reminding** sends no more reminders until the window has been closed and opened
 again. The later press wins, and both hold across a restart. A press does nothing once the window
 has been closed, and nothing to a later opening of the same window. The thermostat's detection,
 the leaving message and a reminder shown again after a restart have no buttons; the leaving
 message still names a window whose reminders you stopped. The buttons send no command: to air a
-room for a long time without reminders, switch it off as before.
+room for a long time without reminders, switch it off as before. Any phone registered with the
+app, by any user of this Home Assistant, can send such a press; the most it can do is put off or
+stop the reminders of a window open now, as a cost reminder's buttons can only record a reading.
 While `switch.cave_window_reminder` is on or off, **Window left open** leaves out the rooms in its
 attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a room is not told
 twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window

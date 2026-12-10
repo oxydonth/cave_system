@@ -702,7 +702,9 @@ async def test_a_press_after_the_closing_without_the_block_or_unloaded_does_no_h
     press(hass, buttons()[1]["action"])
     await home.settle()
     entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert hass.bus.async_listeners().get("mobile_app_notification_action") == 1
     assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "mobile_app_notification_action" not in hass.bus.async_listeners(), "no listener left"
     press(hass, buttons()[1]["action"])
     await home.settle()
     assert len(notes.pushed()) == 2
