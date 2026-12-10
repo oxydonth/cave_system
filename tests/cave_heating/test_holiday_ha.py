@@ -344,6 +344,26 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert why(home)[2] == "away", "over for good: nobody home is away again"
 
 
+async def test_the_warmup_temperature_is_the_range_every_room_shares(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Work package 48: with a bedroom thermostat that goes up to 24 °C only, the warm-up's
+    26 °C is not one every room accepts; it becomes 24, the number offers no more, and both
+    thermostats warm up to 24, as the bedroom's already did by clamping."""
+    home.set(PHONE, "home")
+    await home.thermostat(LIVING, target=21.0, current=20.0)
+    await home.thermostat(BEDROOM, target=21.0, current=20.0, max_temp=24.0)
+    await home.start(heating())
+    warmup = home.state("number.cave_holiday_warmup_temperature")
+    assert (float(warmup.state), warmup.attributes["max"]) == (24.0, 24.0)
+    await set_holiday(hass)
+    home.set(PHONE, "not_home")
+    await advance_to(home, freezer, WARMUP_FROM)
+    assert why(home) == (24.0, "boost", "warmup")
+    assert why(home, "bedroom") == (24.0, "boost", "warmup")
+    assert targets(home) == (24.0, 24.0)
+
+
 async def test_nobody_coming_home_ends_the_warmup_the_wait_after_the_end(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:

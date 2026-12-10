@@ -294,7 +294,11 @@ async def test_the_ui_cannot_set_a_value_outside_the_range(
         await hass.services.async_call(
             domain, service, {"entity_id": entity_id, **data}, blocking=True
         )
-    assert "8" in str(raised.value.translation_placeholders), raised.value
+    placeholders = raised.value.translation_placeholders or {}
+    bounds = {key: placeholders.get(key) for key in ("min_temp", "max_temp")}
+    if domain == "number":
+        bounds = {key: placeholders.get(f"{key}_value") for key in ("min", "max")}
+    assert sorted(bounds.values()) == ["28.0", "8.0"], placeholders
     assert home.state("climate.cave_bathroom").attributes["reason"] == "comfort"
     assert {entity: home.state(entity).state for entity in before} == before
 
@@ -443,9 +447,11 @@ async def test_the_holiday_temperatures_follow_every_room(
         with pytest.raises(ServiceValidationError):
             await set_value(hass, entity_id, 25.0)
     runtime = home.runtime()
-    with pytest.raises(ServiceValidationError) as raised:
-        runtime.set_holiday_number("temperature", 9.0)
-    assert raised.value.translation_key == "temperature_out_of_range"
+    for key, value in (("temperature", 9.0), ("warmup_temperature", 25.0)):
+        with pytest.raises(ServiceValidationError) as raised:
+            runtime.set_holiday_number(key, value)
+        assert raised.value.translation_key == "temperature_out_of_range", key
+        assert raised.value.translation_placeholders["max"] == "24", key
     await set_value(hass, "number.cave_holiday_temperature", 12.0)
     assert home.state("number.cave_holiday_temperature").state == "12.0"
 
@@ -504,3 +510,225 @@ async def test_the_mould_protection_ignores_rooms_the_guard_does_not_cover(
     assert limits(home, "number.cave_mould_protection_temperature") == (5.0, 30.0, 0.5)
     assert home.state("number.cave_mould_protection_temperature").state == "16.0"
     assert limits(home, AWAY) == (18.0, 28.0, 0.5)
+
+
+# --- Review 1: nothing is fitted to a range no thermostat reported -------------------------------
+
+
+async def wide(home: FakeHome, entity_id: str, **kwargs: Any) -> FakeThermostat:
+    """A thermostat of 4 to 35 °C in half degrees, wider than 5 to 30 °C."""
+    kwargs.setdefault("target", 21.0)
+    return await home.thermostat(entity_id, min_temp=4.0, max_temp=35.0, step=0.5, **kwargs)
+
+
+def watch(hass: HomeAssistant, *entity_ids: str) -> list[Any]:
+    """Every state the entities take from now on."""
+    seen: list[Any] = []
+
+    def record(event: Any) -> None:
+        if event.data["entity_id"] in entity_ids and event.data["new_state"] is not None:
+            seen.append(event.data["new_state"])
+
+    hass.bus.async_listen("state_changed", record)
+    return seen
+
+
+async def test_a_stored_value_waits_for_every_thermostat_of_its_room(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A thermostat never seen does not count as 5 to 30 °C, nor is a room's stored comfort
+    fitted to the one thermostat that has reported: it waits for both, then takes the range
+    they share."""
+    hass_storage[STORAGE_KEY] = state_file(
+        {"rooms": {"attic": {"comfort_temperature": 26.0, "eco_temperature": 4.5}}}
+    )
+    await home.thermostat("climate.seen", min_temp=4.0, max_temp=24.0, step=0.5)
+    late = await home.thermostat("climate.late", min_temp=4.0, max_temp=35.0, step=0.5)
+    late.set_available(False)
+    await home.start(config(room("attic", "climate.seen", "climate.late")))
+    await home.advance(freezer, 5 * MIN)
+    assert limits(home, "climate.cave_attic") == (4.0, 24.0, 0.5), "the one seen"
+    assert home.state("number.cave_attic_comfort_temperature").state == "26.0"
+    assert home.state("number.cave_attic_eco_temperature").state == "4.5"
+    late.set_available(True)
+    await home.settle()
+    assert home.state("number.cave_attic_comfort_temperature").state == "24.0"
+    assert home.state("number.cave_attic_eco_temperature").state == "4.5"
+
+
+async def test_a_finer_thermostat_keeps_a_stored_value_until_it_reports(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The first start after the update, with a thermostat of tenths that is not there yet:
+    20.3 °C is not rounded to the default half degrees, and stays once the thermostat says it
+    accepts tenths. An away of 4.5 °C is not raised to the default 5 °C either, but waits for
+    the FRITZ! thermostat, and becomes its 8 °C."""
+    hass_storage[STORAGE_KEY] = state_file(
+        {
+            "home": {"mode": "auto", "away_temperature": 4.5},
+            "rooms": {"attic": {"comfort_temperature": 20.3}},
+        }
+    )
+    fine = await home.thermostat("climate.fine", min_temp=4.0, max_temp=35.0, step=0.1)
+    bath = await fritz(home, "climate.bath_trv")
+    fine.set_available(False)
+    bath.set_available(False)
+    await home.start(config(room("attic", "climate.fine"), room("bathroom", "climate.bath_trv")))
+    await home.advance(freezer, 5 * MIN)
+    assert home.state("number.cave_attic_comfort_temperature").state == "20.3"
+    assert home.state(AWAY).state == "4.5"
+    fine.set_available(True)
+    bath.set_available(True)
+    await home.settle()
+    assert home.state("number.cave_attic_comfort_temperature").state == "20.3"
+    assert home.state(AWAY).state == "8.0"
+
+
+async def test_a_thermostat_named_anew_is_read_before_anything_is_fitted(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """The file names another 4 to 35 °C thermostat for the room: its comfort of 32 °C and the
+    away of 4 °C stay, the room never shows another range, and the old thermostat's range is
+    forgotten."""
+    await wide(home, "climate.old")
+    await wide(home, "climate.new")
+    entry = await home.start(config(room("attic", "climate.old")))
+    await set_value(hass, "number.cave_attic_comfort_temperature", 32.0)
+    await set_value(hass, AWAY, 4.0)
+    seen = watch(hass, "climate.cave_attic", "number.cave_attic_comfort_temperature", AWAY)
+    await home.reload(config(room("attic", "climate.new")))
+    await home.settle()
+    assert home.state("number.cave_attic_comfort_temperature").state == "32.0"
+    assert home.state(AWAY).state == "4.0"
+    assert all(
+        state.attributes.get("max_temp", state.attributes.get("max")) == 35.0 for state in seen
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert set(stored(hass_storage)["thermostat_ranges"]) == {"climate.new"}
+
+
+async def test_a_room_added_by_a_reload_shows_its_range_from_its_first_state(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """A second 4 to 35 °C room in a home whose away is 4 °C: the away stays, and the new room's
+    entities never show 5 to 30 °C."""
+    await wide(home, "climate.a")
+    await wide(home, "climate.b")
+    await home.start(config(room("attic", "climate.a")))
+    await set_value(hass, AWAY, 4.0)
+    seen = watch(hass, "climate.cave_hall", "number.cave_hall_comfort_temperature", AWAY)
+    await home.reload(config(room("attic", "climate.a"), room("hall", "climate.b")))
+    await home.settle()
+    assert home.state(AWAY).state == "4.0"
+    assert limits(home, "climate.cave_hall") == (4.0, 35.0, 0.5)
+    assert seen
+    assert all(
+        state.attributes.get("max_temp", state.attributes.get("max")) == 35.0 for state in seen
+    )
+
+
+async def test_values_beyond_5_to_30_survive_a_restart(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """In a 4 to 35 °C home, every temperature the entities offer is kept as it was set."""
+    await wide(home, "climate.a")
+    home.set("sensor.t", "19.0", unit_of_measurement="°C")
+    home.set("sensor.h", "50", unit_of_measurement="%")
+    entry = await home.start(
+        config(
+            room("attic", "climate.a", temperature_sensor="sensor.t", humidity_sensor="sensor.h"),
+            holiday={},
+            mould={},
+        )
+    )
+    numbers = {
+        "number.cave_holiday_temperature": 4.0,
+        "number.cave_holiday_warmup_temperature": 32.0,
+        "number.cave_mould_protection_temperature": 31.0,
+        "number.cave_attic_comfort_temperature": 33.0,
+        AWAY: 4.5,
+    }
+    for entity_id, value in numbers.items():
+        await set_value(hass, entity_id, value)
+    await hass.services.async_call(
+        DOMAIN, "boost", {"entity_id": "climate.cave_attic", "temperature": 34.0}, blocking=True
+    )
+    await home.settle()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
+    assert {entity_id: float(home.state(entity_id).state) for entity_id in numbers} == numbers
+    assert home.state("climate.cave_attic").attributes["temperature"] == 34.0
+
+
+async def test_a_stored_boost_is_fitted_once_the_thermostat_reports(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """A boost of 34 °C kept from a wider thermostat, now on a FRITZ! one: 28."""
+    hass_storage[STORAGE_KEY] = state_file(
+        {
+            "rooms": {
+                "bathroom": {
+                    "hand": {
+                        "kind": "boost",
+                        "temperature": 34.0,
+                        "until": "2099-01-01T00:00:00+00:00",
+                    }
+                }
+            }
+        }
+    )
+    await fritz(home, "climate.bath_trv")
+    entry = await home.start(config(room("bathroom", "climate.bath_trv")))
+    await home.settle()
+    assert home.state("climate.cave_bathroom").attributes["temperature"] == 28.0
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert stored(hass_storage)["rooms"]["bathroom"]["hand"]["temperature"] == 28.0
+
+
+async def test_a_dial_turned_beyond_the_room_range_becomes_the_rooms_maximum(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Turned to 26 °C on a thermostat of 5 to 30 °C in a room whose other one goes to 24: the
+    override is 24, the most both accept."""
+    turned = await home.thermostat("climate.a", target=21.0)
+    await home.thermostat("climate.b", target=21.0, min_temp=10.0, max_temp=24.0)
+    entry = await home.start(config(room("living_room", "climate.a", "climate.b")))
+    await home.advance(freezer, 5 * MIN)
+    turned.turn_dial(26.0)
+    await home.advance(freezer, 60 * SEC)
+    assert home.state("climate.cave_living_room").attributes["reason"] == "override"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert stored(hass_storage)["rooms"]["living_room"]["hand"]["target"] == 24.0
+
+
+async def test_a_failure_working_out_the_ranges_stops_no_room(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The last ranges stand, the failure is logged, and the room is still driven."""
+    trv = await fritz(home, "climate.bath_trv")
+    await home.start(config(room("bathroom", "climate.bath_trv")))
+    await home.advance(freezer, 5 * MIN)
+
+    def broken(_ranges: Any) -> Any:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr("custom_components.cave_heating.runtime.combine", broken)
+    await set_value(hass, "number.cave_bathroom_comfort_temperature", 23.0)
+    await home.advance(freezer, 3 * SEC)
+    assert last_target(trv) == 23.0
+    assert limits(home, "climate.cave_bathroom") == (8.0, 28.0, 0.5)
+    assert "Working out what the thermostats accept failed" in caplog.text

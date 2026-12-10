@@ -129,14 +129,16 @@ Entity IDs are fixed by the room's `id`. If one is taken by another entity, the 
 not renamed silently: a repair notice names it.
 
 **What the unit accepts** (concept section 14.5, work package 48). The room's target offers only
-what the unit reports it accepts: its `min_temp` to `max_temp` in its `target_temp_step` (half
-degrees without one). A unit the Midea integration shows in whole degrees therefore gives whole
-degrees here too. While the unit is unreachable, the range it reported last counts, kept in
-`.storage/cave_cooling.state` with the room (`unit_range`); before it has ever reported, 16 to
-30 °C in steps of 0.5. A target outside is refused with a message that names the range; one
-within is rounded to the step, half up. A target kept from before, or the file's first-start
-`target`, that lies outside becomes the nearest accepted one, is stored, and the log says so once
-at info level.
+the range the unit reports it accepts, its `min_temp` to `max_temp`, in half degrees whatever the
+unit's own `target_temp_step`: the target is never sent as it is, but less `setpoint_offset` and
+rounded down to `unit_step` (above). A target of 24.5 °C on a unit of whole degrees therefore
+stays 24.5. The range's ends are taken to the half degrees within it. While the unit is
+unreachable, the range it reported last counts, kept in `.storage/cave_cooling.state` with the
+room (`unit_range`); before it has ever reported, 16 to 30 °C in steps of 0.5. A target outside is
+refused with a message that names the range; one within is rounded to half degrees, half up. A
+target kept from before, or the file's first-start `target`, that lies outside a range the unit
+reported becomes the nearest accepted one, is stored, and the log says so once at info level;
+16 to 30 °C never changes a target.
 
 **The unit is hidden in Home Assistant's own dashboards** (concept section 14.5, work package
 46). Each room's `unit` gets `hidden_by` "integration" in Home Assistant's entity registry, so

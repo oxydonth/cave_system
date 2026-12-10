@@ -25,13 +25,13 @@ It never changes the home mode or a room's state: all it gives is a target for r
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
-from .const import MAX_TEMPERATURE, MIN_TEMPERATURE
 from .logic import HolidayTarget
 from .summer import Notification
 
@@ -199,9 +199,11 @@ def _known(span: Span, spans: set[Span] | tuple[Span, ...]) -> bool:
 
 
 def _temperature(value: object, default: float) -> float:
+    """A stored temperature as it is; it is fitted to what the thermostats accept once they have
+    reported (work package 48)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return default
-    return float(value) if MIN_TEMPERATURE <= value <= MAX_TEMPERATURE else default
+    return float(value) if math.isfinite(value) else default
 
 
 class Holiday:

@@ -281,14 +281,21 @@ fixed per brand:
   diagnostics show `limits_conflict: true`; each thermostat is still sent the nearest it accepts.
 - Until a thermostat has reported (just after a start, or while it is unavailable), the range it
   reported last counts; it is kept in `.storage/cave_heating.state` under `thermostat_ranges`, and
-  shown in the diagnostics under `limits`. A thermostat never seen counts as 5 to 30 °C in 0.5 K
-  steps. A range reported later changes the entities at once, without a restart.
+  shown in the diagnostics under `limits`. A thermostat never seen is left out: the room offers
+  what its other thermostats accept, and only a room none of whose thermostats was ever seen
+  offers 5 to 30 °C in 0.5 K steps. A range reported later changes the entities at once, without
+  a restart. A thermostat the file names anew is read when the file is applied.
+- A range's ends lie on its step: a thermostat of 4.5 to 30 °C in whole degrees accepts 5 to 30.
 - A value outside is refused with a message that names the range: by Home Assistant itself for
   the climate and number entities, and by `cave_heating.boost`. A value within is rounded to the
   step, half up.
 - A temperature kept from before, or a first-start value of the file, that lies outside becomes
-  the nearest accepted one, which is what the thermostats already did with it: nothing heats
-  differently. The new value is stored, and the log says once, at info level, what it was and
+  the nearest accepted one once every thermostat it reaches has reported its range (5 to 30 °C
+  never changes it). Where all the thermostats a value reaches accept the same range, as in a home
+  of FRITZ! thermostats only, that is what they already did with it, and nothing heats
+  differently. Where they differ, a home-wide value (away, holiday, mould protection) becomes
+  what every room accepts, so a room whose thermostats accept more is sent less than before, on
+  purpose. The new value is stored, and the log says once, at info level, what it was and
   what it is now. Nothing here switches a thermostat off; a room is switched off with its mode.
 
 ## Services

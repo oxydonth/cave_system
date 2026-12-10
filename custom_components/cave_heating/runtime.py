@@ -54,12 +54,9 @@ from .const import (
     APPLIED_FILE_PARTS,
     DOMAIN,
     HOME_DEVICE_ID,
-    MAX_TEMPERATURE,
-    MIN_TEMPERATURE,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_SAVE_DELAY_SECONDS,
-    TEMPERATURE_STEP,
 )
 from .driver import (
     DEFAULT_STEP,
@@ -325,9 +322,13 @@ class RoomRuntime:
     heating_action: bool | None = None  # None: no available thermostat reports what it does
     error: str | None = None  # the controller failed on this room in its last evaluation
     # What the room's thermostats accept (``limits.py``), and whether their ranges have nothing in
-    # common, so that the widest of them stands for the room.
+    # common, so that the widest of them stands for the room. ``limits_seen``: one of them has
+    # reported its range (now or before a restart); ``limits_complete``: every one of them has, so
+    # that the room's stored temperatures may be fitted to it (work package 48).
     limits: Limits = DEFAULT_LIMITS
     limits_conflict: bool = False
+    limits_seen: bool = False
+    limits_complete: bool = False
 
     @property
     def thermostats(self) -> Mapping[str, ThermostatConfig]:
@@ -484,6 +485,10 @@ class HeatingRuntime:
         self._ranges: dict[str, Limits] = ranges_from_dict(stored.get(THERMOSTAT_RANGES))
         self.home_limits: Limits = DEFAULT_LIMITS
         self.mould_limits: Limits = DEFAULT_LIMITS
+        # Whether every thermostat the away and holiday temperatures, or the mould protection
+        # temperature, reach has reported its range, so that they may be fitted to it.
+        self._home_limits_complete = False
+        self._mould_limits_complete = False
         self._conflicts: set[str] = set()  # what an empty intersection was logged for
 
     # --- Configuration -------------------------------------------------------------------------
@@ -521,15 +526,9 @@ class HeatingRuntime:
         state.eco = _float(stored.get("eco_temperature")) or state.eco
         if stored.get("mode") == RoomMode.OFF:
             state.mode = RoomMode.OFF
+        # A boost's temperature is kept as stored; it is fitted to what the room's thermostats
+        # accept once they have reported (``_fit_settings``, work package 48).
         state.hand = hand_from_dict(stored.get("hand"), dt_util.utcnow())
-        if isinstance(state.hand, Boost):
-            # A boost stored before its temperature was rounded (5.2: 0.5 K steps).
-            state.hand = replace(
-                state.hand,
-                temperature=round_target(
-                    state.hand.temperature, TEMPERATURE_STEP, MIN_TEMPERATURE, MAX_TEMPERATURE
-                ),
-            )
         return state
 
     def _log_file_differences(self) -> None:
@@ -659,10 +658,15 @@ class HeatingRuntime:
         self._stored_rooms = {
             key: value for key, value in self._stored_rooms.items() if key in rooms
         }
-        # A thermostat the file no longer names is forgotten; one it still names keeps its range.
+        # A thermostat the file no longer names is forgotten; one it still names keeps its range,
+        # and one already in Home Assistant is read now, before anything is fitted to it.
         self._ranges = {
             entity: limits for entity, limits in self._ranges.items() if entity in drivers
         }
+        for entity_id in drivers:
+            state = self.hass.states.get(entity_id)
+            if (report := self._report(entity_id, state)) is not None and state is not None:
+                self._learn_range(entity_id, state, report)
         self._update_limits()
         self._log_file_differences()
 
@@ -1479,7 +1483,13 @@ class HeatingRuntime:
 
     def _update_limits(self) -> None:
         """Each room's range from its thermostats' last reports, and the home's from the rooms;
-        then every setting brought into its range."""
+        then every stored setting brought into its range.
+
+        A thermostat never seen is left out of its room's range, and a room none of whose
+        thermostats was ever seen out of the home's; with nothing seen, 5 to 30 °C stands. A
+        stored setting is fitted only once every thermostat it reaches has reported, so that the
+        default range never rewrites it (concept section 5.2).
+        """
         for room in self.rooms.values():
             known = [
                 self._ranges[trv.entity] for trv in room.config.trvs if trv.entity in self._ranges
@@ -1488,15 +1498,27 @@ class HeatingRuntime:
                 f"room {room.config.id}", known, f"the thermostats of room {room.config.id}"
             )
             room.limits, room.limits_conflict = combined.limits, combined.conflict
+            room.limits_seen = bool(known)
+            room.limits_complete = bool(known) and len(known) == len(room.config.trvs)
         rooms = list(self.rooms.values())
         self.home_limits = self._combined(
-            "home", [room.limits for room in rooms], "the rooms (away and holiday)"
+            "home",
+            [room.limits for room in rooms if room.limits_seen],
+            "the rooms (away and holiday)",
         ).limits
-        guarded = [room.limits for room in rooms if room.config.mould_guarded]
+        self._home_limits_complete = bool(rooms) and all(room.limits_complete for room in rooms)
+        guarded = [room for room in rooms if room.config.mould_guarded]
         self.mould_limits = (
-            self._combined("mould", guarded, "the rooms the mould guard covers").limits
+            self._combined(
+                "mould",
+                [room.limits for room in guarded if room.limits_seen],
+                "the rooms the mould guard covers",
+            ).limits
             if self.mould is not None
             else DEFAULT_LIMITS
+        )
+        self._mould_limits_complete = bool(guarded) and all(
+            room.limits_complete for room in guarded
         )
         self._fit_settings()
 
@@ -1519,22 +1541,35 @@ class HeatingRuntime:
 
     def _fit_settings(self) -> None:
         """A stored or configured temperature outside what its devices accept becomes the
-        nearest they accept, as the thermostats themselves already clamp it (work package 48)."""
+        nearest they accept, as the thermostats themselves already clamp it (work package 48);
+        only where every thermostat it reaches has reported its range."""
         for room in self.rooms.values():
+            if not room.limits_complete:
+                continue
             state, limits = room.state, room.limits
             state.comfort = self._fit(f"Room {room.config.id}: comfort", state.comfort, limits)
             state.eco = self._fit(f"Room {room.config.id}: eco", state.eco, limits)
-        self.away_temperature = self._fit(
-            "The away temperature", self.away_temperature, self.home_limits
-        )
-        if (holiday := self.holiday) is not None:
-            holiday.temperature = self._fit(
-                "The holiday temperature", holiday.temperature, self.home_limits
+            if isinstance(state.hand, Boost):
+                state.hand = replace(
+                    state.hand,
+                    temperature=self._fit(
+                        f"Room {room.config.id}: the boost", state.hand.temperature, limits
+                    ),
+                )
+        if self._home_limits_complete:
+            self.away_temperature = self._fit(
+                "The away temperature", self.away_temperature, self.home_limits
             )
-            holiday.warmup_temperature = self._fit(
-                "The holiday's warm-up temperature", holiday.warmup_temperature, self.home_limits
-            )
-        if (guard := self.mould) is not None:
+            if (holiday := self.holiday) is not None:
+                holiday.temperature = self._fit(
+                    "The holiday temperature", holiday.temperature, self.home_limits
+                )
+                holiday.warmup_temperature = self._fit(
+                    "The holiday's warm-up temperature",
+                    holiday.warmup_temperature,
+                    self.home_limits,
+                )
+        if (guard := self.mould) is not None and self._mould_limits_complete:
             guard.protection_temperature = self._fit(
                 "The mould protection temperature", guard.protection_temperature, self.mould_limits
             )
@@ -1621,7 +1656,10 @@ class HeatingRuntime:
         )
 
     def _evaluate_once(self, now: datetime) -> None:
-        self._update_limits()
+        try:
+            self._update_limits()
+        except Exception:  # the ranges must not stop the rooms; the last ones stand
+            _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
         try:
             self._step_outdoor(now)
         except Exception:  # the outdoor temperature must not stop the rooms

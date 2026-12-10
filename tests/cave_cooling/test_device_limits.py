@@ -21,6 +21,7 @@ from custom_components.cave_cooling.logic import (
     Stored,
     TargetRange,
     UnitReport,
+    room_range,
     target_range,
 )
 from custom_components.cave_cooling.schema import RoomConfig
@@ -61,13 +62,14 @@ def with_target(value: float) -> dict[str, Any]:
 async def test_the_room_follows_the_units_range_and_step(
     hass: HomeAssistant, cooling: Cooling
 ) -> None:
-    """The fake unit reports 16 to 30 °C in whole degrees; a narrower report narrows the room at
-    once, without a restart."""
+    """The fake unit reports 16 to 30 °C in whole degrees; the room's target keeps its half
+    degrees (it is never sent, C4). A narrower report narrows the room at once, without a
+    restart, to the half degrees within it."""
     await cooling.async_start()
-    assert limits(hass) == (16.0, 30.0, 1.0)
-    cooling.unit.person(min_temp=17.0, max_temp=29.0, target_temperature_step=0.5)
+    assert limits(hass) == (16.0, 30.0, 0.5)
+    cooling.unit.person(min_temp=17.2, max_temp=29.0, target_temperature_step=1.0)
     await hass.async_block_till_done()
-    assert limits(hass) == (17.0, 29.0, 0.5)
+    assert limits(hass) == (17.5, 29.0, 0.5)
 
 
 async def test_a_target_outside_is_refused_with_the_range_in_the_message(
@@ -90,11 +92,13 @@ async def test_a_target_outside_is_refused_with_the_range_in_the_message(
         "temperature": "29",
         "min": "18",
         "max": "28",
-        "step": "1",
+        "step": "0.5",
     }
     assert target(hass) == 25.0, "unchanged"
     await set_target(hass, 23.5)
-    assert target(hass) == 24.0, "within: rounded to the unit's whole degrees, half up"
+    assert target(hass) == 23.5, "within: half degrees on a unit of whole degrees"
+    await set_target(hass, 23.3)
+    assert target(hass) == 23.5, "rounded to half degrees, half up"
 
 
 async def test_a_stored_target_outside_becomes_the_nearest_accepted_and_is_kept(
@@ -134,6 +138,47 @@ async def test_the_last_range_is_kept_across_a_restart(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert limits(hass) == (18.0, 28.0, 0.5)
+
+
+async def test_a_stored_half_degree_target_is_kept_on_a_unit_of_whole_degrees(
+    hass: HomeAssistant, cooling: Cooling, hass_storage: dict[str, Any]
+) -> None:
+    """Review 1 of work package 48: only the unit's range limits T, not its step."""
+    cooling.unit.person(min_temp=16.0, max_temp=30.0, target_temperature_step=1.0)
+    await hass.async_block_till_done()
+    await cooling.async_start(with_target(24.5))
+    await cooling.advance(10 * 60)
+    assert target(hass) == 24.5
+
+
+def test_without_a_report_a_stored_target_is_not_fitted() -> None:
+    """The PortaSplit's default range never rewrites a target; only a reported range does."""
+    logic = RoomLogic(RoomConfig(id="bedroom", name="Schlafzimmer", unit=UNIT))
+    logic.state.target = 31.0
+    assert logic.fit_target() is None
+    assert logic.target == 31.0
+    logic.unit_report(1.0, UnitReport(mode="off", min_temp=16.0, max_temp=30.0, step=1.0))
+    assert logic.fit_target() == (31.0, 30.0)
+    assert logic.target == 30.0
+
+
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [
+        (TargetRange(16.0, 30.0, 1.0), TargetRange(16.0, 30.0, 0.5)),
+        (TargetRange(16.2, 29.8, 1.0), TargetRange(16.5, 29.5, 0.5)),
+        (TargetRange(16.0, 30.0, 0.1), TargetRange(16.0, 30.0, 0.5)),
+        (TargetRange(20.1, 20.4, 0.1), TargetRange(20.1, 20.1, 0.5)),
+    ],
+)
+def test_the_rooms_range_is_the_units_in_half_degrees(
+    unit: TargetRange, expected: TargetRange
+) -> None:
+    accepted = room_range(unit)
+    assert accepted == expected
+    for value in (accepted.minimum, accepted.maximum, unit.minimum, unit.maximum, 22.3):
+        fitted = accepted.fit(value)
+        assert accepted.fit(fitted) == fitted, "a fitted target fits to itself"
 
 
 def test_without_a_report_the_range_is_the_portasplits() -> None:

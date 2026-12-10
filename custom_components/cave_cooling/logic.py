@@ -49,8 +49,9 @@ def same(first: float | None, second: float | None) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class TargetRange:
-    """What the room's cooling target may be set to: the unit's reported ``min_temp`` to
-    ``max_temp`` in its ``target_temp_step`` (work package 48)."""
+    """A range of targets and the step between them: what a unit reports (``min_temp``,
+    ``max_temp``, ``target_temp_step``), or what the room's target T may be set to (work
+    package 48)."""
 
     minimum: float
     maximum: float
@@ -71,6 +72,20 @@ class TargetRange:
 
 # Until the unit has reported: the PortaSplit's range, as before work package 48.
 DEFAULT_RANGE: Final = TargetRange(MIN_TARGET, MAX_TARGET, TARGET_STEP)
+
+
+def room_range(unit: TargetRange) -> TargetRange:
+    """What the room's target T may be set to on ``unit``: the unit's range in 0.5 K steps.
+
+    T is never sent; T less ``setpoint_offset``, rounded down to ``unit_step``, is (C4). So only
+    the unit's range bounds T, and T keeps its own half degrees, narrowed to the half degrees
+    within the range so that a fitted target fits to itself.
+    """
+    low = math.ceil(unit.minimum / TARGET_STEP - 1e-6) * TARGET_STEP
+    high = math.floor(unit.maximum / TARGET_STEP + 1e-6) * TARGET_STEP
+    if low > high:
+        return TargetRange(unit.minimum, unit.minimum, TARGET_STEP)
+    return TargetRange(low, high, TARGET_STEP)
 
 
 def target_range(minimum: float, maximum: float, step: float | None) -> TargetRange | None:
@@ -508,13 +523,17 @@ class RoomLogic:
     @property
     def target_range(self) -> TargetRange:
         """What the room's target may be set to: the range the unit reported last, kept across
-        restarts, or the PortaSplit's until it has reported (work package 48)."""
+        restarts, in 0.5 K steps (``room_range``), or the PortaSplit's until it has reported
+        (work package 48)."""
         known = self.state.unit_range
-        return TargetRange(*known) if known is not None else DEFAULT_RANGE
+        return room_range(TargetRange(*known)) if known is not None else DEFAULT_RANGE
 
     def fit_target(self) -> tuple[float, float] | None:
         """Bring a stored or configured target outside the range to the nearest accepted value;
-        the old and new target when it changed."""
+        the old and new target when it changed. Only once the unit has reported its range: the
+        default never rewrites a target."""
+        if self.state.unit_range is None:
+            return None
         before = self.target
         fitted = self.target_range.fit(before)
         if same(fitted, before):

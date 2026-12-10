@@ -14,6 +14,7 @@ from custom_components.cave_heating.limits import (
     Limits,
     combine,
     device_limits,
+    on_grid,
     ranges_from_dict,
     ranges_to_dict,
 )
@@ -34,6 +35,8 @@ from custom_components.cave_heating.limits import (
         ((30.0, 5.0, 0.5, None), None),
         ((math.nan, 30.0, 0.5, None), None),
         ((5.0, math.inf, 0.5, None), None),
+        ((4.5, 30.0, 1.0, None), Limits(5.0, 30.0, 1.0)),  # the ends on the step's grid
+        ((8.0, 28.0, 0.1, None), Limits(8.0, 28.0, 0.1)),
     ],
 )
 def test_device_limits(args: tuple[Any, ...], expected: Limits | None) -> None:
@@ -95,3 +98,39 @@ def test_ranges_round_trip_and_bad_entries_are_left_out() -> None:
     ) == {"climate.ok": Limits(8.0, 28.0, 0.5)}
     assert ranges_from_dict(None) == {}
     assert ranges_from_dict([1, 2]) == {}
+
+
+@pytest.mark.parametrize(
+    ("minimum", "maximum", "step", "expected"),
+    [
+        (4.5, 30.0, 1.0, Limits(5.0, 30.0, 1.0)),
+        (4.0, 29.7, 0.5, Limits(4.0, 29.5, 0.5)),
+        (8.0, 28.0, 0.1, Limits(8.0, 28.0, 0.1)),
+        (7.3, 7.4, 1.0, Limits(7.3, 7.3, 1.0)),  # no multiple within: the minimum alone
+    ],
+)
+def test_the_ends_lie_on_the_steps_grid(
+    minimum: float, maximum: float, step: float, expected: Limits
+) -> None:
+    assert on_grid(minimum, maximum, step) == expected
+
+
+@pytest.mark.parametrize(
+    "ranges",
+    [
+        [Limits(4.5, 30.0, 0.5), Limits(4.0, 30.0, 1.0)],
+        [Limits(4.5, 30.0, 0.5), Limits(5.0, 29.5, 0.5)],
+        [Limits(8.0, 28.0, 0.5), Limits(4.0, 35.0, 0.1)],
+        [Limits(5.0, 10.0, 0.5), Limits(20.2, 30.0, 1.0)],  # a conflict
+    ],
+)
+def test_a_fitted_value_fits_to_itself(ranges: list[Limits]) -> None:
+    """Review 1 of work package 48: an intersection's minimum of 4.5 °C in whole degrees was
+    fitted to 4.5 once and to 5 the next time."""
+    limits = combine(ranges).limits
+    assert limits.fit(limits.minimum) == limits.minimum
+    assert limits.fit(limits.maximum) == limits.maximum
+    for tenth in range(0, 400):
+        fitted = limits.fit(tenth / 10)
+        assert limits.accepts(fitted)
+        assert limits.fit(fitted) == fitted, tenth / 10

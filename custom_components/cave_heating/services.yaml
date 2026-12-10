@@ -10,9 +10,11 @@ boost:
     temperature:
       selector:
         number:
-          min: 5
-          max: 30
-          step: 0.5
+          # Wide enough for any thermostat; the service refuses what the room's do not accept
+          # (work package 48).
+          min: 0
+          max: 40
+          step: 0.1
           unit_of_measurement: "°C"
           mode: box
 
