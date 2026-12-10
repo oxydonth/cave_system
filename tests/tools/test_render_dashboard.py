@@ -56,6 +56,7 @@ HOMES = [
     "weather",
     "insights",
     "preheat",
+    "mould",
 ]
 REPO = Path(__file__).parents[2]
 
@@ -81,7 +82,7 @@ BUILT_IN_BADGES = {"entity"}
 # Name items of the frontend (`name: {type: ...}`), filled in from the registries.
 BUILT_IN_NAME_ITEMS = {"entity"}
 # Special rows of the entities card, and the conditions of a card's `visibility`.
-BUILT_IN_SPECIAL_ROWS = {"buttons"}
+BUILT_IN_SPECIAL_ROWS = {"buttons", "attribute"}
 BUILT_IN_CONDITIONS = {"state", "numeric_state", "or"}
 # The options of a view: a tab, or a subview with a back arrow.
 BUILT_IN_VIEW_OPTIONS = {"title", "path", "icon", "type", "sections", "subview", "back_path"}

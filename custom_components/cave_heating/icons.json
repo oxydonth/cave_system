@@ -14,6 +14,12 @@
       },
       "holiday_warmup": {
         "default": "mdi:radiator"
+      },
+      "mould_protection": {
+        "default": "mdi:shield-off-outline",
+        "state": {
+          "on": "mdi:shield-check"
+        }
       }
     },
     "datetime": {
@@ -33,6 +39,9 @@
       },
       "holiday_warmup_lead": {
         "default": "mdi:timer-sand"
+      },
+      "mould_protection_temperature": {
+        "default": "mdi:thermometer-low"
       }
     },
     "button": {
@@ -46,6 +55,12 @@
         "state": {
           "off": "mdi:bag-suitcase-outline",
           "warmup": "mdi:radiator"
+        }
+      },
+      "mould_risk": {
+        "default": "mdi:water-percent",
+        "state": {
+          "high": "mdi:water-alert"
         }
       }
     }

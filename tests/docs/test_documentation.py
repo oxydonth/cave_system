@@ -954,3 +954,69 @@ def test_the_pairing_guides_window_reminder_examples_are_valid() -> None:
     assert [room.windows for room in config.rooms if room.id == "bathroom"] == [
         ("binary_sensor.bad_fenster_window",)
     ]
+
+
+# --- the mould guard's texts and example against cave_heating (work package 43)
+
+MOULD_DOCUMENTS = (
+    "docs/concept.md",
+    "custom_components/cave_heating/README.md",
+    "docs/dashboard-and-notifications.md",
+)
+
+
+def mould_texts() -> list[str]:
+    """What the guard says for the documents' example: a bedroom at 17.5 °C and 64 % with 2 °C
+    outside for two hours, then 55 %; the protection's ending, and the assumed outdoor part."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.cave_heating.mould import (
+        TITLE,
+        MouldConfig,
+        MouldGuard,
+        assess,
+    )
+
+    start = datetime(2026, 1, 15, 6, tzinfo=UTC)
+    guard = MouldGuard(MouldConfig(), {"bedroom": "Schlafzimmer"}, timedelta(hours=3))
+
+    def feed(humidity: float, outdoor: float | None, at: datetime) -> list[str]:
+        guard.observe("bedroom", assess(17.5, humidity, outdoor, month=1, factor=0.70), at)
+        return [message.message for message in guard.step(at) if message.message]
+
+    feed(64, 2.0, start)
+    (high,) = feed(64, 2.0, start + timedelta(hours=2))
+    (over,) = feed(55, 2.0, start + timedelta(hours=3))
+    guard.switch_on = True
+    feed(64, None, start + timedelta(hours=4))
+    (protected,) = feed(64, None, start + timedelta(hours=6))
+    ending = "the mould protection heats it to at least 16 °C until the risk is low."
+    assumed = "an assumed -4.1 °C outside"
+    assert protected.endswith(ending)
+    assert assumed in protected
+    return [TITLE, "cave_heating_mould_<room id>", high, over, ending, assumed]
+
+
+@pytest.mark.parametrize("path", MOULD_DOCUMENTS)
+def test_the_documents_quote_the_mould_guards_texts_as_it_sends_them(path: str) -> None:
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split()).replace("> ", "")
+    missing = [quote for quote in mould_texts() if quote not in text]
+    assert not missing, f"{path} does not quote: {missing}"
+
+
+def test_the_concepts_mould_example_is_valid() -> None:
+    """The example of concept section 5.12 passes the validator that `./cave apply` runs: the
+    bedroom takes part, the kitchen says no."""
+    import yaml
+
+    from custom_components.cave_heating.schema import parse
+
+    blocks = [
+        yaml.safe_load(block)
+        for block in yaml_blocks((ROOT / "docs" / "concept.md").read_text(encoding="utf-8"))
+    ]
+    (example,) = [block for block in blocks if isinstance(block, dict) and block.get("mould")]
+    config = parse({"version": 1, **example})
+    assert config.mould is not None
+    assert config.mould.surface_factor == 0.70
+    assert [room.id for room in config.rooms if room.mould_guarded] == ["bedroom"]

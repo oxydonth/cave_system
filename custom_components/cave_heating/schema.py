@@ -21,6 +21,7 @@ import yaml
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
+from .mould import MouldConfig
 from .preheat import PreheatConfig, parse_heat_hours
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
 from .window_reminder import OtherRoom, WindowReminderConfig
@@ -103,6 +104,8 @@ class RoomConfig:
     preheat: bool | None = None
     # Concept section 5.10: false leaves the room out of the window-open reminder.
     window_reminder: bool = True
+    # Concept section 5.12, M1: false leaves the room out of the mould guard.
+    mould: bool = True
 
     @property
     def takes_part(self) -> bool:
@@ -110,6 +113,12 @@ class RoomConfig:
         not left out, and with a ``schedule`` entity, which has a comfort start to look ahead
         to."""
         return self.preheat is not False and (self.schedule or "").startswith("schedule.")
+
+    @property
+    def mould_guarded(self) -> bool:
+        """Whether the room takes part in the mould guard, once ``mould:`` is configured (M1):
+        not left out, and with a room sensor and a humidity sensor."""
+        return self.mould and bool(self.temperature_sensor) and bool(self.humidity_sensor)
 
     def entities(self) -> Iterator[tuple[str, str]]:
         """Yield every entity the room names, with the field that names it."""
@@ -152,6 +161,8 @@ class HeatingConfig:
     window_reminder: WindowReminderConfig | None = None
     # Concept section 5.11: holiday mode.
     holiday: HolidayConfig | None = None
+    # Concept section 5.12: the mould guard.
+    mould: MouldConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -507,6 +518,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "window_detection",
     "preheat",
     "window_reminder",
+    "mould",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -523,6 +535,7 @@ _TOP_KEYS: Final = {
     "preheat",
     "window_reminder",
     "holiday",
+    "mould",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -697,6 +710,8 @@ def _room(
                 )
             else:
                 optional["window_reminder"] = data["window_reminder"]
+        if "mould" in data:
+            _room_mould(err, data, optional)
         values = {**defaults, **_room_defaults(err, "", data)}
         if room_id is None or name is None or not trvs or len(trvs) != len(raw_trvs or []):
             return None
@@ -1033,6 +1048,58 @@ def _window_reminder(
     return WindowReminderConfig(**values), others
 
 
+# Concept section 5.12: the temperature factor's range, and the time a room's risk must stay high
+# before it is told, from seconds for the demo to a day.
+_SURFACE_FACTORS: Final = (0.3, 0.95)
+_HIGH_FOR: Final = (timedelta(seconds=10), timedelta(hours=24))
+_MOULD_KEYS: Final = {f.name for f in fields(MouldConfig)}
+
+
+def _mould(err: _Collector, value: object) -> MouldConfig | None:
+    """The ``mould:`` block (concept section 5.12); an empty mapping means every default."""
+    data = _mapping(err, "mould", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "mould.", data, _MOULD_KEYS)
+    values: dict[str, Any] = {}
+    if "surface_factor" in data:
+        raw = data["surface_factor"]
+        low, high = _SURFACE_FACTORS
+        if not _finite(raw) or not low <= raw <= high:
+            err.add(
+                "mould.surface_factor",
+                f"must be a number from {low:g} to {high:g}, but is {_describe(raw)}",
+            )
+        else:
+            values["surface_factor"] = float(raw)
+    if "high_for" in data:
+        duration = _duration(err, "mould.high_for", data["high_for"], positive=True)
+        shortest, longest = _HIGH_FOR
+        if duration is not None and not shortest <= duration <= longest:
+            err.add(
+                "mould.high_for",
+                'must be from 10 seconds to 24 hours ("00:00:10" to "24:00:00"), but is '
+                f"{_describe(data['high_for'])}",
+            )
+        elif duration is not None:
+            values["high_for"] = duration
+    return MouldConfig(**values)
+
+
+def _room_mould(err: _Collector, data: Mapping[str, Any], optional: dict[str, Any]) -> None:
+    """A room's ``mould``: false leaves it out; true needs both of its sensors (M1)."""
+    if not isinstance(data["mould"], bool):
+        err.add("mould", f"must be true or false, but is {_describe(data['mould'])}")
+        return
+    optional["mould"] = data["mould"]
+    if data["mould"] and not (data.get("temperature_sensor") and data.get("humidity_sensor")):
+        err.add(
+            "mould",
+            "true needs a temperature_sensor and a humidity_sensor: the mould guard reads the "
+            "room's temperature and humidity where they are measured, never the thermostats'",
+        )
+
+
 def _check_other_rooms(
     err: _Collector,
     others: list[_OtherRoomAt],
@@ -1159,6 +1226,9 @@ def parse(data: object) -> HeatingConfig:
     other_rooms: list[_OtherRoomAt] = []
     if data.get("window_reminder") is not None:
         window_reminder, other_rooms = _window_reminder(err, data["window_reminder"])
+    mould: MouldConfig | None = None
+    if data.get("mould") is not None:
+        mould = _mould(err, data["mould"])
 
     holiday: HolidayConfig | None = None
     if data.get("holiday") is not None:
@@ -1200,6 +1270,13 @@ def parse(data: object) -> HeatingConfig:
                         "is a setting of the window reminder, which is not configured: add "
                         '"window_reminder: {}" or remove the room\'s window_reminder',
                     )
+            if isinstance(raw, dict) and "mould" in raw and mould is None:
+                with err.room(label):
+                    err.add(
+                        "mould",
+                        'is a setting of the mould guard, which is not configured: add "mould: {}" '
+                        "or remove the room's mould",
+                    )
     _check_unique(err, rooms)
     # Presence may name a binary sensor; outdoor_temperature is a weather entity or a sensor.
     _check_other_rooms(err, other_rooms, rooms, dict.fromkeys(presence, "presence"))
@@ -1217,5 +1294,6 @@ def parse(data: object) -> HeatingConfig:
         preheat=preheat,
         window_reminder=window_reminder,
         holiday=holiday,
+        mould=mould,
         **{key: value for key, value in top.items() if value is not None},
     )

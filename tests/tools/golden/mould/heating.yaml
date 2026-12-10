@@ -1,0 +1,32 @@
+# The mould guard (concept section 5.12): the rooms view has a section with each guarded room's
+# risk, the protection's switch and its temperature, and a guarded room's page a card with its
+# risk, the humidity at the coldest wall and the dew point. The bedroom is guarded, with a room
+# sensor and a humidity sensor; the living room has both and is left out; the bathroom has a
+# humidity sensor only, the kitchen neither.
+version: 1
+outdoor_temperature: weather.cave_outdoor
+mould: {}
+rooms:
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    temperature_sensor: sensor.schlafzimmer_temperature
+    humidity_sensor: sensor.schlafzimmer_humidity
+    schedule: schedule.bedroom_heating
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    temperature_sensor: sensor.wohnzimmer_temperature
+    humidity_sensor: sensor.wohnzimmer_humidity
+    mould: false
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    humidity_sensor: sensor.bad_humidity
+  - id: kitchen
+    name: Küche
+    trvs:
+      - entity: climate.kueche_heizung

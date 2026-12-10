@@ -66,12 +66,14 @@ rooms:
       - entity: climate.schlafzimmer_heizung
     schedule: schedule.bedroom_heating
     preheat: false              # optional; this room takes no part in the pre-heat
+    mould: false                # optional; this room takes no part in the mould guard
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
 preheat: {}                     # optional; see "The learning pre-heat" below
 window_reminder: {}             # optional; see "The window-open reminder" below
 holiday: {}                     # optional; see "Holiday mode" below
+mould: {}                       # optional; see "The mould guard" below
 timing: {}                      # optional; see below
 ```
 
@@ -126,6 +128,10 @@ timing: {}                      # optional; see below
 | `holiday.calendar` | none | A `calendar` entity whose events are holidays. Needs `title`. |
 | `holiday.title` | none | Required with `calendar`, not allowed without it: a text an event's title must contain, case ignored, to be a holiday, so that not every event of the calendar is one. |
 | `holiday.wait_after_end` | `"02:00:00"` | How long after a holiday's end its warm-up waits for someone to come home; 0 to 24 hours. |
+| `mould` | none | The mould guard (below): per room with a `temperature_sensor` and a `humidity_sensor`, the risk of mould on the coldest spot of its outer walls, a notification when it stays high, and, while its switch is on, a protection temperature the room is not set back below. Without it none of its entities exists, nothing is stored and the notification package's "High humidity" is as before. `{}` takes every default. Its keys: |
+| `mould.surface_factor` | 0.70 | The temperature factor f_Rsi of the room's coldest wall: how far its surface is from the outdoor temperature towards the room's, 0.3 to 0.95. 0.70 is DIN 4108-2's minimum; lower it for a home with colder corners. |
+| `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
+| `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
 in quotes, or a number of seconds.
@@ -196,7 +202,7 @@ home). Each room is a device in the area named like the room.
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
 | `binary_sensor.cave_<room>_problem` | On when something needs attention. Attribute `thermostats`: thermostat entity ID → `ok`, `pending`, `unresponsive`, `blocked`, `held`, `unavailable` or `missing`. Attribute `messages`: a list of sentences. `held` and `pending` are not problems. |
-| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `holiday`, `warmup`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. `holiday` and `warmup` (shown "Holiday" and "Warm-up") during a holiday and its warm-up for the return; the preset is then `away` and `boost`. For a room whose `schedule` is a schedule helper (`schedule.…`), the attribute `week`: the helper's periods per weekday, `monday` to `sunday`, each a list of `"HH:MM-HH:MM"` in the order of their start (`24:00` is the end of the day; a day without periods is an empty list), read with `schedule.get_schedule` when the sensor starts, when a reload gives the room another helper, and whenever the helper writes its state (after every edit, also one that leaves its state as it was); none while the helper cannot be read (it does not exist yet, or was deleted). Home Assistant's templates cannot read a helper's week, so the dashboard's week plan reads this attribute. It changes nothing the controller does, and the recorder does not keep it. A room without a schedule, or with an `input_boolean` or binary sensor as its schedule, has no such attribute. |
+| `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `mould`, `holiday`, `warmup`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. `mould` (shown "Mould protection") while the mould protection raises the room to its temperature; the preset stays the one of the schedule, away or the holiday. `holiday` and `warmup` (shown "Holiday" and "Warm-up") during a holiday and its warm-up for the return; the preset is then `away` and `boost`. For a room whose `schedule` is a schedule helper (`schedule.…`), the attribute `week`: the helper's periods per weekday, `monday` to `sunday`, each a list of `"HH:MM-HH:MM"` in the order of their start (`24:00` is the end of the day; a day without periods is an empty list), read with `schedule.get_schedule` when the sensor starts, when a reload gives the room another helper, and whenever the helper writes its state (after every edit, also one that leaves its state as it was); none while the helper cannot be read (it does not exist yet, or was deleted). Home Assistant's templates cannot read a helper's week, so the dashboard's week plan reads this attribute. It changes nothing the controller does, and the recorder does not keep it. A room without a schedule, or with an `input_boolean` or binary sensor as its schedule, has no such attribute. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
 | `number.cave_away_temperature` | The setback temperature of the whole home. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. Attribute `presence`: the entities listed under `presence`, empty without any; the notification package reads it to keep reporting these phones when they go silent, and the recorder leaves it out. |
@@ -215,6 +221,9 @@ home). Each room is a device in the area named like the room.
 | `number.cave_holiday_warmup_temperature` | Every room's target during the warm-up; 26 °C at first. Named "Warm-up temperature" ("Aufheiztemperatur"). |
 | `button.cave_end_holiday` | Ends every holiday in effect now, from the dashboard or the calendar; refused while none is. Named "End holiday" ("Urlaub beenden"). |
 | `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
+| `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
+| `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
+| `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, 5 to 30 °C in 0.5 K steps; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 ## Services
@@ -593,7 +602,9 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 - **The holiday** (H2). From its start every room is at `number.cave_holiday_temperature`, preset
   `away`, reason `holiday`, whatever presence, the schedule and the pre-heat say, also while
   someone is home and with the home mode `away`. The home mode `off`, a room switched `off` and a
-  window pause still turn the radiators off; a boost or an override wins until it ends.
+  window pause still turn the radiators off; a boost or an override wins until it ends. With
+  `mould` and its switch on, the mould protection keeps a room at risk at its temperature (16 °C)
+  rather than the holiday's ("The mould guard" below).
 - **The warm-up for the return** (H3). With `switch.cave_holiday_warmup` on, from the end less
   `number.cave_holiday_warmup_lead` every room is at `number.cave_holiday_warmup_temperature`,
   preset `boost`, reason `warmup`, also while nobody is home, until `wait_after_end` after the end.
@@ -637,6 +648,59 @@ would follow two masters.
 **Diagnostics.** The download redacts whether a holiday is set, its dates and those read from the
 calendar, as it redacts presence: they say when the home is empty.
 
+## The mould guard
+
+Concept section 5.12 has the rules M1 to M12, the physics and its sources; in short:
+
+- **Which rooms** (M1): each room with a `temperature_sensor` and a `humidity_sensor`, unless it
+  says `mould: false`. The thermostats' own readings are never used.
+- **The risk** (M2 to M5): from the two sensors while they are fresh (`sensor_stale`, as the room
+  sensor), and the outdoor temperature: `sensor.cave_outdoor_temperature` while
+  `outdoor_temperature` is configured and has a value, otherwise the month's long-term mean in
+  Germany less 5 K (-4.1 °C in January). The coldest wall's surface is at outdoor +
+  `surface_factor` × (room − outdoor); its humidity is the room air's vapour pressure over the
+  saturation pressure at that temperature (the Magnus formula of the WMO). `high` from 80 % at the
+  surface, `elevated` from 70 %, `low` below; a level is left only 5 points below where it begins.
+  Configure `outdoor_temperature` (the table of the file, above) with the guard: the assumption
+  errs on the cold side, and in January it makes 20 °C and 51 % in a room already `high` (about
+  81 % at the wall), which with 5 °C outside would be `low` (about 68 %).
+- **Without readings** (M6): the sensor is unavailable; the last level is kept for
+  `sensor_stale` after the last reading, then forgotten.
+- **The notification** (M7): "Mould risk", once a room has been `high` for `high_for`, through
+  `script.cave_notify` with the id `cave_heating_mould_<room id>`, and one more when it is no
+  longer `high`. On the phone it carries "Open dashboard", which opens the room's page of the
+  heating dashboard. For example:
+
+  > Schlafzimmer: risk of mould for 2 hours. On the coldest spot of its outer walls the humidity
+  > is about 86 % (17.5 °C and 64 % in the room, dew point 10.6 °C, 2 °C outside). Air the room
+  > briefly with the window wide open, and heat it to at least 16 °C.
+
+  > Schlafzimmer: the risk of mould is over. On the coldest spot of its outer walls the humidity
+  > is about 74 % now.
+
+  Without an outdoor temperature the text says "an assumed -4.1 °C outside"; with the protection
+  on it ends "...wide open; the mould protection heats it to at least 16 °C until the risk is
+  low."
+- **The protection** (M9, row 4a of concept section 5.3): while `switch.cave_mould_protection` is
+  on, a room needs protection once it has been `high` for `high_for`, as for the notification,
+  until it is `low`, and meanwhile eco, away, the schedule and a holiday do not set it below
+  `number.cave_mould_protection_temperature`; its reason is `mould`, its preset theirs. A shower's
+  spike raises nothing. A boost, a hand change, the window pause, a room switched off and the home
+  mode `off` win; the holiday's warm-up is warmer.
+- **"High humidity"** (M11): the notification package leaves out the rooms of the switch's
+  attribute `rooms` while the switch is on or off; every other room, and every room while the
+  switch is unavailable or missing, is told as before.
+
+`sensor.cave_<room>_mould_risk` has the attributes `dew_point`, `surface_temperature` (°C) and
+`surface_humidity` (%), each to a tenth; `temperature` and `humidity`, the readings used;
+`outdoor` (°C) and `outdoor_assumed` (true while the outdoor temperature is the assumption);
+`high_since` (ISO time or null) and `protection` (whether the room needs protection now).
+
+To switch it off: `switch.cave_mould_protection` off ends the protection and keeps the
+notifications; `mould: false` in a room's entry leaves the room out; removing the block removes
+the entities, the notifications and what was stored, and brings back "High humidity" for every
+room.
+
 ## Restarts
 
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
@@ -651,7 +715,11 @@ pressed, each contact's last available state and whether the leaving message was
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
 holidays last read from the calendar, those ended early and those whose warm-up was told. For the
-pre-heat it keeps each room's warm-ups (the last 60,
+mould guard it keeps its switch and temperature, and per room the level, the time of its last
+reading (to the quarter hour), since when it is high, whether its notification was sent and its
+text, and whether it needs protection; the readings themselves are read again, and nothing of it
+is read or sent before Home Assistant has finished starting. For the pre-heat it keeps each room's
+warm-ups (the last 60,
 none older than a year), its shortfalls, its no-heat time and when it is next probed, its other
 time, its usual first rise, whether it is `late`, an override's hold, the notifications already
 sent, `switch.cave_preheat` and a pre-heat that runs, stored when they change and the running day

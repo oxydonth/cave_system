@@ -39,8 +39,9 @@ class Reason(StrEnum):
     WINDOW = "window"
     BOOST = "boost"
     OVERRIDE = "override"
-    HOLIDAY = "holiday"  # concept section 5.11, row 4a
-    WARMUP = "warmup"  # concept section 5.11, row 4b
+    MOULD = "mould"  # concept section 5.12, row 4a
+    HOLIDAY = "holiday"  # concept section 5.11, row 4b
+    WARMUP = "warmup"  # concept section 5.11, row 4c
     AWAY = "away"
     PREHEAT = "preheat"  # concept section 5.9, P1
     COMFORT = "comfort"
@@ -506,16 +507,30 @@ class RoomState:
             self.hand = None
 
 
+def mould_row(
+    row: tuple[float, Preset, Reason], floor: float | None
+) -> tuple[float, Preset, Reason]:
+    """Row 4a, the mould protection (concept section 5.12, M9): while it applies (``floor`` is
+    its temperature), a target of rows 4b to 8 below it is raised to it: the holiday, its
+    warm-up, away, the pre-heat, comfort and eco. The preset stays the one of the row it raises,
+    which tells what the room returns to. A boost or an override (row 4) wins; rows 1 to 3 still
+    turn the radiators off."""
+    target, preset, reason = row
+    if floor is None or reason in (Reason.BOOST, Reason.OVERRIDE) or target >= floor:
+        return row
+    return floor, preset, Reason.MOULD
+
+
 @dataclass(frozen=True, slots=True)
 class HolidayTarget:
-    """Rows 4a and 4b (concept section 5.11): the holiday's temperature, or its warm-up's."""
+    """Rows 4b and 4c (concept section 5.11): the holiday's temperature, or its warm-up's."""
 
     temperature: float
     warmup: bool
 
 
 def holiday_row(holiday: HolidayTarget) -> tuple[float, Preset, Reason]:
-    """Row 4a, the holiday: its temperature, shown as the preset ``away``; row 4b, the warm-up
+    """Row 4b, the holiday: its temperature, shown as the preset ``away``; row 4c, the warm-up
     before the return: its temperature, shown as the preset ``boost``."""
     if holiday.warmup:
         return holiday.temperature, Preset.BOOST, Reason.WARMUP
@@ -553,14 +568,17 @@ def decide(
     away_temperature: float,
     preheat: bool = False,
     holiday: HolidayTarget | None = None,
+    mould_floor: float | None = None,
 ) -> Decision:
     """Apply the decision table of concept section 5.3. The first matching row wins.
 
     ``away`` is row 5's condition: home mode ``away``, or presence reporting nobody home for
     longer than the away delay. ``preheat`` is row 6's: pre-heat runs for the room (section 5.9,
     P1), which the pre-heat answers only while the schedule is off. ``schedule_is_on`` is True for
-    a room without a schedule. ``holiday`` is rows 4a and 4b's: a holiday or its warm-up is in
-    effect (section 5.11); it gives way to a boost or an override and wins over away.
+    a room without a schedule. ``mould_floor`` is row 4a's: the mould protection's temperature
+    while it applies to the room (section 5.12, M9), None otherwise. ``holiday`` is rows 4b and
+    4c's: a holiday or its warm-up is in effect (section 5.11); it gives way to a boost or an
+    override and wins over away.
     """
     hand = room.hand
     if isinstance(hand, Boost):
@@ -580,6 +598,7 @@ def decide(
         target, preset, reason = room.comfort, Preset.COMFORT, Reason.COMFORT
     else:
         target, preset, reason = room.eco, Preset.ECO, Reason.ECO
+    target, preset, reason = mould_row((target, preset, reason), mould_floor)
 
     if home_mode is HomeMode.OFF:
         return Decision(target, preset, Reason.SUMMER, heating=False)
