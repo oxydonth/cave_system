@@ -90,9 +90,9 @@ snapshots() {
   vm 'sudo ls /var/lib/cave/.cave/ops/snapshots | xargs'
 }
 
-# snapshot_entries NAME: the state entries a snapshot copied.
+# snapshot_entries NAME: the state entries a snapshot copied (`copied`; `entries` lists all there were).
 snapshot_entries() {
-  vm "sudo cat /var/lib/cave/.cave/ops/snapshots/$1/snapshot.json" | jq -c .entries
+  vm "sudo cat /var/lib/cave/.cave/ops/snapshots/$1/snapshot.json" | jq -c .copied
 }
 
 # The first lines of the heating dashboard: release 2's generator begins it with

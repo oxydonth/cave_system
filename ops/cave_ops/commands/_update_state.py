@@ -9,13 +9,17 @@ restoring one never turns back this record:
     the last check. Readable by everyone (``status`` runs as the service user), written
     atomically by root.
 ``snapshots/NNNN-<from>-to-<to>/``
-    ``data/`` (a copy of the state entries taken with every service that writes them stopped)
-    and ``snapshot.json``: the ``entries`` copied and the state entries ``present`` when it was
-    taken. A switch that restarts the whole stack copies every entry; one that restarts some
-    services (``_update_plan``) only the entries those services mount, while the others keep
-    running and writing their own. A snapshot is written as ``<name>.partial`` and renamed when
-    complete and on disk, so a directory without the suffix is always whole. The last
-    ``KEEP_SNAPSHOTS`` are kept.
+    ``data/`` (a copy of state entries taken with every service that writes them stopped) and
+    ``snapshot.json``: ``entries``, every state entry present when it was taken, and ``copied``,
+    those of them that ``data/`` holds. A switch that restarts the whole stack copies every entry;
+    one that restarts some services (``_update_plan``) only the entries those services mount,
+    while the others keep running and writing their own. A manifest from before work package 47
+    has no ``copied``: it copied all its ``entries``. Putting one back puts back what ``data/``
+    holds and sets aside every entry that is not among ``entries`` (made since): so the code from
+    before work package 47, which knows no ``copied``, puts back a snapshot of some services the
+    same way, and leaves the entries of the services that kept running as they are. A snapshot
+    is written as ``<name>.partial`` and renamed when complete and on disk, so a directory
+    without the suffix is always whole. The last ``KEEP_SNAPSHOTS`` are kept.
 ``discard/``
     Where the current state entries go while a snapshot is put back; removed afterwards.
 
@@ -234,7 +238,8 @@ def remove_partial_snapshots(ctx: Context) -> list[str]:
 def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) -> str:
     """Copy the state entries, with every service that writes them stopped, into a new snapshot;
     return its name. ``entries``: only those that exist of them (a switch that restarts some
-    services); ``None``: all of them.
+    services), and when none of them exists, ``OSError``: a snapshot that holds nothing would be
+    taken for one that holds the state; ``None``: all of them.
 
     The copy is written as ``<name>.partial``, flushed to disk and only then renamed. On any
     failure the partial copy is removed and the error raised.
@@ -248,13 +253,17 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
     partial = folder / f"{name}{PARTIAL}"
     present = _server.state_entries(ctx.paths.data)
     copied = present if entries is None else [entry for entry in present if entry in entries]
+    if entries is not None and not copied:
+        raise FileNotFoundError(
+            f"none of the state entries {', '.join(entries) or '(none)'} exists in {ctx.paths.data}"
+        )
     try:
         (partial / "data").mkdir(parents=True, mode=0o700)
         for entry in copied:
             target = partial / "data" / entry
             target.parent.mkdir(parents=True, exist_ok=True)
             _server.copy_entry(ctx.paths.data / entry, target)
-        manifest = {"entries": copied, "present": present, "label": label, "created": now()}
+        manifest = {"entries": present, "copied": copied, "label": label, "created": now()}
         (partial / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n")
         _server.sync()
         os.rename(partial, folder / name)
@@ -270,15 +279,15 @@ def restore_snapshot(ctx: Context, name: str) -> None:
 
     Needs no free space. Entry by entry: the current one goes to ``discard/``, the snapshot's
     takes its place. An entry the snapshot no longer holds was put back by an earlier, interrupted
-    run and stays. Entries that only the new release created (not ``present`` when the snapshot
-    was taken) go to ``discard/`` too; an entry that was present and not copied (a service that
-    kept running wrote it) stays as it is. So this can be repeated after an interruption until it
-    completes. The stack must be stopped.
+    run and stays. Entries that only the new release created (not among ``entries``) go to
+    ``discard/`` too; an entry that was there and not copied (a service that kept running wrote
+    it) stays as it is. So this can be repeated after an interruption until it completes. The
+    stack must be stopped.
     """
     source = snapshots_dir(ctx) / name
     manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
     entries = manifest["entries"]
-    present = set(manifest.get("present", entries))
+    copied = manifest.get("copied", entries)
     discard = _server.ops_dir(ctx) / "discard"
     discard.mkdir(parents=True, exist_ok=True, mode=0o700)
     data = ctx.paths.data
@@ -289,7 +298,7 @@ def restore_snapshot(ctx: Context, name: str) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         os.rename(data / entry, target)
 
-    for entry in entries:
+    for entry in copied:
         saved = source / "data" / entry
         if not os.path.lexists(saved):
             continue  # already put back
@@ -298,7 +307,7 @@ def restore_snapshot(ctx: Context, name: str) -> None:
         (data / entry).parent.mkdir(parents=True, exist_ok=True)
         os.rename(saved, data / entry)
     for entry in _server.state_entries(data):
-        if entry not in entries and entry not in present:
+        if entry not in entries:
             set_aside(entry)
     _server.sync()
 
@@ -306,13 +315,33 @@ def restore_snapshot(ctx: Context, name: str) -> None:
 def snapshot_put_back(ctx: Context, name: str) -> bool:
     """Whether snapshot ``name`` has been put back completely: the disk says so, not the record,
     which a full disk may have kept from saying it. A directory without its manifest, or whose
-    ``data/`` holds none of its entries any more, has been used up."""
+    ``data/`` holds none of the entries it copied any more, has been used up; one that copied
+    none of the entries that were there (``holds_nothing``) never is."""
     source = snapshots_dir(ctx) / name
     try:
-        entries = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))["entries"]
+        manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return True
-    return not any(os.path.lexists(source / "data" / entry) for entry in entries)
+    if _holds_nothing(manifest):
+        return False
+    copied = manifest.get("copied", manifest["entries"])
+    return not any(os.path.lexists(source / "data" / entry) for entry in copied)
+
+
+def holds_nothing(ctx: Context, name: str) -> bool:
+    """Whether snapshot ``name`` copied none of the state entries that were there when it was
+    taken: putting it back would put back no state. ``take_snapshot`` makes none such."""
+    try:
+        manifest = json.loads(
+            (snapshots_dir(ctx) / name / "snapshot.json").read_text(encoding="utf-8")
+        )
+    except FileNotFoundError:
+        return False
+    return _holds_nothing(manifest)
+
+
+def _holds_nothing(manifest: dict[str, Any]) -> bool:
+    return bool(manifest["entries"]) and not manifest.get("copied", manifest["entries"])
 
 
 def discard_after_restore(ctx: Context, name: str) -> None:

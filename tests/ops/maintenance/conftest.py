@@ -108,7 +108,8 @@ class FakeContainer:
     release: str | None
     image: str
     image_id: str
-    config_hash: str
+    config_hash: str | None
+    """``None``: the container carries no hash label (not made by Compose's ``up``)."""
     up: bool = True
 
 
@@ -144,8 +145,13 @@ class FakeStack:
     with its image (``# image <service> <reference>`` in the project's ``compose.yaml``, else
     ``example/<service>:1``), a bind mount of each of its ``mounts`` below the project's
     directory and one of its state directory ``CAVE_DATA/<service>`` (and of those named in
-    ``shared``); Home Assistant depends on the broker; ``# service <name>`` in ``compose.yaml``
-    adds a service that mounts nothing and has no container. ``containers`` holds each service's
+    ``shared``), with ``CAVE_DATA`` written as ``data_spelling`` when that is set, as Compose
+    writes ``${CAVE_DATA}/<service>`` from ``.env``; Home Assistant depends on the broker. More
+    lines of ``compose.yaml``: ``# service <name>`` adds a service that mounts nothing and has no
+    container; ``# set <service> <key> <JSON>`` sets a key of a service's definition;
+    ``# volume <service> <JSON>`` adds a mount to it; ``# top <section> <name>`` adds an entry
+    to a top-level section (``networks``, ``configs``, ...). ``uninspectable`` lists image
+    references that ``docker image inspect`` cannot find. ``containers`` holds each service's
     container: ``up`` (all services, or with
     ``--no-deps`` the named ones) creates it from the checkout with that image's id
     (``image_ids``, else one made from the reference) and the hash of its definition, which
@@ -163,6 +169,11 @@ class FakeStack:
     """Reference -> the id of the image it names now (a tag moved by its publisher)."""
     shared: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """Service -> the state directories of other services that it mounts too."""
+    data_spelling: str | None = None
+    """How Compose writes ``CAVE_DATA`` (``None``: as ``data``)."""
+    stateless: set[str] = field(default_factory=set)
+    """Services that mount no state directory."""
+    uninspectable: set[str] = field(default_factory=set)
     containers: dict[str, FakeContainer] = field(default_factory=dict)
     created: int = 0
     running: str | None = None
@@ -228,12 +239,22 @@ class FakeStack:
         text = compose.read_text() if compose.is_file() else ""
         images = {service: f"example/{service}:1" for service in SERVICES}
         added = []
+        settings: list[tuple[str, str, Any]] = []
+        mounted: list[tuple[str, Any]] = []
+        top: list[tuple[str, str]] = []
         for line in text.splitlines():
             words = line.split()
             if len(words) == 4 and words[:2] == ["#", "image"] and words[2] in images:
                 images[words[2]] = words[3]
             if len(words) == 3 and words[:2] == ["#", "service"]:
                 added.append(words[2])
+            if len(words) >= 5 and words[:2] == ["#", "set"]:
+                settings.append((words[2], words[3], json.loads(" ".join(words[4:]))))
+            if len(words) >= 4 and words[:2] == ["#", "volume"]:
+                mounted.append((words[2], json.loads(" ".join(words[3:]))))
+            if len(words) == 4 and words[:2] == ["#", "top"]:
+                top.append((words[2], words[3]))
+        data = self.data_spelling if self.data_spelling is not None else str(self.data)
         services: dict[str, Any] = {
             name: {"image": f"example/{name}:1", "networks": {"default": None}} for name in added
         }
@@ -247,11 +268,11 @@ class FakeStack:
                 }
                 for path in self.mounts.get(service, ())
             ]
-            volumes.append({"type": "bind", "source": str(self.data / service), "target": "/data"})
+            if service not in self.stateless:
+                volumes.append({"type": "bind", "source": f"{data}/{service}", "target": "/data"})
             for other in self.shared.get(service, ()):
-                volumes.append(
-                    {"type": "bind", "source": str(self.data / other), "target": f"/{other}"}
-                )
+                volumes.append({"type": "bind", "source": f"{data}/{other}", "target": f"/{other}"})
+            volumes += [volume for name, volume in mounted if name == service]
             definition: dict[str, Any] = {
                 "image": images[service],
                 "networks": {"default": None},
@@ -262,11 +283,16 @@ class FakeStack:
                     "mosquitto": {"condition": "service_healthy", "required": True}
                 }
             services[service] = definition
-        return {
+        for service, key, value in settings:
+            services[service][key] = value
+        config: dict[str, Any] = {
             "name": project,
             "services": services,
             "networks": {"default": {"name": f"{project}_default"}},
         }
+        for section, name in top:
+            config.setdefault(section, {})[name] = {"name": f"{project}_{name}", "file": name}
+        return config
 
     def inspect(self, args: tuple[str, ...]) -> Result:
         """``docker inspect <container>...``: Docker's JSON for the containers named."""
@@ -283,8 +309,14 @@ class FakeStack:
                                 "Image": container.image,
                                 "Labels": {
                                     "com.docker.compose.service": service,
-                                    "com.docker.compose.config-hash": container.config_hash,
                                     "com.docker.compose.oneoff": "False",
+                                    **(
+                                        {}
+                                        if container.config_hash is None
+                                        else {
+                                            "com.docker.compose.config-hash": container.config_hash
+                                        }
+                                    ),
                                 },
                             },
                         }
@@ -296,6 +328,8 @@ class FakeStack:
     def image_inspect(self, args: tuple[str, ...]) -> Result:
         """``docker image inspect --format {{.Id}} <reference>``."""
         assert args[3:5] == ("--format", "{{.Id}}"), args
+        if args[5] in self.uninspectable:
+            return Result(args, 1, "", f"Error: No such image: {args[5]}\n")
         return Result(args, 0, self.image_id(args[5]) + "\n")
 
     def handle(self, args: tuple[str, ...], cwd: Path | None, env: Mapping[str, str]) -> Result:
@@ -519,6 +553,9 @@ class ServerRunner:
         it, one per call, in order; once used up, Git runs for real."""
         self.git_before: dict[str, Callable[[tuple[str, ...]], None]] = {}
         """Git subcommand -> code run before it, with its arguments."""
+        self.git_refuse: list[tuple[Callable[[tuple[str, ...]], bool], int, str]] = []
+        """``(match, exit status, standard error)``: the first call of Git whose arguments
+        ``match`` gets that answer instead of running, once."""
 
     def run(
         self,
@@ -567,6 +604,10 @@ class ServerRunner:
         if self.git_fail.get(sub):
             status, err = self.git_fail[sub].pop(0)
             return Result(argv, status, "", err)
+        for index, (match, status, err) in enumerate(self.git_refuse):
+            if match(argv):
+                del self.git_refuse[index]
+                return Result(argv, status, "", err)
         done = subprocess.run(
             argv,
             cwd=cwd,

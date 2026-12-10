@@ -571,7 +571,10 @@ def restart_text(release: Release | None) -> str | None:
             "Installing restarts Home Assistant for about a minute; this page reconnects by itself."
         )
     if restarts:
-        return f"Installing restarts {', '.join(restarts)}; Home Assistant keeps running."
+        return (
+            f"Installing should restart only {', '.join(restarts)}; Home Assistant should keep "
+            "running."
+        )
     return "Installing should not restart Home Assistant: the release changes nothing it runs."
 
 

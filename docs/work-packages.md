@@ -1363,32 +1363,6 @@ Implementer Opus 5.5, high; reviewer Opus 5.5, high.
 
 **Paths:** `homeassistant/packages/cave_notifications.yaml` (the variables before `battery_entries`, `battery_entries` and `unavailable_entries`), `tests/packages/test_relevant_devices.py`, `custom_components/cave_heating/` (`binary_sensor.py`, `const.py`, translations, README) with `tests/cave_heating/test_rooms.py`, `custom_components/cave_garage/` (`cover.py`, translations, README) with `tests/cave_garage/test_integration.py`. Shared: `docs/concept.md` (sections 5.2, 6 and 13.5), `docs/dashboard-and-notifications.md`, this file (the package's row and section).
 
-## WP47 — Shorter updates
-
-**Goal.** An update restarts only what runs something the release changes, so that a release that changes nothing Home Assistant runs installs without "Connection lost"; when Home Assistant has to restart, it is away for less time; and the Install dialog says beforehand whether it will (concept sections 4.6 and 9).
-
-**Background.** `cave update` stopped the whole stack with `docker compose down` and started it again with `up --force-recreate` for every release, so every install restarted Home Assistant, also for a release that changed a document. On the owner's server Home Assistant was away about 75 seconds (12 seconds to stop, 58 seconds waiting for healthy), and the update dialog showed "Connection lost". Measured in December 2026.
-
-**Deliverables**
-
-- **What a switch restarts**, worked out by content before anything is touched: for every service of the active profiles, the image its running container was made from against the one the release names after the pull; Compose's resolved definition of the checkout against the release's; Git's entries of the checkout's paths that its definition names; and Compose's hash of the definition on the container against the checkout's now. A service for which nothing differs keeps running. A service that depends on a restarted one, or shares a state entry with one, restarts too. A service added or removed, a difference outside the services, an override that links into the checkout, a container that is not there, or anything that cannot be found out: the whole stack, as before.
-- **Three switches**: nothing to restart, no stop and no snapshot, only the checkout, the health check and the record; some services, `stop` of those, a snapshot of their state entries, the checkout and `up --force-recreate --no-deps` of those; the whole stack exactly as before. The way back is always the whole stack, with the snapshot put back if there is one. `--recover` finishes every new step as it finishes the old ones. The update record names the services restarted (`restarted`), the output and the notification which switch ran. The health check asks every 2 seconds instead of every 5; Home Assistant's own shutdown is not cut short.
-- **The forecast**: the release check writes into the release file what installing `latest` restarts (`restarts`, a list or `null`), from the release's files in Git; `cave_update` shows it in the summary and in the notes, after the line that names the release, in words that do not promise more than the server knows.
-- **Documentation**: `docs/operations.md` ("How an update works", "What an update restarts", "Interrupted updates", the Install button, the garage door and cooling during updates, the rehearsal's parts), concept sections 4.2, 4.4, 4.5, 4.6 and 9, `custom_components/cave_update/README.md`.
-
-**Acceptance**
-
-- `tests/ops`: a release that changes nothing a service runs (no stop, no snapshot, the same containers), one that changes only Home Assistant (Home Assistant alone stopped, snapshotted and recreated), one that changes everything (the whole stack as before), a moved image tag, a container from an older definition, a link as override and an unknown, each restarting what it should; a failed start after a partial recreate rolls back with the other services' state intact; a kill at every new step recovers, healthy and recorded; the forecast against the install.
-- `tests/cave_update`: the sentence for each value of `restarts`, in the summary and the notes, and a file without the key.
-- The server rehearsal: the part `update` installs a release that changes a document only (Home Assistant and the broker in the same containers, no snapshot), one that changes Home Assistant's configuration only (Home Assistant alone restarted) and one that changes everything, and prints how long Home Assistant was away for each; the part `update-button` installs a release that restarts nothing from Home Assistant, after the dialog said so, and checks what the release file says of the other two; the parts `update-broken` and `power-cut` roll back as before.
-- A breakage table in the pull request: each new behaviour broken on purpose, and the test that fails.
-- An existing home changes nothing until a release is installed, and what any room heats to never changes.
-- The pipeline is green, and so is the server rehearsal, which starts because `ops/` changes.
-
-**Paths:** `ops/cave_ops/commands/update.py`, `_update_state.py`, `_update_button.py` and the new `_update_plan.py`, `custom_components/cave_update/model.py` and README, with `tests/ops/maintenance/` (the fake stack in `conftest.py`, the new `test_update_restarts.py`) and `tests/cave_update/test_model.py`; `tests/server/` (`releases.sh`, `forge.sh`, `05-update.sh`, `06-update-broken.sh`, `09-power-cut.sh`, `10-update-button.sh`). Shared: `docs/concept.md` (sections 4.2, 4.4, 4.5, 4.6 and 9), `docs/operations.md`, this file (the package's row and section).
-
----
-
 ## WP46 — Each thermostat shows once
 
 **Goal.** In the dashboards Home Assistant generates, the Climate page and the area views among them, each room shows once: as `climate.cave_<room>` in its area, and not also as its radiator thermostat under "Other devices" with a target of its own. The same for a cooled room and its unit, and for the garage door and its relay (concept sections 5.2, 13.5 and 14.5).
@@ -1412,6 +1386,34 @@ Implementer Opus 5.5, high; reviewer Opus 5.5, high.
 - The pipeline is green.
 
 **Paths:** `custom_components/cave_heating/` (`hiding.py`, `__init__.py`, `runtime.py`, README), `custom_components/cave_cooling/` (`hiding.py`, `__init__.py`, README), `custom_components/cave_garage/` (`hiding.py`, `__init__.py`, README), `tests/cave_heating/test_hiding.py`, `tests/cave_cooling/test_hiding.py`, `tests/cave_garage/test_hiding.py`, `tests/fritz_home/test_home.py`, `tests/e2e/test_scenarios.py` (one assertion in the demo's first scenario). Shared: `docs/concept.md` (sections 5.2, 6, 13.5 and 14.5), `docs/dashboard-and-notifications.md`, `docs/pairing.md`, `docs/cooling.md`, `docs/garage-door.md`, this file (the package's row and section).
+
+---
+
+## WP47 — Shorter updates
+
+**Goal.** An update restarts only what runs something the release changes, so that a release that changes nothing Home Assistant runs installs without "Connection lost"; when Home Assistant has to restart, it is away for less time; and the Install dialog says beforehand whether it will (concept sections 4.6 and 9).
+
+**Background.** `cave update` stopped the whole stack with `docker compose down` and started it again with `up --force-recreate` for every release, so every install restarted Home Assistant, also for a release that changed a document. On the owner's server Home Assistant was away about 75 seconds (12 seconds to stop, 58 seconds waiting for healthy), and the update dialog showed "Connection lost". Measured in December 2026.
+
+**Deliverables**
+
+- **What a switch restarts**, worked out by content before anything is touched: for every service of the active profiles, the image its running container was made from against the one the release names after the pull; Compose's resolved definition of the checkout against the release's; Git's entries of the checkout's paths that its definition names; and Compose's hash of the definition on the container against the checkout's now. A service for which nothing differs keeps running. A service that depends on a restarted one, or shares a state entry with one, restarts too. A service added or removed, a difference outside the services, what the comparison does not follow (top-level `configs` or `secrets`, `volumes_from`, another service's or container's namespace, a shared named volume, a changed project name, a symbolic link or submodule in Git that a service reads through), an override that links into the checkout, a container that is not there, does not run or has no hash label, an image that cannot be inspected, a service to restart that mounts what its snapshot would not account for, `CAVE_UPDATE_RESTART=all` in `.env`, or anything that cannot be found out: the whole stack, as before.
+- **Three switches**: nothing to restart, no stop and no snapshot, only the checkout, the health check and the record; some services, `stop` of those, a snapshot of their state entries, the checkout and `up --force-recreate --no-deps` of those; the whole stack exactly as before. The way back is always the whole stack, with the snapshot put back if there is one. `--recover` finishes every new step as it finishes the old ones. The update record names the services restarted (`restarted`), the output and the notification which switch ran. The health check asks every 2 seconds instead of every 5; Home Assistant's own shutdown is not cut short.
+- **A way back to the old behaviour**: `CAVE_UPDATE_RESTART=all` in `.env` (optional, empty by default) makes every update restart the whole stack and snapshot all of the state.
+- **The snapshot's manifest** lists every state entry there was (`entries`, as before) and those it copied (`copied`), so that a release from before this package puts back a snapshot of some services without setting aside the state of the others.
+- **The forecast**: the release check writes into the release file what installing `latest` restarts (`restarts`, a list or `null`), from the release's files in Git; `cave_update` shows it in the summary and in the notes, after the line that names the release, in words that do not promise more than the server knows.
+- **Documentation**: `docs/operations.md` ("How an update works", "What an update restarts", "Interrupted updates", the Install button, the garage door and cooling during updates, the rehearsal's parts), concept sections 4.2 (with the variable), 4.4, 4.5, 4.6 and 9, `custom_components/cave_update/README.md`, `.env.example`.
+
+**Acceptance**
+
+- `tests/ops`: a release that changes nothing a service runs (no stop, no snapshot, the same containers), one that changes only Home Assistant (Home Assistant alone stopped, snapshotted and recreated), one that changes everything (the whole stack as before), a moved image tag, a container from an older definition, a link as override and an unknown, each restarting what it should; a failed start after a partial recreate rolls back with the other services' state intact; a kill at every new step recovers, healthy and recorded; the forecast against the install.
+- `tests/cave_update`: the sentence for each value of `restarts`, in the summary and the notes, and a file without the key.
+- The server rehearsal: the part `update` installs a release that changes a document only (Home Assistant and the broker in the same containers, no snapshot), one that changes Home Assistant's configuration only (Home Assistant alone restarted) and one that changes everything, and prints how long Home Assistant was away for each; the part `update-button` installs a release that restarts nothing from Home Assistant, after the dialog said so, and checks what the release file says of the other two; the parts `update-broken` and `power-cut` roll back as before.
+- A breakage table in the pull request: each new behaviour broken on purpose, and the test that fails.
+- An existing home changes nothing until a release is installed, and what any room heats to never changes.
+- The pipeline is green, and so is the server rehearsal, which starts because `ops/` changes.
+
+**Paths:** `ops/cave_ops/commands/update.py`, `_update_state.py`, `_update_button.py` and the new `_update_plan.py`, `ops/cave_ops/envfile.py` (the variable) and `.env.example`, `custom_components/cave_update/model.py` and README, with `tests/ops/maintenance/` (the fake stack in `conftest.py`, the new `test_update_restarts.py`), `tests/ops/test_envfile.py`, `tests/cave_update/test_model.py` and, for the release file's new key, `tests/cave_update/fakes.py` and `test_integration.py`; `tests/server/` (`releases.sh`, `forge.sh`, `05-update.sh`, `06-update-broken.sh`, `09-power-cut.sh`, `10-update-button.sh`). Shared: `docs/concept.md` (sections 4.2, 4.4, 4.5, 4.6 and 9), `docs/operations.md`, `docs/install.md` (the variable's row), this file (the package's row and section).
 
 ---
 

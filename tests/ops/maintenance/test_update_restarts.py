@@ -13,19 +13,20 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from cave_ops.commands import _server, _update_state
 from cave_ops.commands import _update_plan as planning
-from cave_ops.commands import _update_state
 from cave_ops.commands import update as update_command
-from cave_ops.health import check_health
 
-from .conftest import FIRST, SEPARATE_MOUNTS, image_line
+from .conftest import FIRST, SEPARATE_MOUNTS, git, image_line
 
 OLD = FIRST
 NEW = "v2026.11.15.1"
+MIDDLE = "v2026.11.14.2"
 CHECKS = [("pull", NEW), ("check_config", NEW), ("validate", NEW)]
 SNAPSHOT = f"0001-{OLD}-to-{NEW}"
 NOTHING = {"docs/notes.md": "A release that changes no service.\n"}
@@ -136,7 +137,8 @@ def test_a_release_that_changes_only_home_assistant_restarts_only_it(
     assert server.stack.containers["homeassistant"].release == NEW
     assert server.schema() == NEW
     # The snapshot holds Home Assistant's state alone, as it was before the switch.
-    assert manifest(server)["entries"] == ["homeassistant"]
+    assert manifest(server)["copied"] == ["homeassistant"]
+    assert "mosquitto" in manifest(server)["entries"]
     copied = state_tree(server.data / ".cave/ops/snapshots" / SNAPSHOT / "data")
     assert copied == {
         name: data for name, data in before.items() if name.startswith("homeassistant/")
@@ -161,7 +163,7 @@ def test_a_change_to_the_broker_restarts_the_whole_stack(server, run_cave, notif
     assert result.code == 0, result.err
     assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
     assert compose_calls(server, "up") == [("up", "--detach", "--force-recreate")]
-    assert manifest(server)["entries"] == manifest(server)["present"]
+    assert manifest(server)["copied"] == manifest(server)["entries"]
     assert notifications()[-1].endswith(
         f"The snapshot of the state from before the update is kept as {SNAPSHOT}."
     )
@@ -375,7 +377,7 @@ def test_killed_after_the_snapshot_of_home_assistant_alone(server, run_cave, kil
     with pytest.raises(killed):
         run_cave("update")
     assert server.record()["switch"]["phase"] == "switching"
-    assert manifest(server)["entries"] == ["homeassistant"]
+    assert manifest(server)["copied"] == ["homeassistant"]
     (server.data / "homeassistant/written-during-the-switch").write_text(
         "gone after the way back\n"
     )
@@ -444,8 +446,8 @@ def test_killed_while_putting_home_assistants_snapshot_back(
 def test_a_snapshot_of_some_entries_puts_back_only_those(ctx, server):
     name = _update_state.take_snapshot(ctx, "some", ["homeassistant"])
     found = manifest(server, name)
-    assert found["entries"] == ["homeassistant"]
-    assert "mosquitto" in found["present"]
+    assert found["copied"] == ["homeassistant"]
+    assert "mosquitto" in found["entries"]
     (server.data / "homeassistant/schema").write_text("changed\n")
     (server.data / "mosquitto/passwd").write_text("changed by a running broker\n")
     (server.data / "new-entry").write_text("made by the new release\n")
@@ -461,16 +463,17 @@ def test_a_snapshot_of_some_entries_puts_back_only_those(ctx, server):
 def test_a_snapshot_without_entries_named_copies_every_entry(ctx, server):
     name = _update_state.take_snapshot(ctx, "all")
     found = manifest(server, name)
-    assert found["entries"] == found["present"]
+    assert found["copied"] == found["entries"]
     assert {"homeassistant", "mosquitto", "zigbee2mqtt"} <= set(found["entries"])
 
 
 def test_a_snapshot_written_before_work_package_47_is_put_back_as_before(ctx, server):
-    """Its manifest has no ``present``: an entry it does not hold is the new release's."""
+    """Its manifest has no ``copied``: it copied all its ``entries``, and an entry it does not
+    hold is the new release's."""
     name = _update_state.take_snapshot(ctx, "old")
     path = server.data / ".cave/ops/snapshots" / name / "snapshot.json"
     old = json.loads(path.read_text())
-    del old["present"]
+    del old["copied"]
     path.write_text(json.dumps(old))
     (server.data / "new-entry").write_text("made by the new release\n")
 
@@ -522,9 +525,18 @@ def release_file(server):
     return json.loads((server.data / ".cave/update/status/release.json").read_text())
 
 
-def test_a_healthy_stack_is_still_checked_after_a_switch_that_restarts_nothing(ctx, server):
-    """The look at the health after the checkout is the same check as everywhere."""
-    assert check_health(ctx).healthy
+def test_a_switch_that_restarts_nothing_looks_at_the_health_after_the_checkout(server, run_cave):
+    """Nothing restarts, and still the stack is looked at once the release is checked out: Home
+    Assistant reading a changed file it does not mount would show there."""
+    server.release(NEW, NOTHING)
+    looked = []
+    server.stack.before["ps"] = lambda running: looked.append(server.checked_out())
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == CHECKS
+    assert NEW in looked
 
 
 def test_the_switch_asks_for_health_every_two_seconds(server, run_cave, clock):
@@ -597,7 +609,7 @@ def test_a_service_that_shares_state_with_a_restarted_one_restarts_too(
     assert result.code == 0, result.err
     assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
     assert "mosquitto, because it shares state with homeassistant" in result.out
-    assert manifest(server)["entries"] == manifest(server)["present"]
+    assert manifest(server)["copied"] == manifest(server)["entries"]
 
 
 def test_a_release_that_adds_a_service_restarts_the_whole_stack(server, run_cave):
@@ -608,3 +620,466 @@ def test_a_release_that_adds_a_service_restarts_the_whole_stack(server, run_cave
     assert result.code == 0, result.err
     assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
     assert "the whole stack, because the release adds extra" in result.out
+
+
+# ------------------------------------------------------- where the state is (review finding 1)
+def spell_state_directory(server, written):
+    """``.env`` names the state directory as ``written``, and Compose writes it so; the
+    containers are made from that definition."""
+    env = server.root / ".env"
+    env.write_text(env.read_text().replace(f"CAVE_DATA={server.data}\n", f"CAVE_DATA={written}\n"))
+    server.stack.data_spelling = written
+    server.stack.start(OLD)
+
+
+@pytest.mark.parametrize(
+    "spelling", ["{data}/", "{parent}//{name}", "{parent}/./{name}"], ids=["slash", "two", "dot"]
+)
+def test_a_state_directory_written_otherwise_is_still_put_back(
+    server, run_cave, notifications, state_tree, spelling
+):
+    """``CAVE_DATA=/var/lib/cave/`` makes Compose write ``/var/lib/cave//homeassistant``: still
+    Home Assistant's state entry, which its snapshot copies and the way back puts back."""
+    written = spelling.format(data=server.data, parent=server.data.parent, name=server.data.name)
+    spell_state_directory(server, written)
+    before = state_tree(server.data)
+    server.release(NEW, HOME_ASSISTANT)
+    server.stack.unhealthy.add(NEW)
+
+    result = run_cave("update", "--timeout", "10")
+
+    assert result.code == update_command.ROLLED_BACK, result.err
+    assert compose_calls(server, "stop") == [("stop", "homeassistant")]
+    assert f"Putting back the snapshot {SNAPSHOT}" in result.out
+    assert server.schema() == OLD
+    assert not (server.data / f"homeassistant/started-{NEW}").exists()
+    assert without_dashboard_and_starts(state_tree(server.data)) == without_dashboard_and_starts(
+        before
+    )
+    assert f"with the state from before the update (snapshot {SNAPSHOT})" in notifications()[-1]
+
+
+def test_a_mount_outside_the_checkout_and_the_state_restarts_the_whole_stack(
+    server, run_cave, tmp_path
+):
+    """``/run/dbus`` of compose.bluetooth.yaml, or a state directory spelled in a way no
+    normalisation finds: a snapshot of Home Assistant's entries would not account for it."""
+    elsewhere = {"type": "bind", "source": str(tmp_path / "dbus"), "target": "/run/dbus"}
+    server.release(NEW, with_compose(f"# volume homeassistant {json.dumps(elsewhere)}"))
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert f"homeassistant mounts {tmp_path / 'dbus'}, which is neither in the checkout" in (
+        result.out
+    )
+
+
+def test_a_mount_of_the_state_directory_that_is_no_state_entry_restarts_the_whole_stack(
+    server, run_cave
+):
+    absent = {"type": "bind", "source": f"{server.data}/absent", "target": "/absent"}
+    server.release(NEW, with_compose(f"# volume homeassistant {json.dumps(absent)}"))
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert "homeassistant mounts CAVE_DATA/absent, which is neither in the checkout" in result.out
+
+
+def test_a_mount_of_the_updates_own_directories_restarts_home_assistant_alone(server, run_cave):
+    """The release file's directory is one of the commands' records, in no snapshot: Home
+    Assistant mounts it (compose.yaml), and it is restarted alone all the same."""
+    status = {"type": "bind", "source": f"{server.data}/.cave/update/status", "target": "/status"}
+    server.release(NEW, with_compose(f"# volume homeassistant {json.dumps(status)}"))
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("stop", OLD), ("up", NEW)]
+
+
+def test_a_partial_switch_whose_state_entries_are_gone_changes_nothing(
+    server, run_cave, monkeypatch, notifications
+):
+    """A snapshot that copies nothing is never taken: it would be taken for one that holds Home
+    Assistant's state."""
+    monkeypatch.setattr(
+        planning,
+        "plan",
+        lambda *args: planning.Plan(
+            ("homeassistant", "mosquitto"), ("homeassistant",), {}, ("gone",)
+        ),
+    )
+    server.release(NEW, HOME_ASSISTANT)
+
+    result = run_cave("update")
+
+    assert result.code == update_command.NOT_UPDATED, result.err
+    assert "the snapshot of the state failed" in notifications()[-1]
+    assert server.checked_out() == OLD
+    assert snapshots(server) == []
+    assert server.stack.containers["homeassistant"].up
+
+
+def test_a_snapshot_that_holds_nothing_is_never_said_to_be_put_back(
+    server, run_cave, killed, notifications
+):
+    server.release(NEW, HOME_ASSISTANT)
+
+    def power_cut(argv):
+        raise killed
+
+    server.runner.git_before["checkout"] = once(power_cut)
+    with pytest.raises(killed):
+        run_cave("update")
+    # As the code before the fix left it: a manifest that copied none of the entries.
+    folder = server.data / ".cave/ops/snapshots" / SNAPSHOT
+    emptied = manifest(server)
+    emptied["copied"] = []
+    (folder / "snapshot.json").write_text(json.dumps(emptied))
+    (folder / "data/homeassistant").rename(server.data.parent / "moved-away")
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == update_command.BROKEN, result.err
+    assert f"the snapshot {SNAPSHOT} holds none of the state entries" in notifications()[-1]
+    assert "with the state from before the update" not in notifications()[-1]
+    assert server.checked_out() == OLD
+    assert server.stack.running == OLD
+
+
+def test_a_snapshot_that_copied_nothing_counts_as_not_put_back(ctx, server):
+    name = _update_state.take_snapshot(ctx, "some", ["homeassistant"])
+    path = server.data / ".cave/ops/snapshots" / name / "snapshot.json"
+    found = json.loads(path.read_text())
+    found["copied"] = []
+    path.write_text(json.dumps(found))
+
+    assert not _update_state.snapshot_put_back(ctx, name)
+    assert _update_state.holds_nothing(ctx, name)
+
+
+# ------------------------------------------------------- every source of doubt (review finding 2)
+def whole_stack(server, result, reason):
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)], result.out
+    assert f"the whole stack, because {reason}" in result.out
+
+
+def test_a_difference_outside_the_services_restarts_the_whole_stack(server, run_cave):
+    server.release(NEW, {"compose.yaml": "name: cave\nservices: {}\n# top networks extra\n"})
+
+    whole_stack(server, run_cave("update"), "the release changes the stack's networks")
+
+
+@pytest.mark.parametrize("recursive", [False, True], ids=["entries", "links"])
+def test_a_failing_git_ls_tree_restarts_the_whole_stack(server, run_cave, recursive):
+    """Git fails while the switch is planned (after the checks; the release file's forecast has
+    been written before)."""
+
+    def refuse(release):
+        server.runner.git_refuse.append(
+            (
+                lambda argv: argv[1] == "ls-tree" and ("-r" in argv) is recursive,
+                128,
+                "fatal: broken",
+            )
+        )
+
+    server.stack.after["validate"] = refuse
+    server.release(NEW, HOME_ASSISTANT)
+
+    result = run_cave("update")
+
+    whole_stack(server, result, "what the release changes could not be found out: `git ls-tree")
+    assert not server.runner.git_refuse  # used
+
+
+def test_an_image_that_cannot_be_inspected_restarts_the_whole_stack(server, run_cave):
+    server.stack.uninspectable.add("example/homeassistant:1")
+    server.release(NEW, NOTHING)
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "what the release changes could not be found out: the image example/homeassistant:1 "
+        "could not be inspected",
+    )
+
+
+def test_a_release_that_removes_a_service_restarts_the_whole_stack(server, run_cave):
+    server.release(MIDDLE, {"compose.yaml": "name: cave\nservices: {}\n# service extra\n"})
+    assert run_cave("update").code == 0
+    server.stack.ops.clear()
+    server.release(NEW, {"compose.yaml": "name: cave\nservices: {}\n"})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", MIDDLE), ("up", NEW)]
+    assert "the whole stack, because the release removes extra" in result.out
+
+
+def test_a_container_without_compose_s_hash_label_restarts_the_whole_stack(server, run_cave):
+    server.stack.containers["homeassistant"].config_hash = None
+    server.release(NEW, NOTHING)
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "what the release changes could not be found out: the container of homeassistant has no "
+        "label com.docker.compose.config-hash",
+    )
+
+
+def test_a_stopped_container_restarts_the_whole_stack(server, run_cave):
+    """Stopped after the look at the stack before the update, while the release is pulled."""
+
+    def stop_the_broker(release):
+        server.stack.containers["mosquitto"].up = False
+
+    server.stack.before["pull"] = stop_the_broker
+    server.release(NEW, NOTHING)
+
+    whole_stack(
+        server,
+        run_cave("update"),
+        "what the release changes could not be found out: the container of mosquitto does not run",
+    )
+
+
+# ----------------------------------------------------- what the comparison does not follow (5)
+def with_compose(*lines):
+    return {"compose.yaml": "name: cave\nservices: {}\n" + "".join(f"{line}\n" for line in lines)}
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("# top configs app", "the stack uses top-level configs"),
+        ("# top secrets key", "the stack uses top-level secrets"),
+        ('# set homeassistant network_mode "service:mosquitto"', "homeassistant has network_mode"),
+        ('# set homeassistant ipc "container:other"', "homeassistant has ipc container:other"),
+        ('# set homeassistant volumes_from ["mosquitto"]', "homeassistant uses volumes_from"),
+    ],
+)
+def test_what_the_comparison_does_not_follow_restarts_the_whole_stack(
+    server, run_cave, line, reason
+):
+    server.release(NEW, with_compose(line))
+
+    whole_stack(server, run_cave("update"), reason)
+
+
+def test_a_named_volume_of_two_services_restarts_the_whole_stack(server, run_cave):
+    """Both mount it before and after; the release changes Home Assistant alone."""
+    shared = json.dumps({"type": "volume", "source": "shared", "target": "/shared"})
+    lines = (f"# volume homeassistant {shared}", f"# volume mosquitto {shared}")
+    server.release(MIDDLE, with_compose(*lines))
+    assert run_cave("update").code == 0
+    server.stack.ops.clear()
+    server.release(NEW, {**with_compose(*lines), **HOME_ASSISTANT})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", MIDDLE), ("up", NEW)]
+    assert "homeassistant, mosquitto share the named volume shared" in result.out
+
+
+def test_a_changed_project_name_restarts_the_whole_stack(server, run_cave):
+    server.release(NEW, {"compose.yaml": "name: other\nservices: {}\n"})
+
+    whole_stack(server, run_cave("update"), "the release changes the project's name")
+
+
+def test_a_symbolic_link_a_service_reads_through_restarts_the_whole_stack(server, run_cave):
+    """Home Assistant mounts ``linked``, a link to ``docs`` in Git: the release changes only what
+    the link points to, which Git's entry for the link does not show."""
+    server.stack.mounts["homeassistant"] = (*SEPARATE_MOUNTS["homeassistant"], "linked")
+    server.stack.start(OLD)
+    (server.origin / "docs").mkdir()
+    (server.origin / "docs/target.yaml").write_text("one: 1\n")
+    (server.origin / "linked").symlink_to("docs")
+    server.release(MIDDLE)
+    assert run_cave("update").code == 0
+    server.stack.ops.clear()
+    server.release(NEW, {"docs/target.yaml": "one: 2\n"})
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", MIDDLE), ("up", NEW)]
+    assert "linked is a symbolic link or submodule in Git" in result.out
+
+
+# ------------------------------------------------------------------ the forecast's limit (4)
+def test_the_forecast_lets_the_release_checks_time_limit_end_the_check(
+    server, run_cave, monkeypatch
+):
+    monkeypatch.setattr(update_command, "CHECK_LIMIT", 1)
+
+    def slow(argv):
+        if argv[-1].endswith(":compose.yaml"):
+            time.sleep(5)
+
+    server.runner.git_before["show"] = slow
+    server.release(NEW, HOME_ASSISTANT)
+    started = time.monotonic()
+
+    result = run_cave("update", "--check")
+
+    assert result.code == update_command.CHECK_FAILED, result.out
+    assert time.monotonic() - started < 4.5
+    assert "ended itself after 1 s" in result.err
+
+
+# ------------------------------------------------- a way back cut off before it stopped (6)
+def cut_off_before_the_way_back_stops(server, run_cave, killed, half_written):
+    """A switch that restarts nothing: its checkout fails (after writing ``half_written`` files,
+    as a checkout cut off half-way does), and the way back is killed before it stops anything."""
+
+    def half(argv):
+        for name, text in half_written.items():
+            (server.root / name).write_text(text)
+
+    def power_cut(release):
+        raise killed
+
+    server.runner.git_before["checkout"] = once(half)
+    server.runner.git_fail["checkout"] = [(1, "error: unable to write file")]
+    server.stack.before["down"] = once(power_cut)
+    server.release(NEW, NOTHING)
+    with pytest.raises(killed):
+        run_cave("update")
+    switch = server.record()["switch"]
+    assert (switch["phase"], switch["restarts"], switch["snapshot"]) == ("rolling-back", [], None)
+    server.stack.ops.clear()
+
+
+def test_a_way_back_of_a_switch_that_restarted_nothing_is_recorded_without_a_stop(
+    server, run_cave, killed, notifications
+):
+    cut_off_before_the_way_back_stops(server, run_cave, killed, {})
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == update_command.ROLLED_BACK, result.err
+    assert server.stack.ops == []
+    assert "Nothing was stopped" in notifications()[-1]
+    assert server.record()["switch"] is None
+
+
+def test_a_way_back_whose_checkout_is_not_clean_runs_again(server, run_cave, killed, notifications):
+    cut_off_before_the_way_back_stops(server, run_cave, killed, {"RELEASE": NEW + "\n"})
+    assert server.head() == server.commit_of(OLD)
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == update_command.ROLLED_BACK, result.err
+    assert server.stack.ops == [("down", NEW), ("up", OLD)]  # RELEASE says NEW until checked out
+    assert server.checked_out() == OLD
+    assert "Nothing was stopped" not in notifications()[-1]
+    assert run_git_status(server) == ""
+
+
+def run_git_status(server):
+    return git("status", "--porcelain", "--untracked-files=no", cwd=server.root)
+
+
+# --------------------------------------------------------------- the whole stack on request (7)
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("all", "CAVE_UPDATE_RESTART=all in .env"),
+        ("some", "CAVE_UPDATE_RESTART=some in .env, which is not `all` but not empty either"),
+    ],
+)
+def test_the_env_file_can_ask_for_the_whole_stack(server, run_cave, ctx, value, reason):
+    ctx.env["CAVE_UPDATE_RESTART"] = value
+    server.release(NEW, NOTHING)
+    assert run_cave("update", "--check").code == 0
+    assert release_file(server)["restarts"] == ["homeassistant", "mosquitto"]
+
+    result = run_cave("update")
+
+    whole_stack(server, result, reason)
+    assert server.record()["last_result"]["restarted"] == ["homeassistant", "mosquitto"]
+    assert manifest(server)["copied"] == manifest(server)["entries"]
+
+
+def test_an_empty_restart_key_restarts_only_what_changes(server, run_cave, ctx):
+    ctx.env["CAVE_UPDATE_RESTART"] = ""
+    server.release(NEW, NOTHING)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == CHECKS
+
+
+# ------------------------------------------- a snapshot read by the code before this (finding 3)
+def restore_before_work_package_47(ctx, name):
+    """``restore_snapshot`` and ``snapshot_put_back`` as releases before work package 47 have
+    them (``_update_state.py`` at v2026.12.10.8), word for word but the docstrings: what a
+    server running such a release does with a snapshot this release took."""
+    source = _update_state.snapshots_dir(ctx) / name
+    entries = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))["entries"]
+    discard = _server.ops_dir(ctx) / "discard"
+    discard.mkdir(parents=True, exist_ok=True, mode=0o700)
+    data = ctx.paths.data
+
+    def set_aside(entry):
+        target = discard / entry
+        _server.remove(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(data / entry, target)
+
+    for entry in entries:
+        saved = source / "data" / entry
+        if not os.path.lexists(saved):
+            continue  # already put back
+        if os.path.lexists(data / entry):
+            set_aside(entry)
+        (data / entry).parent.mkdir(parents=True, exist_ok=True)
+        os.rename(saved, data / entry)
+    for entry in _server.state_entries(data):
+        if entry not in entries:
+            set_aside(entry)
+    _server.sync()
+    return not any(os.path.lexists(source / "data" / entry) for entry in entries)
+
+
+def test_a_release_before_this_one_puts_back_a_snapshot_of_some_services_as_this_one_does(
+    ctx, server
+):
+    """A later release without this package, cut off in a switch of its own, would finish the
+    way back with its own code: it must not set aside the state of the services that kept
+    running, the broker's and the MQTT credentials among them."""
+    name = _update_state.take_snapshot(ctx, "some", ["homeassistant"])
+    (server.data / "homeassistant/schema").write_text("changed\n")
+    (server.data / "mosquitto/passwd").write_text("changed by a running broker\n")
+    (server.data / "new-entry").write_text("made by the new release\n")
+
+    assert restore_before_work_package_47(ctx, name)
+
+    assert server.schema() == OLD
+    assert (server.data / "mosquitto/passwd").read_text() == "changed by a running broker\n"
+    assert (server.data / ".cave/mqtt-credentials").read_text() == "0123abcd\n"
+    assert (server.data / "zigbee2mqtt/database.db").is_file()
+    assert not (server.data / "new-entry").exists()
+
+
+# ------------------------------------------------------------------ a service without state
+def test_a_service_to_restart_that_mounts_no_state_restarts_the_whole_stack(server, run_cave):
+    """A snapshot of no entry would hold nothing; the whole stack's holds everything."""
+    server.stack.stateless = {"homeassistant"}
+    server.stack.start(OLD)
+    server.release(NEW, HOME_ASSISTANT)
+
+    whole_stack(
+        server, run_cave("update"), "homeassistant mount no state entry a snapshot could hold"
+    )

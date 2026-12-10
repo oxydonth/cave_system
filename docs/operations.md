@@ -335,11 +335,18 @@ not remembered: the next night tries again.
 At most two snapshots are kept in `/var/lib/cave/.cave/ops/snapshots/`, each named after the
 releases it was taken between: after a successful update its snapshot stays, after a rollback it
 has been used up. A snapshot of a switch that restarted some services holds only their part of
-the state (its `snapshot.json` lists the entries under `entries`), and an update that restarted
-nothing takes none, so the two kept may be from older updates. The update record
+the state, and an update that restarted nothing takes none, so the two kept may be from older
+updates. Its `snapshot.json` lists under `entries` every state entry there was when it was taken
+and under `copied` those it holds in its `data/` (all of them for the whole stack; a snapshot
+from before this format has no `copied` and holds all its `entries`). Putting it back puts back
+what `data/` holds and sets aside every entry that is not among `entries`, one the new release
+made; an entry it did not copy, of a service that kept running, stays as it is. A release from
+before this format reads `entries` the same way, so it too puts back such a snapshot without
+touching the state of the services that kept running. The update record
 (`/var/lib/cave/.cave/ops/update.json`) holds the last result, the failed releases and, while an
 update runs, what it is doing; the last result of an install names under `restarted` the
-services it restarted (`[]` for none; left out when the whole stack restarted because not even its services could be listed). The output of `cave update`, the update service's journal
+services it restarted (`[]` for none; left out when the whole stack restarted because not even
+its services could be listed). The output of `cave update`, the update service's journal
 and the notification of the install say which way it went: "Nothing was restarted …", "Only
 homeassistant restarted, the other services kept running …", or the snapshot of the whole state.
 
@@ -348,7 +355,9 @@ homeassistant restarted, the other services kept running …", or the snapshot o
 A service runs three things: its image, its definition as Docker Compose resolves it from
 `compose.yaml`, `compose.override.yaml` and `.env`, and the files of the checkout that are
 mounted into it (concept section 4.2). The state in `/var/lib/cave` is changed by the services,
-never by a switch. So the update compares, for every service, by content and not by file name:
+never by a switch. So the update compares, for every service, by content and not by file name
+(and paths as the system reads them: `CAVE_DATA=/var/lib/cave/` or `/var/lib//cave` is
+`/var/lib/cave`):
 
 | What | Before the switch | Against |
 |---|---|---|
@@ -361,11 +370,29 @@ A service for which nothing differs keeps running. It is conservative everywhere
 
 * A service that depends on a restarted one is restarted too, and so is one that shares a part of
   the state with a restarted one, so that nothing writes into what the snapshot copies.
-* A service added or removed, a change anywhere in the Compose file outside the services
-  (networks, volumes), a `compose.override.yaml` that is a link into the checkout whose target
-  the release changes, a service without exactly one running container of its own, a state
-  directory inside the checkout (a development checkout's `./data`), or anything that cannot be
-  found out (a Docker command that fails): the whole stack restarts.
+* The whole stack restarts, as every update did before, when:
+  * `CAVE_UPDATE_RESTART=all` is set in `.env` (any value but empty counts the same);
+  * a service is added or removed, or anything in the Compose file outside the services changes
+    (networks, volumes);
+  * the Compose files use what the comparison does not follow: top-level `configs` or `secrets`,
+    `volumes_from`, a `network_mode`, `ipc` or `pid` of another service or container, a named
+    volume of more than one service, a project `name:` that the release changes, or a path a
+    service mounts that is, or lies in or below, a symbolic link or submodule in Git;
+  * `compose.override.yaml` is a link into the checkout whose target the release changes;
+  * a service has not exactly one container of its own that runs and carries Compose's hash of
+    its definition, or the release's image cannot be inspected;
+  * a service to restart mounts something that is neither in the checkout nor a part of the state
+    that exists (nor one of the update's own records in `.cave`), for example `/run/dbus` of
+    `compose.bluetooth.yaml`, or it mounts no part of the state at all: a snapshot of its part
+    alone could miss what it writes, so in a home with Bluetooth a change to Home Assistant
+    restarts the whole stack, and a release that changes nothing it runs still restarts nothing;
+  * the state directory is inside the checkout (a development checkout's `./data`);
+  * or anything cannot be found out (a Docker or Git command that fails).
+
+If an update ever restarts too little (a service that should have picked up a change did not),
+set `CAVE_UPDATE_RESTART=all` in `/opt/cave/.env` (as the service user, `sudo -u cave`): from the
+next update on, every update stops and starts the whole stack and snapshots all of the state, as
+before. It needs no restart of anything; remove the line, or leave it empty, to go back.
 
 Home Assistant mounts its configuration, its packages, the integrations of this repository and
 the dashboard generator (`tools/`), so a release that changes any of them restarts it; the broker
@@ -376,7 +403,8 @@ commands (`ops/`, `scripts/`) restarts nothing.
 The release check makes the same comparison before anything is pulled, from the release's
 Compose file in Git, and writes the result into the release file (`restarts`, concept section
 4.6), where Home Assistant's update dialog shows it: "Installing restarts Home Assistant for about
-a minute …", "Installing restarts mosquitto; Home Assistant keeps running." or "Installing should
+a minute …", "Installing should restart only mosquitto; Home Assistant should keep running." or
+"Installing should
 not restart Home Assistant …". It cannot look at the images and containers, so the install may
 restart more than it said (a tag moved by its publisher, a `.env` edited since the last start),
 never less; when it cannot tell, it writes `null` and the dialog says that installing *may*
@@ -804,8 +832,11 @@ The message names what failed:
   `sudo -u cave ./cave up` finish the job.
 
 **Putting a snapshot back by hand**, only if the automatic way back keeps failing. The snapshot's
-`data/` is a copy of `/var/lib/cave` from just before the update. Move, do not copy: it is on the
-same disk, so moving needs no free space, which is often what is missing.
+`data/` is a copy of the parts of `/var/lib/cave` that the update stopped, from just before the
+switch: all of it when the whole stack restarted, else the parts of the services it restarted
+(listed under `copied` in its `snapshot.json`; the others kept running and their parts are
+current). Move, do not copy: it is on the same disk, so moving needs no free space, which is
+often what is missing.
 
 ```sh
 cd /opt/cave

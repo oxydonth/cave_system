@@ -56,8 +56,8 @@ first):
 - `Automatic updates at night.` or `Manual updates only.`;
 - while a release is offered and no run is under way, what installing it restarts, from the
   release file's `restarts` (work package 47): `Installing restarts Home Assistant for about a
-  minute; this page reconnects by itself.`, `Installing restarts mosquitto; Home Assistant keeps
-  running.`, `Installing should not restart Home Assistant: the release changes nothing it
+  minute; this page reconnects by itself.`, `Installing should restart only mosquitto; Home
+  Assistant should keep running.`, `Installing should not restart Home Assistant: the release changes nothing it
   runs.`, or, when the server could not tell (`null`, or a file without the key), `Installing
   may restart Home Assistant for about a minute; this page then reconnects by itself.` The
   install dialog shows the notes rather than the summary, so the notes say it too, right

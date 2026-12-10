@@ -26,18 +26,32 @@ none of these runs exactly the same whether it is recreated or not, and keeps ru
     Compose's hash of the definition, which Compose writes on a container when it creates it,
     against ``docker compose config --hash`` of the checkout now: a ``.env`` or
     ``compose.override.yaml`` edited since the last start is a change, as it was for the full
-    restart before. A service without exactly one running container of its own is restarted.
+    restart before.
+
+Paths are compared as the kernel reads them: ``CAVE_DATA=/var/lib/cave/`` makes Compose write
+``/var/lib/cave//homeassistant``, which is ``/var/lib/cave/homeassistant``, and a path through a
+link is its target's. Both sides are normalised (``os.path.normpath``, and for the state
+directory ``os.path.realpath`` too) before they are compared.
 
 Conservative whenever it cannot be sure:
 
 - a service that depends on a restarted one (``depends_on``, in either release) is restarted too,
   and so is every service that mounts a state entry (``_server.state_entries``) that a restarted
   one mounts, so that no running service writes into what the snapshot copies;
-- a service added or removed, a ``compose.override.yaml`` that is a link into the checkout whose
-  target the release changes (the export would have read the old one), a state directory inside
-  the checkout (``./data`` of a development checkout: its mounts would read as the checkout's,
-  and the snapshot would not know them), or anything that cannot be found out: the whole stack,
-  as every switch did before.
+- the whole stack, as every switch did before, when: ``CAVE_UPDATE_RESTART`` in ``.env`` is set
+  (``all``, or any value but empty); a service is added or removed; anything outside
+  ``services`` differs; the stack uses what the comparison does not follow (top-level
+  ``configs`` or ``secrets``, ``volumes_from``, ``network_mode``, ``ipc`` or ``pid`` of another
+  service or container, a named volume of more than one service, a project ``name:`` that the
+  release changes in ``compose.yaml``, a path a service names that is, or lies in or below, a
+  symbolic link or submodule in Git); a ``compose.override.yaml`` that is a link into the
+  checkout whose target the release changes (the export would have read the old one); a state
+  directory inside the checkout (``./data`` of a development checkout: its mounts would read as
+  the checkout's, and the snapshot would not know them); a service without exactly one container
+  of its own that runs and carries Compose's hash label; an image that cannot be inspected; a
+  service to restart that mounts a path that is neither in the checkout nor a state entry or a
+  record of the commands (``_server.NOT_STATE``) that exists, or whose restart would leave the
+  snapshot nothing to copy; or anything else that cannot be found out.
 
 The snapshot then copies the state entries that the restarted services mount; with the whole
 stack, every state entry as before; with nothing to restart, none is taken (``update``).
@@ -53,6 +67,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import tempfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -64,11 +79,18 @@ from . import _server
 
 CHECKOUT = "<checkout>"
 """The project's directory in a normalised definition."""
+CHECKOUT_DATA = "CAVE_DATA"
+"""How a path of the state directory is shown in a reason."""
 OVERRIDE = "compose.override.yaml"
 DOCKER_TIMEOUT = 120.0
 ONE_OFF = "com.docker.compose.oneoff"
 SERVICE_LABEL = "com.docker.compose.service"
 HASH_LABEL = "com.docker.compose.config-hash"
+RESTART_KEY = "CAVE_UPDATE_RESTART"
+"""The ``.env`` key that makes every update restart the whole stack (``all``); empty, or not set,
+restarts only what the release changes (concept section 4.2)."""
+LINK_MODES = ("120000", "160000")
+"""Git's modes of a symbolic link and a submodule: what they point to is not in the entry."""
 RELEASE_PROJECT = "cave-update"
 """The project of a release's Compose files outside the checkout, as for the update's checks
 (``update.UPDATE_PROJECT``): never the home's. ``config`` reads and creates nothing anyway."""
@@ -119,6 +141,31 @@ def data_in_checkout(ctx: Context) -> bool:
 
 
 # ------------------------------------------------------------------------------- definitions
+def _normal(text: str) -> str:
+    """An absolute path as the kernel reads it, by its letters: ``//``, ``/./`` and ``..`` and a
+    trailing ``/`` taken out (``/var/lib//cave/`` is ``/var/lib/cave``)."""
+    path = os.path.normpath(text)
+    return "/" + path.lstrip("/") if path.startswith("//") else path
+
+
+def _below(text: str, directories: tuple[str, ...], resolve: bool = False) -> str | None:
+    """Where the path ``text`` is relative to the first of ``directories`` (normalised) that it is
+    or lies below: ``""`` for the directory itself; ``None`` when it is none of them or no
+    absolute path. With ``resolve``, also as ``os.path.realpath`` reads it."""
+    if not text.startswith("/"):
+        return None
+    candidates = [_normal(text)]
+    if resolve:
+        candidates.append(os.path.realpath(text))
+    for candidate in candidates:
+        for directory in directories:
+            if candidate == directory:
+                return ""
+            if candidate.startswith(directory.rstrip("/") + "/"):
+                return candidate[len(directory.rstrip("/")) + 1 :]
+    return None
+
+
 def _replace_dir(value: Any, directories: tuple[str, ...]) -> Any:
     """``value`` with every string that is one of ``directories`` or below it written from
     ``CHECKOUT``."""
@@ -127,15 +174,16 @@ def _replace_dir(value: Any, directories: tuple[str, ...]) -> Any:
     if isinstance(value, list):
         return [_replace_dir(item, directories) for item in value]
     if isinstance(value, str):
-        for directory in directories:
-            if value == directory or value.startswith(directory + "/"):
-                return CHECKOUT + value[len(directory) :]
+        relative = _below(value, directories)
+        if relative is not None:
+            return CHECKOUT + ("/" + relative if relative else "")
     return value
 
 
 def _spellings(directory: Path) -> tuple[str, ...]:
-    """The ways Compose may write ``directory``, longest first."""
-    names = {str(directory), os.path.realpath(directory)}
+    """The ways ``directory`` may be written, normalised, longest first: as given and with its
+    links resolved."""
+    names = {_normal(str(directory)), os.path.realpath(directory)}
     return tuple(sorted(names, key=len, reverse=True))
 
 
@@ -199,13 +247,47 @@ def checkout_paths(definition: Any) -> set[str]:
 def state_paths(definition: Any, data: Path) -> set[str]:
     """The paths of ``CAVE_DATA``, relative to it (``""`` for all of it), that a definition
     names: its bind mounts of the state."""
+    directories = _spellings(data)
     found = set()
     for text in _strings(definition):
-        for directory in _spellings(data):
-            if text == directory:
-                found.add("")
-            elif text.startswith(directory + "/"):
-                found.add(os.path.normpath(text[len(directory) + 1 :]))
+        relative = _below(text, directories, resolve=True)
+        if relative is not None:
+            found.add(relative)
+    return found
+
+
+def _a_record(path: str) -> bool:
+    """Whether a path of ``CAVE_DATA`` is one of the commands' records or lies in one
+    (``_server.NOT_STATE``): no snapshot holds them, and no switch needs them in one."""
+    parts = path.split("/")
+    return len(parts) >= 2 and parts[0] == ".cave" and parts[1] in _server.NOT_STATE
+
+
+def unaccounted(definition: Any, data: Path, present: Iterable[str]) -> list[str]:
+    """What a service's definition mounts or names that a snapshot of its state entries would
+    not account for: a path of ``CAVE_DATA`` that is no state entry that exists (nor lies at,
+    below or above one) and no record of the commands, and the source of a bind mount that is
+    neither in the checkout nor in ``CAVE_DATA``; also a mount of a kind other than a bind, a
+    named volume or a tmpfs."""
+    listed = list(present)
+    found = [
+        f"{CHECKOUT_DATA}/{path}" if path else CHECKOUT_DATA
+        for path in sorted(state_paths(definition, data))
+        if not entries_of([path], listed) and not _a_record(path)
+    ]
+    volumes = definition.get("volumes") if isinstance(definition, dict) else None
+    directories = _spellings(data)
+    for volume in volumes if isinstance(volumes, list) else []:
+        kind = volume.get("type") if isinstance(volume, dict) else None
+        if kind in ("volume", "tmpfs"):
+            continue
+        source = str(volume.get("source", "")) if isinstance(volume, dict) else str(volume)
+        if kind != "bind":
+            found.append(f"{source} ({kind or 'a mount of no known kind'})")
+        elif source == CHECKOUT or source.startswith(CHECKOUT + "/"):
+            continue
+        elif _below(source, directories, resolve=True) is None:
+            found.append(source)
     return found
 
 
@@ -271,6 +353,66 @@ def changed_paths(ctx: Context, before: str, after: str, paths: Iterable[str]) -
     return sorted(path for path in wanted if old.get(path) != new.get(path))
 
 
+def links(ctx: Context, commit: str) -> set[str]:
+    """The paths that are symbolic links or submodules in ``commit``: Git's entry for them does
+    not change when what they point to does."""
+    listed = _server.git(ctx, "ls-tree", "-r", "-z", "--full-tree", commit)
+    if not listed.ok:
+        raise Unknown(f"`git ls-tree -r {commit}` failed: {_tail(listed.output)}")
+    found = set()
+    for record in listed.stdout.split("\0"):
+        if "\t" in record:
+            entry, path = record.split("\t", 1)
+            if entry.split(" ", 1)[0] in LINK_MODES:
+                found.add(path)
+    return found
+
+
+def _overlaps(path: str, other: str) -> bool:
+    """Whether two paths of the checkout are the same, or one lies below the other."""
+    return (
+        path in ("", other)
+        or other == ""
+        or other.startswith(path + "/")
+        or (path.startswith(other + "/"))
+    )
+
+
+def project_names(ctx: Context, commit: str) -> list[str]:
+    """The top-level ``name:`` lines of ``compose.yaml`` in ``commit``: the project's name, which
+    the comparison of the definitions leaves out."""
+    shown = _server.git(ctx, "show", f"{commit}:compose.yaml")
+    if not shown.ok:
+        raise Unknown(f"compose.yaml of {commit} could not be read: {_tail(shown.output)}")
+    return [line.rstrip() for line in shown.stdout.splitlines() if re.match(r"name\s*:", line)]
+
+
+def _unfollowed(config: dict[str, Any]) -> str | None:
+    """What the comparison does not follow in a normalised configuration, as the reason for the
+    whole stack; ``None`` when there is nothing of the kind."""
+    for section in ("configs", "secrets"):
+        if config.get(section):
+            return f"the stack uses top-level {section}, whose files are not compared"
+    users: dict[str, set[str]] = {}
+    for name, definition in config["services"].items():
+        if not isinstance(definition, dict):
+            return f"the definition of {name} is no mapping"
+        if definition.get("volumes_from"):
+            return f"{name} uses volumes_from"
+        for key in ("network_mode", "ipc", "pid"):
+            value = str(definition.get(key) or "")
+            if value.startswith(("service:", "container:")):
+                return f"{name} has {key} {value}"
+        volumes = definition.get("volumes")
+        for volume in volumes if isinstance(volumes, list) else []:
+            if isinstance(volume, dict) and volume.get("type") == "volume" and volume.get("source"):
+                users.setdefault(str(volume["source"]), set()).add(str(name))
+    for volume, names in sorted(users.items()):
+        if len(names) > 1:
+            return f"{', '.join(sorted(names))} share the named volume {volume}"
+    return None
+
+
 def override_target(ctx: Context) -> str | None:
     """The path, relative to the checkout, of the file that ``compose.override.yaml`` links to
     inside the checkout (``compose.bluetooth.yaml``, docs/install.md), or ``None`` when it is no
@@ -316,13 +458,26 @@ def _compare(
         if removed:
             words.append(f"removes {', '.join(removed)}")
         return "the release " + " and ".join(words)
+    for config in (before, after):
+        unfollowed = _unfollowed(config)
+        if unfollowed is not None:
+            return unfollowed
     rest_before = {k: v for k, v in before.items() if k != "services"}
     rest_after = {k: v for k, v in after.items() if k != "services"}
     if rest_before != rest_after:
         return f"the release changes the stack's {_first_difference(rest_before, rest_after)}"
+    if project_names(ctx, commits[0]) != project_names(ctx, commits[1]):
+        return "the release changes the project's name in compose.yaml"
     target = override_target(ctx)
     if target is not None and changed_paths(ctx, *commits, [target]):
         return f"the release changes {target}, which {OVERRIDE} links to"
+    named = set()
+    for name in old_services:
+        named |= checkout_paths(old_services[name]) | checkout_paths(new_services[name])
+    linked = links(ctx, commits[0]) | links(ctx, commits[1])
+    for link in sorted(linked):
+        if any(_overlaps(path, link) for path in named):
+            return f"{link} is a symbolic link or submodule in Git, which a service reads through"
     comparison = _Comparison(before, after)
     for name in comparison.services():
         old, new = old_services[name], new_services[name]
@@ -369,15 +524,29 @@ def _close(ctx: Context, comparison: _Comparison) -> Plan:
     reasons = {name: comparison.reasons[name] for name in ordered}
     if len(ordered) == len(services):
         return Plan(services, ordered, reasons, None)
+    if not ordered:
+        return Plan(services, (), {}, ())
+    # Some services: the snapshot copies their state entries alone, so each of them must mount
+    # nothing that it would not account for.
+    for name in ordered:
+        loose = unaccounted(old[name], data, present) + unaccounted(new[name], data, present)
+        if loose:
+            return whole(
+                services,
+                f"{name} mounts {loose[0]}, which is neither in the checkout nor a state entry "
+                "that a snapshot of it would hold",
+            )
     entries: set[str] = set()
     for name in ordered:
         entries |= mounts[name]
+    if not entries:
+        return whole(services, f"{', '.join(ordered)} mount no state entry a snapshot could hold")
     return Plan(services, ordered, reasons, tuple(sorted(entries)))
 
 
-def _running(ctx: Context) -> dict[str, dict[str, Any]]:
-    """The running container of each service of the home's project: its image and the hash of
-    its definition. A service with none, or with more than one, is missing."""
+def _running(ctx: Context) -> dict[str, list[dict[str, Any]]]:
+    """The containers of each service of the home's project, but one-off ones: whether each
+    runs, its image and the hash of its definition (``None`` without Compose's label)."""
     listed = ctx.compose("ps", "--all", "--format", "json", timeout=DOCKER_TIMEOUT)
     if not listed.ok:
         raise Unknown(f"`docker compose ps` failed: {_tail(listed.output)}")
@@ -407,14 +576,29 @@ def _running(ctx: Context) -> dict[str, dict[str, Any]]:
         labels = (container.get("Config") or {}).get("Labels") or {}
         if str(labels.get(ONE_OFF, "")).lower() == "true":
             continue
-        if not (container.get("State") or {}).get("Running"):
-            continue
         service = labels.get(SERVICE_LABEL)
         if service:
             found.setdefault(str(service), []).append(
-                {"image": container.get("Image"), "hash": labels.get(HASH_LABEL)}
+                {
+                    "running": bool((container.get("State") or {}).get("Running")),
+                    "image": container.get("Image"),
+                    "hash": labels.get(HASH_LABEL) or None,
+                }
             )
-    return {name: items[0] for name, items in found.items() if len(items) == 1}
+    return found
+
+
+def _container(name: str, containers: list[dict[str, Any]]) -> dict[str, Any]:
+    """The one container of service ``name`` as Compose made it, running; ``Unknown`` for
+    anything else: the stack is not as an update expects it, so it does not guess."""
+    if len(containers) != 1:
+        raise Unknown(f"{name} has {len(containers)} containers, not one")
+    container = containers[0]
+    if not container["running"]:
+        raise Unknown(f"the container of {name} does not run")
+    if not container["hash"]:
+        raise Unknown(f"the container of {name} has no label {HASH_LABEL}")
+    return container
 
 
 def _hashes(ctx: Context) -> dict[str, str]:
@@ -430,11 +614,25 @@ def _hashes(ctx: Context) -> dict[str, str]:
     return found
 
 
-def _image_id(ctx: Context, reference: str) -> str | None:
+def _image_id(ctx: Context, reference: str) -> str:
+    """The id of the image ``reference`` names now; ``Unknown`` when Docker cannot say."""
     result = ctx.docker(
         "image", "inspect", "--format", "{{.Id}}", reference, timeout=DOCKER_TIMEOUT
     )
-    return (result.stdout.strip() or None) if result.ok else None
+    found = result.stdout.strip() if result.ok else ""
+    if not found:
+        raise Unknown(f"the image {reference} could not be inspected: {_tail(result.output)}")
+    return found
+
+
+def forced(ctx: Context) -> str | None:
+    """Why ``.env`` makes every update restart the whole stack (``RESTART_KEY``), or ``None``."""
+    value = ctx.env.get(RESTART_KEY, "").strip()
+    if not value:
+        return None
+    if value == "all":
+        return f"{RESTART_KEY}=all in .env"
+    return f"{RESTART_KEY}={value} in .env, which is not `all` but not empty either"
 
 
 def plan(
@@ -449,6 +647,9 @@ def plan(
         services = tuple(before["services"])
         if not services:
             return whole(services, "the checkout's Compose file names no service")
+        reason = forced(ctx)
+        if reason is not None:
+            return whole(services, reason)
         if data_in_checkout(ctx):
             return whole(services, "the state directory is inside the checkout")
         after = configuration(release_ctx, release_dir)
@@ -458,11 +659,10 @@ def plan(
         running = _running(ctx)
         hashes = _hashes(ctx)
         for name in services:
-            container = running.get(name)
-            if container is None:
-                compared.mark(name, "it has no running container of its own")
-                continue
-            if not container.get("hash") or container.get("hash") != hashes.get(name):
+            container = _container(name, running.get(name, []))
+            if name not in hashes:
+                raise Unknown(f"`docker compose config --hash` names no {name}")
+            if container["hash"] != hashes[name]:
                 compared.mark(
                     name,
                     "its container was made from another definition than the checkout's (.env "
@@ -470,8 +670,9 @@ def plan(
                 )
                 continue
             reference = after["services"][name].get("image")
-            wanted = _image_id(release_ctx, str(reference)) if reference else None
-            if wanted is None or wanted != container.get("image"):
+            if not reference:
+                raise Unknown(f"the release names no image for {name}")
+            if _image_id(release_ctx, str(reference)) != container.get("image"):
                 compared.mark(name, f"its image {reference} is not the one it runs")
         return _close(ctx, compared)
     except Unknown as error:
@@ -493,7 +694,7 @@ def forecast(ctx: Context, installed: str, release: str) -> list[str] | None:
         shown = _server.git(ctx, "show", f"{release}:compose.yaml")
         if not shown.ok or not services:
             return None
-        if data_in_checkout(ctx):
+        if forced(ctx) is not None or data_in_checkout(ctx):
             return list(services)
         with tempfile.TemporaryDirectory(prefix="cave-forecast-") as folder:
             directory = Path(folder)
@@ -517,7 +718,9 @@ def forecast(ctx: Context, installed: str, release: str) -> list[str] | None:
         if isinstance(compared, str):
             return list(services)
         return list(_close(ctx, compared).restart)
-    except Exception:  # the release file is written without it
+    except (Unknown, OSError, ValueError, KeyError, TypeError, AttributeError):
+        # The release file is written without it. Nothing broader: the release check's alarm
+        # (``update._CheckTooLong``) has to end the check.
         return None
 
 

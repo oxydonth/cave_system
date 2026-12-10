@@ -1537,6 +1537,13 @@ class _Update:
         elif state.snapshot_put_back(ctx, switch.snapshot):
             # An earlier run put it back already (the disk is the record of that).
             switch.restored = True
+        elif state.holds_nothing(ctx, switch.snapshot):
+            # Never said to be put back: the state is what the new release left.
+            problems.append(
+                f"the snapshot {switch.snapshot} holds none of the state entries, so no state was "
+                f"put back: the state is partly what {switch.to_release} left behind"
+            )
+            switch.restored = True  # nothing in it can be put back; it is used up
         else:
             ctx.say(f"Putting back the snapshot {switch.snapshot} ...")
             try:
@@ -1612,12 +1619,17 @@ class _Update:
         return self.roll_back("it was interrupted (killed or a power cut) during the switch")
 
     def way_back_already_done(self) -> int | None:
-        """The snapshot is back, the previous release checked out and healthy: an earlier way back
-        finished but could not record it (a full disk). Record it now, without stopping anything.
-        ``None`` when that is not the case and the way back has to run."""
+        """The snapshot is back (or none was needed), the previous release checked out without
+        local changes and healthy: an earlier way back finished but could not record it (a full
+        disk). Record it now, without stopping anything. ``None`` when that is not the case and
+        the way back has to run: a forward checkout cut off half-way leaves HEAD at the previous
+        release and the files changed, which only the way back's checkout puts right."""
         ctx, switch = self.ctx, self._switch()
         head = _server.git(ctx, "rev-parse", "--verify", "HEAD")
         if not head.ok or head.stdout.strip() != switch.from_commit:
+            return None
+        dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
+        if not dirty.ok or dirty.stdout.strip():
             return None
         if not check_health(ctx).healthy:
             return None

@@ -554,7 +554,10 @@ def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> No
         ),
         (["homeassistant"], RESTARTS),
         (["homeassistant", "mosquitto"], RESTARTS),
-        (["mosquitto"], "Installing restarts mosquitto; Home Assistant keeps running."),
+        (
+            ["mosquitto"],
+            "Installing should restart only mosquitto; Home Assistant should keep running.",
+        ),
         (
             None,
             "Installing may restart Home Assistant for about a minute; this page then reconnects "
