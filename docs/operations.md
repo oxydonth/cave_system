@@ -127,10 +127,11 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   when the stack is **healthy again**. An incident is the stack
   not healthy or stopped, an update that was interrupted (its way back has not finished), or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
-  restore, `apply`, `bootstrap`, the hourly release check), it says nothing and skips the run;
+  restore, `apply`, `bootstrap`, the release check), it says nothing and skips the run;
   the count of an incident it saw before goes on, so an alert due at a skipped run comes at the
   next run after the lock is free (the release check, which holds it for seconds, delays it by
-  five minutes, not by another fifteen). It never takes the lock itself, so it cannot make the
+  five minutes, not by another fifteen; its timer runs it between the watch's runs, so only a
+  check that a request asked for can meet one). It never takes the lock itself, so it cannot make the
   nightly update refuse. A stack that is stopped on
   purpose is not an incident ([Stopped on purpose](#stopped-on-purpose)). Two runs more than eleven
   minutes apart (the server was off) start the count afresh too, so a power cut is not reported
@@ -407,7 +408,7 @@ reported.
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
 | `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
-| `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every hour by day ([The Install button](#the-install-button-in-home-assistant)). |
+| `sudo -u cave ./cave update --check` | The release check: fetches the release tags and tells Home Assistant what an update would install. Installs nothing. What `cave-release-check.timer` runs every 15 minutes, day and night ([The Install button](#the-install-button-in-home-assistant)). |
 | `cave update --request` | Only for `cave-update-request.service`: carries out the request Home Assistant left. |
 | `sudo ./cave update --timeout SECONDS` | How long a started release may take to become healthy (default 900). |
 | `sudo ./cave backup` | Writes a backup now. |
@@ -493,25 +494,76 @@ A release that must not reach the server, found before the nightly run:
 ### The Install button in Home Assistant
 
 Under **Settings › Updates**, Home Assistant shows the entry `cave_system`: the installed release
-against the one the server would install now, its release notes (the titles of the pull requests
-in between), and for administrators the **Install** button, which starts the same update as
+against the one the server would install now, its release notes (below), and for administrators the **Install** button, which starts the same update as
 `sudo ./cave update`, with its checks, snapshot and rollback (concept section 4.6). **Check for
 updates** in the menu of Settings or of Settings › Updates, or the button
 `button.cave_system_check_for_updates` on a dashboard, asks the server to look for a new release
 now. Home Assistant runs nothing on the server and reaches nothing new on the internet: it reads
 two files the server writes, and leaves a request that the server checks strictly.
 
+**The release notes** are the titles of the pull requests between the installed release and the
+offered one, newest first, each after the release that brought it, the releases that failed in
+between included, under a first line that names both: `What v2026.12.10.1 brings, since the
+installed v2026.12.07.5, newest first:`, then `- v2026.12.10.1: WP40: dashboard rework (#113)`,
+`- v2026.12.09.3: …` and so on, at most 30 lines (beyond that the last says how many earlier
+changes there are and in which releases). The server writes them with the offer, from the commits
+it has fetched; Home Assistant fetches nothing. **The link** under them opens the offered
+release's page on GitHub, which lists that release's own pull requests only. Home Assistant's
+update dialog reads the notes once, when it opens (frontend 20261028.8,
+`src/dialogs/more-info/controls/more-info-update.ts`, `firstUpdated`), and keeps them while the
+offer changes under it, for example when a press of Install found a newer release: the version at
+the top then is the new offer, the notes below are still the old one's, and their first line says
+so. Close the dialog and open it again to read the offer's own.
+
 | Part | What it is |
 |---|---|
 | `cave-update-request.path` | Watches `request.json` in the request directory below and starts the request service when it appears. It names the state directory of `.env`, which the provisioning puts in. |
 | `cave-update-request.service` | `cave update --request`, as root: takes the request, checks it, and installs, or starts a check. After every run, `cave update --recover` finishes a switch that was cut off, and says `interrupted` for a request that a kill left under way. |
-| `cave-release-check.timer`, `cave-release-check.service` | `cave update --check`, as the service user (with `NoNewPrivileges=` and a `/tmp` of its own), every hour from 06:00 to 23:00 (plus up to 5 minutes) and at once for a check request: fetches the release tags and writes the release file. Installs nothing, notifies nothing, holds the lock at most 90 seconds. |
+| `cave-release-check.timer`, `cave-release-check.service` | `cave update --check`, as the service user (with `NoNewPrivileges=` and a `/tmp` of its own), every 15 minutes, day and night (at 7, 22, 37 and 52 minutes past the hour, plus up to a minute), and at once for a check request: fetches the release tags and writes the release file. Installs nothing, notifies nothing, holds the lock at most 90 seconds. |
 | `/var/lib/cave/.cave/update/status/` | `release.json` (what is installed and offered, whether the button is set up, the stage of an update under way) and `last-request.json` (what became of the last request). The service user's, mode 755; Home Assistant reads it as `/cave/update/status`. |
 | `/var/lib/cave/.cave/update/request/` | Where Home Assistant leaves `request.json`. The service user's, mode 700; Home Assistant writes it as `/cave/update/request`, the only place on the server it can write besides its own state. |
 
 `provision-host.sh` installs the units, enables the path unit and the timer, puts the directories
 right and runs one release check. Like the lock and `.cave/ops`, the two directories are in no
 snapshot and no backup.
+
+**The release check, every 15 minutes.** A release is made about 45 minutes after its pull request
+is merged, at any hour ([When a release is made](#when-a-release-is-made)); the check offers it in
+Home Assistant within the next 15 minutes, so that the entry offers the newest release whenever
+someone looks. It is timed away from everything else: the watch runs at the full five minutes, the
+check at 7, 22, 37 and 52 minutes past the hour (plus up to a minute) and ends within its 90
+seconds. When the backup (02:30), the nightly update (03:30), a restore, `apply` or an install
+from Home Assistant holds the lock, the check ends at once, writes nothing and counts as done: no
+notification, no alert, no failed unit (exit status 75; that command writes the release file
+itself). When the check holds the lock, those wait for it, at most 2 minutes and 10 seconds and in
+practice seconds, and then go on as before. A check that cannot reach GitHub (exit status 1)
+leaves the release file's offer as it was, with the time it was last checked; `systemctl status
+cave-release-check.service` then shows it failed until the next check succeeds, and neither `cave
+status` nor the watch reports it.
+
+What it costs: one `git fetch` of the release tags from GitHub over HTTPS, as the nightly update
+does. When nothing is new, that is two HTTPS requests that ask which tags and branches exist and
+fetch nothing: about 5 KB of answer (measured on 10 December 2026 with 61 tags; about 60 bytes
+more for each new release), with the TLS handshake some 10 to 15 KB, so about 1 to 1.5 MB a day.
+A new release is fetched once, its commits only, which the nightly update would fetch anyway. It
+uses Git's protocol and not GitHub's REST API, whose limit of 60 unauthenticated requests an hour
+does not apply to it; GitHub publishes no fixed limit for Git fetches, and eight requests an hour
+are few.
+
+**A server provisioned before the check ran every 15 minutes** has the hourly timer of an earlier
+release (every hour from 06:00 to 23:00), and only `provision-host.sh` installs units. So `cave
+update` renews that one file itself: every run as root (the nightly one, its recovery right after
+it, an install from Home Assistant, `sudo ./cave update`) that finds
+`/etc/systemd/system/cave-release-check.timer` to be exactly the earlier release's replaces it with
+this release's, runs `systemctl daemon-reload`, restarts the timer and says `cave update:
+cave-release-check.timer renewed: …` in its output and the journal. The nightly update that
+installs this release runs the release before's code, which cannot do it; the recovery that its
+unit runs right after it is this release's, and renews it then. Until then the earlier timer counts
+as up to date: the button stays `ready`, and the check runs hourly by day as before. Nothing for
+you to run. A timer file changed by hand, or a link, is left as it is: `cave status` then says
+`Install button: NOT SET UP: cave-release-check.timer out of date`, and `sudo
+/opt/cave/scripts/provision-host.sh` installs the release's. A renewal that fails (`systemctl
+daemon-reload` refused) is a warning with that command and changes nothing else.
 
 **Install.** Home Assistant writes the request for the release it shows and waits up to 60 seconds
 for the server to take it, and up to 150 seconds more while the server runs a check, which it
@@ -520,7 +572,7 @@ lock, at most 30 minutes, while a backup, `apply` or another command holds it (t
 `waits for a backup`); and updates exactly as `sudo ./cave update` does, whatever
 `CAVE_AUTO_UPDATE` says, if the release is still the one it would choose. If a newer release has
 appeared since the button was shown, nothing is installed and the newer one is offered: press
-Install again. Every outcome of a request the server accepted is a notification (a refused
+Install again, at once (below). Every outcome of a request the server accepted is a notification (a refused
 request is an error in Home Assistant's dialog instead), `Not updated: Home Assistant asked for …`
 included (the release is installed already, failed before, or is no longer the newest),
 because someone pressed and waits; a rollback also sends its alert. While the update runs, the
@@ -532,6 +584,21 @@ at once.
 Only administrators can press Install, but an automation or a script an administrator made that
 calls `update.install` runs for whoever starts it, a user who is not an administrator included
 (from a dashboard button, for example). Make one only if everyone who can start it may install.
+
+**The 5 minutes between installs** keep a request that is repeated, by a person, an automation or
+a file that something in the Home Assistant container forged, from stopping Home Assistant more
+than once in 5 minutes: every install that goes on past the choice of the release exports it,
+pulls its images, checks it and switches, or tries to, and each switch stops the stack for
+minutes. A press that ended with nothing changed does not count: when the newer release had
+appeared, or the release was installed already, failed or was withdrawn meanwhile (`Not updated:
+Home Assistant asked for …`), and when the wait for the lock ran out after 30 minutes. Such a run
+pulled nothing and touched nothing, so pressing Install for what the entry offers then works at
+once; the 5 minutes still count from the last install that did go on, and the journal says `the
+install request changed nothing and does not count for the 5 minutes between installs`. A failed
+fetch still counts. And a request for a release older than one the server has fetched and would
+choose instead is refused when it is taken (`a newer release is offered now`), before it waits
+or fetches, so that a repeated request costs no more than one fetch for each release that
+appears.
 
 **What a request must be.** The server refuses anything else, and the last request and the journal
 say `Request refused: <rule>. Nothing was done.`, with the rule in these words, never the
@@ -558,8 +625,10 @@ request's content:
   minute after the last check ended`.
 * `its release is not newer than the installed one`, `its release failed before and is skipped`
   (it stays for `sudo ./cave update --force`), `its release is not a release on main that is
-  listed here`, `its release could not be compared with the releases listed here`: compared with
-  the tags the server has fetched, when the request is taken, before it waits for the lock.
+  listed here`, `its release could not be compared with the releases listed here`, `a newer
+  release is offered now` (the server has fetched a newer one since the entry showed this one;
+  the entry offers it now): compared with the tags the server has fetched, when the request is
+  taken, before it waits for the lock.
 
 **Check for updates** is refused while a request waits or the button is not set up, at most once a
 minute counted from the end of the last check, and skipped without a word while an update runs or
@@ -1167,9 +1236,9 @@ long it took:
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
 | `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no alert. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
-| `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases: the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
+| `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases: the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
-| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held by the hourly release check), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
+| `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that

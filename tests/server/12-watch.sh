@@ -140,7 +140,7 @@ check "the alert arrived 15 to 20 minutes (give or take the timer's accuracy) af
   within 840 "$(latest_alert)" alert_delay
 check "its title: the stack is not healthy" \
   equals "cave-server: the stack is not healthy (token: true)" alert_titles_after "${alerts_before}"
-# Twenty minutes when the hourly release check held the lock at the run that was due: the watch
+# Twenty minutes when a release check held the lock at the run that was due: the watch
 # skips that run and keeps its count, and alerts at the next.
 check "its body says what happened, in fixed words" \
   contains '^The stack runs, but it is not healthy\. This has lasted (1[5-9]|20) minutes, since [0-9]{2}:[0-9]{2} UTC\.$' \

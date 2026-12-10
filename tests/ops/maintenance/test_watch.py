@@ -280,7 +280,7 @@ def test_nothing_is_said_while_a_command_holds_the_lock(server, receiver, watch,
 
 
 def test_a_moment_of_the_lock_held_skips_one_run_and_keeps_the_count(server, receiver, watch, ctx):
-    """The hourly release check holds the lock for seconds. A run of the watch that falls into
+    """A release check holds the lock for seconds. A run of the watch that falls into
     them says nothing, and the incident it was counting keeps its start: the alert comes at the
     next run, not fifteen minutes after it."""
     server.stack.running = None

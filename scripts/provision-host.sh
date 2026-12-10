@@ -8,9 +8,9 @@
 #     recovery of an interrupted update at boot, and the watch that alerts through CAVE_ALERT_URL
 #     every five minutes, which runs as the service user (docs/operations.md)
 #   * the Install button in Home Assistant (concept section 4.6): the path unit that takes a request,
-#     its service, the hourly release check, and the two directories it uses in the state directory,
-#     put right as the owner of the state directory; then one release check, so that Home Assistant
-#     shows the button at once
+#     its service, the release check every 15 minutes, and the two directories it uses in the
+#     state directory, put right as the owner of the state directory; then one release check, so
+#     that Home Assistant shows the button at once
 #   * for every server, and so for one on Wi-Fi or with a battery (docs/operations.md): Docker
 #     waits at boot for a nameserver in /etc/resolv.conf (cave-wait-for-dns and a drop-in of
 #     docker.service), and cave-power-guard.timer shuts a machine that runs on its battery down
@@ -514,7 +514,7 @@ else
     say "  cave-update-request.path: watching $STATE_DIR/.cave/update/request"
   fi
   update_dirs
-  # One release check now, so that Home Assistant shows the button at once and not in an hour.
+  # One release check now, so that Home Assistant shows the button at once, not at the next check.
   if [ "$DRY_RUN" -eq 1 ]; then
     say "  would run: systemctl start cave-release-check.service"
   elif [ ! -f "$APP_DIR/.env" ]; then

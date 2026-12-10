@@ -42,7 +42,7 @@ picture.
 | update percentage | a rough guide by stage: waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90 |
 | `stage` | the stage of the run; `waiting` for an install that waits; `checking` while a check is under way |
 | release summary | at most 255 characters, see below |
-| release notes | the subjects of the commits between the installed and the latest release, from the release file, as plain text; administrators only |
+| release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text, under a first line that names the latest and the installed release (below); administrators only |
 | release URL | the release's page on GitHub, from the release file; none when the server's origin is not GitHub |
 | automatic update | whether the nightly update installs (`CAVE_AUTO_UPDATE`). While it does, Home Assistant offers no Skip |
 
@@ -117,6 +117,19 @@ A request the server's run did not finish, because it was killed or the power fa
 
 At every start the integration removes a `request.json` older than 10 minutes, which the server
 would refuse anyway, so that a request left behind by a restart never blocks Install.
+
+When the server finds, once Install was pressed, that a newer release has appeared since the entry
+showed one (it checks every 15 minutes, so this is rare), it installs nothing and the entry offers
+the newer one. A press for that one works at once: an install that changed nothing does not count
+for the server's 5 minutes between installs.
+
+**The release notes in the dialog.** Home Assistant's update dialog asks for the notes once, when
+it opens, and keeps them while the entry changes under it (frontend 20261028.8,
+`more-info-update.ts`, `firstUpdated`). So the notes start with a line that names the release they
+belong to and the installed one, read from the same release file as the notes:
+`What v2026.12.10.1 brings, since the installed v2026.12.07.5, newest first:`. When the version at
+the top of the dialog is another, the notes are an earlier offer's: close the dialog and open it
+again.
 
 ## The button not set up
 

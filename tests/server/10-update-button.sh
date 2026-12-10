@@ -17,6 +17,9 @@
 # 7. Install of release 7, stopped in its switch with `systemctl stop`: rolled back.
 # 8. A request run cut off: the last request as a kill leaves it, ended by the boot's recovery.
 #
+# Between 1 and 2, the release check's timer of an earlier release (hourly by day) is put back and
+# the nightly unit renews it to this release's every 15 minutes (work package 44).
+#
 # The spacing of 5 minutes between installs is the server's own rule, and scenario 3 shows it
 # refusing an install that comes too soon. What is left of the 5 minutes before the installs of
 # scenarios 6 and 7 is not waited for in real time: the server's memory of the install it last
@@ -142,6 +145,34 @@ cut_off_request() {
     jq -c '.outcome = "accepted" | .waiting = "a backup" | .ended = null | .message = "Accepted."' |
     vm "sudo -u cave tee ${STATUS}/.cut-off.json > /dev/null &&
         sudo -u cave mv ${STATUS}/.cut-off.json ${STATUS}/last-request.json"
+}
+
+# The release check's timer as provisioning installed it before work package 44, from the copy
+# that `cave update` compares with (EARLIER_UNITS), and systemd told so.
+earlier_timer() {
+  vm 'cd /opt/cave && sudo -u cave env PYTHONPATH=ops python3 -c "
+import sys
+from cave_ops.commands._update_button import CHECK_TIMER, EARLIER_UNITS
+sys.stdout.write(EARLIER_UNITS[CHECK_TIMER][0])
+" | sudo tee /etc/systemd/system/cave-release-check.timer > /dev/null &&
+      sudo systemctl daemon-reload &&
+      systemctl show -p TimersCalendar --value cave-release-check.timer | grep -F 06..23'
+}
+
+# The timer's next run: at 7, 22, 37 or 52 minutes past the hour plus up to a minute and its
+# accuracy, and no more than 16 minutes from now.
+next_check_is_a_quarter_away() {
+  local next now minute
+  next=$(vm 'systemctl show -p NextElapseUSecRealtime --value cave-release-check.timer') || return 1
+  now=$(machine_time) || return 1
+  echo "next run: ${next}"
+  next=$(vm "date -u -d '${next}' +%s") || return 1
+  minute=$(vm "date -u -d @${next} +%M") || return 1
+  case "${minute}" in
+    07 | 08 | 22 | 23 | 37 | 38 | 52 | 53) ;;
+    *) return 1 ;;
+  esac
+  [ "${next}" -gt "${now}" ] && [ $((next - now)) -le 960 ]
 }
 
 # ---------------------------------------------------------------------------- Home Assistant
@@ -379,8 +410,32 @@ check "the release file says ready at once, without waiting for the hourly check
 check "cave status says ready" contains '^Install button: +ready$' cave status
 check "the repair issue is gone" wait_until 90 5 no_repair_issue
 check "release 5 is offered" wait_until 90 5 ha_shows latest_version "$(recall tag5)"
-check "with notes from its commits" \
-  contains '^- Rehearsal release 5: release 2 and a file of its own, for the Install button$' ha notes
+check "with notes that name it and the installed release 2" \
+  contains "^What $(recall tag5) brings, since the installed $(recall tag2), newest first:\$" ha notes
+check "and its commits, each after the release that brought it" \
+  contains "^- $(recall tag5): Rehearsal release 5: release 2 and a file of its own, for the Install button\$" \
+  ha notes
+check "the failed releases 3 and 4 in between included" \
+  contains "^- $(recall tag3): Rehearsal release 3: " ha notes
+
+# --- 1b. The release check's timer of an earlier release, renewed by the nightly unit
+check "the release check's timer runs every 15 minutes" \
+  contains '07/15' vm 'systemctl show -p TimersCalendar --value cave-release-check.timer'
+step "the timer as a server provisioned before this release has it (hourly by day)" earlier_timer
+check "cave status still says ready: the earlier timer works, only less often" \
+  contains '^Install button: +ready$' cave status
+started_1b=$(machine_time)
+step "the nightly unit, started as its timer would start it" \
+  vm 'sudo systemctl start cave-update.service'
+step "it has ended" wait_until 600 2 unit_ended cave-update.service
+check "it renewed the timer: the installed file is the release's own" \
+  vm 'cmp /opt/cave/scripts/systemd/cave-release-check.timer /etc/systemd/system/cave-release-check.timer'
+check "and said so in the journal" \
+  contains '^cave update: cave-release-check\.timer renewed' \
+  vm "sudo journalctl -u cave-update.service --since @${started_1b} -o cat --no-pager"
+check "systemd runs it every 15 minutes: its next run is one of them, within 16 minutes" \
+  next_check_is_a_quarter_away
+check "the release file says ready" equals "ready: " release_button
 
 # --- 2. Install while a backup's name holds the lock, until the backup ends
 # The backup holds the lock until the two checks of the wait have run (5 minutes at most), not for

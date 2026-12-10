@@ -155,8 +155,40 @@ def test_the_release_notes_are_the_subjects_between_installed_and_latest(server,
     offered = status_file(server)
 
     assert offered["latest"] == NEWER
-    assert offered["notes"] == [f"release {NEWER}", f"release {NEW}"]
+    assert offered["notes"] == [f"{NEWER}: release {NEWER}", f"{NEW}: release {NEW}"]
     assert offered["notes_url"] == ""  # origin is not GitHub
+
+
+def test_the_notes_name_every_release_in_between_for_each_change(server, run_cave, ctx):
+    """Work package 44: the notes cover every release between the installed and the offered one,
+    a failed one too, each change after the release that brought it; a newer release that failed
+    is not offered, and its change is not in the notes."""
+    server.release(NEW)
+    (server.origin / "a-fix").write_text("1\n")
+    subprocess.run(["git", "add", "a-fix"], cwd=server.origin, check=True)
+    subprocess.run(
+        ["git", "commit", "-qm", "A fix without its own release"], cwd=server.origin, check=True
+    )
+    server.release(NEWER)
+    for tag in ("v2026.11.17.1", "v2026.11.18.1", NEWEST := "v2026.11.19.1"):
+        server.release(tag)
+    record = state.load(ctx)
+    for failed in ("v2026.11.17.1", NEWEST):
+        record.failed[failed] = {"time": "2026-12-03 03:30 UTC", "reason": "did not become healthy"}
+    state.save(ctx, record)
+
+    run_cave("update", "--check")
+
+    offered = status_file(server)
+    assert offered["latest"] == "v2026.11.18.1"
+    assert offered["notes"] == [
+        "v2026.11.18.1: release v2026.11.18.1",
+        "v2026.11.17.1: release v2026.11.17.1",
+        f"{NEWER}: release {NEWER}",
+        f"{NEWER}: A fix without its own release",
+        f"{NEW}: release {NEW}",
+    ]
+    assert not any(NEWEST in note for note in offered["notes"])
 
 
 def test_without_automatic_updates_the_nightly_run_writes_the_file_without_fetching(
@@ -210,6 +242,42 @@ def test_recover_with_nothing_to_finish_still_puts_the_directories_right(server,
 
     assert "nothing to recover" in result.out
     assert [path for path, _ in button.directories(ctx.paths) if not path.is_dir()] == []
+
+
+@pytest.mark.parametrize("argv", [("--recover",), ("--request",)])
+def test_the_release_check_timer_reaches_a_provisioned_server_with_the_update(
+    server, run_cave, ctx, monkeypatch, fake_runner, repo_root, tmp_path, journal, argv
+):
+    """Work package 44: the update that installs the new timer runs the release before's code,
+    which installs no unit; the recovery after it (the unit's ExecStopPost=) runs the new
+    release's and renews the timer, as the next nightly run and a request run would, while the
+    release check offers nothing to provision meanwhile. The recovery and a request run renew
+    before they wait for the lock, a backup's here; the nightly run, once it holds the lock, calls
+    the same ``prepare_button`` (the rehearsal starts it as its timer would)."""
+    timer = (repo_root / "scripts/systemd" / button.CHECK_TIMER).read_text()
+    server.release(NEW, files={f"scripts/systemd/{button.CHECK_TIMER}": timer})
+    assert run_cave("update").code == 0  # not as root: it renews nothing
+    assert server.checked_out() == NEW
+    installed = tmp_path / "system"
+    installed.mkdir()
+    [earlier] = button.EARLIER_UNITS[button.CHECK_TIMER]
+    (installed / button.CHECK_TIMER).write_text(earlier)
+    monkeypatch.setattr(button, "SYSTEM_UNITS", installed)
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
+    fake_runner.on(("systemctl", "daemon-reload"))
+    fake_runner.on(("systemctl", "try-restart"))
+    journal.clear()
+
+    with Lock(ctx.paths.lock_file, "backup"):
+        result = run_cave("update", *argv)
+
+    assert (installed / button.CHECK_TIMER).read_text() == timer  # no name or path to put in
+    assert fake_runner.ran("systemctl", "try-restart", button.CHECK_TIMER)
+    assert f"{button.CHECK_TIMER} renewed" in result.out
+    assert f"cave update: {button.CHECK_TIMER} renewed" in "\n".join(journal)
+    assert server.checked_out() == NEW
 
 
 def leave_last_request(ctx, **fields):
@@ -660,6 +728,143 @@ def test_installs_come_at_most_every_five_minutes(server, run_cave, ctx, wall, f
         "accepted. Nothing was done."
     )
     assert not fake_runner.matching("git")
+
+
+def test_pressing_again_for_the_release_offered_after_a_stale_press_installs_at_once(
+    server, run_cave, ctx, wall, journal
+):
+    """Work package 44, as it happened: Home Assistant still offered NEW when NEWER had appeared;
+    the press for NEW changed nothing and offered NEWER, and the press for NEWER 15 seconds later
+    installs it instead of being refused for the 5 minutes."""
+    server.release(NEW)
+    fetched(server)
+    server.release(NEWER)
+    put_request(server, release=NEW, when=wall[0])
+    stale = run_cave("update", "--request")
+    assert stale.code == update.NOT_UPDATED
+    assert status_file(server, button.LAST_REQUEST_FILE)["outcome"] == "not-updated"
+    assert status_file(server)["latest"] == NEWER
+    assert any("does not count for the 5 minutes between installs" in line for line in journal)
+    wall[0] += 15
+    put_request(server, release=NEWER, when=wall[0])
+
+    result = run_cave("update", "--request")
+
+    assert result.code == 0, result.err
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["release"]) == ("installed", NEWER)
+    assert server.checked_out() == NEWER
+
+
+def test_pressing_again_after_the_wait_for_the_lock_ran_out_installs_at_once(
+    server, run_cave, ctx, wall
+):
+    server.release(NEW)
+    fetched(server)
+    put_request(server, when=wall[0])
+    with Lock(ctx.paths.lock_file, "apply"):
+        assert run_cave("update", "--request").code == update.NOT_UPDATED
+    assert status_file(server, button.LAST_REQUEST_FILE)["outcome"] == "not-updated"
+    wall[0] += 15
+    put_request(server, when=wall[0])
+
+    result = run_cave("update", "--request")
+
+    assert result.code == 0, result.err
+    assert status_file(server, button.LAST_REQUEST_FILE)["outcome"] == "installed"
+    assert server.checked_out() == NEW
+
+
+def test_after_a_press_that_changed_nothing_the_spacing_still_counts_from_the_last_install(
+    server, run_cave, ctx, wall
+):
+    """The 5 minutes go back to the install that ran, not to nothing."""
+    server.release(NEW)
+    fetched(server)
+    put_request(server, release=NEW, when=wall[0])
+    assert run_cave("update", "--request").code == 0  # installed: it counts
+    server.release(NEWER)
+    server.release("v2026.11.17.1")
+    fetched(server)
+    server.release("v2026.11.18.1")
+    wall[0] += 60
+    put_request(server, release="v2026.11.17.1", when=wall[0])
+    assert run_cave("update", "--request").code == update.NOT_UPDATED  # too soon
+    wall[0] += 240
+    put_request(server, release="v2026.11.17.1", when=wall[0])
+    run_cave("update", "--request")  # 300 s after the install: taken, and stale
+    assert (
+        "has appeared since the button was shown"
+        in (status_file(server, button.LAST_REQUEST_FILE)["message"])
+    )
+    wall[0] += 15
+    put_request(server, release="v2026.11.18.1", when=wall[0])
+
+    assert run_cave("update", "--request").code == 0
+    assert server.checked_out() == "v2026.11.18.1"
+    assert button.load_memory(ctx).install == wall[0]
+
+
+def test_a_request_for_a_release_older_than_the_one_offered_is_refused_without_a_fetch(
+    server, run_cave, ctx, wall, fake_runner, notifications
+):
+    """So that a request repeated by a forged file, which no longer counts for the spacing once
+    it changed nothing, fetches at most once for each release that appears."""
+    server.release(NEW)
+    fetched(server)
+    server.release(NEWER)
+    put_request(server, release=NEW, when=wall[0])
+    assert run_cave("update", "--request").code == update.NOT_UPDATED  # fetched NEWER
+    fake_runner.calls.clear()
+    sent = len(notifications())
+    wall[0] += 15
+    put_request(server, release=NEW, when=wall[0])
+
+    result = run_cave("update", "--request")
+
+    assert result.code == update.NOT_UPDATED
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert (last["outcome"], last["release"]) == ("refused", NEW)
+    assert last["message"] == "Request refused: a newer release is offered now. Nothing was done."
+    assert not fake_runner.matching("git", "fetch")
+    assert len(notifications()) == sent
+    assert server.checked_out() == FIRST
+
+
+def test_a_release_below_a_failed_one_is_still_the_one_to_choose(server, run_cave, ctx, wall):
+    server.release(NEW)
+    server.release(NEWER)
+    fetched(server)
+    record = state.load(ctx)
+    record.failed[NEWER] = {"time": "2026-12-03 03:30 UTC", "reason": "did not become healthy"}
+    state.save(ctx, record)
+    put_request(server, release=NEW, when=wall[0])
+
+    assert run_cave("update", "--request").code == 0
+    assert server.checked_out() == NEW
+
+
+@pytest.mark.parametrize("ending", ["installed", "fetch-failed"])
+def test_an_install_that_ran_or_failed_to_fetch_still_counts(
+    server, run_cave, ctx, wall, fake_runner, ending
+):
+    server.release(NEW)
+    fetched(server)
+    if ending == "fetch-failed":
+        server.runner.git_fail["fetch"] = [(128, "fatal: unable to access")]
+    put_request(server, when=wall[0])
+    run_cave("update", "--request")
+    assert server.checked_out() == (NEW if ending == "installed" else FIRST)
+    wall[0] += 120
+    server.release(NEWER)
+    fetched(server)
+    put_request(server, release=NEWER if ending == "installed" else NEW, when=wall[0])
+
+    run_cave("update", "--request")
+
+    last = status_file(server, button.LAST_REQUEST_FILE)
+    assert last["outcome"] == "refused"
+    assert "less than 5 minutes after the last install" in last["message"]
 
 
 MARKER = "forged-4f1c"
