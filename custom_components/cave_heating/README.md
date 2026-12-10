@@ -381,8 +381,9 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
   radiator is not judged against a temperature its air never reaches. A warm-up is not learnt
   from when a window was open in it or in the 30 minutes before, the reason changed, the comfort
   temperature changed, a thermostat could not follow, the room's temperature was unknown or
-  changed its basis, Home Assistant was stopped, the home mode was not `auto`, or the boiler gave
-  no heat (below); the attribute `warmups` names the cause. A room is ready after `min_samples`
+  changed its basis, Home Assistant was stopped or its clock jumped meanwhile (back, or forward
+  by more than 2 hours), the home mode was not `auto`, or the boiler gave no heat (below); the
+  attribute `warmups` names the cause. A room is ready after `min_samples`
   usable warm-ups, about two weeks with one comfort start a day, and its rate is the median of
   them, an odd one left out (P7). It learns live only: the recorder is not read.
 - **What it cannot know.** How a room warms on a cold day against a mild one: the building's
@@ -570,7 +571,11 @@ date outside the years 2000 to 2999, a temperature outside −50 to 100 °C, or 
 comfort period that began or a pre-heat that started after the start), is left out, and a room whose
 state cannot be read at all learns again; a warm-up that began after the start is kept, so that a
 server whose clock is behind when Home Assistant starts (no clock battery, the time not yet synced)
-forgets no warm-up; the heating starts either way, and a part of the pre-heat that
-fails leaves the room on its plain schedule (the log names it). Holds of thermostats are not kept.
+forgets no warm-up. The time while Home Assistant was stopped counts nothing towards a room's
+shortfall, and neither does a gap of more than 2 hours between two readings of a room (the
+controller reads each at least once an hour) or a clock stepped back: a clock synced days or years
+forward after such a start, or a host that slept, does not count as settled comfort. The heating
+starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule (the
+log names it). Holds of thermostats are not kept.
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.
