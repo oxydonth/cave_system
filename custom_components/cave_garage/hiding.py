@@ -26,7 +26,8 @@ The rules:
 * A record whose registry entry is deleted for now is kept: Home Assistant brings an entity back
   with the same registry ID and the ``hidden_by`` it had (a re-paired device, an integration
   added again). A record whose registry entry is gone for good is dropped.
-* Removing the integration's config entry un-hides the same way and removes the file.
+* Removing the integration's config entry un-hides the same way, forgets every record, the
+  user's choices among them, and removes the file.
 * An entity the registry does not know (one without a unique ID, or one not added yet) is left
   alone, with a line in the debug log. One added later, or renamed to a wanted entity ID, while
   it is wanted, is hidden then.
@@ -199,5 +200,8 @@ class Hider:
             self._unsub = None
 
     async def async_remove_records(self) -> None:
-        """Remove the file of records (after ``sync(())``, which leaves none)."""
+        """Forget every record, the user's choices among them, and remove the file (after
+        ``sync(())``, which shows again what this integration hid): an entry added again in the
+        same run of Home Assistant starts from none, as after a restart."""
+        self.decided = {}
         await self._store.async_remove()
