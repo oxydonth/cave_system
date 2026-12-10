@@ -140,7 +140,7 @@ views:
         type: entity
       features:
       - type: select-options
-        style: buttons
+        style: dropdown
     - type: tile
       entity: number.cave_away_temperature
       name:
