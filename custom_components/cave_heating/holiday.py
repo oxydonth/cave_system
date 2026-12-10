@@ -40,6 +40,9 @@ WAIT_MOST: Final = timedelta(hours=24)
 # H7: the notification's id below ``cave_heating_``, and its title.
 KEY: Final = "holiday"
 TITLE: Final = "Holiday"
+# H7: its button on the Home Assistant phone app (section 6), a link to the heating dashboard's
+# rooms view, whose holiday card moves the end of a holiday or sets one again. It changes nothing.
+BUTTONS: Final = ({"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/rooms"},)
 # Holidays ended early or told longer ago than this after their end are forgotten (H8).
 FORGET_AFTER: Final = timedelta(days=30)
 # What a restored date may be (H8): anything else cannot be real.

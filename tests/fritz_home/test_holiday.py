@@ -10,13 +10,23 @@ Assistant's services, as the dashboard sets it; the notification goes to a stand
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from homeassistant.core import ServiceCall
 from homeassistant.util import dt as dt_util
 
 from tests.devices.rig import MIN
-from tests.fritz_home.rig import ECO, ROOMS, FritzHome, heating
+from tests.fritz_home.preheat_rig import (
+    learnt,
+    local,
+    seeded,
+    sensor,
+    still_home,
+    until,
+    with_preheat,
+)
+from tests.fritz_home.rig import ECO, LIVING, ROOMS, FritzHome, heating
 
 
 async def call(home: FritzHome, domain: str, service: str, entity: str, **data: Any) -> None:
@@ -68,3 +78,31 @@ async def test_a_holiday_holds_every_fritz_thermostat_low_and_warms_up_before_th
     assert home.sent_everywhere() == {room.id: [("target", ECO)] for room in ROOMS}
     assert home.state("switch.cave_holiday").state == "off"
     assert len(told) == 1
+
+
+async def test_a_holiday_holds_the_pre_heat_back_as_away_does(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """The living room has learnt and would start its pre-heat at 06:59 for its comfort period at
+    08:00 (``test_preheat.py``). With someone home but a holiday in effect the pre-heat waits,
+    "away", and the room stays at the holiday temperature (concept section 5.11)."""
+    await home.start_home(
+        home=still_home(tmp_path),
+        config={**with_preheat(living_room={"preheat": True}), "holiday": {}},
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(6, 0),
+    )
+    await home.settle()
+    home.mark_sent()
+    start = dt_util.now() + timedelta(minutes=10)
+    end = start + timedelta(days=2)
+    await call(home, "datetime", "set_value", "datetime.cave_holiday_start", datetime=start)
+    await call(home, "datetime", "set_value", "datetime.cave_holiday_end", datetime=end)
+    await call(home, "switch", "turn_on", "switch.cave_holiday")
+
+    await until(home, local(7, 59) + timedelta(seconds=55))
+    assert home.at(LIVING) == (8.0, "away", "holiday")
+    assert home.sent(LIVING) == [("target", 8.0)]
+    shown = home.state(sensor(LIVING))
+    assert shown.state == "waiting"
+    assert shown.attributes["because"] == "away"

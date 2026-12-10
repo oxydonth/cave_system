@@ -411,6 +411,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Low battery, Device unavailable, Heating problem, and the summary of many of one kind | **Open dashboard** | Opens the maintenance view of the heating dashboard (`/cave-heating/maintenance`) in the app. It changes nothing |
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
+| Holiday (holiday mode, below) | **Open dashboard** | Opens the rooms view of the heating dashboard (`/cave-heating/rooms`), whose holiday card moves the end of a late return. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
 garage door: a change of the summer mode is undone on the dashboard, and the garage door never
@@ -587,7 +588,8 @@ mode"): "The warm-up for the return has begun: every room that is switched on he
 someone is home, at the latest until 17:00 on 11 January. Then the rooms follow their schedule
 again.", or, when someone is home as it begins, "Someone is home as the warm-up for the return
 begins, so the holiday ends now and every room follows its schedule again." It is not sent again
-for the same holiday, also not after a restart.
+for the same holiday, also not after a restart. On the phone app it carries the button **Open
+dashboard** ("Buttons on the phone", above).
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

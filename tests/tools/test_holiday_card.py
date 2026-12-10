@@ -19,6 +19,7 @@ from tools.render_dashboard import (
     HOLIDAY_SENSOR,
     HOLIDAY_UNTIL,
     HOLIDAY_UNTIL_PRESENCE,
+    ROOMS_PATH,
     DashboardError,
     build_dashboard,
     check_dashboard,
@@ -86,6 +87,8 @@ def test_the_block_adds_the_card_at_the_end_of_the_home_section_and_nothing_else
         "button.cave_end_holiday",
     )
     assert other_sections(dashboard) == other_sections(before)
+    # The holiday notification's button opens this view (concept section 5.11, H7).
+    assert dashboard["views"][0]["path"] == ROOMS_PATH
     assert dashboard["views"][1:] == before["views"][1:]
     assert check_dashboard(dashboard) == []
     assert render(dashboard).count("switch.cave_holiday_warmup") == 1

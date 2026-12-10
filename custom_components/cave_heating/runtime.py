@@ -76,6 +76,7 @@ from .driver import (
     setting_call,
     setting_matches,
 )
+from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, Phase, Refused, calendar_spans
 from .insights import (
     HEAT_CALL,
@@ -1607,7 +1608,7 @@ class HeatingRuntime:
             return
         home = self.away.occupied(now) if self.config.presence else None
         for note in holiday.step(now, home):
-            self._notify(note)
+            self._notify(note, actions=HOLIDAY_BUTTONS)
         self._ask_calendar(now)
 
     def _holiday_deadlines(self, now: datetime) -> list[datetime]:

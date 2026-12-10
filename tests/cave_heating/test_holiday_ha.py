@@ -33,6 +33,7 @@ from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.runtime import HOLIDAY_ENTITIES
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
+from tools.render_dashboard import DASHBOARD_URL, ROOMS_PATH
 
 MIN = timedelta(minutes=1)
 ZONE = ZoneInfo("Europe/Berlin")
@@ -312,6 +313,10 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert home.state(SENSOR).state == "warmup"
     assert notes.told() == [TOLD]
     assert notes.calls[-1]["title"] == "Holiday"
+    # Its one button on the phone links to the view with the holiday's card (section 6).
+    assert notes.calls[-1]["actions"] == [
+        {"action": "URI", "title": "Open dashboard", "uri": f"{DASHBOARD_URL}/{ROOMS_PATH}"}
+    ]
     await home.advance(freezer, timedelta(hours=2))
     assert notes.told() == [TOLD], "once"
 

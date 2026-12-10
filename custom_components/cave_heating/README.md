@@ -613,7 +613,9 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 **What it sends.** One notification per holiday when its warm-up begins, through
 `script.cave_notify`, or as a persistent notification while that script does not exist, with the
 title "Holiday" and the id `cave_heating_holiday`, never twice for one holiday, also across a
-restart:
+restart. On the Home Assistant phone app it carries the button **Open dashboard**, a link to the
+heating dashboard's rooms view (`/cave-heating/rooms`), where the holiday's card moves the end of
+a late return or sets a holiday again; it changes nothing itself:
 
 | When | Text |
 |---|---|
