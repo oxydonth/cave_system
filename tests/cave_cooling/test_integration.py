@@ -365,7 +365,7 @@ async def test_c11_a_reload_with_the_unit_cooling_sends_nothing_and_keeps_the_ov
 ) -> None:
     await cool(cooling)
     await hass.services.async_call(
-        "climate", "set_temperature", {"entity_id": CLIMATE, "temperature": 24.5}, blocking=True
+        "climate", "set_temperature", {"entity_id": CLIMATE, "temperature": 24.0}, blocking=True
     )
     await cooling.advance(30)
     cooling.unit.person(target_temperature=21.0)
@@ -377,7 +377,7 @@ async def test_c11_a_reload_with_the_unit_cooling_sends_nothing_and_keeps_the_ov
     await cooling.advance(30 * 60)
     assert cooling.unit.calls == calls
     assert attribute(hass, CLIMATE, "override_until") == until
-    assert attribute(hass, CLIMATE, "temperature") == 24.5
+    assert attribute(hass, CLIMATE, "temperature") == 24.0
     assert state(hass, REASON) == "override"
 
 

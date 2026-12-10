@@ -26,6 +26,7 @@ from typing import Any, Final
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -147,6 +148,7 @@ def unit_report(state: State | None) -> UnitReport:
         fan_modes=tuple(str(mode) for mode in fan_modes),
         min_temp=_number(attributes.get("min_temp")) or 16.0,
         max_temp=_number(attributes.get("max_temp")) or 30.0,
+        step=_number(attributes.get("target_temp_step")),
     )
 
 
@@ -284,8 +286,22 @@ class CoolingRuntime:
 
     @callback
     def set_target(self, room_id: str, target: float) -> None:
-        """A new cooling target (C4)."""
-        self.rooms[room_id].set_target(self._now(), target)
+        """A new cooling target (C4): refused outside what the unit accepts, with the range in
+        the message, and rounded to its step otherwise (work package 48)."""
+        logic = self.rooms[room_id]
+        accepted = logic.target_range
+        if not math.isfinite(target) or not accepted.accepts(target):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="temperature_out_of_range",
+                translation_placeholders={
+                    "temperature": f"{target:g}",
+                    "min": f"{accepted.minimum:g}",
+                    "max": f"{accepted.maximum:g}",
+                    "step": f"{accepted.step:g}",
+                },
+            )
+        logic.set_target(self._now(), accepted.fit(target))
         self._evaluate(room_id)
 
     @callback
@@ -453,6 +469,18 @@ class CoolingRuntime:
             if switch is not None and switch.state not in _UNAVAILABLE:
                 on = switch.state == STATE_ON
             logic.switch_report(now, on)
+        if (changed := logic.fit_target()) is not None:
+            accepted = logic.target_range
+            _LOGGER.info(
+                "%s: the cooling target was %g °C, which the unit does not accept (%g to %g °C in "
+                "%g K steps); it is now %g °C, the nearest it accepts",
+                room_id,
+                changed[0],
+                accepted.minimum,
+                accepted.maximum,
+                accepted.step,
+                changed[1],
+            )
         actions = logic.evaluate(now, self._environment(room, now), self._heating(room))
         self._carry_out(room_id, actions)
         self._reschedule(room_id)

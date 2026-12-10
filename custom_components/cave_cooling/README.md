@@ -58,7 +58,7 @@ rooms:
 | `rooms[].id` | required | Lower-case ASCII letters, digits and single `_`, not at the start or end. It fixes the entity IDs below and may equal a heating room's id. Unique. |
 | `rooms[].name` | required | The room's name in the UI and in notifications. |
 | `rooms[].unit` | required | The unit's climate entity. Not one of `cave_heating`'s or `cave_cooling`'s own, not a thermostat of `heating.yaml`, and not the unit of another room. It has to offer the mode `cool`; while it does not, the problem sensor is on. |
-| `rooms[].target` | `25` | The cooling target T at the first start, 16 to 30 °C in steps of 0.5. After that the target set in the UI counts and survives restarts; a changed value here does not replace it. |
+| `rooms[].target` | `25` | The cooling target T at the first start, 16 to 30 °C in steps of 0.5. After that the target set in the UI counts and survives restarts; a changed value here does not replace it. In Home Assistant it is kept to what the unit accepts ("The entities" below). |
 | `rooms[].silent_switch` | none | The outdoor unit's silent switch, a `switch`, set for quiet hours (C6). Leave it out for a unit without one. |
 | `rooms[].temperature_sensor` | none | A temperature `sensor` that decides instead of the unit's own reading while it is fresh (C3); also the FRITZ! thermostat's temperature sensor of that room. |
 | `rooms[].heating_room` | none | An `id` of `heating.yaml`. Then C1 reads that room's reason and its thermostats; without it, the home mode and every thermostat of every room. |
@@ -104,7 +104,7 @@ names one:
 
 | Entity | Shows and does |
 |---|---|
-| `climate.cave_cooling_<room>` | Modes `cool` (the rules apply) and `off` (the room switched off: the unit goes off at once and stays off). Its target is the cooling target T, 16 to 30 °C in steps of 0.5; its current temperature is the one that decides. `hvac_action` is `cooling` while the unit cools, else `idle` or `off`. Attributes: `reason`, `source` (the entity whose temperature decides), `cooling` (whether the unit cools), `unit_target` (what the system sends as the unit's target), `unit_reported_target` (what the unit reports), `override_until` and `protection_until` (ISO times or none). |
+| `climate.cave_cooling_<room>` | Modes `cool` (the rules apply) and `off` (the room switched off: the unit goes off at once and stays off). Its target is the cooling target T, within what the unit reports it accepts (below); its current temperature is the one that decides. `hvac_action` is `cooling` while the unit cools, else `idle` or `off`. Attributes: `reason`, `source` (the entity whose temperature decides), `cooling` (whether the unit cools), `unit_target` (what the system sends as the unit's target), `unit_reported_target` (what the unit reports), `override_until` and `protection_until` (ISO times or none). |
 | `sensor.cave_cooling_<room>_reason` | Why the room cools or does not: the first of the reasons below that applies. |
 | `binary_sensor.cave_cooling_<room>_problem` | On while something needs a person. Attributes: `messages` (one sentence per problem), `unit` (`ok`, `pending` while a command waits for its confirmation, `unresponsive`, `refused`, `held` while the command budget is used up, `unreachable`) and `radiators` (each thermostat C1 looks at, with `off`, `heating`, or the heating's own status such as `pending` or `blocked`). |
 | `button.cave_cooling_<room>_resume` | Ends an override now (C9) and tries a refused or unresponsive unit again; the rules apply again, with C5. |
@@ -127,6 +127,16 @@ names one:
 
 Entity IDs are fixed by the room's `id`. If one is taken by another entity, the room's entity is
 not renamed silently: a repair notice names it.
+
+**What the unit accepts** (concept section 14.5, work package 48). The room's target offers only
+what the unit reports it accepts: its `min_temp` to `max_temp` in its `target_temp_step` (half
+degrees without one). A unit the Midea integration shows in whole degrees therefore gives whole
+degrees here too. While the unit is unreachable, the range it reported last counts, kept in
+`.storage/cave_cooling.state` with the room (`unit_range`); before it has ever reported, 16 to
+30 °C in steps of 0.5. A target outside is refused with a message that names the range; one
+within is rounded to the step, half up. A target kept from before, or the file's first-start
+`target`, that lies outside becomes the nearest accepted one, is stored, and the log says so once
+at info level.
 
 **The unit is hidden in Home Assistant's own dashboards** (concept section 14.5, work package
 46). Each room's `unit` gets `hidden_by` "integration" in Home Assistant's entity registry, so

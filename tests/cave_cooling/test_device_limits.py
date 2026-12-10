@@ -1,0 +1,184 @@
+"""Work package 48: the cooled room's target is one the air conditioner accepts.
+
+The fake unit reports a range and a step as the Midea integration does (16 to 30 °C in whole
+degrees for a unit without half degrees); the room's target follows them, is refused outside,
+and a stored target outside becomes the nearest accepted one.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+
+from custom_components.cave_cooling.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_cooling.logic import (
+    DEFAULT_RANGE,
+    RoomLogic,
+    Stored,
+    TargetRange,
+    UnitReport,
+    target_range,
+)
+from custom_components.cave_cooling.schema import RoomConfig
+from tests.cave_cooling.fakes import CLIMATE, COOLING, UNIT, Cooling
+
+
+@pytest.fixture
+async def cooling(hass: HomeAssistant, freezer: Any) -> Cooling:
+    rig = Cooling(hass, freezer)
+    await rig.async_setup()
+    return rig
+
+
+def limits(hass: HomeAssistant) -> tuple[float, float, float]:
+    found = hass.states.get(CLIMATE)
+    assert found is not None
+    attributes = found.attributes
+    return (attributes["min_temp"], attributes["max_temp"], attributes["target_temp_step"])
+
+
+def target(hass: HomeAssistant) -> float:
+    found = hass.states.get(CLIMATE)
+    assert found is not None
+    return float(found.attributes["temperature"])
+
+
+async def set_target(hass: HomeAssistant, value: float) -> None:
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": CLIMATE, "temperature": value}, blocking=True
+    )
+
+
+def with_target(value: float) -> dict[str, Any]:
+    rooms = [{**COOLING["rooms"][0], "target": value}]
+    return {**COOLING, "rooms": rooms}
+
+
+async def test_the_room_follows_the_units_range_and_step(
+    hass: HomeAssistant, cooling: Cooling
+) -> None:
+    """The fake unit reports 16 to 30 °C in whole degrees; a narrower report narrows the room at
+    once, without a restart."""
+    await cooling.async_start()
+    assert limits(hass) == (16.0, 30.0, 1.0)
+    cooling.unit.person(min_temp=17.0, max_temp=29.0, target_temperature_step=0.5)
+    await hass.async_block_till_done()
+    assert limits(hass) == (17.0, 29.0, 0.5)
+
+
+async def test_a_target_outside_is_refused_with_the_range_in_the_message(
+    hass: HomeAssistant, cooling: Cooling
+) -> None:
+    await cooling.async_start()
+    cooling.unit.person(min_temp=18.0, max_temp=28.0)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError):
+        await set_target(hass, 17.0)
+    runtime = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    with pytest.raises(ServiceValidationError) as raised:
+        runtime.set_target("bedroom", 29.0)
+    error = raised.value
+    assert (error.translation_domain, error.translation_key) == (
+        DOMAIN,
+        "temperature_out_of_range",
+    )
+    assert error.translation_placeholders == {
+        "temperature": "29",
+        "min": "18",
+        "max": "28",
+        "step": "1",
+    }
+    assert target(hass) == 25.0, "unchanged"
+    await set_target(hass, 23.5)
+    assert target(hass) == 24.0, "within: rounded to the unit's whole degrees, half up"
+
+
+async def test_a_stored_target_outside_becomes_the_nearest_accepted_and_is_kept(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A target of 16 °C from cooling.yaml on a unit that accepts 18 to 28: 18, logged once,
+    and stored."""
+    cooling.unit.person(min_temp=18.0, max_temp=28.0)
+    await hass.async_block_till_done()
+    with caplog.at_level(logging.INFO):
+        await cooling.async_start(with_target(16.0))
+        await cooling.advance(10 * 60)
+    assert target(hass) == 18.0
+    said = [record for record in caplog.records if "the cooling target was 16" in record.message]
+    assert len(said) == 1
+    assert said[0].levelno == logging.INFO
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    room = hass_storage[STORAGE_KEY]["data"]["rooms"]["bedroom"]
+    assert room["target"] == 18.0
+    assert room["unit_range"] == [18.0, 28.0, 1.0]
+
+
+async def test_the_last_range_is_kept_across_a_restart(
+    hass: HomeAssistant, cooling: Cooling, hass_storage: dict[str, Any]
+) -> None:
+    """An unreachable unit after a restart still limits the room by the range it reported."""
+    cooling.unit.person(min_temp=18.0, max_temp=28.0, target_temperature_step=0.5)
+    await hass.async_block_till_done()
+    await cooling.async_start()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    cooling.unit.set_available(False)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert limits(hass) == (18.0, 28.0, 0.5)
+
+
+def test_without_a_report_the_range_is_the_portasplits() -> None:
+    logic = RoomLogic(RoomConfig(id="bedroom", name="Schlafzimmer", unit=UNIT))
+    assert logic.target_range == DEFAULT_RANGE == TargetRange(16.0, 30.0, 0.5)
+    logic.unit_report(0.0, UnitReport(mode=None))
+    assert logic.target_range == DEFAULT_RANGE, "an unreachable unit reports no range"
+    logic.unit_report(1.0, UnitReport(mode="off", min_temp=17.0, max_temp=31.0, step=None))
+    assert logic.target_range == TargetRange(17.0, 31.0, 0.5), "no step: half degrees"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ([18, 28, 1], (18.0, 28.0, 1.0)),
+        ([28, 18, 1], None),
+        ([18, 28], None),
+        (["18", 28, 1], None),
+        ([True, 28, 1], None),
+        ("18-28", None),
+    ],
+)
+def test_a_stored_range_is_read_only_when_it_is_one(raw: Any, expected: Any) -> None:
+    assert Stored.from_dict({"unit_range": raw}).unit_range == expected
+
+
+@pytest.mark.parametrize(
+    ("minimum", "maximum", "step", "expected"),
+    [
+        (16.0, 30.0, 1.0, TargetRange(16.0, 30.0, 1.0)),
+        (16.0, 30.0, 0.0, TargetRange(16.0, 30.0, 0.5)),
+        (16.0, 30.0, float("nan"), TargetRange(16.0, 30.0, 0.5)),
+        (30.0, 16.0, 1.0, None),
+        (float("-inf"), 30.0, 1.0, None),
+    ],
+)
+def test_a_units_range(
+    minimum: float, maximum: float, step: float, expected: TargetRange | None
+) -> None:
+    assert target_range(minimum, maximum, step) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "fitted"),
+    [(15.0, 18.0), (18.0, 18.0), (22.5, 23.0), (22.4, 22.0), (28.0, 28.0), (31.0, 28.0)],
+)
+def test_fit_rounds_half_up_then_clamps(value: float, fitted: float) -> None:
+    assert TargetRange(18.0, 28.0, 1.0).fit(value) == fitted

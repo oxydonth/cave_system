@@ -33,7 +33,6 @@ from .const import (
     climate_entity,
 )
 from .entity import CoolingEntity
-from .schema import MAX_TARGET, MIN_TARGET, TARGET_STEP
 
 if TYPE_CHECKING:
     from .runtime import CaveCoolingConfigEntry, CoolingRuntime
@@ -62,9 +61,6 @@ class CooledRoom(CoolingEntity, ClimateEntity):
     _attr_translation_key = "cooling"
     _attr_hvac_modes = [HVACMode.COOL, HVACMode.OFF]
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_min_temp = MIN_TARGET
-    _attr_max_temp = MAX_TARGET
-    _attr_target_temperature_step = TARGET_STEP
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_OFF
@@ -74,6 +70,21 @@ class CooledRoom(CoolingEntity, ClimateEntity):
     def __init__(self, runtime: CoolingRuntime, room_id: str) -> None:
         """Set the entity ID."""
         super().__init__(runtime, room_id, climate_entity(room_id), "cooling")
+
+    @property
+    def min_temp(self) -> float:
+        """The lowest target the unit accepts (work package 48)."""
+        return self.logic.target_range.minimum
+
+    @property
+    def max_temp(self) -> float:
+        """The highest target the unit accepts."""
+        return self.logic.target_range.maximum
+
+    @property
+    def target_temperature_step(self) -> float:
+        """The unit's step."""
+        return self.logic.target_range.step
 
     @property
     def hvac_mode(self) -> HVACMode:

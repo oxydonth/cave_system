@@ -20,10 +20,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Any, Final
 
-from .schema import RoomConfig, Timing
+from .schema import MAX_TARGET, MIN_TARGET, TARGET_STEP, RoomConfig, Timing
 
 COOL: Final = "cool"
 OFF: Final = "off"
@@ -44,6 +45,42 @@ ATTENTION_STATUSES: Final = ("blocked", "unavailable", "missing")
 def same(first: float | None, second: float | None) -> bool:
     """Whether two temperatures are equal, allowing for float representation."""
     return first is not None and second is not None and abs(first - second) < _TOLERANCE
+
+
+@dataclass(frozen=True, slots=True)
+class TargetRange:
+    """What the room's cooling target may be set to: the unit's reported ``min_temp`` to
+    ``max_temp`` in its ``target_temp_step`` (work package 48)."""
+
+    minimum: float
+    maximum: float
+    step: float
+
+    def accepts(self, value: float) -> bool:
+        """Whether ``value`` lies within the range (the step is rounded to, not checked)."""
+        return self.minimum - _TOLERANCE <= value <= self.maximum + _TOLERANCE
+
+    def fit(self, value: float) -> float:
+        """The accepted value nearest to ``value``: rounded to the step, half up, then
+        clamped."""
+        step = Decimal(str(self.step))
+        rounded = (Decimal(str(value)) / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step
+        low, high = Decimal(str(self.minimum)), Decimal(str(self.maximum))
+        return float(min(max(rounded, low), high))
+
+
+# Until the unit has reported: the PortaSplit's range, as before work package 48.
+DEFAULT_RANGE: Final = TargetRange(MIN_TARGET, MAX_TARGET, TARGET_STEP)
+
+
+def target_range(minimum: float, maximum: float, step: float | None) -> TargetRange | None:
+    """A unit's range from what it reports; 0.5 K without a step. None for a range that is not
+    one (not finite, or its minimum above its maximum)."""
+    if not (math.isfinite(minimum) and math.isfinite(maximum)) or minimum > maximum:
+        return None
+    if step is None or not math.isfinite(step) or step <= 0:
+        step = TARGET_STEP
+    return TargetRange(float(minimum), float(maximum), float(step))
 
 
 def unit_target(target: float, timing: Timing, low: float, high: float) -> float:
@@ -98,6 +135,7 @@ class UnitReport:
     fan_modes: tuple[str, ...] = ()
     min_temp: float = 16.0
     max_temp: float = 30.0
+    step: float | None = None  # target_temp_step, when the unit reports one
 
     @property
     def reachable(self) -> bool:
@@ -290,6 +328,8 @@ class Stored:
     fan_before_quiet: str | None = None
     person_fan: bool = False
     c1_notified_day: str | None = None
+    # The range the unit reported last, as (minimum, maximum, step): work package 48.
+    unit_range: tuple[float, float, float] | None = None
     exists: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -315,6 +355,7 @@ class Stored:
             "fan_before_quiet": self.fan_before_quiet,
             "person_fan": self.person_fan,
             "c1_notified_day": self.c1_notified_day,
+            "unit_range": list(self.unit_range) if self.unit_range is not None else None,
         }
 
     @classmethod
@@ -339,6 +380,16 @@ class Stored:
         day = data.get("c1_notified_day")
         cooling = data.get("unit_cooling")
         schedule = data.get("override_schedule")
+        raw_range = data.get("unit_range")
+        known_range = (
+            target_range(float(raw_range[0]), float(raw_range[1]), float(raw_range[2]))
+            if isinstance(raw_range, list)
+            and len(raw_range) == 3
+            and all(
+                isinstance(item, int | float) and not isinstance(item, bool) for item in raw_range
+            )
+            else None
+        )
         return cls(
             mode_on=flag("mode_on", True),
             target=number("target"),
@@ -373,6 +424,11 @@ class Stored:
             fan_before_quiet=fan if isinstance(fan, str) else None,
             person_fan=flag("person_fan"),
             c1_notified_day=day if isinstance(day, str) else None,
+            unit_range=(
+                (known_range.minimum, known_range.maximum, known_range.step)
+                if known_range is not None
+                else None
+            ),
             exists=True,
         )
 
@@ -448,6 +504,23 @@ class RoomLogic:
     def target(self) -> float:
         """The room's cooling target T."""
         return self.config.target if self.state.target is None else self.state.target
+
+    @property
+    def target_range(self) -> TargetRange:
+        """What the room's target may be set to: the range the unit reported last, kept across
+        restarts, or the PortaSplit's until it has reported (work package 48)."""
+        known = self.state.unit_range
+        return TargetRange(*known) if known is not None else DEFAULT_RANGE
+
+    def fit_target(self) -> tuple[float, float] | None:
+        """Bring a stored or configured target outside the range to the nearest accepted value;
+        the old and new target when it changed."""
+        before = self.target
+        fitted = self.target_range.fit(before)
+        if same(fitted, before):
+            return None
+        self.state.target = fitted
+        return before, fitted
 
     @property
     def mode_on(self) -> bool:
@@ -530,6 +603,10 @@ class RoomLogic:
         actions: list[Action] = []
         previous = self.unit
         self.unit = report
+        if report.reachable and (
+            known := target_range(report.min_temp, report.max_temp, report.step)
+        ):
+            self.state.unit_range = (known.minimum, known.maximum, known.step)
         if not report.reachable:
             if self.unreachable_since is None:
                 self.unreachable_since = now
