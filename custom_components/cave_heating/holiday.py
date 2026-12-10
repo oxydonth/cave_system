@@ -5,7 +5,7 @@ every function takes the time as an argument, so the tests drive simulated time,
 included. The controller in ``runtime.py`` passes on what is set on the dashboard (the arming
 switch, the two dates and the numbers), the calendar's answers (:func:`calendar_spans`), and at
 every evaluation whether someone is home (:meth:`Holiday.step`); it asks :meth:`Holiday.target`
-for rows 4a and 4b of the decision table (section 5.3) and sends what :meth:`Holiday.step`
+for rows 4b and 4c of the decision table (section 5.3) and sends what :meth:`Holiday.step`
 tells through ``script.cave_notify``.
 
 * A holiday is a :class:`Span`: from the dashboard while its switch is on, or from the calendar
@@ -20,7 +20,7 @@ tells through ``script.cave_notify``.
   warm-up was told, stays so while its end stays, also when the calendar's answer no longer holds
   an event merged into its start (H5, H7).
 
-It never changes the home mode or a room's state: all it gives is a target for rows 4a and 4b.
+It never changes the home mode or a room's state: all it gives is a target for rows 4b and 4c.
 """
 
 from __future__ import annotations
@@ -288,7 +288,7 @@ class Holiday:
         return Effective(span, source, Phase.PLANNED)
 
     def target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4a and 4b: the holiday temperature, or the warm-up's; None without a holiday."""
+        """Rows 4b and 4c: the holiday temperature, or the warm-up's; None without a holiday."""
         current = self.current(now)
         if current is None:
             return None

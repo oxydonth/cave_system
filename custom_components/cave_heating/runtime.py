@@ -114,6 +114,7 @@ from .logic import (
     sensor_fresh,
     someone_home,
 )
+from .mould import MouldGuard, assess
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
 from .summer import (
@@ -171,12 +172,21 @@ HOLIDAY_ENTITIES: Final = (
 CALENDAR_CHECK: Final = timedelta(minutes=15)
 CALENDAR_TIMEOUT: Final = 10.0
 CALENDAR_AHEAD: Final = timedelta(days=60)
+# Concept section 5.12: the mould guard's state in the state file, its room sensor
+# ``sensor.cave_<room>_mould_risk``, and the home's ``switch.cave_mould_protection`` and
+# ``number.cave_mould_protection_temperature``, while ``mould`` is configured.
+MOULD: Final = "mould"
+MOULD_RISK: Final = "mould_risk"
+MOULD_PROTECTION: Final = "mould_protection"
+MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
+    MOULD_PROTECTION: "switch",
+    MOULD_PROTECTION_TEMPERATURE: "number",
 }
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
@@ -440,6 +450,15 @@ class HeatingRuntime:
         self._calendar_due: datetime | None = None  # when the calendar is read next
         self._calendar_asking = False
         self._holiday_retry: datetime | None = None  # after a failure, not before
+        # Concept section 5.12: the mould guard. What the state file holds of it is kept as
+        # stored until a valid file says whether the guard is wanted (M12).
+        self.mould: MouldGuard | None = None
+        stored_mould = stored.get(MOULD)
+        self._mould_stored: Mapping[str, Any] | None = (
+            stored_mould if isinstance(stored_mould, Mapping) else None
+        )
+        self._mould_adders: list[Callable[[set[str]], None]] = []
+        self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -590,6 +609,7 @@ class HeatingRuntime:
         self._configure_preheat(config, now)
         self._configure_reminder(config)
         self._configure_holiday(config, now)
+        self._configure_mould(config)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -631,6 +651,10 @@ class HeatingRuntime:
             preheat_rooms = self.wanted_preheat_sensors() - self.preheat_sensors
             for preheat_adder in self._preheat_adders:
                 preheat_adder(preheat_rooms)
+        if self._mould_adders:
+            mould_rooms = self.wanted_mould_sensors() - self.mould_sensors
+            for mould_adder in self._mould_adders:
+                mould_adder(mould_rooms)
         if self._running:
             self._subscribe()
             self._read_all(now)
@@ -815,6 +839,42 @@ class HeatingRuntime:
             self.holiday.restore(self._holiday_stored)
             self._holiday_stored = None
 
+    def _configure_mould(self, config: HeatingConfig) -> None:
+        """The mould guard (concept section 5.12, M12), kept across a reload.
+
+        Without ``mould`` every room's level is forgotten and every notification it showed
+        removed. The first time, what the state file kept before a restart is continued.
+        """
+        guard = self.mould
+        if config.mould is None:
+            if guard is not None:
+                for message in guard.close():
+                    self._send_mould(message)
+            self.mould = None
+            self._mould_stored = None
+            return
+        rooms = {room.id: room.name for room in config.rooms if room.mould_guarded}
+        hold = config.timing.sensor_stale
+        if guard is not None:
+            guard.configure(config.mould, rooms, hold)
+            return
+        guard = MouldGuard(config.mould, rooms, hold)
+        if self._mould_stored is not None:
+            guard.restore(self._mould_stored)
+            self._mould_stored = None
+        self.mould = guard
+
+    def wanted_mould_sensors(self) -> set[str]:
+        """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
+        if self.mould is None:
+            return set()
+        return {room_id for room_id in self.mould.rooms if room_id in self.rooms}
+
+    @callback
+    def register_mould_adder(self, adder: Callable[[set[str]], None]) -> None:
+        """The sensor platform adds the mould risk sensors that a reload asks for through this."""
+        self._mould_adders.append(adder)
+
     def _checkpoint_insights(self, now: datetime) -> None:
         """Take the insights' figures for the state file (I7)."""
         if self.insights is not None:
@@ -850,6 +910,8 @@ class HeatingRuntime:
             wanted.add(WINDOW_REMINDER)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
+        if self.config.mould is not None:
+            wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
         return wanted
 
     @callback
@@ -863,8 +925,9 @@ class HeatingRuntime:
 
         Only called while a valid file is in effect, so a broken file never removes a room.
         Removing a device removes its entities too. The home's entities of concept sections 5.7
-        and 5.9, the insights' and the pre-heat's sensors and the home's switch of section 5.10
-        are removed when the file no longer asks for them.
+        and 5.9, the insights' and the pre-heat's sensors, the home's switch of section 5.10 and
+        the mould guard's entities of section 5.12 are removed when the file no longer asks for
+        them.
         """
         entities = er.async_get(self.hass)
         for key, domain in HOME_EXTRA_DOMAINS.items():
@@ -898,6 +961,12 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
         self.preheat_sensors &= preheat_rooms
+        mould_rooms = self.wanted_mould_sensors()
+        for room_id in self.rooms.keys() - mould_rooms:
+            entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{room_id}_{MOULD_RISK}")
+            if entity_id is not None:
+                entities.async_remove(entity_id)
+        self.mould_sensors &= mould_rooms
         registry = dr.async_get(self.hass)
         wanted = {f"{ROOM_DEVICE_PREFIX}{room_id}": room for room_id, room in self.rooms.items()}
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
@@ -937,6 +1006,7 @@ class HeatingRuntime:
         self._read_all(now)
         if self._started:
             self._read_reminder(now, at_start=True)
+            self._start_mould(now)
         for room in self.rooms.values():
             self._write_all_settings(room, now)
         self._evaluate()
@@ -972,6 +1042,7 @@ class HeatingRuntime:
         now = dt_util.utcnow()
         self._read_all(now)
         self._read_reminder(now, at_start=True)
+        self._start_mould(now)
         self._evaluate()
 
     async def async_stop(self) -> None:
@@ -1104,6 +1175,13 @@ class HeatingRuntime:
         if self.config.outdoor_temperature is not None:
             # Judged by its device's reports, as a room sensor is (concept section 5.7).
             sensors.add(self.config.outdoor_temperature)
+        if self.mould is not None:
+            # The humidity sensors the mould guard reads, judged as a room sensor is (M2).
+            sensors |= {
+                room.config.humidity_sensor
+                for room_id, room in self.rooms.items()
+                if room_id in self.mould.rooms and room.config.humidity_sensor
+            }
         self._sensor_devices = {
             sensor: {entry.entity_id for entry in self._device_entries(sensor)}
             for sensor in sensors
@@ -1150,9 +1228,17 @@ class HeatingRuntime:
         the device's ``last_seen`` written before its temperature, an evaluation at once would
         take the old temperature for fresh and feed it to the thermostats.
         """
-        if any(
-            not room.sensor_fresh and room.config.temperature_sensor for room in self.rooms.values()
-        ) or (self.config.outdoor_temperature is not None and self.outdoor is None):
+        if (
+            any(
+                not room.sensor_fresh and room.config.temperature_sensor
+                for room in self.rooms.values()
+            )
+            or (self.config.outdoor_temperature is not None and self.outdoor is None)
+            or (
+                self.mould is not None
+                and any(guarded.risk is None for guarded in self.mould.rooms.values())
+            )
+        ):
             self._evaluate_after_message()
 
     @callback
@@ -1376,6 +1462,7 @@ class HeatingRuntime:
             # A holiday holds the pre-heat back as away does (section 5.11).
             preheat=self._plan_preheat(room, now, away or holiday is not None, schedule),
             holiday=holiday,
+            mould_floor=self._mould_floor(room, now),
         )
 
     def _someone_home(self, now: datetime) -> bool:
@@ -1425,6 +1512,10 @@ class HeatingRuntime:
             self._step_reminder(now, away)
         except Exception:  # the reminder must not stop the heating
             _LOGGER.exception("The window-open reminder failed")
+        try:
+            self._step_mould(now)
+        except Exception:  # the mould guard must not stop the heating
+            _LOGGER.exception("The mould guard failed")
 
     def _evaluate_room(self, room: RoomRuntime, now: datetime, away: bool) -> None:
         room.state.on_presence(away)
@@ -1437,6 +1528,8 @@ class HeatingRuntime:
             if driver.available and driver.report and driver.report.current is not None
         ]
         room.temperature, room.sensor_fresh = room_temperature(sensor, readings)
+        # The mould guard's reading before the decision: row 4a depends on it (5.12, M9).
+        self._observe_mould(room, sensor, now)
         decision = self._decide(room, now, away)
         if room.settle is not None and now >= room.settle.due:
             self._finish_settle(room, decision, now, away)
@@ -1594,7 +1687,7 @@ class HeatingRuntime:
     # --- Concept section 5.11: holiday mode -----------------------------------------------------
 
     def _holiday_target(self, now: datetime) -> HolidayTarget | None:
-        """Rows 4a and 4b: the holiday's temperature, or its warm-up's, while one is in effect.
+        """Rows 4b and 4c: the holiday's temperature, or its warm-up's, while one is in effect.
         A failing holiday leaves the rooms as without one."""
         if self.holiday is None:
             return None
@@ -1870,6 +1963,91 @@ class HeatingRuntime:
                     {"action": button.action, "title": button.title} for button in message.buttons
                 ],
             )
+
+    # --- Concept section 5.12: the mould guard ---------------------------------------------------
+
+    def _start_mould(self, now: datetime) -> None:
+        """Home Assistant has finished starting: the notifications shown before are shown again,
+        in the UI only (M8)."""
+        if self.mould is not None:
+            self.mould.started(now)
+
+    def _observe_mould(self, room: RoomRuntime, sensor: float | None, now: datetime) -> None:
+        """Give the guard the room's fresh readings (M2, M3). Nothing is read before Home
+        Assistant has finished starting; meanwhile the level kept holds (M9, M12)."""
+        guard = self.mould
+        if guard is None or not self._started or room.config.id not in guard.rooms:
+            return
+        try:
+            humidity = (
+                self._fresh_reading(room.config.humidity_sensor, now)
+                if room.config.humidity_sensor
+                else None
+            )
+            outdoor = self.outdoor if self.config.outdoor_temperature is not None else None
+            risk = assess(
+                sensor,
+                humidity,
+                outdoor,
+                month=dt_util.as_local(now).month,
+                factor=guard.config.surface_factor,
+            )
+            guard.observe(room.config.id, risk, now)
+        except Exception:  # the guard must not stop the room
+            _LOGGER.exception("The mould guard failed for room %s", room.config.id)
+
+    def _mould_floor(self, room: RoomRuntime, now: datetime) -> float | None:
+        """Row 4a's temperature for the room, or None (M9)."""
+        if self.mould is None:
+            return None
+        try:
+            return self.mould.floor(room.config.id, now)
+        except Exception:  # without it the room does what it did before
+            _LOGGER.exception("The mould protection failed for room %s", room.config.id)
+            return None
+
+    def _step_mould(self, now: datetime) -> None:
+        """Send the guard's notifications; nothing before Home Assistant has started (M8)."""
+        if self.mould is None or not self._started:
+            return
+        for message in self.mould.step(now):
+            self._send_mould(message)
+
+    def _send_mould(self, message: Message) -> None:
+        """A notification of the guard through ``script.cave_notify``, with its button for the
+        phone, or its removal (M7)."""
+        if message.message is None:
+            self._dismiss(message.key)
+        else:
+            self._notify(
+                Notification(message.key, message.title, message.message),
+                copy=message.copy,
+                actions=[
+                    {"action": button.action, "title": button.title}
+                    | ({"uri": button.uri} if button.uri is not None else {})
+                    for button in message.buttons
+                ],
+            )
+
+    def mould_shown(self, room_id: str) -> tuple[str, dict[str, Any]] | None:
+        """``sensor.cave_<room>_mould_risk``'s state and attributes, None while unavailable."""
+        return self.mould.shown(room_id) if self.mould is not None else None
+
+    @callback
+    def set_mould_protection(self, on: bool) -> None:
+        """``switch.cave_mould_protection`` (M9)."""
+        if self.mould is None:
+            return
+        self.mould.switch_on = on
+        self._evaluate()
+
+    @callback
+    def set_mould_protection_temperature(self, value: float) -> None:
+        """``number.cave_mould_protection_temperature`` (M9)."""
+        if self.mould is None:
+            return
+        self.mould.protection_temperature = value
+        self._evaluate()
 
     @callback
     def _on_phone_action(self, event: Event) -> None:
@@ -2194,11 +2372,17 @@ class HeatingRuntime:
         """The room sensor's reading, if it is available and fresh (section 5.4)."""
         if not room.config.temperature_sensor:
             return None
-        state = self.hass.states.get(room.config.temperature_sensor)
+        return self._fresh_reading(room.config.temperature_sensor, now)
+
+    def _fresh_reading(self, sensor: str, now: datetime) -> float | None:
+        """A sensor's reading, if it is available and its device was heard from within
+        ``sensor_stale`` (section 5.4): the room sensor's, and the humidity sensor's that the
+        mould guard reads (section 5.12, M2)."""
+        state = self.hass.states.get(sensor)
         if state is None or state.state in UNAVAILABLE_STATES:
             return None
         value = _float(state.state)
-        last = self._sensor_last_report(room.config.temperature_sensor)
+        last = self._sensor_last_report(sensor)
         if (
             value is None
             or last is None
@@ -2416,6 +2600,7 @@ class HeatingRuntime:
         if reminder is not None and (reminder_due := reminder.next_deadline(now)) is not None:
             deadlines.append(reminder_due)
         deadlines.extend(self._holiday_deadlines(now))
+        deadlines.extend(self._mould_deadlines(now))
         if self.days is not None and self._started:
             deadlines.append(self.days.next_boundary())
             if self.outdoor is not None and self.config.outdoor_temperature is not None:
@@ -2443,6 +2628,25 @@ class HeatingRuntime:
                 if last is not None:
                     deadlines.append(last + stale)
         return [deadline for deadline in deadlines if deadline > now]
+
+    def _mould_deadlines(self, now: datetime) -> list[datetime]:
+        """When a notification of the guard falls due, a level held lapses, and a humidity
+        sensor it reads turns stale (M2, M7, M9)."""
+        guard = self.mould
+        if guard is None or not self._started:
+            return []
+        deadlines: list[datetime] = []
+        if (due := guard.next_deadline(now)) is not None:
+            deadlines.append(due)
+        stale = self.config.timing.sensor_stale
+        for room_id in guard.rooms:
+            room = self.rooms.get(room_id)
+            humidity = room.config.humidity_sensor if room is not None else None
+            if humidity and self._fresh_reading(humidity, now) is not None:
+                last = self._sensor_last_report(humidity)
+                if last is not None:
+                    deadlines.append(last + stale)
+        return deadlines
 
     @callback
     def _schedule_timer(self, now: datetime) -> None:
@@ -2503,6 +2707,10 @@ class HeatingRuntime:
             data[HOLIDAY] = self.holiday.to_dict()
         elif self._holiday_stored is not None:
             data[HOLIDAY] = self._holiday_stored
+        if self.mould is not None:
+            data[MOULD] = self.mould.to_dict()
+        elif self._mould_stored is not None:
+            data[MOULD] = self._mould_stored
         return data
 
     def _save_if_changed(self) -> None:
@@ -2804,6 +3012,7 @@ class HeatingRuntime:
             "preheat": None if self.preheat is None else self.preheat.to_dict(),
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
+            "mould": stored.get(MOULD),
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
                 room_id: {

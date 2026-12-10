@@ -282,12 +282,25 @@ template:
         {% endif %}
         {% endfor %}
         {{ ns.found }}
+      # The rooms that the heating's mould guard covers (concept section 5.12, M11) are left out
+      # while switch.cave_mould_protection is on or off: the guard tells of their humidity
+      # itself, judged by the temperature of the coldest wall, so they are not told twice. While
+      # the switch is unavailable or does not exist (no mould in heating.yaml, or cave_heating
+      # failed to load), every room is checked as before. An entry of a covered room
+      # disappears, and is dismissed.
       humidity_entries: >-
         {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
         {% set before = before if before is mapping else {} %}
-        {% set ns = namespace(found={}) %}
+        {% set guard = states.switch.cave_mould_protection %}
+        {% set covered = guard.attributes.get('rooms')
+           if guard and guard.state in ['on', 'off'] else none %}
+        {% set ns = namespace(found={}, left_out=[]) %}
+        {% for room in (covered if covered is list else []) %}
+        {% set ns.left_out = ns.left_out + ['climate.cave_' ~ room] %}
+        {% endfor %}
         {% for s in states.climate
-           | selectattr('entity_id', 'search', '^climate[.]cave_') %}
+           | selectattr('entity_id', 'search', '^climate[.]cave_')
+           | rejectattr('entity_id', 'in', ns.left_out) %}
         {% set reading = s.attributes.get('current_humidity') %}
         {% if reading is number %}
         {% if reading > humidity_above

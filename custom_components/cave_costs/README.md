@@ -234,7 +234,8 @@ In `counters.py`, `estimate.py` and `calculator.py`, pure Python like the rest.
 the heating's contracts (concept section 5.2), and nothing else: `sensor.cave_<room>_reason`, the
 target (attribute `temperature` of `climate.cave_<room>`), `number.cave_<room>_comfort_temperature`,
 `number.cave_<room>_eco_temperature` and `number.cave_away_temperature`. While the reason is
-`comfort`, `eco`, `away`, `boost` or `override`, every hour counts as **degree-hours** the target
+`comfort`, `preheat`, `eco`, `away`, `boost`, `override`, `mould` (the mould protection, concept
+section 5.12), `holiday` or `warmup` (holiday mode and its warm-up, section 5.11), every hour counts as **degree-hours** the target
 minus the outdoor temperature (when positive) and as **hours with radiators wanted on** its
 length; nothing during `summer`, `room_off` and `window`. While the reason sensor or the room
 thermostat is unavailable or unknown (the FRITZ!Box or the heating unreachable), the last known

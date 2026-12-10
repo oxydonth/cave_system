@@ -1,5 +1,6 @@
-"""Schedule temperatures per room and the home's away temperature (concept section 5.2), and the
+"""Schedule temperatures per room and the home's away temperature (concept section 5.2), the
 holiday's temperatures and the warm-up's lead (concept section 5.11) while ``holiday`` is
+configured, and the mould protection's temperature (section 5.12, M9) while ``mould`` is
 configured."""
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .entity import HomeEntity, RoomEntity
 from .holiday import WARMUP_LEAD_MOST
 from .logic import Preset
-from .runtime import HOLIDAY
+from .runtime import HOLIDAY, MOULD_PROTECTION_TEMPERATURE
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -28,7 +29,8 @@ async def async_setup_entry(
     entry: CaveHeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the away temperature, and comfort and eco per room."""
+    """Add the away temperature, comfort and eco per room, and the home's numbers the file
+    asks for, also after a reload."""
     runtime = entry.runtime_data
 
     def add(rooms: list[RoomRuntime]) -> None:
@@ -47,6 +49,9 @@ async def async_setup_entry(
                     HolidayWarmupLead(runtime),
                 ]
             )
+        if MOULD_PROTECTION_TEMPERATURE in keys:
+            runtime.home_extras.add(MOULD_PROTECTION_TEMPERATURE)
+            async_add_entities([MouldProtectionTemperature(runtime)])
 
     async_add_entities([AwayTemperature(runtime)])
     add(list(runtime.rooms.values()))
@@ -168,3 +173,28 @@ class HolidayWarmupLead(HomeEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set on the dashboard; kept across restarts."""
         self.runtime.set_holiday_number("warmup_lead", value)
+
+
+class MouldProtectionTemperature(HomeEntity, _Temperature):
+    """``number.cave_mould_protection_temperature``: what row 4a raises a room to (M9)."""
+
+    _attr_translation_key = MOULD_PROTECTION_TEMPERATURE
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID."""
+        super().__init__(runtime, "number", MOULD_PROTECTION_TEMPERATURE)
+
+    @property
+    def available(self) -> bool:
+        """Only while ``mould`` is configured."""
+        return self.runtime.mould is not None
+
+    @property
+    def native_value(self) -> float | None:
+        """The protection temperature, 16 °C the first time it appears."""
+        guard = self.runtime.mould
+        return guard.protection_temperature if guard is not None else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set in the UI; kept in the state file."""
+        self.runtime.set_mould_protection_temperature(value)

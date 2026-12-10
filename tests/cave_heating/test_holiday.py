@@ -1,4 +1,4 @@
-"""Unit tests of holiday.py and of rows 4a and 4b of the decision table: rules H1 to H10 of
+"""Unit tests of holiday.py and of rows 4b and 4c of the decision table: rules H1 to H10 of
 concept section 5.11.
 
 No Home Assistant here: every function takes the time as an argument, and the tests move it,
@@ -82,7 +82,7 @@ def test_module_imports_nothing_from_home_assistant() -> None:
     assert not [module for module in imported if module.startswith("homeassistant")]
 
 
-# --- Rows 4a and 4b of the decision table (section 5.3) ---------------------------------------
+# --- Rows 4b and 4c of the decision table (section 5.3) ---------------------------------------
 
 
 def _room(hand: Boost | Override | None = None, mode: RoomMode = RoomMode.HEAT) -> RoomState:
@@ -152,7 +152,7 @@ def test_rows_1_to_3_keep_their_meaning_during_a_holiday(target: HolidayTarget) 
 def test_a_boost_or_a_hand_change_wins_over_the_holiday_until_it_ends(
     target: HolidayTarget,
 ) -> None:
-    """H2: row 4 stays above rows 4a and 4b: whoever is in the flat and turns a thermostat gets
+    """H2: row 4 stays above rows 4b and 4c: whoever is in the flat and turns a thermostat gets
     the warmth, for the boost's time or until the override ends."""
     t0 = datetime(2030, 1, 15, 12, 0, tzinfo=ZONE)
     boost = _decide(target, room=_room(Boost(BOOST_T, t0 + MIN)))
@@ -191,7 +191,7 @@ def test_first_matching_row_wins_in_every_combination_with_a_holiday(
     holiday: str,
 ) -> None:
     """Every combination of the table's conditions, against the table as section 5.3 writes it
-    with rows 4a and 4b between rows 4 and 5."""
+    with rows 4b and 4c between rows 4 and 5."""
     target, _, reason, heating = _decide(
         TARGETS[holiday],
         home_mode=home_mode,
