@@ -6,6 +6,7 @@ import configparser
 import grp
 import os
 import pwd
+import re
 import shlex
 import shutil
 import stat
@@ -191,7 +192,7 @@ def test_the_request_service_recovers_however_it_ends_and_stops_after_a_burst(re
     assert service["Service"]["TimeoutStopSec"] == nightly["TimeoutStopSec"]
 
 
-def test_the_release_check_runs_as_the_service_user_hourly_by_day(repo_root):
+def test_the_release_check_runs_as_the_service_user(repo_root):
     service = unit(repo_root, "cave-release-check.service")
     timer = unit(repo_root, "cave-release-check.timer")
 
@@ -212,9 +213,37 @@ def test_the_release_check_runs_as_the_service_user_hourly_by_day(repo_root):
     # The backstop is longer than the check's own alarm.
     assert service["Service"]["TimeoutStartSec"] == "2min"
     assert update.CHECK_LIMIT < 120
-    assert timer["Timer"]["OnCalendar"] == "*-*-* 06..23:00:00"
     assert timer["Timer"]["Persistent"] == "false"
     assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+def _seconds(span):
+    """A systemd time span of one unit, as the timers here write them: ``10s``, ``1min``."""
+    number, unit_name = re.fullmatch(r"(\d+)(s|min)", span).groups()
+    return int(number) * (60 if unit_name == "min" else 1)
+
+
+def test_the_release_check_runs_every_15_minutes_day_and_night_between_the_watchs_runs(repo_root):
+    """Work package 44: a release is offered at most about 15 minutes after it appears, at any
+    hour. A check, from its start (late by its random delay and its accuracy at most) to the end
+    of its own alarm, never meets a run of the watch, which skips a run while the lock is held."""
+    timer = unit(repo_root, "cave-release-check.timer")["Timer"]
+    watch = unit(repo_root, "cave-watch.timer")["Timer"]
+    first, step = map(
+        int, re.fullmatch(r"\*-\*-\* \*:(\d\d)/(\d+):00", timer["OnCalendar"]).groups()
+    )
+    every = int(re.fullmatch(r"\*:0/(\d+)", watch["OnCalendar"]).group(1)) * 60
+    starts = [minute * 60 for minute in range(first, 60, step)]
+    late = _seconds(timer["RandomizedDelaySec"]) + _seconds(timer["AccuracySec"])
+
+    assert step == 15
+    assert len(starts) == 4  # every hour of the day: the hour is "*"
+    assert first + 60 - starts[-1] // 60 == step  # and across the hour
+    for start in starts:
+        check = (start, start + late + update.CHECK_LIMIT)
+        for mark in range(0, 3600 + every, every):
+            run = (mark, mark + _seconds(watch["AccuracySec"]))
+            assert check[1] < run[0] or run[1] < check[0], (check, run)
 
 
 def _bash_unit_text(repo_root, name, user, state_dir):
@@ -319,7 +348,7 @@ def test_provisioning_installs_and_enables_the_units(repo_root, stubs):
     assert "would run: systemctl enable --now cave-update-request.path" in done.stdout
     assert "would run: systemctl enable --now cave-release-check.timer" in done.stdout
     # A path unit stopped by systemd is started afresh, and Home Assistant shows the button at
-    # once, not after the first hourly check.
+    # once, not after the first scheduled release check.
     assert "would run: systemctl restart cave-update-request.path" in done.stdout
     assert "would run: systemctl start cave-release-check.service" in done.stdout
     assert not record.exists(), record.read_text()

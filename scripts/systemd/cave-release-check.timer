@@ -1,13 +1,18 @@
-# Installed and enabled by scripts/provision-host.sh. See docs/operations.md, "The Install button
-# in Home Assistant".
+# Installed and enabled by scripts/provision-host.sh; on a server provisioned with the hourly timer
+# of an earlier release, cave update renews it. See docs/operations.md, "The Install button in Home
+# Assistant".
 [Unit]
-Description=cave_system: look for a new release every hour from 06:00 to 23:00
+Description=cave_system: look for a new release every 15 minutes
 
 [Timer]
-# By day, away from the backup (02:30) and the nightly update (03:30), whatever CAVE_AUTO_UPDATE
-# says: it installs nothing. A run missed while the server was off is not made up.
-OnCalendar=*-*-* 06..23:00:00
-RandomizedDelaySec=5min
+# Day and night, whatever CAVE_AUTO_UPDATE says: it installs nothing. At 7, 22, 37 and 52 minutes
+# past the hour, plus up to a minute, and done within 90 seconds: never at the watch's five-minute
+# marks. A backup or an update that finds it holding the lock waits for it; a check that finds
+# the lock held ends at once and writes nothing. A run missed while the server was off is not
+# made up.
+OnCalendar=*-*-* *:07/15:00
+RandomizedDelaySec=1min
+AccuracySec=10s
 Persistent=false
 
 [Install]

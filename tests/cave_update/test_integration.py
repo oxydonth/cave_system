@@ -304,6 +304,7 @@ async def test_the_full_release_notes_are_for_administrators_only(
     result = await admin.receive_json()
     assert result["success"] is True
     assert result["result"] == (
+        f"What {LATEST} brings, since the installed {INSTALLED}, newest first:\n\n"
         "- WP34: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
     )
     other = await hass_ws_client(hass, hass_read_only_access_token)
@@ -311,6 +312,43 @@ async def test_the_full_release_notes_are_for_administrators_only(
     result = await other.receive_json()
     assert result["success"] is False
     assert result["error"]["code"] == "unauthorized"
+
+
+async def test_the_notes_asked_for_are_always_those_of_the_release_offered_then(
+    hass: HomeAssistant, server: FakeServer, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Work package 44: Home Assistant's dialog asks for the notes once, when it opens. Asked
+    again after the offer changed (the server found a newer release when Install was pressed),
+    the integration answers with the new offer's notes, whose first line names it."""
+    server.release(notes=["v2026.12.03.2: WP40: dashboard rework (#113)"])
+    await set_up(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "update/release_notes", "entity_id": UPDATE})
+    first = (await client.receive_json())["result"]
+    newer = "v2026.12.04.1"
+    server.release(
+        latest=newer,
+        notes=[
+            f"{newer}: Fix: releases wait (#114)",
+            "v2026.12.03.2: WP40: dashboard rework (#113)",
+        ],
+    )
+    await reread(hass)
+
+    await client.send_json({"id": 2, "type": "update/release_notes", "entity_id": UPDATE})
+    second = (await client.receive_json())["result"]
+
+    assert (
+        first.splitlines()[0]
+        == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    )
+    assert second.splitlines() == [
+        f"What {newer} brings, since the installed {INSTALLED}, newest first:",
+        "",
+        f"- {newer}: Fix: releases wait \\(\\#114\\)",
+        "- v2026.12.03.2: WP40: dashboard rework \\(\\#113\\)",
+    ]
+    assert attributes(hass)["latest_version"] == newer
 
 
 async def test_an_administrator_installs_and_the_request_names_them(

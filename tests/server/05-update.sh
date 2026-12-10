@@ -50,12 +50,21 @@ commit_of() {
   vm "sudo -u cave git -C /opt/cave rev-parse $1^{commit}"
 }
 
+# The release check runs every 15 minutes and would fetch release 2 by itself: its timer waits,
+# with no check running, until `cave status` has shown that it does not fetch.
+pause_the_release_check() {
+  vm 'sudo systemctl stop cave-release-check.timer' || return 1
+  wait_until 150 2 vm '[ "$(systemctl show -p ActiveState --value cave-release-check.service)" = inactive ]'
+}
+
 alerts_before=$(alert_count)
+step "the release check's timer paused" pause_the_release_check
 step "publish release 2: main moves on, the release job tags it" publish_release_2
 check "cave status, before the update, does not know release 2 yet (it does not fetch)" \
   lacks "$(recall tag2)" cave status
 check "the dashboard is the one release 1 made (apply, part install)" \
   lacks '^# Rehearsal release 2\.$' dashboard_head
+step "the release check's timer started again" vm 'sudo systemctl start cave-release-check.timer'
 step "start cave-update.service, as its timer does" run_the_nightly_update
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-update.service
 check "the journal says: Installed release 2 (was release 1)" \

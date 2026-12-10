@@ -36,9 +36,9 @@ alert_delay() {
   echo $((arrived - incident_started))
 }
 
-# The runs of the watch since the incident started that found the lock held (the hourly release
-# check runs at :00 plus up to 5 minutes, and the part may span an hour's start): each is skipped,
-# and the incident's count goes on.
+# The runs of the watch since the incident started that found the lock held (a release check holds
+# it for seconds and is timed to miss the watch's runs, but one that starts late may still meet
+# one): each is skipped, and the incident's count goes on.
 skipped_runs() {
   vm "sudo journalctl -u cave-watch.service --since @${incident_started} --no-pager -o cat" |
     grep -c ' is at work: nothing to say until it has finished\.$' || true
@@ -140,7 +140,7 @@ check "the alert arrived 15 to 20 minutes (give or take the timer's accuracy) af
   within 840 "$(latest_alert)" alert_delay
 check "its title: the stack is not healthy" \
   equals "cave-server: the stack is not healthy (token: true)" alert_titles_after "${alerts_before}"
-# Twenty minutes when the hourly release check held the lock at the run that was due: the watch
+# Twenty minutes when a release check held the lock at the run that was due: the watch
 # skips that run and keeps its count, and alerts at the next.
 check "its body says what happened, in fixed words" \
   contains '^The stack runs, but it is not healthy\. This has lasted (1[5-9]|20) minutes, since [0-9]{2}:[0-9]{2} UTC\.$' \
