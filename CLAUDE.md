@@ -40,7 +40,10 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - The server rehearsal (`.github/workflows/server-rehearsal.yml`, `docs/operations.md`, "The server rehearsal") is
   not part of `ci-ok`. It runs on a pull request that changes `ops/`, `cave`, `scripts/`, `compose.yaml`,
   `homeassistant/`, `mosquitto/`, `tools/`, `custom_components/cave_update/` or the rehearsal, and when it ran, it has to be green on the latest commit
-  before the merge. On a pull request its part `watch` (about 26 minutes of real-time waiting) runs only when the
+  before the merge, with one exception: after a catch-up with `main` (a rebase), the green rehearsal of the commit
+  before it still counts when the catch-up changed nothing the rehearsal would run on, that is when `git range-diff`
+  shows the pull request's own commits unchanged and no commit brought in from `main` touches a path that starts the
+  rehearsal (`docs/operations.md`, "The server rehearsal", "After a catch-up with main"). On a pull request its part `watch` (about 26 minutes of real-time waiting) runs only when the
   pull request changes a path that `tests/server/scope.py` names (the watch's and `cave up`'s code, the watch's
   units, the provisioning, the rehearsal's own files); otherwise the summary lists it as skipped. A push to `main`,
   the weekly run and a run on demand always run it. Every push to `main` runs it from `ci.yml`, and the release

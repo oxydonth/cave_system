@@ -1189,6 +1189,28 @@ every failed assertion and every known finding; the artifact `server-rehearsal-l
 machine's journals, `cave status` and the alerts. On `main` they are in the pipeline's run, under
 the job `server rehearsal (main) / server rehearsal`.
 
+**After a catch-up with main**: a pull request has to be up to date with `main` before it is merged,
+so every merge sends the other open pull requests through their checks again. The rehearsal of a
+pull request has to be green on its latest commit, except after a catch-up (a rebase onto the
+current `main`) that changed nothing the rehearsal would run on. Then the green rehearsal of the
+commit before the catch-up still counts, and the merge need not wait for the new run. Both of these
+must hold, checked by whoever merges:
+
+```sh
+git range-diff <base before>..<head before> <base after>..<head after>   # every commit: "="
+git diff --name-only <base before> <base after> -- ops cave scripts compose.yaml homeassistant \
+  mosquitto tools custom_components/cave_update tests/server .github/workflows/server-rehearsal.yml
+                                                                         # prints nothing
+```
+
+The first shows that the pull request's own changes are the same; the second, that `main` brought
+in nothing under the paths that start the rehearsal (those of the workflow's `paths`). A conflict
+resolved in the catch-up changes a commit and so fails the first. The new run still starts and is
+not cancelled, and the push to `main` runs the rehearsal on the same code again: a release waits
+for that run to be green ([When a release is made](#when-a-release-is-made)). The rule is for the
+rehearsal only: `ci-ok`, which the ruleset requires, and the ARM64 run still have to be green on the
+latest commit.
+
 **When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
 pull request only when it changes a path the part tests; otherwise the part is skipped, its step
 is named `(skipped: no path it tests changed)`, and the job summary lists it as `skipped` with the
