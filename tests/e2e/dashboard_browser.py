@@ -249,7 +249,8 @@ JS_CUT_LABELS = (
       if (n.nodeType !== 1 || !n.textContent || !n.textContent.trim()) return;
       const style = getComputedStyle(n);
       if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1 && style.overflowX !== 'visible'
-          && style.visibility !== 'hidden' && Number(style.opacity) > 0) {
+          && style.visibility !== 'hidden' && Number(style.opacity) > 0
+          && !n.classList.contains('visually-hidden')) {
         cut.push(`${n.localName}.${n.className} '${n.textContent.trim().slice(0, 40)}' `
           + `${n.scrollWidth}>${n.clientWidth}`);
       }
