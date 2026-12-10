@@ -16,7 +16,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.components.climate import SERVICE_SET_TEMPERATURE
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -297,6 +297,36 @@ async def test_removing_the_entry_shows_what_cave_hid_and_forgets_it(
     # The file named it, but the entry is gone: paired now, it stays visible.
     await home.thermostat("climate.not_paired_yet", integration=FRITZ, unique_id="ain-new")
     assert hidden_by(hass, "climate.not_paired_yet") is None
+
+
+async def test_an_entry_added_again_in_the_same_run_starts_from_no_records(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Removing the entry forgets what was decided, the user's choices among them, in memory
+    too: an entry added again before Home Assistant restarts hides as a new one would."""
+    await two_thermostats(home)
+    entry = await home.start(two_rooms())
+    set_hidden(hass, "climate.living_trv", None)  # the user shows this one
+    await home.reload(two_rooms())
+    assert hidden_by(hass, "climate.living_trv") is None
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await home.settle()
+    assert hidden_by(hass, "climate.bed_trv") is None
+    await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_IMPORT}, data={})
+    await home.settle()
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+    assert hidden_by(hass, "climate.living_trv") is BY_INTEGRATION
+    assert hidden_by(hass, "climate.bed_trv") is BY_INTEGRATION
+    await written(home, freezer)
+    assert hass_storage[STORE]["data"]["entities"] == {
+        registry_id(hass, "climate.living_trv"): True,
+        registry_id(hass, "climate.bed_trv"): True,
+    }
 
 
 async def test_a_thermostat_the_user_took_over_after_cave_hid_it_stays_hidden_when_it_leaves(

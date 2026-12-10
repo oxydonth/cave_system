@@ -246,8 +246,9 @@ services**, **Entities** (with no filter that leaves hidden entities out).
 - A thermostat a valid file no longer names (a room removed, a thermostat moved out, or its
   entity ID renamed) is shown again if `cave_heating` hid it and it is still hidden by an
   integration, and that record is dropped, so that naming it again hides it again. Removing the
-  integration's entry under **Settings**, **Devices & services** shows every one it hid;
-  disabling the entry does not. An invalid file changes nothing.
+  integration's entry under **Settings**, **Devices & services** shows every one it hid and
+  forgets every record, yours included, so that an entry added again starts afresh; disabling
+  the entry does neither. An invalid file changes nothing.
 - A thermostat removed from Home Assistant for now (a Zigbee thermostat paired again, the
   FRITZ! integration removed and added again) keeps its record: Home Assistant brings it back
   with the same registry entry and the visibility it had, and `cave_heating` still knows whether
