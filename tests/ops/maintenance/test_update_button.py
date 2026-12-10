@@ -778,11 +778,14 @@ def test_pressing_again_after_the_wait_for_the_lock_ran_out_installs_at_once(
 def test_after_a_press_that_changed_nothing_the_spacing_still_counts_from_the_last_install(
     server, run_cave, ctx, wall
 ):
-    """The 5 minutes go back to the install that ran, not to nothing."""
+    """The 5 minutes go back to the install that ran, not to nothing. A request is taken only 5
+    minutes after that install, so what this changes is the server's record of the last install
+    it accepted, which the refusal names."""
     server.release(NEW)
     fetched(server)
     put_request(server, release=NEW, when=wall[0])
     assert run_cave("update", "--request").code == 0  # installed: it counts
+    installed_at = wall[0]
     server.release(NEWER)
     server.release("v2026.11.17.1")
     fetched(server)
@@ -797,6 +800,7 @@ def test_after_a_press_that_changed_nothing_the_spacing_still_counts_from_the_la
         "has appeared since the button was shown"
         in (status_file(server, button.LAST_REQUEST_FILE)["message"])
     )
+    assert button.load_memory(ctx).install == installed_at
     wall[0] += 15
     put_request(server, release="v2026.11.18.1", when=wall[0])
 
