@@ -5,7 +5,10 @@
 #
 #   r1  the commit under test, as it is
 #   r2  r1 with an older tag of the broker's image: a harmless change that makes the update pull
-#       a second image and leaves the first behind for the image clean-up
+#       a second image and leaves the first behind for the image clean-up; and a dashboard
+#       generator whose dashboard begins with one more comment line, "# Rehearsal release 2.",
+#       so that the update can be seen to make the dashboard with the release it installs. The
+#       releases after it keep that generator
 #   r3  r2 with yet another broker tag and a broker whose health check cannot log in: a release
 #       that does not become healthy, so the update rolls back and removes its image. Its check
 #       runs every 2 seconds instead of 30 once the start period is over, so that Docker gives
@@ -64,7 +67,9 @@ fi
 
 sed -i "s|image: eclipse-mosquitto:${current}\$|image: eclipse-mosquitto:${older[0]}|" compose.yaml
 [ "$(changed_lines)" = 1 ]
-commit r2 "Rehearsal release 2: the broker's image ${older[0]}"
+sed -i 's|^HEADER = ($|&\n    "# Rehearsal release 2.\\n"|' tools/render_dashboard.py
+[ "$(git diff --numstat -- tools/render_dashboard.py | awk '{ print $1 "+" $2 }')" = 1+0 ]
+commit r2 "Rehearsal release 2: the broker's image ${older[0]} and a dashboard of its own"
 
 break_the_broker "${older[0]}" "${older[1]}"
 commit r3 "Rehearsal release 3: the broker's health check cannot log in"

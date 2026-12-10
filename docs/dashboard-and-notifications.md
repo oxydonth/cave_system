@@ -251,7 +251,8 @@ changes nothing. When the state directory cannot be read or written, it says so 
 changes nothing.
 
 Running `./cave apply` again with an unchanged file regenerates the dashboard and reloads
-anyway, which repairs a dashboard that went missing.
+anyway, which repairs a dashboard that went missing or was edited; a dashboard file that is
+already right is left untouched.
 
 The generator can also be run by hand:
 
@@ -264,15 +265,38 @@ uv run python tools/render_dashboard.py path/to/heating.yaml -
 ```
 
 The output is the same for the same input, byte for byte, so a changed dashboard file always
-means a changed `heating.yaml`. The file is replaced in one step, and when the input cannot be
-used the existing file stays as it was. The generator prints one line, for example
+means a changed `heating.yaml` or a release with another generator. The file is replaced in one
+step, and when the input cannot be used the existing file stays as it was. A file that already
+holds exactly the output (with mode 0644) is not written again: Home Assistant reads a dashboard
+file again whenever it is newer than what it read, and then reloads the dashboard in every open
+browser. The generator prints one line, for example
 `render_dashboard: heating.yaml: room living_room, humidity_sensor: 'x' is not an entity ID`, and
 exits with status 1.
 
 It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humidity_sensor`,
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 Entity IDs of the cave entities (`climate.cave_<room>` and the others of concept section 5.2)
-come from the room `id`. Do not edit `dashboards/heating.yaml`; the next `apply` overwrites it.
+come from the room `id`. Do not edit `dashboards/heating.yaml`; the next `apply` overwrites it,
+and so does the next update run.
+
+### After an update
+
+The dashboard also follows the release. Once `cave update` (the nightly run, the Install button
+or `sudo ./cave update`) has installed a release and recorded it, the release's own generator
+makes the dashboard from the applied copies, the same way as step 2 above: a release that
+changes the dashboard shows it without `./cave apply`. It never applies anything: an edit of
+`cave/heating.yaml` that you have not applied does not reach the dashboard (nor the heating)
+until you run `./cave apply`. Nothing is reloaded; open the page again to see the new dashboard.
+A dashboard that comes out the same is left untouched, so open pages are not reloaded for
+nothing.
+
+If the generator fails, the release stays installed, the dashboard stays as it was, and a
+notification `The heating dashboard was not regenerated with v… (…)` says why, once per release.
+The heating is not affected. `sudo -u cave ./cave apply` on the server regenerates the dashboard
+and shows the generator's message; otherwise the following update runs try again by themselves.
+A regeneration cut off by a power cut is made by the recovery at the next boot. A rollback puts
+back the dashboard from before the update with the rest of the state.
+[How an update works](operations.md#how-an-update-works), step 5, has the details.
 
 ### Built-in cards only
 

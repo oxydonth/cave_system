@@ -3,7 +3,10 @@
 Description=cave_system: archive the state and .env (cave backup)
 Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/operations.md
 # Archive names carry the time; a Raspberry Pi has no clock before its first sync.
-After=docker.service time-sync.target
+# At boot, the backup a night switched off owes (Persistent=true) waits for the boot's recovery,
+# which holds the lock while it finishes an update or makes the heating dashboard: started beside
+# it, the backup would give up after two seconds and alert.
+After=docker.service time-sync.target cave-recover.service
 # Nothing to do before `./cave init` has run.
 ConditionPathExists=/opt/cave/.env
 
