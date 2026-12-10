@@ -105,6 +105,14 @@ VARIABLES: tuple[Variable, ...] = (
         "1",
         "`1`: the nightly timer installs new releases. `0`: manual updates only.",
     ),
+    Variable(
+        "CAVE_UPDATE_RESTART",
+        "",
+        "Optional: `all` makes every update stop and start the whole stack and snapshot all of\n"
+        'the state (docs/operations.md, "What an update restarts"). Empty: an update restarts\n'
+        "only the services that run something the release changes, none when it changes\n"
+        "nothing they run.",
+    ),
     Variable("CAVE_BACKUP_DIR", "/var/backups/cave", "Where `cave backup` writes its archives."),
     Variable("CAVE_BACKUP_KEEP", "14", "How many backup archives to keep."),
     Variable("CAVE_BACKUP_COPY_TO", "", "Optional second location that backups are copied to."),

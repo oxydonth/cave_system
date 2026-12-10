@@ -4,24 +4,33 @@
 # top of the one before, as releases on main are:
 #
 #   r1  the commit under test, as it is
-#   r2  r1 with an older tag of the broker's image: a harmless change that makes the update pull
+#   r1n r1 and a document: a release that changes nothing a service runs, which the update
+#       installs without stopping anything (work package 47)
+#   r1h r1n and a comment line in homeassistant/configuration.yaml: a release that changes only
+#       what Home Assistant runs, so that the update restarts Home Assistant alone and the broker
+#       keeps running
+#   r2  r1h with an older tag of the broker's image: a harmless change that makes the update pull
 #       a second image and leaves the first behind for the image clean-up; and a dashboard
 #       generator whose dashboard begins with one more comment line, "# Rehearsal release 2.",
 #       so that the update can be seen to make the dashboard with the release it installs. The
-#       releases after it keep that generator
+#       releases after it keep that generator. It changes what every service runs: the whole
+#       stack restarts
 #   r3  r2 with yet another broker tag and a broker whose health check cannot log in: a release
 #       that does not become healthy, so the update rolls back and removes its image. Its check
 #       runs every 2 seconds instead of 30 once the start period is over, so that Docker gives
 #       up on the broker after about 25 seconds instead of about 2 minutes: the update fails in
 #       the same way, at the same point, only sooner
-#   r4  r2's Compose file again, plus a file that only this release has: a healthy release for
-#       the switch that the power cut interrupts, whose way back has to remove that file
-#   r5  r2's Compose file and a file of its own instead of r4's: the healthy release that the
-#       Install button in Home Assistant installs (part update-button)
+#   r4  r2's Compose file again, plus a file that only this release has and a comment line of its
+#       own in homeassistant/configuration.yaml: a healthy release that restarts Home Assistant
+#       alone, for the switch that the power cut interrupts, whose way back has to remove that
+#       file
+#   r5  r2's Compose file and configuration.yaml, and a file of its own instead of r4's: the
+#       healthy release that the Install button in Home Assistant installs (part update-button),
+#       which changes nothing a service runs, so Home Assistant keeps running
 #   r6  r5 with r3's broker: a release that does not become healthy, installed from Home
 #       Assistant and rolled back
-#   r7  r5's Compose file and a file of its own: installed from Home Assistant and stopped in its
-#       switch
+#   r7  r5's Compose file, a file of its own and a comment line in configuration.yaml: installed
+#       from Home Assistant, restarting Home Assistant alone, and stopped in its switch
 #
 # Usage: releases.sh BUNDLE. Prints the commits. Each edit is checked to have changed exactly what
 # it means to, so that a Compose file that has moved on fails here and not in the machine.
@@ -44,6 +53,13 @@ commit() {
 changed_lines() {
   git diff --numstat -- compose.yaml | awk '{ print $1 }'
 }
+# comment_home_assistant TEXT: one comment line more at the end of Home Assistant's
+# configuration.yaml, which it reads and ignores: a change to what Home Assistant runs, and to
+# nothing that another service runs.
+comment_home_assistant() {
+  echo "# $1" >> homeassistant/configuration.yaml
+  [ "$(git diff --numstat -- homeassistant/configuration.yaml | awk '{ print $1 "+" $2 }')" = 1+0 ]
+}
 # break_the_broker FROM TO: the broker's image tag FROM becomes TO, its health check logs in with a
 # wrong password and, after its start period, runs every 2 seconds (r3 and r6).
 break_the_broker() {
@@ -55,6 +71,14 @@ break_the_broker() {
 }
 
 git update-ref refs/rehearsal/r1 HEAD
+mkdir -p docs
+echo "A document that only release 1n of the rehearsal has." > docs/rehearsal-release-1n.md
+git add docs/rehearsal-release-1n.md
+commit r1n "Rehearsal release 1n: a document, which no service runs"
+
+comment_home_assistant "Rehearsal release 1h: a line that Home Assistant reads and ignores."
+commit r1h "Rehearsal release 1h: a comment in Home Assistant's configuration"
+
 current=$(sed -nE 's|^ *image: eclipse-mosquitto:([0-9.]+)$|\1|p' compose.yaml)
 older=()
 for tag in 2.0.22 2.0.21 2.0.20; do
@@ -77,12 +101,17 @@ commit r3 "Rehearsal release 3: the broker's health check cannot log in"
 git checkout --quiet refs/rehearsal/r2 -- compose.yaml
 echo "A file that only release 4 of the rehearsal has." > rehearsal-release-4.txt
 git add rehearsal-release-4.txt
-commit r4 "Rehearsal release 4: release 2 and a file of its own"
+comment_home_assistant "Rehearsal release 4: a line of its own."
+commit r4 "Rehearsal release 4: release 2, a file of its own and a comment for Home Assistant"
 
 git rm --quiet rehearsal-release-4.txt
+git checkout --quiet refs/rehearsal/r2 -- homeassistant/configuration.yaml
 echo "A file that only release 5 of the rehearsal has." > rehearsal-release-5.txt
 git add rehearsal-release-5.txt
 commit r5 "Rehearsal release 5: release 2 and a file of its own, for the Install button"
+# Nothing that a service runs differs from release 2's.
+git diff --quiet refs/rehearsal/r2 refs/rehearsal/r5 -- \
+  compose.yaml homeassistant custom_components tools mosquitto wmbusmeters
 
 break_the_broker "${older[0]}" "${older[1]}"
 commit r6 "Rehearsal release 6: release 5 with release 3's broker, which cannot log in"
@@ -90,8 +119,10 @@ commit r6 "Rehearsal release 6: release 5 with release 3's broker, which cannot 
 git checkout --quiet refs/rehearsal/r5 -- compose.yaml
 echo "A file that only release 7 of the rehearsal has." > rehearsal-release-7.txt
 git add rehearsal-release-7.txt
-commit r7 "Rehearsal release 7: release 5 and a file of its own, stopped in its switch"
+comment_home_assistant "Rehearsal release 7: a line of its own."
+commit r7 "Rehearsal release 7: release 5, a file of its own and a comment for Home Assistant"
 
-git bundle create --quiet "${bundle}" refs/rehearsal/r1 refs/rehearsal/r2 refs/rehearsal/r3 \
-  refs/rehearsal/r4 refs/rehearsal/r5 refs/rehearsal/r6 refs/rehearsal/r7
-git log --oneline --no-decorate -7
+git bundle create --quiet "${bundle}" refs/rehearsal/r1 refs/rehearsal/r1n refs/rehearsal/r1h \
+  refs/rehearsal/r2 refs/rehearsal/r3 refs/rehearsal/r4 refs/rehearsal/r5 refs/rehearsal/r6 \
+  refs/rehearsal/r7
+git log --oneline --no-decorate -9

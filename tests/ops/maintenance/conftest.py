@@ -45,6 +45,18 @@ from cave_ops.runner import CommandError, Result
 
 FIRST = "v2026.11.14.1"
 SERVICES = ("homeassistant", "mosquitto")
+MOUNTS: dict[str, tuple[str, ...]] = {
+    "homeassistant": ("RELEASE", "homeassistant", "custom_components", "tools"),
+    "mosquitto": ("RELEASE", "mosquitto"),
+}
+"""The paths of the checkout each service of the fake mounts: by default also ``RELEASE``, which
+every release changes, so that every release restarts the whole stack, as before work package 47.
+``SEPARATE_MOUNTS`` leaves it out: then only what a release changes in the services' own paths,
+or in their image line, restarts them."""
+SEPARATE_MOUNTS: dict[str, tuple[str, ...]] = {
+    "homeassistant": ("homeassistant", "custom_components", "tools"),
+    "mosquitto": ("mosquitto",),
+}
 GENERATOR_FILE = "tools/render_dashboard.py"
 FIRST_GENERATOR = "the first release's generator"
 GENERATOR_IN_CONTAINER = "/cave/tools/render_dashboard.py"
@@ -88,6 +100,29 @@ def git(*args: str, cwd: Path) -> str:
 
 # -------------------------------------------------------------------------------- Docker stack
 @dataclass
+class FakeContainer:
+    """A service's container: the release whose checkout it was created from, its image, the
+    image's id and Compose's hash of its definition, as Docker records them."""
+
+    id: str
+    release: str | None
+    image: str
+    image_id: str
+    config_hash: str | None
+    """``None``: the container carries no hash label (not made by Compose's ``up``)."""
+    up: bool = True
+
+
+def image_line(service: str, reference: str) -> str:
+    """A line of the fake ``compose.yaml`` that gives ``service`` the image ``reference``."""
+    return f"# image {service} {reference}\n"
+
+
+def _hash(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+@dataclass
 class FakeStack:
     """``docker compose`` for the home's project (``cave``) and the update's checks.
 
@@ -100,14 +135,47 @@ class FakeStack:
     (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
     fails), ``starting`` (releases that report "starting" for a number of polls), and run code
     at an operation with
-    ``before``/``after`` (for example a ``SimulatedKill``). ``ops`` lists
+    ``before``/``after`` (for example a ``SimulatedKill``; ``before["ps"]`` runs at every look at
+    the containers, also by the health check). ``ops`` lists
     ``(operation, release)`` in order. The dashboard generator is not in ``ops``: ``generated``
     lists the releases whose generator ran, and it writes ``homeassistant/dashboards/heating.yaml``
     (``fake_dashboard``) only when that changes the file, as the real one does.
+
+    What ``_update_plan`` looks at: ``docker compose config --format json`` describes each service
+    with its image (``# image <service> <reference>`` in the project's ``compose.yaml``, else
+    ``example/<service>:1``), a bind mount of each of its ``mounts`` below the project's
+    directory and one of its state directory ``CAVE_DATA/<service>`` (and of those named in
+    ``shared``), with ``CAVE_DATA`` written as ``data_spelling`` when that is set, as Compose
+    writes ``${CAVE_DATA}/<service>`` from ``.env``; Home Assistant depends on the broker. More
+    lines of ``compose.yaml``: ``# service <name>`` adds a service that mounts nothing and has no
+    container; ``# set <service> <key> <JSON>`` sets a key of a service's definition;
+    ``# volume <service> <JSON>`` adds a mount to it; ``# top <section> <name>`` adds an entry
+    to a top-level section (``networks``, ``configs``, ...). ``uninspectable`` lists image
+    references that ``docker image inspect`` cannot find. ``containers`` holds each service's
+    container: ``up`` (all services, or with
+    ``--no-deps`` the named ones) creates it from the checkout with that image's id
+    (``image_ids``, else one made from the reference) and the hash of its definition, which
+    ``config --hash`` gives for the checkout now; ``stop`` stops the named ones (op ``stop``). A
+    start of Home Assistant leaves its traces in the state (``start``); one of the broker leaves
+    none.
     """
 
     data: Path
     ha: Any
+    root: Path | None = None
+    """The checkout, whose definition ``start`` creates the containers from."""
+    mounts: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(MOUNTS))
+    image_ids: dict[str, str] = field(default_factory=dict)
+    """Reference -> the id of the image it names now (a tag moved by its publisher)."""
+    shared: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Service -> the state directories of other services that it mounts too."""
+    data_spelling: str | None = None
+    """How Compose writes ``CAVE_DATA`` (``None``: as ``data``)."""
+    stateless: set[str] = field(default_factory=set)
+    """Services that mount no state directory."""
+    uninspectable: set[str] = field(default_factory=set)
+    containers: dict[str, FakeContainer] = field(default_factory=dict)
+    created: int = 0
     running: str | None = None
     unhealthy: set[str] = field(default_factory=set)
     fail: dict[str, int] = field(default_factory=dict)
@@ -132,9 +200,24 @@ class FakeStack:
     generated: list[str | None] = field(default_factory=list)
     """The release whose dashboard generator ran, for each run of it."""
 
-    def start(self, release: str) -> None:
+    def start(self, release: str, services: Sequence[str] = SERVICES) -> None:
+        """Create ``services``' containers from the checkout, as ``up`` does."""
         self.running = release
         self._polls_left = self.starting.get(release, 0)
+        if self.root is not None:
+            config = self.config_of(self.root)["services"]
+            for service in services:
+                self.created += 1
+                image = config[service]["image"]
+                self.containers[service] = FakeContainer(
+                    f"cave-{service}-{self.created}",
+                    release,
+                    image,
+                    self.image_id(image),
+                    _hash(config[service]),
+                )
+        if "homeassistant" not in services:
+            return
         self.ha.down = False
         ha = self.data / "homeassistant"
         (ha / f"started-{release}").write_text("started\n")
@@ -145,6 +228,110 @@ class FakeStack:
     def names(self) -> list[str]:
         return [name for name, _ in self.ops]
 
+    def image_id(self, reference: str) -> str:
+        default = "sha256:" + hashlib.sha256(reference.encode()).hexdigest()
+        return self.image_ids.get(reference, default)
+
+    def config_of(self, directory: Path, project: str = "cave") -> dict[str, Any]:
+        """What ``docker compose config --format json`` prints for the project in
+        ``directory``."""
+        compose = directory / "compose.yaml"
+        text = compose.read_text() if compose.is_file() else ""
+        images = {service: f"example/{service}:1" for service in SERVICES}
+        added = []
+        settings: list[tuple[str, str, Any]] = []
+        mounted: list[tuple[str, Any]] = []
+        top: list[tuple[str, str]] = []
+        for line in text.splitlines():
+            words = line.split()
+            if len(words) == 4 and words[:2] == ["#", "image"] and words[2] in images:
+                images[words[2]] = words[3]
+            if len(words) == 3 and words[:2] == ["#", "service"]:
+                added.append(words[2])
+            if len(words) >= 5 and words[:2] == ["#", "set"]:
+                settings.append((words[2], words[3], json.loads(" ".join(words[4:]))))
+            if len(words) >= 4 and words[:2] == ["#", "volume"]:
+                mounted.append((words[2], json.loads(" ".join(words[3:]))))
+            if len(words) == 4 and words[:2] == ["#", "top"]:
+                top.append((words[2], words[3]))
+        data = self.data_spelling if self.data_spelling is not None else str(self.data)
+        services: dict[str, Any] = {
+            name: {"image": f"example/{name}:1", "networks": {"default": None}} for name in added
+        }
+        for service in SERVICES:
+            volumes = [
+                {
+                    "type": "bind",
+                    "source": str(directory / path),
+                    "target": f"/cave/{path}",
+                    "read_only": True,
+                }
+                for path in self.mounts.get(service, ())
+            ]
+            if service not in self.stateless:
+                volumes.append({"type": "bind", "source": f"{data}/{service}", "target": "/data"})
+            for other in self.shared.get(service, ()):
+                volumes.append({"type": "bind", "source": f"{data}/{other}", "target": f"/{other}"})
+            volumes += [volume for name, volume in mounted if name == service]
+            definition: dict[str, Any] = {
+                "image": images[service],
+                "networks": {"default": None},
+                "volumes": volumes,
+            }
+            if service == "homeassistant":
+                definition["depends_on"] = {
+                    "mosquitto": {"condition": "service_healthy", "required": True}
+                }
+            services[service] = definition
+        for service, key, value in settings:
+            services[service][key] = value
+        config: dict[str, Any] = {
+            "name": project,
+            "services": services,
+            "networks": {"default": {"name": f"{project}_default"}},
+        }
+        for section, name in top:
+            config.setdefault(section, {})[name] = {"name": f"{project}_{name}", "file": name}
+        return config
+
+    def inspect(self, args: tuple[str, ...]) -> Result:
+        """``docker inspect <container>...``: Docker's JSON for the containers named."""
+        found = []
+        for wanted in args[2:]:
+            for service, container in self.containers.items():
+                if container.id == wanted:
+                    found.append(
+                        {
+                            "Id": container.id,
+                            "Image": container.image_id,
+                            "State": {"Running": container.up},
+                            "Config": {
+                                "Image": container.image,
+                                "Labels": {
+                                    "com.docker.compose.service": service,
+                                    "com.docker.compose.oneoff": "False",
+                                    **(
+                                        {}
+                                        if container.config_hash is None
+                                        else {
+                                            "com.docker.compose.config-hash": container.config_hash
+                                        }
+                                    ),
+                                },
+                            },
+                        }
+                    )
+        if len(found) != len(args) - 2:
+            return Result(args, 1, json.dumps(found), "Error: No such object\n")
+        return Result(args, 0, json.dumps(found))
+
+    def image_inspect(self, args: tuple[str, ...]) -> Result:
+        """``docker image inspect --format {{.Id}} <reference>``."""
+        assert args[3:5] == ("--format", "{{.Id}}"), args
+        if args[5] in self.uninspectable:
+            return Result(args, 1, "", f"Error: No such image: {args[5]}\n")
+        return Result(args, 0, self.image_id(args[5]) + "\n")
+
     def handle(self, args: tuple[str, ...], cwd: Path | None, env: Mapping[str, str]) -> Result:
         if self.docker_down:
             return Result(args, 1, "", "Cannot connect to the Docker daemon. Is it running?\n")
@@ -152,14 +339,24 @@ class FakeStack:
         while rest and rest[0] == "-f":
             del rest[:2]
         project = env.get("COMPOSE_PROJECT_NAME", "cave")
-        if project == "cave":
-            assert cwd is not None
-            release_file = cwd / "RELEASE"
+        if env.get("COMPOSE_FILE"):
+            directory = Path(env["COMPOSE_FILE"].split(os.pathsep)[0]).parent
         else:
-            release_file = Path(env["COMPOSE_FILE"].split(os.pathsep)[0]).parent / "RELEASE"
+            assert cwd is not None
+            directory = cwd
+        release_file = directory / "RELEASE"
         release = release_file.read_text().strip() if release_file.is_file() else None
         command = rest[0]
 
+        if command == "config" and "--format" in rest:
+            assert rest[rest.index("--format") + 1] == "json", rest
+            return Result(args, 0, json.dumps(self.config_of(directory, project)))
+        if command == "config" and "--hash" in rest:
+            assert project == "cave", project
+            assert not env.get("COMPOSE_FILE"), env
+            config = self.config_of(directory)["services"]
+            lines = [f"{service} {_hash(config[service])}" for service in SERVICES]
+            return Result(args, 0, "\n".join(lines) + "\n")
         if command == "config" and project != "cave":
             # The update's check of the release's Compose files (not recorded in ``ops``).
             self.configured.append(env["COMPOSE_FILE"])
@@ -169,15 +366,28 @@ class FakeStack:
         if command == "config":
             return Result(args, 0, "\n".join(SERVICES) + "\n")
         if command == "ps":
+            if "ps" in self.before:
+                self.before["ps"](self.running)
             if self.running is None:
                 return Result(args, 0, "")
-            health = "unhealthy" if self.running in self.unhealthy else "healthy"
-            if self._polls_left > 0:
+            starting = self._polls_left > 0
+            if starting:
                 self._polls_left -= 1
-                health = "starting"
-            lines = [
-                json.dumps({"Service": s, "State": "running", "Health": health}) for s in SERVICES
-            ]
+            lines = []
+            for service in SERVICES:
+                container = self.containers.get(service)
+                release_of = container.release if container is not None else self.running
+                health = "unhealthy" if release_of in self.unhealthy else "healthy"
+                if starting:
+                    health = "starting"
+                up = container is None or container.up
+                item = {
+                    "ID": container.id if container is not None else f"cave-{service}",
+                    "Service": service,
+                    "State": "running" if up else "exited",
+                    "Health": health if up else "",
+                }
+                lines.append(json.dumps(item))
             return Result(args, 0, "\n".join(lines) + "\n")
 
         if command == "run" and GENERATOR_IN_CONTAINER in rest:
@@ -212,7 +422,7 @@ class FakeStack:
                 "validate_cooling",
             ), op
         else:
-            assert op in ("down", "up"), op
+            assert op in ("down", "up", "stop"), op
 
         if op in self.before:
             self.before[op](release)
@@ -228,12 +438,24 @@ class FakeStack:
                 self.validator_errors if op.startswith("validate") else f"{op} failed in the fake\n"
             )
             return Result(args, status, "", err)
+        named = tuple(word for word in rest[1:] if not word.startswith("-"))
         if op == "down":
             self.running = None
+            self.containers.clear()
             self.ha.down = True
+        elif op == "stop":
+            assert named, "the fake stops named services only"
+            for service in named:
+                self.containers[service].up = False
+            if "homeassistant" in named:
+                self.ha.down = True
         elif op == "up":
             assert release is not None
-            self.start(release)
+            if named:
+                assert "--no-deps" in rest, rest
+                self.start(release, named)
+            else:
+                self.start(release)
         if op in self.after:
             self.after[op](release)
         return Result(args, 0, "")
@@ -318,8 +540,9 @@ class FakeImages:
 
 
 class ServerRunner:
-    """Git for real, ``docker compose`` through the ``FakeStack``, ``docker image`` through
-    ``FakeImages``, the rest to ``fake_runner``."""
+    """Git for real, ``docker compose``, ``docker inspect`` and ``docker image inspect`` through
+    the ``FakeStack``, the rest of ``docker image`` through ``FakeImages``, the rest to
+    ``fake_runner``."""
 
     def __init__(self, fake_runner: Any, stack: FakeStack) -> None:
         self.fake = fake_runner
@@ -330,6 +553,9 @@ class ServerRunner:
         it, one per call, in order; once used up, Git runs for real."""
         self.git_before: dict[str, Callable[[tuple[str, ...]], None]] = {}
         """Git subcommand -> code run before it, with its arguments."""
+        self.git_refuse: list[tuple[Callable[[tuple[str, ...]], bool], int, str]] = []
+        """``(match, exit status, standard error)``: the first call of Git whose arguments
+        ``match`` gets that answer instead of running, once."""
 
     def run(
         self,
@@ -343,14 +569,19 @@ class ServerRunner:
         timeout: float | None = None,
     ) -> Result:
         argv = tuple(args)
-        if argv[:1] == ("git",) or argv[:2] in (("docker", "compose"), ("docker", "image")):
+        routed = (("docker", "compose"), ("docker", "image"), ("docker", "inspect"))
+        if argv[:1] == ("git",) or argv[:2] in routed:
             self.fake.calls.append(
                 RecordedCall(argv, cwd, capture, check, input_text, env, timeout)
             )
             if argv[0] == "git":
                 result = self._git(argv, cwd)
+            elif argv[1:3] == ("image", "inspect"):
+                result = self.stack.image_inspect(argv)
             elif argv[1] == "image":
                 result = self.images.handle(argv)
+            elif argv[1] == "inspect":
+                result = self.stack.inspect(argv)
             else:
                 result = self.stack.handle(argv, cwd, env or {})
             if check and not result.ok:
@@ -373,6 +604,10 @@ class ServerRunner:
         if self.git_fail.get(sub):
             status, err = self.git_fail[sub].pop(0)
             return Result(argv, status, "", err)
+        for index, (match, status, err) in enumerate(self.git_refuse):
+            if match(argv):
+                del self.git_refuse[index]
+                return Result(argv, status, "", err)
         done = subprocess.run(
             argv,
             cwd=cwd,
@@ -480,6 +715,7 @@ def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
     env_file.chmod(0o600)
     _state(data, fake_ha.token)
     dashboard_made_by(data, git("rev-parse", "HEAD", cwd=root))
+    stack.root = root
     fake_ha.services["script"] = ["cave_notify"]
     stack.start(FIRST)
     return server
