@@ -9,6 +9,7 @@ device), with its device tracker (``<mac>_tracker``, created disabled, as every 
 is since Home Assistant 2026.11) and its switch for internet access (``<mac>_internet_access``).
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -442,6 +443,10 @@ async def test_the_label_cave_watch_checks_a_phones_battery(
     await advance(hass, freezer, 1)
     assert entries(hass, BATTERY) == ["Tablet is at 15 %"]
 
+    home.label(tablet[0], "Cave ignore")
+    await advance(hass, freezer, 1)
+    assert entries(hass, BATTERY) == ["Tablet is at 15 %"]
+
 
 async def test_the_label_is_found_by_its_name_or_by_its_id(
     hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory
@@ -504,29 +509,41 @@ async def test_an_entry_of_a_device_that_stops_mattering_goes_without_a_push(
     assert len(phone) == pushed
 
 
-async def test_while_the_heating_does_not_say_what_it_reads_nothing_changes_for_clients(
+@pytest.mark.parametrize(
+    ("entity_id", "state", "names"),
+    [
+        (OCCUPIED, "on", lambda ids: {"presence": ids}),
+        (GARAGE, "closed", lambda ids: {"phones": ids, "arrival_entity": None}),
+    ],
+    ids=["heating", "garage door"],
+)
+async def test_while_the_heating_or_the_door_is_unavailable_clients_keep_their_entries(
     hass: HomeAssistant,
     home: Home,
     shown: Shown,
     phone: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
+    entity_id: str,
+    state: str,
+    names: Callable[[list[str]], dict[str, object]],
 ) -> None:
-    """The occupancy sensor unavailable (cave_heating not loaded, or reloading): a client keeps
-    its entry and none gets a new one; once it is back, its list decides again."""
+    """The occupancy sensor or the garage door unavailable (its integration not loaded, or
+    reloading): a client keeps its entry and none gets a new one; once it is back, its list
+    decides again."""
     mine = home.client("Max phone", "02:00:00:00:00:04")
     guest = home.client("Guest's phone", "02:00:00:00:00:01")
-    hass.states.async_set(OCCUPIED, "on", {"presence": [mine[0]]})
+    hass.states.async_set(entity_id, state, names([mine[0]]))
     home.off(mine)
     await advance(hass, freezer, 61)
     assert shown.messages == [gone("Max phone")]
     pushed = len(phone)
 
-    hass.states.async_set(OCCUPIED, "unavailable")
+    hass.states.async_set(entity_id, "unavailable")
     home.off(guest)
     await advance(hass, freezer, 61)
     assert shown.messages == [gone("Max phone")]
 
-    hass.states.async_set(OCCUPIED, "on", {"presence": []})
+    hass.states.async_set(entity_id, state, names([]))
     await advance(hass, freezer, 1)
     assert shown.current == {}
     assert len(phone) == pushed
