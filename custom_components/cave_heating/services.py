@@ -18,8 +18,6 @@ from .const import (
     DOMAIN,
     HOLD_DEFAULT_DURATION,
     HOLD_MAX_DURATION,
-    MAX_TEMPERATURE,
-    MIN_TEMPERATURE,
     SERVICE_BOOST,
     SERVICE_HOLD,
     SERVICE_RELEASE,
@@ -56,9 +54,8 @@ RELEASE_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_domain(CLIM
 BOOST_SCHEMA = cv.make_entity_service_schema(
     {
         vol.Optional(ATTR_DURATION): vol.All(cv.positive_time_period, _longer_than_zero),
-        vol.Optional(ATTR_TEMPERATURE): vol.All(
-            vol.Coerce(float), vol.Range(min=MIN_TEMPERATURE, max=MAX_TEMPERATURE)
-        ),
+        # What a room's thermostats accept is checked per room, with the range in the message.
+        vol.Optional(ATTR_TEMPERATURE): vol.Coerce(float),
     }
 )
 RESUME_SCHEMA = cv.make_entity_service_schema({})
@@ -128,8 +125,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def boost(call: ServiceCall) -> None:
         runtime = _runtime(hass)
         rooms = _target_rooms(hass, runtime, call)
+        temperature = call.data.get(ATTR_TEMPERATURE)
         for room in rooms:  # all or none: refused before any room is boosted
             runtime.refuse_if_off(room)
+            if temperature is not None:
+                runtime.accepted(room.limits, temperature)
         for room in rooms:
             runtime.boost(room, call.data.get(ATTR_DURATION), call.data.get(ATTR_TEMPERATURE))
 

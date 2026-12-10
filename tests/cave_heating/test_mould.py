@@ -512,7 +512,7 @@ def test_readings_change_the_state_file_at_most_every_quarter_hour() -> None:
         None,
         [],
         {"switch": "yes", "temperature": "warm", "rooms": []},
-        {"temperature": 50},
+        {"temperature": float("nan")},
         {"temperature": True},
         {"rooms": {"bedroom": {"level": "purple", "known_at": "noon", "alerted": "yes"}}},
         {"rooms": {"bedroom": {"level": "low", "high_since": T0.isoformat(), "text": 5}}},
@@ -531,6 +531,15 @@ def test_a_state_file_that_cannot_be_read_loses_values_and_nothing_else(data: ob
     assert (room.known_at, room.high_since, room.alerted, room.text) == (None, None, False, None)
     assert not room.needs_protection
     assert list(mould.rooms) == ["bedroom"]
+
+
+@pytest.mark.parametrize("temperature", [4.0, 31.0, 50])
+def test_a_stored_temperature_is_kept_as_it_was(temperature: float) -> None:
+    """Work package 48: what the thermostats accept limits it once they have reported, not the
+    restore; 4 and 31 °C are offered in a home of 4 to 35 °C thermostats."""
+    mould = guard()
+    mould.restore({"temperature": temperature})
+    assert mould.protection_temperature == temperature
 
 
 def test_a_start_shows_the_notification_again_in_the_ui_only() -> None:

@@ -650,7 +650,8 @@ def test_everything_set_survives_a_restart() -> None:
     [
         None,
         "nonsense",
-        {"temperature": 99, "warmup_temperature": True, "warmup_lead": 10**9, "warmup": "yes"},
+        {"temperature": "9", "warmup_temperature": True, "warmup_lead": 10**9, "warmup": "yes"},
+        {"temperature": float("nan"), "warmup_temperature": float("inf")},
         {"armed": True, "start": "2030-01-10T09:00:00+01:00", "end": None},
         {"armed": True, "start": "2030-01-10T09:00:00", "end": "2030-01-20T15:00:00"},
         {"armed": True, "start": "1999-01-10T09:00:00+01:00", "end": "2030-01-20T15:00:00+01:00"},
@@ -664,6 +665,14 @@ def test_a_state_file_that_cannot_be_real_leaves_the_defaults(data: object) -> N
     assert (holiday.warmup, holiday.warmup_lead) == (True, timedelta(hours=7))
     assert not holiday.armed
     assert holiday.spans == ()
+
+
+def test_stored_temperatures_are_kept_as_they_were() -> None:
+    """Work package 48: what the thermostats accept limits them once they have reported, not the
+    restore; 4 and 32 °C are offered in a home of 4 to 35 °C thermostats."""
+    holiday = Holiday(HolidayConfig(), ZONE)
+    holiday.restore({"temperature": 4.0, "warmup_temperature": 32})
+    assert (holiday.temperature, holiday.warmup_temperature) == (4.0, 32.0)
 
 
 def test_what_was_read_of_another_calendar_is_not_restored() -> None:

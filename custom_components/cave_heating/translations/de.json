@@ -429,6 +429,9 @@
     "reload_failed": {
       "message": "Die übernommene heating.yaml ist nicht verwendbar, deshalb bleibt die bisherige Konfiguration in Kraft: {errors}"
     },
+    "temperature_out_of_range": {
+      "message": "{temperature} °C liegt außerhalb dessen, was die Thermostate annehmen: {min} bis {max} °C in Schritten von {step} °C."
+    },
     "unknown_thermostat": {
       "message": "{entity} ist kein Thermostat eines Raums in heating.yaml."
     }
@@ -474,7 +477,7 @@
         },
         "temperature": {
           "name": "Temperatur",
-          "description": "Die Temperatur, mit der geheizt wird. Standard: boost_temperature des Raums aus heating.yaml."
+          "description": "Die Temperatur, mit der geheizt wird, innerhalb dessen, was die Thermostate des Raums annehmen (ihr Bereich, wie ihn die Klima-Entität des Raums zeigt). Standard: boost_temperature des Raums aus heating.yaml."
         }
       }
     },

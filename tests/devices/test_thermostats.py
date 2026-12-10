@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
@@ -112,28 +113,38 @@ async def test_rounding_to_the_step(rig: Rig, device: str, case: str) -> None:
 @pytest.mark.parametrize("device", devices("clamping_to_the_range"))
 async def test_clamping_to_the_range(rig: Rig, device: str) -> None:
     """Concept 5.5: a target is clamped to the thermostat's range before it is sent and before it
-    is compared. Only the FRITZ! range (8 to 28 °C) is narrower than the room's 5 to 30 °C, so
-    only there can a room target lie outside it: a boost to 30 °C is sent as 28, an eco of 5 °C as
-    8, and once the thermostat has the clamped value nothing more is sent."""
+    is compared. Only the FRITZ! range (8 to 28 °C) is narrower than 5 to 30 °C. Since work
+    package 48 (concept 5.2) the room offers only that range: a boost to 30 °C and an eco of 5 °C
+    are refused with the range in the message and send nothing; the range's ends are sent as
+    they are, and once the thermostat has them nothing more is sent."""
     model = MODELS[device]
     await rig.start(model, contact=False, sensor=False)
     await rig.advance(1 * MIN)
+    attributes = rig.state(ROOM_CLIMATE).attributes
+    assert (attributes["min_temp"], attributes["max_temp"]) == (model.min_temp, model.max_temp)
     rig.mark()
-    await rig.boost(temperature=30.0)
+    with pytest.raises(ServiceValidationError) as raised:
+        await rig.boost(temperature=30.0)
+    assert raised.value.translation_placeholders["max"] == f"{model.max_temp:g}"
     await rig.advance(5 * SEC)
-    assert rig.room()[0] == 30.0
+    assert rig.commands(model) == []
+    await rig.boost(temperature=model.max_temp)
+    await rig.advance(5 * SEC)
+    assert rig.room()[0] == model.max_temp
     assert rig.commands(model) == heat(model, model.max_temp)
 
     rig.mark()
     await rig.call(DOMAIN, "resume_schedule", entity_id=ROOM_CLIMATE)
     await rig.call("climate", "set_preset_mode", entity_id=ROOM_CLIMATE, preset_mode="eco")
-    await rig.set_eco(5.0)
+    with pytest.raises(ServiceValidationError):
+        await rig.set_eco(5.0)
+    await rig.set_eco(model.min_temp)
     await rig.advance(5 * SEC)
-    assert rig.room()[0] == 5.0
+    assert rig.room()[0] == model.min_temp
     assert rig.commands(model) == heat(model, model.min_temp)
     await rig.advance(30 * MIN)
     assert rig.commands(model) == heat(model, model.min_temp), (
-        "the clamped target matches: nothing more is sent"
+        "the target matches: nothing more is sent"
     )
     assert rig.status(model) == "ok"
 

@@ -134,7 +134,10 @@ timing: {}                      # optional; see below
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
-in quotes, or a number of seconds.
+in quotes, or a number of seconds. The file's check runs before any thermostat is known; in Home
+Assistant every temperature is further kept to what the room's thermostats accept ("What the
+thermostats accept" below), so a first-start value outside, such as an `away_temperature` of 6 in
+a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 
 ### `timing`
 
@@ -197,14 +200,14 @@ home). Each room is a device in the area named like the room.
 
 | Entity | Purpose |
 |---|---|
-| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; 5 to 30 °C in 0.5 K steps; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null). Its action is `off` while the radiators are off; otherwise `heating` while one of its available thermostats reports heating, `idle` only while every available thermostat reports an action and none of them heating, and no action at all otherwise. A FRITZ! thermostat never reports an action, so a room with one shows no action instead of a wrong "idle", unless another thermostat of the room reports heating. Unavailable while none of its thermostats is available. |
-| `number.cave_<room>_comfort_temperature`, `number.cave_<room>_eco_temperature` | The schedule temperatures. |
+| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; its range and step (`min_temp`, `max_temp`, `target_temp_step`) are what the room's thermostats accept (below), 5 to 30 °C in 0.5 K steps until they have reported; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null). Its action is `off` while the radiators are off; otherwise `heating` while one of its available thermostats reports heating, `idle` only while every available thermostat reports an action and none of them heating, and no action at all otherwise. A FRITZ! thermostat never reports an action, so a room with one shows no action instead of a wrong "idle", unless another thermostat of the room reports heating. Unavailable while none of its thermostats is available. |
+| `number.cave_<room>_comfort_temperature`, `number.cave_<room>_eco_temperature` | The schedule temperatures, within what the room's thermostats accept. |
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
 | `binary_sensor.cave_<room>_problem` | On when something needs attention. Attribute `thermostats`: thermostat entity ID → `ok`, `pending`, `unresponsive`, `blocked`, `held`, `unavailable` or `missing`. Attribute `messages`: a list of sentences. `held` and `pending` are not problems. |
 | `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `mould`, `holiday`, `warmup`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. `mould` (shown "Mould protection") while the mould protection raises the room to its temperature; the preset stays the one of the schedule, away or the holiday. `holiday` and `warmup` (shown "Holiday" and "Warm-up") during a holiday and its warm-up for the return; the preset is then `away` and `boost`. For a room whose `schedule` is a schedule helper (`schedule.…`), the attribute `week`: the helper's periods per weekday, `monday` to `sunday`, each a list of `"HH:MM-HH:MM"` in the order of their start (`24:00` is the end of the day; a day without periods is an empty list), read with `schedule.get_schedule` when the sensor starts, when a reload gives the room another helper, and whenever the helper writes its state (after every edit, also one that leaves its state as it was); none while the helper cannot be read (it does not exist yet, or was deleted). Home Assistant's templates cannot read a helper's week, so the dashboard's week plan reads this attribute. It changes nothing the controller does, and the recorder does not keep it. A room without a schedule, or with an `input_boolean` or binary sensor as its schedule, has no such attribute. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
-| `number.cave_away_temperature` | The setback temperature of the whole home. |
+| `number.cave_away_temperature` | The setback temperature of the whole home, within what every room's thermostats accept. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. Attribute `presence`: the entities listed under `presence`, empty without any; the notification package reads it to keep reporting these phones when they go silent, and the recorder leaves it out. |
 | `select.cave_home_mode`, attribute `set_by` | `hand` or `summer`: who set the home mode. |
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
@@ -215,15 +218,15 @@ home). Each room is a device in the area named like the room.
 | `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder and no leaving message. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
 | `switch.cave_holiday` | Only while `holiday` is configured, as the eight below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
 | `datetime.cave_holiday_start`, `datetime.cave_holiday_end` | The dashboard's holiday, in local time; unknown until set. While `switch.cave_holiday` is on, a date that puts the end before the start is refused. Named "Holiday start" and "Holiday end" ("Urlaubsbeginn", "Urlaubsende"). |
-| `number.cave_holiday_temperature` | Every room's target during a holiday; 8 °C at first. Named "Holiday temperature" ("Urlaubstemperatur"). |
+| `number.cave_holiday_temperature` | Every room's target during a holiday, within what every room's thermostats accept; 8 °C at first. Named "Holiday temperature" ("Urlaubstemperatur"). |
 | `switch.cave_holiday_warmup` | On: a holiday ends with the warm-up for the return. On the first time it appears. Named "Warm-up before the return" ("Aufheizen vor der Rückkehr"). |
 | `number.cave_holiday_warmup_lead` | How long before a holiday's end the warm-up begins, 0 to 48 hours in half hours; 7 at first. Named "Warm-up lead" ("Aufheizvorlauf"). |
-| `number.cave_holiday_warmup_temperature` | Every room's target during the warm-up; 26 °C at first. Named "Warm-up temperature" ("Aufheiztemperatur"). |
+| `number.cave_holiday_warmup_temperature` | Every room's target during the warm-up, within what every room's thermostats accept; 26 °C at first (24 °C, say, in a home with a thermostat that goes no higher). Named "Warm-up temperature" ("Aufheiztemperatur"). |
 | `button.cave_end_holiday` | Ends every holiday in effect now, from the dashboard or the calendar; refused while none is. Named "End holiday" ("Urlaub beenden"). |
 | `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
-| `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, 5 to 30 °C in 0.5 K steps; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
+| `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, within what the thermostats of the rooms the guard covers accept; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 **The radiator thermostats are hidden in Home Assistant's own dashboards** (concept section 5.2,
@@ -262,11 +265,44 @@ services**, **Entities** (with no filter that leaves hidden entities out).
 - Its device gets no area, which would show it in the room's area beside the room, and the
   device's other entities (battery, window detection) are not touched.
 
+**What the thermostats accept** (concept section 5.2, work package 48). Every temperature you can
+set offers only what the thermostats it reaches accept, as they report it in Home Assistant, not
+fixed per brand:
+
+- A thermostat accepts its `min_temp` to `max_temp` in its `target_temp_step`. One without a step,
+  as a FRITZ! thermostat, accepts half degrees (or its precision, where that is coarser). A
+  FRITZ!Smart Thermo 302 accepts 8 to 28 °C.
+- A room accepts what all its thermostats accept: the range they have in common, in the coarsest
+  of their steps. The room's target, comfort, eco and boost use it. The away temperature and the
+  holiday's two temperatures use the range every room has in common, and the mould protection
+  temperature the range of the rooms the guard covers.
+- Where a room's thermostats have no temperature in common (one goes to 10 °C, the other starts at
+  20), the widest single range is used, the log says so once with a warning, and the room's
+  diagnostics show `limits_conflict: true`; each thermostat is still sent the nearest it accepts.
+- Until a thermostat has reported (just after a start, or while it is unavailable), the range it
+  reported last counts; it is kept in `.storage/cave_heating.state` under `thermostat_ranges`, and
+  shown in the diagnostics under `limits`. A thermostat never seen is left out: the room offers
+  what its other thermostats accept, and only a room none of whose thermostats was ever seen
+  offers 5 to 30 °C in 0.5 K steps. A range reported later changes the entities at once, without
+  a restart. A thermostat the file names anew is read when the file is applied.
+- A range's ends lie on its step: a thermostat of 4.5 to 30 °C in whole degrees accepts 5 to 30.
+- A value outside is refused with a message that names the range: by Home Assistant itself for
+  the climate and number entities, and by `cave_heating.boost`. A value within is rounded to the
+  step, half up.
+- A temperature kept from before, or a first-start value of the file, that lies outside becomes
+  the nearest accepted one once every thermostat it reaches has reported its range (5 to 30 °C
+  never changes it). Where all the thermostats a value reaches accept the same range, as in a home
+  of FRITZ! thermostats only, that is what they already did with it, and nothing heats
+  differently. Where they differ, a home-wide value (away, holiday, mould protection) becomes
+  what every room accepts, so a room whose thermostats accept more is sent less than before, on
+  purpose. The new value is stored, and the log says once, at info level, what it was and
+  what it is now. Nothing here switches a thermostat off; a room is switched off with its mode.
+
 ## Services
 
 | Service | Fields | Does |
 |---|---|---|
-| `cave_heating.boost` | target: room thermostats (entity, device or area); `duration`, `temperature` optional | Boosts the rooms; a `temperature` is rounded to the 0.5 K step, half up. A target that is not a room thermostat, or that reaches none, is refused with a message. |
+| `cave_heating.boost` | target: room thermostats (entity, device or area); `duration`, `temperature` optional | Boosts the rooms; a `temperature` outside what a room's thermostats accept is refused for every room with the accepted range in the message, and one within is rounded to their step, half up. A target that is not a room thermostat, or that reaches none, is refused with a message. |
 | `cave_heating.resume_schedule` | target: room thermostats, refused like `boost` | Ends a boost or override. |
 | `cave_heating.reload` | none | Reads the applied copy again. Fails with the problems in its message (HTTP 400 over the REST API) if the file is not valid; the running configuration stays. |
 | `cave_heating.hold` | `entity_id`: a thermostat named in the file; `duration` optional, 15 minutes by default, more than zero and at most 4 hours | The controller sends the thermostat nothing and adopts nothing from it. Not kept across a restart. |
@@ -644,8 +680,8 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 - **The warm-up for the return** (H3). With `switch.cave_holiday_warmup` on, from the end less
   `number.cave_holiday_warmup_lead` every room is at `number.cave_holiday_warmup_temperature`,
   preset `boost`, reason `warmup`, also while nobody is home, until `wait_after_end` after the end.
-  Each thermostat gets the target clamped to its own maximum: a FRITZ!Smart Thermo 302 heats to at
-  most 28 °C.
+  The warm-up temperature is kept within what every room's thermostats accept: in a home of
+  FRITZ!Smart Thermo 302 at most 28 °C.
 - **The end** (H5). Someone home during the warm-up (`binary_sensor.cave_home_occupied` on) ends
   every holiday in effect at once, also a longer one from the calendar under the dashboard's, and
   the rooms follow their schedule again; someone home before the warm-up ends nothing. One reading

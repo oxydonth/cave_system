@@ -38,7 +38,9 @@ long (below), which act at once, without a question, and only when tapped; and t
 plan. Its address is `/cave-heating/room-<room id>`.
 
 The comfort, eco and away temperatures are changed on the room's page and the home's section,
-and not in `heating.yaml` (concept section 5.1).
+and not in `heating.yaml` (concept section 5.1). Each offers only what the thermostats it reaches
+accept: a room of FRITZ! thermostats 8 to 28 °C in half degrees, the away and holiday temperatures
+what every room accepts (concept section 5.2, "What the thermostats accept").
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is

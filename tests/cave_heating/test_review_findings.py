@@ -317,8 +317,11 @@ async def test_s4_dial_turned_back_on_a_thermostat_that_clamps_adopts_nothing(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:
     low = await home.thermostat("climate.low", target=20.0, max_temp=20.0)
-    other = await home.thermostat("climate.other", target=21.0)
+    # The room's comfort, 21 in the file, is the nearest the room's thermostats accept: 20, the
+    # low one's maximum (work package 48). So the other thermostat is at what is wanted too.
+    other = await home.thermostat("climate.other", target=20.0)
     await one_room(home, "climate.low", "climate.other")
+    assert float(home.state("number.cave_living_room_comfort_temperature").state) == 20.0
     await home.advance(freezer, 6 * MIN)  # past the exemption window (P10)
     low.turn_dial(19.5)
     await home.advance(freezer, 5 * SEC)

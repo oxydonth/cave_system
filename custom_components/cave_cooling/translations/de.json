@@ -115,6 +115,9 @@
     "not_a_cooled_room": {
       "message": "{entity_id} ist kein gekühlter Raum von Cave Cooling."
     },
+    "temperature_out_of_range": {
+      "message": "{temperature} °C liegt außerhalb dessen, was das Klimagerät annimmt: {min} bis {max} °C in Schritten von {step} °C."
+    },
     "reload_failed": {
       "message": "Die übernommene cooling.yaml ist ungültig; die laufende Konfiguration bleibt: {errors}"
     }
