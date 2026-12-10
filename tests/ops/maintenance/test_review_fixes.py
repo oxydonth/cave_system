@@ -13,6 +13,7 @@ import tarfile
 import pytest
 
 from cave_ops.commands import _archives, _server, _update_state
+from cave_ops.commands.update import HEALTH_POLL
 
 from .conftest import git
 
@@ -41,7 +42,7 @@ def test_a_release_that_takes_a_while_to_start_is_waited_for(server, run_cave, c
 
     assert result.code == 0, result.err
     assert server.stack.running == NEW
-    assert clock.now >= 30 * 5  # it polled through the start period
+    assert clock.now >= 30 * HEALTH_POLL  # it polled through the start period
 
 
 def test_the_rollback_tries_stopping_twice(server, run_cave, notifications):

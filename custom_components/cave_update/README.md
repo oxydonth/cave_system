@@ -42,7 +42,7 @@ picture.
 | update percentage | a rough guide by stage: waiting for the lock 0, `checking` 10, `preparing` 30, `switching` 60, `starting` 80, `rolling-back` 90 |
 | `stage` | the stage of the run; `waiting` for an install that waits; `checking` while a check is under way |
 | release summary | at most 255 characters, see below |
-| release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text, under a first line that names the latest and the installed release (below); administrators only |
+| release notes | the subjects of the commits between the installed and the latest release, newest first, each after the release that brought it, from the release file, as plain text, under a first line that names the latest and the installed release and the sentence on what installing restarts (below); administrators only |
 | release URL | the release's page on GitHub, from the release file; none when the server's origin is not GitHub |
 | automatic update | whether the nightly update installs (`CAVE_AUTO_UPDATE`). While it does, Home Assistant offers no Skip |
 
@@ -54,6 +54,15 @@ The release summary says, in this order and as far as 255 characters go (the las
 first):
 
 - `Automatic updates at night.` or `Manual updates only.`;
+- while a release is offered and no run is under way, what installing it restarts, from the
+  release file's `restarts` (work package 47): `Installing restarts Home Assistant for about a
+  minute; this page reconnects by itself.`, `Installing should restart only mosquitto; Home
+  Assistant should keep running.`, `Installing should not restart Home Assistant: the release changes nothing it
+  runs.`, or, when the server could not tell (`null`, or a file without the key), `Installing
+  may restart Home Assistant for about a minute; this page then reconnects by itself.` The
+  install dialog shows the notes rather than the summary, so the notes say it too, right
+  after their first line. The server works it out before it pulls anything; the install itself also compares
+  the images and the running containers, so it may restart more than this says, never less;
 - `Failed and skipped: v….` for releases newer than the installed one that failed before;
 - what became of the last request while it is less than a day old, for example
   `Checked at 14:02: no newer release.`, `Checked at 14:02: v2026.12.03.2 is available.`,
@@ -109,8 +118,10 @@ Asks the server for a check now, for a dashboard and the phone app.
   `sudo /opt/cave/scripts/provision-host.sh`, which installs it. If the server took the request
   in the very moment of the withdrawal, the action waits once more for its answer.
 
-During the update's switch Home Assistant is stopped; the new release, once started, reads the
-release file and shows the stage `starting`. After a rollback the previous release shows the
+During the update's switch Home Assistant is stopped if the release changes what it runs; the
+new release, once started, reads the release file and shows the stage `starting`. If the release
+changes nothing Home Assistant runs, it keeps running and shows the stages `switching` and
+`starting` as they come. After a rollback the previous release shows the
 stage `rolling-back`, then the failed release in the summary and no longer as the latest.
 A request the server's run did not finish, because it was killed or the power failed, ends
 `interrupted` when the server's recovery runs; the summary says so, and Install is possible again.
