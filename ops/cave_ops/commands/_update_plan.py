@@ -34,8 +34,10 @@ Conservative whenever it cannot be sure:
   and so is every service that mounts a state entry (``_server.state_entries``) that a restarted
   one mounts, so that no running service writes into what the snapshot copies;
 - a service added or removed, a ``compose.override.yaml`` that is a link into the checkout whose
-  target the release changes (the export would have read the old one), or anything that cannot be
-  found out: the whole stack, as every switch did before.
+  target the release changes (the export would have read the old one), a state directory inside
+  the checkout (``./data`` of a development checkout: its mounts would read as the checkout's,
+  and the snapshot would not know them), or anything that cannot be found out: the whole stack,
+  as every switch did before.
 
 The snapshot then copies the state entries that the restarted services mount; with the whole
 stack, every state entry as before; with nothing to restart, none is taken (``update``).
@@ -107,6 +109,13 @@ class Plan:
 def whole(services: Iterable[str], reason: str) -> Plan:
     names = tuple(services)
     return Plan(names, names, {"*": reason}, None)
+
+
+def data_in_checkout(ctx: Context) -> bool:
+    """Whether ``CAVE_DATA`` is the checkout or below it, as in a development checkout."""
+    data = Path(os.path.realpath(ctx.paths.data))
+    root = Path(os.path.realpath(ctx.paths.root))
+    return data == root or root in data.parents
 
 
 # ------------------------------------------------------------------------------- definitions
@@ -440,6 +449,8 @@ def plan(
         services = tuple(before["services"])
         if not services:
             return whole(services, "the checkout's Compose file names no service")
+        if data_in_checkout(ctx):
+            return whole(services, "the state directory is inside the checkout")
         after = configuration(release_ctx, release_dir)
         compared = _compare(ctx, before, after, (installed, release))
         if isinstance(compared, str):
@@ -482,6 +493,8 @@ def forecast(ctx: Context, installed: str, release: str) -> list[str] | None:
         shown = _server.git(ctx, "show", f"{release}:compose.yaml")
         if not shown.ok or not services:
             return None
+        if data_in_checkout(ctx):
+            return list(services)
         with tempfile.TemporaryDirectory(prefix="cave-forecast-") as folder:
             directory = Path(folder)
             (directory / "compose.yaml").write_text(shown.stdout, encoding="utf-8")

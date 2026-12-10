@@ -576,19 +576,20 @@ def restart_text(release: Release | None) -> str | None:
 
 
 def release_notes(release: Release | None) -> str | None:
-    """The notes as a list, as plain text: whatever Markdown would read is escaped. First, what
-    installing restarts (``restart_text``); then a line that names the release they belong to and
-    the installed one, both from the same reading of the release file as the notes: Home
-    Assistant's dialog fetches the notes once, when it opens, and keeps them while the offer
-    changes, so notes that are not the offer's say so themselves."""
+    """The notes as a list, as plain text: whatever Markdown would read is escaped. The first line
+    names the release they belong to and the installed one, both from the same reading of the
+    release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
+    keeps them while the offer changes, so notes that are not the offer's say so themselves. Then
+    what installing it restarts (``restart_text``), since the dialog shows the notes and not the
+    summary."""
     if release is None or not release.notes:
         return None
     since = f", since the installed {release.installed}" if release.installed else ""
     heading = _plain(f"What {release.latest} brings{since}, newest first:")
     notes = [f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes]
     restart = restart_text(release)
-    first = [_plain(restart), ""] if restart else []
-    return "\n".join([*first, heading, "", *notes])
+    said = [_plain(restart), ""] if restart else []
+    return "\n".join([heading, "", *said, *notes])
 
 
 def _plain(text: str) -> str:

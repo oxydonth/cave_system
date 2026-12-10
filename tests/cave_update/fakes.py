@@ -46,6 +46,7 @@ class FakeServer:
             "auto_update": False,
             "button": {"state": "ready", "concerned": []},
             "run": None,
+            "restarts": ["homeassistant", "mosquitto"],
         }
         data.update(changes)
         if isinstance(data["button"], str):

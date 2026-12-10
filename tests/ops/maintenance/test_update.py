@@ -93,7 +93,13 @@ def test_the_checks_use_the_exported_release_and_a_project_of_their_own(server, 
         if call.args[:2] == ("docker", "compose") and call.env
     ]
     assert {call.env["COMPOSE_PROJECT_NAME"] for call in checks} == {"cave-update"}
-    exported = checks[0].env["COMPOSE_FILE"]
+    # The release file's forecast (work package 47) reads the release's compose.yaml from Git
+    # into a directory of its own; the checks read the export.
+    exported = next(
+        call.env["COMPOSE_FILE"]
+        for call in checks
+        if "cave-forecast-" not in call.env["COMPOSE_FILE"]
+    )
     assert exported.endswith(".cave/ops/tmp/release/compose.yaml")
     assert all(call.env["CAVE_DATA"] == str(server.data) for call in checks)
     validate = [call for call in checks if "custom_components.cave_heating.validate" in call.args]

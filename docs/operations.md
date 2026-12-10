@@ -339,7 +339,7 @@ the state (its `snapshot.json` lists the entries under `entries`), and an update
 nothing takes none, so the two kept may be from older updates. The update record
 (`/var/lib/cave/.cave/ops/update.json`) holds the last result, the failed releases and, while an
 update runs, what it is doing; the last result of an install names under `restarted` the
-services it restarted (`[]` for none). The output of `cave update`, the update service's journal
+services it restarted (`[]` for none; left out when the whole stack restarted because not even its services could be listed). The output of `cave update`, the update service's journal
 and the notification of the install say which way it went: "Nothing was restarted …", "Only
 homeassistant restarted, the other services kept running …", or the snapshot of the whole state.
 
@@ -363,8 +363,9 @@ A service for which nothing differs keeps running. It is conservative everywhere
   the state with a restarted one, so that nothing writes into what the snapshot copies.
 * A service added or removed, a change anywhere in the Compose file outside the services
   (networks, volumes), a `compose.override.yaml` that is a link into the checkout whose target
-  the release changes, a service without exactly one running container of its own, or anything
-  that cannot be found out (a Docker command that fails): the whole stack restarts.
+  the release changes, a service without exactly one running container of its own, a state
+  directory inside the checkout (a development checkout's `./data`), or anything that cannot be
+  found out (a Docker command that fails): the whole stack restarts.
 
 Home Assistant mounts its configuration, its packages, the integrations of this repository and
 the dashboard generator (`tools/`), so a release that changes any of them restarts it; the broker
@@ -644,8 +645,8 @@ request is an error in Home Assistant's dialog instead), `Not updated: Home Assi
 included (the release is installed already, failed before, or is no longer the newest),
 because someone pressed and waits; a rollback also sends its alert. While the update runs, the
 entry shows its stage. During the switch Home Assistant is stopped if the release changes what
-it runs, and the dialog says beforehand whether it does, in its summary and as the first line of
-the notes ([What an update restarts](#what-an-update-restarts)); if it does, the page loses its
+it runs, and the dialog says beforehand whether it does, in its summary and right after the first line
+of the notes ([What an update restarts](#what-an-update-restarts)); if it does, the page loses its
 connection for about a minute and reconnects by itself. A request
 run that is killed, or cut off by a power cut, is ended by the recovery that follows it (or by the
 next boot's): the entry says `Install of v… at … was interrupted`, and Install can be pressed again

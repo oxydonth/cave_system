@@ -518,11 +518,12 @@ def test_the_summary_stays_within_255_characters_and_keeps_the_command() -> None
 
 def test_release_notes_are_plain_text() -> None:
     notes = ["Fix *bold* [link](x) <b>", "y" * 200]
-    text = model.release_notes(release(notes=notes, latest=INSTALLED))
+    text = model.release_notes(release(notes=notes))
     assert text is not None
-    heading, blank, first, second = text.split("\n")
+    heading, blank, restart, blank_too, first, second = text.split("\n")
     assert heading == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
-    assert blank == ""
+    assert blank == blank_too == ""
+    assert restart == RESTARTS
     assert first == r"- Fix \*bold\* \[link\]\(x\) \<b\>"
     assert second == "- " + "y" * 120
     assert model.release_notes(release(notes=[])) is None
@@ -568,7 +569,12 @@ def test_the_dialog_says_beforehand_what_installing_restarts(
     assert model.restart_text(offered) == text
     notes = model.release_notes(offered)
     assert notes is not None
-    assert notes.split("\n")[:3] == [text, "", "- WP34: the update in Home Assistant \\(\\#74\\)"]
+    assert notes.split("\n")[1:5] == [
+        "",
+        text,
+        "",
+        "- WP34: the update in Home Assistant \\(\\#74\\)",
+    ]
     summary = model.summary(model.Files(offered), model.Memory(), NOW, utc)
     assert summary == f"Automatic updates at night. {text}"
 

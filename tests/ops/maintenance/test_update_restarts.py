@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -536,3 +537,47 @@ def test_the_switch_asks_for_health_every_two_seconds(server, run_cave, clock):
     assert result.code == 0, result.err
     assert clock.sleeps.count(2.0) == 3
     assert 5.0 not in clock.sleeps
+
+
+def test_a_state_directory_inside_the_checkout_restarts_the_whole_stack(
+    server, run_cave, monkeypatch
+):
+    """``./data`` of a development checkout: its mounts would read as the checkout's."""
+    monkeypatch.setattr(planning, "data_in_checkout", lambda ctx: True)
+    server.release(NEW, NOTHING)
+    assert run_cave("update", "--check").code == 0
+    assert release_file(server)["restarts"] == ["homeassistant", "mosquitto"]
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert "the whole stack, because the state directory is inside the checkout" in result.out
+
+
+@pytest.mark.parametrize(
+    ("data", "inside"),
+    [("checkout/data", True), ("checkout", True), ("state", False), ("checkout-data", False)],
+)
+def test_where_the_state_directory_counts_as_inside_the_checkout(tmp_path, data, inside):
+    paths = SimpleNamespace(root=tmp_path / "checkout", data=tmp_path / data)
+    assert planning.data_in_checkout(SimpleNamespace(paths=paths)) is inside
+
+
+def test_a_whole_stack_whose_services_are_unknown_names_none_as_restarted(
+    server, run_cave, monkeypatch
+):
+    """Not even the checkout's services could be listed: the record does not guess them."""
+
+    def broken(*args, **kwargs):
+        raise planning.Unknown("`docker compose config` failed")
+
+    monkeypatch.setattr(planning, "configuration", broken)
+    server.release(NEW, NOTHING)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.ops == [*CHECKS, ("down", OLD), ("up", NEW)]
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert "restarted" not in server.record()["last_result"]

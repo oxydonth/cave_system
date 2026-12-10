@@ -432,7 +432,7 @@ check "the release file says that installing release 5 restarts nothing (work pa
 check "the dialog's summary says so beforehand" \
   contains 'Installing should not restart Home Assistant: the release changes nothing it runs\.' \
   ha_attribute release_summary
-check "and the notes begin with it" \
+check "and the notes say it too" \
   contains '^Installing should not restart Home Assistant: the release changes nothing it runs\.$' ha notes
 
 # --- 1b. The release check's timer of an earlier release, renewed by the nightly unit

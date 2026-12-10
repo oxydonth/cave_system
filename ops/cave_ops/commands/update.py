@@ -1399,7 +1399,8 @@ class _Update:
                 f"nothing the release changes. The snapshot of {named}'s state from before the "
                 f"update is kept as {switch.snapshot}."
             )
-        everything = list(self.plan.services) if self.plan is not None else None
+        # The whole stack: every service, when the plan knew them; else not said.
+        everything = list(self.plan.services) if self.plan and self.plan.services else None
         self.restarted = everything if switch.restarts is None else list(switch.restarts)
         status = self.conclude(tag, "installed", OK, told)
         # Only now that the install is recorded: a rollback, which puts back the snapshot with

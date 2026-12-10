@@ -163,7 +163,10 @@ async def test_the_two_entities_on_one_device_and_their_attributes(
     assert found["update_percentage"] is None
     assert found["release_url"].endswith(f"/releases/tag/{LATEST}")
     assert found["auto_update"] is False
-    assert found["release_summary"] == "Manual updates only."
+    assert found["release_summary"] == (
+        "Manual updates only. Installing restarts Home Assistant for about a minute; this page "
+        "reconnects by itself."
+    )
     assert found["title"] == "cave_system"
     assert found["stage"] is None
     assert found["friendly_name"] == "cave_system"
@@ -305,6 +308,7 @@ async def test_the_full_release_notes_are_for_administrators_only(
     assert result["success"] is True
     assert result["result"] == (
         f"What {LATEST} brings, since the installed {INSTALLED}, newest first:\n\n"
+        "Installing restarts Home Assistant for about a minute; this page reconnects by itself.\n\n"
         "- WP34: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
     )
     other = await hass_ws_client(hass, hass_read_only_access_token)
@@ -344,6 +348,8 @@ async def test_the_notes_asked_for_are_always_those_of_the_release_offered_then(
     )
     assert second.splitlines() == [
         f"What {newer} brings, since the installed {INSTALLED}, newest first:",
+        "",
+        "Installing restarts Home Assistant for about a minute; this page reconnects by itself.",
         "",
         f"- {newer}: Fix: releases wait \\(\\#114\\)",
         "- v2026.12.03.2: WP40: dashboard rework \\(\\#113\\)",
