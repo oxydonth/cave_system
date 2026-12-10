@@ -1121,6 +1121,13 @@ def test_remind_me_in_15_min_and_stop_reminding_are_kept_across_a_restart() -> N
     home.to(256)
     assert home.minutes() == [20, 255]
 
+    home = opened(Home())
+    home.to(100)
+    home.press(SNOOZE)  # after the last reminder: one more, at 115
+    home.restart(timedelta(minutes=5), {BAD: "on"})
+    home.to(240)
+    assert home.minutes() == [20, 50, 80, 115]
+
 
 def test_a_damaged_snooze_or_stop_in_the_state_file_counts_as_not_pressed() -> None:
     home = Home()

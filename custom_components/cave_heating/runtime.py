@@ -123,7 +123,7 @@ from .summer import (
     SummerMode,
     forecast_means,
 )
-from .window_reminder import ACTION_PREFIX, Conditions, Message, WindowReminder
+from .window_reminder import Conditions, Message, WindowReminder
 from .window_reminder import sources as reminder_sources
 
 _LOGGER = logging.getLogger(__package__)
@@ -1598,10 +1598,10 @@ class HeatingRuntime:
     @callback
     def _on_phone_action(self, event: Event) -> None:
         """A button of a reminder pressed on the phone (W12). Another app's action, and one of
-        an opening that has ended, change nothing; a change is kept in the state file at once."""
+        an opening that has ended, change nothing; a change goes into the state file (W9)."""
         action = event.data.get("action")
         reminder = self.window_reminder
-        if not isinstance(action, str) or not action.startswith(ACTION_PREFIX) or reminder is None:
+        if not isinstance(action, str) or reminder is None:
             return
         if reminder.press(action, dt_util.utcnow()):
             _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
