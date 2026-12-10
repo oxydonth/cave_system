@@ -135,7 +135,7 @@ that the Climate page and the area views show the cooled room once, as
 own card would be a change at the remote, an override (C9). The rules are those of the heating's
 thermostats (`custom_components/cave_heating/README.md`, "Entities"), with the records in
 `.storage/cave_cooling.hidden`: only a unit that is not hidden is hidden; one you show again in
-its settings (**Visible**) stays shown; a unit no cooled room names any more, and every unit when
+its settings (**Visible**) stays shown, also across a time without cooling; a unit no cooled room names any more, and every unit when
 there is no cooling (no file, an invalid one, or no room) or the config entry is removed, is
 shown again. The unit still takes every command, and the silent switch stays as it is.
 

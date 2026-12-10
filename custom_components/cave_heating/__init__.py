@@ -60,6 +60,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     runtime.set_file_problem(result)
     if result.config is not None:
         runtime.apply_config(result.config)
+    # From here on, a thermostat that appears in the registry, or is renamed to one the file
+    # names, is hidden at once (``hiding.py``).
+    entry.async_on_unload(hider.listen())
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if runtime.loaded:

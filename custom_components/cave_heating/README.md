@@ -240,17 +240,24 @@ services**, **Entities** (with no filter that leaves hidden entities out).
   integration hid, is left as it is.
 - To see a thermostat there again, open it, its settings (the cog), and switch **Visible** on.
   `cave_heating` remembers per registry entry what it decided, in `.storage/cave_heating.hidden`,
-  and never hides a thermostat again while the file names it: yours stays shown, also after a
-  restart and `./cave apply`. There is no key in the file to turn the hiding off; this is the
-  switch, per thermostat.
+  and never hides that thermostat again: yours stays shown, also after a restart, `./cave apply`,
+  and a time in which the file did not name it. There is no key in the file to turn the hiding
+  off; this is the switch, per thermostat.
 - A thermostat a valid file no longer names (a room removed, a thermostat moved out, or its
   entity ID renamed) is shown again if `cave_heating` hid it and it is still hidden by an
-  integration, and forgotten, so that naming it again hides it again. Removing the integration's
-  entry under **Settings**, **Devices & services** shows every one it hid; disabling the entry
-  does not. An invalid file changes nothing.
+  integration, and that record is dropped, so that naming it again hides it again. Removing the
+  integration's entry under **Settings**, **Devices & services** shows every one it hid;
+  disabling the entry does not. An invalid file changes nothing.
+- A thermostat removed from Home Assistant for now (a Zigbee thermostat paired again, the
+  FRITZ! integration removed and added again) keeps its record: Home Assistant brings it back
+  with the same registry entry and the visibility it had, and `cave_heating` still knows whether
+  it hid it.
 - A thermostat without a unique ID is not in the entity registry and cannot be hidden; it is
   left alone, with a line in the debug log. A thermostat named before it was paired is hidden
-  when its integration adds it.
+  when its integration adds it, and one renamed to an entity ID the file names when it is
+  renamed.
+- If `.storage/cave_heating.hidden` cannot be read, the log says so with a warning and
+  `cave_heating` starts as without it: it hides what is visible and leaves the rest.
 - Its device gets no area, which would show it in the room's area beside the room, and the
   device's other entities (battery, window detection) are not touched.
 

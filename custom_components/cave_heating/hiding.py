@@ -17,14 +17,21 @@ The rules:
   integration, is left as it is.
 * What was decided is kept per registry entry, by its ID, which survives a renamed entity ID,
   in ``.storage/<domain>.hidden``: whether this integration hid it. An entity once decided is
-  never hidden again while it stays wanted, so one the user un-hid stays visible, and one the
-  user hid stays the user's.
+  never hidden again, so one the user un-hid stays visible, also after it left the
+  configuration and was named again, and one the user hid stays the user's.
 * An entity that stops being wanted (the configuration no longer names it, or its entity ID now
   belongs to another registry entry) is un-hidden if this integration hid it and it is still
-  hidden by an integration; then it is forgotten, so that naming it again counts as new.
+  hidden by an integration, and that record is dropped, so that naming it again hides it again.
+  A record of the user's choice is kept.
+* A record whose registry entry is deleted for now is kept: Home Assistant brings an entity back
+  with the same registry ID and the ``hidden_by`` it had (a re-paired device, an integration
+  added again). A record whose registry entry is gone for good is dropped.
 * Removing the integration's config entry un-hides the same way and removes the file.
 * An entity the registry does not know (one without a unique ID, or one not added yet) is left
-  alone, with a line in the debug log. One added later, while it is wanted, is hidden then.
+  alone, with a line in the debug log. One added later, or renamed to a wanted entity ID, while
+  it is wanted, is hidden then.
+* A file of records that cannot be read is logged and taken as no records: it never keeps the
+  integration from setting up.
 
 The same file is in ``cave_heating``, ``cave_cooling`` and ``cave_garage``; a test holds the
 copies identical. Each copy keeps its own records, under its own domain.
@@ -60,7 +67,16 @@ async def async_get_hider(hass: HomeAssistant, domain: str) -> Hider:
     hider = hass.data.get(key)
     if hider is None:
         store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{domain}.hidden")
-        stored = await store.async_load()
+        try:
+            stored = await store.async_load()
+        except Exception:  # Whatever the file holds, the integration must start.
+            _LOGGER.warning(
+                "%s cannot read %s and starts without its records of hidden entities",
+                domain,
+                store.path,
+                exc_info=True,
+            )
+            stored = None
         # Another caller may have loaded it while this one waited.
         hider = hass.data.setdefault(key, Hider(hass, domain, store, stored))
     return hider
@@ -113,9 +129,22 @@ class Hider:
                 )
                 continue
             decided[entry.id] = self._decide(registry, entry)
+        deleted = {item.id for item in registry.deleted_entities.values()}
         for registry_id, hid in self.decided.items():
-            if hid and registry_id not in decided:
-                self._unhide(registry, registry_id)
+            if registry_id in decided:
+                continue
+            entry = registry.async_get(registry_id)
+            if entry is None:
+                if registry_id in deleted:
+                    decided[registry_id] = hid  # It may come back with this ID: keep the record.
+                continue
+            if hid and entry.hidden_by is _BY_INTEGRATION:
+                _LOGGER.info(
+                    "%s shows %s again: it no longer stands in for it", self.domain, entry.entity_id
+                )
+                registry.async_update_entity(entry.entity_id, hidden_by=None)
+            else:
+                decided[registry_id] = False  # The user's choice, or never this integration's.
         if decided != self.decided:
             self.decided = decided
             self._store.async_delay_save(self._data, SAVE_DELAY_SECONDS)
@@ -136,26 +165,22 @@ class Hider:
         registry.async_update_entity(entry.entity_id, hidden_by=_BY_INTEGRATION)
         return True
 
-    def _unhide(self, registry: er.EntityRegistry, registry_id: str) -> None:
-        entry = registry.async_get(registry_id)
-        if entry is None or entry.hidden_by is not _BY_INTEGRATION:
-            return
-        _LOGGER.info(
-            "%s shows %s again: it no longer stands in for it", self.domain, entry.entity_id
-        )
-        registry.async_update_entity(entry.entity_id, hidden_by=None)
-
     def _data(self) -> dict[str, Any]:
         return {"entities": dict(self.decided)}
 
     @callback
     def listen(self) -> CALLBACK_TYPE:
-        """Hide a wanted entity that its integration adds to the registry later."""
+        """Hide a wanted entity that its integration adds to the registry later, or that is
+        renamed to a wanted entity ID."""
         self.stop()
 
         @callback
         def created(data: er.EventEntityRegistryUpdatedData) -> bool:
-            return data["action"] == "create" and data["entity_id"] in self.wanted
+            if data["entity_id"] not in self.wanted:
+                return False
+            return data["action"] == "create" or (
+                data["action"] == "update" and "old_entity_id" in data
+            )
 
         @callback
         def on_created(_event: Event[er.EventEntityRegistryUpdatedData]) -> None:
@@ -168,7 +193,7 @@ class Hider:
 
     @callback
     def stop(self) -> None:
-        """Stop listening for added entities."""
+        """Stop listening for added and renamed entities."""
         if self._unsub is not None:
             self._unsub()
             self._unsub = None

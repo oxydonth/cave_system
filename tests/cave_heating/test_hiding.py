@@ -10,15 +10,18 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.components.climate import SERVICE_SET_TEMPERATURE
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 
 import custom_components.cave_heating as integration
 from custom_components.cave_heating.const import DOMAIN
@@ -307,10 +310,11 @@ async def test_a_thermostat_the_user_took_over_after_cave_hid_it_stays_hidden_wh
     assert hidden_by(hass, "climate.living_trv") is USER
 
 
-async def test_a_renamed_thermostat_is_shown_again_and_its_new_name_is_new(
+async def test_a_renamed_thermostat_is_shown_again_and_hidden_under_its_new_name(
     hass: HomeAssistant, home: FakeHome
 ) -> None:
-    """The file names entity IDs: one renamed away is no longer a room's thermostat."""
+    """The file names entity IDs: one renamed away is no longer a room's thermostat, until the
+    file names its new ID."""
     await two_thermostats(home)
     await home.start(two_rooms())
     er.async_get(hass).async_update_entity(
@@ -318,6 +322,138 @@ async def test_a_renamed_thermostat_is_shown_again_and_its_new_name_is_new(
     )
     await home.reload(two_rooms())
     assert hidden_by(hass, "climate.living_trv_renamed") is None
+
+    renamed = room("living_room", "climate.living_trv_renamed")
+    await home.reload(config(renamed, room("bedroom", "climate.bed_trv")))
+    assert hidden_by(hass, "climate.living_trv_renamed") is BY_INTEGRATION
+
+
+async def test_an_entity_renamed_to_a_named_thermostat_is_hidden_at_once(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """The file names an entity ID that a thermostat gets only later, by a rename."""
+    await home.thermostat("climate.bed_trv", integration=FRITZ, unique_id="ain-bed")
+    await home.thermostat("climate.new_device", integration=FRITZ, unique_id="ain-living")
+    await home.start(two_rooms())
+    assert hidden_by(hass, "climate.new_device") is None
+
+    registry = er.async_get(hass)
+    registry.async_update_entity("climate.new_device", new_entity_id="climate.living_trv")
+    await home.settle()
+    assert hidden_by(hass, "climate.living_trv") is BY_INTEGRATION
+    # A rename to an entity ID the file does not name changes nothing.
+    await home.thermostat("climate.other", integration=FRITZ, unique_id="ain-other")
+    registry.async_update_entity("climate.other", new_entity_id="climate.other_2")
+    await home.settle()
+    assert hidden_by(hass, "climate.other_2") is None
+
+
+async def test_a_thermostat_the_user_showed_stays_shown_when_it_leaves_and_comes_back(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    await two_thermostats(home)
+    await home.start(two_rooms())
+    set_hidden(hass, "climate.living_trv", None)
+    await home.reload(two_rooms())
+
+    await home.reload(config(room("bedroom", "climate.bed_trv")))
+    await home.reload(two_rooms())
+    assert hidden_by(hass, "climate.living_trv") is None
+    # Also with no room at all in between.
+    await home.reload(config())
+    await home.reload(two_rooms())
+    assert hidden_by(hass, "climate.living_trv") is None
+    assert hidden_by(hass, "climate.bed_trv") is BY_INTEGRATION
+
+
+async def test_a_thermostat_removed_from_the_registry_keeps_its_record_until_it_returns(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Re-paired, or its integration added again: Home Assistant brings it back with the same
+    registry ID and the hidden_by it had, and cave still knows what it decided."""
+    await two_thermostats(home)
+    await home.start(two_rooms())
+    set_hidden(hass, "climate.bed_trv", None)  # the user shows this one
+    await home.reload(two_rooms())
+    living, bed = registry_id(hass, "climate.living_trv"), registry_id(hass, "climate.bed_trv")
+    registry = er.async_get(hass)
+    registry.async_remove("climate.living_trv")
+    registry.async_remove("climate.bed_trv")
+    await home.settle()
+
+    await home.reload(two_rooms())
+    await written(home, freezer)
+    assert hass_storage[STORE]["data"]["entities"] == {living: True, bed: False}
+
+    await two_thermostats(home)
+    assert registry_id(hass, "climate.living_trv") == living
+    assert hidden_by(hass, "climate.living_trv") is BY_INTEGRATION
+    assert hidden_by(hass, "climate.bed_trv") is None
+    # Still cave's: shown again when it leaves the file.
+    await home.reload(config(room("bedroom", "climate.bed_trv")))
+    assert hidden_by(hass, "climate.living_trv") is None
+    assert hidden_by(hass, "climate.bed_trv") is None
+
+
+async def test_a_record_whose_entity_is_gone_for_good_is_dropped(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await two_thermostats(home)
+    hass_storage[STORE] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORE,
+        "data": {"entities": {"0123456789abcdef0123456789abcdef": False}},
+    }
+    await home.start(two_rooms())
+    await written(home, freezer)
+    assert hass_storage[STORE]["data"]["entities"] == {
+        registry_id(hass, "climate.living_trv"): True,
+        registry_id(hass, "climate.bed_trv"): True,
+    }
+
+
+def unreadable(key: str, failure: str) -> Any:
+    """A Store.async_load that fails for ``key`` only, as ``failure`` says."""
+    original = Store.async_load
+
+    async def load(store: Store[Any]) -> Any:
+        if store.key != key:
+            return await original(store)
+        if failure == "os_error":
+            raise OSError("Input/output error")
+        raise RuntimeError("anything else")
+
+    return load
+
+
+@pytest.mark.parametrize("failure", ["no_version", "os_error", "anything_else"])
+async def test_an_unreadable_file_of_records_never_stops_the_heating(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    await two_thermostats(home)
+    if failure == "no_version":
+        hass_storage[STORE] = {"data": {"entities": {}}}  # valid JSON, not a store's file
+        entry = await home.start(two_rooms())
+    else:
+        with patch.object(Store, "async_load", unreadable(STORE, failure)):
+            entry = await home.start(two_rooms())
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_living_room").state == "heat"
+    assert hidden_by(hass, "climate.living_trv") is BY_INTEGRATION
+    assert "cave_heating cannot read" in caplog.text
+    assert "starts without its records of hidden entities" in caplog.text
 
 
 def test_the_three_copies_of_the_helper_are_the_same() -> None:

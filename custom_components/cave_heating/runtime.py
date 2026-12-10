@@ -1022,7 +1022,6 @@ class HeatingRuntime:
             EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
         )
         self._unsub_phone = self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action)
-        self._hider.listen()
 
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
@@ -1067,7 +1066,6 @@ class HeatingRuntime:
             self._stop_preheat(now)
         self._running = False
         self._unsubscribe()
-        self._hider.stop()
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
