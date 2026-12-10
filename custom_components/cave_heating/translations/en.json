@@ -19,7 +19,12 @@
   "entity": {
     "binary_sensor": {
       "home_occupied": {
-        "name": "Occupied"
+        "name": "Occupied",
+        "state_attributes": {
+          "presence": {
+            "name": "Presence entities"
+          }
+        }
       },
       "problem": {
         "name": "Problem",
