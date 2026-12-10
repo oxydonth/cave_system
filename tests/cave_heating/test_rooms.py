@@ -413,6 +413,29 @@ async def test_row_5_away_by_presence_after_the_away_delay(
     assert shown(home)[2] == "comfort"
 
 
+async def test_the_occupancy_sensor_names_the_presence_entities_of_the_file(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """Attribute ``presence``: what the file lists, following a reload; not recorded."""
+    await living_room(home, presence=["person.max", "device_tracker.anna_phone"])
+    occupied = "binary_sensor.cave_home_occupied"
+    assert home.state(occupied).attributes["presence"] == [
+        "person.max",
+        "device_tracker.anna_phone",
+    ]
+    entity = next(
+        entity
+        for entity in hass.data["entity_components"]["binary_sensor"].entities
+        if entity.entity_id == occupied
+    )
+    assert "presence" in entity._Entity__combined_unrecorded_attributes
+
+    await home.reload(config(room("living_room", "climate.trv"), presence="person.max"))
+    assert home.state(occupied).attributes["presence"] == ["person.max"]
+    await home.reload(config(room("living_room", "climate.trv")))
+    assert home.state(occupied).attributes["presence"] == []
+
+
 async def test_row_5_away_by_home_mode(hass: HomeAssistant, home: FakeHome) -> None:
     """Home mode away forces the setback, also with someone at home."""
     await living_room(home)

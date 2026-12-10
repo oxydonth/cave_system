@@ -117,12 +117,33 @@ async def test_the_entities_and_their_ids(hass: HomeAssistant, garage: Garage) -
     assert garage.relay.on_commands == 0
 
 
+async def test_the_door_names_the_phones_and_the_arrival_entity_of_the_file(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    """What the notification package reads to keep reporting the phones the door relies on."""
+    await garage.async_start({**WITH_ARRIVAL, "phones": [PHONE, "device_tracker.anna_phone"]})
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.attributes["phones"] == [PHONE, "device_tracker.anna_phone"]
+    assert cover.attributes["arrival_entity"] == PHONE
+    entity = next(
+        entity
+        for entity in hass.data["entity_components"]["cover"].entities
+        if entity.entity_id == COVER
+    )
+    assert {"phones", "arrival_entity"} <= entity._Entity__combined_unrecorded_attributes
+
+
 async def test_the_switch_exists_only_with_an_arrival_block(
     hass: HomeAssistant, garage: Garage
 ) -> None:
     await garage.async_start(BASE)
     assert SWITCH not in ours(hass)
     assert garage.relay.on_commands == 0
+    cover = hass.states.get(COVER)
+    assert cover is not None
+    assert cover.attributes["phones"] == [PHONE]
+    assert cover.attributes["arrival_entity"] is None
 
 
 async def test_with_a_light_barrier_closing_is_offered(hass: HomeAssistant, garage: Garage) -> None:

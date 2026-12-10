@@ -58,12 +58,14 @@ template:
              or is_state('automation.cave_notify_about_what_needs_attention', 'on') }}
     variables:
       # A battery sensor (a percentage, or a low-battery flag) at or below this level in percent
-      # raises "low battery". Phones with the Home Assistant app (mobile_app) are not checked.
+      # raises "low battery". Phones with the Home Assistant app (mobile_app) are not checked, and
+      # neither is a device with the label "Cave ignore" ("Which devices matter", below).
       battery_below_default: 20
       # The notification ends, and may come again, only once the level is at or above this.
       # The gap keeps a battery that hovers around the limit from notifying again and again.
       battery_clear_default: 30
-      # A device whose entities are all unavailable for this long raises "device unavailable".
+      # A device whose entities are all unavailable for this long raises "device unavailable",
+      # if it matters ("Which devices matter", below): a guest's phone does not.
       # Zigbee2MQTT itself waits 25 hours before it declares a battery device unavailable
       # (concept section 5.4), so this is about a device that went silent, not a reboot.
       unavailable_minutes_default: 60
@@ -114,6 +116,52 @@ template:
         {{ states('input_text.cave_notify_problem_minutes')
            | float(problem_minutes_default) | int }}
 
+      # ---- Which devices matter (concept section 6) ----
+      # The owner's word first, with Home Assistant's labels on devices (Settings, Devices &
+      # services, Devices, a device, the pencil, Labels): a device with the label "Cave ignore"
+      # never raises "Device unavailable" or "Low battery"; one with "Cave watch" always may, also
+      # where the rules below leave it out, and wins over "Cave ignore". A label is found by its
+      # name, in any case and spacing, or by its ID, which Home Assistant derives from the name
+      # ("Cave ignore" and "cave: ignore" both get cave_ignore), so renaming it keeps it working.
+      ignored_devices: >-
+        {{ (label_devices('cave_ignore') + label_devices('Cave ignore')) | unique | list }}
+      watched_devices: >-
+        {{ (label_devices('cave_watch') + label_devices('Cave watch')) | unique | list }}
+      # Without a label, a device matters unless it is a network client that a router tracks: a
+      # guest's phone, a PC, a television, which the FRITZ!Box Tools integration (and others that
+      # track the clients of a router) adds as a device of its own. Such a device is known only by
+      # its network (MAC) address, with no identifiers of an integration, and has nothing but
+      # device trackers and the router's switches and buttons for the client; it is linked to the
+      # router, or has a device tracker. Its going away is no news, and these are its entities:
+      client_domains: [device_tracker, switch, button]
+      # A network client still matters while one of its entities is a device tracker of a person
+      # (person entities' device_trackers) or one the heating or the garage door reads: the
+      # heating's presence (attribute `presence` of binary_sensor.cave_home_occupied) and the
+      # garage door's phones and arrival entity (attributes of cover.cave_garage_door).
+      relied_on: >-
+        {% set ns = namespace(ids=[]) %}
+        {% for p in states.person %}
+        {% set ns.ids = ns.ids + ((p.attributes.get('device_trackers') or []) | list) %}
+        {% endfor %}
+        {% set heating = states.binary_sensor.cave_home_occupied %}
+        {% if heating and heating.attributes.get('presence') is list %}
+        {% set ns.ids = ns.ids + heating.attributes.presence %}
+        {% endif %}
+        {% set garage = states.cover.cave_garage_door %}
+        {% if garage and garage.attributes.get('phones') is list %}
+        {% set ns.ids = ns.ids + garage.attributes.phones
+             + ([garage.attributes.get('arrival_entity')] | select('string') | list) %}
+        {% endif %}
+        {{ ns.ids | unique | list }}
+      # While the heating or the garage door exists but does not say what it reads (it is
+      # unavailable: not loaded, or reloading), a network client keeps an entry it already has and
+      # gets no new one, so that nothing the heating relies on goes quiet and nothing is pushed.
+      relied_on_known: >-
+        {% set heating = states.binary_sensor.cave_home_occupied %}
+        {% set garage = states.cover.cave_garage_door %}
+        {{ (not heating or heating.attributes.get('presence') is list)
+           and (not garage or garage.attributes.get('phones') is list) }}
+
       battery_entries: >-
         {% set before = state_attr('sensor.cave_attention_battery', 'entries') %}
         {% set before = before if before is mapping else {} %}
@@ -121,8 +169,10 @@ template:
         {% set ns = namespace(found={}) %}
         {% for s in states.sensor
            | selectattr('attributes.device_class', 'defined')
-           | selectattr('attributes.device_class', 'eq', 'battery')
-           | rejectattr('entity_id', 'in', phones) %}
+           | selectattr('attributes.device_class', 'eq', 'battery') %}
+        {% set device = device_id(s.entity_id) %}
+        {% if device in watched_devices
+           or (s.entity_id not in phones and device not in ignored_devices) %}
         {% if s.state is is_number %}
         {% if s.state | float <= battery_below
            or (s.entity_id in before and s.state | float < battery_clear) %}
@@ -132,18 +182,25 @@ template:
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
         {% endif %}
+        {% endif %}
         {% endfor %}
         {% for s in states.binary_sensor
            | selectattr('attributes.device_class', 'defined')
-           | selectattr('attributes.device_class', 'eq', 'battery')
-           | rejectattr('entity_id', 'in', phones) %}
+           | selectattr('attributes.device_class', 'eq', 'battery') %}
+        {% set device = device_id(s.entity_id) %}
+        {% if device in watched_devices
+           or (s.entity_id not in phones and device not in ignored_devices) %}
         {% if s.state == 'on' %}
         {% set ns.found = dict(ns.found, **{s.entity_id: s.name ~ ' reports a low battery'}) %}
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
         {% endif %}
+        {% endif %}
         {% endfor %}
         {{ ns.found }}
+      # A device that does not matter (above) is left out; one that matters is reported exactly
+      # as before. An entry of a device that has stopped mattering (a label was set, a person no
+      # longer has its tracker) disappears at the next check and is dismissed, without a push.
       unavailable_entries: >-
         {% set before = state_attr('sensor.cave_attention_unavailable', 'entries') %}
         {% set before = before if before is mapping else {} %}
@@ -152,9 +209,21 @@ template:
         {% set device = device_id(s.entity_id) %}
         {% if device and device not in ns.seen %}
         {% set ns.seen = ns.seen + [device] %}
-        {% set own = expand(device_entities(device)) %}
+        {% set ids = device_entities(device) %}
+        {% set domains = ids | map('regex_replace', '[.].*$', '') | unique | list %}
+        {% set client = not device_attr(device, 'identifiers')
+             and 'mac' in (device_attr(device, 'connections') or []) | map(attribute='0') | list
+             and domains | reject('in', client_domains) | list | count == 0
+             and (device_attr(device, 'via_device_id') is not none
+                  or 'device_tracker' in domains) %}
+        {% set matters = device in watched_devices
+             or (device not in ignored_devices
+                 and (not client
+                      or ids | select('in', relied_on) | list | count > 0
+                      or (not relied_on_known and device in before))) %}
+        {% set own = expand(ids) %}
         {% set name = device_attr(device, 'name_by_user') or device_attr(device, 'name') %}
-        {% if name and own | rejectattr('state', 'eq', 'unavailable') | list | count == 0
+        {% if matters and name and own | rejectattr('state', 'eq', 'unavailable') | list | count == 0
            and (device in before
                 or (now() - (own | map(attribute='last_changed') | max)).total_seconds()
                    >= unavailable_minutes * 60) %}

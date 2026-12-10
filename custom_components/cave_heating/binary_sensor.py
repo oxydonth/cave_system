@@ -8,7 +8,7 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import ATTR_MESSAGES, ATTR_THERMOSTATS
+from .const import ATTR_MESSAGES, ATTR_PRESENCE, ATTR_THERMOSTATS
 from .entity import HomeEntity, RoomEntity
 
 if TYPE_CHECKING:
@@ -90,10 +90,16 @@ class ProblemSensor(RoomEntity, BinarySensorEntity):
 
 
 class OccupiedSensor(HomeEntity, BinarySensorEntity):
-    """``binary_sensor.cave_home_occupied``: presence after the away delay."""
+    """``binary_sensor.cave_home_occupied``: presence after the away delay.
+
+    Its attribute ``presence`` names the entities of ``presence`` in the applied file, so that the
+    notification package can tell the phones the heating relies on from a guest's phone. A
+    configuration, not a reading: the recorder leaves it out.
+    """
 
     _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
     _attr_translation_key = "home_occupied"
+    _unrecorded_attributes = frozenset({ATTR_PRESENCE})
 
     def __init__(self, runtime: HeatingRuntime) -> None:
         """Set the entity ID."""
@@ -103,3 +109,8 @@ class OccupiedSensor(HomeEntity, BinarySensorEntity):
     def is_on(self) -> bool:
         """Whether someone is home, after the away delay."""
         return self.runtime.occupied
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``presence``: the entities the file lists under ``presence``, empty without any."""
+        return {ATTR_PRESENCE: list(self.runtime.config.presence)}
