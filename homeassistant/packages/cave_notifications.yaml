@@ -7,6 +7,16 @@
 # refused). A wrong or unknown name is logged and does not stop the persistent notification,
 # which is created first.
 #
+# Buttons. A caller may give the script buttons (its field `actions`). They go to the phone only
+# when the helper names the Home Assistant phone app's notify action (`notify.mobile_app_...`),
+# the only kind that shows them; any other notify action gets the title and the message alone, as
+# without buttons, and the persistent notification never shows them. A press comes back as the
+# event `mobile_app_notification_action`, which the caller that offered the button handles (the
+# window-open reminder's in cave_heating). Of this package's own notifications, "Low battery",
+# "Device unavailable" and "Heating problem" carry one button, "Open dashboard", which opens the
+# heating dashboard's maintenance view and changes nothing; no button of any notification switches
+# the heating, the cooling or the garage door (concept section 6).
+#
 # Five template sensors watch what needs attention, without knowing any device by name. Each
 # lists the things that need attention in its attribute `entries`, a mapping from a key to the
 # sentence a person reads. An automation sends a notification when a key appears and dismisses it
@@ -367,6 +377,16 @@ script:
         required: false
         selector:
           boolean:
+      actions:
+        description: >-
+          Optional. Buttons for the Home Assistant phone app, shown only when the notify service
+          is notify.mobile_app_...: a list of at most three, each with `action` (sent back in the
+          event mobile_app_notification_action when pressed, or URI to open `uri`) and `title`.
+        example: >-
+          [{"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/maintenance"}]
+        required: false
+        selector:
+          object:
     sequence:
       - choose:
           - conditions: "{{ notification_id is defined and notification_id | string | length > 0 }}"
@@ -392,12 +412,18 @@ script:
             event_data:
               title: "{{ title | default('Cave', true) }}"
               message: "{{ message | default('', true) }}"
+              actions: "{{ actions if actions is defined and actions is list else [] }}"
 
 # ---- The automations -----------------------------------------------------------------------
 automation:
   # Sends the copy of a notification to the notify action named in input_text.cave_notify_service.
   # Only a notify action is called: any other name would run something that is not a
   # notification (a script that notifies again, a restart), so it is logged and ignored.
+  # The buttons go along only to the Home Assistant phone app (`notify.mobile_app_...`), in the
+  # format both its Android and its iOS version read: under `data`, `actions`, each with `action`
+  # and `title`, and `uri` for the action URI (companion.home-assistant.io, "Actionable
+  # notifications", read on 7 December 2026). At most three, Android's limit; anything else in a
+  # button is left out. Any other notify action gets the title and the message alone.
   # It is a separate automation, so a copy reaches the phone only while it is armed. At a start
   # Home Assistant 2026.10 arms it in the same pass as "Cave: notify about what needs attention",
   # before that one can push; but if its arming alone were delayed (a trigger platform imported
@@ -417,6 +443,25 @@ automation:
       action_name: >-
         {{ full if given not in ['', 'unknown', 'unavailable']
                    and full.startswith('notify.') and full | length > 7 else '' }}
+      buttons: >-
+        {% set offered = trigger.event.data.get('actions') %}
+        {% set ns = namespace(kept=[]) %}
+        {% if action_name.startswith('notify.mobile_app_') and offered is list %}
+        {% for item in offered if item is mapping and ns.kept | count < 3 %}
+        {% set action = item.get('action') %}
+        {% set label = item.get('title') %}
+        {% set uri = item.get('uri') %}
+        {% if action is string and label is string and action | length > 0
+           and label | length > 0 %}
+        {% if action != 'URI' %}
+        {% set ns.kept = ns.kept + [{'action': action, 'title': label}] %}
+        {% elif uri is string and uri | length > 0 %}
+        {% set ns.kept = ns.kept + [{'action': action, 'title': label, 'uri': uri}] %}
+        {% endif %}
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+        {{ ns.kept }}
     actions:
       - if: "{{ action_name == '' and given not in ['', 'unknown', 'unavailable'] }}"
         then:
@@ -430,9 +475,10 @@ automation:
       - if: "{{ action_name != '' }}"
         then:
           - action: "{{ action_name }}"
-            data:
-              title: "{{ trigger.event.data.title }}"
-              message: "{{ trigger.event.data.message }}"
+            data: >-
+              {% set plain = {'title': trigger.event.data.title,
+                              'message': trigger.event.data.message} %}
+              {{ dict(plain, data={'actions': buttons}) if buttons else plain }}
 
   # After a restart the persistent notifications are gone, but the sensors have restored what
   # they had reported: show those again, in the UI only.
@@ -519,6 +565,17 @@ automation:
         id: tick
     variables:
       titles: *titles
+      # The buttons of each kind on the phone app (see the top of the file): the three about a
+      # device or a room that needs looking at open the maintenance view of the heating
+      # dashboard (concept section 4.5: URL path cave-heating), which lists batteries,
+      # unavailable devices and problem sensors. The others have none.
+      buttons:
+        battery: &maintenance
+          - action: URI
+            title: Open dashboard
+            uri: /cave-heating/maintenance
+        unavailable: *maintenance
+        problems: *maintenance
     actions:
       - if: "{{ trigger.id == 'tick' }}"
         then:
@@ -564,12 +621,14 @@ automation:
                     message: "{{ after[repeat.item] }}"
                     notification_id: "cave_{{ trigger.id }}_{{ repeat.item }}"
                     copy: "{{ not (grouped or startup) }}"
+                    actions: "{{ buttons.get(trigger.id, []) }}"
           - if: "{{ grouped }}"
             then:
               - event: cave_notify_copy
                 event_data:
                   title: "{{ titles[trigger.id] }}"
                   message: "{{ summary }}"
+                  actions: "{{ buttons.get(trigger.id, []) }}"
           - if: "{{ not startup }}"
             then:
               - repeat:

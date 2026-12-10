@@ -343,6 +343,7 @@ message to that notify action as well.
 | `message` | What happened |
 | `notification_id` | Optional. A later call with the same id replaces the earlier notification |
 | `copy` | Optional, true by default. `false` shows the notification in the UI only |
+| `actions` | Optional. Buttons for the Home Assistant phone app, at most three, each with `action` and `title`, and with `action: URI` also `uri`; see "Buttons on the phone" below |
 
 From an automation or script in Home Assistant:
 
@@ -377,6 +378,42 @@ action that does not exist or fails does not stop anything either: the persisten
 created first, the script finishes normally, and the failed attempt is written to the log as an
 error of the automation "Cave: send a notification copy".
 
+### Buttons on the phone
+
+When **Notify service** names the Home Assistant app's notify action (`notify.mobile_app_...`),
+some notifications arrive on the phone with buttons; on Android pull the notification down, on an
+iPhone press and hold it to see them. Any other notify action, a notify group for example, gets
+the same title and message without buttons, and the bell in Home Assistant never shows them.
+Nothing has to be set up: the buttons come with the app's notify action.
+
+| Notification | Buttons | What a press does |
+|---|---|---|
+| Low battery, Device unavailable, Heating problem, and the summary of many of one kind | **Open dashboard** | Opens the maintenance view of the heating dashboard (`/cave-heating/maintenance`) in the app. It changes nothing |
+| Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
+| Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
+
+No other notification carries a button, and no button switches the heating, the cooling or the
+garage door: a change of the summer mode is undone on the dashboard, and the garage door never
+moves from a notification.
+
+From your own automation, buttons look like this; `action` is what the event
+`mobile_app_notification_action` carries back when the button is pressed, or `URI` with a `uri`
+to open. The format is the one the app reads on both Android and iOS
+([actionable notifications](https://companion.home-assistant.io/docs/notifications/actionable-notifications/),
+read on 7 December 2026). Android shows three buttons at most, so the script sends at most
+three, and only `action`, `title` and `uri` of each.
+
+```yaml
+- action: script.cave_notify
+  data:
+    title: Backup
+    message: The nightly backup failed
+    actions:
+      - action: URI
+        title: Open dashboard
+        uri: /cave-heating/maintenance
+```
+
 ### What notifies, and when
 
 Five sensors named `sensor.cave_attention_*` check once a minute what needs attention, so a
@@ -398,7 +435,9 @@ happens from then on. The same holds for a kind of notification that a new relea
 | High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
-Texts are in English and name the room by its Home Assistant area where the entity has one.
+Texts are in English and name the room by its Home Assistant area where the entity has one. On the
+phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
+("Buttons on the phone", above).
 
 **The garage door** (only with `cave/garage.yaml`) notifies through the same script, with the
 title "Garage door", but from its integration `cave_garage` and at once, not through these
@@ -503,6 +542,19 @@ covered through `other_rooms`.
 
 Each repeat replaces the room's notification in the bell and goes to the phone again. After a
 restart the last reminder of a window still open is shown in the bell again, without a push.
+
+**Its buttons**, on the phone app only (concept section 5.10, W12): each reminder from a window
+contact offers **Remind me in 15 min** and **Stop reminding**, the last one of an opening only
+**Remind me in 15 min**. **Remind me in 15 min** brings the room's next reminder 15 minutes after
+the press, instead of `repeat_every` (30 minutes by default) after the last one; pressed on the last reminder it brings one
+more. **Stop reminding** sends no more reminders until the window has been closed and opened
+again. The later press wins, and both hold across a restart. A press does nothing once the window
+has been closed, and nothing to a later opening of the same window. The thermostat's detection,
+the leaving message and a reminder shown again after a restart have no buttons; the leaving
+message still names a window whose reminders you stopped. The buttons send no command: to air a
+room for a long time without reminders, switch it off as before. Any phone registered with the
+app, by any user of this Home Assistant, can send such a press; the most it can do is put off or
+stop the reminders of a window open now, as a cost reminder's buttons can only record a reading.
 While `switch.cave_window_reminder` is on or off, **Window left open** leaves out the rooms in its
 attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a room is not told
 twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window

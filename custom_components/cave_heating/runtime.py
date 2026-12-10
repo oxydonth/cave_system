@@ -17,7 +17,7 @@ import asyncio
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -158,6 +158,9 @@ HOME_EXTRA_DOMAINS: Final = {
 }
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
+# What the Home Assistant phone app fires when a button of a notification is pressed (section
+# 5.10, W12).
+PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
 # How long the weather entity may take to answer for its forecast (concept section 5.7, S10).
 FORECAST_TIMEOUT: Final = 10.0
 # How often the insights' figures are stored at the latest (concept section 5.8, I7).
@@ -350,6 +353,7 @@ class HeatingRuntime:
         self._unsub_events: list[CALLBACK_TYPE] = []
         self._unsub_started: CALLBACK_TYPE | None = None
         self._unsub_stop: CALLBACK_TYPE | None = None
+        self._unsub_phone: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
         self._issues: set[str] = set()
@@ -875,6 +879,7 @@ class HeatingRuntime:
         self._unsub_stop = self.hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
         )
+        self._unsub_phone = self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action)
 
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
@@ -921,6 +926,9 @@ class HeatingRuntime:
         if self._unsub_stop is not None:
             self._unsub_stop()
             self._unsub_stop = None
+        if self._unsub_phone is not None:
+            self._unsub_phone()
+            self._unsub_phone = None
         if self._unsub_started is not None:
             self._unsub_started()
             self._unsub_started = None
@@ -1574,13 +1582,30 @@ class HeatingRuntime:
             self._send_reminder(message)
 
     def _send_reminder(self, message: Message) -> None:
-        """A reminder through ``script.cave_notify``, or its removal from the UI (W8)."""
+        """A reminder through ``script.cave_notify``, with its buttons for the phone (W12), or its
+        removal from the UI (W8)."""
         if message.message is None:
             self._dismiss(message.key)
         else:
             self._notify(
-                Notification(message.key, message.title, message.message), copy=message.copy
+                Notification(message.key, message.title, message.message),
+                copy=message.copy,
+                actions=[
+                    {"action": button.action, "title": button.title} for button in message.buttons
+                ],
             )
+
+    @callback
+    def _on_phone_action(self, event: Event) -> None:
+        """A button of a reminder pressed on the phone (W12). Another app's action, and one of
+        an opening that has ended, change nothing; a change goes into the state file (W9)."""
+        action = event.data.get("action")
+        reminder = self.window_reminder
+        if not isinstance(action, str) or reminder is None:
+            return
+        if reminder.press(action, dt_util.utcnow()):
+            _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
+            self._evaluate()
 
     @callback
     def set_window_reminder(self, on: bool) -> None:
@@ -1791,11 +1816,19 @@ class HeatingRuntime:
         for note in outcome.notifications:
             self._notify(note)
 
-    def _notify(self, note: Notification, *, copy: bool = True) -> None:
+    def _notify(
+        self,
+        note: Notification,
+        *,
+        copy: bool = True,
+        actions: Sequence[Mapping[str, str]] = (),
+    ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
         ``copy`` false shows it in the UI only, also through the script, which then sends nothing
-        to the phone (section 6).
+        to the phone (section 6). ``actions``, the buttons of the Home Assistant phone app
+        (``action`` and ``title``; section 6), go to the script only when there are any; the
+        script shows them only on that app, and the UI never.
         """
         notification_id = f"{DOMAIN}_{note.key}"
         data: dict[str, Any] = {
@@ -1808,6 +1841,8 @@ class HeatingRuntime:
             try:
                 if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                     script_data = data if copy else {**data, "copy": False}
+                    if actions:
+                        script_data = {**script_data, "actions": [dict(a) for a in actions]}
                     await self.hass.services.async_call(
                         "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )

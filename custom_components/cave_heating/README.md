@@ -468,7 +468,7 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
 
 ## The window-open reminder
 
-Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
+Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
 
 - **Which rooms** (W1): each room with `windows` reads them. A room without `windows` reads its
   `window_detection` only with `detection: true`. A room with `window_reminder: false`, or with
@@ -511,6 +511,14 @@ Concept section 5.10 has the rules W1 to W11 and the reasons; in short:
   Assistant was stopped goes out once at the start, if the window is open and W5 lets it through.
 - **It changes nothing** (W11): no command to a thermostat, no change of a room, mode or
   schedule.
+- **Buttons on the phone** (W12): when `input_text.cave_notify_service` names the Home Assistant
+  phone app's notify action, each reminder from contacts carries "Remind me in 15 min" and "Stop
+  reminding", the last one of an opening only "Remind me in 15 min". The first makes the next
+  reminder due 15 minutes after the press (after the last reminder: one more); the second sends
+  none more until the window has been closed and opened again; the later press wins. Both are
+  kept in the state file with the opening. A press of an opening that has ended, of a room the
+  reminder no longer covers, or of another app does nothing. The detection's reminder, the
+  leaving message and a reminder shown again after a start carry none.
 
 **What it sends.** Through `script.cave_notify`, or as a persistent notification while that
 script does not exist, with the title "Window open", one notification per room with the id
@@ -525,6 +533,13 @@ and the leaving message with the id `cave_heating_windows_away`. The texts, with
 | An opening begun at a start | `Bad: a window has been open since at least 07:12, when Home Assistant started, and it is 3 °C outside. Close it once the room is aired.` |
 | From the detection | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
 | On leaving | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
+
+The buttons (W12) reach the script in its field `actions`, which sends them to the phone app only
+(`homeassistant/packages/cave_notifications.yaml`): "Remind me in 15 min" as
+`CAVE_HEATING_WINDOW_SNOOZE:<room id>|<opening>` and "Stop reminding" as
+`CAVE_HEATING_WINDOW_STOP:<room id>|<opening>`, `<opening>` being the opening's start in whole
+seconds since the Unix epoch. The integration listens to the app's event
+`mobile_app_notification_action` and acts only on these two.
 
 A duration of an hour or more reads "1 hour and 20 minutes"; the temperature is rounded to a
 tenth.
@@ -557,8 +572,8 @@ streaks, the last seven days, the running day's weighted sum and the time it had
 the home mode and the hold, and for the insights the running day's counts, the last 21 days (14 are
 shown, the rest serve a summary sent late in its week) and
 the week last summarised, and for the window reminder its switch, each room's opening, the
-reminders sent and the next one's time, each contact's last available state and whether the
-leaving message was sent, stored at the end of each day, every hour, on every change of the
+reminders sent and the next one's time, whether "Remind me in 15 min" or "Stop reminding" was
+pressed, each contact's last available state and whether the leaving message was sent, stored at the end of each day, every hour, on every change of the
 reminder and when Home Assistant stops. For the pre-heat it keeps each room's warm-ups (the last 60,
 none older than a year), its shortfalls, its no-heat time and when it is next probed, its other
 time, its usual first rise, whether it is `late`, an override's hold, the notifications already
