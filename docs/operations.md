@@ -1189,6 +1189,44 @@ every failed assertion and every known finding; the artifact `server-rehearsal-l
 machine's journals, `cave status` and the alerts. On `main` they are in the pipeline's run, under
 the job `server rehearsal (main) / server rehearsal`.
 
+**After a catch-up with main**: a pull request has to be up to date with `main` before it is merged,
+so every merge sends the other open pull requests through their checks again. The rehearsal of a
+pull request has to be green on its latest commit, except after a catch-up (a rebase onto the
+current `main`) that cannot have changed its result. Then the green rehearsal of the commit before
+the catch-up still counts, and the merge need not wait for the new run. Whoever merges checks it,
+from the repository's root:
+
+```sh
+gh run list -w server-rehearsal.yml -b <branch> --json headSha,event,conclusion  # <head before>
+git fetch origin
+git range-diff origin/main <head before> <head after>      # every commit: "="
+base=$(git merge-base <head before> <head after>)
+git log --no-renames --format= --name-only "$base"..origin/main | grep -Ev '^docs/|\.md$|^tests/'
+git log --no-renames --format= --name-only "$base"..origin/main -- tests/server tests/tools
+                                                           # the last two print nothing
+```
+
+`<head before>` is the commit of a green run of the event `pull_request`; a run on demand does not
+count. `<head after>` is the pull request's head after the catch-up. The range diff shows that the
+pull request's own changes are the same; a conflict resolved in the catch-up changes a commit and so
+fails it. The other two show that no commit on `main` since the old base touched anything but
+documents (`docs/`, Markdown files) and tests outside `tests/server/` and `tests/tools/`. They list
+every file any of those commits touched, without rename detection, so a file moved into `docs/` is
+still listed under its old path, and a file changed and changed back is listed too. That matters
+because the pull request's run tested `main` as it was at the push, which may be later than the old
+base; every file that differs between that `main` and the current one was touched by a commit in
+the range (`main` takes squash merges only, so there are no merge commits to miss). The list is an
+allowlist on purpose: the rehearsal runs much more than the paths that start it. It loads every
+integration under `custom_components/` in Home Assistant and validates and reloads the heating with
+`cave apply`, reads `compose.bluetooth.yaml`, `compose.sim.yaml` and `zigbee2mqtt/`, and applies a
+heating file from `tests/tools/golden/`. So a change from `main` to any of these, or to a file added
+later, needs the new run.
+
+The new run still starts and is not cancelled, and the push to `main` runs the rehearsal on the
+same code again: a release waits for that run to be green
+([When a release is made](#when-a-release-is-made)). The rule is for the rehearsal only: `ci-ok`,
+which the ruleset requires, and the ARM64 run still have to be green on the latest commit.
+
 **When the part `watch` runs**: on a push to `main`, in the weekly run and on demand, always. On a
 pull request only when it changes a path the part tests; otherwise the part is skipped, its step
 is named `(skipped: no path it tests changed)`, and the job summary lists it as `skipped` with the
