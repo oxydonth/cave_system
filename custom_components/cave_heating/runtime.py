@@ -165,7 +165,9 @@ INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
 # After the insights failed, none of their moments is due again before this long.
 INSIGHTS_RETRY: Final = timedelta(minutes=5)
 # How often the pre-heat's running day is stored at the latest (concept section 5.9, P11); what
-# it has to keep at once is stored at the next evaluation.
+# it has to keep at once is stored at the next evaluation. Its timer also evaluates, and so reads,
+# every room at least this often in a quiet home: ``preheat.GAP_MAX`` relies on it, and counts no
+# longer gap between two readings of a room (P11).
 PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
 # After the pre-heat failed to say when it is due next, it is asked again this much later.
 PREHEAT_RETRY: Final = timedelta(minutes=5)

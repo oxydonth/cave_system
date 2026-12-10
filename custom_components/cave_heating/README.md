@@ -574,7 +574,10 @@ server whose clock is behind when Home Assistant starts (no clock battery, the t
 forgets no warm-up. The time while Home Assistant was stopped counts nothing towards a room's
 shortfall, and neither does a gap of more than 2 hours between two readings of a room (the
 controller reads each at least once an hour) or a clock stepped back: a clock synced days or years
-forward after such a start, or a host that slept, does not count as settled comfort. The heating
+forward after such a start, or a host that slept, does not count as settled comfort. A known
+limit: a step back is seen only when a reading falls inside the time stepped back, so a quiet room
+may count less, and a warm-up read more sparsely than the step can still give a sample that is too
+fast; closing that needs a monotonic clock. The heating
 starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule (the
 log names it). Holds of thermostats are not kept.
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
