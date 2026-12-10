@@ -187,7 +187,7 @@ async def started(
 ) -> tuple[FakeThermostat, FakeThermostat]:
     home.set(PHONE, "home")
     living = await home.thermostat(LIVING, target=21.0, current=20.0)
-    bedroom = await home.thermostat(BEDROOM, target=21.0, current=20.0, max_temp=24.0)
+    bedroom = await home.thermostat(BEDROOM, target=21.0, current=20.0)
     await home.start(cfg if cfg is not None else heating())
     return living, bedroom
 
@@ -322,7 +322,7 @@ async def test_the_whole_holiday_from_the_dashboard_until_someone_comes_home(
     assert notes.told() == []
     await advance_to(home, freezer, WARMUP_FROM)
     assert why(home) == (26.0, "boost", "warmup")
-    assert targets(home) == (26.0, 24.0), "each thermostat's own maximum"
+    assert targets(home) == (26.0, 26.0)
     assert home.state(SENSOR).state == "warmup"
     assert notes.told() == [TOLD]
     assert notes.calls[-1]["title"] == "Holiday"
@@ -351,7 +351,7 @@ async def test_nobody_coming_home_ends_the_warmup_the_wait_after_the_end(
     await set_holiday(hass)
     home.set(PHONE, "not_home")
     await advance_to(home, freezer, OVER - MIN)
-    assert targets(home) == (26.0, 24.0)
+    assert targets(home) == (26.0, 26.0)
     await advance_to(home, freezer, OVER)
     assert why(home) == (16.0, "away", "away")
     assert home.state(SWITCH).state == "off"
@@ -526,7 +526,7 @@ async def test_a_holiday_from_the_calendar(
     await advance_to(home, freezer, START)
     assert why(home) == (8.0, "away", "holiday")
     await advance_to(home, freezer, WARMUP_FROM)
-    assert targets(home) == (26.0, 24.0)
+    assert targets(home) == (26.0, 26.0)
     assert notes.told() == [TOLD]
     home.set(PHONE, "home")
     await home.settle()

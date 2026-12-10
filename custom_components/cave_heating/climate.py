@@ -15,15 +15,9 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import (
-    ATTR_BOOST_UNTIL,
-    ATTR_OVERRIDE_UNTIL,
-    ATTR_REASON,
-    MAX_TEMPERATURE,
-    MIN_TEMPERATURE,
-    TEMPERATURE_STEP,
-)
+from .const import ATTR_BOOST_UNTIL, ATTR_OVERRIDE_UNTIL, ATTR_REASON
 from .entity import RoomEntity
+from .limits import DEFAULT_LIMITS, Limits
 from .logic import Boost, Override, Preset, RoomMode
 
 if TYPE_CHECKING:
@@ -61,9 +55,6 @@ class RoomClimate(RoomEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_OFF
     )
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_min_temp = MIN_TEMPERATURE
-    _attr_max_temp = MAX_TEMPERATURE
-    _attr_target_temperature_step = TEMPERATURE_STEP
 
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
         """Set ``climate.cave_<room>``."""
@@ -73,6 +64,26 @@ class RoomClimate(RoomEntity, ClimateEntity):
         room = self.room
         assert room is not None  # noqa: S101  (actions only reach an available entity)
         return room
+
+    @property
+    def _limits(self) -> Limits:
+        room = self.room
+        return room.limits if room is not None else DEFAULT_LIMITS
+
+    @property
+    def min_temp(self) -> float:
+        """The lowest target every thermostat of the room accepts (work package 48)."""
+        return self._limits.minimum
+
+    @property
+    def max_temp(self) -> float:
+        """The highest target every thermostat of the room accepts."""
+        return self._limits.maximum
+
+    @property
+    def target_temperature_step(self) -> float:
+        """The coarsest step of the room's thermostats."""
+        return self._limits.step
 
     @property
     def available(self) -> bool:

@@ -12,9 +12,9 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .entity import HomeEntity, RoomEntity
 from .holiday import WARMUP_LEAD_MOST
+from .limits import DEFAULT_LIMITS, Limits
 from .logic import Preset
 from .runtime import HOLIDAY, MOULD_PROTECTION_TEMPERATURE
 
@@ -61,14 +61,31 @@ async def async_setup_entry(
 
 
 class _Temperature(NumberEntity):
-    """5 to 30 °C in 0.5 K steps."""
+    """A temperature within what the thermostats it reaches accept (work package 48): 5 to
+    30 °C in 0.5 K steps until they have reported."""
 
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_native_min_value = MIN_TEMPERATURE
-    _attr_native_max_value = MAX_TEMPERATURE
-    _attr_native_step = TEMPERATURE_STEP
     _attr_mode = NumberMode.BOX
+
+    @property
+    def _limits(self) -> Limits:
+        return DEFAULT_LIMITS
+
+    @property
+    def native_min_value(self) -> float:
+        """The lowest value every thermostat it reaches accepts."""
+        return self._limits.minimum
+
+    @property
+    def native_max_value(self) -> float:
+        """The highest value every thermostat it reaches accepts."""
+        return self._limits.maximum
+
+    @property
+    def native_step(self) -> float:
+        """The coarsest step of the thermostats it reaches."""
+        return self._limits.step
 
 
 class RoomTemperature(RoomEntity, _Temperature):
@@ -80,6 +97,12 @@ class RoomTemperature(RoomEntity, _Temperature):
         super().__init__(runtime, room, "number", key)
         self._preset = preset
         self._attr_translation_key = key
+
+    @property
+    def _limits(self) -> Limits:
+        """The room's thermostats'."""
+        room = self.room
+        return room.limits if room is not None else DEFAULT_LIMITS
 
     @property
     def native_value(self) -> float | None:
@@ -105,6 +128,11 @@ class AwayTemperature(HomeEntity, _Temperature):
         super().__init__(runtime, "number", "away_temperature")
 
     @property
+    def _limits(self) -> Limits:
+        """Every room's thermostats'."""
+        return self.runtime.home_limits
+
+    @property
     def native_value(self) -> float:
         """The setback temperature for the whole home."""
         return self.runtime.away_temperature
@@ -123,6 +151,11 @@ class HolidayTemperature(HomeEntity, _Temperature):
         super().__init__(runtime, "number", key)
         self._attr_translation_key = key
         self._warmup = key == "holiday_warmup_temperature"
+
+    @property
+    def _limits(self) -> Limits:
+        """Every room's thermostats'."""
+        return self.runtime.home_limits
 
     @property
     def available(self) -> bool:
@@ -183,6 +216,11 @@ class MouldProtectionTemperature(HomeEntity, _Temperature):
     def __init__(self, runtime: HeatingRuntime) -> None:
         """Set the entity ID."""
         super().__init__(runtime, "number", MOULD_PROTECTION_TEMPERATURE)
+
+    @property
+    def _limits(self) -> Limits:
+        """The thermostats' of the rooms the guard covers."""
+        return self.runtime.mould_limits
 
     @property
     def available(self) -> bool:

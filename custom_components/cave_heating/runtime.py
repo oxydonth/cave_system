@@ -90,6 +90,15 @@ from .insights import (
     key_of,
     windows_open,
 )
+from .limits import (
+    DEFAULT_LIMITS,
+    Combined,
+    Limits,
+    combine,
+    device_limits,
+    ranges_from_dict,
+    ranges_to_dict,
+)
 from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
@@ -189,6 +198,8 @@ HOME_EXTRA_DOMAINS: Final = {
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
 }
+# Work package 48: the state file's record of the range each thermostat reported last.
+THERMOSTAT_RANGES: Final = "thermostat_ranges"
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
 # What the Home Assistant phone app fires when a button of a notification is pressed (section
@@ -313,6 +324,10 @@ class RoomRuntime:
     humidity: float | None = None
     heating_action: bool | None = None  # None: no available thermostat reports what it does
     error: str | None = None  # the controller failed on this room in its last evaluation
+    # What the room's thermostats accept (``limits.py``), and whether their ranges have nothing in
+    # common, so that the widest of them stands for the room.
+    limits: Limits = DEFAULT_LIMITS
+    limits_conflict: bool = False
 
     @property
     def thermostats(self) -> Mapping[str, ThermostatConfig]:
@@ -463,6 +478,13 @@ class HeatingRuntime:
         )
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
+        # Work package 48: the range each thermostat reported last, kept across restarts, and
+        # what the home's settings may be set to: the away and holiday temperatures over every
+        # room, the mould protection's over the rooms the guard covers.
+        self._ranges: dict[str, Limits] = ranges_from_dict(stored.get(THERMOSTAT_RANGES))
+        self.home_limits: Limits = DEFAULT_LIMITS
+        self.mould_limits: Limits = DEFAULT_LIMITS
+        self._conflicts: set[str] = set()  # what an empty intersection was logged for
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -637,6 +659,11 @@ class HeatingRuntime:
         self._stored_rooms = {
             key: value for key, value in self._stored_rooms.items() if key in rooms
         }
+        # A thermostat the file no longer names is forgotten; one it still names keeps its range.
+        self._ranges = {
+            entity: limits for entity, limits in self._ranges.items() if entity in drivers
+        }
+        self._update_limits()
         self._log_file_differences()
 
         added = [room for room_id, room in rooms.items() if room_id not in old_rooms]
@@ -1280,9 +1307,10 @@ class HeatingRuntime:
                 state = self.hass.states.get(driver.entity_id)
                 if state is None and not self._started:
                     continue
-                driver.on_report(
-                    self._report(driver.entity_id, state), now, exists=state is not None
-                )
+                report = self._report(driver.entity_id, state)
+                if report is not None and state is not None:
+                    self._learn_range(driver.entity_id, state, report)
+                driver.on_report(report, now, exists=state is not None)
         for entity_id in self.config.presence:
             self._presence_role(entity_id)(self.hass.states.get(entity_id), now)
 
@@ -1303,8 +1331,11 @@ class HeatingRuntime:
         def role(state: State | None, now: datetime) -> None:
             if state is None and not self._started:
                 return
+            report = self._report(driver.entity_id, state)
+            if report is not None and state is not None:
+                self._learn_range(driver.entity_id, state, report)
             outcome = driver.on_report(
-                self._report(driver.entity_id, state),
+                report,
                 now,
                 exists=state is not None,
                 adopt=room.decision is not None and room.decision.heating,
@@ -1414,6 +1445,117 @@ class HeatingRuntime:
             action=str(action) if action is not None else None,
         )
 
+    def _learn_range(self, entity_id: str, state: State, report: Report) -> None:
+        """Keep what a thermostat accepts, as it reports it (work package 48)."""
+        attributes = state.attributes
+        limits = device_limits(
+            _float(attributes.get("min_temp")),
+            _float(attributes.get("max_temp")),
+            _float(attributes.get("target_temp_step")),
+            precision=report.step,
+        )
+        if limits is not None:
+            self._ranges[entity_id] = limits
+
+    # --- Work package 48: what the devices accept ------------------------------------------------
+
+    def _combined(self, key: str, ranges: list[Limits], what: str) -> Combined:
+        """Combine ``ranges``, and say once in the log when they have nothing in common."""
+        combined = combine(ranges)
+        if not combined.conflict:
+            self._conflicts.discard(key)
+        elif key not in self._conflicts:
+            self._conflicts.add(key)
+            limits = combined.limits
+            _LOGGER.warning(
+                "The ranges of %s have no temperature in common (%s); its settings use the "
+                "widest, %g to %g °C, and each thermostat is sent the nearest it accepts",
+                what,
+                ", ".join(f"{item.minimum:g} to {item.maximum:g} °C" for item in ranges),
+                limits.minimum,
+                limits.maximum,
+            )
+        return combined
+
+    def _update_limits(self) -> None:
+        """Each room's range from its thermostats' last reports, and the home's from the rooms;
+        then every setting brought into its range."""
+        for room in self.rooms.values():
+            known = [
+                self._ranges[trv.entity] for trv in room.config.trvs if trv.entity in self._ranges
+            ]
+            combined = self._combined(
+                f"room {room.config.id}", known, f"the thermostats of room {room.config.id}"
+            )
+            room.limits, room.limits_conflict = combined.limits, combined.conflict
+        rooms = list(self.rooms.values())
+        self.home_limits = self._combined(
+            "home", [room.limits for room in rooms], "the rooms (away and holiday)"
+        ).limits
+        guarded = [room.limits for room in rooms if room.config.mould_guarded]
+        self.mould_limits = (
+            self._combined("mould", guarded, "the rooms the mould guard covers").limits
+            if self.mould is not None
+            else DEFAULT_LIMITS
+        )
+        self._fit_settings()
+
+    @staticmethod
+    def _fit(what: str, value: float, limits: Limits) -> float:
+        """``value``, or the nearest accepted one, which is said once in the log."""
+        fitted = limits.fit(value)
+        if not same(fitted, value):
+            _LOGGER.info(
+                "%s was %g °C, which the thermostats do not accept (%g to %g °C in %g K steps); "
+                "it is now %g °C, the nearest they accept",
+                what,
+                value,
+                limits.minimum,
+                limits.maximum,
+                limits.step,
+                fitted,
+            )
+        return fitted
+
+    def _fit_settings(self) -> None:
+        """A stored or configured temperature outside what its devices accept becomes the
+        nearest they accept, as the thermostats themselves already clamp it (work package 48)."""
+        for room in self.rooms.values():
+            state, limits = room.state, room.limits
+            state.comfort = self._fit(f"Room {room.config.id}: comfort", state.comfort, limits)
+            state.eco = self._fit(f"Room {room.config.id}: eco", state.eco, limits)
+        self.away_temperature = self._fit(
+            "The away temperature", self.away_temperature, self.home_limits
+        )
+        if (holiday := self.holiday) is not None:
+            holiday.temperature = self._fit(
+                "The holiday temperature", holiday.temperature, self.home_limits
+            )
+            holiday.warmup_temperature = self._fit(
+                "The holiday's warm-up temperature", holiday.warmup_temperature, self.home_limits
+            )
+        if (guard := self.mould) is not None:
+            guard.protection_temperature = self._fit(
+                "The mould protection temperature", guard.protection_temperature, self.mould_limits
+            )
+
+    @staticmethod
+    def accepted(limits: Limits, value: float) -> float:
+        """A temperature set by hand or by a service: refused outside ``limits`` with the range
+        in the message, rounded to its step otherwise (work package 48)."""
+        if not math.isfinite(value) or not limits.accepts(value):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="temperature_out_of_range",
+                translation_placeholders={
+                    "temperature": f"{value:g}",
+                    "min": f"{limits.minimum:g}",
+                    "max": f"{limits.maximum:g}",
+                    "step": f"{limits.step:g}",
+                },
+            )
+        return limits.fit(value)
+
     # --- Evaluation ----------------------------------------------------------------------------
 
     @property
@@ -1457,7 +1599,7 @@ class HeatingRuntime:
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
         holiday = self._holiday_target(now)
-        return decide(
+        decision = decide(
             home_mode=self.home_mode,
             room=room.state,
             window_paused=room.windows.evaluate(now),
@@ -1469,6 +1611,9 @@ class HeatingRuntime:
             holiday=holiday,
             mould_floor=self._mould_floor(room, now),
         )
+        # What the room's thermostats accept: a boost or holiday temperature beyond it is shown as
+        # the nearest they accept, which is what they are sent (work package 48).
+        return replace(decision, target=room.limits.fit(decision.target))
 
     def _someone_home(self, now: datetime) -> bool:
         return someone_home(
@@ -1476,6 +1621,7 @@ class HeatingRuntime:
         )
 
     def _evaluate_once(self, now: datetime) -> None:
+        self._update_limits()
         try:
             self._step_outdoor(now)
         except Exception:  # the outdoor temperature must not stop the rooms
@@ -1869,9 +2015,9 @@ class HeatingRuntime:
             if key == "warmup_lead":
                 holiday.warmup_lead = timedelta(hours=value)
             elif key == "warmup_temperature":
-                holiday.warmup_temperature = value
+                holiday.warmup_temperature = self.accepted(self.home_limits, value)
             else:
-                holiday.temperature = value
+                holiday.temperature = self.accepted(self.home_limits, value)
 
         self._holiday_change(change)
 
@@ -2051,7 +2197,7 @@ class HeatingRuntime:
         """``number.cave_mould_protection_temperature`` (M9)."""
         if self.mould is None:
             return
-        self.mould.protection_temperature = value
+        self.mould.protection_temperature = self.accepted(self.mould_limits, value)
         self._evaluate()
 
     @callback
@@ -2362,7 +2508,7 @@ class HeatingRuntime:
             if report is not None and report.mode == report.heat_mode and report.target is not None:
                 target = report.target
             if report is None or not driver.matches():
-                target = round_target(target, TEMPERATURE_STEP, MIN_TEMPERATURE, MAX_TEMPERATURE)
+                target = room.limits.fit(target)
                 room.state.set_override(
                     now,
                     room.config.override_max,
@@ -2695,6 +2841,7 @@ class HeatingRuntime:
             },
             "rooms": rooms,
             "summer": self.summer.to_dict(),
+            THERMOSTAT_RANGES: ranges_to_dict(self._ranges),
         }
         if self.days is not None:
             data["summer_day"] = self.days.to_dict()
@@ -2874,7 +3021,7 @@ class HeatingRuntime:
         """A temperature set by hand in the UI: an override."""
         self.refuse_if_off(room)
         now = dt_util.utcnow()
-        target = round_target(temperature, TEMPERATURE_STEP, MIN_TEMPERATURE, MAX_TEMPERATURE)
+        target = self.accepted(room.limits, temperature)
         room.state.set_override(
             now,
             room.config.override_max,
@@ -2909,12 +3056,11 @@ class HeatingRuntime:
     def boost(
         self, room: RoomRuntime, duration: timedelta | None, temperature: float | None
     ) -> None:
-        """``cave_heating.boost``; a temperature is rounded to the room's 0.5 K step (5.2)."""
+        """``cave_heating.boost``; a temperature outside what the room's thermostats accept is
+        refused, and one within is rounded to their step (5.2)."""
         self.refuse_if_off(room)
         if temperature is not None:
-            temperature = round_target(
-                temperature, TEMPERATURE_STEP, MIN_TEMPERATURE, MAX_TEMPERATURE
-            )
+            temperature = self.accepted(room.limits, temperature)
         room.state.start_boost(
             dt_util.utcnow(),
             duration or room.config.boost_duration,
@@ -2941,6 +3087,7 @@ class HeatingRuntime:
     @callback
     def set_schedule_temperature(self, room: RoomRuntime, preset: Preset, value: float) -> None:
         """The comfort or eco number entity."""
+        value = self.accepted(room.limits, value)
         if preset is Preset.COMFORT:
             room.state.comfort = value
         else:
@@ -2971,7 +3118,7 @@ class HeatingRuntime:
     @callback
     def set_away_temperature(self, value: float) -> None:
         """``number.cave_away_temperature``."""
-        self.away_temperature = value
+        self.away_temperature = self.accepted(self.home_limits, value)
         self._evaluate()
 
     def driver_for_service(self, entity_id: str) -> ThermostatDriver:
@@ -3018,6 +3165,11 @@ class HeatingRuntime:
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
             "mould": stored.get(MOULD),
+            "limits": {
+                "home": self.home_limits.to_dict(),
+                "mould": self.mould_limits.to_dict(),
+                "thermostats": stored[THERMOSTAT_RANGES],
+            },
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
                 room_id: {
@@ -3030,6 +3182,9 @@ class HeatingRuntime:
                         "heating": room.decision.heating,
                     },
                     "state": stored["rooms"][room_id],
+                    "limits": room.limits.to_dict(),
+                    # The thermostats' ranges have nothing in common (work package 48).
+                    "limits_conflict": room.limits_conflict,
                     "temperature": room.temperature,
                     "temperature_from_sensor": room.sensor_fresh,
                     "settling": room.settle is not None,
