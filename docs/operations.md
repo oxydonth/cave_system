@@ -1200,25 +1200,27 @@ from the repository's root:
 gh run list -w server-rehearsal.yml -b <branch> --json headSha,event,conclusion  # <head before>
 git fetch origin
 git range-diff origin/main <head before> <head after>      # every commit: "="
-git diff --name-only $(git merge-base <head before> <head after>) origin/main \
-  | grep -Ev '^docs/|\.md$|^tests/' ; \
-  git diff --name-only $(git merge-base <head before> <head after>) origin/main \
-  -- tests/server tests/tools                               # both print nothing
+base=$(git merge-base <head before> <head after>)
+git log --no-renames --format= --name-only "$base"..origin/main | grep -Ev '^docs/|\.md$|^tests/'
+git log --no-renames --format= --name-only "$base"..origin/main -- tests/server tests/tools
+                                                           # the last two print nothing
 ```
 
-`<head before>` is the commit of a green run of the event `pull_request` with every part; a run on
-demand with `parts` does not count. `<head after>` is the pull request's head after the catch-up.
-The range diff shows that the pull request's own changes are the same; a conflict resolved in the
-catch-up changes a commit and so fails it. The other two show that, between the old base and the
-current `main`, `main` changed nothing but documents (`docs/`, Markdown files) and tests outside
-`tests/server/` and `tests/tools/`. That is an allowlist on purpose: the rehearsal runs much more
-than the paths that start it. It loads every integration under `custom_components/` in Home
-Assistant and validates and reloads the heating with `cave apply`, reads `compose.bluetooth.yaml`,
-`compose.sim.yaml` and `zigbee2mqtt/`, and applies a heating file from `tests/tools/golden/`. So a
-change from `main` to any of these, or to a file added later, needs the new run. The pull request's
-run tested `main` as it was when the run started; when `main` had moved before that, the range
-diff and the merge base still compare the right commits, because both commands only ever widen
-what has to be rehearsed again.
+`<head before>` is the commit of a green run of the event `pull_request`; a run on demand does not
+count. `<head after>` is the pull request's head after the catch-up. The range diff shows that the
+pull request's own changes are the same; a conflict resolved in the catch-up changes a commit and so
+fails it. The other two show that no commit on `main` since the old base touched anything but
+documents (`docs/`, Markdown files) and tests outside `tests/server/` and `tests/tools/`. They list
+every file any of those commits touched, without rename detection, so a file moved into `docs/` is
+still listed under its old path, and a file changed and changed back is listed too. That matters
+because the pull request's run tested `main` as it was at the push, which may be later than the old
+base; every file that differs between that `main` and the current one was touched by a commit in
+the range (`main` takes squash merges only, so there are no merge commits to miss). The list is an
+allowlist on purpose: the rehearsal runs much more than the paths that start it. It loads every
+integration under `custom_components/` in Home Assistant and validates and reloads the heating with
+`cave apply`, reads `compose.bluetooth.yaml`, `compose.sim.yaml` and `zigbee2mqtt/`, and applies a
+heating file from `tests/tools/golden/`. So a change from `main` to any of these, or to a file added
+later, needs the new run.
 
 The new run still starts and is not cancelled, and the push to `main` runs the rehearsal on the
 same code again: a release waits for that run to be green
