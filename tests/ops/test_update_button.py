@@ -799,6 +799,8 @@ def test_only_root_renews(ctx, renewal, fake_runner, monkeypatch):
 def test_a_reload_that_fails_is_a_warning_that_names_the_command(
     ctx, renewal, fake_runner, journal
 ):
+    """The file is the release's by then, so no later run reloads for it: the warning says that
+    systemd keeps the earlier schedule until it reloads its units (review O3)."""
     fake_runner.on(("systemctl", "daemon-reload"), rc=1, err="Failed to connect to bus")
 
     button.renew_quietly(ctx)
@@ -806,8 +808,31 @@ def test_a_reload_that_fails_is_a_warning_that_names_the_command(
     assert not fake_runner.matching("systemctl", "try-restart")
     assert len(journal) == 1
     assert "`systemctl daemon-reload` failed" in journal[0]
+    assert "systemd keeps running the earlier schedule until it reloads its units" in journal[0]
     assert button.PROVISION in journal[0]
+    assert "not renewed" not in journal[0]
     assert "`systemctl daemon-reload` failed" in ctx.err.getvalue()
+    released = (ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER).read_text()
+    user = button.service_user(ctx.paths)
+    expected = button.unit_text(released, user, ctx.paths.data)
+    assert (renewal / button.CHECK_TIMER).read_text() == expected
+
+
+def test_the_releases_timer_is_read_without_following_a_link(ctx, renewal, fake_runner, journal):
+    """Hardening from the review: a link in the checkout is not read as root."""
+    released = ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER
+    target = ctx.paths.root / "elsewhere.timer"
+    target.write_text(released.read_text())
+    released.unlink()
+    released.symlink_to(target)
+
+    button.renew_quietly(ctx)
+
+    assert (renewal / button.CHECK_TIMER).read_text() == button.EARLIER_UNITS[button.CHECK_TIMER][0]
+    assert not fake_runner.calls
+    assert len(journal) == 1
+    assert "were not renewed" in journal[0]
+    assert "not a regular file" in journal[0]
 
 
 def test_the_path_unit_names_the_state_directory_as_provisioning_writes_it(tmp_path):

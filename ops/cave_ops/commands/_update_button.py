@@ -467,19 +467,31 @@ def renew_units(ctx: Context) -> list[str]:
         installed = _installed_text(path)
         if installed is None or not is_earlier(unit, installed, user, ctx.paths.data):
             continue
-        released = (ctx.paths.root / UNIT_DIR / unit).read_text(encoding="utf-8")
-        records.write_atomic(path, unit_text(released, user, ctx.paths.data).encode(), 0o644)
+        released = _installed_text(ctx.paths.root / UNIT_DIR / unit)
+        if released is None:
+            raise OSError(f"this release's {UNIT_DIR / unit} is not a regular file it can read")
+        data = unit_text(released, user, ctx.paths.data).encode()
+        # Two root runs at once (a recovery and `sudo ./cave update`) each have their own file.
+        records.write_atomic(path, data, 0o644, writer=str(os.getpid()))
         renewed.append(unit)
     if not renewed:
         return []
+    names = ", ".join(renewed)
     reloaded = ctx.runner.run(["systemctl", "daemon-reload"], timeout=60.0)
     if not reloaded.ok:
-        raise CaveError("`systemctl daemon-reload` failed")
+        raise CaveError(
+            f"{names} renewed, but `systemctl daemon-reload` failed: systemd keeps running the "
+            "earlier schedule until it reloads its units (at the next boot, with `sudo systemctl "
+            f"daemon-reload`, or with `{PROVISION}`)"
+        )
     for unit in renewed:
         if unit.endswith(".timer"):
             restarted = ctx.runner.run(["systemctl", "try-restart", unit], timeout=60.0)
             if not restarted.ok:
-                raise CaveError(f"`systemctl try-restart {unit}` failed")
+                raise CaveError(
+                    f"{unit} renewed and systemd reloaded, but `systemctl try-restart {unit}` "
+                    f"failed: the timer starts afresh at the next boot, or with `{PROVISION}`"
+                )
     return renewed
 
 
@@ -492,6 +504,8 @@ def renew_quietly(ctx: Context) -> None:
         message = (
             f"The units of an earlier release were not renewed: {error}. They work as before; "
             f"`{PROVISION}` renews them."
+            if isinstance(error, OSError)
+            else f"{error}."
         )
         ctx.warn(message)
         ctx.journal(f"cave update: {message}")

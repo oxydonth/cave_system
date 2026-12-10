@@ -258,16 +258,7 @@ def test_the_release_check_timer_reaches_a_provisioned_server_with_the_update(
     server.release(NEW, files={f"scripts/systemd/{button.CHECK_TIMER}": timer})
     assert run_cave("update").code == 0  # not as root: it renews nothing
     assert server.checked_out() == NEW
-    installed = tmp_path / "system"
-    installed.mkdir()
-    [earlier] = button.EARLIER_UNITS[button.CHECK_TIMER]
-    (installed / button.CHECK_TIMER).write_text(earlier)
-    monkeypatch.setattr(button, "SYSTEM_UNITS", installed)
-    monkeypatch.setattr(button, "has_systemd", lambda: True)
-    monkeypatch.setattr(_server, "is_root", lambda: True)
-    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
-    fake_runner.on(("systemctl", "daemon-reload"))
-    fake_runner.on(("systemctl", "try-restart"))
+    installed = as_root_with_the_earlier_timer(monkeypatch, fake_runner, tmp_path)
     journal.clear()
 
     with Lock(ctx.paths.lock_file, "backup"):
@@ -278,6 +269,93 @@ def test_the_release_check_timer_reaches_a_provisioned_server_with_the_update(
     assert f"{button.CHECK_TIMER} renewed" in result.out
     assert f"cave update: {button.CHECK_TIMER} renewed" in "\n".join(journal)
     assert server.checked_out() == NEW
+
+
+EARLIER_TIMER = button.EARLIER_UNITS[button.CHECK_TIMER][0]
+
+
+def as_root_with_the_earlier_timer(monkeypatch, fake_runner, tmp_path):
+    """Root, with systemd, and the release check's timer of work package 34 installed."""
+    installed = tmp_path / "system"
+    installed.mkdir()
+    (installed / button.CHECK_TIMER).write_text(EARLIER_TIMER)
+    monkeypatch.setattr(button, "SYSTEM_UNITS", installed)
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
+    fake_runner.on(("systemctl", "daemon-reload"))
+    fake_runner.on(("systemctl", "try-restart"))
+    return installed
+
+
+class GitAsTheOwner:
+    """As root, Git runs through ``runuser -u <owner> --``; here everything is the owner's."""
+
+    def __init__(self, runner):
+        self.runner = runner
+
+    def run(self, args, **kwargs):
+        if list(args[:1]) == ["runuser"]:
+            args = args[4:]
+        return self.runner.run(args, **kwargs)
+
+
+def test_a_recovery_that_returns_to_the_release_before_leaves_its_timer_alone(
+    server, run_cave, ctx, monkeypatch, fake_runner, repo_root, tmp_path, killed
+):
+    """Review O1: the update that brings the new timer is killed after the switch. The recovery
+    runs the new release's code, but it may return to the release before, whose button would find
+    a renewed timer out of date. So no unit is renewed until the switch is settled."""
+    timer = (repo_root / "scripts/systemd" / button.CHECK_TIMER).read_text()
+    unit_path = f"scripts/systemd/{button.CHECK_TIMER}"
+    server.release(NEW, files={unit_path: EARLIER_TIMER})
+    assert run_cave("update").code == 0
+    server.release(NEWER, files={unit_path: timer})
+
+    def kill(release):
+        if release == NEWER:
+            raise killed
+
+    server.stack.before["up"] = kill
+    with pytest.raises(killed):
+        run_cave("update")
+    server.stack.before.clear()
+    assert server.checked_out() == NEWER
+    assert server.record()["switch"] is not None
+    installed = as_root_with_the_earlier_timer(monkeypatch, fake_runner, tmp_path)
+    ctx.runner = GitAsTheOwner(ctx.runner)
+    monkeypatch.setattr(_server.os, "lchown", lambda *_: None)
+    monkeypatch.setattr(_server.os, "chown", lambda *_: None)
+
+    result = run_cave("update", "--recover")
+
+    assert server.checked_out() == NEW
+    assert server.record()["switch"] is None
+    assert (installed / button.CHECK_TIMER).read_text() == EARLIER_TIMER
+    assert not fake_runner.matching("systemctl", "daemon-reload")
+    assert "renewed" not in result.out
+
+
+def test_a_restore_left_to_finish_holds_the_renewal_back_until_it_is_finished(
+    server, run_cave, ctx, monkeypatch, fake_runner, repo_root, tmp_path
+):
+    timer = (repo_root / "scripts/systemd" / button.CHECK_TIMER).read_text()
+    server.release(NEW, files={f"scripts/systemd/{button.CHECK_TIMER}": timer})
+    assert run_cave("update").code == 0
+    installed = as_root_with_the_earlier_timer(monkeypatch, fake_runner, tmp_path)
+    marker = _server.ops_dir(ctx) / _server.RESTORE_MARKER
+    marker.write_text("{}")
+
+    update.prepare_button(ctx)
+
+    assert (installed / button.CHECK_TIMER).read_text() == EARLIER_TIMER
+    assert not fake_runner.matching("systemctl", "daemon-reload")
+
+    marker.unlink()
+    update.prepare_button(ctx)
+
+    assert (installed / button.CHECK_TIMER).read_text() == timer
+    assert fake_runner.ran("systemctl", "daemon-reload")
 
 
 def leave_last_request(ctx, **fields):
@@ -757,16 +835,23 @@ def test_pressing_again_for_the_release_offered_after_a_stale_press_installs_at_
 
 
 def test_pressing_again_after_the_wait_for_the_lock_ran_out_installs_at_once(
-    server, run_cave, ctx, wall
+    server, run_cave, ctx, clock
 ):
+    """The press that waited counts, but its wait (``INSTALL_WAIT``, 30 minutes) is longer than
+    the 5 minutes between installs: the press after it is not too soon. The wall clock moves as
+    the wait does."""
+    start = time.time()
+    ctx.wall = lambda: start + clock.now
     server.release(NEW)
     fetched(server)
-    put_request(server, when=wall[0])
+    put_request(server, when=ctx.wall())
     with Lock(ctx.paths.lock_file, "apply"):
         assert run_cave("update", "--request").code == update.NOT_UPDATED
     assert status_file(server, button.LAST_REQUEST_FILE)["outcome"] == "not-updated"
-    wall[0] += 15
-    put_request(server, when=wall[0])
+    assert button.load_memory(ctx).install == start  # it counts
+    assert clock.now >= update.INSTALL_WAIT
+    clock.sleep(15)
+    put_request(server, when=ctx.wall())
 
     result = run_cave("update", "--request")
 

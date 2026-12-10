@@ -562,8 +562,13 @@ unit runs right after it is this release's, and renews it then. Until then the e
 as up to date: the button stays `ready`, and the check runs hourly by day as before. Nothing for
 you to run. A timer file changed by hand, or a link, is left as it is: `cave status` then says
 `Install button: NOT SET UP: cave-release-check.timer out of date`, and `sudo
-/opt/cave/scripts/provision-host.sh` installs the release's. A renewal that fails (`systemctl
-daemon-reload` refused) is a warning with that command and changes nothing else.
+/opt/cave/scripts/provision-host.sh` installs the release's. A run that finds an interrupted
+update or restore to finish renews nothing: its recovery may return to the release before, whose
+button would find the new file out of date; the first run after the recovery renews it. A renewal
+that fails is a warning and changes nothing else. If `systemctl daemon-reload` fails after the
+file was replaced, the warning says so: systemd keeps running the earlier schedule until it reloads
+its units (at the next boot, with `sudo systemctl daemon-reload`, or with `provision-host.sh`),
+and the button counts the file as the release's meanwhile.
 
 **Install.** Home Assistant writes the request for the release it shows and waits up to 60 seconds
 for the server to take it, and up to 150 seconds more while the server runs a check, which it
@@ -591,11 +596,11 @@ than once in 5 minutes: every install that goes on past the choice of the releas
 pulls its images, checks it and switches, or tries to, and each switch stops the stack for
 minutes. A press that ended with nothing changed does not count: when the newer release had
 appeared, or the release was installed already, failed or was withdrawn meanwhile (`Not updated:
-Home Assistant asked for …`), and when the wait for the lock ran out after 30 minutes. Such a run
-pulled nothing and touched nothing, so pressing Install for what the entry offers then works at
-once; the 5 minutes still count from the last install that did go on, and the journal says `the
-install request changed nothing and does not count for the 5 minutes between installs`. A failed
-fetch still counts. And a request for a release older than one the server has fetched and would
+Home Assistant asked for …`). Such a run pulled nothing and touched nothing, so pressing Install
+for what the entry offers then works at once; the 5 minutes still count from the last install that
+did go on, and the journal says `the install request changed nothing and does not count for the 5
+minutes between installs`. A press whose wait for the lock ran out does count, but it was accepted
+30 minutes before, so pressing again works at once too. A failed fetch still counts. And a request for a release older than one the server has fetched and would
 choose instead is refused when it is taken (`a newer release is offered now`), before it waits
 or fetches, so that a repeated request costs no more than one fetch for each release that
 appears.

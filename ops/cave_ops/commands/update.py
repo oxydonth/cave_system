@@ -29,9 +29,9 @@ Every run that holds the lock also writes the release file for Home Assistant (c
 4.6, ``_update_button``): when it starts, at each stage (``checking``, ``preparing``,
 ``switching``, ``starting``, ``rolling-back``) and at its end. A write that fails is a warning and
 changes nothing else. Run as root, every run first puts the two directories of section 4.6 right,
-renews the release check's timer when it is still an earlier release's (``--recover`` after the
-update that brings the new one included), and says, once per installed release, when the Install
-button is not set up.
+renews the release check's timer when it is still an earlier release's and no switch or restore is
+left to finish (``--recover`` after the update that brings the new one included), and says, once
+per installed release, when the Install button is not set up.
 
 Two modes serve Home Assistant:
 
@@ -129,11 +129,13 @@ INSTALL_WAIT = 1800.0
 UNCOUNTED = frozenset({"not-the-request"})
 """The outcomes of an install request's update that changed nothing and pulled nothing: the
 release was no longer the one to choose once the tags were fetched (a newer one, installed
-already, failed meanwhile or withdrawn). Such a request, like one whose wait for the lock ran out,
-does not count for ``INSTALL_SPACING``: pressing Install for the release offered now works at once.
-Every other outcome counts, a failed fetch included, so that a request repeated by a forged file
-fetches at most once every 5 minutes; one that changed nothing fetched once, for a release that had
-appeared, and ``judge_release`` refuses its release from then on without fetching."""
+already, failed meanwhile or withdrawn). Such a request does not count for ``INSTALL_SPACING``:
+pressing Install for the release offered now works at once. (One whose wait for the lock ran out
+needs nothing of the kind: ``INSTALL_WAIT`` is longer than the spacing, so it was accepted long
+enough ago.) Every other outcome counts, a failed fetch included, so that a request repeated by
+a forged file fetches at most once every 5 minutes; one that changed nothing fetched once, for a
+release that had appeared, and ``judge_release`` refuses its release from then on without
+fetching."""
 LOCK_POLL = 5.0
 REQUEST_RUN_WAIT = 2.0
 """Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
@@ -376,13 +378,26 @@ def end_interrupted_request(ctx: Context) -> None:
         ctx.warn(f"Whether the last request was interrupted could not be found out: {error}.")
 
 
+def _settled(ctx: Context) -> bool:
+    """No switch in flight and no restore to finish (``nothing_to_recover``), so the release
+    checked out is the one that stays. A unit renewed while a switch is unsettled would belong to
+    a release that the recovery may then leave for the one before, whose button finds the renewed
+    file out of date until ``provision-host.sh`` runs. The first run after the recovery renews it.
+    ``False`` when the record cannot be read: the renewal waits for a run that can."""
+    try:
+        return nothing_to_recover(ctx)
+    except Exception:  # the update reports an unreadable record itself
+        return False
+
+
 def prepare_button(ctx: Context) -> button.ButtonState:
     """Before a run's first write of the release file: as root, put the two directories right
     (concept section 4.6) and renew a unit file that an earlier release installed
     (``EARLIER_UNITS``); then find out whether the Install button is set up. Never raises: the
     update does not depend on the button."""
     button.make_directories(ctx)
-    button.renew_quietly(ctx)
+    if _settled(ctx):
+        button.renew_quietly(ctx)
     try:
         return button.button_state(ctx)
     except Exception as error:  # the update goes on, whatever this finds
@@ -684,7 +699,6 @@ class _RequestRun:
                     f"Not updated: {holder} held the lock for {INSTALL_WAIT / 60:.0f} minutes, so "
                     f"{release} was not installed. Nothing was changed; press Install again."
                 )
-                self.uncount(memory, counted)
                 ctx.warn(message)
                 notify(ctx, TITLE, message)
                 self.write(
