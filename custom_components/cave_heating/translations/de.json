@@ -48,6 +48,9 @@
     "button": {
       "resume_schedule": {
         "name": "Zeitplan fortsetzen"
+      },
+      "end_holiday": {
+        "name": "Urlaub beenden"
       }
     },
     "climate": {
@@ -79,7 +82,9 @@
               "room_off": "Raum aus",
               "summer": "Sommer",
               "window": "Fenster offen",
-              "preheat": "Vorheizen"
+              "preheat": "Vorheizen",
+              "holiday": "Urlaub",
+              "warmup": "Aufheizen"
             }
           }
         }
@@ -94,6 +99,15 @@
       },
       "eco_temperature": {
         "name": "Absenktemperatur"
+      },
+      "holiday_temperature": {
+        "name": "Urlaubstemperatur"
+      },
+      "holiday_warmup_temperature": {
+        "name": "Aufheiztemperatur"
+      },
+      "holiday_warmup_lead": {
+        "name": "Aufheizvorlauf"
       }
     },
     "select": {
@@ -138,7 +152,9 @@
           "room_off": "Raum aus",
           "summer": "Sommer",
           "window": "Fenster offen",
-          "preheat": "Vorheizen"
+          "preheat": "Vorheizen",
+          "holiday": "Urlaub",
+          "warmup": "Aufheizen"
         },
         "state_attributes": {
           "week": {
@@ -269,6 +285,36 @@
             "name": "Aufheizvorgänge"
           }
         }
+      },
+      "holiday": {
+        "name": "Urlaub",
+        "state": {
+          "off": "Aus",
+          "planned": "Geplant",
+          "holiday": "Urlaub",
+          "warmup": "Aufheizen"
+        },
+        "state_attributes": {
+          "source": {
+            "name": "Quelle",
+            "state": {
+              "dashboard": "Dashboard",
+              "calendar": "Kalender"
+            }
+          },
+          "start": {
+            "name": "Beginn"
+          },
+          "end": {
+            "name": "Ende"
+          },
+          "warmup_from": {
+            "name": "Aufheizen ab"
+          },
+          "warmup_until": {
+            "name": "Aufheizen bis"
+          }
+        }
       }
     },
     "switch": {
@@ -282,10 +328,39 @@
             "name": "Räume"
           }
         }
+      },
+      "holiday": {
+        "name": "Urlaub"
+      },
+      "holiday_warmup": {
+        "name": "Aufheizen vor der Rückkehr"
+      }
+    },
+    "datetime": {
+      "holiday_start": {
+        "name": "Urlaubsbeginn"
+      },
+      "holiday_end": {
+        "name": "Urlaubsende"
       }
     }
   },
   "exceptions": {
+    "holiday_dates_missing": {
+      "message": "Setze Beginn und Ende des Urlaubs, bevor du den Urlaub einschaltest."
+    },
+    "holiday_end_before_start": {
+      "message": "Das Ende des Urlaubs ({end}) muss nach seinem Beginn ({start}) liegen."
+    },
+    "holiday_none_in_effect": {
+      "message": "Gerade gilt kein Urlaub, also gibt es keinen zu beenden."
+    },
+    "holiday_not_configured": {
+      "message": "Der Urlaubsmodus ist nicht eingerichtet. Ergänze holiday in cave/heating.yaml und führe ./cave apply aus."
+    },
+    "holiday_over": {
+      "message": "Dieser Urlaub ist vorbei: Er endete {end}. Setze zuerst neue Daten."
+    },
     "no_room": {
       "message": "Das Ziel enthält kein Raumthermostat von Cave Heating. Wähle ein Raumthermostat (climate.cave_ gefolgt von der Raum-ID) oder das Gerät oder den Bereich eines Raums."
     },
@@ -332,6 +407,10 @@
     "unresponsive": {
       "title": "{room}: {entity} antwortet nicht",
       "description": "Das Thermostat {entity} in {room} hat seine Befehle auch nach Wiederholungen nicht bestätigt. Es wird regelmäßig erneut versucht. Prüfe Batterie und Verbindung."
+    },
+    "missing_calendar": {
+      "title": "Urlaubskalender {entity} existiert nicht",
+      "description": "heating.yaml nennt {entity} als Urlaubskalender, aber Home Assistant kennt diese Entität nicht. Schon daraus gelesene Urlaube gelten weiter, und der Urlaub vom Dashboard funktioniert wie bisher; neue oder geänderte Termine werden nicht gesehen. Lege den Kalender an oder korrigiere cave/heating.yaml und führe ./cave apply aus."
     }
   },
   "services": {

@@ -146,6 +146,8 @@ async def test_room_thermostat_contract(hass: HomeAssistant, home: FakeHome) -> 
         "window",
         "boost",
         "override",
+        "holiday",
+        "warmup",
         "away",
         "preheat",
         "comfort",
