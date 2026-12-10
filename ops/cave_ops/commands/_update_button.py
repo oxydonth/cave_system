@@ -392,6 +392,130 @@ def unit_text(text: str, user: str, data: Path) -> str:
     return "".join(lines)
 
 
+SYSTEM_UNITS = Path("/etc/systemd/system")
+"""Where ``provision-host.sh`` installs the units."""
+
+EARLIER_UNITS: dict[str, tuple[str, ...]] = {
+    CHECK_TIMER: (
+        '# Installed and enabled by scripts/provision-host.sh. See docs/operations.md, "The '
+        "Install button\n"
+        '# in Home Assistant".\n'
+        "[Unit]\n"
+        "Description=cave_system: look for a new release every hour from 06:00 to 23:00\n"
+        "\n"
+        "[Timer]\n"
+        "# By day, away from the backup (02:30) and the nightly update (03:30), whatever "
+        "CAVE_AUTO_UPDATE\n"
+        "# says: it installs nothing. A run missed while the server was off is not made up.\n"
+        "OnCalendar=*-*-* 06..23:00:00\n"
+        "RandomizedDelaySec=5min\n"
+        "Persistent=false\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n",
+    ),
+}
+"""Unit files of earlier releases, as the release had them, that a run of ``cave update`` as root
+replaces with this release's own (``renew_units``): the release check's hourly timer of work
+package 34, which work package 44 changed to every 15 minutes. Until then ``button_state`` counts
+such a file as up to date: it works as before, only less often."""
+
+RENEW_LIMIT = 64 * 1024
+"""Bytes of an installed unit file read to compare it: a unit file is a few hundred."""
+
+
+def is_earlier(unit: str, installed: str, user: str, data: Path) -> bool:
+    """Whether ``installed`` is ``unit`` exactly as ``provision-host.sh`` installed it from an
+    earlier release (``EARLIER_UNITS``)."""
+    return any(installed == unit_text(text, user, data) for text in EARLIER_UNITS.get(unit, ()))
+
+
+def _installed_text(path: Path) -> str | None:
+    """The text of the regular file ``path``, read without following a link; ``None`` when it is
+    missing, a link, not a regular file, too large or not UTF-8."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = os.read(fd, RENEW_LIMIT + 1)
+    finally:
+        os.close(fd)
+    if len(data) > RENEW_LIMIT:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def renew_units(ctx: Context) -> list[str]:
+    """As root, with systemd: replace each unit file in ``SYSTEM_UNITS`` that is exactly one an
+    earlier release installed (``EARLIER_UNITS``) with this release's, as ``provision-host.sh``
+    writes it, then reload systemd and restart a renewed timer that runs, so that its new schedule
+    counts at once. So a changed schedule reaches a server with its update, without provisioning.
+    Any other file (changed by hand, a link, missing) is left as it is, and ``button_state`` says
+    what it says of it. Returns the units renewed; raises ``OSError`` or ``CaveError``."""
+    if not _server.is_root() or not has_systemd():
+        return []
+    user = service_user(ctx.paths)
+    renewed: list[str] = []
+    for unit in EARLIER_UNITS:
+        path = SYSTEM_UNITS / unit
+        installed = _installed_text(path)
+        if installed is None or not is_earlier(unit, installed, user, ctx.paths.data):
+            continue
+        released = _installed_text(ctx.paths.root / UNIT_DIR / unit)
+        if released is None:
+            raise OSError(f"this release's {UNIT_DIR / unit} is not a regular file it can read")
+        data = unit_text(released, user, ctx.paths.data).encode()
+        # Two root runs at once (a recovery and `sudo ./cave update`) each have their own file.
+        records.write_atomic(path, data, 0o644, writer=str(os.getpid()))
+        renewed.append(unit)
+    if not renewed:
+        return []
+    names = ", ".join(renewed)
+    reloaded = ctx.runner.run(["systemctl", "daemon-reload"], timeout=60.0)
+    if not reloaded.ok:
+        raise CaveError(
+            f"{names} renewed, but `systemctl daemon-reload` failed: systemd keeps running the "
+            "earlier schedule until it reloads its units (at the next boot, with `sudo systemctl "
+            f"daemon-reload`, or with `{PROVISION}`)"
+        )
+    for unit in renewed:
+        if unit.endswith(".timer"):
+            restarted = ctx.runner.run(["systemctl", "try-restart", unit], timeout=60.0)
+            if not restarted.ok:
+                raise CaveError(
+                    f"{unit} renewed and systemd reloaded, but `systemctl try-restart {unit}` "
+                    f"failed: the timer starts afresh at the next boot, or with `{PROVISION}`"
+                )
+    return renewed
+
+
+def renew_quietly(ctx: Context) -> None:
+    """``renew_units``, saying what it renewed in the output and the journal; what goes wrong is a
+    warning and changes nothing else: no command depends on it."""
+    try:
+        renewed = renew_units(ctx)
+    except (OSError, CaveError) as error:
+        message = (
+            f"The units of an earlier release were not renewed: {error}. They work as before; "
+            f"`{PROVISION}` renews them."
+            if isinstance(error, OSError)
+            else f"{error}."
+        )
+        ctx.warn(message)
+        ctx.journal(f"cave update: {message}")
+        return
+    for unit in renewed:
+        message = f"{unit} renewed: systemd now runs it as this release's {UNIT_DIR / unit} says."
+        ctx.say(message)
+        ctx.journal(f"cave update: {message}")
+
+
 def _unit_properties(ctx: Context, unit: str) -> dict[str, str]:
     result = ctx.runner.run(
         [
@@ -444,7 +568,11 @@ def button_state(ctx: Context) -> ButtonState:
         except (OSError, ValueError):
             outdated.append(unit)
             continue
-        if not found.get("FragmentPath") or installed != unit_text(released, user, ctx.paths.data):
+        current = installed == unit_text(released, user, ctx.paths.data)
+        # An earlier release's file works, only differently: the next root run renews it.
+        if not found.get("FragmentPath") or not (
+            current or is_earlier(unit, installed, user, ctx.paths.data)
+        ):
             outdated.append(unit)
     if outdated:
         return ButtonState("outdated", tuple(outdated))
@@ -508,6 +636,37 @@ def _note(subject: str) -> str:
     return plain[:NOTE_LENGTH]
 
 
+def release_notes(log: str, between: set[str], latest: str) -> list[str]:
+    """The notes of an offer from ``git log --first-parent --format=%D%x00%s`` over the installed
+    release to ``latest``, newest first: each subject after the release that brought it, the
+    oldest of ``between`` (the releases on main newer than the installed one, up to ``latest``)
+    whose tag is on its commit or on a newer one of the span, ``vYYYY.MM.DD.N: subject``, at most
+    ``NOTE_LENGTH`` characters. At most ``NOTES_MAX``: beyond that the last note counts the
+    earlier subjects and names the releases they came in, so that every release in between is
+    named."""
+    entries: list[tuple[str, str]] = []
+    release = latest
+    for line in log.splitlines():
+        decoration, _, subject = line.partition("\0")
+        tags = [
+            name.removeprefix("tag: ")
+            for name in decoration.split(", ")
+            if name.startswith("tag: ") and name.removeprefix("tag: ") in between
+        ]
+        found = _releases.releases(tags)
+        if found:
+            release = found[0].tag
+        if subject.strip():
+            entries.append((release, subject))
+    notes = [_note(f"{release}: {subject}") for release, subject in entries]
+    if len(notes) <= NOTES_MAX:
+        return notes
+    rest = entries[NOTES_MAX - 1 :]
+    newest, oldest = rest[0][0], rest[-1][0]
+    releases = newest if newest == oldest else f"{oldest} to {newest}"
+    return [*notes[: NOTES_MAX - 1], _note(f"and {len(rest)} earlier changes, in {releases}")]
+
+
 @dataclass
 class Offer:
     """What is installed and what an Install would install (concept section 4.6, release file)."""
@@ -545,9 +704,17 @@ def offer(
     )
     if latest is not None and latest != installed:
         span = f"{installed.tag}..{latest.tag}" if installed else latest.tag
-        subjects = git(ctx, "log", "--first-parent", "--format=%s", f"-n{NOTES_MAX}", span)
+        subjects = git(
+            ctx,
+            "log",
+            "--first-parent",
+            f"--decorate-refs=refs/tags/{_releases.TAG_PATTERN}",
+            "--format=%D%x00%s",
+            span,
+        )
         if subjects.ok:
-            found.notes = [_note(line) for line in subjects.stdout.splitlines() if line.strip()]
+            between = {version.tag for version in newer if version <= latest}
+            found.notes = release_notes(subjects.stdout, between, latest.tag)
     origin = git(ctx, "remote", "get-url", "origin")
     if origin.ok:
         found.notes_url = release_url(origin.stdout, found.latest)

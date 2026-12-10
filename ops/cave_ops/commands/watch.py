@@ -7,7 +7,7 @@ nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
 1. Reads who holds the lock of concept section 4.5, without taking it (``held_by``): while a
    command is at work (an update switching, a restore, a backup), the stack may be stopped on
    purpose, so the watch says nothing and skips the run. The count of an incident it saw before
-   goes on: a holder of a moment (the hourly release check) delays an alert by the one run it
+   goes on: a holder of a moment (a release check) delays an alert by the one run it
    skipped, not by another fifteen minutes. It never takes the lock, so a nightly update that
    starts at the same moment is not refused because of it.
 2. Decides whether there is an incident: an update that was interrupted, a restore that stopped

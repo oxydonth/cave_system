@@ -515,7 +515,22 @@ def test_release_notes_are_plain_text() -> None:
     notes = ["Fix *bold* [link](x) <b>", "y" * 200]
     text = model.release_notes(release(notes=notes))
     assert text is not None
-    first, second = text.split("\n")
+    heading, blank, first, second = text.split("\n")
+    assert heading == f"What {LATEST} brings, since the installed {INSTALLED}, newest first:"
+    assert blank == ""
     assert first == r"- Fix \*bold\* \[link\]\(x\) \<b\>"
     assert second == "- " + "y" * 120
     assert model.release_notes(release(notes=[])) is None
+
+
+def test_the_notes_name_the_release_they_belong_to_from_the_same_reading() -> None:
+    """Home Assistant's dialog keeps the notes it fetched when it opened: their first line says
+    which offer they are, so that notes that are no longer the offer's say so themselves."""
+    text = model.release_notes(release(latest="v2026.12.04.1", notes=["v2026.12.04.1: x"]))
+    assert text is not None
+    assert text.splitlines()[0] == (
+        f"What v2026.12.04.1 brings, since the installed {INSTALLED}, newest first:"
+    )
+    without = model.release_notes(release(installed=None, notes=["x"]))
+    assert without is not None
+    assert without.splitlines()[0] == f"What {LATEST} brings, newest first:"

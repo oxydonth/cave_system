@@ -214,7 +214,7 @@ Now the second run of the script, this time from the checkout. It finds the unit
 (each with a few minutes of random delay), the recovery of an interrupted update at every
 boot, and the watch every five minutes, which alerts you when the stack is down once you set
 `CAVE_ALERT_URL` (step 6) and does nothing until then. It also installs the two parts of the
-Install button in Home Assistant: the release check every hour from 06:00 to 23:00, which tells
+Install button in Home Assistant: the release check every 15 minutes, day and night, which tells
 Home Assistant what an update would install and installs nothing, and the path unit
 `cave-update-request.path`, which takes the requests Home Assistant leaves
 ([operations.md](operations.md#the-install-button-in-home-assistant)). The watch and the release

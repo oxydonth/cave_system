@@ -4,6 +4,7 @@ is set up, and the lock's patience with the release check."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -631,6 +632,207 @@ def test_an_error_while_asking_systemd_is_never_ready(ctx, systemd, fake_runner)
     fake_runner.on(("systemctl", "show"), rc=1, err="Failed to connect to bus")
 
     assert button.button_state(ctx) == button.ButtonState("missing", button.UNITS)
+
+
+# ------------------------------------------------------------------------- the release notes
+def _log(*commits):
+    """``git log --first-parent --format=%D%x00%s`` over ``commits``: (tags, subject), newest
+    first."""
+    return "".join(
+        f"{', '.join(f'tag: {tag}' for tag in tags)}\0{subject}\n" for tags, subject in commits
+    )
+
+
+def test_each_note_names_the_release_that_brought_it():
+    log = _log(
+        (["v2026.12.10.1"], "WP40: dashboard rework (#113)"),
+        (["v2026.12.09.3", "not-a-release"], "Fix: releases wait (#114)"),
+        ([], "A change released with v2026.12.09.3"),
+        (["v2026.12.09.2", "v2026.12.09.1"], "Two tags on one commit: the older brought it"),
+        (["v2026.12.08.1"], "A tag on a side branch is no release in between"),
+    )
+    between = {"v2026.12.10.1", "v2026.12.09.3", "v2026.12.09.2", "v2026.12.09.1"}
+
+    notes = button.release_notes(log, between, "v2026.12.10.1")
+
+    assert notes == [
+        "v2026.12.10.1: WP40: dashboard rework (#113)",
+        "v2026.12.09.3: Fix: releases wait (#114)",
+        "v2026.12.09.3: A change released with v2026.12.09.3",
+        "v2026.12.09.1: Two tags on one commit: the older brought it",
+        "v2026.12.09.1: A tag on a side branch is no release in between",
+    ]
+
+
+def test_beyond_thirty_notes_the_last_counts_the_rest_and_names_their_releases():
+    commits = [([f"v2026.12.{day:02d}.1"], f"change {day}") for day in range(31, 0, -1)]
+    commits.insert(1, ([], "x" * 300))
+    between = {tags[0] for tags, _ in commits if tags}
+
+    notes = button.release_notes(_log(*commits), between, "v2026.12.31.1")
+
+    assert len(notes) == button.NOTES_MAX
+    assert notes[0] == "v2026.12.31.1: change 31"
+    assert notes[1] == f"v2026.12.31.1: {'x' * 300}"[: button.NOTE_LENGTH]
+    assert notes[-2] == "v2026.12.04.1: change 4"
+    assert notes[-1] == "and 3 earlier changes, in v2026.12.01.1 to v2026.12.03.1"
+    one = [*commits[:-2], ([], "another change of v2026.12.03.1")]
+    assert len(one) == button.NOTES_MAX + 1  # the least that is cut: two changes
+    notes = button.release_notes(_log(*one), between, "v2026.12.31.1")
+    assert notes[-1] == "and 2 earlier changes, in v2026.12.03.1"
+    assert len(button.release_notes(_log(*commits[:-2]), between, "v2026.12.31.1")) == 30
+
+
+# --------------------------------------------- an earlier release's unit, renewed by an update
+EARLIER_TIMER_SHA256 = "533dad3a91e02481f2ab91a1f9a87a6a92010d367317f58861ee6e3f44632afd"
+"""``scripts/systemd/cave-release-check.timer`` as work package 34 released it, from commit d5345e4
+until work package 44 (``git show d5345e4:scripts/systemd/cave-release-check.timer``): the file
+that provisioned servers have. A change to the copy in ``EARLIER_UNITS`` would leave theirs."""
+
+
+@pytest.fixture
+def renewal(ctx, systemd, monkeypatch):
+    """As root, with an earlier release's timer installed and this release's in the checkout."""
+    _, installed = systemd
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    monkeypatch.setattr(button, "SYSTEM_UNITS", installed)
+    [earlier] = button.EARLIER_UNITS[button.CHECK_TIMER]
+    (installed / button.CHECK_TIMER).write_text(earlier)
+    return installed
+
+
+def test_the_earlier_timer_is_the_one_provisioned_servers_have():
+    [earlier] = button.EARLIER_UNITS[button.CHECK_TIMER]
+
+    assert hashlib.sha256(earlier.encode()).hexdigest() == EARLIER_TIMER_SHA256
+    assert list(button.EARLIER_UNITS) == [button.CHECK_TIMER]
+
+
+def test_an_earlier_releases_timer_counts_as_up_to_date_until_it_is_renewed(ctx, renewal):
+    """It works, only less often: the button stays ready, and nobody is told to provision."""
+    assert button.button_state(ctx) == button.ButtonState("ready")
+
+
+def test_a_root_run_renews_an_earlier_releases_timer_and_reloads_systemd(
+    ctx, renewal, fake_runner, journal
+):
+    fake_runner.on(("systemctl", "daemon-reload"))
+    fake_runner.on(("systemctl", "try-restart"))
+    released = (ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER).read_text()
+
+    button.renew_quietly(ctx)
+
+    timer = renewal / button.CHECK_TIMER
+    # As provision-host.sh writes it: the service user's name and the state directory put in.
+    assert timer.read_text() == button.unit_text(
+        released, button.service_user(ctx.paths), ctx.paths.data
+    )
+    assert timer.read_text() != released
+    assert stat.S_IMODE(timer.stat().st_mode) == 0o644
+    reloads = [call.args for call in fake_runner.calls if call.args[1] != "show"]
+    assert reloads == [
+        ("systemctl", "daemon-reload"),
+        ("systemctl", "try-restart", button.CHECK_TIMER),
+    ]
+    assert journal == [
+        f"cave update: {button.CHECK_TIMER} renewed: systemd now runs it as this release's "
+        f"scripts/systemd/{button.CHECK_TIMER} says."
+    ]
+    assert button.button_state(ctx) == button.ButtonState("ready")
+    fake_runner.calls.clear()
+    button.renew_quietly(ctx)  # nothing left to renew
+    assert not [call for call in fake_runner.calls if call.args[1] != "show"]
+
+
+def _changed_by_hand(installed, ctx):
+    (installed / button.CHECK_TIMER).write_text("[Timer]\nOnCalendar=daily\n")
+
+
+def _the_releases_own(installed, ctx):
+    released = ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER
+    (installed / button.CHECK_TIMER).write_text(released.read_text())
+
+
+def _a_link(installed, ctx):
+    target = installed.parent / "elsewhere.timer"
+    target.write_text((installed / button.CHECK_TIMER).read_text())
+    (installed / button.CHECK_TIMER).unlink()
+    (installed / button.CHECK_TIMER).symlink_to(target)
+
+
+def _missing(installed, ctx):
+    (installed / button.CHECK_TIMER).unlink()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_changed_by_hand, _the_releases_own, _a_link, _missing],
+    ids=["changed-by-hand", "the-releases-own", "a-link", "missing"],
+)
+def test_any_other_timer_is_left_as_it_is(ctx, renewal, fake_runner, journal, change):
+    change(renewal, ctx)
+    before = os.readlink(renewal / button.CHECK_TIMER) if change is _a_link else None
+    text = (renewal / button.CHECK_TIMER).read_text() if change is not _missing else None
+
+    button.renew_quietly(ctx)
+
+    assert not fake_runner.calls
+    assert journal == []
+    if change is _missing:
+        assert not os.path.lexists(renewal / button.CHECK_TIMER)
+    else:
+        assert (renewal / button.CHECK_TIMER).read_text() == text
+    if before is not None:
+        assert os.readlink(renewal / button.CHECK_TIMER) == before
+
+
+def test_only_root_renews(ctx, renewal, fake_runner, monkeypatch):
+    monkeypatch.setattr(_server, "is_root", lambda: False)
+    [earlier] = button.EARLIER_UNITS[button.CHECK_TIMER]
+
+    button.renew_quietly(ctx)
+
+    assert (renewal / button.CHECK_TIMER).read_text() == earlier
+    assert not fake_runner.calls
+
+
+def test_a_reload_that_fails_is_a_warning_that_names_the_command(
+    ctx, renewal, fake_runner, journal
+):
+    """The file is the release's by then, so no later run reloads for it: the warning says that
+    systemd keeps the earlier schedule until it reloads its units (review O3)."""
+    fake_runner.on(("systemctl", "daemon-reload"), rc=1, err="Failed to connect to bus")
+
+    button.renew_quietly(ctx)
+
+    assert not fake_runner.matching("systemctl", "try-restart")
+    assert len(journal) == 1
+    assert "`systemctl daemon-reload` failed" in journal[0]
+    assert "systemd keeps running the earlier schedule until it reloads its units" in journal[0]
+    assert button.PROVISION in journal[0]
+    assert "not renewed" not in journal[0]
+    assert "`systemctl daemon-reload` failed" in ctx.err.getvalue()
+    released = (ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER).read_text()
+    user = button.service_user(ctx.paths)
+    expected = button.unit_text(released, user, ctx.paths.data)
+    assert (renewal / button.CHECK_TIMER).read_text() == expected
+
+
+def test_the_releases_timer_is_read_without_following_a_link(ctx, renewal, fake_runner, journal):
+    """Hardening from the review: a link in the checkout is not read as root."""
+    released = ctx.paths.root / button.UNIT_DIR / button.CHECK_TIMER
+    target = ctx.paths.root / "elsewhere.timer"
+    target.write_text(released.read_text())
+    released.unlink()
+    released.symlink_to(target)
+
+    button.renew_quietly(ctx)
+
+    assert (renewal / button.CHECK_TIMER).read_text() == button.EARLIER_UNITS[button.CHECK_TIMER][0]
+    assert not fake_runner.calls
+    assert len(journal) == 1
+    assert "were not renewed" in journal[0]
+    assert "not a regular file" in journal[0]
 
 
 def test_the_path_unit_names_the_state_directory_as_provisioning_writes_it(tmp_path):

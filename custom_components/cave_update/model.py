@@ -542,10 +542,15 @@ def next_check(files: Files, memory: Memory) -> datetime | None:
 
 
 def release_notes(release: Release | None) -> str | None:
-    """The notes as a list, as plain text: whatever Markdown would read is escaped."""
+    """The notes as a list, as plain text: whatever Markdown would read is escaped. The first line
+    names the release they belong to and the installed one, both from the same reading of the
+    release file as the notes: Home Assistant's dialog fetches the notes once, when it opens, and
+    keeps them while the offer changes, so notes that are not the offer's say so themselves."""
     if release is None or not release.notes:
         return None
-    return "\n".join(f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes)
+    since = f", since the installed {release.installed}" if release.installed else ""
+    heading = _plain(f"What {release.latest} brings{since}, newest first:")
+    return "\n".join([heading, "", *(f"- {_plain(note[:NOTE_LIMIT])}" for note in release.notes)])
 
 
 def _plain(text: str) -> str:

@@ -29,7 +29,9 @@ Every run that holds the lock also writes the release file for Home Assistant (c
 4.6, ``_update_button``): when it starts, at each stage (``checking``, ``preparing``,
 ``switching``, ``starting``, ``rolling-back``) and at its end. A write that fails is a warning and
 changes nothing else. Run as root, every run first puts the two directories of section 4.6 right,
-and says, once per installed release, when the Install button is not set up.
+renews the release check's timer when it is still an earlier release's and no switch or restore is
+left to finish (``--recover`` after the update that brings the new one included), and says, once
+per installed release, when the Install button is not set up.
 
 Two modes serve Home Assistant:
 
@@ -124,6 +126,16 @@ CHECK_LIMIT = 90
 CHECKED, CHECK_FAILED, CHECK_BUSY, CHECK_UNFINISHED = 0, 1, 75, 76
 INSTALL_WAIT = 1800.0
 """How long an install requested from Home Assistant waits for the lock."""
+UNCOUNTED = frozenset({"not-the-request"})
+"""The outcomes of an install request's update that changed nothing and pulled nothing: the
+release was no longer the one to choose once the tags were fetched (a newer one, installed
+already, failed meanwhile or withdrawn). Such a request does not count for ``INSTALL_SPACING``:
+pressing Install for the release offered now works at once. (One whose wait for the lock ran out
+needs nothing of the kind: ``INSTALL_WAIT`` is longer than the spacing, so it was accepted long
+enough ago.) Every other outcome counts, a failed fetch included, so that a request repeated by
+a forged file fetches at most once every 5 minutes; one that changed nothing fetched once, for a
+release that had appeared, and ``judge_release`` refuses its release from then on without
+fetching."""
 LOCK_POLL = 5.0
 REQUEST_RUN_WAIT = 2.0
 """Seconds a request run tries for ``request-run.lock``: ``--recover`` holds it for an instant."""
@@ -366,11 +378,26 @@ def end_interrupted_request(ctx: Context) -> None:
         ctx.warn(f"Whether the last request was interrupted could not be found out: {error}.")
 
 
+def _settled(ctx: Context) -> bool:
+    """No switch in flight and no restore to finish (``nothing_to_recover``), so the release
+    checked out is the one that stays. A unit renewed while a switch is unsettled would belong to
+    a release that the recovery may then leave for the one before, whose button finds the renewed
+    file out of date until ``provision-host.sh`` runs. The first run after the recovery renews it.
+    ``False`` when the record cannot be read: the renewal waits for a run that can."""
+    try:
+        return nothing_to_recover(ctx)
+    except Exception:  # the update reports an unreadable record itself
+        return False
+
+
 def prepare_button(ctx: Context) -> button.ButtonState:
     """Before a run's first write of the release file: as root, put the two directories right
-    (concept section 4.6); then find out whether the Install button is set up. Never raises: the
+    (concept section 4.6) and renew a unit file that an earlier release installed
+    (``EARLIER_UNITS``); then find out whether the Install button is set up. Never raises: the
     update does not depend on the button."""
     button.make_directories(ctx)
+    if _settled(ctx):
+        button.renew_quietly(ctx)
     try:
         return button.button_state(ctx)
     except Exception as error:  # the update goes on, whatever this finds
@@ -659,6 +686,7 @@ class _RequestRun:
         requested release if it is the one an update would choose now."""
         ctx = self.ctx
         release = str(request.release)
+        counted = memory.install
         memory.install = ctx.wall()
         self.remember(memory)
         self.write(outcome="accepted", message=f"Accepted: installing {release}.")
@@ -701,6 +729,8 @@ class _RequestRun:
             finally:
                 update.tell(None)
             tell_about_button(ctx, found, update.offered)
+            if update.outcome in UNCOUNTED:
+                self.uncount(memory, counted)
             message = update.message
             if not update.judged:
                 message += (
@@ -717,12 +747,24 @@ class _RequestRun:
         finally:
             lock.release()
 
+    def uncount(self, memory: button.Memory, counted: float | None) -> None:
+        """The install ended with nothing changed (``UNCOUNTED``): it does not count for the
+        spacing of installs, which goes back to the last install that did."""
+        memory.install = counted
+        self.remember(memory)
+        self.ctx.journal(
+            f"{TITLE}: the install request changed nothing and does not count for the "
+            f"{button.INSTALL_SPACING / 60:.0f} minutes between installs"
+        )
+
 
 def judge_release(ctx: Context, request: button.Request) -> None:
     """The last rules of a request to install, when it is taken: its release is compared with the
     releases this server has listed (no fetch, no lock), and one that is not newer than the
     installed release, failed before, or is not a release on main is refused (concept section 4.6,
-    step 5). Whether it is still the one to choose is decided once the lock is held."""
+    step 5), and so is one older than a release listed here that an update would choose instead (a
+    fetch since the button was shown brought it). Whether it is still the one to choose after the
+    fetch is decided once the lock is held."""
     release = str(request.release)
     known = {"id": request.id, "kind": request.kind, "release": request.release}
     record = state.load(ctx)
@@ -745,6 +787,10 @@ def judge_release(ctx: Context, request: button.Request) -> None:
         ) from None
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
+    # The release itself has not failed, so there is a choice.
+    chosen = next(tag for tag in listed if tag not in record.failed)
+    if release != chosen:
+        raise button.Refused("a newer release is offered now", **known)
 
 
 def request_outcome(update: _Update, status: int) -> str:
@@ -1009,7 +1055,8 @@ class _Update:
             )
         return (
             f"{head} a newer release, {chosen}, has appeared since the button was shown. Nothing "
-            f"was changed; Home Assistant offers {chosen} now: press Install again."
+            f"was changed; Home Assistant offers {chosen} now: open its entry again to read its "
+            "release notes, and press Install again."
         )
 
     # ---------------------------------------------------------------- before anything is touched
