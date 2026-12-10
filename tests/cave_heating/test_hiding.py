@@ -280,7 +280,7 @@ async def test_removing_the_entry_shows_what_cave_hid_and_forgets_it(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     await two_thermostats(home)
-    entry = await home.start(two_rooms())
+    entry = await home.start(config(*two_rooms()["rooms"], room("hall", "climate.not_paired_yet")))
     await written(home, freezer)
     assert STORE in hass_storage
 
@@ -291,9 +291,20 @@ async def test_removing_the_entry_shows_what_cave_hid_and_forgets_it(
     await written(home, freezer)
     assert STORE not in hass_storage
 
-    # No longer listening: a thermostat that appears now stays visible.
-    await home.thermostat("climate.new_trv", integration=FRITZ, unique_id="ain-new")
-    assert hidden_by(hass, "climate.new_trv") is None
+    # The file named it, but the entry is gone: paired now, it stays visible.
+    await home.thermostat("climate.not_paired_yet", integration=FRITZ, unique_id="ain-new")
+    assert hidden_by(hass, "climate.not_paired_yet") is None
+
+
+async def test_a_thermostat_the_user_took_over_after_cave_hid_it_stays_hidden_when_it_leaves(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    """Shown and hidden again by the user, it is the user's: leaving the file shows nothing."""
+    await two_thermostats(home)
+    await home.start(two_rooms())
+    set_hidden(hass, "climate.living_trv", USER)
+    await home.reload(config(room("bedroom", "climate.bed_trv")))
+    assert hidden_by(hass, "climate.living_trv") is USER
 
 
 async def test_a_renamed_thermostat_is_shown_again_and_its_new_name_is_new(

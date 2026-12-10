@@ -69,7 +69,6 @@ async def async_get_hider(hass: HomeAssistant, domain: str) -> Hider:
 async def async_unhide_all(hass: HomeAssistant, domain: str) -> None:
     """The config entry is removed: un-hide what ``domain`` hid, and forget it."""
     hider = await async_get_hider(hass, domain)
-    hider.stop()
     hider.sync(())
     await hider.async_remove_records()
 
