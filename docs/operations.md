@@ -26,6 +26,9 @@ Find the start of the message in the left column.
 | `Not updated: Home Assistant asked for v…, but …` | Install was pressed in Home Assistant, but the release it showed is no longer the one the server would install: installed already, failed before, or a newer release has appeared since ([The Install button](#the-install-button-in-home-assistant)). | Unchanged. | Press Install again for the release the entry offers now. |
 | `Not updated: … held the lock for 30 minutes, so v… was not installed` | Install was pressed while a long backup or restore ran. | Unchanged. | Press Install again. |
 | `… The request for v… was not carried out and is not tried again: press Install again.` | An install from Home Assistant found an interrupted update or an unfinished restore, finished that first (the rest of the message), and did not install. | As the rest of the message says. | Press Install again. |
+| `The heating dashboard was not regenerated with v… (…)` (once per release; every run that tries again says it in the journal) | After an install, or at a later run that found the dashboard not to be the installed release's ([How an update works](#how-an-update-works), step 5), the release's dashboard generator could not make it from the applied copies; the parenthesis has its message, or why it could not run. The install itself stands. After an install from Home Assistant the last request's message ends with the same sentence. | The release runs; Home Assistant shows the dashboard file as it was, which may lack what the release changes in it. The heating is not affected. | `sudo -u cave ./cave apply` on the server, which regenerates it and shows the generator's message if it fails again (fix what it names in `cave/heating.yaml`, then apply). Otherwise every following update run, and the recovery after it, tries again by itself. |
+| `The heating dashboard was regenerated with v…` / `The heating dashboard is already the one v… makes` (journal and output only) | After an install, or at a recovery or a run that found nothing to install, the dashboard was made with the checked-out release's generator: changed, or found right and left untouched. | Fine. | Nothing. |
+| `The regeneration of the heating dashboard was interrupted` (journal and output only) | Ctrl-C or `systemctl stop` while the dashboard was made. The install, if one was made, stands. | The dashboard file is the old one or the new one, never half of one. | Nothing; the recovery after the run, or the next run, makes it. |
 | `The Install button in Home Assistant is not set up: …` (once per installed release; every run says it in the journal) | The units of the Install button are missing, not enabled, failed or out of date, or its directories are not right. The nightly update and `sudo ./cave update` work as before. | Fine. | `sudo /opt/cave/scripts/provision-host.sh` ([The Install button](#the-install-button-in-home-assistant)). |
 | `Backup cave-backup-… written` | The nightly backup worked. | Fine. | Nothing. |
 | `Up to date` (journal only, no notification) | There was no newer release. | Fine. | Nothing. |
@@ -274,6 +277,29 @@ share (concept section 4.5):
    ignored during the way back, because interrupting it would leave the stack stopped. If the
    way back could not finish (the snapshot is not back, or nothing runs), the update stays
    recorded as in flight and the way back is tried again by the next run.
+5. **After an install,** once it is recorded: the new release's dashboard generator makes the
+   heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
+   copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
+   an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml` and
+   `cooling.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
+   and applies nothing. The file is replaced in one step, and left untouched when it comes out
+   the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
+   dashboard file by itself the next time the page is opened. If the generator fails, the release
+   stays installed (exit status 0), the dashboard stays as it was, and one notification says so
+   ([below](#a-notification-arrived-what-now)); the heating is never affected.
+
+The dashboard is the update's to keep right in one more way: `cave update --recover` (after every
+run of the update units, and at boot) and a run that finds nothing to install make it again when
+it is not the one the checked-out release makes from the applied copies. That covers a
+regeneration that was cut off or failed (tried at every such run, notified once per release), a
+release installed by a version of `cave update` without step 5 (the first release with it is
+installed by the one before; its recovery right after makes the dashboard), a dashboard put back
+by a restore, and one edited by hand or gone. The recovery takes the lock for this only when it
+is free, and otherwise leaves it to the next run. What it has done is recorded in
+`/var/lib/cave/.cave/ops/dashboard.json` (the release whose generator made the file and the
+file's checksum), which no snapshot and no backup contains. A rollback needs none of this: the
+snapshot it puts back holds the dashboard from before the update, and step 5 runs only once the
+install is recorded, after which nothing rolls back.
 
 At the end of every run except `--recover`, still holding the lock, the update removes the
 images of releases that are no longer needed: see [Old images](#old-images).
@@ -672,7 +698,8 @@ stops for any reason, or any later `cave update`. `sudo ./cave update --recover`
 | Before stopping the stack | No update in flight (only a temporary export, removed) | Nothing special; a normal update. |
 | While stopping, or while copying the snapshot | Stack stopped or stopping; a snapshot `….partial`; checkout and state unchanged | Removes the partial snapshot, starts the previous release, waits for healthy. The release is not marked as failed. |
 | After the snapshot: during the checkout, before or after starting the new release | Stack stopped or running the new release; the checkout possibly half changed, with Git's lock file left behind; a complete snapshot | The full rollback: stop, put back the snapshot, remove Git's stale lock files, check out exactly the previous release (a file the new release added is removed only if its content is the release's own; anything else, such as a file of yours at that path, is left in place and named in the message), start, wait. The release is marked as failed (an update that died during the switch is suspect); `--force` tries it again. |
-| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching" | Rolls back, as above. Conservative: an update is only done once it is recorded. |
+| In the instant after the new release became healthy, before the result was recorded | The new release running, the record still saying "switching" | Rolls back, as above. Conservative: an update is only done once it is recorded. The snapshot brings back the dashboard from before; the new release's generator had not run. |
+| After the result was recorded, before or while the dashboard was made (step 5) | The new release running and recorded as installed; the dashboard file the old one or the new one, never half of one (it is replaced in one step) | Makes the dashboard with the new release's generator, without stopping anything; a file that is right already is left untouched. A `systemctl stop` or Ctrl-C there ends only that step, and the run ends as installed. |
 | While rolling back (also half-way through putting the snapshot back) | State possibly half replaced | Rolls back again: entries the snapshot still holds are moved into place, those already moved stay. Safe to repeat until it completes. |
 | A way back that could not finish | The update still recorded as in flight | Tries the way back again. |
 

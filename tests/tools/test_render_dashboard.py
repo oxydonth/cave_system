@@ -743,6 +743,45 @@ def test_the_dashboard_is_written_to_the_given_file(tmp_path: Path) -> None:
     assert list(output.parent.iterdir()) == [output]
 
 
+def test_a_dashboard_that_is_already_right_is_not_written_again(tmp_path: Path) -> None:
+    """Home Assistant reads a YAML dashboard again when its file is newer and then reloads it in
+    every open browser: the same bytes are not written again, the file keeps its time and inode."""
+    output = tmp_path / "dashboards" / "heating.yaml"
+    source = GOLDEN / "demo_home" / "heating.yaml"
+    assert main([str(source), str(output)]) == 0
+    os.utime(output, (1_000_000_000, 1_000_000_000))
+    before = output.stat()
+
+    assert main([str(source), str(output)]) == 0
+
+    after = output.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert list(output.parent.iterdir()) == [output]
+
+
+@pytest.mark.parametrize(
+    ("previous", "mode"),
+    [("an older dashboard\n", 0o644), (None, 0o600)],
+    ids=["other bytes", "same bytes, other mode"],
+)
+def test_a_dashboard_that_differs_is_replaced(
+    tmp_path: Path, previous: str | None, mode: int
+) -> None:
+    """Other bytes, or the same bytes with a mode the container user cannot read, are replaced."""
+    output = tmp_path / "heating.yaml"
+    source = GOLDEN / "demo_home" / "heating.yaml"
+    expected = (GOLDEN / "demo_home" / "dashboard.yaml").read_text()
+    output.write_text(expected if previous is None else previous)
+    output.chmod(mode)
+    os.utime(output, (1_000_000_000, 1_000_000_000))
+
+    assert main([str(source), str(output)]) == 0
+
+    assert output.read_text() == expected
+    assert output.stat().st_mode & 0o777 == 0o644
+    assert output.stat().st_mtime > 1_000_000_000
+
+
 def test_the_dashboard_can_go_to_standard_output(capsys: pytest.CaptureFixture[str]) -> None:
     """`-` as the output prints it, for a look without writing anything."""
     assert main([str(GOLDEN / "no_rooms" / "heating.yaml"), "-"]) == 0

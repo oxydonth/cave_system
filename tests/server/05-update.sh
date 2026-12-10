@@ -40,14 +40,37 @@ previous_release() {
   vm "sudo python3 -c 'import json; print(json.load(open(\"/var/lib/cave/.cave/ops/update.json\"))[\"previous\"][\"release\"])'"
 }
 
+# The first lines of the heating dashboard: release 2's generator begins it with
+# "# Rehearsal release 2." (releases.sh).
+dashboard_head() {
+  vm 'sudo head -n 3 /var/lib/cave/homeassistant/dashboards/heating.yaml'
+}
+
+# The release the update's record says made the dashboard (docs/operations.md, step 5).
+dashboard_made_by() {
+  vm "sudo python3 -c 'import json; print(json.load(open(\"/var/lib/cave/.cave/ops/dashboard.json\"))[\"commit\"])'"
+}
+
+commit_of() {
+  vm "sudo -u cave git -C /opt/cave rev-parse $1^{commit}"
+}
+
 alerts_before=$(alert_count)
 step "publish release 2: main moves on, the release job tags it" publish_release_2
 check "cave status, before the update, does not know release 2 yet (it does not fetch)" \
   lacks "$(recall tag2)" cave status
+check "the dashboard is the one release 1 made (apply, part install)" \
+  lacks '^# Rehearsal release 2\.$' dashboard_head
 step "start cave-update.service, as its timer does" run_the_nightly_update
 check "the unit ran and exited 0" equals "success 0" unit_outcome cave-update.service
 check "the journal says: Installed release 2 (was release 1)" \
   contains "^Installed $(recall tag2) \(was $(recall tag1)\); the stack is healthy\." update_journal
+check "the dashboard is release 2's: the update made it with release 2's generator" \
+  contains '^# Rehearsal release 2\.$' dashboard_head
+check "the journal says the dashboard was regenerated with release 2" \
+  contains "^The heating dashboard was regenerated with $(recall tag2)\.\$" update_journal
+check "the update's record names release 2 as the dashboard's maker" \
+  equals "$(commit_of "$(recall tag2)")" dashboard_made_by
 check "the recovery after the run (ExecStopPost) found nothing to recover" \
   contains '^No interrupted update: nothing to recover\.$' update_journal
 check "the fetch as the service user, started by root, left no message about /root (6.1)" \

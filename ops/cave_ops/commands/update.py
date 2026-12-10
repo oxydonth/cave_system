@@ -15,6 +15,10 @@ Concept section 9, in this order, holding the lock of section 4.5:
    healthy.
 4. **On failure:** stop, put back the snapshot and the previous release, start, wait for healthy.
    If even that is not healthy, the previous release is left running and the message says so.
+5. **After an install,** once it is recorded: the new release's generator makes the heating
+   dashboard from the applied copies (``_update_dashboard``). That changes no outcome; a failure
+   is notified once per release. ``--recover`` and a run that finds nothing to install make a
+   dashboard that is owed (a regeneration cut off or failed, a restore).
 
 Every step that changes something is announced in ``CAVE_DATA/.cave/ops/update.json`` first, so
 that a run after a kill or a power cut (``cave update --recover``, which systemd runs at boot and
@@ -77,6 +81,7 @@ from ..records import clear_stopped, stopped
 from ..runner import Result
 from . import _images, _releases, _server
 from . import _update_button as button
+from . import _update_dashboard as dashboard
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -272,18 +277,29 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         # Without the lock, as the request service does before it takes a request.
         found = prepare_button(ctx)
         end_interrupted_request(ctx)
+    dashboard_only = False
     if args.recover and nothing_to_recover(ctx):
         # Without waiting for the lock: after every run of the update units (ExecStopPost) a
         # backup may hold it for an hour, and the unit would wait with it.
-        ctx.say("No interrupted update: nothing to recover.")
-        return OK
+        if dashboard.owed(ctx) is None:
+            ctx.say("No interrupted update: nothing to recover.")
+            return OK
+        # Only the heating dashboard is owed (_update_dashboard): it takes the lock if it is
+        # free, and is left for the next run if not.
+        dashboard_only = True
     lock = ctx.lock("update")
     try:
-        if args.recover:
+        if args.recover and not dashboard_only:
             _wait_for_lock(ctx, lock)
         else:
             lock.acquire()
     except LockBusy as busy:
+        if dashboard_only:
+            ctx.say(
+                "No interrupted update: nothing to recover. The heating dashboard is owed, and is "
+                f"left for the next run: {busy}."
+            )
+            return OK
         message = f"Not updated: {busy}. Nothing was changed."
         ctx.warn(message)
         notify(ctx, TITLE, message)
@@ -878,6 +894,7 @@ class _Update:
         if record.switch is not None:
             return self.finish_interrupted()
         if args.recover:
+            self.refresh_dashboard()
             ctx.say("No interrupted update: nothing to recover.")
             return OK
         if args.auto and auto_updates_off(ctx.env):
@@ -919,7 +936,8 @@ class _Update:
                 return self.not_updated(self.target, "not-the-request", other)
         if not newer:
             return self.no_op(
-                f"Up to date: {installed or 'no release'} is installed, there is no newer release."
+                f"Up to date: {installed or 'no release'} is installed, there is no newer release.",
+                make_dashboard=True,
             )
         newest = newer[0]
         # The newest release that has not failed before: one that failed is skipped, but a release
@@ -938,7 +956,8 @@ class _Update:
         if chosen is None:
             return self.no_op(
                 f"{said} and {'is' if len(skipped) == 1 else 'are'} skipped until a newer release "
-                "appears or `sudo ./cave update --force` is run."
+                "appears or `sudo ./cave update --force` is run.",
+                make_dashboard=True,
             )
         if skipped:
             ctx.say(f"{said}: skipped. {chosen} is the newest release that has not failed.")
@@ -1290,13 +1309,17 @@ class _Update:
 
         record.failed.pop(tag, None)
         record.previous = {"release": from_label, "commit": from_commit}
-        return self.conclude(
+        status = self.conclude(
             tag,
             "installed",
             OK,
             f"Installed {tag} (was {from_label}); the stack is healthy. The snapshot of the state "
             f"from before the update is kept as {switch.snapshot}.",
         )
+        # Only now that the install is recorded: a rollback, which puts back the snapshot with
+        # the dashboard from before, can no longer follow.
+        self.refresh_dashboard(tag)
+        return status
 
     def do_switch(self, switch: state.Switch) -> str | None:
         """Stop, snapshot, check out, start, wait. ``None`` on success, else what went wrong;
@@ -1661,14 +1684,26 @@ class _Update:
             self.record.failed[tag] = {"time": state.now(), "reason": message}
         return self.conclude(tag, outcome, NOT_UPDATED, message)
 
-    def no_op(self, message: str) -> int:
-        """Nothing to do: the journal and the record, but no notification (docs/operations.md)."""
+    def no_op(self, message: str, make_dashboard: bool = False) -> int:
+        """Nothing to do: the journal and the record, but no notification (docs/operations.md).
+        ``make_dashboard``: a run that found nothing to install makes an owed heating dashboard."""
         self.record.last_check = {"time": state.now(), "message": message}
         state.save(self.ctx, self.record)
         self.outcome, self.message = "no-op", message
         self.ctx.say(message)
         self.ctx.journal(f"{TITLE}: {message}")
+        if make_dashboard:
+            self.refresh_dashboard()
         return OK
+
+    def refresh_dashboard(self, release: str | None = None) -> None:
+        """Regenerate the heating dashboard if it is owed (``_update_dashboard``), with the
+        checked-out release's generator, from the applied copies; never the edited files. Only
+        with no update in flight and no restore unfinished. Its failure is added to the message
+        (which the Install button's last request shows) and changes no outcome."""
+        note = dashboard.refresh(self.ctx, TITLE, release)
+        if note is not None:
+            self.message = f"{self.message} {note}".strip()
 
     # ---------------------------------------------------------------------------------- helpers
     def clean_leftovers(self) -> None:
