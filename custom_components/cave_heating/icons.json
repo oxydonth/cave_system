@@ -7,6 +7,47 @@
           "on": "mdi:window-open-variant"
         }
       }
+    },
+    "switch": {
+      "holiday": {
+        "default": "mdi:bag-suitcase"
+      },
+      "holiday_warmup": {
+        "default": "mdi:radiator"
+      }
+    },
+    "datetime": {
+      "holiday_start": {
+        "default": "mdi:calendar-start"
+      },
+      "holiday_end": {
+        "default": "mdi:calendar-end"
+      }
+    },
+    "number": {
+      "holiday_temperature": {
+        "default": "mdi:thermometer-low"
+      },
+      "holiday_warmup_temperature": {
+        "default": "mdi:thermometer-high"
+      },
+      "holiday_warmup_lead": {
+        "default": "mdi:timer-sand"
+      }
+    },
+    "button": {
+      "end_holiday": {
+        "default": "mdi:home-import-outline"
+      }
+    },
+    "sensor": {
+      "holiday": {
+        "default": "mdi:bag-suitcase",
+        "state": {
+          "off": "mdi:bag-suitcase-outline",
+          "warmup": "mdi:radiator"
+        }
+      }
     }
   }
 }

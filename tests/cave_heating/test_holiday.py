@@ -1,0 +1,623 @@
+"""Unit tests of holiday.py and of rows 4a and 4b of the decision table: rules H1 to H10 of
+concept section 5.11.
+
+No Home Assistant here: every function takes the time as an argument, and the tests move it,
+also backwards and in jumps. Every date is synthetic.
+"""
+
+from __future__ import annotations
+
+import ast
+import itertools
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.cave_heating import holiday as holiday_module
+from custom_components.cave_heating.holiday import (
+    DEFAULT_TEMPERATURE,
+    DEFAULT_WAIT,
+    DEFAULT_WARMUP_LEAD,
+    DEFAULT_WARMUP_TEMPERATURE,
+    FORGET_AFTER,
+    Holiday,
+    HolidayConfig,
+    Phase,
+    Refused,
+    Source,
+    Span,
+    calendar_spans,
+    moment,
+)
+from custom_components.cave_heating.logic import (
+    Boost,
+    HolidayTarget,
+    HomeMode,
+    Override,
+    Preset,
+    Reason,
+    RoomMode,
+    RoomState,
+    decide,
+)
+
+ZONE = ZoneInfo("Europe/Berlin")
+START = datetime(2030, 1, 10, 9, 0, tzinfo=ZONE)
+END = datetime(2030, 1, 20, 15, 0, tzinfo=ZONE)
+WARMUP_FROM = END - DEFAULT_WARMUP_LEAD  # 08:00 on 20 January
+OVER = END + timedelta(hours=2)
+MIN = timedelta(minutes=1)
+COMFORT, ECO, AWAY, BOOST_T = 21.0, 17.5, 16.0, 25.0
+HOLIDAY = HolidayTarget(DEFAULT_TEMPERATURE, warmup=False)
+WARMUP = HolidayTarget(DEFAULT_WARMUP_TEMPERATURE, warmup=True)
+
+
+def _armed(wait_after_end: timedelta = DEFAULT_WAIT) -> Holiday:
+    """The dashboard's holiday from START to END, switched on well before it."""
+    holiday = Holiday(HolidayConfig(wait_after_end=wait_after_end), ZONE)
+    holiday.set_start(START)
+    holiday.set_end(END)
+    holiday.arm(True, START - timedelta(days=3))
+    return holiday
+
+
+def _calendar(*spans: Span) -> Holiday:
+    holiday = Holiday(HolidayConfig(calendar="calendar.holidays"), ZONE)
+    holiday.spans = spans
+    return holiday
+
+
+def test_module_imports_nothing_from_home_assistant() -> None:
+    """The holiday's rules are a pure module, as logic.py is."""
+    tree = ast.parse(Path(holiday_module.__file__).read_text())
+    imported = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    imported += [
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    ]
+    assert not [module for module in imported if module.startswith("homeassistant")]
+
+
+# --- Rows 4a and 4b of the decision table (section 5.3) ---------------------------------------
+
+
+def _room(hand: Boost | Override | None = None, mode: RoomMode = RoomMode.HEAT) -> RoomState:
+    return RoomState(comfort=COMFORT, eco=ECO, mode=mode, hand=hand)
+
+
+def _decide(
+    holiday: HolidayTarget | None,
+    *,
+    home_mode: HomeMode = HomeMode.AUTO,
+    room: RoomState | None = None,
+    window: bool = False,
+    away: bool = False,
+    schedule: bool = True,
+    preheat: bool = False,
+) -> tuple[float, Preset, Reason, bool]:
+    decision = decide(
+        home_mode=home_mode,
+        room=room or _room(),
+        window_paused=window,
+        away=away or home_mode is HomeMode.AWAY,
+        schedule_is_on=schedule,
+        away_temperature=AWAY,
+        preheat=preheat,
+        holiday=holiday,
+    )
+    return decision.target, decision.preset, decision.reason, decision.heating
+
+
+@pytest.mark.parametrize(
+    ("away", "schedule", "preheat"), list(itertools.product([False, True], repeat=3))
+)
+def test_row_4a_the_holiday_wins_over_presence_the_schedule_and_the_preheat(
+    away: bool, schedule: bool, preheat: bool
+) -> None:
+    """H2: every room at the holiday temperature, shown as the preset away."""
+    found = _decide(HOLIDAY, away=away, schedule=schedule, preheat=preheat)
+    assert found == (8.0, Preset.AWAY, Reason.HOLIDAY, True)
+
+
+@pytest.mark.parametrize(
+    ("away", "schedule", "home_mode"),
+    list(itertools.product([False, True], [False, True], [HomeMode.AUTO, HomeMode.AWAY])),
+)
+def test_row_4b_the_warmup_heats_also_while_nobody_is_home(
+    away: bool, schedule: bool, home_mode: HomeMode
+) -> None:
+    """H3: the warm-up's temperature, shown as the preset boost, whatever presence says, also
+    with the home mode away set by hand."""
+    found = _decide(WARMUP, away=away, schedule=schedule, home_mode=home_mode)
+    assert found == (26.0, Preset.BOOST, Reason.WARMUP, True)
+
+
+@pytest.mark.parametrize("target", [HOLIDAY, WARMUP])
+def test_rows_1_to_3_keep_their_meaning_during_a_holiday(target: HolidayTarget) -> None:
+    """H2: the home mode off (by hand or by the summer mode), a room switched off and a window
+    pause still turn the radiators off; the target is the holiday's, to return to."""
+    summer = _decide(target, home_mode=HomeMode.OFF)
+    room_off = _decide(target, room=_room(mode=RoomMode.OFF))
+    window = _decide(target, window=True)
+    assert summer == (target.temperature, summer[1], Reason.SUMMER, False)
+    assert room_off == (target.temperature, room_off[1], Reason.ROOM_OFF, False)
+    assert window == (target.temperature, window[1], Reason.WINDOW, False)
+
+
+@pytest.mark.parametrize("target", [HOLIDAY, WARMUP])
+def test_a_boost_or_a_hand_change_wins_over_the_holiday_until_it_ends(
+    target: HolidayTarget,
+) -> None:
+    """H2: row 4 stays above rows 4a and 4b: whoever is in the flat and turns a thermostat gets
+    the warmth, for the boost's time or until the override ends."""
+    t0 = datetime(2030, 1, 15, 12, 0, tzinfo=ZONE)
+    boost = _decide(target, room=_room(Boost(BOOST_T, t0 + MIN)))
+    override = _decide(target, room=_room(Override(t0 + MIN, target=23.0)))
+    assert boost == (BOOST_T, Preset.BOOST, Reason.BOOST, True)
+    assert override == (23.0, Preset.NONE, Reason.OVERRIDE, True)
+
+
+HANDS = {"none": None, "boost": Boost(BOOST_T, START), "override": Override(START, target=23.0)}
+TARGETS = {"none": None, "holiday": HOLIDAY, "warmup": WARMUP}
+
+
+@pytest.mark.parametrize(
+    ("home_mode", "room_mode", "window", "hand", "away", "schedule", "preheat", "holiday"),
+    list(
+        itertools.product(
+            list(HomeMode),
+            list(RoomMode),
+            [False, True],
+            list(HANDS),
+            [False, True],
+            [False, True],
+            [False, True],
+            list(TARGETS),
+        )
+    ),
+)
+def test_first_matching_row_wins_in_every_combination_with_a_holiday(
+    home_mode: HomeMode,
+    room_mode: RoomMode,
+    window: bool,
+    hand: str,
+    away: bool,
+    schedule: bool,
+    preheat: bool,
+    holiday: str,
+) -> None:
+    """Every combination of the table's conditions, against the table as section 5.3 writes it
+    with rows 4a and 4b between rows 4 and 5."""
+    target, _, reason, heating = _decide(
+        TARGETS[holiday],
+        home_mode=home_mode,
+        room=_room(HANDS[hand], mode=room_mode),
+        window=window,
+        away=away,
+        schedule=schedule,
+        preheat=preheat,
+    )
+    if hand == "boost":
+        expected = (BOOST_T, Reason.BOOST)
+    elif hand == "override":
+        expected = (23.0, Reason.OVERRIDE)
+    elif holiday == "holiday":
+        expected = (8.0, Reason.HOLIDAY)
+    elif holiday == "warmup":
+        expected = (26.0, Reason.WARMUP)
+    elif home_mode is HomeMode.AWAY or away:
+        expected = (AWAY, Reason.AWAY)
+    elif preheat:
+        expected = (COMFORT, Reason.PREHEAT)
+    elif schedule:
+        expected = (COMFORT, Reason.COMFORT)
+    else:
+        expected = (ECO, Reason.ECO)
+    if home_mode is HomeMode.OFF:
+        expected, on = (expected[0], Reason.SUMMER), False
+    elif room_mode is RoomMode.OFF:
+        expected, on = (expected[0], Reason.ROOM_OFF), False
+    elif window:
+        expected, on = (expected[0], Reason.WINDOW), False
+    else:
+        on = True
+    assert (target, reason, heating) == (*expected, on)
+
+
+# --- The phases (H2, H3) ----------------------------------------------------------------------
+
+
+def test_the_phases_of_a_holiday_follow_from_the_time_alone() -> None:
+    """Planned before the start, the holiday from it, the warm-up from the end less the lead
+    (7 h at first) to the end plus wait_after_end (2 h at first), then over."""
+    holiday = _armed()
+    moments = {
+        START - MIN: Phase.PLANNED,
+        START: Phase.HOLIDAY,
+        WARMUP_FROM - MIN: Phase.HOLIDAY,
+        WARMUP_FROM: Phase.WARMUP,
+        END: Phase.WARMUP,
+        OVER - MIN: Phase.WARMUP,
+        OVER: Phase.OFF,
+    }
+    for now, phase in moments.items():
+        assert holiday.phase_of(Span(START, END), now) is phase, now
+    assert holiday.target(START - MIN) is None
+    assert holiday.target(START) == HOLIDAY
+    assert holiday.target(WARMUP_FROM) == WARMUP
+    assert holiday.target(OVER) is None
+
+
+def test_without_the_warmup_the_holiday_temperature_holds_until_the_end() -> None:
+    holiday = _armed()
+    holiday.warmup = False
+    assert holiday.target(END - MIN) == HOLIDAY
+    assert holiday.target(END) is None
+    assert holiday.warmup_from(Span(START, END)) is None
+    assert holiday.over_at(Span(START, END)) == END
+
+
+def test_a_lead_longer_than_the_holiday_warms_up_from_its_start() -> None:
+    holiday = _armed()
+    holiday.warmup_lead = timedelta(hours=48)
+    short = Span(START, START + timedelta(hours=5))
+    assert holiday.warmup_from(short) == START
+    assert holiday.phase_of(short, START) is Phase.WARMUP
+
+
+def test_the_numbers_set_on_the_dashboard_are_the_targets() -> None:
+    holiday = _armed()
+    holiday.temperature, holiday.warmup_temperature = 10.0, 23.5
+    holiday.warmup_lead = timedelta(hours=2)
+    assert holiday.target(END - timedelta(hours=2) - MIN) == HolidayTarget(10.0, warmup=False)
+    assert holiday.target(END - timedelta(hours=2)) == HolidayTarget(23.5, warmup=True)
+
+
+def test_wait_after_end_sets_when_the_warmup_gives_up() -> None:
+    holiday = _armed(wait_after_end=timedelta(0))
+    assert holiday.target(END - MIN) == WARMUP
+    assert holiday.target(END) is None
+
+
+def test_the_next_deadline_is_each_phase_change() -> None:
+    holiday = _armed()
+    assert holiday.next_deadline(START - timedelta(days=1)) == START
+    assert holiday.next_deadline(START) == WARMUP_FROM
+    assert holiday.next_deadline(WARMUP_FROM) == OVER
+    assert holiday.next_deadline(OVER) is None
+
+
+# --- What happens at an evaluation (H3, H5, H7) -----------------------------------------------
+
+
+def test_the_warmup_is_told_once_and_holds_while_nobody_is_home() -> None:
+    holiday = _armed()
+    assert holiday.step(START, home=False) == []
+    assert holiday.step(START + timedelta(days=2), home=True) == []
+    assert holiday.target(START + timedelta(days=2)) == HOLIDAY  # someone home: still holiday
+    notes = holiday.step(WARMUP_FROM, home=False)
+    assert [(note.key, note.title) for note in notes] == [("holiday", "Holiday")]
+    assert notes[0].message == (
+        "The warm-up for the return has begun: every room that is switched on heats to 26 °C "
+        "until someone is home, at the latest until 17:00 on 20 January. Then the rooms follow "
+        "their schedule again."
+    )
+    assert holiday.step(WARMUP_FROM + timedelta(hours=1), home=False) == []
+    assert holiday.target(WARMUP_FROM + timedelta(hours=1)) == WARMUP
+
+
+def test_someone_home_during_the_warmup_ends_the_holiday_for_good() -> None:
+    """H5: each room returns to its schedule; nobody home again later changes nothing."""
+    holiday = _armed()
+    holiday.step(WARMUP_FROM, home=False)
+    assert holiday.step(END - timedelta(hours=1), home=True) == []
+    assert not holiday.armed
+    assert holiday.target(END - timedelta(hours=1)) is None
+    holiday.step(END, home=False)
+    assert holiday.target(END) is None
+
+
+def test_someone_home_as_the_warmup_begins_ends_the_holiday_and_says_so() -> None:
+    holiday = _armed()
+    notes = holiday.step(WARMUP_FROM, home=True)
+    assert [note.message for note in notes] == [
+        "Someone is home as the warm-up for the return begins, so the holiday ends now and every "
+        "room follows its schedule again."
+    ]
+    assert holiday.target(WARMUP_FROM) is None
+
+
+def test_without_presence_the_warmup_holds_until_the_end_plus_the_wait() -> None:
+    """H5: in a home without presence nobody is ever known to come home."""
+    holiday = _armed()
+    notes = holiday.step(WARMUP_FROM, home=None)
+    assert notes[0].message == (
+        "The warm-up for the return has begun: every room that is switched on heats to 26 °C "
+        "until 17:00 on 20 January. Then the rooms follow their schedule again."
+    )
+    assert holiday.target(OVER - MIN) == WARMUP
+    holiday.step(OVER, home=None)
+    assert holiday.target(OVER) is None
+    assert not holiday.armed
+
+
+def test_the_dashboards_holiday_switches_itself_off_when_over() -> None:
+    holiday = _armed()
+    holiday.step(OVER - MIN, home=False)
+    assert holiday.armed
+    holiday.step(OVER, home=False)
+    assert not holiday.armed
+
+
+@pytest.mark.parametrize(
+    ("now", "target", "told"),
+    [
+        (START - MIN, None, 0),
+        (START + timedelta(days=1), HOLIDAY, 0),
+        (WARMUP_FROM + timedelta(hours=3), WARMUP, 1),
+        (OVER + MIN, None, 0),
+    ],
+)
+def test_a_clock_jump_lands_in_the_phase_of_the_new_time(
+    now: datetime, target: HolidayTarget | None, told: int
+) -> None:
+    """H10: a jump forward is a new time, nothing else. A jump over the warm-up's start still
+    tells it once, while the warm-up is in effect; a jump past the holiday tells nothing."""
+    holiday = _armed()
+    holiday.step(START - timedelta(days=2), home=False)
+    assert len(holiday.step(now, home=False)) == told
+    assert holiday.target(now) == target
+
+
+def test_a_clock_jump_back_returns_to_the_phase_of_that_time() -> None:
+    holiday = _armed()
+    holiday.step(WARMUP_FROM + MIN, home=False)
+    holiday.step(START + timedelta(days=1), home=False)
+    assert holiday.target(START + timedelta(days=1)) == HOLIDAY
+    holiday.step(START - timedelta(days=1), home=False)
+    assert holiday.target(START - timedelta(days=1)) is None
+    assert holiday.armed
+
+
+def test_a_clock_jump_back_into_the_warmup_does_not_tell_it_again() -> None:
+    holiday = _armed()
+    assert len(holiday.step(WARMUP_FROM, home=False)) == 1
+    holiday.step(START + timedelta(days=1), home=False)
+    assert holiday.step(WARMUP_FROM + MIN, home=False) == []
+
+
+def test_the_end_button_ends_every_holiday_in_effect_and_nothing_else() -> None:
+    """H5: the dashboard's switches off; the calendar's is remembered as ended."""
+    span = Span(START, END)
+    holiday = _calendar(span)
+    holiday.set_start(START)
+    holiday.set_end(END + timedelta(days=1))
+    holiday.arm(True, START - timedelta(days=1))
+    assert not holiday.end_now(START - MIN)
+    assert holiday.end_now(START + timedelta(days=1))
+    assert not holiday.armed
+    assert holiday.done == {span}
+    assert holiday.target(START + timedelta(days=1)) is None
+    assert not holiday.end_now(START + timedelta(days=1))
+
+
+# --- Two sources (H1, H4) ---------------------------------------------------------------------
+
+
+def test_the_dashboards_holiday_wins_over_the_calendars() -> None:
+    """H4: the dashboard's numbers are the same for both; what differs is the span."""
+    later_end = END + timedelta(days=2)
+    holiday = _calendar(Span(START, later_end))
+    holiday.set_start(START)
+    holiday.set_end(END)
+    holiday.arm(True, START - timedelta(days=1))
+    now = END - timedelta(hours=1)
+    current = holiday.current(now)
+    assert current is not None
+    assert (current.source, current.phase) == (Source.DASHBOARD, Phase.WARMUP)
+    holiday.step(now, home=True)  # someone home ends the dashboard's warm-up
+    current = holiday.current(now)
+    assert current is not None
+    assert (current.source, current.phase, current.span.end) == (
+        Source.CALENDAR,
+        Phase.HOLIDAY,
+        later_end,
+    )
+
+
+def test_a_calendar_holiday_ended_by_someone_home_does_not_come_back_at_the_next_read() -> None:
+    span = Span(START, END)
+    holiday = _calendar(span)
+    holiday.step(WARMUP_FROM, home=True)
+    assert holiday.done == {span}
+    holiday.read((span,), WARMUP_FROM + timedelta(minutes=15))
+    assert holiday.target(WARMUP_FROM + timedelta(minutes=15)) is None
+
+
+def test_a_calendar_holiday_first_seen_after_its_end_does_nothing() -> None:
+    """H9: a holiday in the past does nothing, also from the calendar."""
+    holiday = _calendar()
+    holiday.read((Span(START, END),), END + timedelta(minutes=30))
+    assert holiday.target(END + timedelta(minutes=30)) is None
+    assert holiday.step(END + timedelta(minutes=30), home=False) == []
+
+
+def test_a_calendar_holiday_known_before_its_end_keeps_its_warmup_after_it() -> None:
+    holiday = _calendar()
+    holiday.read((Span(START, END),), START)
+    holiday.read((Span(START, END),), END + timedelta(minutes=30))
+    assert holiday.target(END + timedelta(minutes=30)) == WARMUP
+
+
+def test_the_calendars_next_holiday_is_shown_as_planned() -> None:
+    first, second = Span(START, END), Span(END + timedelta(days=30), END + timedelta(days=40))
+    holiday = _calendar(first, second)
+    shown = holiday.shown(OVER)
+    assert shown is not None
+    assert (shown.span, shown.phase, shown.source) == (second, Phase.PLANNED, Source.CALENDAR)
+    assert holiday.shown(second.end + timedelta(days=1)) is None
+
+
+def test_another_calendar_or_title_forgets_what_was_read() -> None:
+    holiday = _calendar(Span(START, END))
+    holiday.done = {Span(START, END)}
+    holiday.configure(HolidayConfig(calendar="calendar.holidays", wait_after_end=timedelta(0)))
+    assert holiday.spans == (Span(START, END),)
+    holiday.configure(HolidayConfig(calendar="calendar.holidays", title="Urlaub"))
+    assert not holiday.spans
+    assert not holiday.done
+
+
+# --- The calendar's events (H1) ---------------------------------------------------------------
+
+
+def test_all_day_events_run_from_midnight_to_midnight_in_the_homes_zone() -> None:
+    events = [{"summary": "Holiday", "start": "2030-01-10", "end": "2030-01-21"}]
+    assert calendar_spans(events, None, ZONE) == (
+        Span(datetime(2030, 1, 10, tzinfo=ZONE), datetime(2030, 1, 21, tzinfo=ZONE)),
+    )
+
+
+def test_timed_events_keep_their_offset_and_naive_ones_get_the_homes_zone() -> None:
+    assert moment("2030-01-10T09:00:00+01:00", ZONE) == START
+    assert moment("2030-01-10T08:00:00+00:00", ZONE) == START
+    assert moment("2030-01-10T09:00:00", ZONE) == START
+    assert moment("not a date", ZONE) is None
+    assert moment(None, ZONE) is None
+
+
+def test_the_title_filters_case_ignored_and_overlapping_or_touching_events_merge() -> None:
+    events = [
+        {"summary": "Ski HOLIDAY", "start": "2030-01-10T09:00:00+01:00", "end": "2030-01-15"},
+        {"summary": "holiday, part two", "start": "2030-01-15", "end": "2030-01-20T15:00:00+01:00"},
+        {"summary": "Dentist", "start": "2030-01-12T10:00:00+01:00", "end": "2030-01-25"},
+        {"summary": "Holiday", "start": "2030-02-01", "end": "2030-01-31"},  # ends before start
+        {"start": "2030-03-01", "end": "2030-03-02"},  # no title
+        "not an event",
+    ]
+    assert calendar_spans(events, "holiday", ZONE) == (Span(START, END),)
+    every = calendar_spans(events, None, ZONE)
+    assert every == (
+        Span(START, datetime(2030, 1, 25, tzinfo=ZONE)),
+        Span(datetime(2030, 3, 1, tzinfo=ZONE), datetime(2030, 3, 2, tzinfo=ZONE)),
+    )
+    assert calendar_spans("no list", None, ZONE) == ()
+
+
+# --- Changes on the dashboard (H9) ------------------------------------------------------------
+
+
+def test_switching_on_needs_both_dates() -> None:
+    holiday = Holiday(HolidayConfig(), ZONE)
+    with pytest.raises(Refused) as refused:
+        holiday.arm(True, START)
+    assert refused.value.key == "holiday_dates_missing"
+    holiday.set_start(START)
+    with pytest.raises(Refused):
+        holiday.arm(True, START)
+    assert not holiday.armed
+
+
+def test_an_end_before_the_start_is_refused() -> None:
+    holiday = Holiday(HolidayConfig(), ZONE)
+    holiday.set_start(END)
+    holiday.set_end(START)  # while off, the dates may pass through any order
+    with pytest.raises(Refused) as refused:
+        holiday.arm(True, START - timedelta(days=1))
+    assert refused.value.key == "holiday_end_before_start"
+    assert refused.value.placeholders == {"start": "2030-01-20 15:00", "end": "2030-01-10 09:00"}
+    assert not holiday.armed
+
+
+def test_while_on_a_date_that_puts_the_end_before_the_start_is_refused() -> None:
+    holiday = _armed()
+    with pytest.raises(Refused) as refused:
+        holiday.set_end(START)
+    assert refused.value.key == "holiday_end_before_start"
+    with pytest.raises(Refused):
+        holiday.set_start(END + MIN)
+    assert (holiday.start, holiday.end, holiday.armed) == (START, END, True)
+
+
+def test_a_holiday_whose_end_is_past_cannot_be_switched_on() -> None:
+    """H9: a holiday in the past does nothing."""
+    holiday = Holiday(HolidayConfig(), ZONE)
+    holiday.set_start(START)
+    holiday.set_end(END)
+    with pytest.raises(Refused) as refused:
+        holiday.arm(True, END)
+    assert refused.value.key == "holiday_over"
+    assert refused.value.placeholders == {"end": "2030-01-20 15:00"}
+    assert holiday.target(END) is None
+    holiday.arm(True, END - MIN)
+    assert holiday.target(END - MIN) == WARMUP
+
+
+def test_switching_off_ends_the_dashboards_holiday_at_once() -> None:
+    holiday = _armed()
+    holiday.arm(False, START + timedelta(days=1))
+    assert holiday.target(START + timedelta(days=1)) is None
+
+
+# --- The state file (H8) ----------------------------------------------------------------------
+
+
+def test_everything_set_survives_a_restart() -> None:
+    holiday = _calendar(Span(START, END), Span(END + timedelta(days=30), END + timedelta(days=31)))
+    holiday.set_start(START)
+    holiday.set_end(END)
+    holiday.arm(True, START - timedelta(days=1))
+    holiday.temperature, holiday.warmup_temperature, holiday.warmup = 9.5, 24.0, False
+    holiday.warmup_lead = timedelta(hours=3, minutes=30)
+    holiday.done = {Span(START, END)}
+    holiday.told = {Span(START, END)}
+    again = Holiday(holiday.config, ZONE)
+    again.restore(holiday.to_dict())
+    assert again.to_dict() == holiday.to_dict()
+    assert (again.armed, again.start, again.end, again.spans) == (True, START, END, holiday.spans)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        "nonsense",
+        {"temperature": 99, "warmup_temperature": True, "warmup_lead": 10**9, "warmup": "yes"},
+        {"armed": True, "start": "2030-01-10T09:00:00+01:00", "end": None},
+        {"armed": True, "start": "2030-01-10T09:00:00", "end": "2030-01-20T15:00:00"},
+        {"armed": True, "start": "1999-01-10T09:00:00+01:00", "end": "2030-01-20T15:00:00+01:00"},
+        {"spans": [["2030-01-20T15:00:00+01:00", "2030-01-10T09:00:00+01:00"]], "calendar": None},
+    ],
+)
+def test_a_state_file_that_cannot_be_real_leaves_the_defaults(data: object) -> None:
+    holiday = Holiday(HolidayConfig(), ZONE)
+    holiday.restore(data)
+    assert (holiday.temperature, holiday.warmup_temperature) == (8.0, 26.0)
+    assert (holiday.warmup, holiday.warmup_lead) == (True, timedelta(hours=7))
+    assert not holiday.armed
+    assert holiday.spans == ()
+
+
+def test_what_was_read_of_another_calendar_is_not_restored() -> None:
+    holiday = _calendar(Span(START, END))
+    data = holiday.to_dict()
+    other = Holiday(HolidayConfig(calendar="calendar.other"), ZONE)
+    other.restore(data)
+    assert other.spans == ()
+    same = Holiday(HolidayConfig(calendar="calendar.holidays"), ZONE)
+    same.restore(data)
+    assert same.spans == (Span(START, END),)
+
+
+def test_holidays_long_over_are_forgotten() -> None:
+    holiday = _armed()
+    holiday.step(WARMUP_FROM, home=True)
+    assert holiday.told == {Span(START, END)}
+    holiday.step(OVER + FORGET_AFTER - MIN, home=False)
+    assert holiday.told == {Span(START, END)}
+    holiday.step(OVER + FORGET_AFTER, home=False)
+    assert holiday.told == set()

@@ -1,7 +1,7 @@
 """``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
-helper, for the home the outdoor temperature and the season (section 5.7), and per room the
-insights' figures (section 5.8) and the pre-heat (section 5.9), each only while ``heating.yaml``
-configures it."""
+helper, for the home the outdoor temperature and the season (section 5.7) and the holiday
+(section 5.11), and per room the insights' figures (section 5.8) and the pre-heat (section 5.9),
+each only while ``heating.yaml`` configures it."""
 
 from __future__ import annotations
 
@@ -20,10 +20,11 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .entity import HomeEntity, RoomEntity
+from .holiday import Phase
 from .logic import Reason
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
-from .runtime import OUTDOOR_TEMPERATURE, PREHEAT, SEASON
+from .runtime import HOLIDAY, OUTDOOR_TEMPERATURE, PREHEAT, SEASON
 from .summer import Season
 from .week import Week, week_from_schedule
 
@@ -59,6 +60,8 @@ async def async_setup_entry(
             entities.append(OutdoorTemperatureSensor(runtime))
         if SEASON in keys:
             entities.append(SeasonSensor(runtime))
+        if HOLIDAY in keys:
+            entities.append(HolidaySensor(runtime))
         runtime.home_extras |= keys
         async_add_entities(entities)
 
@@ -262,6 +265,27 @@ class SeasonSensor(_HomeExtra):
     def extra_state_attributes(self) -> dict[str, Any]:
         """``since``, ``streak``, ``held`` and ``weather``."""
         return self.runtime.season_attributes()
+
+
+class HolidaySensor(_HomeExtra):
+    """``sensor.cave_holiday``: ``off``, ``planned``, ``holiday`` or ``warmup`` (concept section
+    5.11, H6), for the holiday in effect or else the next one planned, with its ``source``,
+    ``start``, ``end``, ``warmup_from`` and ``warmup_until``."""
+
+    _key = HOLIDAY
+    _attr_translation_key = HOLIDAY
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [phase.value for phase in Phase]
+
+    @property
+    def native_value(self) -> str:
+        """The phase."""
+        return self.runtime.holiday_shown()[0]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Where the holiday comes from and its moments."""
+        return self.runtime.holiday_shown()[1]
 
 
 class InsightSensor(RoomEntity, SensorEntity):

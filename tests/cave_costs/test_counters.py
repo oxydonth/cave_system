@@ -57,7 +57,9 @@ def test_radiators_off_count_nothing(reason: str | None) -> None:
     assert found.heating_hours(ROOM) == 0
 
 
-@pytest.mark.parametrize("reason", ["comfort", "preheat", "eco", "away", "boost", "override"])
+@pytest.mark.parametrize(
+    "reason", ["comfort", "preheat", "eco", "away", "boost", "override", "holiday", "warmup"]
+)
 def test_every_reason_that_wants_the_radiators_on_counts(reason: str) -> None:
     found = Counters()
     found.start([ROOM], T0, outdoor())

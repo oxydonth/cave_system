@@ -32,7 +32,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-WANTED_ON: Final = frozenset({"comfort", "preheat", "eco", "away", "boost", "override"})
+# The heating's reasons with the radiators wanted on (concept section 5.3), the holiday's
+# ``holiday`` and ``warmup`` (section 5.11) among them.
+WANTED_ON: Final = frozenset(
+    {"comfort", "preheat", "eco", "away", "boost", "override", "holiday", "warmup"}
+)
 SETPOINTS: Final = ("comfort", "eco", "away")
 HOUR: Final = timedelta(hours=1)
 

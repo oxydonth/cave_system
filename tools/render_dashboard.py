@@ -20,8 +20,10 @@ temperature and its source, the cooling target, whether the air conditioner cool
 the switch that turns the room's cooling off, the resume button and the problem. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
 with since when and whether a hand change holds while ``summer`` is (concept section 5.7), and
-the switch of the window-open reminder while ``window_reminder`` is (concept section 5.10). The
-same input always gives the same bytes, with the rooms in the order of the file. While
+the switch of the window-open reminder while ``window_reminder`` is (concept section 5.10). While
+``holiday`` is configured, the home's section ends with the holiday's card (concept section
+5.11): its phase, the holiday in words, and the switch, dates, temperatures and button that set
+it. The same input always gives the same bytes, with the rooms in the order of the file. While
 ``insights`` is configured the last view is the insights view of concept section 5.8: per room
 and day the hours it called for heat and its windows were open, as statistics graphs, and a table
 of the last days with what is not known. While ``preheat`` is configured the home's section has
@@ -228,6 +230,8 @@ class Home:
     """Whether the learning pre-heat is configured (``preheat:``, possibly empty)."""
     window_reminder: bool = False
     """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
+    holiday: bool = False
+    """Whether holiday mode is configured (``holiday:``, possibly empty)."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -325,6 +329,9 @@ def parse_home(data: Any) -> Home:
         raise DashboardError(
             "window_reminder: expected a mapping of the window reminder's settings, or {}"
         )
+    holiday = data.get("holiday")
+    if holiday is not None and not isinstance(holiday, Mapping):
+        raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
     return Home(
         presence=_entity_list(data.get("presence"), "presence"),
         rooms=rooms,
@@ -335,6 +342,7 @@ def parse_home(data: Any) -> Home:
         insights=insights is not None,
         preheat=preheat is not None,
         window_reminder=reminder is not None,
+        holiday=holiday is not None,
     )
 
 
@@ -534,6 +542,86 @@ def _reminder_cards(home: Home) -> list[Card]:
     return [{"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)}]
 
 
+# Concept section 5.11: exist only while ``holiday`` is in heating.yaml.
+HOLIDAY_SENSOR = "sensor.cave_holiday"
+HOLIDAY_ROWS = (
+    "switch.cave_holiday",
+    "datetime.cave_holiday_start",
+    "datetime.cave_holiday_end",
+    "number.cave_holiday_temperature",
+    "switch.cave_holiday_warmup",
+    "number.cave_holiday_warmup_lead",
+    "number.cave_holiday_warmup_temperature",
+    "button.cave_end_holiday",
+)
+# The holiday in words: in effect or planned, from where, until when, and when the warm-up for
+# the return begins (rules H2 to H6). Rendered in Home Assistant; tests/tools/templates renders it
+# against a real one. ``@UNTIL@`` is replaced by how a warm-up ends, which depends on whether the
+# home has presence (H5). Each line is a paragraph of its own, as in SEASON_TEMPLATE.
+HOLIDAY_TEMPLATE = """\
+{% set s = 'sensor.cave_holiday' -%}
+{% set phase = states(s) -%}
+{% macro at(name) -%}
+{% set t = as_datetime(state_attr(s, name), none) -%}
+{% if t %}{% set t = t | as_local %}{{ t.strftime('%H:%M') }} on {{ t.day }} {{ t.strftime('%B')
+}}{% else %}an unknown time{% endif -%}
+{% endmacro -%}
+{% set ns = namespace(lines=[]) -%}
+{% if phase == 'off' -%}
+{% set ns.lines = ['No holiday is set or planned.'] -%}
+{% elif phase in ['planned', 'holiday', 'warmup'] -%}
+{% if phase == 'planned' -%}
+{% set ns.lines = ['**Planned** from ' ~ at('start') ~ ' to ' ~ at('end') ~ '.'] -%}
+{% elif phase == 'holiday' -%}
+{% set ns.lines = ['**On holiday** until ' ~ at('end') ~ '.'] -%}
+{% else -%}
+{% set ns.lines = ['**Warming up for the return** @UNTIL@' ~ at('warmup_until') ~ '.'] -%}
+{% endif -%}
+{% if phase != 'warmup' -%}
+{% if state_attr(s, 'warmup_from') -%}
+{% set ns.lines = ns.lines + ['The warm-up for the return begins at ' ~ at('warmup_from') ~ '.'] -%}
+{% else -%}
+{% set ns.lines = ns.lines + ['No warm-up: the holiday temperature holds until the end.'] -%}
+{% endif -%}
+{% endif -%}
+{% if state_attr(s, 'source') == 'calendar' -%}
+{% set ns.lines = ns.lines + ['From the calendar.'] -%}
+{% else -%}
+{% set ns.lines = ns.lines + ['Set on this dashboard.'] -%}
+{% endif -%}
+{% else -%}
+{% set ns.lines = ['The holiday is not available.'] -%}
+{% endif -%}
+{{ ns.lines | join('\\n\\n') }}
+"""
+# How a warm-up ends (H5): when someone comes home, which only presence can tell, or at the end
+# plus ``wait_after_end``.
+HOLIDAY_UNTIL_PRESENCE = "until someone is home, at the latest until "
+HOLIDAY_UNTIL = "until "
+
+
+def _holiday_cards(home: Home) -> list[Card]:
+    """Holiday mode's card (concept section 5.11), only while ``holiday`` is configured: its
+    phase, the holiday in words, and the switch, dates, temperatures and button that set it."""
+    if not home.holiday:
+        return []
+    until = HOLIDAY_UNTIL_PRESENCE if home.presence else HOLIDAY_UNTIL
+    return [
+        {"type": "heading", "heading": "Holiday", "icon": "mdi:bag-suitcase"},
+        {"type": "tile", "entity": HOLIDAY_SENSOR, "name": dict(OWN_NAME)},
+        {
+            "type": "markdown",
+            "content": HOLIDAY_TEMPLATE.replace("@UNTIL@", until),
+            "entity_id": [HOLIDAY_SENSOR],
+        },
+        {
+            "type": "entities",
+            "show_header_toggle": False,
+            "entities": [_own_name(entity) for entity in HOLIDAY_ROWS],
+        },
+    ]
+
+
 def _home_section(home: Home) -> dict[str, Any]:
     cards: list[Card] = [
         {"type": "heading", "heading": "Home", "icon": "mdi:home-thermometer"},
@@ -574,6 +662,7 @@ def _home_section(home: Home) -> dict[str, Any]:
                 ),
             }
         )
+    cards += _holiday_cards(home)
     return _section(cards)
 
 

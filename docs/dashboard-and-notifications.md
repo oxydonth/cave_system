@@ -21,7 +21,7 @@ of `cave/heating.yaml`.
 |---|---|
 | Needs attention, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets |
 | Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). The warm-up buttons are on each room's page (below) |
-| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and, if `presence` is set in the file, the entities that say who is home |
+| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
@@ -105,6 +105,26 @@ dashboard it had before.
 and the season and before "Who is home", a tile of `switch.cave_window_reminder`, named by the
 entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder and no leaving
 message (below). Without the key there is no tile.
+
+**The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
+5.11) the home's section ends with a heading "Holiday" and:
+
+- a tile of `sensor.cave_holiday`: `Off`, `Planned`, `Holiday` or `Warm-up`;
+- the holiday in words, in local time: "**Planned** from 12:00 on 9 January to 15:00 on 11
+  January.", "**On holiday** until 15:00 on 11 January." or "**Warming up for the return** until
+  someone is home, at the latest until 17:00 on 11 January." (without `presence` in the file "until
+  17:00 on 11 January"), then when the warm-up begins (or "No warm-up: the holiday temperature
+  holds until the end."), and whether the holiday is "Set on this dashboard." or "From the
+  calendar."; "No holiday is set or planned." without one;
+- a list, each row named by the entity's own name: the switch "Holiday", "Holiday start",
+  "Holiday end", "Holiday temperature", the switch "Warm-up before the return", "Warm-up lead",
+  "Warm-up temperature" and the button "End holiday".
+
+To set a holiday, set its start and end, then switch "Holiday" on. Switching it on is refused,
+with a message saying why, without both dates, with the end not after the start, or with an end
+already past. It switches itself off when the holiday is over, and "End holiday" ends it, or one
+from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
+rule. Without the key there is no card.
 
 **Maintenance** has three sections.
 
@@ -559,6 +579,15 @@ While `switch.cave_window_reminder` is on or off, **Window left open** leaves ou
 attribute `rooms` (the rooms of `heating.yaml` the reminder covers), so that a room is not told
 twice; while the switch is unavailable, or without `window_reminder`, every room gets **Window
 left open** as before.
+
+**Holiday mode** (only with `holiday:` in `heating.yaml`) sends one notification per holiday
+through the same script, titled "Holiday", with the id `cave_heating_holiday`, when the warm-up
+for the return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
+mode"): "The warm-up for the return has begun: every room that is switched on heats to 26 °C until
+someone is home, at the latest until 17:00 on 11 January. Then the rooms follow their schedule
+again.", or, when someone is home as it begins, "Someone is home as the warm-up for the return
+begins, so the holiday ends now and every room follows its schedule again." It is not sent again
+for the same holiday, also not after a restart.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

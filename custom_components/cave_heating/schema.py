@@ -19,6 +19,7 @@ from typing import Any, Final
 import yaml
 
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
+from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
 from .preheat import PreheatConfig, parse_heat_hours
 from .summer import DAYS_SHOWN, FORECAST_DAYS_MOST, SummerConfig
@@ -149,6 +150,8 @@ class HeatingConfig:
     preheat: PreheatConfig | None = None
     # Concept section 5.10: the window-open reminder.
     window_reminder: WindowReminderConfig | None = None
+    # Concept section 5.11: holiday mode.
+    holiday: HolidayConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -519,6 +522,7 @@ _TOP_KEYS: Final = {
     "insights",
     "preheat",
     "window_reminder",
+    "holiday",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -1058,6 +1062,43 @@ def _check_other_rooms(
             named.setdefault(entity_id, f"{path}.windows")
 
 
+_HOLIDAY_KEYS: Final = {f.name for f in fields(HolidayConfig)}
+
+
+def _holiday(err: _Collector, value: object) -> HolidayConfig | None:
+    """The ``holiday:`` block (concept section 5.11); an empty mapping means every default."""
+    data = _mapping(err, "holiday", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "holiday.", data, _HOLIDAY_KEYS)
+    values: dict[str, Any] = {}
+    if data.get("calendar") is not None:
+        values["calendar"] = _entity(err, "holiday.calendar", data["calendar"], ("calendar",))
+    if data.get("title") is not None:
+        raw = data["title"]
+        if not isinstance(raw, str) or not raw.strip():
+            err.add("holiday.title", f"must be a non-empty text, but is {_describe(raw)}")
+        elif data.get("calendar") is None:
+            err.add(
+                "holiday.title",
+                "is the text a calendar event's title must contain, but no holiday.calendar is "
+                "named: name the calendar, or remove the title",
+            )
+        else:
+            values["title"] = raw.strip()
+    if "wait_after_end" in data:
+        wait = _duration(err, "holiday.wait_after_end", data["wait_after_end"], positive=False)
+        if wait is not None and wait > WAIT_MOST:
+            err.add(
+                "holiday.wait_after_end",
+                f'must be from 0 to 24 hours ("00:00:00" to "24:00:00"), but is '
+                f"{_describe(data['wait_after_end'])}",
+            )
+        elif wait is not None:
+            values["wait_after_end"] = wait
+    return HolidayConfig(**{key: item for key, item in values.items() if item is not None})
+
+
 def parse(data: object) -> HeatingConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -1113,6 +1154,10 @@ def parse(data: object) -> HeatingConfig:
     if data.get("window_reminder") is not None:
         window_reminder, other_rooms = _window_reminder(err, data["window_reminder"])
 
+    holiday: HolidayConfig | None = None
+    if data.get("holiday") is not None:
+        holiday = _holiday(err, data["holiday"])
+
     rooms: list[tuple[int, RoomConfig]] = []
     raw_rooms = data.get("rooms")
     if raw_rooms is not None and not isinstance(raw_rooms, list):
@@ -1165,5 +1210,6 @@ def parse(data: object) -> HeatingConfig:
         insights=insights,
         preheat=preheat,
         window_reminder=window_reminder,
+        holiday=holiday,
         **{key: value for key, value in top.items() if value is not None},
     )

@@ -76,6 +76,7 @@ from .driver import (
     setting_call,
     setting_matches,
 )
+from .holiday import Holiday, Phase, Refused, calendar_spans
 from .insights import (
     HEAT_CALL,
     HOME,
@@ -92,6 +93,7 @@ from .logic import (
     AwayTracker,
     Boost,
     Decision,
+    HolidayTarget,
     HomeMode,
     Override,
     PresenceReadings,
@@ -149,6 +151,25 @@ SEASON: Final = "season"
 PREHEAT: Final = "preheat"
 # Concept section 5.10: ``switch.cave_window_reminder``, while ``window_reminder`` is configured.
 WINDOW_REMINDER: Final = "window_reminder"
+# Concept section 5.11: the holiday's entities, which exist while ``holiday`` is configured, each
+# as its domain and its key (the entity's unique ID after home_).
+HOLIDAY: Final = "holiday"
+HOLIDAY_ENTITIES: Final = (
+    ("switch", "holiday"),
+    ("datetime", "holiday_start"),
+    ("datetime", "holiday_end"),
+    ("number", "holiday_temperature"),
+    ("switch", "holiday_warmup"),
+    ("number", "holiday_warmup_lead"),
+    ("number", "holiday_warmup_temperature"),
+    ("button", "end_holiday"),
+    ("sensor", "holiday"),
+)
+# How often the holiday calendar is read at the latest, how long an answer may take, and how far
+# ahead it is read (concept section 5.11, H1).
+CALENDAR_CHECK: Final = timedelta(minutes=15)
+CALENDAR_TIMEOUT: Final = 10.0
+CALENDAR_AHEAD: Final = timedelta(days=60)
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
@@ -405,6 +426,15 @@ class HeatingRuntime:
         self._reminder_stored: Mapping[str, Any] | None = (
             stored_reminder if isinstance(stored_reminder, Mapping) else None
         )
+        # Concept section 5.11: holiday mode. What the state file holds of it is kept as stored
+        # until a valid file says whether it is wanted (H8).
+        self.holiday: Holiday | None = None
+        stored_holiday = stored.get(HOLIDAY)
+        self._holiday_stored: Mapping[str, Any] | None = (
+            stored_holiday if isinstance(stored_holiday, Mapping) else None
+        )
+        self._calendar_due: datetime | None = None  # when the calendar is read next
+        self._calendar_asking = False
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -554,6 +584,7 @@ class HeatingRuntime:
         self._configure_insights(config, now)
         self._configure_preheat(config, now)
         self._configure_reminder(config)
+        self._configure_holiday(config, now)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -757,6 +788,28 @@ class HeatingRuntime:
             self._reminder_stored = None
         self.window_reminder = reminder
 
+    def _configure_holiday(self, config: HeatingConfig, now: datetime) -> None:
+        """Holiday mode (concept section 5.11, H8), kept across a reload.
+
+        Without ``holiday`` nothing of it exists and what was stored is forgotten. The first time,
+        what the state file kept before a restart is continued. The calendar is read at once
+        after every change of the block.
+        """
+        if config.holiday is None:
+            self.holiday = None
+            self._holiday_stored = None
+            self._calendar_due = None
+            return
+        # Without a calendar nothing is read, and no read may be due: it would arm the timer.
+        self._calendar_due = now if config.holiday.calendar is not None else None
+        if self.holiday is not None:
+            self.holiday.configure(config.holiday)
+            return
+        self.holiday = Holiday(config.holiday, dt_util.get_default_time_zone())
+        if self._holiday_stored is not None:
+            self.holiday.restore(self._holiday_stored)
+            self._holiday_stored = None
+
     def _checkpoint_insights(self, now: datetime) -> None:
         """Take the insights' figures for the state file (I7)."""
         if self.insights is not None:
@@ -790,6 +843,8 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
+        if self.config.holiday is not None:
+            wanted.add(HOLIDAY)
         return wanted
 
     @callback
@@ -814,6 +869,13 @@ class HeatingRuntime:
             if entity_id is not None:
                 entities.async_remove(entity_id)
             self.home_extras.discard(key)
+        if HOLIDAY not in self.wanted_home_extras():
+            for domain, key in HOLIDAY_ENTITIES:
+                unique_id = f"{HOME_DEVICE_ID}_{key}"
+                entity_id = entities.async_get_entity_id(domain, DOMAIN, unique_id)
+                if entity_id is not None:
+                    entities.async_remove(entity_id)
+            self.home_extras.discard(HOLIDAY)
         figures = self.wanted_insight_entities()
         for room_id in self.rooms:
             for measure in MEASURES:
@@ -1023,6 +1085,8 @@ class HeatingRuntime:
             for source in self.window_reminder.rooms.values():
                 for entity_id in (*source.contacts, *source.detection):
                     add(entity_id, self._reminder_role(entity_id))
+        if self.config.holiday is not None and self.config.holiday.calendar is not None:
+            add(self.config.holiday.calendar, self._calendar_role)
         if self._roles:
             self._unsub_events.append(
                 async_track_state_change_event(self.hass, set(self._roles), self._on_state_event)
@@ -1296,6 +1360,7 @@ class HeatingRuntime:
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
+        holiday = self._holiday_target(now)
         return decide(
             home_mode=self.home_mode,
             room=room.state,
@@ -1303,7 +1368,9 @@ class HeatingRuntime:
             away=away,
             schedule_is_on=schedule_on(schedule.state if schedule else None),
             away_temperature=self.away_temperature,
-            preheat=self._plan_preheat(room, now, away, schedule),
+            # A holiday holds the pre-heat back as away does (section 5.11).
+            preheat=self._plan_preheat(room, now, away or holiday is not None, schedule),
+            holiday=holiday,
         )
 
     def _someone_home(self, now: datetime) -> bool:
@@ -1319,6 +1386,10 @@ class HeatingRuntime:
             self.outdoor = None
         self.away.update(self._someone_home(now), now)
         away = self._is_away(now)
+        try:
+            self._step_holiday(now)
+        except Exception:  # the holiday must not stop the rooms
+            _LOGGER.exception("The holiday mode failed")
         if self.preheat is not None:
             self.preheat.started = self._started
         for room in self.rooms.values():
@@ -1510,6 +1581,201 @@ class HeatingRuntime:
             return
         self.preheat.set_switch(on)
         self._evaluate()
+
+    # --- Concept section 5.11: holiday mode -----------------------------------------------------
+
+    def _holiday_target(self, now: datetime) -> HolidayTarget | None:
+        """Rows 4a and 4b: the holiday's temperature, or its warm-up's, while one is in effect.
+        A failing holiday leaves the rooms as without one."""
+        if self.holiday is None:
+            return None
+        try:
+            return self.holiday.target(now)
+        except Exception:  # the rooms go on as without a holiday
+            _LOGGER.exception("The holiday's target failed")
+            return None
+
+    def _step_holiday(self, now: datetime) -> None:
+        """What the holiday does at an evaluation (H3, H5, H7), and the calendar read when it is
+        due (H1). Nothing is told or ended before Home Assistant has finished starting.
+
+        Someone is home while ``binary_sensor.cave_home_occupied`` is on; in a home without
+        ``presence`` nobody is ever known to come home, and the warm-up holds until its end.
+        """
+        holiday = self.holiday
+        if holiday is None or not self._started:
+            return
+        home = self.away.occupied(now) if self.config.presence else None
+        for note in holiday.step(now, home):
+            self._notify(note)
+        self._ask_calendar(now)
+
+    def _holiday_deadlines(self, now: datetime) -> list[datetime]:
+        """The holiday's next phase change and the calendar's next read."""
+        if self.holiday is None:
+            return []
+        moments: list[datetime] = []
+        try:
+            if (moment := self.holiday.next_deadline(now)) is not None:
+                moments.append(moment)
+        except Exception:  # the timer must still be armed for everything else
+            _LOGGER.exception("The holiday's next moment failed")
+        holiday = self.config.holiday
+        if (
+            self._started
+            and holiday is not None
+            and holiday.calendar is not None
+            and self._calendar_due is not None
+            and not self._calendar_asking
+        ):
+            moments.append(max(self._calendar_due, now + timedelta(seconds=1)))
+        return moments
+
+    def _calendar_role(self, _state: State | None, now: datetime) -> None:
+        """The holiday calendar changed (an event began or ended, or the next one changed): it
+        is read again at once."""
+        self._calendar_due = now
+
+    def _ask_calendar(self, now: datetime) -> None:
+        """Read the holiday calendar when it is due: at the start, after a reload, when the
+        calendar changes and every ``CALENDAR_CHECK`` (H1)."""
+        holiday = self.config.holiday
+        calendar = holiday.calendar if holiday is not None else None
+        due = self._calendar_due
+        if calendar is None or self._calendar_asking or due is None or now < due:
+            return
+        self._calendar_asking = True
+        self._calendar_due = now + CALENDAR_CHECK
+        self.entry.async_create_task(
+            self.hass,
+            self._read_calendar(calendar, now),
+            f"{DOMAIN} holiday calendar",
+            eager_start=False,
+        )
+
+    async def _read_calendar(self, calendar: str, now: datetime) -> None:
+        """Ask the calendar for its events from ``wait_after_end`` ago to ``CALENDAR_AHEAD``
+        ahead through ``calendar.get_events``. An answer that fails or takes more than
+        ``CALENDAR_TIMEOUT`` changes nothing: what was last read stands (H1, H10)."""
+        try:
+            holiday = self.config.holiday
+            wait = holiday.wait_after_end if holiday is not None else timedelta(0)
+            async with asyncio.timeout(CALENDAR_TIMEOUT):
+                response = await self.hass.services.async_call(
+                    "calendar",
+                    "get_events",
+                    {
+                        ATTR_ENTITY_ID: calendar,
+                        "start_date_time": now - wait,
+                        "end_date_time": now + CALENDAR_AHEAD,
+                    },
+                    blocking=True,
+                    return_response=True,
+                )
+        except Exception as err:  # what was last read stands
+            _LOGGER.info("The holiday calendar %s could not be read: %r", calendar, err)
+            self._calendar_asking = False
+            self._evaluate()  # the timer for the next read
+            return
+        self._calendar_asking = False
+        answer = response.get(calendar) if isinstance(response, Mapping) else None
+        events = answer.get("events") if isinstance(answer, Mapping) else None
+        current = self.holiday
+        if (
+            not isinstance(events, list)
+            or current is None
+            or not self._running
+            or current.config.calendar != calendar
+        ):
+            return
+        current.read(calendar_spans(events, current.config.title, current.zone), dt_util.utcnow())
+        self._evaluate()
+
+    def holiday_shown(self) -> tuple[str, dict[str, Any]]:
+        """``sensor.cave_holiday``: the holiday in effect, or else the next one planned."""
+        holiday = self.holiday
+        shown = holiday.shown(dt_util.utcnow()) if holiday is not None else None
+        if holiday is None or shown is None:
+            return Phase.OFF.value, {
+                "source": None,
+                "start": None,
+                "end": None,
+                "warmup_from": None,
+                "warmup_until": None,
+            }
+        begins = holiday.warmup_from(shown.span)
+        return shown.phase.value, {
+            "source": shown.source.value,
+            "start": shown.span.start.isoformat(),
+            "end": shown.span.end.isoformat(),
+            "warmup_from": begins.isoformat() if begins is not None else None,
+            "warmup_until": holiday.over_at(shown.span).isoformat() if holiday.warmup else None,
+        }
+
+    def _holiday_change(self, change: Callable[[Holiday], None]) -> None:
+        """A change on the dashboard; a refused one raises with its message (H9)."""
+        if self.holiday is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="holiday_not_configured"
+            )
+        try:
+            change(self.holiday)
+        except Refused as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key=err.key,
+                translation_placeholders=err.placeholders,
+            ) from None
+        self._evaluate()
+
+    @callback
+    def set_holiday_switch(self, on: bool) -> None:
+        """``switch.cave_holiday``: on arms the dashboard's holiday, off ends it."""
+        self._holiday_change(lambda holiday: holiday.arm(on, dt_util.utcnow()))
+
+    @callback
+    def set_holiday_start(self, value: datetime) -> None:
+        """``datetime.cave_holiday_start``."""
+        self._holiday_change(lambda holiday: holiday.set_start(value))
+
+    @callback
+    def set_holiday_end(self, value: datetime) -> None:
+        """``datetime.cave_holiday_end``."""
+        self._holiday_change(lambda holiday: holiday.set_end(value))
+
+    @callback
+    def set_holiday_warmup(self, on: bool) -> None:
+        """``switch.cave_holiday_warmup``."""
+
+        def change(holiday: Holiday) -> None:
+            holiday.warmup = on
+
+        self._holiday_change(change)
+
+    @callback
+    def set_holiday_number(self, key: str, value: float) -> None:
+        """One of the holiday's numbers: ``temperature``, ``warmup_temperature``, or
+        ``warmup_lead`` in hours."""
+
+        def change(holiday: Holiday) -> None:
+            if key == "warmup_lead":
+                holiday.warmup_lead = timedelta(hours=value)
+            elif key == "warmup_temperature":
+                holiday.warmup_temperature = value
+            else:
+                holiday.temperature = value
+
+        self._holiday_change(change)
+
+    @callback
+    def end_holiday(self) -> None:
+        """``button.cave_end_holiday``: end every holiday in effect now (H5)."""
+
+        def change(holiday: Holiday) -> None:
+            if not holiday.end_now(dt_util.utcnow()):
+                raise Refused("holiday_none_in_effect")
+
+        self._holiday_change(change)
 
     # --- Concept section 5.8: the heating insights ---------------------------------------------
 
@@ -2139,6 +2405,7 @@ class HeatingRuntime:
         reminder = self.window_reminder if self._started else None
         if reminder is not None and (reminder_due := reminder.next_deadline(now)) is not None:
             deadlines.append(reminder_due)
+        deadlines.extend(self._holiday_deadlines(now))
         if self.days is not None and self._started:
             deadlines.append(self.days.next_boundary())
             if self.outdoor is not None and self.config.outdoor_temperature is not None:
@@ -2222,6 +2489,10 @@ class HeatingRuntime:
             data[WINDOW_REMINDER] = self.window_reminder.to_dict()
         elif self._reminder_stored is not None:
             data[WINDOW_REMINDER] = self._reminder_stored
+        if self.holiday is not None:
+            data[HOLIDAY] = self.holiday.to_dict()
+        elif self._holiday_stored is not None:
+            data[HOLIDAY] = self._holiday_stored
         return data
 
     def _save_if_changed(self) -> None:
@@ -2265,6 +2536,9 @@ class HeatingRuntime:
                             "field": "windows (window_reminder.other_rooms)",
                         },
                     )
+        calendar = self.config.holiday.calendar if self.config.holiday else None
+        if self._started and calendar is not None and self.hass.states.get(calendar) is None:
+            wanted[f"missing_calendar_{calendar}"] = ("missing_calendar", {"entity": calendar})
         for issue_id in self._issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         for issue_id in wanted.keys() - self._issues:
@@ -2519,6 +2793,7 @@ class HeatingRuntime:
             "summer_day": stored.get("summer_day"),
             "preheat": None if self.preheat is None else self.preheat.to_dict(),
             "window_reminder": stored.get(WINDOW_REMINDER),
+            "holiday": stored.get(HOLIDAY),
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {
                 room_id: {

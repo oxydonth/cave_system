@@ -39,6 +39,8 @@ class Reason(StrEnum):
     WINDOW = "window"
     BOOST = "boost"
     OVERRIDE = "override"
+    HOLIDAY = "holiday"  # concept section 5.11, row 4a
+    WARMUP = "warmup"  # concept section 5.11, row 4b
     AWAY = "away"
     PREHEAT = "preheat"  # concept section 5.9, P1
     COMFORT = "comfort"
@@ -505,6 +507,22 @@ class RoomState:
 
 
 @dataclass(frozen=True, slots=True)
+class HolidayTarget:
+    """Rows 4a and 4b (concept section 5.11): the holiday's temperature, or its warm-up's."""
+
+    temperature: float
+    warmup: bool
+
+
+def holiday_row(holiday: HolidayTarget) -> tuple[float, Preset, Reason]:
+    """Row 4a, the holiday: its temperature, shown as the preset ``away``; row 4b, the warm-up
+    before the return: its temperature, shown as the preset ``boost``."""
+    if holiday.warmup:
+        return holiday.temperature, Preset.BOOST, Reason.WARMUP
+    return holiday.temperature, Preset.AWAY, Reason.HOLIDAY
+
+
+@dataclass(frozen=True, slots=True)
 class Decision:
     """The outcome of the decision table for one room."""
 
@@ -534,13 +552,15 @@ def decide(
     schedule_is_on: bool,
     away_temperature: float,
     preheat: bool = False,
+    holiday: HolidayTarget | None = None,
 ) -> Decision:
     """Apply the decision table of concept section 5.3. The first matching row wins.
 
     ``away`` is row 5's condition: home mode ``away``, or presence reporting nobody home for
     longer than the away delay. ``preheat`` is row 6's: pre-heat runs for the room (section 5.9,
     P1), which the pre-heat answers only while the schedule is off. ``schedule_is_on`` is True for
-    a room without a schedule.
+    a room without a schedule. ``holiday`` is rows 4a and 4b's: a holiday or its warm-up is in
+    effect (section 5.11); it gives way to a boost or an override and wins over away.
     """
     hand = room.hand
     if isinstance(hand, Boost):
@@ -550,6 +570,8 @@ def decide(
         chosen = preset_temperature(preset, room, away_temperature)
         target = chosen if chosen is not None else float(hand.target or room.comfort)
         reason = Reason.OVERRIDE
+    elif holiday is not None:
+        target, preset, reason = holiday_row(holiday)
     elif away:
         target, preset, reason = away_temperature, Preset.AWAY, Reason.AWAY
     elif preheat:
