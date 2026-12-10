@@ -1,4 +1,5 @@
-"""``button.cave_<room>_resume_schedule`` (concept section 5.2)."""
+"""``button.cave_<room>_resume_schedule`` (concept section 5.2), and ``button.cave_end_holiday``
+(concept section 5.11) while ``holiday`` is configured."""
 
 from __future__ import annotations
 
@@ -8,7 +9,8 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import RoomEntity
+from .entity import HomeEntity, RoomEntity
+from .runtime import HOLIDAY
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -27,8 +29,14 @@ async def async_setup_entry(
     def add(rooms: list[RoomRuntime]) -> None:
         async_add_entities(ResumeScheduleButton(runtime, room) for room in rooms)
 
+    def add_home(keys: set[str]) -> None:
+        if HOLIDAY in keys:
+            async_add_entities([EndHolidayButton(runtime)])
+
     add(list(runtime.rooms.values()))
+    add_home(runtime.wanted_home_extras())
     runtime.register_room_adder(add)
+    runtime.register_home_adder(add_home)
 
 
 class ResumeScheduleButton(RoomEntity, ButtonEntity):
@@ -44,3 +52,23 @@ class ResumeScheduleButton(RoomEntity, ButtonEntity):
         """Resume the schedule."""
         if (room := self.room) is not None:
             self.runtime.resume_schedule(room)
+
+
+class EndHolidayButton(HomeEntity, ButtonEntity):
+    """Ends every holiday in effect now, from the dashboard or the calendar (H5); refused while
+    none is."""
+
+    _attr_translation_key = "end_holiday"
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID ``button.cave_end_holiday``."""
+        super().__init__(runtime, "button", "end_holiday")
+
+    @property
+    def available(self) -> bool:
+        """Gone from the file: unavailable until the registry entry is removed."""
+        return self.runtime.holiday is not None
+
+    async def async_press(self) -> None:
+        """End the holiday."""
+        self.runtime.end_holiday()

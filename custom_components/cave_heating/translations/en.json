@@ -48,6 +48,9 @@
     "button": {
       "resume_schedule": {
         "name": "Resume schedule"
+      },
+      "end_holiday": {
+        "name": "End holiday"
       }
     },
     "climate": {
@@ -79,7 +82,9 @@
               "room_off": "Room off",
               "summer": "Summer",
               "window": "Window open",
-              "preheat": "Pre-heat"
+              "preheat": "Pre-heat",
+              "holiday": "Holiday",
+              "warmup": "Warm-up"
             }
           }
         }
@@ -94,6 +99,15 @@
       },
       "eco_temperature": {
         "name": "Eco temperature"
+      },
+      "holiday_temperature": {
+        "name": "Holiday temperature"
+      },
+      "holiday_warmup_temperature": {
+        "name": "Warm-up temperature"
+      },
+      "holiday_warmup_lead": {
+        "name": "Warm-up lead"
       }
     },
     "select": {
@@ -138,7 +152,9 @@
           "room_off": "Room off",
           "summer": "Summer",
           "window": "Window open",
-          "preheat": "Pre-heat"
+          "preheat": "Pre-heat",
+          "holiday": "Holiday",
+          "warmup": "Warm-up"
         },
         "state_attributes": {
           "week": {
@@ -269,6 +285,36 @@
             "name": "Warm-ups"
           }
         }
+      },
+      "holiday": {
+        "name": "Holiday",
+        "state": {
+          "off": "Off",
+          "planned": "Planned",
+          "holiday": "Holiday",
+          "warmup": "Warm-up"
+        },
+        "state_attributes": {
+          "source": {
+            "name": "Source",
+            "state": {
+              "dashboard": "Dashboard",
+              "calendar": "Calendar"
+            }
+          },
+          "start": {
+            "name": "Start"
+          },
+          "end": {
+            "name": "End"
+          },
+          "warmup_from": {
+            "name": "Warm-up from"
+          },
+          "warmup_until": {
+            "name": "Warm-up until"
+          }
+        }
       }
     },
     "switch": {
@@ -282,10 +328,39 @@
             "name": "Rooms"
           }
         }
+      },
+      "holiday": {
+        "name": "Holiday"
+      },
+      "holiday_warmup": {
+        "name": "Warm-up before the return"
+      }
+    },
+    "datetime": {
+      "holiday_start": {
+        "name": "Holiday start"
+      },
+      "holiday_end": {
+        "name": "Holiday end"
       }
     }
   },
   "exceptions": {
+    "holiday_dates_missing": {
+      "message": "Set the holiday's start and end before switching the holiday on."
+    },
+    "holiday_end_before_start": {
+      "message": "The holiday's end ({end}) must be after its start ({start})."
+    },
+    "holiday_none_in_effect": {
+      "message": "No holiday is in effect now, so there is none to end."
+    },
+    "holiday_not_configured": {
+      "message": "Holiday mode is not configured. Add holiday to cave/heating.yaml and run ./cave apply."
+    },
+    "holiday_over": {
+      "message": "This holiday is over: it ended at {end}. Set new dates first."
+    },
     "no_room": {
       "message": "The target contains no room thermostat of Cave Heating. Choose a room thermostat (climate.cave_ followed by the room id), or the device or area of a room."
     },
@@ -332,6 +407,10 @@
     "unresponsive": {
       "title": "{room}: {entity} does not respond",
       "description": "The thermostat {entity} in {room} did not confirm its commands, also after they were resent. It is tried again regularly. Check its battery and its connection."
+    },
+    "missing_calendar": {
+      "title": "Holiday calendar {entity} does not exist",
+      "description": "heating.yaml names {entity} as the holiday calendar, but Home Assistant has no such entity. Holidays already read from it stay in effect, and the holiday set on the dashboard works as before; new or changed events are not seen. Add the calendar, or correct cave/heating.yaml and run ./cave apply."
     }
   },
   "services": {
