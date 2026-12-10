@@ -529,13 +529,20 @@ def test_a_switch_that_restarts_nothing_looks_at_the_health_after_the_checkout(s
     Assistant reading a changed file it does not mount would show there."""
     server.release(NEW, NOTHING)
     looked = []
-    server.stack.before["ps"] = lambda running: looked.append(server.checked_out())
+
+    def look(running):
+        # Which release is checked out, and whether the switch is still in flight.
+        record = server.data / ".cave/ops/update.json"
+        switching = record.is_file() and server.record()["switch"] is not None
+        looked.append((server.checked_out(), switching))
+
+    server.stack.before["ps"] = look
 
     result = run_cave("update")
 
     assert result.code == 0, result.err
     assert server.stack.ops == CHECKS
-    assert NEW in looked
+    assert (NEW, True) in looked
 
 
 def test_the_switch_asks_for_health_every_two_seconds(server, run_cave, clock):
