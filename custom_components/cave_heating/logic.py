@@ -7,6 +7,7 @@ Home Assistant and applies the outcome to the thermostats through ``driver.py`` 
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -14,6 +15,11 @@ from enum import Enum, StrEnum
 from typing import Any, Final
 
 UNAVAILABLE_STATES: Final = frozenset({"unavailable", "unknown"})
+# A stored temperature outside this window is damage, not a setting (issue #133).
+PLAUSIBLE_MINIMUM: Final = -50.0
+PLAUSIBLE_MAXIMUM: Final = 100.0
+
+_LOGGER = logging.getLogger(__package__)
 
 
 class HomeMode(StrEnum):
@@ -655,4 +661,35 @@ def hand_from_dict(data: object, now: datetime) -> HandAction | None:
             )
     except KeyError, TypeError, ValueError:
         return None
+    return None
+
+
+def plausible(value: object) -> float | None:
+    """``value`` as a temperature if it is a number from -50 to 100 °C; None otherwise, for
+    not a number, an infinity, a string or anything else."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not PLAUSIBLE_MINIMUM <= value <= PLAUSIBLE_MAXIMUM:  # false for not a number as well
+        return None
+    return float(value)
+
+
+def restored(value: object, setting: str) -> float | None:
+    """A temperature read from the state file: as stored within -50 to 100 °C, where the rules of
+    work package 48 take it (a value a thermostat accepts beyond 5 to 30 °C stays); None when
+    nothing was stored, and None with one warning that names ``setting`` for anything else, so
+    that the caller uses its default (issue #133). Only a file edited by hand holds such a value:
+    the setters refuse it."""
+    if value is None:
+        return None
+    if (temperature := plausible(value)) is not None:
+        return temperature
+    _LOGGER.warning(
+        "The state file holds %r for %s, which is not a temperature from %g to %g °C; the "
+        "default is used",
+        value,
+        setting,
+        PLAUSIBLE_MINIMUM,
+        PLAUSIBLE_MAXIMUM,
+    )
     return None

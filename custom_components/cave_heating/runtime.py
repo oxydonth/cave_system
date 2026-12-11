@@ -17,7 +17,7 @@ import asyncio
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -116,6 +116,7 @@ from .logic import (
     hand_to_dict,
     is_away,
     presence_of,
+    restored,
     room_temperature,
     schedule_on,
     sensor_fresh,
@@ -266,6 +267,25 @@ def _float(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
+def _plausible_hand(data: object, config: RoomConfig) -> object:
+    """A stored boost or override with a temperature outside -50 to 100 °C mended (issue #133):
+    the boost takes the room's ``boost_temperature``, an override is dropped, as one that cannot
+    be read is."""
+    if not isinstance(data, Mapping):
+        return data
+    name = f"room {config.id}"
+    if data.get("kind") == "boost" and "temperature" in data:
+        temperature = restored(data["temperature"], f"{name}: the boost")
+        return {
+            **data,
+            "temperature": config.boost_temperature if temperature is None else temperature,
+        }
+    target = data.get("target")
+    if data.get("kind") == "override" and target is not None:
+        return data if restored(target, f"{name}: the override") is not None else None
+    return data
+
+
 def _writable(state: State | None) -> bool:
     return state is not None and state.state != _NOT_WRITABLE
 
@@ -384,7 +404,7 @@ class HeatingRuntime:
             self.home_mode = HomeMode(home.get("mode", HomeMode.AUTO))
         except ValueError:
             self.home_mode = HomeMode.AUTO
-        stored_away = _float(home.get("away_temperature"))
+        stored_away = restored(home.get("away_temperature"), "the away temperature")
         self._away_temperature_stored = stored_away is not None
         self.away_temperature = stored_away if stored_away is not None else 16.0
         self.away = AwayTracker(self.config.away_delay)
@@ -490,6 +510,9 @@ class HeatingRuntime:
         self._home_limits_complete = False
         self._mould_limits_complete = False
         self._conflicts: set[str] = set()  # what an empty intersection was logged for
+        # The thermostats never seen that the away and holiday fit ("home") and the mould fit
+        # ("mould") wait for, for the diagnostics (issue #133).
+        self.fit_waits_for: dict[str, tuple[str, ...]] = {"home": (), "mould": ()}
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -522,13 +545,17 @@ class HeatingRuntime:
         state = RoomState(comfort=config.comfort_temperature, eco=config.eco_temperature)
         if not isinstance(stored, Mapping):
             return state
-        state.comfort = _float(stored.get("comfort_temperature")) or state.comfort
-        state.eco = _float(stored.get("eco_temperature")) or state.eco
+        name = f"room {config.id}"
+        # Outside -50 to 100 °C a stored temperature is damage, and the default stands (#133).
+        if (comfort := restored(stored.get("comfort_temperature"), f"{name}: comfort")) is not None:
+            state.comfort = comfort
+        if (eco := restored(stored.get("eco_temperature"), f"{name}: eco")) is not None:
+            state.eco = eco
         if stored.get("mode") == RoomMode.OFF:
             state.mode = RoomMode.OFF
         # A boost's temperature is kept as stored; it is fitted to what the room's thermostats
         # accept once they have reported (``_fit_settings``, work package 48).
-        state.hand = hand_from_dict(stored.get("hand"), dt_util.utcnow())
+        state.hand = hand_from_dict(_plausible_hand(stored.get("hand"), config), dt_util.utcnow())
         return state
 
     def _log_file_differences(self) -> None:
@@ -667,7 +694,10 @@ class HeatingRuntime:
             state = self.hass.states.get(entity_id)
             if (report := self._report(entity_id, state)) is not None and state is not None:
                 self._learn_range(entity_id, state, report)
-        self._update_limits()
+        try:
+            self._update_limits()
+        except Exception:  # as in ``_evaluate_once``: the ranges must not stop the setup (#133)
+            _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
         self._log_file_differences()
 
         added = [room for room_id, room in rooms.items() if room_id not in old_rooms]
@@ -1520,7 +1550,45 @@ class HeatingRuntime:
         self._mould_limits_complete = bool(guarded) and all(
             room.limits_complete for room in guarded
         )
+        self._note_waiting("home", "The away and holiday temperatures", self._never_seen(rooms))
+        self._note_waiting(
+            "mould",
+            "The mould protection temperature",
+            self._never_seen(guarded) if self.mould is not None else None,
+        )
         self._fit_settings()
+
+    def _never_seen(self, rooms: Iterable[RoomRuntime]) -> tuple[str, ...]:
+        """The thermostats of ``rooms`` that have never reported their range."""
+        return tuple(
+            sorted(
+                trv.entity
+                for room in rooms
+                for trv in room.config.trvs
+                if trv.entity not in self._ranges
+            )
+        )
+
+    def _note_waiting(self, key: str, what: str, waiting: tuple[str, ...] | None) -> None:
+        """Keep, for the diagnostics, which thermostats a home-wide fit waits for, and say once at
+        info level when it starts waiting and when it no longer waits (issue #133). None: the
+        setting does not exist, and nothing is said."""
+        before = self.fit_waits_for.get(key, ())
+        self.fit_waits_for[key] = waiting or ()
+        if waiting is None:
+            return
+        if waiting and not before:
+            _LOGGER.info(
+                "%s: the fit to what the thermostats accept waits for %s, which have not "
+                "reported their range yet",
+                what,
+                ", ".join(waiting),
+            )
+        elif before and not waiting:
+            _LOGGER.info(
+                "%s: the fit no longer waits; every thermostat reached has reported its range",
+                what,
+            )
 
     @staticmethod
     def _fit(what: str, value: float, limits: Limits) -> float:
@@ -3207,6 +3275,9 @@ class HeatingRuntime:
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
                 "thermostats": stored[THERMOSTAT_RANGES],
+                # The thermostats never seen that a home-wide fit waits for (issue #133).
+                "home_fit_waits_for": list(self.fit_waits_for["home"]),
+                "mould_fit_waits_for": list(self.fit_waits_for["mould"]),
             },
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {

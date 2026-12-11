@@ -25,14 +25,13 @@ It never changes the home mode or a room's state: all it gives is a target for r
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
-from .logic import HolidayTarget
+from .logic import HolidayTarget, restored
 from .summer import Notification
 
 # The defaults of the entities (concept section 5.11). 8 °C is the lowest target a FRITZ!Smart
@@ -210,12 +209,11 @@ def _known(span: Span, spans: set[Span] | tuple[Span, ...]) -> bool:
     return any(item.end == span.end for item in spans)
 
 
-def _temperature(value: object, default: float) -> float:
-    """A stored temperature as it is; it is fitted to what the thermostats accept once they have
-    reported (work package 48)."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return default
-    return float(value) if math.isfinite(value) else default
+def _temperature(value: object, default: float, setting: str) -> float:
+    """A stored temperature as it is, fitted to what the thermostats accept once they have
+    reported (work package 48); the default for one outside -50 to 100 °C (issue #133)."""
+    temperature = restored(value, setting)
+    return default if temperature is None else temperature
 
 
 class Holiday:
@@ -481,9 +479,13 @@ class Holiday:
         """What the state file kept; a value that cannot be read or be real is left out."""
         if not isinstance(data, Mapping):
             return
-        self.temperature = _temperature(data.get("temperature"), DEFAULT_TEMPERATURE)
+        self.temperature = _temperature(
+            data.get("temperature"), DEFAULT_TEMPERATURE, "the holiday temperature"
+        )
         self.warmup_temperature = _temperature(
-            data.get("warmup_temperature"), DEFAULT_WARMUP_TEMPERATURE
+            data.get("warmup_temperature"),
+            DEFAULT_WARMUP_TEMPERATURE,
+            "the holiday's warm-up temperature",
         )
         if isinstance(data.get("warmup"), bool):
             self.warmup = data["warmup"]

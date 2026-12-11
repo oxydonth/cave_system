@@ -11,6 +11,7 @@ through the integration tests with fake thermostat entities.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -36,9 +37,17 @@ def same(first: float | None, second: float | None) -> bool:
 
 
 def round_target(value: float, step: float, minimum: float, maximum: float) -> float:
-    """Round to the step, half up, then clamp to the range (concept section 5.5)."""
+    """Round to the step, half up, then clamp to the range (concept section 5.5).
+
+    A value more than a step beyond the range is first brought to a step beyond it, which rounds
+    to the same end, so that no finite value is too large to round (issue #133). Not a number
+    raises ``ValueError``.
+    """
     if step <= 0:
         step = DEFAULT_STEP
+    if math.isnan(value):
+        raise ValueError("a target that is not a number cannot be rounded")
+    value = min(max(value, minimum - step), maximum + step)
     exact = Decimal(str(value)) / Decimal(str(step))
     rounded = exact.quantize(Decimal(1), rounding=ROUND_HALF_UP) * Decimal(str(step))
     return float(min(max(rounded, Decimal(str(minimum))), Decimal(str(maximum))))
