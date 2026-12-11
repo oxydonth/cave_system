@@ -152,6 +152,25 @@ class RoomConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class WatchedRoomConfig:
+    """A room without a thermostat, watched and never heated (``watched_rooms``, concept section
+    5.1): its readings are shown, and its humidity and mould risk are told."""
+
+    id: str
+    name: str
+    temperature_sensor: str
+    humidity_sensor: str | None = None
+    # Concept section 5.12, M1: false leaves the room out of the mould guard.
+    mould: bool = True
+
+    @property
+    def mould_guarded(self) -> bool:
+        """Whether the room takes part in the mould guard, once ``mould:`` is configured (M1):
+        not left out, and with a humidity sensor beside its temperature sensor."""
+        return self.mould and self.humidity_sensor is not None
+
+
+@dataclass(frozen=True, slots=True)
 class HeatingConfig:
     """The whole home description."""
 
@@ -174,6 +193,8 @@ class HeatingConfig:
     holiday: HolidayConfig | None = None
     # Concept section 5.12: the mould guard.
     mould: MouldConfig | None = None
+    # Concept section 5.1: rooms without a thermostat, watched and never heated.
+    watched_rooms: tuple[WatchedRoomConfig, ...] = ()
 
 
 def _sentence(text: str) -> str:
@@ -553,6 +574,7 @@ _TOP_KEYS: Final = {
     "window_reminder",
     "holiday",
     "mould",
+    "watched_rooms",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -1209,6 +1231,118 @@ def _check_other_rooms(
             named.setdefault(entity_id, f"{path}.windows")
 
 
+_WATCHED_ROOM_KEYS: Final = {f.name for f in fields(WatchedRoomConfig)}
+
+
+def _watched_room(
+    err: _Collector, index: int, value: object, mould: bool
+) -> WatchedRoomConfig | None:
+    """An entry of ``watched_rooms``: a room with a temperature sensor and no thermostat.
+    ``mould`` says whether the mould guard is configured; without it the room's ``mould`` is
+    refused, as a heated room's is."""
+    path = f"watched_rooms[{index}]"
+    raw_id = value.get("id") if isinstance(value, dict) else None
+    label = (
+        f'watched room "{raw_id}" ({path})'
+        if isinstance(raw_id, str)
+        else f"watched room {index + 1} ({path})"
+    )
+    with err.room(label):
+        data = _mapping(err, "", value)
+        if data is None:
+            return None
+        _unknown_keys(err, "", data, _WATCHED_ROOM_KEYS)
+        room_id: str | None = None
+        if "id" not in data:
+            err.add("id", "is required")
+        elif not isinstance(data["id"], str) or not _ROOM_ID.match(data["id"]):
+            err.add(
+                "id",
+                "must be lower-case ASCII letters, digits and single underscores, starting and "
+                f"ending with a letter or digit, but is {_describe(data['id'])}",
+            )
+        else:
+            room_id = data["id"]
+        name: str | None = None
+        if "name" not in data:
+            err.add("name", "is required")
+        elif not isinstance(data["name"], str) or not data["name"].strip():
+            err.add("name", f"must be a non-empty text, but is {_describe(data['name'])}")
+        else:
+            name = data["name"].strip()
+        temperature: str | None = None
+        if data.get("temperature_sensor") is None:
+            err.add(
+                "temperature_sensor",
+                "is required: a room without a thermostat is watched through its own sensor",
+            )
+        else:
+            temperature = _entity(
+                err, "temperature_sensor", data["temperature_sensor"], ("sensor",)
+            )
+        humidity: str | None = None
+        if data.get("humidity_sensor") is not None:
+            humidity = _entity(err, "humidity_sensor", data["humidity_sensor"], ("sensor",))
+            if humidity is None:
+                return None
+        optional: dict[str, Any] = {}
+        if "mould" in data:
+            if not mould:
+                err.add(
+                    "mould",
+                    'is a setting of the mould guard, which is not configured: add "mould: {}" '
+                    "or remove the room's mould",
+                )
+            elif not isinstance(data["mould"], bool):
+                err.add("mould", f"must be true or false, but is {_describe(data['mould'])}")
+            elif data["mould"] and data.get("humidity_sensor") is None:
+                err.add(
+                    "mould",
+                    "true needs a humidity_sensor: the mould guard reads the room's temperature "
+                    "and humidity",
+                )
+            else:
+                optional["mould"] = data["mould"]
+        if room_id is None or name is None or temperature is None:
+            return None
+        return WatchedRoomConfig(
+            id=room_id,
+            name=name,
+            temperature_sensor=temperature,
+            humidity_sensor=humidity,
+            **optional,
+        )
+
+
+def _watched_rooms(
+    err: _Collector,
+    value: object,
+    mould: bool,
+    rooms: list[tuple[int, RoomConfig]],
+    others: list[_OtherRoomAt],
+) -> tuple[WatchedRoomConfig, ...]:
+    """The ``watched_rooms:`` list. Each id is distinct from every heated room's, every room's
+    of the window reminder and every other watched room's: an id names one room of the home."""
+    if not isinstance(value, list):
+        err.add("watched_rooms", f"must be a list of rooms, but is {_describe(value)}")
+        return ()
+    ids = {room.id: f"rooms[{index}]" for index, room in rooms}
+    for other in others:
+        ids.setdefault(other.room.id, f"window_reminder.other_rooms[{other.index}]")
+    watched: list[WatchedRoomConfig] = []
+    for index, raw in enumerate(value):
+        room = _watched_room(err, index, raw, mould)
+        if room is None:
+            continue
+        if room.id in ids:
+            with err.room(f'watched room "{room.id}" (watched_rooms[{index}])'):
+                err.add("id", f"is already used by {ids[room.id]}")
+            continue
+        ids[room.id] = f"watched_rooms[{index}]"
+        watched.append(room)
+    return tuple(watched)
+
+
 _HOLIDAY_KEYS: Final = {f.name for f in fields(HolidayConfig)}
 
 
@@ -1360,6 +1494,9 @@ def parse(data: object) -> HeatingConfig:
     _check_unique(err, rooms)
     # Presence may name a binary sensor; outdoor_temperature is a weather entity or a sensor.
     _check_other_rooms(err, other_rooms, rooms, dict.fromkeys(presence, "presence"))
+    watched: tuple[WatchedRoomConfig, ...] = ()
+    if data.get("watched_rooms") is not None:
+        watched = _watched_rooms(err, data["watched_rooms"], mould is not None, rooms, other_rooms)
 
     if err.errors:
         raise ConfigError(err.errors)
@@ -1375,5 +1512,6 @@ def parse(data: object) -> HeatingConfig:
         window_reminder=window_reminder,
         holiday=holiday,
         mould=mould,
+        watched_rooms=watched,
         **{key: value for key, value in top.items() if value is not None},
     )
