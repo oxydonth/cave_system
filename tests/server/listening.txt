@@ -1,0 +1,22 @@
+# The sockets that listen on the rehearsal's machine after `cave up` (part install; listening.py
+# says how a line is written). Everything on an address other than loopback is reachable from the
+# LAN of a real server. A change here is a change of what the server exposes: say why in the pull
+# request.
+#
+# The machine's own: SSH, the DHCP client and the clock.
+tcp 0.0.0.0:22 sshd
+tcp [::]:22 sshd
+udp 0.0.0.0:68 systemd-network
+udp 127.0.0.1:323 chronyd
+udp [::1]:323 chronyd
+# The rehearsal's own: the alert receiver and the stand-in for GitHub (tests/server/forge.sh).
+tcp 127.0.0.1:8090 python3
+tcp 127.0.0.1:9418 git-daemon
+# The stack: Home Assistant on the host network (its web server, zeroconf and SSDP), and the
+# broker on 127.0.0.1 only (compose.yaml).
+tcp 0.0.0.0:8123 python3
+tcp [::]:8123 python3
+udp 0.0.0.0:5353 python3
+udp 0.0.0.0:1900 python3
+udp 0.0.0.0:ephemeral python3
+tcp 127.0.0.1:1883 docker-proxy

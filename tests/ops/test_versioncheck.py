@@ -10,7 +10,9 @@ import yaml
 
 from cave_ops.versioncheck import (
     CLIENT_LIBRARIES,
+    PINNED_IMAGES,
     check,
+    check_digests,
     check_repository,
     check_wmbusmeters,
     locked_versions,
@@ -267,3 +269,44 @@ def test_an_older_or_loosely_pinned_wmbusmeters_image_is_reported():
     assert check_wmbusmeters("services: {}\n") == [
         "compose.yaml: the wmbusmeters image is not found"
     ]
+
+
+# --- every image pinned by tag and digest (work package 53) -------------------------------------
+def pinned_compose(**references: str) -> str:
+    """A Compose file with every image of PINNED_IMAGES pinned, each with a digest of its own,
+    except those given (service name -> the image reference instead)."""
+    lines = ["services:"]
+    for number, name in enumerate(PINNED_IMAGES):
+        service = name.rsplit("/", 1)[-1]
+        default = f"{name}:1.{number}@sha256:{str(number) * 64}"
+        lines += [f"  {service}:", f"    image: {references.get(service, default)}"]
+    return "\n".join(lines) + "\n"
+
+
+def test_every_image_pinned_by_tag_and_a_digest_of_its_own_passes():
+    assert check_digests(pinned_compose()) == []
+
+
+def test_an_image_without_a_digest_or_without_a_tag_is_reported():
+    for service, loose in (
+        ("home-assistant", "ghcr.io/home-assistant/home-assistant:2026.11.3"),
+        ("eclipse-mosquitto", f"eclipse-mosquitto@{DIGEST}"),
+        ("zigbee2mqtt", "ghcr.io/koenkk/zigbee2mqtt:2.14.3@sha256:abc"),
+        ("zigbee2mqtt", f"ghcr.io/koenkk/zigbee2mqtt:latest@{DIGEST.upper()}"),
+    ):
+        problems = check_digests(pinned_compose(**{service: loose}))
+        assert len(problems) == 1, (loose, problems)
+        assert f"{loose} is not pinned as " in problems[0]
+
+
+def test_a_digest_pinned_for_two_images_is_reported():
+    copied = pinned_compose(**{"eclipse-mosquitto": f"eclipse-mosquitto:2.0.23@sha256:{'0' * 64}"})
+    problems = check_digests(copied)
+    assert len(problems) == 1
+    assert "eclipse-mosquitto:2.0.23 is pinned to the digest of" in problems[0]
+    assert "ghcr.io/home-assistant/home-assistant:1.0" in problems[0]
+
+
+def test_a_missing_image_is_reported():
+    problems = check_digests(pinned_compose().replace("eclipse-mosquitto:", "example/broker:"))
+    assert problems == ["compose.yaml: the image eclipse-mosquitto is not found"]

@@ -346,10 +346,12 @@ head_commit() {
   vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'
 }
 
-# broker_tag_of RELEASE: the broker image that the release's compose.yaml names.
+# broker_tag_of RELEASE: the broker image that the release's compose.yaml names, as
+# `docker image ls` names it: repository and tag, without the digest that pins it (Docker's
+# containerd image store tags an image pulled as name:tag@digest with its tag).
 broker_tag_of() {
   vm "sudo -u cave git -C /opt/cave show $1:compose.yaml" |
-    sed -nE 's|^ *image: (eclipse-mosquitto:[0-9.]+)$|\1|p'
+    sed -nE 's|^ *image: (eclipse-mosquitto:[0-9.]+)(@sha256:[0-9a-f]{64})?$|\1|p'
 }
 
 # alerts: every request the alert receiver got, one JSON object per line, oldest first.

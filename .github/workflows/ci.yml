@@ -4,8 +4,8 @@ name: CI
 # hosted runners" reference, read on 3 December 2026), but every job spends about a minute setting
 # up, so a check that takes seconds is a step in a job that exists anyway, not a job of its own:
 #
-#   lint   static checks, the version check, the document check, the provision-host dry run, and
-#          which kind of change this is (below)
+#   lint   static checks (zizmor among them), the version check, the document check, the
+#          provision-host dry run, and which kind of change this is (below)
 #   test   the test suite on Python 3.14 and 3.11, the device matrix, hassfest
 #   e2e    e2e.yml, everything with containers, in four jobs side by side: the stack check
 #          (.github/actions/stack), the simulator check (.github/actions/sim) and first-run setup
@@ -21,6 +21,11 @@ name: CI
 #
 # On a pull request those three are skipped; the two runs start there from their own workflows,
 # whose checks are named `server rehearsal` and `arm64`.
+#
+# Not part of this pipeline: security-scan.yml (work package 53), the scans that ask a
+# vulnerability database, and CodeQL. Their answer changes without the repository changing, so
+# neither `ci-ok` nor the release waits for them; the workflow runs weekly, on demand and on a
+# pull request that changes what it reads.
 #
 # A check with many steps lives in its own file and runs as a step of the job that has what it
 # needs. `ci-ok` is the one check to wait for: it fails when any job it needs failed or was
@@ -158,8 +163,9 @@ jobs:
     # then turn this job red with no change here. The Home Assistant version appears in
     # three places that move together, in one pull request: `homeassistant` in uv.lock
     # (through pytest-homeassistant), the tag of this image, and the image
-    # tag in compose.yaml. `make versions` (job lint) enforces it. The digest is the registry's
-    # Docker-Content-Digest for the tag.
+    # tag in compose.yaml with its digest (the tag's multi-platform index, `docker buildx imagetools
+    # inspect`; work package 53). `make versions` (job lint) enforces it. The digest here is the
+    # registry's Docker-Content-Digest for the tag.
     permissions:
       contents: read
       # hassfest's image from ghcr.io, pulled logged in.
