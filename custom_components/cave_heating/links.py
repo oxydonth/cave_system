@@ -15,7 +15,8 @@ its link, so that the owner can see whether one keeps dropping and needs a repea
   thermostat that was unavailable already ``BEFORE`` the loss's start (an empty battery, say) is
   left out of the group for it. Whether a loss is the hub's is decided ``TOGETHER`` after its
   start, when no thermostat of the group can still join it, and kept from then on. A thermostat
-  alone in its group, or without one, has no hub losses: nothing could tell them apart.
+  alone in its group, or without one, has no hub losses: nothing could tell them apart. A loss
+  that starts as the thermostat's integration stops (``link_watch.py``) is the hub's at once.
 - **Across a restart** a loss that has not ended stays open, kept with the rest in the storage of
   ``link_watch.py``, and ends when the thermostat is seen available again: it counts once, with
   the time Home Assistant was stopped in its length.
@@ -179,12 +180,15 @@ class LinkLog:
 
     # --- What the thermostats do ------------------------------------------------------------
 
-    def went_down(self, entity_id: str, now: datetime) -> bool:
-        """The thermostat went from available to unavailable while losses are counted."""
+    def went_down(self, entity_id: str, now: datetime, *, hub: bool | None = None) -> bool:
+        """The thermostat went from available to unavailable while losses are counted.
+
+        ``hub`` True: the hub's for certain (its integration stopped), not decided later.
+        """
         if entity_id not in self.groups or self._open(entity_id) is not None:
             return False
         self._down.pop(entity_id, None)
-        self.losses.append(Loss(entity_id, now))
+        self.losses.append(Loss(entity_id, now, hub=hub))
         return True
 
     def unavailable(self, entity_id: str, now: datetime) -> None:

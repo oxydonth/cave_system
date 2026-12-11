@@ -219,9 +219,7 @@ async def test_unknown_is_no_loss(home: FakeHome, freezer: FrozenDateTimeFactory
     assert shown(home)[0] == "0"
 
 
-async def plain_thermostats(
-    hass: HomeAssistant, entry: MockConfigEntry, *entities: str
-) -> None:
+async def plain_thermostats(hass: HomeAssistant, entry: MockConfigEntry, *entities: str) -> None:
     """Thermostats known to the registry as entities of ``entry``, shown as plain states."""
     registry = er.async_get(hass)
     for entity_id in entities:
@@ -241,16 +239,46 @@ async def test_while_the_thermostats_integration_is_not_loaded_nothing_is_counte
     box.mock_state(hass, ConfigEntryState.LOADED)
     await plain_thermostats(hass, box, BED, LIVING)
     await home.start(config(room("bedroom", BED), room("living_room", LIVING)))
-    box.mock_state(hass, ConfigEntryState.UNLOAD_IN_PROGRESS)
-    home.set(BED, STATE_UNAVAILABLE)
-    await home.advance(freezer, 2 * MIN)
-    home.set(BED, "heat", **CLIMATE)
+    for not_loaded in (ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.NOT_LOADED):
+        box.mock_state(hass, not_loaded)
+        home.set(BED, STATE_UNAVAILABLE)
+        await home.advance(freezer, 2 * MIN)
+        home.set(BED, "heat", **CLIMATE)
+        await home.advance(freezer, MIN)
     box.mock_state(hass, ConfigEntryState.LOADED)
     await home.advance(freezer, MIN)
-    assert shown(home)[0] == "0"
+    assert (shown(home)[0], shown(home)[1]["hub_losses"]) == ("0", 0)
     home.set(BED, STATE_UNAVAILABLE)
     await home.advance(freezer, 2 * MIN)
     assert shown(home)[0] == "1", "the same, with the integration loaded"
+
+
+async def test_the_integration_stopping_is_the_hubs_loss_and_a_quick_reload_nothing(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """FRITZ!SmartHome unloads its entry when the box does not answer: the hub's loss, also
+    for a thermostat alone in its entry. A reload by hand is over in seconds: nothing."""
+    box = MockConfigEntry(domain="fritzbox")
+    box.add_to_hass(hass)
+    box.mock_state(hass, ConfigEntryState.LOADED)
+    await plain_thermostats(hass, box, BED)
+    await home.start(config(room("bedroom", BED)))
+    box.mock_state(hass, ConfigEntryState.UNLOAD_IN_PROGRESS)
+    home.set(BED, STATE_UNAVAILABLE)
+    box.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    await home.advance(freezer, 5 * SEC)
+    box.mock_state(hass, ConfigEntryState.LOADED)
+    home.set(BED, "heat", **CLIMATE)
+    await home.advance(freezer, 2 * MIN)
+    assert (shown(home)[0], shown(home)[1]["hub_losses"]) == ("0", 0)
+    box.mock_state(hass, ConfigEntryState.UNLOAD_IN_PROGRESS)
+    home.set(BED, STATE_UNAVAILABLE)
+    box.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    await home.advance(freezer, 12 * MIN)
+    box.mock_state(hass, ConfigEntryState.LOADED)
+    home.set(BED, "heat", **CLIMATE)
+    await home.advance(freezer, MIN)
+    assert (shown(home)[0], shown(home)[1]["hub_losses"]) == ("0", 1)
 
 
 # --- The hub's losses -----------------------------------------------------------------------

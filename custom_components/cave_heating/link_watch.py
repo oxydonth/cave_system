@@ -9,8 +9,13 @@ What a loss is and how it is counted is ``links.py``'s; this is what Home Assist
   set up without a config entry, its integration; one the registry does not know has none;
 - a change to ``unavailable`` is a loss only when the state before was available (neither
   ``unavailable`` nor ``unknown``, and not the first state after a start), Home Assistant is
-  running (not starting or stopping), and the thermostat's config entry is loaded (not being set
-  up, reloaded or unloaded); any other ``unavailable`` is not, nor is a restart;
+  running (not starting or stopping), and the thermostat's config entry is loaded; any other
+  ``unavailable`` is not, nor is a restart;
+- except one: a change to ``unavailable`` while the config entry is being unloaded is the hub's
+  loss. FRITZ!SmartHome reloads its entry as soon as the box does not answer (its coordinator
+  calls ``async_schedule_reload``, read in Home Assistant 2026.11), so a box that restarts takes
+  every thermostat down that way, and they stay so until the box is back. A reload by hand is
+  over within seconds, shorter than a loss, and counts nothing;
 - the losses are kept in ``.storage/cave_heating.link_losses``, written a few seconds after a
   change and when the integration stops.
 """
@@ -20,6 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from datetime import datetime
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.config_entries import ConfigEntryState
@@ -51,6 +57,14 @@ _LOGGER = logging.getLogger(__name__)
 
 LINKS_STORAGE_KEY: Final = f"{DOMAIN}.link_losses"
 LINKS_STORAGE_VERSION: Final = 1
+
+
+class Cause(Enum):
+    """Whose loss a change to ``unavailable`` is."""
+
+    NONE = "none"  # no loss
+    LINK = "link"  # the thermostat's, unless the hub's rule of ``links.py`` finds otherwise
+    HUB = "hub"  # the hub's: the thermostat's integration stops
 
 
 def _available(state: State | None) -> bool:
@@ -167,15 +181,20 @@ class LinkWatch:
                 groups[entity_id] = f"platform:{entry.platform}"
         return groups
 
-    def _counting(self, entity_id: str) -> bool:
-        """Home Assistant runs and the thermostat's integration is loaded."""
+    def _cause(self, entity_id: str) -> Cause:
+        """Whose loss a thermostat's going unavailable now is, if it is one."""
         if self.hass.state is not CoreState.running:
-            return False
+            return Cause.NONE
         entry = er.async_get(self.hass).async_get(entity_id)
         if entry is None or entry.config_entry_id is None:
-            return True
+            return Cause.LINK
         config_entry = self.hass.config_entries.async_get_entry(entry.config_entry_id)
-        return config_entry is not None and config_entry.state is ConfigEntryState.LOADED
+        state = config_entry.state if config_entry is not None else None
+        if state is ConfigEntryState.LOADED:
+            return Cause.LINK
+        if state is ConfigEntryState.UNLOAD_IN_PROGRESS:
+            return Cause.HUB
+        return Cause.NONE
 
     # --- What the thermostats do ------------------------------------------------------------
 
@@ -189,10 +208,12 @@ class LinkWatch:
         if _available(new):
             changed = self.log.available(entity_id, now)
         elif new is not None and new.state == STATE_UNAVAILABLE:
-            if _available(old) and self._counting(entity_id):
-                changed = self.log.went_down(entity_id, now)
-            else:
+            cause = self._cause(entity_id) if _available(old) else Cause.NONE
+            if cause is Cause.NONE:
                 self.log.unavailable(entity_id, now)
+            else:
+                hub = True if cause is Cause.HUB else None
+                changed = self.log.went_down(entity_id, now, hub=hub)
         if changed:
             self._changed(now, save=True)
 
