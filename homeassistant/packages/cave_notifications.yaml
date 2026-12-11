@@ -269,7 +269,8 @@ template:
       # follow the same rules as a heated room's. While that sensor is unavailable (cave_heating
       # failed to load), the entries reported before are kept as rooms without a reading, as a
       # heated room's are while its climate entity is unavailable; once it is gone (no
-      # watched_rooms any more), they go, as a removed room's do.
+      # watched_rooms any more), they go, as a removed room's do. A heated room's entry, keyed by
+      # its climate entity, is not one of them: it keeps following its own reading.
       watched_humidity: >-
         {% set listing = states.sensor.cave_watched_rooms %}
         {% set listed = listing.attributes.get('rooms') if listing else [] %}
@@ -282,7 +283,8 @@ template:
         {% endfor %}
         {% else %}
         {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
-        {% for key in (before.keys() if before is mapping else []) %}
+        {% for key in (before.keys() if before is mapping else [])
+           | reject('search', '^climate[.]') %}
         {% set ns.found = dict(ns.found, **{key: none}) %}
         {% endfor %}
         {% endif %}

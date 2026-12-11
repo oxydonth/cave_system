@@ -1553,6 +1553,7 @@ Implementer Opus 5.5, high; reviewer Opus 5.5, high.
 - In Home Assistant: the risk sensor and the notification of a watched room, with the switch on and off, without the protection's sentence; its end; nothing sent to any thermostat; a stale sensor; a reload that adds and removes the room; a home without the key without anything new.
 - The package's "High humidity" for a watched room, its end, its hold without a reading, the guard's exclusion with the switch on and off.
 - The dashboard's line and the guard's tile; every golden home without the key renders as before.
+- The flat at a glance: each watched room's temperature sensor after the heated rooms' in the list and the 24-hour graph, by its name, also in a home with watched rooms and no heated room.
 - A breakage table in the pull request.
 - The pipeline is green, and so are the server rehearsal and the ARM64 run where they start.
 
