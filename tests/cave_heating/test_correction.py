@@ -10,8 +10,6 @@ from typing import Any
 import pytest
 
 from custom_components.cave_heating.correction import (
-    DEAD_BAND,
-    MAX_STEP,
     Correction,
     CorrectionState,
     Hold,
@@ -77,8 +75,8 @@ def test_a_warm_room_lowers_it() -> None:
 
 def test_within_the_dead_band_nothing_moves() -> None:
     correction = _correction()
-    added = _run(correction, [21.0 - DEAD_BAND, 21.0 + DEAD_BAND, 21.0 - DEAD_BAND] * 3)
-    assert added == [0.0] * 9
+    added = _run(correction, [20.8] * 5 + [21.2] * 5)
+    assert added == [0.0] * 10
     assert correction.offset == 0.0
     assert correction.state is CorrectionState.ACTIVE
 
@@ -96,7 +94,7 @@ def test_the_rate_is_bounded() -> None:
     correction = _correction()
     added = _run(correction, [10.0] * 4)
     steps = [later - earlier for earlier, later in pairwise(added)]
-    assert steps == [MAX_STEP] * 3
+    assert steps == [0.5] * 3
 
 
 def test_it_never_winds_up_beyond_what_the_thermostats_accept() -> None:
@@ -136,7 +134,7 @@ def test_a_changed_target_holds_it_for_one_step() -> None:
     assert correction.holding is Hold.TARGET_CHANGED
     assert correction.offset == 0.0
     _run(correction, [17.1], target=21.0, start=START + STEP * 3)
-    assert correction.offset == MAX_STEP
+    assert correction.offset == 0.5
 
 
 def test_a_room_on_its_way_holds_it() -> None:
@@ -147,7 +145,7 @@ def test_a_room_on_its_way_holds_it() -> None:
     assert correction.offset == 0.0
     # Slower than that: it moves.
     _run(correction, [18.5], start=START + STEP * 3)
-    assert correction.offset == MAX_STEP
+    assert correction.offset == 0.5
     # A warm room that cools towards its target, the same.
     correction = _correction()
     _run(correction, [23.0, 22.8, 22.6], target=21.0)
