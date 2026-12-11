@@ -12,6 +12,7 @@ The room has no schedule, so its target is the comfort temperature all day. Ever
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
@@ -111,7 +112,7 @@ async def test_with_the_correction_the_room_reaches_its_target(
     assert sent[0] == COMFORT
     assert all(value - COMFORT <= 3.0 for value in sent)
     assert all(value * 2 == int(value * 2) for value in sent)
-    assert all(abs(later - earlier) <= 0.5 for earlier, later in zip(sent, sent[1:], strict=False))
+    assert all(abs(later - earlier) <= 0.5 for earlier, later in pairwise(sent))
     assert len(sent) <= 1 + 10 * 4, "at most one command an interval"
     attributes = home.state(LIVING.climate).attributes
     assert home.at(LIVING) == (COMFORT, "comfort", "comfort")

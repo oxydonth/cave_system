@@ -120,8 +120,7 @@ def test_the_interval_has_a_lower_bound() -> None:
     assert _errors(
         _room(temperature_sensor=SENSOR), timing={"sensor_correction_interval": "00:00:05"}
     ) == [
-        'Field "timing.sensor_correction_interval": must be at least 10 seconds, but is '
-        '"00:00:05".'
+        'Field "timing.sensor_correction_interval": must be at least 10 seconds, but is "00:00:05".'
     ]
 
 

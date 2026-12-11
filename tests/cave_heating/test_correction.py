@@ -4,6 +4,7 @@ bounds, what holds it, what drops it, and what the state file keeps of it."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -94,7 +95,7 @@ def test_the_size_is_bounded_both_ways() -> None:
 def test_the_rate_is_bounded() -> None:
     correction = _correction()
     added = _run(correction, [10.0] * 4)
-    steps = [later - earlier for earlier, later in zip(added, added[1:], strict=False)]
+    steps = [later - earlier for earlier, later in pairwise(added)]
     assert steps == [MAX_STEP] * 3
 
 
@@ -114,7 +115,7 @@ def test_it_never_winds_up_beyond_what_the_thermostats_accept() -> None:
     assert correction.applied(21.0, FRITZ) == 2.0
 
 
-@pytest.mark.parametrize("hold", list(set(Hold) - {Hold.LIMIT, Hold.STARTING}))
+@pytest.mark.parametrize("hold", sorted(set(Hold) - {Hold.LIMIT, Hold.STARTING, Hold.CLOSED}))
 def test_a_hold_keeps_it_as_it_is(hold: Hold) -> None:
     correction = _correction()
     _run(correction, [19.0] * 3)
@@ -287,3 +288,34 @@ def test_a_coarser_step_and_a_target_at_the_minimum() -> None:
     added = _run(correction, [10.0] * 3, target=8.0)
     assert added == [0.0, 0.0, 0.0]
     assert correction.holding is Hold.LIMIT
+
+
+def test_a_warm_room_whose_valves_are_shut_holds_it() -> None:
+    """After a change to a lower target the room is too warm while the thermostats read above
+    their target: their valves are shut, and a lower target would wind the correction down for
+    nothing. Once a thermostat heats again (reads below), it moves."""
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert correction.offset == 2.0
+    for index, reading in enumerate([20.9, 20.85, 20.8, 20.75]):
+        correction.update(
+            START + STEP * (5 + index),
+            temperature=reading,
+            target=17.5,
+            override_until=None,
+            hold=None,
+            limits=FRITZ,
+            closed=True,
+        )
+    assert correction.holding is Hold.CLOSED
+    assert correction.offset == 2.0
+    correction.update(
+        START + STEP * 9,
+        temperature=20.75,
+        target=17.5,
+        override_until=None,
+        hold=None,
+        limits=FRITZ,
+        closed=False,
+    )
+    assert correction.offset == 1.5

@@ -12,10 +12,12 @@ room's own target, which the entities show and the costs count, stays what it is
 It does not move (``holding``) while moving would only wind it up: while the radiators are off, a
 boost, away, a holiday or its warm-up, or a pre-heat is in effect, while a thermostat is held, has
 a command in flight or cannot be reached, while the room's target has changed within the last
-interval, and while the room is already moving towards its target faster than
-``SETTLING_RATE``. It drops to zero at once when the room sensor has no fresh reading, and when a
-target is set at the thermostat by hand: the hand change wins (concept section 5.5), and the
-correction stays at zero until the override it became has ended, and then starts again from zero.
+interval, while the room is already moving towards its target faster than ``SETTLING_RATE``, and
+while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE`` above the
+target it has, its valve shut, as after a change to a lower target. It drops to zero at once when
+the room sensor has no fresh reading, and when a target is set at the thermostat by hand: the hand
+change wins (concept section 5.5), and the correction stays at zero until the override it became
+has ended, and then starts again from zero.
 
 Nothing here imports Home Assistant; ``runtime.py`` calls :meth:`Correction.update` at every
 evaluation of the room and adds what it returns to the target it wants from the thermostats.
@@ -36,6 +38,8 @@ GAIN: Final = 0.5  # K of correction per K the room is off its target, per step
 MAX_STEP: Final = 0.5  # K: the most one step moves the correction
 DEAD_BAND: Final = 0.2  # K: within this of its target the room counts as there
 SETTLING_RATE: Final = 0.5  # K per hour: a room moving towards its target faster is on its way
+# K: a thermostat that reads this much above the target it has keeps its valve shut.
+CLOSED_ABOVE: Final = 0.5
 # The stored ``checked`` is renewed at least this often while the correction is followed, so
 # that the state file is not written at every step.
 REFRESH: Final = timedelta(hours=1)
@@ -62,6 +66,7 @@ class Hold(StrEnum):
     THERMOSTATS = "thermostats"  # held, a command in flight, or none can be reached
     TARGET_CHANGED = "target_changed"  # within the last interval
     ON_ITS_WAY = "on_its_way"  # moving towards its target faster than SETTLING_RATE
+    CLOSED = "closed"  # too warm, and the thermostats read above their target: valves shut
     LIMIT = "limit"  # at sensor_correction_max, or at what the thermostats accept
     STARTING = "starting"  # the first interval, or waiting for a reading after a restart
 
@@ -126,12 +131,15 @@ class Correction:
         override_until: datetime | None,
         hold: Hold | None,
         limits: Limits,
+        closed: bool = False,
     ) -> float:
         """Take the room as it is now and return what to add to its target.
 
         ``temperature`` is the room sensor's reading while it is fresh, else None;
         ``override_until`` the end of the room's override, if one is in effect; ``hold`` why
-        the room does not let the correction move now, if anything.
+        the room does not let the correction move now, if anything; ``closed`` whether the
+        thermostats read at least ``CLOSED_ABOVE`` above the target they have, so that their
+        valves are shut and a lower target would change nothing.
         """
         if self.hand_until is not None:
             if override_until is not None and override_until == self.hand_until:
@@ -152,7 +160,7 @@ class Correction:
             self.last_target, self.last_temperature = target, temperature
             self._show(hold or Hold.STARTING)
         elif now >= self.due:
-            self._step(now, temperature, target, hold, limits)
+            self._step(now, temperature, target, hold, limits, closed=closed)
             self.due = now + self.interval
         return self.applied(target, limits)
 
@@ -161,7 +169,14 @@ class Correction:
         self.state = CorrectionState.ACTIVE if holding is None else CorrectionState.HOLDING
 
     def _step(
-        self, now: datetime, temperature: float, target: float, hold: Hold | None, limits: Limits
+        self,
+        now: datetime,
+        temperature: float,
+        target: float,
+        hold: Hold | None,
+        limits: Limits,
+        *,
+        closed: bool,
     ) -> None:
         previous, self.last_temperature = self.last_temperature, temperature
         changed = self.last_target is None or abs(target - self.last_target) > _TOLERANCE
@@ -174,6 +189,9 @@ class Correction:
             self._show(Hold.TARGET_CHANGED)
         elif abs(error) <= DEAD_BAND:
             self._show(None)
+        elif error < 0 and closed:
+            # Cooling down with the valves shut, after a lower target: no lower one would help.
+            self._show(Hold.CLOSED)
         elif previous is not None and self._on_its_way(error, temperature - previous):
             self._show(Hold.ON_ITS_WAY)
         else:

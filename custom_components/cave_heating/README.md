@@ -67,6 +67,12 @@ rooms:
     schedule: schedule.bedroom_heating
     preheat: false              # optional; this room takes no part in the pre-heat
     mould: false                # optional; this room takes no part in the mould guard
+  - id: study
+    name: Arbeitszimmer
+    trvs:
+      - entity: climate.arbeitszimmer_heizung   # a FRITZ!Smart Thermo 302
+    temperature_sensor: sensor.arbeitszimmer_temperature   # a Bluetooth thermometer
+    sensor_correction: true     # optional; see "The room-sensor correction" below
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
@@ -131,6 +137,8 @@ timing: {}                      # optional; see below
 | `mould` | none | The mould guard (below): per room with a `temperature_sensor` and a `humidity_sensor`, the risk of mould on the coldest spot of its outer walls, a notification when it stays high, and, while its switch is on, a protection temperature the room is not set back below. Without it none of its entities exists, nothing is stored and the notification package's "High humidity" is as before. `{}` takes every default. Its keys: |
 | `mould.surface_factor` | 0.70 | The temperature factor f_Rsi of the room's coldest wall: how far its surface is from the outdoor temperature towards the room's, 0.3 to 0.95. 0.70 is DIN 4108-2's minimum; lower it for a home with colder corners. |
 | `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
+| `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
+| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. |
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
@@ -160,6 +168,7 @@ a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 | `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
 | `preheat_check` | 5 min | While a comfort start lies within `max_lead`, the pre-heat looks at the room at least this often, because the room's temperature moves its start; and a pre-heat ends at the latest this long after the comfort start it served. At least 10 seconds. |
+| `sensor_correction_interval` | 15 min | How often a room's sensor correction moves, by at most 0.5 K; at least 10 seconds. |
 | `insights_day` | 24 h | The insights' day, as `summer_day`: 24 hours is a local calendar day; anything else, at least 30 seconds, days of exactly that length from the Unix epoch. The demo uses an hour. |
 
 ## Turning a dial
@@ -200,7 +209,7 @@ home). Each room is a device in the area named like the room.
 
 | Entity | Purpose |
 |---|---|
-| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; its range and step (`min_temp`, `max_temp`, `target_temp_step`) are what the room's thermostats accept (below), 5 to 30 °C in 0.5 K steps until they have reported; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null). Its action is `off` while the radiators are off; otherwise `heating` while one of its available thermostats reports heating, `idle` only while every available thermostat reports an action and none of them heating, and no action at all otherwise. A FRITZ! thermostat never reports an action, so a room with one shows no action instead of a wrong "idle", unless another thermostat of the room reports heating. Unavailable while none of its thermostats is available. |
+| `climate.cave_<room>` | The room thermostat: modes `heat` and `off`; its range and step (`min_temp`, `max_temp`, `target_temp_step`) are what the room's thermostats accept (below), 5 to 30 °C in 0.5 K steps until they have reported; presets `comfort`, `eco`, `away`, `boost`, `none`; attributes `reason`, `override_until`, `boost_until` (ISO time or null), and for a room with `sensor_correction: true` also `sensor_correction` and `sensor_correction_state` ("The room-sensor correction" below). Its action is `off` while the radiators are off; otherwise `heating` while one of its available thermostats reports heating, `idle` only while every available thermostat reports an action and none of them heating, and no action at all otherwise. A FRITZ! thermostat never reports an action, so a room with one shows no action instead of a wrong "idle", unless another thermostat of the room reports heating. Unavailable while none of its thermostats is available. |
 | `number.cave_<room>_comfort_temperature`, `number.cave_<room>_eco_temperature` | The schedule temperatures, within what the room's thermostats accept. |
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
@@ -818,6 +827,39 @@ that is what is counted.
 The maintenance view lists each room's sensor (`docs/dashboard-and-notifications.md`); its history
 shows when the count rose.
 
+## The room-sensor correction
+
+A thermostat without an input for the room's temperature, such as a FRITZ!Smart Thermo 302,
+regulates on its own sensor next to the radiator, which reads warmer than the room while the
+radiator is warm, so the room stays below its target. With `sensor_correction: true` in the room's
+entry and a `temperature_sensor` that the thermostat cannot use (a Bluetooth thermometer, for
+example), `cave_heating` corrects the target it sends the room's thermostats instead (concept
+section 5.13):
+
+- Every `sensor_correction_interval` (15 minutes) the correction moves by half of what the room
+  sensor is below the room's target (above it: down), by at most 0.5 K, and not within 0.2 K of the
+  target; never beyond `sensor_correction_max` (3 K) either way, and never further beyond what the
+  thermostats accept. It is sent in their step, so a FRITZ! thermostat gets half degrees.
+- The room shows and keeps its own target: `climate.cave_<room>`'s `temperature`, which the costs
+  count, and its presets are unchanged. Its attributes `sensor_correction` (the K added now) and
+  `sensor_correction_state` say what the correction does: `active` (it follows the sensor),
+  `holding` (kept, not moving: the radiators are off, a boost, away, a holiday, its warm-up or a
+  pre-heat, a command in flight or a held thermostat, the target just changed, the room on its way
+  to its target, or the room too warm with the valves shut), `no_sensor` (zero: no fresh reading)
+  or `hand` (zero: a target set at the thermostat). The diagnostics show its whole state.
+- A target set at the thermostat's dial wins: it becomes the room's override, stays at the
+  thermostat, and the correction is zero until the override ends; then it starts from zero. A
+  temperature set in the app keeps the correction, since it is meant on the room sensor.
+- Without a fresh reading of the room sensor (unavailable, or silent for `sensor_stale`) the
+  correction is zero at once, and the thermostat regulates on its own reading as without it.
+- The corrected target a thermostat reports back is what was sent: it is never taken for a turned
+  dial.
+- Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set
+  by hand in the box: both correct the same difference.
+
+To switch it off, remove `sensor_correction` from the room and run `./cave apply`; the room's own
+target is sent at once.
+
 ## Restarts
 
 The state file keeps each room's mode, temperatures, boost and override (with the schedule state
@@ -831,7 +873,11 @@ reminders sent and the next one's time, whether "Remind me in 15 min" or "Stop r
 pressed, each contact's last available state and whether the leaving message was sent, stored at
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
-holidays last read from the calendar, those ended early and those whose warm-up was told. For the
+holidays last read from the calendar, those ended early and those whose warm-up was told. For a room with the
+sensor correction it keeps the correction, the override a turned dial made it give way to, and when
+it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
+at the start, also before the room sensor has reported, and dropped when that time lies more than
+`sensor_stale` back or no fresh reading comes within it. For the
 mould guard it keeps its switch and temperature, and per room the level, the time of its last
 reading (to the quarter hour), since when it is high, whether its notification was sent and its
 text, and whether it needs protection; the readings themselves are read again, and nothing of it

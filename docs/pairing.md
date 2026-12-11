@@ -397,7 +397,11 @@ temperature on the dashboard and nothing else: no command, no override. A test s
 (`test_each_room_shows_its_thermostats_own_reading_and_misses_nothing` in
 `tests/fritz_home/test_home.py`). The same article recommends a better way, which follows the
 room by itself: a FRITZ!Smart Control 440 as the thermostat's external sensor, the box's
-automatic offset ([below](#with-a-fritz-room-sensor-and-window-contacts)).
+automatic offset ([below](#with-a-fritz-room-sensor-and-window-contacts)). With a room sensor the
+box cannot use, such as a Bluetooth thermometer ([bluetooth-sensors.md](bluetooth-sensors.md)),
+`sensor_correction: true` in the room's entry lets the heating correct the target it sends the
+thermostat instead, with the box's offset left at 0 (concept section 5.13,
+[`cave_heating`'s README](../custom_components/cave_heating/README.md#the-room-sensor-correction)).
 
 #### The window pause without a window contact
 

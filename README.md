@@ -57,7 +57,9 @@ temperature and a schedule, quiet at night and off while nobody is home, with on
 add the unit and its own checklist; a home without a cooling configuration has none of it.
 Optional, after step 4: [Bluetooth room sensors](docs/bluetooth-sensors.md), cheap thermometers
 with custom firmware, read through the server's own Bluetooth or an ESP32, which show a room's real
-temperature and humidity; a server not told to install Bluetooth has nothing of it.
+temperature and humidity, and with `sensor_correction: true` in the room's entry bring a FRITZ!
+thermostat's room to its target on that temperature; a server not told to install Bluetooth has
+nothing of it.
 
 ## The demo
 

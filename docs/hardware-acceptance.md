@@ -882,6 +882,35 @@ contact once it hangs on its window.
   few percent a month is worth a note in the guide. The rotation is for information only: the
   reminder does not use it.
 
+### 8.8 The room-sensor correction
+
+For a room with a FRITZ! thermostat, a Bluetooth room sensor and `sensor_correction: true`
+(concept section 5.13, [bluetooth-sensors.md](bluetooth-sensors.md#6-set-the-fritz-thermostats-offset-with-the-sensor)),
+with the thermostat's offset in the FRITZ!Box at 0. The tests prove it against a simulated
+thermostat that reads up to 2 K above the room; how a real one answers is what this point finds out.
+
+- [ ] **It reaches the target.** On a day at comfort, the room's temperature (the sensor's) and
+  `sensor_correction` of `climate.cave_<room>` every hour from the comfort start: how long until
+  the room is within 0.3 K of its target, and how far above it went on the way.
+- [ ] **It stays calm.** In the thermostat's **History**, the targets the thermostat received in
+  that day: how many, never more than 3 K above the room's target, never more than 0.5 K a quarter
+  of an hour. In the evening, after the change to eco, `sensor_correction_state` shows `holding`
+  until the room has cooled.
+- [ ] **The display.** What the thermostat's own display shows (the corrected target) and whether
+  the box's app shows the same.
+- [ ] **A turned dial.** Turn the dial by a degree: the room's reason becomes `override` with the
+  dial's value, `sensor_correction_state` `hand`, and the thermostat keeps what you set; after
+  **Resume schedule** the correction starts again from 0.
+- [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable, the thermostat
+  is sent the room's own target, and `sensor_correction_state` is `no_sensor`.
+- Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
+  in the day ______ ; correction at rest ______ K ; display shows ______ ; dial: override and hand:
+  yes / no ; sensor gone: room's target sent: yes / no.
+- **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a
+  larger `sensor_correction_max` (up to 5). A room that swings around its target by more than half
+  a degree for hours, or targets sent more often than the rule allows, is a defect to report with
+  the diagnostics download of `cave_heating`.
+
 ## 9. Cooling
 
 For a home with the PortaSplit, from part 6 of [the cooling guide](cooling.md#6-do-the-checklist)

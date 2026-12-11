@@ -58,7 +58,7 @@ from .const import (
     SLOW_PLATFORMS,
     STORAGE_SAVE_DELAY_SECONDS,
 )
-from .correction import Correction, Hold
+from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import (
     DEFAULT_STEP,
     PROBLEM_STATUSES,
@@ -1887,6 +1887,21 @@ class HeatingRuntime:
             override_until=hand.until if isinstance(hand, Override) else None,
             hold=self._correction_hold(room, decision, now),
             limits=room.limits,
+            closed=self._valves_closed(room),
+        )
+
+    @staticmethod
+    def _valves_closed(room: RoomRuntime) -> bool:
+        """Whether every thermostat of the room that reports reads at least ``CLOSED_ABOVE``
+        above the target it has, so that its valve is shut (section 5.13)."""
+        readings = [
+            (driver.report.current, driver.report.target)
+            for driver in room.drivers
+            if driver.available and driver.report is not None
+        ]
+        return bool(readings) and all(
+            current is not None and target is not None and current >= target + CLOSED_ABOVE
+            for current, target in readings
         )
 
     @staticmethod
