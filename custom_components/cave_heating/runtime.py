@@ -17,7 +17,7 @@ import asyncio
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -510,6 +510,9 @@ class HeatingRuntime:
         self._home_limits_complete = False
         self._mould_limits_complete = False
         self._conflicts: set[str] = set()  # what an empty intersection was logged for
+        # The thermostats never seen that the away and holiday fit ("home") and the mould fit
+        # ("mould") wait for, for the diagnostics (issue #133).
+        self.fit_waits_for: dict[str, tuple[str, ...]] = {"home": (), "mould": ()}
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -1547,7 +1550,45 @@ class HeatingRuntime:
         self._mould_limits_complete = bool(guarded) and all(
             room.limits_complete for room in guarded
         )
+        self._note_waiting("home", "The away and holiday temperatures", self._never_seen(rooms))
+        self._note_waiting(
+            "mould",
+            "The mould protection temperature",
+            self._never_seen(guarded) if self.mould is not None else None,
+        )
         self._fit_settings()
+
+    def _never_seen(self, rooms: Iterable[RoomRuntime]) -> tuple[str, ...]:
+        """The thermostats of ``rooms`` that have never reported their range."""
+        return tuple(
+            sorted(
+                trv.entity
+                for room in rooms
+                for trv in room.config.trvs
+                if trv.entity not in self._ranges
+            )
+        )
+
+    def _note_waiting(self, key: str, what: str, waiting: tuple[str, ...] | None) -> None:
+        """Keep, for the diagnostics, which thermostats a home-wide fit waits for, and say once at
+        info level when it starts waiting and when it no longer waits (issue #133). None: the
+        setting does not exist, and nothing is said."""
+        before = self.fit_waits_for.get(key, ())
+        self.fit_waits_for[key] = waiting or ()
+        if waiting is None:
+            return
+        if waiting and not before:
+            _LOGGER.info(
+                "%s: the fit to what the thermostats accept waits for %s, which have not "
+                "reported their range yet",
+                what,
+                ", ".join(waiting),
+            )
+        elif before and not waiting:
+            _LOGGER.info(
+                "%s: the fit no longer waits; every thermostat reached has reported its range",
+                what,
+            )
 
     @staticmethod
     def _fit(what: str, value: float, limits: Limits) -> float:
@@ -3234,6 +3275,9 @@ class HeatingRuntime:
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
                 "thermostats": stored[THERMOSTAT_RANGES],
+                # The thermostats never seen that a home-wide fit waits for (issue #133).
+                "home_fit_waits_for": list(self.fit_waits_for["home"]),
+                "mould_fit_waits_for": list(self.fit_waits_for["mould"]),
             },
             "timing": {item.name: str(getattr(timing, item.name)) for item in fields(timing)},
             "rooms": {

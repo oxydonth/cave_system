@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.driver import round_target
 from custom_components.cave_heating.logic import Preset
 from tests.cave_heating.fakes import FRITZ, FakeHome, FakeThermostat, config, room
@@ -972,3 +973,50 @@ async def test_a_room_never_seen_does_not_count_as_5_to_30(
         "number.cave_mould_protection_temperature",
     ):
         assert limits(home, entity_id) == (4.0, 35.0, 0.5), entity_id
+
+
+async def test_a_waiting_fit_is_named_in_the_diagnostics_and_the_log(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """While the attic's thermostat has never reported, the diagnostics name it for the away and
+    holiday fit and for the mould fit, and one info line says each fit waits; once it has
+    reported, neither waits, and one info line each says so."""
+    with caplog.at_level(logging.INFO):
+        late = await guarded_pair(home, late_range=(5.0, 30.0))
+        await home.advance(freezer, 5 * MIN)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == ["climate.late"]
+    assert found["mould_fit_waits_for"] == ["climate.late"]
+    waits = [record for record in caplog.records if "waits for climate.late" in record.message]
+    assert [record.levelno for record in waits] == [logging.INFO, logging.INFO]
+    assert any("The away and holiday" in record.message for record in waits)
+    assert any("The mould protection" in record.message for record in waits)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        late.set_available(True)
+        await home.settle()
+        await home.advance(freezer, 5 * MIN)
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == []
+    assert found["mould_fit_waits_for"] == []
+    done = [record for record in caplog.records if "no longer waits" in record.message]
+    assert [record.levelno for record in done] == [logging.INFO, logging.INFO]
+    assert not [record for record in caplog.records if "waits for" in record.message]
+
+
+async def test_nothing_waits_where_every_thermostat_has_reported(
+    hass: HomeAssistant, home: FakeHome, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        await home.thermostat("climate.a", min_temp=5.0, max_temp=30.0)
+        await home.start(config(room("attic", "climate.a"), mould={}))
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == []
+    assert found["mould_fit_waits_for"] == []
+    assert "waits for" not in caplog.text
+    assert "no longer waits" not in caplog.text
