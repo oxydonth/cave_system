@@ -52,6 +52,11 @@ UNKNOWN_MAX: Final = timedelta(minutes=10)  # the temperature unknown for longer
 # reading, so a running Home Assistant never leaves more than about an hour between two; a
 # longer gap is a clock that jumped forward or a host that slept, and counts nothing.
 GAP_MAX: Final = timedelta(hours=2)
+# A clock behind the day being counted (a start before the time is synced, a step back over
+# midnight) counts nothing and completes no day, so that day completes once, when the clock is
+# right again. A clock behind for this long, by itself, is taken as right: the day being counted
+# completes and the clock's day counts from then on (P4, P11).
+BEHIND_MAX: Final = timedelta(days=1)
 OUTDOOR_COVERAGE: Final = 0.75  # the outdoor mean counts with values for 3/4 of the warm-up
 RATE_MIN: Final = 1.0  # minutes per kelvin; outside these a warm-up is discarded as ``rate``
 RATE_MAX: Final = 240.0
@@ -640,6 +645,9 @@ class RoomPreheat:
     last: Observation | None = None
     last_at: datetime | None = None
     window_at: datetime | None = None  # the last moment a window was open
+    # The first reading on a day before ``day`` since the clock was last on it (BEHIND_MAX);
+    # not stored: a restart starts it again.
+    behind_since: datetime | None = None
     own: NoHeat | None = None
     # The time the last ``no_heat`` warm-up showed that did not overlap ``own``; it applies to
     # nothing, and a second one there within 14 days may take the place of ``own`` (P6).
@@ -1259,6 +1267,9 @@ class Preheat:
                 day = cursor.astimezone(self.zone).date()
                 midnight = at_minute(day + timedelta(days=1), 0, self.zone)
                 piece_end = min(end, midnight)
+                if room.day is not None and day < room.day:
+                    cursor = piece_end  # a clock behind the day being counted (BEHIND_MAX)
+                    continue
                 if room.day is not None and day != room.day:
                     self._complete_day(room)
                     room.day = day
@@ -1271,7 +1282,18 @@ class Preheat:
                 cursor = piece_end
 
     def _roll_day(self, room: RoomPreheat, now: datetime) -> None:
+        """A reading or the daily check on a later day completes the day being counted. One
+        on an earlier day, a clock behind, completes nothing, until the clock has been behind
+        for ``BEHIND_MAX`` (P4, P11)."""
         today = now.astimezone(self.zone).date()
+        if room.day is not None and today < room.day:
+            since = room.behind_since
+            if since is None or now < since:
+                room.behind_since = now
+                return
+            if now - since < BEHIND_MAX:
+                return
+        room.behind_since = None
         if room.day is None:
             room.day = today
         elif room.day != today:

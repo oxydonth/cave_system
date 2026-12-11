@@ -1913,8 +1913,12 @@ class HeatingRuntime:
         for note in preheat.take_notifications():
             self._notify(note)
         checkpoint = self._preheat_checkpoint
+        # A checkpoint after now is a clock stepped back: taken again now, so that the next one,
+        # and with it the next reading of every room, is an hour from now, not an hour after a
+        # time the clock reaches again only later (P11).
         if (
             checkpoint is None
+            or now < checkpoint
             or now >= checkpoint + PREHEAT_CHECKPOINT
             or preheat.mark() != self._preheat_mark
         ):

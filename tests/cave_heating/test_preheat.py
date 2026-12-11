@@ -38,6 +38,7 @@ from custom_components.cave_heating.logic import (
     decide,
 )
 from custom_components.cave_heating.preheat import (
+    BEHIND_MAX,
     DAY_MINUTES,
     GAP_MAX,
     PROOFS_KEPT,
@@ -761,14 +762,17 @@ def test_p4_the_first_rise_is_timed_from_the_thermostats_confirmation() -> None:
 
 def settle_days(home: Home, settled: float, days: int, *, comfort: float = COMFORT) -> None:
     """``days`` days with a comfort period from 07:00 to 23:00 in which the room settles at
-    ``settled`` from 2 hours after its start."""
+    ``settled`` from 2 hours after its start, from day 0 or the day the room counts: the clock
+    never goes back to a day already counted."""
     toy = home.toys["living"]
-    for day in range(days):
+    counted = home.preheat.rooms["living"].day
+    first = 0 if counted is None else (counted - DAY).days
+    for day in range(first, first + days):
         home.states["living"].comfort = comfort
         toy.t0, toy.top, toy.since = settled, settled, None
         home.preheat.day_check(at(day, 0))
         home.run(at(day, 6, 50), at(day, 23, 10), at(day, 7), period=timedelta(hours=16))
-    home.preheat.day_check(at(days, 0))
+    home.preheat.day_check(at(first + days, 0))
 
 
 def test_p4_the_reach_level_is_comfort_less_the_shortfall_of_the_last_7_settled_days() -> None:
@@ -2661,34 +2665,97 @@ def jump_after_a_start_behind(behind: datetime) -> Preheat:
     return after
 
 
-@pytest.mark.parametrize(
-    ("behind", "counted"),
-    [(at(-3, 12), [0.0, 1.5, 1.5, 1.5]), (datetime(2015, 1, 1, tzinfo=UTC), [1.5] * 7)],
-    ids=["three days behind", "a clock reset to 2015"],
-)
+BEHIND: Final = (at(-3, 12), datetime(2015, 1, 1, tzinfo=UTC))
+BEHIND_IDS: Final = ("three days behind", "a clock reset to 2015")
+
+
+@pytest.mark.parametrize("behind", BEHIND, ids=BEHIND_IDS)
 def test_p11_a_clock_that_jumps_forward_after_a_start_behind_counts_no_gap(
-    behind: datetime, counted: list[float], monkeypatch: pytest.MonkeyPatch
+    behind: datetime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Issue #115, 1. Counted, the gap from the clock behind to the synced time was settled
-    comfort at the last reading, day by day: the reviewer's shortfalls, low_level and a
-    notification. A gap longer than ``GAP_MAX`` counts nothing: the shortfalls are as they
-    were before the jump, the day of the stop completed early with its own 0.0."""
+    comfort at the last reading: from midnight to 12:10 of the day of the stop, 1.5 K low, the
+    day's median. A gap longer than ``GAP_MAX`` counts nothing: the day of the stop completes
+    with its own 3 hours at the comfort temperature."""
     monkeypatch.setattr(preheat_module, "GAP_MAX", timedelta.max)
     counting = jump_after_a_start_behind(behind)
-    living = counting.rooms["living"]
-    assert living.shortfalls == counted
-    assert living.doubt is Doubt.LOW_LEVEL
-    notes = counting.take_notifications()
-    assert len(notes) == 1
-    assert "living: pre-heat is doubtful (low_level): it settles 1.5 K below" in notes[0].message
+    counting.day_check(at(1, 0))
+    assert counting.rooms["living"].shortfalls == [1.5]
     monkeypatch.undo()
     after = jump_after_a_start_behind(behind)
     living = after.rooms["living"]
+    # Nothing tells how long the comfort period has run: it counts from the reading after the gap.
+    assert living.comfort_since == at(0, 12, 10)
+    after.day_check(at(1, 0))
     assert living.shortfalls == [0.0]
     assert living.doubt is None
     assert after.take_notifications() == []
-    # Nothing tells how long the comfort period has run: it counts from the reading after the gap.
-    assert living.comfort_since == at(0, 12, 10)
+
+
+@pytest.mark.parametrize("behind", BEHIND, ids=BEHIND_IDS)
+def test_p11_a_start_with_the_clock_behind_completes_the_day_of_the_stop_once(
+    behind: datetime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #122, 1. The reading with the clock behind once completed the day of the stop at
+    once, with its 3 hours at the comfort temperature (0.0), and the rest of that day, settled
+    1.5 K low from 14:10 to 18:10, completed it a second time (1.5): one day, two of the last 7.
+    Now a reading on a day before the one being counted completes nothing, and the day
+    completes once, at midnight, with all its settled time: 4 hours 1.5 K low, 3 at comfort."""
+    monkeypatch.setattr(preheat_module, "BEHIND_MAX", timedelta(0))
+    twice = jump_after_a_start_behind(behind)
+    for minute in range(0, 6 * 60, 10):
+        twice.observe("living", at(0, 12, 20) + minute * MIN, COLD)
+    twice.day_check(at(1, 0))
+    assert twice.rooms["living"].shortfalls == [0.0, 1.5]
+    monkeypatch.undo()
+    after = jump_after_a_start_behind(behind)
+    living = after.rooms["living"]
+    assert living.shortfalls == []
+    assert living.day == at(0, 0).date()
+    for minute in range(0, 6 * 60, 10):
+        after.observe("living", at(0, 12, 20) + minute * MIN, COLD)
+    after.day_check(at(1, 0))
+    assert living.shortfalls == [1.5]
+
+
+def test_p11_a_clock_behind_for_a_day_is_taken_as_right() -> None:
+    """A clock that was ahead (here by five days) and is then set right stays behind the day
+    being counted until the true day comes: the rule above would count nothing for five days.
+    After ``BEHIND_MAX`` (a day) behind it, the day being counted completes, and the clock's
+    day counts from then on."""
+    assert timedelta(days=1) == BEHIND_MAX
+    preheat = Home().preheat
+    preheat.day_check(at(5, 0))
+    for minute in range(7 * 60, 12 * 60 + 10, 10):
+        preheat.observe(
+            "living", at(5, 0) + minute * MIN, Observation(*COMFORT_AT, 20.5, *ROOM_AND_COMFORT)
+        )
+    living = preheat.rooms["living"]
+    assert living.day == at(5, 0).date()
+    for hour in range(7, 24):
+        preheat.observe("living", at(0, hour), COLD)
+    preheat.day_check(at(1, 0))
+    assert (living.shortfalls, living.day, living.day_hist) == (
+        [],
+        at(5, 0).date(),
+        {5: 3 * 3600.0},
+    )
+    for hour in range(0, 24):
+        preheat.observe("living", at(1, hour), COLD)
+    assert living.shortfalls == [0.5]
+    assert living.day == at(1, 0).date()
+    preheat.day_check(at(2, 0))
+    # Day 1 from 07:00, the first reading a day after the first one behind: 16 hours 1.5 K low.
+    assert living.shortfalls == [0.5, 1.5]
+    assert living.behind_since is None
+    # Stepped back further while behind: the day behind counts from the step.
+    preheat = Home().preheat
+    preheat.day_check(at(5, 0))
+    for moment in (at(0, 7), at(-1, 7), at(0, 6, 59)):
+        preheat.observe("living", moment, COLD)
+    assert preheat.rooms["living"].day == at(5, 0).date()
+    preheat.observe("living", at(0, 7), COLD)
+    assert preheat.rooms["living"].day == at(0, 0).date()
 
 
 def test_p4_an_hour_between_two_readings_counts() -> None:
