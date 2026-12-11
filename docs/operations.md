@@ -1637,6 +1637,21 @@ Trivy's releases and actions were compromised in March 2026 (Trivy's advisory
 GHSA-69fq-xp46-6x23); Grype's two published advisories concern registry credentials, and the
 workflow gives it none: it reads images saved to files, without Docker's socket.
 
+**CodeQL on a development machine.** The workflow's job `codeql` names the version (the bundle of
+its codeql-action, CodeQL 2.27.6 for v4.39.6) and the query suites (the default ones,
+`python-code-scanning.qls` and `actions-code-scanning.qls`), and reports everything on a pull
+request too. To run the same before pushing a new query or a change it might flag, from a clean
+checkout (no `.venv` in it), with that version's bundle from github/codeql-action's releases:
+
+```sh
+codeql database create /tmp/cave-db --language=python --source-root=. --build-mode=none
+codeql database analyze /tmp/cave-db codeql/python-queries:codeql-suites/python-code-scanning.qls \
+  --format=sarif-latest --output=/tmp/cave-python.sarif
+```
+
+and the same with `actions`. Its results stay on that machine; they belong in code scanning, not
+in a pull request.
+
 **The history.** Every branch and tag of a fresh clone, as they are since the history's rewrite
 of 11 December 2026, was scanned once with gitleaks (the image of `security/scanners.Dockerfile`)
 on 11 December 2026: its findings were the invented example keys of the simulated allocators,
@@ -1653,10 +1668,12 @@ The commits that GitHub keeps for old pull requests are not part of a clone and 
 removing them is GitHub Support's to do, on the owner's request. GitHub's own secret scanning
 and push protection, and the owner's push hook, go on as before.
 
-**The server's own security updates.** The provisioning does not make the server install its
-operating system's security updates by itself, and Debian's installer does not either unless
-`unattended-upgrades` is chosen; the rehearsal's part `install` reports what its machine does.
-It is proposed, not switched on: an owner who wants it installs Debian's `unattended-upgrades`
-(`sudo apt-get install unattended-upgrades`), whose default takes security updates only. A
-kernel update still needs a reboot, and Docker's packages come from Docker's repository, which
-it leaves alone.
+**The server's own security updates.** The provisioning neither installs nor checks Debian's
+`unattended-upgrades`, which installs the operating system's security updates by itself. Debian's
+cloud image, on which the rehearsal installs, has it installed and on (its part `install`
+reports it); Debian's installer adds it only when it is chosen. It is proposed, not switched on:
+an owner checks it with `systemctl is-enabled apt-daily-upgrade.timer` and
+`apt-config dump APT::Periodic::Unattended-Upgrade` (`"1"` means on), and if it is missing
+installs it (`sudo apt-get install unattended-upgrades`), whose default takes security updates
+only. A kernel update still needs a reboot, and Docker's packages come from Docker's
+repository, which it leaves alone.

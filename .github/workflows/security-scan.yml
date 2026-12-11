@@ -147,6 +147,13 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    # CodeQL 2.27.6, the bundle that codeql-action v4.39.6 names (its src/defaults.json), with its
+    # default query suites, python-code-scanning.qls and actions-code-scanning.qls: the same as the
+    # run on a development machine in docs/operations.md ("The security scan"). On a pull request
+    # the action would otherwise report its data-flow queries' results only where the pull request
+    # changes lines; every run reports everything, so that the accepted list is judged alike.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -138,7 +138,8 @@ class Verdict:
 
     unaccepted: list[Finding]
     accepted: list[Finding]
-    problems: list[str]
+    problems: list[Finding]
+    """What is wrong with the accepted list, per scanner and place, as a ``Finding``."""
 
     @property
     def ok(self) -> bool:
@@ -152,21 +153,38 @@ def judge(
     found = set(findings)
     scanners = set(ran)
     accepted: dict[Finding, Entry] = {}
-    problems: list[str] = []
+    problems: list[Finding] = []
     for entry in entries:
-        name = f"{entry.scanner} {entry.where}"
         if entry.review - entry.accepted > LONGEST_ACCEPTANCE:
-            problems.append(f"{name}: the review date {entry.review} is more than 90 days after")
+            problems.append(
+                Finding(
+                    entry.scanner,
+                    entry.where,
+                    f"review date {entry.review} is more than 90 days after",
+                )
+            )
         if entry.scanner not in scanners:
             continue
         if entry.review < today:
-            problems.append(f"{name}: past its review date {entry.review}: {', '.join(entry.ids)}")
+            problems.append(
+                Finding(
+                    entry.scanner,
+                    entry.where,
+                    f"past its review date {entry.review}: {', '.join(entry.ids)}",
+                )
+            )
         for identifier in entry.ids:
             finding = Finding(entry.scanner, entry.where, identifier)
             if finding in found:
                 accepted[finding] = entry
             else:
-                problems.append(f"{name}: {identifier} matches nothing any more; remove it")
+                problems.append(
+                    Finding(
+                        entry.scanner,
+                        entry.where,
+                        f"{identifier} matches nothing any more; remove it",
+                    )
+                )
     unaccepted = sorted(f for f in found if f.scanner in scanners and f not in accepted)
     return Verdict(unaccepted, sorted(accepted), problems)
 
@@ -183,7 +201,15 @@ def report(verdict: Verdict, ran: Iterable[str]) -> list[str]:
             lines.extend(f"  not accepted: {f.where} {f.id}" for f in new)
         elif new:
             lines.append("  (the system's own code: see the repository's code scanning alerts)")
-    lines.extend(f"accepted list: {problem}" for problem in verdict.problems)
+    for scanner in sorted({problem.scanner for problem in verdict.problems}):
+        problems = [p for p in verdict.problems if p.scanner == scanner]
+        if scanner in PUBLIC:
+            lines.extend(f"accepted list: {p.scanner} {p.where}: {p.id}" for p in problems)
+        else:
+            lines.append(
+                f"accepted list: {len(problems)} problem(s) with {scanner}'s entries (past the "
+                "review date, or matching nothing any more): see security/accepted.yaml"
+            )
     lines.append("verdict: ok" if verdict.ok else "verdict: failed")
     return lines
 

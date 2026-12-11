@@ -65,7 +65,9 @@ def test_an_entry_past_its_review_date_fails():
     text = accepted_list(entry("pip-audit", "orjson", ["PYSEC-2026-1"], "2026-10-01", "2026-12-10"))
     result = verdict({ADVISORY}, ["pip-audit"], text)
     assert not result.ok
-    assert result.problems == ["pip-audit orjson: past its review date 2026-12-10: PYSEC-2026-1"]
+    assert result.problems == [
+        Finding("pip-audit", "orjson", "past its review date 2026-12-10: PYSEC-2026-1")
+    ]
 
 
 def test_an_entry_that_matches_nothing_fails():
@@ -74,7 +76,9 @@ def test_an_entry_that_matches_nothing_fails():
     )
     result = verdict({ADVISORY}, ["pip-audit"], text)
     assert not result.ok
-    assert result.problems == ["pip-audit orjson: PYSEC-2025-9 matches nothing any more; remove it"]
+    assert result.problems == [
+        Finding("pip-audit", "orjson", "PYSEC-2025-9 matches nothing any more; remove it")
+    ]
 
 
 def test_a_review_date_more_than_90_days_after_fails():
@@ -94,8 +98,15 @@ def test_the_same_identifier_elsewhere_is_not_accepted():
 
 
 def test_the_report_names_public_findings_and_only_counts_the_own_codes():
-    result = verdict({ADVISORY, IMAGE_CVE, OWN_CODE}, ["pip-audit", "grype", "codeql"], "")
+    stale = entry("codeql", "ops/cave_ops/stale.py", ["py/stale-rule"], "2026-12-11", "2027-03-11")
+    old = entry("pip-audit", "pyyaml", ["PYSEC-2020-1"], "2026-12-11", "2027-03-11")
+    result = verdict(
+        {ADVISORY, IMAGE_CVE, OWN_CODE}, ["pip-audit", "grype", "codeql"], accepted_list(stale, old)
+    )
     text = "\n".join(report(result, ["pip-audit", "grype", "codeql"]))
+    assert "accepted list: pip-audit pyyaml: PYSEC-2020-1 matches nothing any more" in text
+    assert "accepted list: 1 problem(s) with codeql's entries" in text
+    assert "stale" not in text
     assert "not accepted: orjson PYSEC-2026-1" in text
     assert "not accepted: eclipse-mosquitto CVE-2026-2" in text
     assert "codeql: 1 finding(s) not accepted, 0 accepted" in text

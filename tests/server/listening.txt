@@ -1,22 +1,35 @@
 # The sockets that listen on the rehearsal's machine after `cave up` (part install; listening.py
 # says how a line is written). Everything on an address other than loopback is reachable from the
 # LAN of a real server. A change here is a change of what the server exposes: say why in the pull
-# request.
+# request. The machine's addresses are QEMU's user network's: 10.0.2.15 and the link-local
+# address of its fixed MAC address.
 #
-# The machine's own: SSH, the DHCP client and the clock.
+# Debian's cloud image: SSH, the DHCP client of systemd-networkd, and systemd-resolved with its
+# stub resolver on loopback and LLMNR (5355) on every address, Debian's default for it.
 tcp 0.0.0.0:22 sshd
 tcp [::]:22 sshd
-udp 0.0.0.0:68 systemd-network
-udp 127.0.0.1:323 chronyd
-udp [::1]:323 chronyd
+udp 10.0.2.15%enp0s2:68 systemd-network
+tcp 127.0.0.53%lo:53 systemd-resolve
+udp 127.0.0.53%lo:53 systemd-resolve
+tcp 127.0.0.54:53 systemd-resolve
+udp 127.0.0.54:53 systemd-resolve
+tcp 0.0.0.0:5355 systemd-resolve
+tcp [::]:5355 systemd-resolve
+udp 0.0.0.0:5355 systemd-resolve
+udp [::]:5355 systemd-resolve
 # The rehearsal's own: the alert receiver and the stand-in for GitHub (tests/server/forge.sh).
 tcp 127.0.0.1:8090 python3
 tcp 127.0.0.1:9418 git-daemon
-# The stack: Home Assistant on the host network (its web server, zeroconf and SSDP), and the
-# broker on 127.0.0.1 only (compose.yaml).
+# The stack: Home Assistant on the host network, its web server on every address, zeroconf
+# (5353) and SSDP (1900) with the ports they choose, and the broker on 127.0.0.1 only
+# (compose.yaml).
 tcp 0.0.0.0:8123 python3
 tcp [::]:8123 python3
-udp 0.0.0.0:5353 python3
+udp *:5353 python3
+udp 10.0.2.15:5353 python3
+udp [fe80::5054:ff:fe12:3456]%enp0s2:5353 python3
+udp *:1900 python3
 udp 0.0.0.0:1900 python3
+udp *:ephemeral python3
 udp 0.0.0.0:ephemeral python3
 tcp 127.0.0.1:1883 docker-proxy
