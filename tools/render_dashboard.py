@@ -1518,31 +1518,59 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
         )
     else:
         problems.append({"type": "markdown", "content": "No rooms are configured yet.\n"})
+    sections = [
+        _section(
+            [
+                {"type": "heading", "heading": "Batteries", "icon": "mdi:battery-heart"},
+                {"type": "markdown", "content": BATTERY_TEMPLATE},
+            ]
+        ),
+        _section(
+            [
+                {
+                    "type": "heading",
+                    "heading": "Unavailable devices",
+                    "icon": "mdi:lan-disconnect",
+                },
+                {"type": "markdown", "content": UNAVAILABLE_TEMPLATE},
+            ]
+        ),
+        _section(problems),
+    ]
+    if home.rooms:
+        sections.append(_link_losses_section(home.rooms))
     return {
         "title": "Maintenance",
         "path": "maintenance",
         "icon": "mdi:wrench",
         "type": "sections",
-        "sections": [
-            _section(
-                [
-                    {"type": "heading", "heading": "Batteries", "icon": "mdi:battery-heart"},
-                    {"type": "markdown", "content": BATTERY_TEMPLATE},
-                ]
-            ),
-            _section(
-                [
-                    {
-                        "type": "heading",
-                        "heading": "Unavailable devices",
-                        "icon": "mdi:lan-disconnect",
-                    },
-                    {"type": "markdown", "content": UNAVAILABLE_TEMPLATE},
-                ]
-            ),
-            _section(problems),
-        ],
+        "sections": sections,
     }
+
+
+def link_losses_sensor(room: Room) -> str:
+    """The room's ``sensor.cave_<room>_link_losses`` (work package 49)."""
+    return f"sensor.cave_{room.id}_link_losses"
+
+
+def _link_losses_section(rooms: Sequence[Room]) -> dict[str, Any]:
+    """How often each room's thermostats lost their link in the last 7 days; a tap shows the
+    30 days, the hub's losses, the minutes and the last loss."""
+    return _section(
+        [
+            {
+                "type": "heading",
+                "heading": "Thermostat link losses, 7 days",
+                "icon": "mdi:lan-disconnect",
+            },
+            {
+                "type": "entities",
+                "entities": [
+                    {"entity": link_losses_sensor(room), "name": room.name} for room in rooms
+                ],
+            },
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------------------------

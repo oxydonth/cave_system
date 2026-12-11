@@ -366,6 +366,19 @@ views:
       - binary_sensor.cave_living_room_problem
       - binary_sensor.cave_bathroom_problem
       - binary_sensor.cave_kids_problem
+  - type: grid
+    cards:
+    - type: heading
+      heading: Thermostat link losses, 7 days
+      icon: mdi:lan-disconnect
+    - type: entities
+      entities:
+      - entity: sensor.cave_living_room_link_losses
+        name: Wohnzimmer
+      - entity: sensor.cave_bathroom_link_losses
+        name: Bad
+      - entity: sensor.cave_kids_link_losses
+        name: Kid's "room" | {{ 1 }}
 - title: Wohnzimmer
   path: room-living_room
   subview: true

@@ -357,6 +357,29 @@
             "name": "Braucht Schutz"
           }
         }
+      },
+      "link_losses": {
+        "name": "Verbindungsabbrüche",
+        "state_attributes": {
+          "losses_30_days": {
+            "name": "Abbrüche in 30 Tagen"
+          },
+          "hub_losses": {
+            "name": "Abbrüche der Basis in 7 Tagen"
+          },
+          "minutes_7_days": {
+            "name": "Minuten ohne Verbindung in 7 Tagen"
+          },
+          "last_start": {
+            "name": "Letzter Abbruch"
+          },
+          "last_minutes": {
+            "name": "Letzter Abbruch, Minuten"
+          },
+          "thermostats": {
+            "name": "Thermostate"
+          }
+        }
       }
     },
     "switch": {

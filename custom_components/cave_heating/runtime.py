@@ -96,6 +96,7 @@ from .limits import (
     ranges_from_dict,
     ranges_to_dict,
 )
+from .link_watch import LinkWatch
 from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
@@ -513,6 +514,8 @@ class HeatingRuntime:
         # The thermostats never seen that the away and holiday fit ("home") and the mould fit
         # ("mould") wait for, for the diagnostics (issue #133).
         self.fit_waits_for: dict[str, tuple[str, ...]] = {"home": (), "mould": ()}
+        # Work package 49: the thermostats' link losses, set by ``async_setup_entry``.
+        self.links: LinkWatch | None = None
 
     # --- Configuration -------------------------------------------------------------------------
 

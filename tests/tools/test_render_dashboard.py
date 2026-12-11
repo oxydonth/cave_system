@@ -345,6 +345,25 @@ def test_the_problem_card_lists_exactly_the_configured_rooms() -> None:
     assert "messages" in problems["content"]
 
 
+def test_the_maintenance_view_shows_each_rooms_link_losses() -> None:
+    """Work package 49: one row per configured room, its link losses sensor under its name; a
+    home without rooms has no such section."""
+    dashboard = yaml.safe_load(render_file(GOLDEN / "demo_home" / "heating.yaml"))
+
+    heading, losses = dashboard["views"][1]["sections"][3]["cards"]
+    assert heading["heading"] == "Thermostat link losses, 7 days"
+    assert losses == {
+        "type": "entities",
+        "entities": [
+            {"entity": "sensor.cave_living_room_link_losses", "name": "Wohnzimmer"},
+            {"entity": "sensor.cave_bedroom_link_losses", "name": "Schlafzimmer"},
+            {"entity": "sensor.cave_bathroom_link_losses", "name": "Bad"},
+        ],
+    }
+    empty = yaml.safe_load(render_file(GOLDEN / "no_rooms" / "heating.yaml"))
+    assert "link_losses" not in render(empty)
+
+
 def test_the_generator_names_no_device(tmp_path: Path) -> None:
     """Battery and availability come from templates, so no thermostat or sensor id is in them."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "demo_home" / "heating.yaml"))
