@@ -224,6 +224,22 @@ class Room:
 
 
 @dataclass(frozen=True)
+class WatchedRoom:
+    """A room without a thermostat (``watched_rooms``, concept section 5.1, work package 51):
+    shown, never heated."""
+
+    id: str
+    name: str
+    temperature_sensor: str
+    humidity_sensor: str | None = None
+    mould: bool | None = None
+    """The room's ``mould``: ``False`` leaves it out of the mould guard."""
+    mould_guarded: bool = False
+    """Whether the room has ``sensor.cave_<room>_mould_risk``: the mould guard is configured, the
+    room is not left out, and it has a humidity sensor (M1)."""
+
+
+@dataclass(frozen=True)
 class Home:
     """What the dashboard needs to know about the home."""
 
@@ -243,6 +259,8 @@ class Home:
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
     """Whether the mould guard is configured (``mould:``, possibly empty)."""
+    watched_rooms: tuple[WatchedRoom, ...] = field(default_factory=tuple)
+    """The rooms without a thermostat, in the order of the file."""
 
 
 def _entity_id(value: Any, where: str) -> str:
@@ -291,6 +309,28 @@ def _parse_room(raw: Any, index: int) -> Room:
     )
 
 
+def _parse_watched_room(raw: Any, index: int) -> WatchedRoom:
+    where = f"watched_rooms[{index}]"
+    if not isinstance(raw, Mapping):
+        raise DashboardError(f"{where}: expected a mapping with id, name and temperature_sensor")
+    room_id = raw.get("id")
+    if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+        raise DashboardError(f"{where}: id {room_id!r} must be a lower-case ASCII slug")
+    where = f"watched room {room_id}"
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise DashboardError(f"{where}: name must be a non-empty text")
+    return WatchedRoom(
+        id=room_id,
+        name=name,
+        temperature_sensor=_entity_id(
+            raw.get("temperature_sensor"), f"{where}, temperature_sensor"
+        ),
+        humidity_sensor=_optional_entity(raw.get("humidity_sensor"), f"{where}, humidity_sensor"),
+        mould=_optional_bool(raw.get("mould"), f"{where}, mould"),
+    )
+
+
 def _optional_bool(value: Any, where: str) -> bool | None:
     if value is not None and not isinstance(value, bool):
         raise DashboardError(f"{where}: expected true or false")
@@ -313,11 +353,17 @@ def parse_home(data: Any) -> Home:
     if not isinstance(raw_rooms, list):
         raise DashboardError("`rooms` must be a list")
     rooms = tuple(_parse_room(raw, index) for index, raw in enumerate(raw_rooms))
+    raw_watched = data.get("watched_rooms")
+    if raw_watched is None:
+        raw_watched = []
+    if not isinstance(raw_watched, list):
+        raise DashboardError("`watched_rooms` must be a list")
+    watched = tuple(_parse_watched_room(raw, index) for index, raw in enumerate(raw_watched))
     seen: set[str] = set()
-    for room in rooms:
-        if room.id in seen:
-            raise DashboardError(f"room id {room.id} is used twice")
-        seen.add(room.id)
+    for room_id in [room.id for room in rooms] + [room.id for room in watched]:
+        if room_id in seen:
+            raise DashboardError(f"room id {room_id} is used twice")
+        seen.add(room_id)
     summer = data.get("summer")
     if summer is not None and not isinstance(summer, Mapping):
         raise DashboardError("summer: expected a mapping of the summer mode's settings, or {}")
@@ -357,6 +403,13 @@ def parse_home(data: Any) -> Home:
             )
             for room in rooms
         )
+        watched = tuple(
+            replace(
+                room,
+                mould_guarded=room.mould is not False and room.humidity_sensor is not None,
+            )
+            for room in watched
+        )
     return Home(
         presence=_entity_list(data.get("presence"), "presence"),
         rooms=rooms,
@@ -369,6 +422,7 @@ def parse_home(data: Any) -> Home:
         window_reminder=reminder is not None,
         holiday=holiday is not None,
         mould=mould is not None,
+        watched_rooms=watched,
     )
 
 
@@ -891,13 +945,25 @@ def _glance_cards(home: Home) -> list[Card]:
     ]
 
 
+def watched_tiles(room: WatchedRoom) -> list[Card]:
+    """A room without a thermostat, read-only: its temperature sensor named by the room, and its
+    humidity sensor beside it, each half the width of the section, so that both fit on one line;
+    a tap opens the sensor's dialog. Without a humidity sensor the temperature takes the line."""
+    temperature: Card = {"type": "tile", "entity": room.temperature_sensor, "name": room.name}
+    if room.humidity_sensor is None:
+        return [temperature | {"grid_options": {"columns": "full"}}]
+    return [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": "Humidity"}]
+
+
 def _overview_section(home: Home) -> dict[str, Any]:
     """The top of the rooms view: the banner, the flat at a glance, then every room on one
-    line."""
+    line, the rooms without a thermostat after the heated ones."""
     cards: list[Card] = [_banner(home.rooms), *_glance_cards(home)]
-    if home.rooms:
+    if home.rooms or home.watched_rooms:
         cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
         cards.extend(_room_tile(room) for room in home.rooms)
+        for watched in home.watched_rooms:
+            cards.extend(watched_tiles(watched))
     return _section(cards)
 
 
@@ -1022,23 +1088,22 @@ MOULD_PROTECTION = "switch.cave_mould_protection"
 MOULD_PROTECTION_TEMPERATURE = "number.cave_mould_protection_temperature"
 
 
-def mould_risk(room: Room) -> str:
+def mould_risk(room: Room | WatchedRoom) -> str:
     """``sensor.cave_<room>_mould_risk``, concept section 5.12."""
     return f"sensor.cave_{room.id}_mould_risk"
 
 
 def _mould_sections(home: Home) -> list[dict[str, Any]]:
     """The rooms view's section of the mould guard, only while ``mould`` is configured: each
-    guarded room's risk, named by the room, the protection's switch and its temperature."""
+    guarded room's risk, named by the room (the rooms without a thermostat after the heated
+    ones), the protection's switch and its temperature."""
     if not home.mould:
         return []
+    guarded: list[Room | WatchedRoom] = [room for room in home.rooms if room.mould_guarded]
+    guarded += [room for room in home.watched_rooms if room.mould_guarded]
     cards: list[Card] = [
         {"type": "heading", "heading": "Mould risk", "icon": "mdi:water-percent"},
-        *(
-            {"type": "tile", "entity": mould_risk(room), "name": room.name}
-            for room in home.rooms
-            if room.mould_guarded
-        ),
+        *({"type": "tile", "entity": mould_risk(room), "name": room.name} for room in guarded),
         {"type": "tile", "entity": MOULD_PROTECTION, "name": dict(OWN_NAME)},
         {
             "type": "tile",
@@ -1553,6 +1618,10 @@ def _maintenance_view(home: Home) -> dict[str, Any]:
                 "content": problem_template(home.rooms),
                 "entity_id": [f"binary_sensor.cave_{room.id}_problem" for room in home.rooms],
             }
+        )
+    elif home.watched_rooms:
+        problems.append(
+            {"type": "markdown", "content": "No room with a thermostat is configured yet.\n"}
         )
     else:
         problems.append({"type": "markdown", "content": "No rooms are configured yet.\n"})
