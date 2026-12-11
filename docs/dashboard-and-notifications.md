@@ -19,7 +19,7 @@ of `cave/heating.yaml`.
 
 | Section | Cards |
 |---|---|
-| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets |
+| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats |
 | Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). The warm-up buttons are on each room's page (below) |
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
@@ -48,12 +48,14 @@ under it one graph of the last 24 hours with one line per room and one for outdo
 else: no targets, no times of heating. A room's temperature is the one its line shows: its room
 sensor, or the average of its thermostats' own readings. It comes from the room's
 `sensor.cave_<room>_temperature`, which carries the number `climate.cave_<room>` shows as its
-current temperature (concept section 5.2). The icons all look alike: the list does not colour them
+current temperature (concept section 5.2). A room without a thermostat (`watched_rooms`)
+comes after the heated rooms, in the list and in the graph, by its name, with its own
+`temperature_sensor`. The icons all look alike: the list does not colour them
 by state. A tap on a name in the graph's legend hides that line, a second tap shows it again; a
 tap on a row opens the sensor's dialog, with its own history. The room sensors are new with this
 part, so after the update that brings it the graph starts empty and fills over the first 24 hours;
-the outdoor line has its history already. A home without rooms has no such part, and there is
-nothing to switch on or off.
+the outdoor line and a watched room's sensor have their history already. A home without rooms
+and without watched rooms has no such part, and there is nothing to switch on or off.
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is
@@ -496,7 +498,7 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Low battery | A battery sensor of a device in the home, in percent or as a low-battery flag, is at or below the limit. It ends when the level is at or above the clearing level. The battery of a phone with the Home Assistant app is not checked, nor that of a device with the label "Cave ignore"; "Cave watch" has it checked (see "Which devices are watched", below) | 20 %, clears at 30 % |
 | Device unavailable | Every entity of a device that matters has been unavailable for this long: not a guest's phone or a PC that the FRITZ!Box tracks (see "Which devices are watched", below). Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
-| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall | 70 %, ends below 65 % |
+| High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a thermostat (`watched_rooms` in `heating.yaml`) is told in the same way, by its name, from the reading of its own `humidity_sensor`, which the package finds in the attribute `rooms` of `sensor.cave_watched_rooms`. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall | 70 %, ends below 65 % |
 | Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
@@ -651,6 +653,7 @@ guard. Once the risk is no longer high, one more notification says so, pushed as
 |---|---|---|
 | `cave_heating_mould_<room id>` | The room's risk has been high for `high_for` | `Schlafzimmer: risk of mould for 2 hours. On the coldest spot of its outer walls the humidity is about 86 % (17.5 °C and 64 % in the room, dew point 10.6 °C, 2 °C outside). Air the room briefly with the window wide open, and heat it to at least 16 °C.`; with the protection switched on it ends `the mould protection heats it to at least 16 °C until the risk is low.` |
 | `cave_heating_mould_<room id>` | The risk is no longer high (below 75 % at the wall) | `Schlafzimmer: the risk of mould is over. On the coldest spot of its outer walls the humidity is about 74 % now.` |
+| `cave_heating_mould_<room id>` | A room without a thermostat (`watched_rooms`) has been high for `high_for` | As the first, with the switch on or off, ending `and warm it to at least 16 °C by other means: the heating has no thermostat in it.`; its **Open dashboard** opens the rooms view |
 
 After a restart a notification whose risk is not over is shown in the bell again, without a
 push. **Mould protection** (`switch.cave_mould_protection`, off until you switch it on) keeps a
@@ -660,6 +663,8 @@ the room's reason is then "Mould protection".
 A boost, a temperature set by hand, an open window's pause, a room switched off and the home mode
 `off` win. While the switch is on or off, **High humidity** leaves out the rooms in its attribute
 `rooms`; while it is unavailable, or without `mould`, every room gets **High humidity** as before.
+A room without a thermostat (`watched_rooms`) with a humidity sensor is in the guard and in the
+switch's `rooms` as a heated room is, but the protection never applies to it: nothing can heat it.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

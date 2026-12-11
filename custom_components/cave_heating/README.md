@@ -139,6 +139,7 @@ timing: {}                      # optional; see below
 | `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
 | `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. |
+| `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required) and `humidity_sensor` (optional), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
 Temperatures are in °C, from 5 to 30 in steps of 0.5. Durations are `"HH:MM:SS"` or `"HH:MM"`
@@ -235,9 +236,10 @@ home). Each room is a device in the area named like the room.
 | `number.cave_holiday_warmup_temperature` | Every room's target during the warm-up, within what every room's thermostats accept; 26 °C at first (24 °C, say, in a home with a thermostat that goes no higher). Named "Warm-up temperature" ("Aufheiztemperatur"). |
 | `button.cave_end_holiday` | Ends every holiday in effect now, from the dashboard or the calendar; refused while none is. Named "End holiday" ("Urlaub beenden"). |
 | `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
-| `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
+| `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
 | `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, within what the thermostats of the rooms the guard covers accept; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
+| `sensor.cave_watched_rooms` | Only while `watched_rooms` lists a room: how many it lists. Attribute `rooms` (not recorded): each one's `id`, `name`, `temperature_sensor` and `humidity_sensor` (null without one), in the order of the file, for the notification package's "High humidity". Named "Rooms without a thermostat" ("Räume ohne Thermostat"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
 
 **The radiator thermostats are hidden in Home Assistant's own dashboards** (concept section 5.2,
@@ -784,6 +786,11 @@ Concept section 5.12 has the rules M1 to M12, the physics and its sources; in sh
 - **"High humidity"** (M11): the notification package leaves out the rooms of the switch's
   attribute `rooms` while the switch is on or off; every other room, and every room while the
   switch is unavailable or missing, is told as before.
+- **A room without a thermostat** (`watched_rooms`, below) with a `humidity_sensor` takes part as
+  a heated room does: the same sensor, levels and notifications, in the switch's `rooms` after the
+  heated rooms. It is never protected, since nothing can heat it, and its notification ends
+  "...wide open, and warm it to at least 16 °C by other means: the heating has no thermostat in
+  it.", with the switch on or off; its "Open dashboard" opens the rooms view, as it has no page.
 
 `sensor.cave_<room>_mould_risk` has the attributes `dew_point`, `surface_temperature` (°C) and
 `surface_humidity` (%), each to a tenth; `temperature` and `humidity`, the readings used;
@@ -794,6 +801,39 @@ To switch it off: `switch.cave_mould_protection` off ends the protection and kee
 notifications; `mould: false` in a room's entry leaves the room out; removing the block removes
 the entities, the notifications and what was stored, and brings back "High humidity" for every
 room.
+
+### Rooms without a thermostat
+
+Work package 51 (concept section 5.1). A bathroom or a hallway with only a temperature and humidity
+sensor, such as a Bluetooth one (`docs/bluetooth-sensors.md`), is listed under `watched_rooms`
+rather than `rooms`, which needs a thermostat:
+
+```yaml
+watched_rooms:
+  - id: hallway
+    name: Hallway
+    temperature_sensor: sensor.hallway_temperature
+    humidity_sensor: sensor.hallway_humidity    # optional
+```
+
+Such a room is watched and never heated. It has no `climate.cave_<room>`, no reason, problem or
+window sensor, no schedule and no target, and the home mode, away, the holiday, the summer mode,
+the pre-heat, the insights, the window-open reminder, the thermostats' limits and the costs do not
+know it. It gets:
+
+- `sensor.cave_watched_rooms` (above), which lists it for the notification package. "High
+  humidity" reads its `humidity_sensor` itself, with the same limits as a heated room's, the same
+  hour without a reading before an entry ends, and the mould guard's exclusion (M11).
+- With `mould`: its `sensor.cave_<room>_mould_risk` and the guard's notifications, without the
+  protection (above). The sensor belongs to a device of the room, model "Room without a
+  thermostat", in the area named like the room.
+- A read-only line in the dashboard's rooms view after the heated rooms: its temperature sensor
+  named like the room, with its humidity sensor beside it. Its sensor's battery and availability
+  are in the maintenance view and the notifications as every device's are.
+
+Its `id` names one room of the home: it may not be the id of a room under `rooms`. Its window
+contacts, if it has any, go under `window_reminder.other_rooms`, best with the same `id`. A room
+that gets a thermostat moves from `watched_rooms` to `rooms`.
 
 ## Thermostat link losses
 

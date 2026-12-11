@@ -115,9 +115,8 @@ def test_ids_are_unique_across_the_file() -> None:
         'Watched room "study" (watched_rooms[0]), field "id": is already used by rooms[0].'
     ]
     reminder = {"other_rooms": [{"id": "bathroom", "name": "Bad", "windows": "binary_sensor.w"}]}
-    assert _errors(_watched(), window_reminder=reminder) == [
-        f'{AT}field "id": is already used by window_reminder.other_rooms[0].'
-    ]
+    config = parse(_config(_watched(), window_reminder=reminder))
+    assert config.watched_rooms[0].id == "bathroom", "the same room's window contacts"
     assert _errors(_watched("Bath Room")) == [
         'Watched room "Bath Room" (watched_rooms[0]), field "id": must be lower-case ASCII '
         "letters, digits and single underscores, starting and ending with a letter or digit, but "

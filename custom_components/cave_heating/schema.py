@@ -1319,16 +1319,15 @@ def _watched_rooms(
     value: object,
     mould: bool,
     rooms: list[tuple[int, RoomConfig]],
-    others: list[_OtherRoomAt],
 ) -> tuple[WatchedRoomConfig, ...]:
-    """The ``watched_rooms:`` list. Each id is distinct from every heated room's, every room's
-    of the window reminder and every other watched room's: an id names one room of the home."""
+    """The ``watched_rooms:`` list. Each id is distinct from every heated room's and every other
+    watched room's: an id names one room of the home. It may be the id of an entry of the window
+    reminder's ``other_rooms``, which is the same room's window contacts: neither makes an entity
+    the other's would."""
     if not isinstance(value, list):
         err.add("watched_rooms", f"must be a list of rooms, but is {_describe(value)}")
         return ()
     ids = {room.id: f"rooms[{index}]" for index, room in rooms}
-    for other in others:
-        ids.setdefault(other.room.id, f"window_reminder.other_rooms[{other.index}]")
     watched: list[WatchedRoomConfig] = []
     for index, raw in enumerate(value):
         room = _watched_room(err, index, raw, mould)
@@ -1496,7 +1495,7 @@ def parse(data: object) -> HeatingConfig:
     _check_other_rooms(err, other_rooms, rooms, dict.fromkeys(presence, "presence"))
     watched: tuple[WatchedRoomConfig, ...] = ()
     if data.get("watched_rooms") is not None:
-        watched = _watched_rooms(err, data["watched_rooms"], mould is not None, rooms, other_rooms)
+        watched = _watched_rooms(err, data["watched_rooms"], mould is not None, rooms)
 
     if err.errors:
         raise ConfigError(err.errors)
