@@ -10,11 +10,12 @@ its link, so that the owner can see whether one keeps dropping and needs a repea
   ``MIN_LENGTH``; a shorter one is forgotten. Being unavailable for any other reason, at a start
   or while the integration is not loaded, is noted with ``unavailable`` and is never a loss.
 - **The hub's losses.** When every other thermostat of the same group (the same config entry,
-  such as one FRITZ!Box) that was available also went unavailable within ``TOGETHER`` of the
-  loss's start, the box or the way to it failed, not the thermostat's radio: the loss is the
-  hub's. Whether it is, is decided ``TOGETHER`` after its start, when no thermostat of the group
-  can still join it, and kept from then on. A thermostat alone in its group, or without one, has
-  no hub losses: nothing could tell them apart.
+  such as one FRITZ!Box) also went unavailable, all of them within ``TOGETHER`` of each other,
+  the box or the way to it failed, not the thermostat's radio: the loss is the hub's. A
+  thermostat that was unavailable already ``BEFORE`` the loss's start (an empty battery, say) is
+  left out of the group for it. Whether a loss is the hub's is decided ``TOGETHER`` after its
+  start, when no thermostat of the group can still join it, and kept from then on. A thermostat
+  alone in its group, or without one, has no hub losses: nothing could tell them apart.
 - **Across a restart** a loss that has not ended stays open, kept with the rest in the storage of
   ``link_watch.py``, and ends when the thermostat is seen available again: it counts once, with
   the time Home Assistant was stopped in its length.
@@ -33,6 +34,7 @@ from typing import Any, Final
 
 MIN_LENGTH: Final = timedelta(seconds=30)  # shorter is no loss
 TOGETHER: Final = timedelta(minutes=1)  # the thermostats of a hub that dropped together
+BEFORE: Final = 2 * TOGETHER  # a thermostat unavailable this long before is left out of it
 WEEK: Final = timedelta(days=7)
 MONTH: Final = timedelta(days=30)
 # A loss too short to count is kept this long after its start, for the hub's decision of the
@@ -211,7 +213,8 @@ class LinkLog:
         )
 
     def _is_hub(self, loss: Loss) -> bool:
-        """Every other thermostat of its group that was available dropped within TOGETHER."""
+        """Every other thermostat of its group dropped, all of them within TOGETHER of each
+        other; one that was unavailable already BEFORE the loss's start is left out."""
         group = self.groups.get(loss.entity_id)
         if group is None:
             return False
@@ -220,16 +223,18 @@ class LinkLog:
             for entity, other_group in self.groups.items()
             if other_group == group and entity != loss.entity_id
         ]
-        together = False
+        starts = [loss.start]
         for other in others:
-            if any(
-                item.entity_id == other and abs(item.start - loss.start) <= TOGETHER
+            near = [
+                item.start
                 for item in self.losses
-            ):
-                together = True
-            elif not self._was_down(other, loss.start):
+                if item.entity_id == other and abs(item.start - loss.start) <= TOGETHER
+            ]
+            if near:
+                starts.append(min(near, key=lambda start: abs(start - loss.start)))
+            elif not self._was_down(other, loss.start - BEFORE):
                 return False
-        return together
+        return len(starts) > 1 and max(starts) - min(starts) <= TOGETHER
 
     def step(self, now: datetime) -> bool:
         """Decide what is due and forget what is too old; returns whether anything changed."""

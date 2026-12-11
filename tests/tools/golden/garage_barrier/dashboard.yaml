@@ -364,6 +364,15 @@ views:
         {% endif -%}
       entity_id:
       - binary_sensor.cave_office_problem
+  - type: grid
+    cards:
+    - type: heading
+      heading: Thermostat link losses, 7 days
+      icon: mdi:lan-disconnect
+    - type: entities
+      entities:
+      - entity: sensor.cave_office_link_losses
+        name: Office
 - title: Office
   path: room-office
   subview: true

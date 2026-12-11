@@ -22,14 +22,15 @@ GOLDEN = Path(__file__).parents[1] / "golden"
 
 
 def _maintenance_cards(home: str) -> dict[str, dict[str, Any]]:
-    """The markdown cards of the maintenance view, by the heading above them."""
+    """The markdown cards of the maintenance view, by the heading above them (the link losses'
+    section has an entities card, and no template)."""
     dashboard = yaml.safe_load(render_file(GOLDEN / home / "heating.yaml"))
     (view,) = (view for view in dashboard["views"] if view["path"] == "maintenance")
     cards: dict[str, dict[str, Any]] = {}
     for section in view["sections"]:
-        heading, markdown = section["cards"]
-        assert markdown["type"] == "markdown"
-        cards[heading["heading"]] = markdown
+        heading, card = section["cards"]
+        if card["type"] == "markdown":
+            cards[heading["heading"]] = card
     return cards
 
 
