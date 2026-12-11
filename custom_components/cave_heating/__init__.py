@@ -20,6 +20,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .hiding import async_get_hider, async_unhide_all
+from .link_watch import async_get_link_watch
 from .runtime import CaveHeatingConfigEntry, HeatingRuntime, applied_file_path, read_applied_file
 from .services import async_setup_services
 
@@ -57,6 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     result = await hass.async_add_executor_job(read_applied_file, applied_file_path(hass))
     hider = await async_get_hider(hass, DOMAIN)
     runtime = HeatingRuntime(hass, entry, store, stored, hider)
+    # The thermostats' link losses (work package 49, ``link_watch.py``).
+    links = await async_get_link_watch(hass)
+    runtime.links = links
     runtime.set_file_problem(result)
     if result.config is not None:
         runtime.apply_config(result.config)
@@ -68,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     if runtime.loaded:
         runtime.update_devices()
     runtime.async_start()
+    links.start(runtime)
     return True
 
 
@@ -75,6 +80,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry)
     """Stop the controller and keep its state."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        if (links := entry.runtime_data.links) is not None:
+            await links.async_stop()
         await entry.runtime_data.async_stop()
     return unloaded
 

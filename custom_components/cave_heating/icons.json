@@ -62,6 +62,9 @@
         "state": {
           "high": "mdi:water-alert"
         }
+      },
+      "link_losses": {
+        "default": "mdi:lan-disconnect"
       }
     }
   }

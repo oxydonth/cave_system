@@ -138,13 +138,14 @@ has one more card, "Mould risk": the risk, the estimated humidity at the coldest
 point. The mould guard's notification opens that page on the phone (below). Without the key there
 is neither the section nor the card.
 
-**Maintenance** has three sections.
+**Maintenance** has three sections, and a fourth once the file has rooms.
 
 | Section | Shows |
 |---|---|
 | Batteries | Every battery sensor Home Assistant knows, lowest first: percentage sensors and low-battery flags. The generator knows no device names; the card asks Home Assistant, so a newly paired device appears without regenerating |
 | Unavailable devices | Every device all of whose entities are unavailable, also the network clients and devices with the label "Cave ignore" that the notifications leave out ("Which devices are watched", below) |
 | Rooms needing attention | The rooms whose problem sensor is not `off`: `needs attention` with the sensor's `messages` and the state of each thermostat from its `thermostats` attribute. "All rooms are ok." when there is none |
+| Thermostat link losses, 7 days | One row per room, under its name: `sensor.cave_<room>_link_losses`, how often the room's thermostats lost their link in the last 7 days (work package 49; the hub's losses, when a whole FRITZ!Box dropped, are not in it). A tap shows the attributes: the 30 days, the hub's losses, the minutes, the last loss and, for a room with several thermostats, each one's, and the history of the count. A count that keeps rising for one room while the others stay at 0 points at that room's thermostat: closer to the box, or a DECT repeater. What a loss is: the heating's README, "Thermostat link losses". Nothing is notified |
 
 A home without rooms still has both views; the room view says that no rooms are configured yet.
 

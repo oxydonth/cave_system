@@ -357,6 +357,29 @@
             "name": "Needs protection"
           }
         }
+      },
+      "link_losses": {
+        "name": "Link losses",
+        "state_attributes": {
+          "losses_30_days": {
+            "name": "Losses in 30 days"
+          },
+          "hub_losses": {
+            "name": "Hub losses in 7 days"
+          },
+          "minutes_7_days": {
+            "name": "Minutes lost in 7 days"
+          },
+          "last_start": {
+            "name": "Last loss"
+          },
+          "last_minutes": {
+            "name": "Last loss, minutes"
+          },
+          "thermostats": {
+            "name": "Thermostats"
+          }
+        }
       }
     },
     "switch": {
