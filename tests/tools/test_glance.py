@@ -4,7 +4,9 @@ After the banner and before the rooms' lines: the heading "At a glance", one lis
 room's temperature and the outdoor temperature, and one 24-hour history graph with all of them.
 A room's temperature is its sensor ``sensor.cave_<room>_temperature``, the number its thermostat
 shows as its current temperature and its line shows; the outdoor temperature is
-``sensor.cave_outdoor_temperature``, only while it is configured. The graph has nothing else: no
+``sensor.cave_outdoor_temperature``, only while it is configured. A room without a thermostat
+(``watched_rooms``, work package 51) comes after the heated rooms with its own temperature sensor.
+The graph has nothing else: no
 climate entity, whose target and heating Home Assistant would draw as well. These tests do not use
 Home Assistant (``tests/cave_heating/test_room_temperature.py`` has the sensor); the browser check
 of the end-to-end job renders the cards.
@@ -66,9 +68,11 @@ def _row(room_id: str, name: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("home", [home for home in HOMES if home != "no_rooms"])
 def test_every_room_of_the_file_and_the_outdoor_temperature_where_configured(home: str) -> None:
-    """In the order of the file, each room by its name; outdoor last, only with its key."""
+    """In the order of the file, each room by its name, the rooms without a thermostat after
+    the heated ones with their own temperature sensor; outdoor last, only with its key."""
     data = _data(home)
     rooms = data["rooms"]
+    watched = data.get("watched_rooms") or []
     outdoor = data.get("outdoor_temperature") is not None
     heading, listing, graph = _glance(build_dashboard(load_home(GOLDEN / home / "heating.yaml")))
 
@@ -78,6 +82,7 @@ def test_every_room_of_the_file_and_the_outdoor_temperature_where_configured(hom
         "icon": "mdi:home-thermometer-outline",
     }
     rows = [_row(room["id"], room["name"]) for room in rooms]
+    rows += [{"entity": room["temperature_sensor"], "name": room["name"]} for room in watched]
     assert listing == {
         "type": "entities",
         "show_header_toggle": False,
@@ -85,11 +90,44 @@ def test_every_room_of_the_file_and_the_outdoor_temperature_where_configured(hom
         "entities": rows + ([{"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME}] * outdoor),
     }
     sensors = [f"sensor.cave_{room['id']}_temperature" for room in rooms]
+    sensors += [room["temperature_sensor"] for room in watched]
     assert graph == {
         "type": "history-graph",
         "hours_to_show": 24,
         "entities": sensors + [OUTDOOR_TEMPERATURE] * outdoor,
     }
+
+
+def test_a_golden_home_has_watched_rooms() -> None:
+    """So that the test above shows them, and does not pass for want of one."""
+    assert any(_data(home).get("watched_rooms") for home in HOMES)
+
+
+def test_a_home_of_watched_rooms_only_has_them_at_a_glance() -> None:
+    """Without a heated room the glance still lists the watched rooms, by their names."""
+    data: dict[str, Any] = {
+        "version": 1,
+        "outdoor_temperature": "weather.cave_outdoor",
+        "watched_rooms": [
+            {"id": "bathroom", "name": " Bad ", "temperature_sensor": "sensor.bad_temperature"},
+            {"id": "hallway", "name": "Flur", "temperature_sensor": "sensor.flur_temperature"},
+        ],
+    }
+    dashboard = build_dashboard(parse_home(data))
+    heading, listing, graph = _glance(dashboard)
+
+    assert heading["heading"] == "At a glance"
+    assert listing["entities"] == [
+        {"entity": "sensor.bad_temperature", "name": "Bad"},
+        {"entity": "sensor.flur_temperature", "name": "Flur"},
+        {"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME},
+    ]
+    assert graph["entities"] == [
+        "sensor.bad_temperature",
+        "sensor.flur_temperature",
+        OUTDOOR_TEMPERATURE,
+    ]
+    assert check_dashboard(dashboard) == []
 
 
 def test_the_golden_homes_cover_both_with_and_without_the_outdoor_temperature() -> None:

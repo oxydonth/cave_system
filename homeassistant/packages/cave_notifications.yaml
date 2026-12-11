@@ -73,8 +73,9 @@ template:
       # raises "window left open". The pause only starts after the room's window delay.
       window_open_minutes_default: 30
       # A room's humidity (the humidity_sensor of the room in heating.yaml, which
-      # climate.cave_<room> shows as its current_humidity) above this percentage raises
-      # "high humidity", a prompt to air the room. No area has to be assigned.
+      # climate.cave_<room> shows as its current_humidity; for a room without a thermostat, one of
+      # watched_rooms, the humidity sensor itself) above this percentage raises "high humidity",
+      # a prompt to air the room. No area has to be assigned.
       humidity_above_default: 70
       # The notification ends, and may come again, only once the humidity is below this.
       humidity_clear_default: 65
@@ -262,6 +263,52 @@ template:
         {% endif %}
         {% endfor %}
         {{ ns.found }}
+      # The rooms without a thermostat (watched_rooms in heating.yaml, work package 51), which
+      # cave_heating lists in the attribute `rooms` of sensor.cave_watched_rooms: each humidity
+      # sensor with its room's id and name. Their entries are keyed by the humidity sensor and
+      # follow the same rules as a heated room's. While that sensor is unavailable (cave_heating
+      # failed to load), the entries reported before are kept as rooms without a reading, as a
+      # heated room's are while its climate entity is unavailable; once it is gone (no
+      # watched_rooms any more), they go, as a removed room's do.
+      watched_humidity: >-
+        {% set listing = states.sensor.cave_watched_rooms %}
+        {% set listed = listing.attributes.get('rooms') if listing else [] %}
+        {% set ns = namespace(found={}) %}
+        {% if listed is list %}
+        {% for room in listed
+           if room is mapping and room.get('humidity_sensor') is string %}
+        {% set ns.found = dict(ns.found, **{room.humidity_sensor:
+             {'id': room.get('id'), 'name': room.get('name')}}) %}
+        {% endfor %}
+        {% else %}
+        {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
+        {% for key in (before.keys() if before is mapping else []) %}
+        {% set ns.found = dict(ns.found, **{key: none}) %}
+        {% endfor %}
+        {% endif %}
+        {{ ns.found }}
+      # Each room's humidity now: a heated room's current_humidity, a watched room's humidity
+      # sensor (none while cave_heating cannot say which room it is); none where it is not a
+      # finite number (is_number refuses nan and inf, which would break the dict). Keyed by the
+      # entry's key, with the room's name for the message.
+      humidity_readings: >-
+        {% set ns = namespace(found={}) %}
+        {% for s in states.climate | selectattr('entity_id', 'search', '^climate[.]cave_') %}
+        {% set reading = s.attributes.get('current_humidity') %}
+        {% set ns.found = dict(ns.found, **{s.entity_id: {
+             'room': s.entity_id | replace('climate.cave_', ''),
+             'name': area_name(s.entity_id) or s.name,
+             'reading': reading if reading is number else none}}) %}
+        {% endfor %}
+        {% for key, room in watched_humidity.items() %}
+        {% set value = states(key) %}
+        {% set reading = value | float if room is mapping and is_number(value) else none %}
+        {% set ns.found = dict(ns.found, **{key: {
+             'room': room.id if room is mapping else none,
+             'name': room.name if room is mapping else key,
+             'reading': reading}}) %}
+        {% endfor %}
+        {{ ns.found }}
       # Since when each reported room has had no reading, kept in the sensor's attribute
       # `missing_since`, which is restored across a restart like `entries`. A room whose reading
       # has been missing for humidity_missing_minutes is left out, and so is its entry below.
@@ -271,13 +318,11 @@ template:
         {% set known = state_attr('sensor.cave_attention_humidity', 'missing_since') %}
         {% set known = known if known is mapping else {} %}
         {% set ns = namespace(found={}) %}
-        {% for s in states.climate
-           | selectattr('entity_id', 'search', '^climate[.]cave_')
-           | selectattr('entity_id', 'in', before.keys() | list) %}
-        {% if s.attributes.get('current_humidity') is not number %}
-        {% set since = as_datetime(known.get(s.entity_id), none) or now() %}
+        {% for key, room in humidity_readings.items() if key in before %}
+        {% if room.reading is not number %}
+        {% set since = as_datetime(known.get(key), none) or now() %}
         {% if (now() - since).total_seconds() < humidity_missing_minutes * 60 %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: since.isoformat()}) %}
+        {% set ns.found = dict(ns.found, **{key: since.isoformat()}) %}
         {% endif %}
         {% endif %}
         {% endfor %}
@@ -287,29 +332,26 @@ template:
       # itself, judged by the temperature of the coldest wall, so they are not told twice. While
       # the switch is unavailable or does not exist (no mould in heating.yaml, or cave_heating
       # failed to load), every room is checked as before. An entry of a covered room
-      # disappears, and is dismissed.
+      # disappears, and is dismissed. A watched room (watched_humidity) is covered as a heated
+      # one is, by its id.
       humidity_entries: >-
         {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
         {% set before = before if before is mapping else {} %}
         {% set guard = states.switch.cave_mould_protection %}
         {% set covered = guard.attributes.get('rooms')
            if guard and guard.state in ['on', 'off'] else none %}
-        {% set ns = namespace(found={}, left_out=[]) %}
-        {% for room in (covered if covered is list else []) %}
-        {% set ns.left_out = ns.left_out + ['climate.cave_' ~ room] %}
-        {% endfor %}
-        {% for s in states.climate
-           | selectattr('entity_id', 'search', '^climate[.]cave_')
-           | rejectattr('entity_id', 'in', ns.left_out) %}
-        {% set reading = s.attributes.get('current_humidity') %}
-        {% if reading is number %}
-        {% if reading > humidity_above
-           or (s.entity_id in before and reading >= humidity_clear) %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: (area_name(s.entity_id) or s.name)
-             ~ ': humidity is ' ~ ('%g' | format(reading)) ~ ' %, time to air the room'}) %}
+        {% set covered = covered if covered is list else [] %}
+        {% set ns = namespace(found={}) %}
+        {% for key, room in humidity_readings.items()
+           if room.room is none or room.room not in covered %}
+        {% if room.reading is number %}
+        {% if room.reading > humidity_above
+           or (key in before and room.reading >= humidity_clear) %}
+        {% set ns.found = dict(ns.found, **{key: room.name
+             ~ ': humidity is ' ~ ('%g' | format(room.reading)) ~ ' %, time to air the room'}) %}
         {% endif %}
-        {% elif s.entity_id in before and s.entity_id in humidity_missing %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
+        {% elif key in before and key in humidity_missing %}
+        {% set ns.found = dict(ns.found, **{key: before[key]}) %}
         {% endif %}
         {% endfor %}
         {{ ns.found }}

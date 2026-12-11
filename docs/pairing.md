@@ -628,7 +628,9 @@ out: the reminder tells of the room instead
 **A room without a thermostat**, such as a bathroom without a radiator thermostat, is not a room
 of `heating.yaml`, so its contact goes under `other_rooms` of the reminder, with an `id` that no
 room has and a `name` for the messages. It gets reminders and nothing else: no entity, no window
-pause, no card.
+pause, no card. If the room has a temperature sensor and is listed under `watched_rooms` (rooms
+without a thermostat, `custom_components/cave_heating/README.md`), give its entry here the same
+`id`.
 
 ```yaml
 window_reminder:

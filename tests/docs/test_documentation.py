@@ -1020,3 +1020,51 @@ def test_the_concepts_mould_example_is_valid() -> None:
     assert config.mould is not None
     assert config.mould.surface_factor == 0.70
     assert [room.id for room in config.rooms if room.mould_guarded] == ["bedroom"]
+
+
+# --- rooms without a thermostat (work package 51)
+
+
+def watched_ending() -> str:
+    """How the guard's notification for a room of ``watched_rooms`` ends, with the switch on."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.cave_heating.mould import MouldConfig, MouldGuard, assess
+
+    start = datetime(2026, 1, 15, 6, tzinfo=UTC)
+    guard = MouldGuard(MouldConfig(), {"hallway": "Flur"}, timedelta(hours=3), {"hallway"})
+    guard.switch_on = True
+    texts: list[str] = []
+    for at in (start, start + timedelta(hours=2)):
+        guard.observe("hallway", assess(17.5, 64, 2.0, month=1, factor=0.70), at)
+        texts += [message.message for message in guard.step(at) if message.message]
+    (text,) = texts
+    ending = "and warm it to at least 16 °C by other means: the heating has no thermostat in it."
+    assert text.endswith(ending)
+    return ending
+
+
+@pytest.mark.parametrize("path", MOULD_DOCUMENTS)
+def test_the_documents_quote_a_watched_rooms_mould_text_as_it_is_sent(path: str) -> None:
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split()).replace("> ", "")
+    assert watched_ending() in text
+
+
+def test_the_concepts_watched_rooms_examples_are_valid() -> None:
+    """Both examples of concept sections 5.1 and 5.12 with ``watched_rooms`` pass the validator
+    that `./cave apply` runs, and the hallway is watched by the guard where it is configured."""
+    import yaml
+
+    from custom_components.cave_heating.schema import parse
+
+    blocks = [
+        yaml.safe_load(block)
+        for block in yaml_blocks((ROOT / "docs" / "concept.md").read_text(encoding="utf-8"))
+    ]
+    examples = [block for block in blocks if isinstance(block, dict) and "watched_rooms" in block]
+    assert len(examples) == 2
+    for example in examples:
+        config = parse({"version": 1, **example})
+        assert [room.id for room in config.watched_rooms] == ["hallway"]
+        assert config.watched_rooms[0].mould_guarded
+        assert "hallway" not in [room.id for room in config.rooms]

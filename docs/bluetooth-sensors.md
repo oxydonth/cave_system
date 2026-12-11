@@ -277,12 +277,25 @@ FRITZ! home in the [pairing guide](pairing.md#a-home-with-fritz-thermostats-only
     schedule: schedule.living_room_heating
 ```
 
+A room without a thermostat, such as a hallway, is not under `rooms` but under `watched_rooms`
+([cave_heating's README](../custom_components/cave_heating/README.md#rooms-without-a-thermostat)):
+it is shown on the dashboard and warned about (high humidity, and with `mould:` the mould
+guard), and never heated.
+
+```yaml
+watched_rooms:
+  - id: hallway
+    name: Flur
+    temperature_sensor: sensor.flur_klima_temperature
+    humidity_sensor: sensor.flur_klima_humidity
+```
+
 ```sh
 sudo -u cave editor /var/lib/cave/homeassistant/cave/heating.yaml
 cd /opt/cave && sudo -u cave ./cave apply
 ```
 
-The room then shows the sensor's temperature and humidity, its card gets their history, and a high
+A room under `rooms` then shows the sensor's temperature and humidity, its card gets their history, and a high
 humidity notifies. When the sensor goes silent, the room falls back to its thermostat's reading
 (concept section 5.4): Home Assistant marks a Bluetooth device that sends nothing as unavailable
 after at most 15 minutes [HA-CODE], and `cave_heating` counts the sensor as stale after
