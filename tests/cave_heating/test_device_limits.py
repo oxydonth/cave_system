@@ -890,3 +890,85 @@ async def test_a_failure_working_out_the_ranges_stops_no_setup(
     assert entry.state is ConfigEntryState.LOADED
     assert home.state("climate.cave_bathroom").state == "heat"
     assert "Working out what the thermostats accept failed" in caplog.text
+
+
+# --- Issue #133: what waits for a thermostat never seen -----------------------------------------
+
+
+async def guarded_pair(home: FakeHome, *, late_range: tuple[float, float]) -> FakeThermostat:
+    """Two rooms the mould guard covers: the bedroom's thermostat accepts 18 to 28 °C and has
+    reported; the attic's, which accepts ``late_range``, has never been seen. Started."""
+    await home.thermostat("climate.bed", min_temp=18.0, max_temp=28.0)
+    late = await home.thermostat("climate.late", min_temp=late_range[0], max_temp=late_range[1])
+    late.set_available(False)
+    for name in ("bed", "attic"):
+        home.set(f"sensor.{name}_t", "19.0", unit_of_measurement="°C")
+        home.set(f"sensor.{name}_h", "50", unit_of_measurement="%")
+    await home.start(
+        config(
+            room(
+                "bedroom",
+                "climate.bed",
+                temperature_sensor="sensor.bed_t",
+                humidity_sensor="sensor.bed_h",
+            ),
+            room(
+                "attic",
+                "climate.late",
+                temperature_sensor="sensor.attic_t",
+                humidity_sensor="sensor.attic_h",
+            ),
+            holiday={},
+            mould={},
+        )
+    )
+    return late
+
+
+async def test_the_mould_protection_waits_for_every_guarded_thermostat(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The protection temperature, 16 °C at first, is not raised to the bedroom's 18 while the
+    attic's thermostat, also guarded, has never reported; once it has (5 to 30 °C), it is."""
+    late = await guarded_pair(home, late_range=(5.0, 30.0))
+    await home.advance(freezer, 5 * MIN)
+    number = "number.cave_mould_protection_temperature"
+    assert home.state(number).state == "16.0"
+    late.set_available(True)
+    await home.settle()
+    assert home.state(number).state == "18.0"
+
+
+async def test_a_room_never_seen_does_not_count_as_5_to_30(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A room whose one thermostat accepts 4 to 35 °C and one never seen: the away, holiday and
+    mould protection temperatures offer 4 to 35, not the 5 to 30 °C of a room nobody saw."""
+    await wide(home, "climate.a")
+    late = await home.thermostat("climate.late", min_temp=4.0, max_temp=35.0, step=0.5)
+    late.set_available(False)
+    for name in ("a", "late"):
+        home.set(f"sensor.{name}_t", "19.0", unit_of_measurement="°C")
+        home.set(f"sensor.{name}_h", "50", unit_of_measurement="%")
+    await home.start(
+        config(
+            room(
+                "attic", "climate.a", temperature_sensor="sensor.a_t", humidity_sensor="sensor.a_h"
+            ),
+            room(
+                "hall",
+                "climate.late",
+                temperature_sensor="sensor.late_t",
+                humidity_sensor="sensor.late_h",
+            ),
+            holiday={},
+            mould={},
+        )
+    )
+    await home.advance(freezer, 5 * MIN)
+    for entity_id in (
+        AWAY,
+        "number.cave_holiday_temperature",
+        "number.cave_mould_protection_temperature",
+    ):
+        assert limits(home, entity_id) == (4.0, 35.0, 0.5), entity_id
