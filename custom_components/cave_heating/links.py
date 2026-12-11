@@ -45,8 +45,10 @@ MIN_LENGTH: Final = timedelta(seconds=45)
 TOGETHER: Final = timedelta(minutes=1)  # a drop this close to a cluster's previous one joins it
 WEEK: Final = timedelta(days=7)
 MONTH: Final = timedelta(days=30)
-# A decided loss too short to count is kept this long after its start: a later drop within
-# TOGETHER of it would have joined its cluster, so after this it changes nothing.
+# A loss too short to count is kept this long after its start, and in any case until its own
+# cluster is decided. A later cluster needs it only while it lasts (``_was_down``): one that began
+# before it ended and is decided within this time still sees its thermostat as down; one decided
+# later (after a long chain of drops) no longer does, and takes that thermostat as up.
 KEEP_SHORT: Final = 2 * TOGETHER
 
 

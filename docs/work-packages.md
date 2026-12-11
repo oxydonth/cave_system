@@ -1459,14 +1459,14 @@ Implementer Opus 5.5, high; reviewer Opus 5.5, high.
 **Deliverables**
 
 - **A sensor per room**, on the room's device: `sensor.cave_<room>_link_losses` ("Link losses", "Verbindungsabbrüche"), the losses of the room's thermostats in the last 7 days. Attributes: the 30 days, the hub's losses of 7 days (`hub_losses`), the minutes of the 7 days' losses, the last loss's start and length; with several thermostats each one's figures (`thermostats`).
-- **What a loss is**: a thermostat goes from available to `unavailable` while Home Assistant runs and its integration is loaded, for at least 30 seconds. A loss where every thermostat of the same config entry went unavailable within one minute of each other is the hub's, counted apart. Kept across restarts in the integration's storage; a loss that spans a restart counts once. A restart counts nothing.
+- **What a loss is**: a thermostat goes from available to `unavailable` while Home Assistant runs and its integration is loaded, for at least 45 seconds (30 until #140). A loss is the hub's, counted apart, when at least two thermostats of the same config entry dropped together, each within one minute of the drop before, and every other one was down already at the first of these drops (since #140; before, all within one minute of each other). Kept across restarts in the integration's storage; a loss that spans a restart counts once. A restart counts nothing.
 - **The maintenance view** shows each room's link losses of the last 7 days, with built-in cards only (the generator's allow-list).
 - **No notification**, and no new configuration.
 - **Documentation**: the heating README (entities and a section of its own), `docs/dashboard-and-notifications.md`, concept section 5.2 (contract), this file (the package's row and section).
 
 **Acceptance**
 
-- Tests that fail when the rule is broken: a single loss counted with its length; one under 30 seconds not counted; a restart of Home Assistant not counted; all thermostats of one hub dropping together counted as the hub's; the 7- and 30-day windows; the losses kept across a restart; a loss that spans a restart counted once. Invented dates.
+- Tests that fail when the rule is broken: a single loss counted with its length; one under 30 seconds not counted (45 since #140); a restart of Home Assistant not counted; all thermostats of one hub dropping together counted as the hub's; the 7- and 30-day windows; the losses kept across a restart; a loss that spans a restart counted once. Invented dates.
 - A breakage table in the pull request.
 - New entities only: nothing a room heats to changes, and the dashboard gains a section. The owner's history is not imported; the counting starts at the installation.
 

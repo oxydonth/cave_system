@@ -313,3 +313,50 @@ def test_a_thermostat_whose_own_loss_lasts_is_left_out_of_a_later_hub_loss() -> 
     log.step(T0 + 10 * MIN)
     assert log.figures(KITCHEN, T0 + 10 * MIN).losses_7_days == 1
     assert [log.figures(e, T0 + 10 * MIN).hub_losses for e in (BED, LIVING)] == [1, 1]
+
+
+def test_a_thermostat_down_only_after_the_first_drop_is_not_left_out() -> None:
+    """The kitchen's thermostat is up when the bedroom's drops and is noted unavailable (without
+    a loss) only 30 seconds later: it did not drop with them, so their losses are their own."""
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, 5 * MIN)
+    log.unavailable(KITCHEN, T0 + 30 * SEC)
+    lose(log, LIVING, T0 + 50 * SEC, 5 * MIN)
+    log.step(T0 + 10 * MIN)
+    assert [log.figures(e, T0 + 10 * MIN).losses_7_days for e in (BED, LIVING)] == [1, 1]
+    assert [log.figures(e, T0 + 10 * MIN).hub_losses for e in (BED, LIVING)] == [0, 0]
+
+
+def test_an_own_loss_that_ended_before_the_drops_is_not_down() -> None:
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, KITCHEN, T0 - 5 * MIN, 2 * MIN)
+    lose(log, BED, T0, 5 * MIN)
+    lose(log, LIVING, T0 + 5 * SEC, 5 * MIN)
+    log.step(T0 + 10 * MIN)
+    assert [log.figures(e, T0 + 10 * MIN).losses_7_days for e in (BED, LIVING)] == [1, 1]
+    assert [log.figures(e, T0 + 10 * MIN).hub_losses for e in (BED, LIVING)] == [0, 0]
+
+
+def test_a_second_drop_joins_the_drops_it_is_among() -> None:
+    """The bedroom's thermostat drops, comes back and drops again among the others: the second
+    drop belongs to the same drops, which the kitchen's then joins, so all are the hub's."""
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, 20 * SEC)
+    lose(log, LIVING, T0 + 10 * SEC, 5 * MIN)
+    lose(log, BED, T0 + 40 * SEC, 5 * MIN)
+    lose(log, KITCHEN, T0 + 50 * SEC, 5 * MIN)
+    log.step(T0 + 10 * MIN)
+    for entity in (BED, LIVING, KITCHEN):
+        figures = log.figures(entity, T0 + 10 * MIN)
+        assert (figures.losses_7_days, figures.hub_losses) == (0, 1), entity
+
+
+def test_a_drop_exactly_a_minute_after_the_one_before_joins_it() -> None:
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, 5 * MIN)
+    lose(log, LIVING, T0 + MIN, 5 * MIN)
+    lose(log, KITCHEN, T0 + 2 * MIN, 5 * MIN)
+    log.step(T0 + 10 * MIN)
+    for entity in (BED, LIVING, KITCHEN):
+        figures = log.figures(entity, T0 + 10 * MIN)
+        assert (figures.losses_7_days, figures.hub_losses) == (0, 1), entity

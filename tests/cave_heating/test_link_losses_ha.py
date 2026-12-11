@@ -462,6 +462,27 @@ async def test_a_thermostat_that_joins_the_registry_later_gets_its_group(
     assert (shown(home)[0], shown(home)[1]["hub_losses"]) == ("1", 0)
 
 
+async def test_a_thermostat_renamed_away_from_the_name_the_file_uses_leaves_its_group(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The kitchen's registry entry is renamed to an ID the file does not name: the watched ID
+    belongs to no config entry any more. Its plain state stays here (no integration removes it),
+    so only its group tells: the two others dropping are the hub's."""
+    box = MockConfigEntry(domain="fritzbox")
+    box.add_to_hass(hass)
+    box.mock_state(hass, ConfigEntryState.LOADED)
+    await plain_thermostats(hass, box, BED, LIVING, KITCHEN)
+    rooms = (room("bedroom", BED), room("living_room", LIVING), room("kitchen", KITCHEN))
+    await home.start(config(*rooms))
+    er.async_get(hass).async_update_entity(KITCHEN, new_entity_id="climate.kitchen_renamed")
+    await home.advance(freezer, 5 * MIN)
+    assert home.state(KITCHEN).state == "heat"
+    for entity in (BED, LIVING):
+        home.set(entity, STATE_UNAVAILABLE)
+    await home.advance(freezer, 2 * MIN)
+    assert (shown(home)[0], shown(home)[1]["hub_losses"]) == ("0", 1)
+
+
 # --- Time and restarts ----------------------------------------------------------------------
 
 

@@ -853,8 +853,8 @@ that is what is counted.
   shorter one is forgotten. FRITZ!SmartHome asks the box every 30 seconds, so a thermostat missing
   from a single answer is unavailable for about 30 seconds: with a minimum of 30 seconds that would
   count or not by a second either way of how the answers fall; with 45 a single missed answer does
-  not count, and two in a row (about a minute) do. A thermostat that is unavailable at a start, or `unknown`, has no loss, so a
-  restart counts nothing.
+  not count, and two in a row (about a minute) do. A thermostat that is unavailable at a start,
+  or `unknown`, has no loss, so a restart counts nothing.
 - **The hub's losses** are counted apart, in `hub_losses`, not in the state. The drops of one
   config entry's thermostats (one FRITZ!Box) that each follow the one before within one minute
   count together; a second drop of a thermostat already among them belongs to them but does not
@@ -870,7 +870,10 @@ that is what is counted.
   hub's loss: FRITZ!SmartHome reloads its entry as soon as the box stops answering, so a box that
   restarts shows as one hub loss per thermostat. A reload by hand is over within seconds, shorter
   than a loss, and changes nothing the sensor shows. A thermostat that its integration sets up
-  only after `cave_heating` has started joins its config entry's comparison at once.
+  only after `cave_heating` has started joins its config entry's comparison at once. A known
+  limit: if a thermostat keeps dropping once a minute or more often at the moment the box fails,
+  its last drop may count as its own loss rather than the hub's; the other thermostats are counted
+  right.
 - **Kept** in `.storage/cave_heating.link_losses`, written a few seconds after a change and when
   the integration stops, for 30 days. A loss that lasts across a restart counts once and ends when
   its thermostat is seen available again, so its length includes the time Home Assistant was
