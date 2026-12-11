@@ -268,6 +268,20 @@ def test_file_level_problems(data: Any, message: str) -> None:
             _room(trvs=[]),
             'Room "living_room" (rooms[0]), field "trvs": must list at least one thermostat.',
         ),
+        # The room's temperature sensor would be the home's outdoor sensor: its entity ID
+        # sensor.cave_outdoor_temperature, or its unique ID home_outdoor_temperature.
+        (
+            _room(id="outdoor"),
+            'Room "outdoor" (rooms[0]), field "id": must not be "outdoor": the room\'s '
+            "temperature sensor would take the place of the home's "
+            "sensor.cave_outdoor_temperature.",
+        ),
+        (
+            _room(id="home_outdoor"),
+            'Room "home_outdoor" (rooms[0]), field "id": must not be "home_outdoor": the room\'s '
+            "temperature sensor would take the place of the home's "
+            "sensor.cave_outdoor_temperature.",
+        ),
         (
             _room(trvs=[{"external_temperature": "number.x"}]),
             'Room "living_room" (rooms[0]), field "trvs[0].entity": is required.',

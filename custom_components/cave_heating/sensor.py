@@ -1,6 +1,7 @@
 """``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
-helper, for the home the outdoor temperature and the season (section 5.7) and the holiday
-(section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section 5.9) and
+helper, ``sensor.cave_<room>_temperature`` (the room's temperature as its thermostat shows
+it, work package 50), for the home the outdoor temperature and the season (section 5.7) and the
+holiday (section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section 5.9) and
 the mould risk (section 5.12), each only while ``heating.yaml`` configures it, and the
 thermostats' link losses (work package 49)."""
 
@@ -58,7 +59,11 @@ async def async_setup_entry(
     def add(rooms: list[RoomRuntime]) -> None:
         entities: list[SensorEntity] = []
         for room in rooms:
-            entities += [ReasonSensor(runtime, room), LinkLossSensor(runtime, room)]
+            entities += [
+                ReasonSensor(runtime, room),
+                RoomTemperatureSensor(runtime, room),
+                LinkLossSensor(runtime, room),
+            ]
         async_add_entities(entities)
 
     def add_home(keys: set[str]) -> None:
@@ -219,6 +224,44 @@ class ReasonSensor(RoomEntity, SensorEntity):
         if week != self._week:
             self._week = week
             self.async_write_ha_state()
+
+
+class RoomTemperatureSensor(RoomEntity, SensorEntity):
+    """``sensor.cave_<room>_temperature``: the number ``climate.cave_<room>`` shows as its
+    ``current_temperature``, as a state, so that a history graph draws one line per room (work
+    package 50).
+
+    It is the room's ``temperature`` that the controller works with, the one the climate entity
+    shows: the room sensor while it is fresh, otherwise the average of the thermostats' own
+    readings. Rounded to tenths, as the climate entity rounds it in a home that uses °C (its
+    precision is tenths). Unknown while the room has no temperature, unavailable while the
+    climate entity is. It is written after every evaluation, as the climate entity is, and Home
+    Assistant records a state only when the number changes.
+    """
+
+    _attr_translation_key = "temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``sensor.cave_<room>_temperature``."""
+        super().__init__(runtime, room, "sensor", "temperature")
+
+    @property
+    def available(self) -> bool:
+        """As the room's climate entity: while one of the room's thermostats is available."""
+        room = self.room
+        return room is not None and room.available
+
+    @property
+    def native_value(self) -> float | None:
+        """The room's temperature in °C, to a tenth."""
+        room = self.room
+        if room is None or room.temperature is None:
+            return None
+        return round(room.temperature, 1)
 
 
 class _HomeExtra(HomeEntity, SensorEntity):

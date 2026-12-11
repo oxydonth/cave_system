@@ -32,6 +32,11 @@ CURRENT_VERSION: Final = 1
 _ENTITY_ID: Final = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$")
 # A room id becomes part of entity IDs, so it follows the same rule as their object part.
 _ROOM_ID: Final = re.compile(r"^(?!.*__)[a-z0-9](?:[a-z0-9_]*[a-z0-9])?$")
+# A room's temperature sensor, ``sensor.cave_<room>_temperature`` with the unique ID
+# ``<room>_temperature`` (concept section 5.2), would be the home's outdoor temperature sensor
+# for these ids: its entity ID for ``outdoor``, its unique ID ``home_outdoor_temperature`` for
+# ``home_outdoor``.
+_RESERVED_ROOM_IDS: Final = frozenset({"outdoor", "home_outdoor"})
 _DURATION: Final = re.compile(r"^(\d+):([0-5]?\d)(?::([0-5]?\d))?$")
 # A time of day, HH:MM (concept section 5.8, summary_time).
 _TIME_OF_DAY: Final = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -654,6 +659,12 @@ def _room(
                 "id",
                 "must be lower-case ASCII letters, digits and single underscores, starting and "
                 f"ending with a letter or digit, but is {_describe(data['id'])}",
+            )
+        elif data["id"] in _RESERVED_ROOM_IDS:
+            err.add(
+                "id",
+                f'must not be "{data["id"]}": the room\'s temperature sensor would take the '
+                "place of the home's sensor.cave_outdoor_temperature",
             )
         else:
             room_id = data["id"]

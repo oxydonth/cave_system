@@ -858,35 +858,35 @@ def _room_tile(room: Room) -> Card:
 GLANCE_HEADING = "At a glance"
 
 
+def room_temperature(room: Room) -> str:
+    """``sensor.cave_<room>_temperature``, concept section 5.2: the number the room's thermostat
+    shows as its current temperature, as a state."""
+    return f"sensor.cave_{room.id}_temperature"
+
+
 def _glance_cards(home: Home) -> list[Card]:
     """Every room's temperature and the outdoor temperature, now and over the last 24 hours.
 
-    A room's temperature is its thermostat's ``current_temperature`` (concept section 5.2): the
-    room sensor, or the average of the thermostats' own readings, the number its line below shows.
-    No entity of the room has it as its state, so the list shows the attribute, and the graph the
-    thermostat, which Home Assistant draws as its current temperature, its target and when it
-    heated, from the history it records already. The outdoor temperature only while it is
-    configured (concept section 5.7). A home without rooms has nothing to glance at.
+    A room's temperature is its sensor ``sensor.cave_<room>_temperature`` (concept section 5.2):
+    the number its thermostat shows as its current temperature, which is the room sensor or the
+    average of the thermostats' own readings, the number its line below shows. The list names
+    each by the room; the graph draws one line per room and one for outdoor on one temperature
+    axis, and nothing else (no targets, no heating). The icons are not coloured by state, so that
+    all rows look alike. The outdoor temperature only while it is configured (concept section
+    5.7). A home without rooms has nothing to glance at.
     """
     if not home.rooms:
         return []
     rows: list[Card] = [
-        {
-            "type": "attribute",
-            "entity": room_climate(room),
-            "attribute": "current_temperature",
-            "name": room.name,
-            "icon": "mdi:thermometer",
-        }
-        for room in home.rooms
+        {"entity": room_temperature(room), "name": room.name} for room in home.rooms
     ]
-    history = [room_climate(room) for room in home.rooms]
+    history = [room_temperature(room) for room in home.rooms]
     if home.outdoor_temperature is not None:
         rows.append(_own_name(OUTDOOR_TEMPERATURE))
         history.append(OUTDOOR_TEMPERATURE)
     return [
         {"type": "heading", "heading": GLANCE_HEADING, "icon": "mdi:home-thermometer-outline"},
-        {"type": "entities", "show_header_toggle": False, "entities": rows},
+        {"type": "entities", "show_header_toggle": False, "color": "none", "entities": rows},
         {"type": "history-graph", "hours_to_show": 24, "entities": history},
     ]
 
