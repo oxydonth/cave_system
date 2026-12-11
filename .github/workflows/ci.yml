@@ -150,7 +150,9 @@ jobs:
     needs: lint
     if: ${{ !cancelled() && needs.lint.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The job takes 9 to 15 minutes on a standard runner (the suite, the Python 3.11 tests, the
+    # device matrix and hassfest); 15 cut a green run off in hassfest on 11 December 2026.
+    timeout-minutes: 25
     # Runs the official hassfest image directly instead of through home-assistant/actions,
     # whose action.yml uses the untagged :latest image: a new Home Assistant release could
     # then turn this job red with no change here. The Home Assistant version appears in
