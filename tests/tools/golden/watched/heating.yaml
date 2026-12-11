@@ -1,0 +1,16 @@
+# A heated room and two rooms without a thermostat (watched_rooms, work package 51): one with a
+# temperature and a humidity sensor, one with a temperature sensor only.
+version: 1
+rooms:
+  - id: office
+    name: Office
+    trvs:
+      - entity: climate.office_thermostat
+watched_rooms:
+  - id: bathroom
+    name: Bathroom
+    temperature_sensor: sensor.bathroom_temperature
+    humidity_sensor: sensor.bathroom_humidity
+  - id: hallway
+    name: Hallway
+    temperature_sensor: sensor.hallway_temperature

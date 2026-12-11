@@ -2,8 +2,9 @@
 helper, ``sensor.cave_<room>_temperature`` (the room's temperature as its thermostat shows it,
 work package 50), for the home the outdoor temperature and the season (section 5.7) and the
 holiday (section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section
-5.9) and the mould risk (section 5.12), each only while ``heating.yaml`` configures it, and the
-thermostats' link losses (work package 49)."""
+5.9) and the mould risk (section 5.12), each only while ``heating.yaml`` configures it, the
+thermostats' link losses (work package 49), and the rooms without a thermostat
+(``watched_rooms``, work package 51)."""
 
 from __future__ import annotations
 
@@ -21,18 +22,19 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .entity import HomeEntity, RoomEntity
+from .entity import HomeEntity, RoomEntity, WatchedEntity
 from .holiday import Phase
 from .logic import Reason
 from .mould import Level
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
-from .runtime import HOLIDAY, MOULD_RISK, OUTDOOR_TEMPERATURE, PREHEAT, SEASON
+from .runtime import HOLIDAY, MOULD_RISK, OUTDOOR_TEMPERATURE, PREHEAT, SEASON, WATCHED_ROOMS
 from .summer import Season
 from .week import Week, week_from_schedule
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
+    from .schema import WatchedRoomConfig
 
 PARALLEL_UPDATES = 0
 # The insights' sensors show today's hours up to now (concept section 5.8): Home Assistant asks
@@ -74,6 +76,8 @@ async def async_setup_entry(
             entities.append(SeasonSensor(runtime))
         if HOLIDAY in keys:
             entities.append(HolidaySensor(runtime))
+        if WATCHED_ROOMS in keys:
+            entities.append(WatchedRoomsSensor(runtime))
         runtime.home_extras |= keys
         async_add_entities(entities)
 
@@ -96,10 +100,15 @@ async def async_setup_entry(
         async_add_entities(entities)
 
     def add_mould(room_ids: set[str]) -> None:
-        entities = [
+        entities: list[SensorEntity] = [
             MouldRiskSensor(runtime, runtime.rooms[room_id])
             for room_id in sorted(room_ids)
             if room_id in runtime.rooms
+        ]
+        entities += [
+            WatchedMouldRiskSensor(runtime, runtime.watched[room_id])
+            for room_id in sorted(room_ids)
+            if room_id in runtime.watched
         ]
         runtime.mould_sensors |= room_ids
         async_add_entities(entities)
@@ -349,6 +358,37 @@ class HolidaySensor(_HomeExtra):
         return self.runtime.holiday_shown()[1]
 
 
+class WatchedRoomsSensor(_HomeExtra):
+    """``sensor.cave_watched_rooms``: how many rooms without a thermostat the file lists, and in
+    the attribute ``rooms`` each one's ``id``, ``name``, ``temperature_sensor`` and
+    ``humidity_sensor`` (or none), for the notification package's "High humidity", which reads
+    their humidity sensors itself (concept section 5.2, work package 51). Not recorded."""
+
+    _key = WATCHED_ROOMS
+    _attr_translation_key = WATCHED_ROOMS
+    _unrecorded_attributes = frozenset({"rooms"})
+
+    @property
+    def native_value(self) -> int:
+        """The number of watched rooms."""
+        return len(self.runtime.watched)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``rooms``, in the order of the file."""
+        return {
+            "rooms": [
+                {
+                    "id": room.id,
+                    "name": room.name,
+                    "temperature_sensor": room.temperature_sensor,
+                    "humidity_sensor": room.humidity_sensor,
+                }
+                for room in self.runtime.watched.values()
+            ]
+        }
+
+
 class InsightSensor(RoomEntity, SensorEntity):
     """``sensor.cave_<room>_heat_call_time`` and ``sensor.cave_<room>_window_open_time``.
 
@@ -469,18 +509,17 @@ class PreheatSensor(RoomEntity, SensorEntity):
         return dict(self._shown[1]) if self._shown is not None else {}
 
 
-class MouldRiskSensor(RoomEntity, SensorEntity):
+class _MouldRisk(SensorEntity):
     """``sensor.cave_<room>_mould_risk``: ``low``, ``elevated`` or ``high`` (concept section
     5.12, M5, M6), with the dew point, the surface's temperature and humidity and what they come
-    from. Unavailable while the room's readings are not known."""
+    from. Unavailable while the room's readings are not known. Of a heated room's device or a
+    watched room's."""
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [level.value for level in Level]
     _attr_translation_key = MOULD_RISK
-
-    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
-        """Set ``sensor.cave_<room>_mould_risk``."""
-        super().__init__(runtime, room, "sensor", MOULD_RISK)
+    runtime: HeatingRuntime
+    room_id: str
 
     @property
     def available(self) -> bool:
@@ -503,6 +542,22 @@ class MouldRiskSensor(RoomEntity, SensorEntity):
         ``humidity``, ``outdoor``, ``outdoor_assumed``, ``high_since`` and ``protection``."""
         shown = self.runtime.mould_shown(self.room_id)
         return dict(shown[1]) if shown is not None else {}
+
+
+class MouldRiskSensor(_MouldRisk, RoomEntity):
+    """A heated room's mould risk."""
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``sensor.cave_<room>_mould_risk``."""
+        RoomEntity.__init__(self, runtime, room, "sensor", MOULD_RISK)
+
+
+class WatchedMouldRiskSensor(_MouldRisk, WatchedEntity):
+    """A watched room's mould risk (work package 51): the same sensor, of the room's device."""
+
+    def __init__(self, runtime: HeatingRuntime, room: WatchedRoomConfig) -> None:
+        """Set ``sensor.cave_<room>_mould_risk``."""
+        WatchedEntity.__init__(self, runtime, room, "sensor", MOULD_RISK)
 
 
 class LinkLossSensor(RoomEntity, SensorEntity):

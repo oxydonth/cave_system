@@ -14,10 +14,11 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN, HOME_DEVICE_ID, ROOM_DEVICE_PREFIX
+from .const import DOMAIN, HOME_DEVICE_ID, ROOM_DEVICE_PREFIX, WATCHED_DEVICE_PREFIX
 
 if TYPE_CHECKING:
     from .runtime import HeatingRuntime, RoomRuntime
+    from .schema import WatchedRoomConfig
 
 MANUFACTURER = "cave_system"
 
@@ -30,6 +31,18 @@ def room_device_info(room: RoomRuntime) -> DeviceInfo:
         suggested_area=room.config.name,
         manufacturer=MANUFACTURER,
         model="Room",
+    )
+
+
+def watched_device_info(room: WatchedRoomConfig) -> DeviceInfo:
+    """One device per watched room (``watched_rooms``, work package 51), placed in its area as a
+    heated room's is, with a model that says it is not heated."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{WATCHED_DEVICE_PREFIX}{room.id}")},
+        name=room.name,
+        suggested_area=room.name,
+        manufacturer=MANUFACTURER,
+        model="Room without a thermostat",
     )
 
 
@@ -95,3 +108,23 @@ class RoomEntity(CaveEntity):
     def available(self) -> bool:
         """Room entities exist as long as the room does."""
         return self.room is not None
+
+
+class WatchedEntity(CaveEntity):
+    """An entity of a watched room's device (work package 51)."""
+
+    def __init__(
+        self, runtime: HeatingRuntime, room: WatchedRoomConfig, domain: str, key: str
+    ) -> None:
+        """Set ``<domain>.cave_<room>_<key>`` and the unique ID ``<room>_<key>``, as a heated
+        room's; the ids of both kinds of room are distinct (concept section 5.1)."""
+        super().__init__(runtime)
+        self.room_id = room.id
+        self.entity_id = f"{domain}.cave_{self.room_id}_{key}"
+        self._attr_unique_id = f"{self.room_id}_{key}"
+        self._attr_device_info = watched_device_info(room)
+
+    @property
+    def available(self) -> bool:
+        """As long as the file lists the room under ``watched_rooms``."""
+        return self.room_id in self.runtime.watched

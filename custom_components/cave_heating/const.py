@@ -36,6 +36,9 @@ SLOW_PLATFORMS: Final = frozenset({"fritzbox"})
 # Device identifiers.
 HOME_DEVICE_ID: Final = "home"
 ROOM_DEVICE_PREFIX: Final = "room_"
+# A room of watched_rooms, which has no thermostat (work package 51): a device of its own kind, so
+# that a room moved between the two lists does not keep the other kind's entities.
+WATCHED_DEVICE_PREFIX: Final = "watched_"
 
 # Services (concept section 5.2).
 SERVICE_BOOST: Final = "boost"

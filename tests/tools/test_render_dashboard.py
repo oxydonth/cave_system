@@ -57,6 +57,7 @@ HOMES = [
     "insights",
     "preheat",
     "mould",
+    "watched",
 ]
 REPO = Path(__file__).parents[2]
 
