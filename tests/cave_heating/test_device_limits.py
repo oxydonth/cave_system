@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from custom_components.cave_heating.driver import round_target
 from custom_components.cave_heating.logic import Preset
 from tests.cave_heating.fakes import FRITZ, FakeHome, FakeThermostat, config, room
@@ -732,3 +735,288 @@ async def test_a_failure_working_out_the_ranges_stops_no_room(
     assert last_target(trv) == 23.0
     assert limits(home, "climate.cave_bathroom") == (8.0, 28.0, 0.5)
     assert "Working out what the thermostats accept failed" in caplog.text
+
+
+# --- Issue #133: a damaged state file never stops the setup --------------------------------------
+
+DAMAGED: list[Any] = [1e30, 1e15, -1e30, math.nan, math.inf, "inf", "warm"]
+UNTIL = "2099-01-01T00:00:00+00:00"
+
+
+def damaged_file(setting: str, value: Any) -> dict[str, Any]:
+    """A state file holding ``value`` for one setting of the room ``attic``, as only a file edited
+    by hand can."""
+    rooms: dict[str, Any] = {"attic": {}}
+    data: dict[str, Any] = {"rooms": rooms}
+    if setting in ("comfort", "eco"):
+        rooms["attic"][f"{setting}_temperature"] = value
+    elif setting == "boost":
+        rooms["attic"]["hand"] = {"kind": "boost", "temperature": value, "until": UNTIL}
+    elif setting == "away":
+        data["home"] = {"mode": "auto", "away_temperature": value}
+    elif setting in ("holiday", "warmup"):
+        data["holiday"] = {"temperature" if setting == "holiday" else "warmup_temperature": value}
+    else:
+        data["mould"] = {"temperature": value}
+    return data
+
+
+# The setting, the entity that shows it, its default and the name the warning gives it.
+RESTORES = [
+    ("comfort", "number.cave_attic_comfort_temperature", 21.0, "room attic: comfort"),
+    ("eco", "number.cave_attic_eco_temperature", 17.5, "room attic: eco"),
+    ("away", AWAY, 16.0, "the away temperature"),
+    ("holiday", "number.cave_holiday_temperature", 8.0, "the holiday temperature"),
+    ("warmup", "number.cave_holiday_warmup_temperature", 26.0, "the holiday's warm-up"),
+    ("mould", "number.cave_mould_protection_temperature", 16.0, "the mould protection"),
+    ("boost", "climate.cave_attic", 25.0, "room attic: the boost"),
+]
+
+
+async def start_wide_attic(home: FakeHome) -> Any:
+    """A 4 to 35 °C room with the holiday and the mould guard, so that every setting exists."""
+    await wide(home, "climate.a")
+    home.set("sensor.t", "19.0", unit_of_measurement="°C")
+    home.set("sensor.h", "50", unit_of_measurement="%")
+    return await home.start(
+        config(
+            room("attic", "climate.a", temperature_sensor="sensor.t", humidity_sensor="sensor.h"),
+            holiday={},
+            mould={},
+        )
+    )
+
+
+def shown(home: FakeHome, entity_id: str) -> float:
+    if entity_id.startswith("climate."):
+        return float(home.state(entity_id).attributes["temperature"])
+    return float(home.state(entity_id).state)
+
+
+def state_file_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "The state file holds" in record.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("value", DAMAGED, ids=repr)
+@pytest.mark.parametrize(("setting", "entity_id", "default", "name"), RESTORES, ids=str)
+async def test_a_damaged_stored_temperature_takes_the_default_and_says_so(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    setting: str,
+    entity_id: str,
+    default: float,
+    name: str,
+    value: Any,
+) -> None:
+    """Outside -50 to 100 °C, not a number or a string: the setup succeeds, the setting is its
+    default (1e15 is not clamped to 35), and one warning names it. A boost keeps running at the
+    room's boost temperature."""
+    hass_storage[STORAGE_KEY] = state_file(damaged_file(setting, value))
+    with caplog.at_level(logging.WARNING):
+        entry = await start_wide_attic(home)
+        await home.settle()
+    assert entry.state is ConfigEntryState.LOADED
+    assert shown(home, entity_id) == default
+    if setting == "boost":
+        assert home.state("climate.cave_attic").attributes["preset_mode"] == "boost"
+    warnings = state_file_warnings(caplog)
+    assert len(warnings) == 1, warnings
+    assert name in warnings[0]
+
+
+@pytest.mark.parametrize(("setting", "entity_id", "default", "name"), RESTORES, ids=str)
+@pytest.mark.parametrize("value", [-50.0, 100.0], ids=repr)
+async def test_a_stored_temperature_at_the_windows_ends_is_taken(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    setting: str,
+    entity_id: str,
+    default: float,
+    name: str,
+    value: float,
+) -> None:
+    """-50 and 100 °C lie within the window: taken without a warning, and then fitted to the
+    thermostat's 4 to 35 °C as the rules of work package 48 say."""
+    hass_storage[STORAGE_KEY] = state_file(damaged_file(setting, value))
+    with caplog.at_level(logging.WARNING):
+        await start_wide_attic(home)
+        await home.settle()
+    assert shown(home, entity_id) == (4.0 if value < 0 else 35.0)
+    assert state_file_warnings(caplog) == []
+
+
+async def test_a_damaged_override_is_dropped(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An override has no default: one with a target of 1e30 °C is dropped, as one that cannot
+    be read is, with a warning, and the room follows its schedule."""
+    hand = {"kind": "override", "target": 1e30, "until": UNTIL}
+    hass_storage[STORAGE_KEY] = state_file({"rooms": {"attic": {"hand": hand}}})
+    with caplog.at_level(logging.WARNING):
+        entry = await start_wide_attic(home)
+        await home.settle()
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_attic").attributes["reason"] != "override"
+    warnings = state_file_warnings(caplog)
+    assert len(warnings) == 1, warnings
+    assert "room attic: the override" in warnings[0]
+
+
+async def test_a_failure_working_out_the_ranges_stops_no_setup(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The ranges worked out when the file is applied are guarded as those of every evaluation:
+    the failure is logged, and the entry loads with the room's entities."""
+
+    def broken(_ranges: Any) -> Any:
+        raise RuntimeError("broken")
+
+    await fritz(home, "climate.bath_trv")
+    monkeypatch.setattr("custom_components.cave_heating.runtime.combine", broken)
+    entry = await home.start(config(room("bathroom", "climate.bath_trv")))
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_bathroom").state == "heat"
+    assert "Working out what the thermostats accept failed" in caplog.text
+
+
+# --- Issue #133: what waits for a thermostat never seen -----------------------------------------
+
+
+async def guarded_pair(home: FakeHome, *, late_range: tuple[float, float]) -> FakeThermostat:
+    """Two rooms the mould guard covers: the bedroom's thermostat accepts 18 to 28 °C and has
+    reported; the attic's, which accepts ``late_range``, has never been seen. Started."""
+    await home.thermostat("climate.bed", min_temp=18.0, max_temp=28.0)
+    late = await home.thermostat("climate.late", min_temp=late_range[0], max_temp=late_range[1])
+    late.set_available(False)
+    for name in ("bed", "attic"):
+        home.set(f"sensor.{name}_t", "19.0", unit_of_measurement="°C")
+        home.set(f"sensor.{name}_h", "50", unit_of_measurement="%")
+    await home.start(
+        config(
+            room(
+                "bedroom",
+                "climate.bed",
+                temperature_sensor="sensor.bed_t",
+                humidity_sensor="sensor.bed_h",
+            ),
+            room(
+                "attic",
+                "climate.late",
+                temperature_sensor="sensor.attic_t",
+                humidity_sensor="sensor.attic_h",
+            ),
+            holiday={},
+            mould={},
+        )
+    )
+    return late
+
+
+async def test_the_mould_protection_waits_for_every_guarded_thermostat(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The protection temperature, 16 °C at first, is not raised to the bedroom's 18 while the
+    attic's thermostat, also guarded, has never reported; once it has (5 to 30 °C), it is."""
+    late = await guarded_pair(home, late_range=(5.0, 30.0))
+    await home.advance(freezer, 5 * MIN)
+    number = "number.cave_mould_protection_temperature"
+    assert home.state(number).state == "16.0"
+    late.set_available(True)
+    await home.settle()
+    assert home.state(number).state == "18.0"
+
+
+async def test_a_room_never_seen_does_not_count_as_5_to_30(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A room whose one thermostat accepts 4 to 35 °C and one never seen: the away, holiday and
+    mould protection temperatures offer 4 to 35, not the 5 to 30 °C of a room nobody saw."""
+    await wide(home, "climate.a")
+    late = await home.thermostat("climate.late", min_temp=4.0, max_temp=35.0, step=0.5)
+    late.set_available(False)
+    for name in ("a", "late"):
+        home.set(f"sensor.{name}_t", "19.0", unit_of_measurement="°C")
+        home.set(f"sensor.{name}_h", "50", unit_of_measurement="%")
+    await home.start(
+        config(
+            room(
+                "attic", "climate.a", temperature_sensor="sensor.a_t", humidity_sensor="sensor.a_h"
+            ),
+            room(
+                "hall",
+                "climate.late",
+                temperature_sensor="sensor.late_t",
+                humidity_sensor="sensor.late_h",
+            ),
+            holiday={},
+            mould={},
+        )
+    )
+    await home.advance(freezer, 5 * MIN)
+    for entity_id in (
+        AWAY,
+        "number.cave_holiday_temperature",
+        "number.cave_mould_protection_temperature",
+    ):
+        assert limits(home, entity_id) == (4.0, 35.0, 0.5), entity_id
+
+
+async def test_a_waiting_fit_is_named_in_the_diagnostics_and_the_log(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """While the attic's thermostat has never reported, the diagnostics name it for the away and
+    holiday fit and for the mould fit, and one info line says each fit waits; once it has
+    reported, neither waits, and one info line each says so."""
+    with caplog.at_level(logging.INFO):
+        late = await guarded_pair(home, late_range=(5.0, 30.0))
+        await home.advance(freezer, 5 * MIN)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == ["climate.late"]
+    assert found["mould_fit_waits_for"] == ["climate.late"]
+    waits = [record for record in caplog.records if "waits for climate.late" in record.message]
+    assert [record.levelno for record in waits] == [logging.INFO, logging.INFO]
+    assert any("The away and holiday" in record.message for record in waits)
+    assert any("The mould protection" in record.message for record in waits)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        late.set_available(True)
+        await home.settle()
+        await home.advance(freezer, 5 * MIN)
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == []
+    assert found["mould_fit_waits_for"] == []
+    done = [record for record in caplog.records if "no longer waits" in record.message]
+    assert [record.levelno for record in done] == [logging.INFO, logging.INFO]
+    assert not [record for record in caplog.records if "waits for" in record.message]
+
+
+async def test_nothing_waits_where_every_thermostat_has_reported(
+    hass: HomeAssistant, home: FakeHome, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        await home.thermostat("climate.a", min_temp=5.0, max_temp=30.0)
+        await home.start(config(room("attic", "climate.a"), mould={}))
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    found = (await async_get_config_entry_diagnostics(hass, entry))["limits"]
+    assert found["home_fit_waits_for"] == []
+    assert found["mould_fit_waits_for"] == []
+    assert "waits for" not in caplog.text
+    assert "no longer waits" not in caplog.text

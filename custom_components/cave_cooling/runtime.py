@@ -52,6 +52,8 @@ from .const import (
     heating_reason_entity,
 )
 from .logic import (
+    PLAUSIBLE_MAXIMUM,
+    PLAUSIBLE_MINIMUM,
     Action,
     Command,
     Dismiss,
@@ -166,11 +168,19 @@ class CoolingRuntime:
         self.rooms: dict[str, RoomLogic] = {}
         for room in config.rooms:
             data = rooms_stored.get(room.id) if isinstance(rooms_stored, dict) else None
+            restored = Stored.from_dict(data) if data is not None else None
+            target = data.get("target") if isinstance(data, dict) else None
+            if restored is not None and target is not None and restored.target is None:
+                _LOGGER.warning(
+                    "The state file holds %r for room %s: the cooling target, which is not a "
+                    "temperature from %g to %g °C; the default is used",
+                    target,
+                    room.id,
+                    PLAUSIBLE_MINIMUM,
+                    PLAUSIBLE_MAXIMUM,
+                )
             self.rooms[room.id] = RoomLogic(
-                room,
-                Stored.from_dict(data) if data is not None else None,
-                day_key=_local_day,
-                format_time=_local_time,
+                room, restored, day_key=_local_day, format_time=_local_time
             )
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []

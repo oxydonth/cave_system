@@ -31,6 +31,9 @@ OFF: Final = "off"
 HOUR: Final = 3600.0
 # Temperatures are compared to a hundredth of a degree.
 _TOLERANCE: Final = 0.005
+# A stored target outside this window is damage, not a setting (issue #133).
+PLAUSIBLE_MINIMUM: Final = -50.0
+PLAUSIBLE_MAXIMUM: Final = 100.0
 # C10: a target the unit reports within this of the one sent is its own rounding or clamping.
 CONFIRM_WINDOW: Final = 1.0
 FAN_SILENT: Final = "silent"
@@ -40,6 +43,14 @@ PRESET_NONE: Final = "none"
 HEATING_OFF_REASONS: Final = ("summer", "room_off")
 # C12: a thermostat in one of these states is named in a notification with what to check.
 ATTENTION_STATUSES: Final = ("blocked", "unavailable", "missing")
+
+
+def plausible_target(value: object) -> float | None:
+    """A stored target as it is from -50 to 100 °C; None for anything else (not a number, an
+    infinity, a string), which only a file edited by hand holds (issue #133)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if PLAUSIBLE_MINIMUM <= value <= PLAUSIBLE_MAXIMUM else None
 
 
 def same(first: float | None, second: float | None) -> bool:
@@ -63,7 +74,12 @@ class TargetRange:
 
     def fit(self, value: float) -> float:
         """The accepted value nearest to ``value``: rounded to the step, half up, then
-        clamped."""
+        clamped. A value more than a step beyond the range is first brought to a step beyond it,
+        which rounds to the same end, so that no finite value is too large to round (issue
+        #133); not a number raises ``ValueError``."""
+        if math.isnan(value):
+            raise ValueError("a target that is not a number cannot be fitted")
+        value = min(max(value, self.minimum - self.step), self.maximum + self.step)
         step = Decimal(str(self.step))
         rounded = (Decimal(str(value)) / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step
         low, high = Decimal(str(self.minimum)), Decimal(str(self.maximum))
@@ -407,7 +423,7 @@ class Stored:
         )
         return cls(
             mode_on=flag("mode_on", True),
-            target=number("target"),
+            target=plausible_target(data.get("target")),
             override_until=number("override_until"),
             override_schedule=schedule if isinstance(schedule, bool) else None,
             override_c1_notified=flag("override_c1_notified"),
