@@ -289,7 +289,8 @@ template:
         {{ ns.found }}
       # Each room's humidity now: a heated room's current_humidity, a watched room's humidity
       # sensor (none while cave_heating cannot say which room it is); none where it is not a
-      # finite number (is_number refuses nan and inf, which would break the dict). Keyed by the entry's key, with the room's name for the message.
+      # finite number (is_number refuses nan and inf, which would break the dict). Keyed by the
+      # entry's key, with the room's name for the message.
       humidity_readings: >-
         {% set ns = namespace(found={}) %}
         {% for s in states.climate | selectattr('entity_id', 'search', '^climate[.]cave_') %}
