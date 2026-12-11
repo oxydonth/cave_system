@@ -87,6 +87,18 @@
               "holiday": "Holiday",
               "warmup": "Warm-up"
             }
+          },
+          "sensor_correction": {
+            "name": "Sensor correction"
+          },
+          "sensor_correction_state": {
+            "name": "Sensor correction state",
+            "state": {
+              "active": "Active",
+              "holding": "Holding",
+              "no_sensor": "No room sensor",
+              "hand": "Set at the thermostat"
+            }
           }
         }
       }

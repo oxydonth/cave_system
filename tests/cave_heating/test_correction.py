@@ -1,0 +1,289 @@
+"""The room-sensor correction of concept section 5.13, without Home Assistant: its steps, its
+bounds, what holds it, what drops it, and what the state file keeps of it."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from custom_components.cave_heating.correction import (
+    DEAD_BAND,
+    MAX_STEP,
+    Correction,
+    CorrectionState,
+    Hold,
+)
+from custom_components.cave_heating.limits import Limits
+
+START = datetime(2027, 1, 4, 10, 0, tzinfo=UTC)
+STEP = timedelta(minutes=15)
+FRITZ = Limits(8.0, 28.0, 0.5)
+
+
+def _correction(max_offset: float = 3.0) -> Correction:
+    return Correction(max_offset, STEP)
+
+
+def _run(
+    correction: Correction,
+    readings: list[float],
+    *,
+    target: float = 21.0,
+    hold: Hold | None = None,
+    limits: Limits = FRITZ,
+    start: datetime = START,
+    override_until: datetime | None = None,
+) -> list[float]:
+    """One update per interval with each reading; what each returned."""
+    added = []
+    for index, reading in enumerate(readings):
+        added.append(
+            correction.update(
+                start + STEP * index,
+                temperature=reading,
+                target=target,
+                override_until=override_until,
+                hold=hold,
+                limits=limits,
+            )
+        )
+    return added
+
+
+def test_a_cold_room_raises_the_target_sent_at_most_half_a_kelvin_a_step() -> None:
+    correction = _correction()
+    # The first reading is the start: nothing moves until an interval has passed.
+    added = _run(correction, [19.0] * 6)
+    assert added == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
+    assert correction.state is CorrectionState.ACTIVE
+    assert correction.holding is None
+
+
+def test_a_small_error_moves_by_half_of_it_and_the_sent_target_keeps_the_step() -> None:
+    correction = _correction()
+    added = _run(correction, [20.6] * 4)
+    # 0.2 K a step: 0.2, 0.4 (rounded 0.5), 0.6 (0.5).
+    assert [round(value, 2) for value in added] == [0.0, 0.0, 0.5, 0.5]
+    assert correction.offset == pytest.approx(0.6)
+
+
+def test_a_warm_room_lowers_it() -> None:
+    added = _run(_correction(), [22.0] * 3)
+    assert added == [0.0, -0.5, -1.0]
+
+
+def test_within_the_dead_band_nothing_moves() -> None:
+    correction = _correction()
+    added = _run(correction, [21.0 - DEAD_BAND, 21.0 + DEAD_BAND, 21.0 - DEAD_BAND] * 3)
+    assert added == [0.0] * 9
+    assert correction.offset == 0.0
+    assert correction.state is CorrectionState.ACTIVE
+
+
+def test_the_size_is_bounded_both_ways() -> None:
+    correction = _correction(max_offset=1.5)
+    assert _run(correction, [15.0] * 10)[-1] == 1.5
+    assert correction.offset == 1.5
+    assert correction.holding is Hold.LIMIT
+    correction = _correction(max_offset=1.5)
+    assert _run(correction, [27.0] * 10)[-1] == -1.5
+
+
+def test_the_rate_is_bounded() -> None:
+    correction = _correction()
+    added = _run(correction, [10.0] * 4)
+    steps = [later - earlier for earlier, later in zip(added, added[1:], strict=False)]
+    assert steps == [MAX_STEP] * 3
+
+
+def test_it_never_winds_up_beyond_what_the_thermostats_accept() -> None:
+    """At 27 °C with a maximum of 28 the valve can do no more than 28: the correction stops at
+    +1 and is not pulled back either."""
+    correction = _correction()
+    added = _run(correction, [20.0] * 8, target=27.0)
+    assert added[-1] == 1.0
+    assert correction.offset == 1.0
+    assert correction.holding is Hold.LIMIT
+    # A target the correction had gone beyond keeps it: it is only sent within the range.
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert correction.offset == 2.0
+    assert correction.applied(27.0, FRITZ) == 1.0
+    assert correction.applied(21.0, FRITZ) == 2.0
+
+
+@pytest.mark.parametrize("hold", list(set(Hold) - {Hold.LIMIT, Hold.STARTING}))
+def test_a_hold_keeps_it_as_it_is(hold: Hold) -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    kept = correction.offset
+    added = _run(correction, [18.0] * 4, hold=hold, start=START + STEP * 3)
+    assert added == [1.0] * 4
+    assert correction.offset == kept
+    assert correction.state is CorrectionState.HOLDING
+    assert correction.holding is hold
+
+
+def test_a_changed_target_holds_it_for_one_step() -> None:
+    correction = _correction()
+    _run(correction, [17.5] * 2, target=17.5)
+    assert correction.offset == 0.0
+    # Comfort begins: the first step sees the new target and waits.
+    _run(correction, [17.0], target=21.0, start=START + STEP * 2)
+    assert correction.holding is Hold.TARGET_CHANGED
+    assert correction.offset == 0.0
+    _run(correction, [17.1], target=21.0, start=START + STEP * 3)
+    assert correction.offset == MAX_STEP
+
+
+def test_a_room_on_its_way_holds_it() -> None:
+    """A room that warms faster than 0.5 K an hour towards its target is on its way."""
+    correction = _correction()
+    _run(correction, [18.0, 18.2, 18.4], target=21.0)
+    assert correction.holding is Hold.ON_ITS_WAY
+    assert correction.offset == 0.0
+    # Slower than that: it moves.
+    _run(correction, [18.5], start=START + STEP * 3)
+    assert correction.offset == MAX_STEP
+    # A warm room that cools towards its target, the same.
+    correction = _correction()
+    _run(correction, [23.0, 22.8, 22.6], target=21.0)
+    assert correction.holding is Hold.ON_ITS_WAY
+    assert correction.offset == 0.0
+
+
+def test_no_fresh_reading_drops_it_at_once_and_it_starts_again_from_zero() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    assert correction.offset == 2.0
+    gone = correction.update(
+        START + STEP * 5,
+        temperature=None,
+        target=21.0,
+        override_until=None,
+        hold=None,
+        limits=FRITZ,
+    )
+    assert gone == 0.0
+    assert correction.offset == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR
+    assert correction.next_deadline() is None
+    added = _run(correction, [19.0] * 2, start=START + STEP * 6)
+    assert added == [0.0, 0.5]
+
+
+def test_a_hand_change_wins_until_its_override_ends() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    until = START + timedelta(hours=6)
+    correction.give_way(until)
+    assert correction.offset == 0.0
+    assert correction.state is CorrectionState.HAND
+    added = _run(correction, [19.0] * 4, start=START + STEP * 5, override_until=until)
+    assert added == [0.0] * 4
+    assert correction.offset == 0.0
+    # Another override (one set in the app) or none: the correction starts again from zero.
+    added = _run(correction, [19.0] * 3, start=START + STEP * 9, override_until=None)
+    assert added == [0.0, 0.5, 1.0]
+    assert correction.hand_until is None
+
+
+def test_the_state_file_keeps_it_across_a_restart() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 5)
+    stored = correction.to_dict()
+    assert stored == {"offset": 2.0, "hand_until": None, "checked": (START + STEP * 4).isoformat()}
+    restored = _correction()
+    later = START + STEP * 4 + timedelta(minutes=5)
+    restored.restore(stored, later, timedelta(hours=3))
+    # Applied at once, also before the room sensor has reported again.
+    first = restored.update(
+        later, temperature=None, target=21.0, override_until=None, hold=None, limits=FRITZ
+    )
+    assert first == 2.0
+    assert restored.state is CorrectionState.HOLDING
+    assert restored.holding is Hold.STARTING
+    assert restored.next_deadline() == START + STEP * 4 + timedelta(hours=3)
+    # With a reading it goes on from there.
+    added = _run(restored, [19.0] * 2, start=later)
+    assert added == [2.0, 2.5]
+
+
+def test_a_kept_one_without_a_reading_is_dropped_when_it_turns_stale() -> None:
+    restored = _correction()
+    restored.restore(
+        {"offset": 2.0, "hand_until": None, "checked": START.isoformat()}, START, timedelta(hours=3)
+    )
+    late = START + timedelta(hours=3)
+    assert (
+        restored.update(
+            late, temperature=None, target=21.0, override_until=None, hold=None, limits=FRITZ
+        )
+        == 0.0
+    )
+    assert restored.state is CorrectionState.NO_SENSOR
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"offset": 2.0, "hand_until": None, "checked": (START - timedelta(hours=4)).isoformat()},
+        {"offset": 2.0, "hand_until": None, "checked": None},
+        {"offset": "2", "hand_until": None, "checked": START.isoformat()},
+        {"offset": True, "checked": START.isoformat()},
+        {"offset": 2.0, "checked": "yesterday"},
+        {"offset": 2.0, "checked": "2027-01-04T10:00:00"},
+        {"offset": 2.0, "checked": (START + timedelta(hours=1)).isoformat()},
+        "nothing",
+        None,
+    ],
+)
+def test_what_cannot_be_used_from_the_file_starts_from_zero(stored: Any) -> None:
+    restored = _correction()
+    restored.restore(stored, START, timedelta(hours=3))
+    assert restored.offset == 0.0
+    assert restored.keep_until is None
+
+
+def test_the_file_keeps_a_hand_change_and_a_size_within_the_bound() -> None:
+    until = START + timedelta(hours=2)
+    restored = _correction(max_offset=1.0)
+    restored.restore(
+        {"offset": -2.5, "hand_until": until.isoformat(), "checked": START.isoformat()},
+        START,
+        timedelta(hours=3),
+    )
+    assert restored.offset == -1.0
+    assert restored.hand_until == until
+    assert restored.state is CorrectionState.HAND
+    assert (
+        restored.update(
+            START, temperature=19.0, target=21.0, override_until=until, hold=None, limits=FRITZ
+        )
+        == 0.0
+    )
+
+
+def test_the_file_is_not_rewritten_at_every_step() -> None:
+    """At rest, ``checked`` is renewed once an hour; a move renews it at once."""
+    correction = _correction()
+    _run(correction, [21.0] * 3)
+    first = correction.to_dict()
+    _run(correction, [21.0] * 2, start=START + STEP * 3)
+    assert correction.to_dict() == first
+    _run(correction, [21.0] * 2, start=START + STEP * 5)
+    assert correction.to_dict() != first
+
+
+def test_a_coarser_step_and_a_target_at_the_minimum() -> None:
+    whole = Limits(5.0, 30.0, 1.0)
+    correction = _correction()
+    added = _run(correction, [19.0] * 4, limits=whole)
+    # 0.5 rounds away from zero to 1; 1.0 and 1.5 (rounded 2) follow.
+    assert added == [0.0, 1.0, 1.0, 2.0]
+    correction = _correction()
+    added = _run(correction, [10.0] * 3, target=8.0)
+    assert added == [0.0, 0.0, 0.0]
+    assert correction.holding is Hold.LIMIT

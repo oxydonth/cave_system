@@ -261,8 +261,8 @@ def test_file_level_problems(data: Any, message: str) -> None:
             'Room "living_room" (rooms[0]), field "temprature_sensor": is not a known field; the '
             "known fields are: boost_duration, boost_temperature, comfort_temperature, "
             "eco_temperature, humidity_sensor, id, mould, name, override_max, preheat, schedule, "
-            "temperature_sensor, trvs, window_close_delay, window_detection, window_open_delay, "
-            "window_reminder, windows.",
+            "sensor_correction, sensor_correction_max, temperature_sensor, trvs, "
+            "window_close_delay, window_detection, window_open_delay, window_reminder, windows.",
         ),
         (
             _room(trvs=[]),
