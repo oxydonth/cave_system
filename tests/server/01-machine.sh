@@ -28,6 +28,19 @@ df -h /
 EOF
 }
 
+# The machine starts in UTC, and its nightly timers fire at 02:30 and 03:30 local time. A run that
+# met them had the real backup or update beside its own (issue #143). So the machine gets the time
+# zone in which it is now midday (noon_zone, lib.sh), before the provisioning installs the timers:
+# they stay installed and enabled as on a server, half a day away. The commands write their own
+# times in UTC, and the containers keep the TZ of .env.
+set_the_time_zone() {
+  local hour zone
+  hour=$(vm 'date -u +%H') || return 1
+  zone=$(noon_zone "${hour}") || return 1
+  echo "the hour ${hour} in UTC is 12 o'clock in ${zone}"
+  vm "sudo timedatectl set-timezone ${zone} && timedatectl" && remember time-zone "${zone}"
+}
+
 # Debian's daily apt runs stay on, as on an owner's server: apt-daily.timer is persistent and has
 # a random delay of up to twelve hours, so it may hold the package lock right after this first
 # boot. The owner whose `apt-get` says "Could not get lock" waits and runs it again (install.md);
@@ -54,5 +67,10 @@ step "the first login: Debian 13, cloud-init done" first_login
 check "the machine is Debian 13" equals 13 vm '. /etc/os-release && echo "${VERSION_ID}"'
 check "the machine's Python is 3.11 or newer (the cave command needs it)" \
   vm 'python3 -c "import sys; sys.exit(sys.version_info < (3, 11))"'
+step "the machine's time zone: midday now, the nightly timers' hours half a day away (issue #143)" \
+  set_the_time_zone
+check "the machine runs in the zone chosen" \
+  equals "$(recall time-zone)" vm 'timedatectl show -p Timezone --value'
+check "it is midday on the machine (12 or 13 o'clock)" contains '^1[23]$' vm 'date +%H'
 step "Debian's daily apt timers are on, as on a server (shown, not changed)" apt_timers
 step "the owner brings the system up to date (docs/install.md, step 1)" update_the_system

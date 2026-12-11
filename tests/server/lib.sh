@@ -263,6 +263,28 @@ exits() {
 }
 
 # ------------------------------------------------------------------------------ the machine
+# The longest a rehearsal can take, in seconds: the job's timeout-minutes in server-rehearsal.yml
+# (test_lib.py holds the two together).
+# shellcheck disable=SC2034 # used by the parts
+REHEARSAL_LONGEST=$((90 * 60))
+
+# noon_zone UTC_HOUR: the time zone in which the hour UTC_HOUR (00 to 23) of UTC is 12 o'clock,
+# Etc/GMT-12 to Etc/GMT+11. The part machine gives it to the machine before the timers are
+# installed, so that every run is a run at midday: the nightly backup (02:30 plus up to 10
+# minutes, local time) and update (03:30 plus up to 15) are more than eight hours from the whole
+# rehearsal, whenever it starts (issue #143). In the names of Etc/GMT the sign is POSIX's, the
+# other way round: Etc/GMT-5 is five hours ahead of UTC.
+noon_zone() {
+  local ahead=$((12 - 10#$1))
+  if [ "${ahead}" -gt 0 ]; then
+    echo "Etc/GMT-${ahead}"
+  elif [ "${ahead}" -lt 0 ]; then
+    echo "Etc/GMT+$((-ahead))"
+  else
+    echo Etc/GMT
+  fi
+}
+
 # cave ARGS: `cd /opt/cave && sudo -u cave ./cave ARGS`, the owner's everyday form.
 cave() {
   vm "cd /opt/cave && sudo -u cave ./cave $*"

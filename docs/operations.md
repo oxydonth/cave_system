@@ -1337,8 +1337,8 @@ long it took:
 | Part | What happens | What it asserts |
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
-| `machine` | The image is downloaded, verified and booted; the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
+| `machine` | The image is downloaded, verified and booted; the time zone in which it is midday ("The time of day", below); the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer, the zone set and 12 or 13 o'clock on the machine. |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the nightly backup and update further away than the longest rehearsal (else the run stops there), the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
 | `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | Three newer releases, each installed by `cave-update.service`: one that changes a document only, one that changes Home Assistant's configuration only, one that changes the broker's image and the dashboard generator. | What the release file says each restarts (`[]`, `["homeassistant"]`, both); for the first, `Nothing was restarted`, Home Assistant and the broker in the same containers, no snapshot; for the second, `Only homeassistant restarted`, a new Home Assistant container beside the same broker, a snapshot of Home Assistant's state alone; `restarted` in the record each time; how long Home Assistant was away, from the journal. For the third, `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), `apply` works, no alert. |
@@ -1425,6 +1425,23 @@ rolled back, and Install's 60 seconds without the path unit), and everything els
 of Home Assistant included, about 9 to 11, depending on how fast the runner installs QEMU and
 when a minute starts for the battery guard's timer after the reboot; a pull request that skips
 the watch takes about 16. The job stops after 90 minutes.
+
+**The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
+minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the
+real backup or update beside its own: an extra alert, or a release installed by the timer
+(issue #143).
+The machine boots in UTC, so the part `machine` gives it, before the provisioning installs the
+timers, the time zone in which it is midday at that moment: `Etc/GMT-12` to `Etc/GMT+11`, chosen
+from the hour in UTC (`noon_zone` in `tests/server/lib.sh`; in these names the sign is POSIX's,
+`Etc/GMT-5` is five hours ahead of UTC). Every run is then a run at midday, whenever it starts: the
+timers stay installed, enabled and active as on a server, and their next runs are more than eight
+hours from the whole run. The part `provision` checks that the next runs of `cave-backup.timer` and
+`cave-update.timer` are further away than the job's 90 minutes, and stops the run with their times
+when they are not, rather than letting it fail by chance later. Nothing the rehearsal asserts
+depends on the zone: the commands write their times in UTC (the lock's holder its own in local
+time, which `cave status` reads back the same way), the containers keep the `TZ` of `.env`,
+the release check's timer counts minutes past the hour, and the part `reboot` reads the timers'
+next runs in the machine's own time.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line

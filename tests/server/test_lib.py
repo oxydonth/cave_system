@@ -1,4 +1,5 @@
-"""The server rehearsal's own bookkeeping (tests/server/lib.sh): known findings and results.
+"""The server rehearsal's own bookkeeping (tests/server/lib.sh): known findings, results and the
+machine's time zone.
 
 The rehearsal itself runs only on GitHub (docs/operations.md, "The server rehearsal"); these
 tests run its helpers here, without a machine.
@@ -6,10 +7,12 @@ tests run its helpers here, without a machine.
 
 from __future__ import annotations
 
+import datetime
 import os
 import re
 import subprocess
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -145,3 +148,60 @@ def test_without_a_skip_every_part_runs(tmp_path):
     assert status == 0
     assert "| watch | PASS | 1 |" in summary
     assert "skipped" not in summary.lower()
+
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server-rehearsal.yml"
+
+
+def lib(tmp_path: Path, command: str) -> str:
+    """What a command prints with lib.sh sourced."""
+    done = subprocess.run(
+        ["bash", "-c", f". '{LIB}'\n{command}"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "REHEARSAL_DIR": str(tmp_path / "run")},
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+def test_the_longest_rehearsal_is_the_jobs_timeout(tmp_path):
+    [minutes] = re.findall(r"^ +timeout-minutes: (\d+)$", WORKFLOW.read_text(), re.M)
+
+    assert lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"') == str(int(minutes) * 60)
+
+
+# The nightly timers, local time: the backup from 02:30 (scripts/systemd/cave-backup.timer) and
+# the update until 03:45 (cave-update.timer, 03:30 plus up to 15 minutes).
+FIRST_NIGHTLY = datetime.time(2, 30)
+LAST_NIGHTLY = datetime.time(3, 45)
+
+
+def nightly(day: datetime.date, clock: datetime.time, zone: ZoneInfo) -> datetime.datetime:
+    return datetime.datetime.combine(day, clock, tzinfo=zone)
+
+
+# The hour as `date -u +%H` prints it, with a leading zero: 08 and 09 are no octal numbers.
+@pytest.mark.parametrize("hour", [f"{hour:02d}" for hour in range(24)])
+@pytest.mark.parametrize("minute", [0, 59])
+def test_a_rehearsal_at_any_hour_runs_at_midday_far_from_the_nightly_timers(tmp_path, hour, minute):
+    zone = ZoneInfo(lib(tmp_path, f"noon_zone {hour}"))
+    longest = datetime.timedelta(seconds=int(lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"')))
+    start = datetime.datetime(2026, 12, 11, int(hour), minute, tzinfo=datetime.UTC).astimezone(zone)
+    end = start + longest
+    today = start.date()
+    one_day = datetime.timedelta(days=1)
+
+    assert start.hour == 12
+    # The last nightly run ended more than eight hours before the start, and the next begins more
+    # than ten hours after the end of the longest rehearsal.
+    assert start - nightly(today, LAST_NIGHTLY, zone) > datetime.timedelta(hours=8)
+    assert nightly(today + one_day, FIRST_NIGHTLY, zone) - end > datetime.timedelta(hours=10)
+
+
+@pytest.mark.parametrize(
+    ("hour", "zone"),
+    [("00", "Etc/GMT-12"), ("08", "Etc/GMT-4"), ("12", "Etc/GMT"), ("23", "Etc/GMT+11")],
+)
+def test_etc_gmt_has_posixs_sign_ahead_of_utc_is_minus(tmp_path, hour, zone):
+    assert lib(tmp_path, f"noon_zone {hour}") == zone
