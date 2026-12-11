@@ -916,7 +916,8 @@ section 5.13):
   the correction is zero at once, and the thermostat regulates on its own reading as without it.
   A room sensor that turns unavailable or unknown keeps the correction held until 30 minutes
   after it last reported, then it is zero; back within that time, it goes on. One that was already
-  silent for longer drops it at once.
+  silent for longer drops it at once, so a room sensor that reports less often than every 30
+  minutes gets only what is left of them, often no grace at all.
 - A kept correction is sent with the target also during a boost, away or a holiday, which keeps
   the room nearer the lower target on the room sensor, at the cost of a little energy.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned

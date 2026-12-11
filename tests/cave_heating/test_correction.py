@@ -410,7 +410,7 @@ def test_an_unavailable_room_sensor_keeps_it_for_half_an_hour() -> None:
     correction = _correction()
     _run(correction, [19.0] * 3)
     last = START + STEP * 2
-    # Unavailable: kept, not moved, for 30 minutes after the last fresh reading.
+    # Unavailable: kept, not moved, until 30 minutes after it last reported.
     assert _gone(correction, last + timedelta(minutes=1), unavailable=True) == 1.0
     assert correction.holding is Hold.QUIET
     assert correction.next_deadline() == last + timedelta(minutes=30)

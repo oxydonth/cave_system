@@ -225,7 +225,7 @@ async def test_an_unavailable_room_sensor_keeps_it_for_the_grace_then_drops_it(
     assert attributes(home)["sensor_correction"] == 1.0
     assert attributes(home)["sensor_correction_state"] == "holding"
     assert diagnostics(home)["holding"] == "quiet"
-    # Thirty minutes after the last fresh reading it drops to zero.
+    # Thirty minutes after the room sensor last reported it drops to zero.
     await home.advance(freezer, 3 * MIN)
     assert targets(trv)[sent:] == [21.0]
     assert attributes(home)["sensor_correction_state"] == "no_sensor"
