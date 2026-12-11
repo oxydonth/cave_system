@@ -1106,8 +1106,11 @@ class HeatingRuntime:
         wanted: dict[str, RoomConfig | WatchedRoomConfig] = {
             f"{ROOM_DEVICE_PREFIX}{room_id}": room.config for room_id, room in self.rooms.items()
         }
+        # A watched room's device carries its mould risk only, so it is wanted only with that.
         wanted |= {
-            f"{WATCHED_DEVICE_PREFIX}{room_id}": room for room_id, room in self.watched.items()
+            f"{WATCHED_DEVICE_PREFIX}{room_id}": room
+            for room_id, room in self.watched.items()
+            if room_id in mould_rooms
         }
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
             identifiers = {value for domain, value in device.identifiers if domain == DOMAIN}
@@ -1116,6 +1119,12 @@ class HeatingRuntime:
             matching = [wanted[key] for key in identifiers if key in wanted]
             if not matching:
                 registry.async_remove_device(device.id)
+                # Its mould risk went with it: a room moved between ``rooms`` and
+                # ``watched_rooms`` gets it again, on its new device, in the same reload.
+                for key in identifiers:
+                    for prefix in (ROOM_DEVICE_PREFIX, WATCHED_DEVICE_PREFIX):
+                        if key.startswith(prefix):
+                            self.mould_sensors.discard(key.removeprefix(prefix))
             elif device.name != matching[0].name:
                 registry.async_update_device(device.id, name=matching[0].name)
 
@@ -3080,7 +3089,8 @@ class HeatingRuntime:
 
     def _mould_deadlines(self, now: datetime) -> list[datetime]:
         """When a notification of the guard falls due, a level held lapses, and a humidity
-        sensor it reads turns stale (M2, M7, M9)."""
+        sensor it reads turns stale (M2, M7, M9); for a watched room also its temperature sensor,
+        which no room's deadlines cover."""
         guard = self.mould
         if guard is None or not self._started:
             return []
@@ -3089,12 +3099,16 @@ class HeatingRuntime:
             deadlines.append(due)
         stale = self.config.timing.sensor_stale
         for room_id in guard.rooms:
-            room = self.rooms.get(room_id)
-            humidity = room.config.humidity_sensor if room is not None else None
-            if humidity and self._fresh_reading(humidity, now) is not None:
-                last = self._sensor_last_report(humidity)
-                if last is not None:
-                    deadlines.append(last + stale)
+            sensors: tuple[str | None, ...] = ()
+            if (room := self.rooms.get(room_id)) is not None:
+                sensors = (room.config.humidity_sensor,)
+            elif (watched := self.watched.get(room_id)) is not None:
+                sensors = (watched.temperature_sensor, watched.humidity_sensor)
+            for sensor in sensors:
+                if sensor and self._fresh_reading(sensor, now) is not None:
+                    last = self._sensor_last_report(sensor)
+                    if last is not None:
+                        deadlines.append(last + stale)
         return deadlines
 
     @callback

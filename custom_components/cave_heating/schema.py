@@ -1281,10 +1281,17 @@ def _watched_room(
                 err, "temperature_sensor", data["temperature_sensor"], ("sensor",)
             )
         humidity: str | None = None
+        humidity_refused = False
         if data.get("humidity_sensor") is not None:
             humidity = _entity(err, "humidity_sensor", data["humidity_sensor"], ("sensor",))
             if humidity is None:
-                return None
+                humidity_refused = True
+            elif humidity == temperature:
+                err.add(
+                    "humidity_sensor",
+                    "must not be the temperature_sensor: a sensor reports one of the two",
+                )
+                humidity_refused = True
         optional: dict[str, Any] = {}
         if "mould" in data:
             if not mould:
@@ -1303,7 +1310,7 @@ def _watched_room(
                 )
             else:
                 optional["mould"] = data["mould"]
-        if room_id is None or name is None or temperature is None:
+        if room_id is None or name is None or temperature is None or humidity_refused:
             return None
         return WatchedRoomConfig(
             id=room_id,
@@ -1323,21 +1330,34 @@ def _watched_rooms(
     """The ``watched_rooms:`` list. Each id is distinct from every heated room's and every other
     watched room's: an id names one room of the home. It may be the id of an entry of the window
     reminder's ``other_rooms``, which is the same room's window contacts: neither makes an entity
-    the other's would."""
+    the other's would. Each humidity sensor belongs to one watched room: the notification
+    package keys a room's "High humidity" by it."""
     if not isinstance(value, list):
         err.add("watched_rooms", f"must be a list of rooms, but is {_describe(value)}")
         return ()
     ids = {room.id: f"rooms[{index}]" for index, room in rooms}
+    humidity_sensors: dict[str, str] = {}
     watched: list[WatchedRoomConfig] = []
     for index, raw in enumerate(value):
         room = _watched_room(err, index, raw, mould)
         if room is None:
             continue
-        if room.id in ids:
-            with err.room(f'watched room "{room.id}" (watched_rooms[{index}])'):
+        path = f"watched_rooms[{index}]"
+        taken = room.id in ids
+        shared = room.humidity_sensor is not None and room.humidity_sensor in humidity_sensors
+        with err.room(f'watched room "{room.id}" ({path})'):
+            if taken:
                 err.add("id", f"is already used by {ids[room.id]}")
+            if shared and room.humidity_sensor is not None:
+                err.add(
+                    "humidity_sensor",
+                    f"is already the humidity_sensor of {humidity_sensors[room.humidity_sensor]}",
+                )
+        if taken or shared:
             continue
-        ids[room.id] = f"watched_rooms[{index}]"
+        ids[room.id] = path
+        if room.humidity_sensor is not None:
+            humidity_sensors[room.humidity_sensor] = path
         watched.append(room)
     return tuple(watched)
 

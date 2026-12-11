@@ -267,3 +267,95 @@ async def test_a_reload_that_adds_the_room_and_one_that_leaves_it_out_of_the_gua
     assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "bathroom_mould_risk") is None
     assert home.state(WATCHED).state == "1", "still watched"
     assert home.state(SWITCH).attributes["rooms"] == ["bedroom"]
+    assert device(hass, "watched_bathroom") is None, "no risk, no device"
+    assert TEMPERATURE not in home.runtime()._sensor_entities, "nothing reads a room left out"
+    assert HUMIDITY not in home.runtime()._roles
+    await home.reload(heating(bathroom()))
+    assert device_entities(hass, "watched_bathroom") == [RISK]
+    await home.reload(heating(bathroom(), mould=None))
+    assert device(hass, "watched_bathroom") is None, "no guard, no device"
+    assert home.state(WATCHED).state == "1"
+
+
+@pytest.mark.parametrize("silent", [TEMPERATURE, HUMIDITY])
+async def test_a_watched_sensor_that_alone_falls_silent(
+    home: FakeHome, freezer: FrozenDateTimeFactory, silent: str
+) -> None:
+    """Nothing else is due when it turns stale: the room's own deadline makes it unavailable."""
+    await started(home, heating(bathroom()))
+    await home.advance(freezer, 30 * MIN)
+    for entity_id, value in [
+        (OUTDOOR, "2.0"),
+        (BED_TEMPERATURE, "21.0"),
+        (BED_HUMIDITY, "40"),
+        (TEMPERATURE, "17.5"),
+        (HUMIDITY, "64"),
+    ]:
+        if entity_id != silent:
+            unit = "%" if entity_id.endswith("humidity") else "°C"
+            home.set(entity_id, value, unit_of_measurement=unit)
+    await home.advance(freezer, 2 * HOUR + 29 * MIN)
+    assert home.state(RISK).state == "high"
+    await home.advance(freezer, 2 * MIN)
+    assert home.state(RISK).state == "unavailable"
+    assert home.state("sensor.cave_bedroom_mould_risk").state == "low", "the bedroom is fresh"
+
+
+async def test_a_watched_rooms_temperature_is_its_sensors(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    await started(home, heating(bathroom()))
+    home.set(TEMPERATURE, "21.0", unit_of_measurement="°C")
+    await hass.async_block_till_done()
+    risk = home.state(RISK)
+    assert risk.attributes["temperature"] == 21.0
+    assert risk.attributes["dew_point"] == 13.9, "64 % at 21 °C"
+
+
+async def test_a_change_of_a_watched_sensor_is_evaluated_at_once(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    await started(home, heating(bathroom()))
+    assert home.state(RISK).state == "high"
+    home.set(HUMIDITY, "45", unit_of_measurement="%")
+    await hass.async_block_till_done()
+    assert home.state(RISK).state == "low"
+
+
+async def test_a_reload_keeps_the_watched_room_unheated(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home, heating(bathroom()))
+    await switch(hass, True)
+    await home.reload(heating(bathroom()))
+    await keep(home, freezer, 121 * MIN)
+    assert notes.pushed() == [TEXT]
+    assert notes.sent()[0]["actions"][0]["uri"] == "/cave-heating/rooms"
+    assert home.state(RISK).attributes["protection"] is False
+
+
+async def test_a_room_moved_between_the_lists_keeps_its_risk(
+    hass: HomeAssistant, home: FakeHome
+) -> None:
+    await started(home, heating(bathroom()))
+    await home.thermostat("climate.bathroom", target=15.0, current=17.5)
+    watched_risk = hass.data["entity_components"]["sensor"].get_entity(RISK)
+    heated = room(
+        "bathroom",
+        "climate.bathroom",
+        name="Bathroom",
+        temperature_sensor=TEMPERATURE,
+        humidity_sensor=HUMIDITY,
+    )
+    moved = config(bedroom(), heated, outdoor_temperature=OUTDOOR, timing={"debounce": 0}, mould={})
+    await home.reload(moved)
+    assert watched_risk is not None
+    assert not watched_risk.available, "the watched room's entity is not the heated room's"
+    assert home.state(RISK).state == "high"
+    assert device(hass, "watched_bathroom") is None
+    assert RISK in device_entities(hass, "room_bathroom")
+    assert hass.states.get(WATCHED) is None
+    await home.reload(heating(bathroom()))
+    assert home.state(RISK).state == "high"
+    assert device(hass, "room_bathroom") is None
+    assert device_entities(hass, "watched_bathroom") == [RISK]

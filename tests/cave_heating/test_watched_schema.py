@@ -67,7 +67,8 @@ def test_an_empty_list_and_a_home_of_watched_rooms_only() -> None:
 
 
 def test_the_room_key_mould() -> None:
-    config = parse(_config(_watched(mould=False), _watched("hallway", mould=True), mould={}))
+    hallway = _watched("hallway", humidity_sensor="sensor.hallway_humidity", mould=True)
+    config = parse(_config(_watched(mould=False), hallway, mould={}))
     assert [room.mould_guarded for room in config.watched_rooms] == [False, True]
     assert _errors(_watched(humidity_sensor=None, mould=True), mould={}) == [
         f'{AT}field "mould": true needs a humidity_sensor: the mould guard reads the room\'s '
@@ -104,10 +105,29 @@ def test_sensors_must_be_sensors() -> None:
         f'{AT}field "humidity_sensor": must be an entity ID such as climate.living_room, but is '
         '"humid".',
     ]
+    assert _errors(_watched(humidity_sensor="climate.bathroom", mould="yes"), mould={}) == [
+        f'{AT}field "humidity_sensor": must be an entity of the domain sensor, but is '
+        '"climate.bathroom".',
+        f'{AT}field "mould": must be true or false, but is "yes".',
+    ], "a wrong humidity sensor does not hide the next error"
+
+
+def test_each_humidity_sensor_belongs_to_one_room() -> None:
+    assert _errors(_watched(humidity_sensor=TEMPERATURE)) == [
+        f'{AT}field "humidity_sensor": must not be the temperature_sensor: a sensor reports one '
+        "of the two."
+    ]
+    hallway = _watched("hallway", temperature_sensor="sensor.hallway_temperature")
+    assert _errors(_watched(), hallway) == [
+        'Watched room "hallway" (watched_rooms[1]), field "humidity_sensor": is already the '
+        "humidity_sensor of watched_rooms[0]."
+    ]
+    hallway["humidity_sensor"] = None
+    assert parse(_config(_watched(), hallway)).watched_rooms[1].humidity_sensor is None
 
 
 def test_ids_are_unique_across_the_file() -> None:
-    assert _errors(_watched(), _watched()) == [
+    assert _errors(_watched(), _watched(humidity_sensor="sensor.other_humidity")) == [
         'Watched room "bathroom" (watched_rooms[1]), field "id": is already used by '
         "watched_rooms[0]."
     ]

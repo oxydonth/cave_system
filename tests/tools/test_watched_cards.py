@@ -63,6 +63,13 @@ def test_each_watched_room_is_a_read_only_line_after_the_heated_rooms() -> None:
         assert not {"tap_action", "hold_action", "features"} & card.keys(), "read-only"
 
 
+def test_a_watched_rooms_name_is_stripped_as_the_heating_does() -> None:
+    data = _data()
+    data["watched_rooms"][0]["name"] = "  Bathroom "
+    cards = _cards(_dashboard(data))
+    assert {"type": "tile", "entity": "sensor.bathroom_temperature", "name": "Bathroom"} in cards
+
+
 def test_a_watched_room_has_no_page_no_problem_and_nothing_that_heats() -> None:
     dashboard = _dashboard(_data())
     assert [page["path"] for page in room_pages(dashboard)] == ["room-office"]

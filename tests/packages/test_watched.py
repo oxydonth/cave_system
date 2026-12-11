@@ -6,6 +6,7 @@ and the mould guard's exclusion of a heated room. The list, the switch, the room
 the humidity sensor are stand-ins with the entity IDs of concept section 5.2.
 """
 
+import logging
 from typing import Any
 
 import pytest
@@ -133,6 +134,21 @@ async def test_a_room_no_longer_listed_ends_at_once(
     hass.states.async_remove(LIST)
     await advance(hass, freezer, 1)
     assert shown.messages == [], "no watched_rooms any more"
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e400"])
+async def test_a_reading_that_is_not_finite_is_no_reading(
+    hass: HomeAssistant,
+    shown: Shown,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    value: str,
+) -> None:
+    humidity(hass, value)
+    set_humidity(hass, "bedroom", 72)
+    await advance(hass, freezer, 1)
+    assert shown.messages == ["Schlafzimmer: humidity is 72 %, time to air the room"]
+    assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
 
 
 async def test_without_the_list_nothing_reads_the_sensor(

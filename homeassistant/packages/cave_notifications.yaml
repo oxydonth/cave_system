@@ -282,15 +282,14 @@ template:
         {% endfor %}
         {% else %}
         {% set before = state_attr('sensor.cave_attention_humidity', 'entries') %}
-        {% for key in (before.keys() if before is mapping else [])
-           | reject('search', '^climate[.]') %}
+        {% for key in (before.keys() if before is mapping else []) %}
         {% set ns.found = dict(ns.found, **{key: none}) %}
         {% endfor %}
         {% endif %}
         {{ ns.found }}
       # Each room's humidity now: a heated room's current_humidity, a watched room's humidity
       # sensor (none while cave_heating cannot say which room it is); none where it is not a
-      # number. Keyed by the entry's key, with the room's name for the message.
+      # finite number (is_number refuses nan and inf, which would break the dict). Keyed by the entry's key, with the room's name for the message.
       humidity_readings: >-
         {% set ns = namespace(found={}) %}
         {% for s in states.climate | selectattr('entity_id', 'search', '^climate[.]cave_') %}
@@ -301,7 +300,8 @@ template:
              'reading': reading if reading is number else none}}) %}
         {% endfor %}
         {% for key, room in watched_humidity.items() %}
-        {% set reading = states(key) | float(none) if room is mapping else none %}
+        {% set value = states(key) %}
+        {% set reading = value | float if room is mapping and is_number(value) else none %}
         {% set ns.found = dict(ns.found, **{key: {
              'room': room.id if room is mapping else none,
              'name': room.name if room is mapping else key,

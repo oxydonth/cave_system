@@ -322,7 +322,7 @@ def _parse_watched_room(raw: Any, index: int) -> WatchedRoom:
         raise DashboardError(f"{where}: name must be a non-empty text")
     return WatchedRoom(
         id=room_id,
-        name=name,
+        name=name.strip(),  # as cave_heating's schema does
         temperature_sensor=_entity_id(
             raw.get("temperature_sensor"), f"{where}, temperature_sensor"
         ),
