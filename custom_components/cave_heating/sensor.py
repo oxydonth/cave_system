@@ -1,7 +1,8 @@
 """``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
 helper, for the home the outdoor temperature and the season (section 5.7) and the holiday
 (section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section 5.9) and
-the mould risk (section 5.12), each only while ``heating.yaml`` configures it."""
+the mould risk (section 5.12), each only while ``heating.yaml`` configures it, and the
+thermostats' link losses (work package 49)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -39,6 +40,8 @@ SCAN_INTERVAL = timedelta(minutes=1)
 # The pre-heat sensor's attribute that moves with the room's temperature at every evaluation and
 # alone is no reason to write a state (concept section 5.9, P9).
 _PREHEAT_MOVING: Final = "lead"
+# The key of the link losses' sensor (work package 49).
+LINK_LOSSES: Final = "link_losses"
 # The reason sensor's attribute with the week of the room's schedule helper (concept section 5.2).
 ATTR_WEEK: Final = "week"
 SCHEDULE_DOMAIN: Final = "schedule"
@@ -53,7 +56,10 @@ async def async_setup_entry(
     runtime = entry.runtime_data
 
     def add(rooms: list[RoomRuntime]) -> None:
-        async_add_entities(ReasonSensor(runtime, room) for room in rooms)
+        entities: list[SensorEntity] = []
+        for room in rooms:
+            entities += [ReasonSensor(runtime, room), LinkLossSensor(runtime, room)]
+        async_add_entities(entities)
 
     def add_home(keys: set[str]) -> None:
         entities: list[SensorEntity] = []
@@ -454,3 +460,54 @@ class MouldRiskSensor(RoomEntity, SensorEntity):
         ``humidity``, ``outdoor``, ``outdoor_assumed``, ``high_since`` and ``protection``."""
         shown = self.runtime.mould_shown(self.room_id)
         return dict(shown[1]) if shown is not None else {}
+
+
+class LinkLossSensor(RoomEntity, SensorEntity):
+    """``sensor.cave_<room>_link_losses``: how often the room's thermostats lost their link in
+    the last 7 days (work package 49, ``links.py``). The attributes add the 30 days, the hub's
+    losses, the minutes and the last loss, the room's and, with several thermostats, each one's.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_translation_key = LINK_LOSSES
+
+    def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
+        """Set ``sensor.cave_<room>_link_losses``."""
+        super().__init__(runtime, room, "sensor", LINK_LOSSES)
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the losses as well as the controller."""
+        await super().async_added_to_hass()
+        if (links := self.runtime.links) is not None:
+            self.async_on_remove(links.async_add_listener(self._on_evaluated))
+
+    @property
+    def available(self) -> bool:
+        """While the room exists and the losses are watched."""
+        return super().available and self.runtime.links is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """The losses of the last 7 days."""
+        room, links = self.room, self.runtime.links
+        if room is None or links is None:
+            return None
+        return links.room_figures(room)[0].losses_7_days
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``losses_30_days``, ``hub_losses``, ``minutes_7_days``, ``last_start``,
+        ``last_minutes``, and with several thermostats ``thermostats``: each one's, with
+        ``losses_7_days`` as well."""
+        room, links = self.room, self.runtime.links
+        if room is None or links is None:
+            return {}
+        total, each = links.room_figures(room)
+        attributes = total.attributes()
+        del attributes["losses_7_days"]
+        if len(each) > 1:
+            attributes["thermostats"] = {
+                entity_id: figures.attributes() for entity_id, figures in each.items()
+            }
+        return attributes
