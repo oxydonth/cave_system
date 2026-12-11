@@ -53,19 +53,21 @@ BUTTONS: Final = ({"action": "URI", "title": "Open dashboard", "uri": "/cave-hea
 FORGET_AFTER: Final = timedelta(days=30)
 # What a restored date may be (H8): anything else cannot be real.
 _YEARS: Final = (2000, 2999)
+# H7: the notification's days and months, in English whatever the host's locale.
+_DAYS: Final = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _MONTHS: Final = (
-    "January",
-    "February",
-    "March",
-    "April",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
     "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
 )
 
 
@@ -134,15 +136,20 @@ def utc(value: datetime, zone: tzinfo) -> datetime:
 
 def moment(value: object, zone: tzinfo) -> datetime | None:
     """A calendar event's start or end as ``calendar.get_events`` gives it, in UTC: a date
-    (``YYYY-MM-DD``, an all-day event: local midnight) or a date and time with its offset."""
+    (``YYYY-MM-DD``, an all-day event: local midnight) or a date and time with its offset. None
+    for one that cannot be read, or that lies outside the years a stored moment may have (H8):
+    near the first or last year a date can have, the conversion to UTC, or the wait added to the
+    end, would overflow."""
     if not isinstance(value, str):
         return None
     try:
         if len(value) == len("YYYY-MM-DD"):
-            return utc(datetime.combine(date.fromisoformat(value), time()), zone)
-        return utc(datetime.fromisoformat(value), zone)
-    except ValueError:
+            result = utc(datetime.combine(date.fromisoformat(value), time()), zone)
+        else:
+            result = utc(datetime.fromisoformat(value), zone)
+    except ValueError, OverflowError:
         return None
+    return result if _YEARS[0] <= result.year <= _YEARS[1] else None
 
 
 def calendar_spans(events: object, title: str | None, zone: tzinfo) -> tuple[Span, ...]:
@@ -168,6 +175,11 @@ def calendar_spans(events: object, title: str | None, zone: tzinfo) -> tuple[Spa
         else:
             merged.append(span)
     return tuple(merged)
+
+
+def _day(value: date) -> str:
+    """A day as the notification says it (H7): ``Fri 11 Jan``."""
+    return f"{_DAYS[value.weekday()]} {value.day} {_MONTHS[value.month - 1]}"
 
 
 def _aware(value: object) -> datetime | None:
@@ -364,9 +376,18 @@ class Holiday:
         self.told = {span for span in self.told if keep(span)}
 
     def when(self, value: datetime) -> str:
-        """A moment as the notification says it, in local time: ``13:00 on 7 January``."""
+        """A moment as the notification says it, in local time: ``Mon 7 Jan, 13:00``."""
         local = value.astimezone(self.zone)
-        return f"{local:%H:%M} on {local.day} {_MONTHS[local.month - 1]}"
+        return f"{_day(local.date())}, {local:%H:%M}"
+
+    def lasts(self, span: Span) -> str:
+        """H7: until when the holiday lasts, in local time: ``until Fri 11 Jan, 15:00``. An end
+        at local midnight, as an all-day event's, is the end of the day before it: ``until the
+        end of Fri 11 Jan``."""
+        local = span.end.astimezone(self.zone)
+        if local.time() == time():
+            return f"until the end of {_day(local.date() - timedelta(days=1))}"
+        return f"until {self.when(span.end)}"
 
     def stamp(self, value: datetime) -> str:
         """A moment as a refusal's message says it in either language, in local time:
@@ -388,6 +409,7 @@ class Holiday:
                 else f"until someone is home, at the latest until {until}"
             )
             message = (
+                f"The holiday lasts {self.lasts(span)}. "
                 "The warm-up for the return has begun: every room that is switched on heats to "
                 f"{self.warmup_temperature:g} °C {latest}. Then the rooms follow their schedule "
                 "again."

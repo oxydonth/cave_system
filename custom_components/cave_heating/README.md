@@ -692,6 +692,15 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   `button.cave_end_holiday` ends a holiday at once. The dashboard's holiday turns its switch off
   when it ends; one from the calendar that was ended early stays ended unless its end changes in
   the calendar.
+- **Shortening a calendar holiday** (H4, H5). A shorter holiday on the dashboard ends the
+  calendar's longer one under it only when someone is home during its warm-up. Without
+  `presence`, or with nobody home by `wait_after_end` after the dashboard's end, the dashboard's
+  holiday is over then and the calendar's takes over again at the holiday temperature: press
+  `button.cave_end_holiday` ("End holiday") on the return, or shorten the event in the calendar.
+- **Known by its end** (H5). A holiday from the calendar is known by its end, the return. If one
+  was ended early and a new, separate event ends later at exactly the same moment (with all-day
+  events: on the same last day), the new one counts as ended too: it never acts and is not shown
+  as planned. Move its end in the calendar, by a minute is enough, and it acts again.
 - **Refused** (H9): switching the holiday on without both dates, with the end not after the
   start, or with an end already past; while it is on, a date that puts the end before the start.
   A holiday from the calendar first read after its end does nothing.
@@ -702,14 +711,16 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 **What it sends.** One notification per holiday when its warm-up begins, through
 `script.cave_notify`, or as a persistent notification while that script does not exist, with the
 title "Holiday" and the id `cave_heating_holiday`, never twice for one holiday, also across a
-restart. On the Home Assistant phone app it carries the button **Open dashboard**, a link to the
-heating dashboard's rooms view (`/cave-heating/rooms`), where the holiday's card moves the end of
-a late return or sets a holiday again; it changes nothing itself:
+restart. It names when the holiday ends, in the home's time zone. On the Home Assistant phone
+app it carries the button **Open dashboard**, a link to the heating dashboard's rooms view
+(`/cave-heating/rooms`), where the holiday's card moves the end of a late return or sets a
+holiday again; it changes nothing itself:
 
 | When | Text |
 |---|---|
-| The warm-up begins | `The warm-up for the return has begun: every room that is switched on heats to 26 °C until someone is home, at the latest until 17:00 on 11 January. Then the rooms follow their schedule again.` |
-| Without `presence` | The same with `until 17:00 on 11 January`. |
+| The warm-up begins | `The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every room that is switched on heats to 26 °C until someone is home, at the latest until Fri 11 Jan, 17:00. Then the rooms follow their schedule again.` |
+| Without `presence` | The same with `until Fri 11 Jan, 17:00`. |
+| The holiday ends at midnight (an all-day event, or a dashboard end at 00:00) | The same, beginning with its last day without a time: `The holiday lasts until the end of Fri 11 Jan.` |
 | Someone is home as it begins | `Someone is home as the warm-up for the return begins, so the holiday ends now and every room follows its schedule again.` |
 
 **Setting one.** On the heating dashboard's holiday card (`docs/dashboard-and-notifications.md`):
