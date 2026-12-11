@@ -436,6 +436,23 @@ def test_a_calendar_holiday_ended_by_someone_home_does_not_come_back_at_the_next
     assert holiday.target(WARMUP_FROM + timedelta(minutes=15)) is None
 
 
+def test_a_later_calendar_holiday_survives_someone_home_in_an_earlier_ones_warmup() -> None:
+    """H5: someone home during the warm-up ends every holiday in effect, and only those: the next
+    one in the calendar stays planned, comes back at the next read, and acts from its start."""
+    first, later = Span(START, END), Span(END + timedelta(days=5), END + timedelta(days=12))
+    holiday = _calendar(first, later)
+    assert holiday.step(WARMUP_FROM, home=True) != []
+    assert holiday.done == {first}
+    assert holiday.target(WARMUP_FROM) is None
+    holiday.read((first, later), WARMUP_FROM + timedelta(minutes=15))
+    shown = holiday.shown(WARMUP_FROM + timedelta(minutes=15))
+    assert shown is not None
+    assert (shown.span, shown.phase) == (later, Phase.PLANNED)
+    assert holiday.target(later.start) == HOLIDAY
+    assert holiday.step(later.end - DEFAULT_WARMUP_LEAD, home=False) != []
+    assert holiday.target(later.end - DEFAULT_WARMUP_LEAD) == WARMUP
+
+
 def test_a_calendar_holiday_first_seen_after_its_end_does_nothing() -> None:
     """H9: a holiday in the past does nothing, also from the calendar."""
     holiday = _calendar()
@@ -532,6 +549,34 @@ def test_timed_events_keep_their_offset_and_naive_ones_get_the_homes_zone() -> N
     assert moment("2030-01-10T09:00:00", ZONE) == START
     assert moment("not a date", ZONE) is None
     assert moment(None, ZONE) is None
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "0001-01-01",  # local midnight before year 1 begins in UTC
+        "0001-01-01T00:10:00",
+        "9999-12-31T23:30:00-01:00",  # after the last moment a date can have in UTC
+        "9999-12-31T23:00:00+00:00",  # the wait added to it would overflow
+        "3000-01-01T00:00:00+00:00",  # later than a stored moment may be (H8)
+        "1999-12-31T12:00:00+00:00",  # earlier than a stored moment may be
+    ],
+)
+def test_an_event_dated_out_of_range_is_left_out_and_the_read_goes_on(end: str) -> None:
+    """A date at the edge of what a date can have would overflow in the conversion to UTC, or when
+    the wait is added to its end, and fail every read and evaluation; it is left out instead, and
+    the other events still count."""
+    assert moment(end, ZONE) is None
+    events = [
+        {"summary": "Holiday", "start": "0001-01-01", "end": end},
+        {"summary": "Holiday", "start": "2030-01-01", "end": end},
+        {"summary": "Holiday", "start": START.isoformat(), "end": END.isoformat()},
+    ]
+    holiday = Holiday(HolidayConfig(calendar="calendar.holidays", title="Holiday"), ZONE)
+    holiday.read(calendar_spans(events, "Holiday", ZONE), START - timedelta(days=1))
+    assert holiday.spans == (Span(START, END),)
+    assert holiday.step(WARMUP_FROM, home=False) != []
+    assert holiday.target(WARMUP_FROM) == WARMUP
 
 
 def test_the_title_filters_case_ignored_and_overlapping_or_touching_events_merge() -> None:
