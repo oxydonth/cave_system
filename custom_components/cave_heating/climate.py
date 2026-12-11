@@ -139,7 +139,8 @@ class RoomClimate(RoomEntity, ClimateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """``reason``, ``override_until`` and ``boost_until``."""
+        """``reason``, ``override_until`` and ``boost_until``; with the room's sensor correction
+        also ``sensor_correction`` and ``sensor_correction_state`` (concept section 5.13)."""
         room = self.room
         if room is None:
             return {}
@@ -148,6 +149,7 @@ class RoomClimate(RoomEntity, ClimateEntity):
             ATTR_REASON: room.decision.reason.value if room.decision else None,
             ATTR_OVERRIDE_UNTIL: hand.until.isoformat() if isinstance(hand, Override) else None,
             ATTR_BOOST_UNTIL: hand.until.isoformat() if isinstance(hand, Boost) else None,
+            **self.runtime.correction_attributes(room),
         }
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
