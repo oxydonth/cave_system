@@ -7,14 +7,20 @@ its link, so that the owner can see whether one keeps dropping and needs a repea
 - **A loss** starts when the thermostat goes from available to ``unavailable`` while Home
   Assistant runs and the thermostat's integration is loaded (``link_watch.py`` decides that and
   calls ``went_down``), and ends when it is available again. It counts once it has lasted
-  ``MIN_LENGTH``; a shorter one is forgotten. Being unavailable for any other reason, at a start
-  or while the integration is not loaded, is noted with ``unavailable`` and is never a loss.
-- **The hub's losses.** When every other thermostat of the same group (the same config entry,
-  such as one FRITZ!Box) also went unavailable, all of them within ``TOGETHER`` of each other,
-  the box or the way to it failed, not the thermostat's radio: the loss is the hub's. A
-  thermostat that was unavailable already ``BEFORE`` the loss's start (an empty battery, say) is
-  left out of the group for it. Whether a loss is the hub's is decided ``TOGETHER`` after its
-  start, when no thermostat of the group can still join it, and kept from then on. A thermostat
+  ``MIN_LENGTH``, while it lasts too; a shorter one is forgotten. ``MIN_LENGTH`` is longer than
+  one poll of FRITZ!SmartHome (30 seconds), so that a thermostat missing from a single poll is no
+  loss. Being unavailable for any other reason, at a start, while the integration is not loaded,
+  or without a state at all (a disabled or missing entity), is noted with ``unavailable`` and is
+  never a loss.
+- **The hub's losses.** The losses of one group (the same config entry, such as one FRITZ!Box)
+  form clusters: a drop within ``TOGETHER`` of the previous drop of the cluster belongs to it, so
+  a cluster can grow for as long as the drops keep coming. A second drop of a thermostat already
+  in the cluster belongs to it but does not extend it, so that one thermostat that keeps dropping
+  cannot hold the decision up. When the cluster holds at least two thermostats and every other
+  thermostat of the group was down already at its first drop (an empty battery, an own loss that
+  lasts, or no state), the box or the way to it failed, not the thermostats' radio: each loss of
+  the cluster is the hub's. This is decided ``TOGETHER`` after the cluster's last drop, when no
+  thermostat can still join it, for all its losses at once, and kept from then on. A thermostat
   alone in its group, or without one, has no hub losses: nothing could tell them apart. A loss
   that starts as the thermostat's integration stops (``link_watch.py``) is the hub's at once.
 - **Across a restart** a loss that has not ended stays open, kept with the rest in the storage of
@@ -33,13 +39,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-MIN_LENGTH: Final = timedelta(seconds=30)  # shorter is no loss
-TOGETHER: Final = timedelta(minutes=1)  # the thermostats of a hub that dropped together
-BEFORE: Final = 2 * TOGETHER  # a thermostat unavailable this long before is left out of it
+# Shorter is no loss: more than one FRITZ!SmartHome poll (30 seconds), so that a thermostat seen
+# unavailable at a single poll does not count by the chance of where the polls fall.
+MIN_LENGTH: Final = timedelta(seconds=45)
+TOGETHER: Final = timedelta(minutes=1)  # a drop this close to a cluster's previous one joins it
 WEEK: Final = timedelta(days=7)
 MONTH: Final = timedelta(days=30)
-# A loss too short to count is kept this long after its start, for the hub's decision of the
-# others: theirs falls at most TOGETHER after their own start, which is within TOGETHER of it.
+# A loss too short to count is kept this long after its start, and in any case until its own
+# cluster is decided. A later cluster needs it only while it lasts (``_was_down``): one that began
+# before it ended and is decided within this time still sees its thermostat as down; one decided
+# later (after a long chain of drops) no longer does, and takes that thermostat as up.
 KEEP_SHORT: Final = 2 * TOGETHER
 
 
@@ -50,12 +59,12 @@ class Loss:
     entity_id: str
     start: datetime
     end: datetime | None = None  # None while it lasts
-    hub: bool | None = None  # None until decided, TOGETHER after the start
+    hub: bool | None = None  # None until its cluster is decided
 
-    @property
-    def counted(self) -> bool:
-        """Decided, and either still lasting or at least ``MIN_LENGTH`` long."""
-        return self.hub is not None and (self.end is None or self.end - self.start >= MIN_LENGTH)
+    def counts(self, now: datetime) -> bool:
+        """Decided, and at least ``MIN_LENGTH`` long, or lasting that long by ``now``."""
+        end = self.end if self.end is not None else now
+        return self.hub is not None and end - self.start >= MIN_LENGTH
 
     def to_dict(self) -> dict[str, Any]:
         """For the storage."""
@@ -65,6 +74,15 @@ class Loss:
             "end": self.end.isoformat() if self.end is not None else None,
             "hub": self.hub,
         }
+
+
+@dataclass(slots=True)
+class _Cluster:
+    """Losses of one group that dropped together; see the module's description."""
+
+    losses: list[Loss]
+    entities: set[str]
+    last: datetime  # the drop that last extended it
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,37 +234,51 @@ class LinkLog:
             for loss in self.losses
         )
 
-    def _is_hub(self, loss: Loss) -> bool:
-        """Every other thermostat of its group dropped, all of them within TOGETHER of each
-        other; one that was unavailable already BEFORE the loss's start is left out."""
-        group = self.groups.get(loss.entity_id)
-        if group is None:
+    def _clusters(self) -> list[_Cluster]:
+        """Every group's losses in clusters; a thermostat without a group forms its own."""
+        by_group: dict[str, list[Loss]] = {}
+        for loss in self.losses:
+            group = self.groups.get(loss.entity_id)
+            key = group if group is not None else f"entity:{loss.entity_id}"
+            by_group.setdefault(key, []).append(loss)
+        clusters: list[_Cluster] = []
+        for losses in by_group.values():
+            current: _Cluster | None = None
+            for loss in sorted(losses, key=lambda item: item.start):
+                if current is not None and loss.start - current.last <= TOGETHER:
+                    current.losses.append(loss)
+                    if loss.entity_id not in current.entities:
+                        current.entities.add(loss.entity_id)
+                        current.last = loss.start
+                else:
+                    current = _Cluster([loss], {loss.entity_id}, loss.start)
+                    clusters.append(current)
+        return clusters
+
+    def _is_hub(self, cluster: _Cluster) -> bool:
+        """At least two thermostats dropped, and every other one of their group was down
+        already at the cluster's first drop."""
+        group = self.groups.get(cluster.losses[0].entity_id)
+        if group is None or len(cluster.entities) < 2:
             return False
-        others = [
-            entity
+        first = cluster.losses[0].start
+        return all(
+            self._was_down(entity, first)
             for entity, other_group in self.groups.items()
-            if other_group == group and entity != loss.entity_id
-        ]
-        starts = [loss.start]
-        for other in others:
-            near = [
-                item.start
-                for item in self.losses
-                if item.entity_id == other and abs(item.start - loss.start) <= TOGETHER
-            ]
-            if near:
-                starts.append(min(near, key=lambda start: abs(start - loss.start)))
-            elif not self._was_down(other, loss.start - BEFORE):
-                return False
-        return len(starts) > 1 and max(starts) - min(starts) <= TOGETHER
+            if other_group == group and entity not in cluster.entities
+        )
 
     def step(self, now: datetime) -> bool:
         """Decide what is due and forget what is too old; returns whether anything changed."""
         changed = False
-        for loss in self.losses:
-            if loss.hub is None and loss.start + TOGETHER <= now:
-                loss.hub = self._is_hub(loss)
-                changed = True
+        for cluster in self._clusters():
+            undecided = [loss for loss in cluster.losses if loss.hub is None]
+            if not undecided or cluster.last + TOGETHER > now:
+                continue
+            hub = self._is_hub(cluster)
+            for loss in undecided:
+                loss.hub = hub
+            changed = True
         kept = [loss for loss in self.losses if not self._forgotten(loss, now)]
         if len(kept) != len(self.losses):
             self.losses = kept
@@ -259,17 +291,21 @@ class LinkLog:
             return False
         if loss.start <= now - MONTH:
             return True
-        return not loss.counted and loss.start + KEEP_SHORT <= now
+        return not loss.counts(now) and loss.start + KEEP_SHORT <= now
 
     def next_moment(self, now: datetime) -> datetime | None:
         """When ``step`` next has something to do, or what is shown next changes."""
-        moments: list[datetime] = []
+        moments = [
+            cluster.last + TOGETHER
+            for cluster in self._clusters()
+            if any(loss.hub is None for loss in cluster.losses)
+        ]
         for loss in self.losses:
             if loss.hub is None:
-                moments.append(loss.start + TOGETHER)
-            elif loss.counted:
-                moments.extend((loss.start + WEEK, loss.start + MONTH))
-            elif loss.end is not None:
+                continue
+            if loss.end is None or loss.end - loss.start >= MIN_LENGTH:
+                moments.extend((loss.start + MIN_LENGTH, loss.start + WEEK, loss.start + MONTH))
+            else:
                 moments.append(loss.start + KEEP_SHORT)
         future = [moment for moment in moments if moment > now]
         return min(future) if future else None
@@ -278,7 +314,7 @@ class LinkLog:
 
     def figures(self, entity_id: str, now: datetime) -> Figures:
         """The thermostat's figures at ``now``."""
-        counted = [loss for loss in self.losses if loss.entity_id == entity_id and loss.counted]
+        counted = [loss for loss in self.losses if loss.entity_id == entity_id and loss.counts(now)]
         own = [loss for loss in counted if not loss.hub]
         week = [loss for loss in own if loss.start > now - WEEK]
         last = max(own, key=lambda loss: loss.start, default=None)
