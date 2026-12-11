@@ -1442,8 +1442,8 @@ in each of these zones. Most of it does not read the zone at all: the commands w
 UTC (the lock's holder its own in local time, which `cave status` reads back the same way), the
 containers keep the `TZ` of `.env`, and the release check's timer counts minutes past the hour.
 Two parts do read the machine's local time, and expect what holds in any zone: the part `machine`
-that it is 12 or 13 o'clock there, and the part `reboot` that the update's next run is between
-03:30 and 03:45 there, as its timer fires.
+that it is 12 or 13 o'clock there, and the part `reboot` that the backup's next run is between
+02:30 and 02:40 there and the update's between 03:30 and 03:45, as their timers fire.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line
