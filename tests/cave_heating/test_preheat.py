@@ -2748,6 +2748,14 @@ def test_p11_a_clock_behind_for_a_day_is_taken_as_right() -> None:
     # Day 1 from 07:00, the first reading a day after the first one behind: 16 hours 1.5 K low.
     assert living.shortfalls == [0.5, 1.5]
     assert living.behind_since is None
+    # Stepped back further while behind: the day behind counts from the step.
+    preheat = Home().preheat
+    preheat.day_check(at(5, 0))
+    for moment in (at(0, 7), at(-1, 7), at(0, 6, 59)):
+        preheat.observe("living", moment, COLD)
+    assert preheat.rooms["living"].day == at(5, 0).date()
+    preheat.observe("living", at(0, 7), COLD)
+    assert preheat.rooms["living"].day == at(0, 0).date()
 
 
 def test_p4_an_hour_between_two_readings_counts() -> None:

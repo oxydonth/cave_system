@@ -52,6 +52,7 @@ from tests.fritz_home.rig import (
     HOME,
     HOME_WITH_SENSORS,
     LIVING,
+    PRESENCE,
     ROOMS,
     FritzHome,
     Room,
@@ -840,6 +841,50 @@ async def test_the_hourly_checkpoint_reads_every_room_of_a_quiet_home(
     preheat = home.hass.config_entries.async_entries(DOMAIN)[0].runtime_data.preheat
     settled = sum(preheat.rooms[LIVING.id].day_hist.values())
     assert settled == pytest.approx(3 * 3600, abs=120), "10:00 to 13:00, the last checkpoint"
+
+
+async def test_a_clock_stepped_back_re_arms_the_hourly_checkpoint(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #122, 2. The quiet home above, its clock stepped back by 3 hours at 13:30, when
+    the living room's warm-up has ended (not reached, its air keeps its temperature): a
+    warm-up discarded at the step would change what the state file keeps, and take the
+    checkpoint anyway. The last checkpoint then lies after the clock, and the next one more
+    than 3 hours ahead: the hourly reading of every room stopped until the clock got there
+    again. Now the first evaluation after the step, here at a change of the presence's
+    attributes, takes the checkpoint again, and the room is read at least hourly from then on
+    (P11)."""
+    readings: list[datetime] = []
+    observe = Preheat.observe
+
+    def recorded(self: Preheat, room_id: str, now: datetime, observation: Observation) -> None:
+        if room_id == LIVING.id:
+            readings.append(now)
+        observe(self, room_id, now, observation)
+
+    monkeypatch.setattr(Preheat, "observe", recorded)
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=with_preheat(living_room={"preheat": True}),
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}, switch=False),
+        at=(6, 30),
+    )
+    await home.settle()
+    await edit_schedule(home, LIVING, ("08:00:00", "14:00:00"))
+    await until(home, local(13, 30))
+    preheat = home.hass.config_entries.async_entries(DOMAIN)[0].runtime_data.preheat
+    assert preheat.rooms[LIVING.id].running is None
+    assert preheat.rooms[LIVING.id].warmups[-1].result == "not_reached"
+    home.freezer.move_to(local(10, 30))
+    home.hass.states.async_set(PRESENCE, "home", {"source_type": "router"})
+    await home.hass.async_block_till_done()
+    stepped = dt_util.utcnow()
+    await until(home, local(13, 0))
+    after = [moment for moment in readings if moment >= stepped]
+    assert after
+    gaps = [later - before for before, later in itertools.pairwise([stepped, *after])]
+    assert max(gaps) <= PREHEAT_CHECKPOINT, gaps
+    assert local(13, 0) - after[-1] <= PREHEAT_CHECKPOINT
 
 
 async def test_a_reload_reads_heat_hours_in_home_assistant_s_new_time_zone(
