@@ -138,7 +138,7 @@ timing: {}                      # optional; see below
 | `mould.surface_factor` | 0.70 | The temperature factor f_Rsi of the room's coldest wall: how far its surface is from the outdoor temperature towards the room's, 0.3 to 0.95. 0.70 is DIN 4108-2's minimum; lower it for a home with colder corners. |
 | `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
-| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. |
+| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`, with `limit` in the diagnostics). |
 | `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required; not a heated room's `sensor.cave_<room>_temperature`) and `humidity_sensor` (optional; not the `temperature_sensor` and not another watched room's), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
@@ -169,7 +169,7 @@ a home of FRITZ! thermostats (8 to 28 °C), is used as the nearest they accept.
 | `summer_day` | 24 h | The summer mode's day. 24 hours: a local calendar day, midnight to midnight (23 or 25 hours when the clocks change). Anything else: days of exactly that length, counted from the Unix epoch, at least 30 seconds; the demo uses 90 seconds. |
 | `outdoor_stale` | 3 h | The outdoor temperature's source counts as missing when its newest report is this old: a weather entity's report is renewed at every poll, a Zigbee2MQTT sensor's by its `last_seen`, as for a room sensor. |
 | `preheat_check` | 5 min | While a comfort start lies within `max_lead`, the pre-heat looks at the room at least this often, because the room's temperature moves its start; and a pre-heat ends at the latest this long after the comfort start it served. At least 10 seconds. |
-| `sensor_correction_interval` | 15 min | How often a room's sensor correction moves, by at most 0.5 K; at least 10 seconds. |
+| `sensor_correction_interval` | 15 min | How often a room's sensor correction moves, by at most 0.5 K; at least 10 seconds. A room sensor that has not reported for two of these intervals holds the correction. |
 | `insights_day` | 24 h | The insights' day, as `summer_day`: 24 hours is a local calendar day; anything else, at least 30 seconds, days of exactly that length from the Unix epoch. The demo uses an hour. |
 
 ## Turning a dial
@@ -903,17 +903,20 @@ section 5.13):
   pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
   changed, the room on its way to its target, the room too warm with the valves shut, or the room
   sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
-  fresh reading) or `hand` (zero: a target set at the thermostat). The state and the reason for a
-  hold are those of the last step, which comes every interval; the diagnostics show its whole
-  state, with the reason under `holding`.
+  fresh reading), `hand` (zero: a target set at the thermostat) or `failed` (zero: an error in the
+  correction itself, logged once; the room heats to its own target, and the correction goes on
+  when the error is gone). The state and the reason for a hold are those of the last step, which
+  comes every interval; the diagnostics show its whole state, with the reason under `holding` and
+  `failed` true while it fails.
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
   thermostat, and the correction is zero until the override ends; then it starts from zero. A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
 - A room sensor that has not reported for two intervals may have a frozen reading: the
   correction holds until it reports again. Once its reading is stale (silent for `sensor_stale`)
   the correction is zero at once, and the thermostat regulates on its own reading as without it.
-  A room sensor that turns unavailable or unknown keeps the correction held for 30 minutes after
-  its last fresh reading, then it is zero; back within that time, it goes on.
+  A room sensor that turns unavailable or unknown keeps the correction held until 30 minutes
+  after it last reported, then it is zero; back within that time, it goes on. One that was already
+  silent for longer drops it at once.
 - A kept correction is sent with the target also during a boost, away or a holiday, which keeps
   the room nearer the lower target on the room sensor, at the cost of a little energy.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned

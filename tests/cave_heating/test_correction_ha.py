@@ -13,7 +13,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
-from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.correction import Correction, Hold
 from custom_components.cave_heating.logic import Decision, Reason
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
@@ -537,3 +537,95 @@ async def test_a_failing_correction_is_logged_once_and_the_heating_goes_on(
     await home.advance(freezer, 3 * SEC)
     assert targets(trv) == [22.0]
     assert caplog.text.count("The sensor correction of living_room failed") == 1
+
+
+async def test_a_failure_in_mid_run_sends_the_rooms_target_and_shows_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With an offset applied: the room's own target is sent, not the last corrected one, and
+    the room says the correction failed. Back, it goes on; a second failure is logged again."""
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    assert targets(trv)[-1] == 22.0
+    working = Correction.update
+
+    def broken(*_args: Any, **_kwargs: Any) -> float:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(Correction, "update", broken)
+    await steps(home, freezer, 1)
+    assert targets(trv)[-1] == 21.0
+    shown = attributes(home)
+    assert shown["sensor_correction"] == 0.0
+    assert shown["sensor_correction_state"] == "failed"
+    assert diagnostics(home)["failed"] is True
+    assert diagnostics(home)["applied"] == 0.0
+    assert caplog.text.count("The sensor correction of living_room failed") == 1
+    monkeypatch.setattr(Correction, "update", working)
+    await steps(home, freezer, 1)
+    # It goes on from where it was: the step that fell due meanwhile comes at once.
+    assert targets(trv)[-2:] == [21.0, 22.5]
+    assert attributes(home)["sensor_correction_state"] == "active"
+    assert diagnostics(home)["failed"] is False
+    monkeypatch.setattr(Correction, "update", broken)
+    await steps(home, freezer, 1)
+    assert attributes(home)["sensor_correction_state"] == "failed"
+    assert caplog.text.count("The sensor correction of living_room failed") == 2
+
+
+async def test_a_room_sensor_long_silent_and_then_unavailable_drops_it_at_once(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The grace counts from the room sensor's last report, not from the last evaluation."""
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    assert targets(trv)[-1] == 23.0
+    await home.advance(freezer, timedelta(hours=2, minutes=50))
+    assert targets(trv)[-1] == 23.5
+    assert diagnostics(home)["holding"] == "quiet"
+    home.set(SENSOR, "unavailable")
+    await home.settle()
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 21.0
+    assert attributes(home)["sensor_correction_state"] == "no_sensor"
+
+
+async def test_a_dial_change_that_is_settling_holds_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A step that falls due while a turned dial is still being collected does not move it: the
+    thermostat does not have what was sent."""
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    correction = home.runtime().rooms["living_room"].correction
+    assert correction.offset == 1.0
+    assert correction.due is not None
+    await home.advance(freezer, correction.due - home.now() - 10 * SEC)
+    trv.turn_dial(24.0)
+    await home.advance(freezer, 20 * SEC)
+    assert correction.offset == 1.0
+    assert diagnostics(home)["holding"] == "thermostats"
+    # Once collected, the turned dial wins.
+    await home.advance(freezer, MIN)
+    assert attributes(home)["sensor_correction_state"] == "hand"
+
+
+async def test_a_send_waiting_holds_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A send that waits for the debounce or the command budget: what was sent last has not
+    been followed by the next one yet."""
+    await begin(home, freezer)
+    await steps(home, freezer, 2)
+    runtime = home.runtime()
+    room_runtime = runtime.rooms["living_room"]
+    (driver,) = room_runtime.drivers
+    now = home.now()
+    assert driver.matches()
+    assert runtime._correction_hold(room_runtime, room_runtime.decision, now) is None
+    driver.send_due = now + timedelta(minutes=40)
+    assert runtime._correction_hold(room_runtime, room_runtime.decision, now) is Hold.THERMOSTATS

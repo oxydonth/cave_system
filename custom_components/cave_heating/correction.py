@@ -16,8 +16,8 @@ interval, while the room is already moving towards its target faster than ``SETT
 while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE`` above the
 target it has, its valve shut, as after a change to a lower target, and while the room sensor has
 not reported for ``QUIET_INTERVALS`` intervals, so that its reading may be frozen. It drops to
-zero when the room sensor's reading turns stale, ``SENSOR_GRACE`` after its last fresh reading
-when the room sensor turns unavailable (back within that time, it goes on), and at once when a
+zero when the room sensor's reading turns stale, ``SENSOR_GRACE`` after the room sensor last
+reported when it turns unavailable (back within that time, it goes on), and at once when a
 target is set at the thermostat by hand: the hand change wins (concept section 5.5), and the
 correction stays at zero until the override it became has ended, and then starts again from
 zero.
@@ -49,8 +49,8 @@ REFRESH: Final = timedelta(hours=1)
 # A room sensor that has not reported for this many intervals may have a frozen reading: the
 # correction holds until it reports again, or until its reading turns stale.
 QUIET_INTERVALS: Final = 2
-# An unavailable room sensor keeps the correction held this long after its last fresh reading:
-# a short dropout of the sensor or its integration does not throw it away.
+# An unavailable room sensor keeps the correction held this long after it last reported: a
+# short dropout of the sensor or its integration does not throw it away.
 SENSOR_GRACE: Final = timedelta(minutes=30)
 _TOLERANCE: Final = 1e-6
 
@@ -62,6 +62,9 @@ class CorrectionState(StrEnum):
     HOLDING = "holding"  # kept as it is, not moved now
     NO_SENSOR = "no_sensor"  # zero: the room sensor has no fresh reading
     HAND = "hand"  # zero: a change at the thermostat wins until its override ends
+    # Zero: the correction itself failed (an error, logged once). Set by ``runtime.py``, which
+    # shows it while the failure lasts; never by the correction.
+    FAILED = "failed"
 
 
 class Hold(StrEnum):
@@ -125,10 +128,15 @@ class Correction:
     last_target: float | None = None  # the room's target at the last step
     last_temperature: float | None = None  # the room sensor's reading at the last step
     checked: datetime | None = None  # the last step with a fresh reading, as stored
-    # A correction taken from the state file is kept until this time, unless a fresh reading
-    # comes first: after a restart the room sensor may take a while to report.
+    # A correction taken from the state file, or held while the room sensor is unavailable, is
+    # kept until this time, unless a fresh reading comes first: after a restart the room sensor
+    # may take a while to report.
     keep_until: datetime | None = None
-    last_fresh: datetime | None = None  # the last update with a fresh reading
+    # How long ``keep_until`` lies after the time it counts from: never further from now, so
+    # that a clock set back does not keep it for hours.
+    keep_for: timedelta | None = None
+    # When the room sensor last reported, as of the last update with a fresh reading.
+    last_report: datetime | None = None
 
     def give_way(self, until: datetime) -> None:
         """A target set at the thermostat became an override that lasts until ``until``."""
@@ -144,7 +152,8 @@ class Correction:
         self.last_temperature = None
         self.checked = None
         self.keep_until = None
-        self.last_fresh = None
+        self.keep_for = None
+        self.last_report = None
 
     def update(
         self,
@@ -179,11 +188,19 @@ class Correction:
             if (
                 unavailable
                 and self.keep_until is None
-                and self.last_fresh is not None
+                and self.last_report is not None
                 and self.state in (CorrectionState.ACTIVE, CorrectionState.HOLDING)
             ):
-                self.keep_until = self.last_fresh + SENSOR_GRACE
+                self.keep_until = self.last_report + SENSOR_GRACE
+                self.keep_for = SENSOR_GRACE
                 self._show(Hold.QUIET)
+            if (
+                self.keep_until is not None
+                and self.keep_for is not None
+                and self.keep_until - now > self.keep_for
+            ):
+                # The clock was set back: kept for at most that long from now, as ``due`` below.
+                self.keep_until = now + self.keep_for
             if self.keep_until is not None and now < self.keep_until:
                 # Kept as it is (taken from the state file, or within the grace).
                 return self.applied(target, limits)
@@ -191,7 +208,8 @@ class Correction:
             self.state = CorrectionState.NO_SENSOR
             return 0.0
         self.keep_until = None
-        self.last_fresh = now
+        self.keep_for = None
+        self.last_report = reported if reported is not None else now
         if (
             hold is None
             and reported is not None
@@ -311,6 +329,7 @@ class Correction:
         self.offset = max(-self.max_offset, min(self.max_offset, float(offset)))
         self.checked = checked
         self.keep_until = checked + stale
+        self.keep_for = stale
         if self.hand_until is None:
             self._show(Hold.STARTING)
 
@@ -327,5 +346,5 @@ class Correction:
             "last_temperature": self.last_temperature,
             "checked": self.checked.isoformat() if self.checked else None,
             "keep_until": self.keep_until.isoformat() if self.keep_until else None,
-            "last_fresh": self.last_fresh.isoformat() if self.last_fresh else None,
+            "last_report": self.last_report.isoformat() if self.last_report else None,
         }

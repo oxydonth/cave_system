@@ -97,7 +97,8 @@
               "active": "Aktiv",
               "holding": "Gehalten",
               "no_sensor": "Kein Raumsensor",
-              "hand": "Am Thermostat eingestellt"
+              "hand": "Am Thermostat eingestellt",
+              "failed": "Fehlgeschlagen"
             }
           }
         }

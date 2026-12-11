@@ -3,12 +3,15 @@ bounds, what holds it, what drops it, and what the state file keeps of it."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from custom_components.cave_heating import correction as correction_module
 from custom_components.cave_heating.correction import (
     Correction,
     CorrectionState,
@@ -16,6 +19,7 @@ from custom_components.cave_heating.correction import (
 )
 from custom_components.cave_heating.limits import Limits
 
+TRANSLATIONS = Path(correction_module.__file__).parent / "translations"
 START = datetime(2027, 1, 4, 10, 0, tzinfo=UTC)
 STEP = timedelta(minutes=15)
 FRITZ = Limits(8.0, 28.0, 0.5)
@@ -433,3 +437,89 @@ def test_a_stale_room_sensor_has_no_grace() -> None:
     _run(correction, [19.0] * 3)
     assert _gone(correction, START + STEP * 2 + timedelta(minutes=1), unavailable=False) == 0.0
     assert correction.state is CorrectionState.NO_SENSOR
+
+
+def _reported(correction: Correction, now: datetime, reported: datetime) -> None:
+    """An update with a fresh reading of 19 °C that the room sensor reported at ``reported``."""
+    correction.update(
+        now,
+        temperature=19.0,
+        target=21.0,
+        override_until=None,
+        hold=None,
+        limits=FRITZ,
+        reported=reported,
+    )
+
+
+def test_the_grace_counts_from_the_room_sensors_last_report() -> None:
+    """Not from the last update with a fresh reading: a room sensor that last reported ten
+    minutes before that update keeps it for twenty minutes after it."""
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    now = START + STEP * 3
+    reported = now - timedelta(minutes=10)
+    _reported(correction, now, reported)
+    assert correction.offset == 1.5
+    assert _gone(correction, now + timedelta(minutes=1), unavailable=True) == 1.5
+    assert correction.next_deadline() == reported + timedelta(minutes=30)
+    assert _gone(correction, reported + timedelta(minutes=30), unavailable=True) == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR
+
+
+def test_a_room_sensor_silent_for_long_and_then_unavailable_drops_it_at_once() -> None:
+    """Silent for 2 h 50 min, its reading still fresh, it holds the correction; unavailable
+    then, its grace has long run out."""
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    reported = START + STEP * 2
+    now = reported + timedelta(hours=2, minutes=50)
+    _reported(correction, now, reported)
+    assert correction.holding is Hold.QUIET
+    assert correction.offset == 1.0
+    assert _gone(correction, now + timedelta(minutes=1), unavailable=True) == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR
+
+
+def test_a_clock_set_back_during_the_grace_does_not_keep_it_for_hours() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    last = START + STEP * 2
+    assert _gone(correction, last + timedelta(minutes=2), unavailable=True) == 1.0
+    back = last + timedelta(minutes=2) - timedelta(hours=6, minutes=30)
+    assert _gone(correction, back, unavailable=True) == 1.0
+    assert correction.next_deadline() == back + timedelta(minutes=30)
+    assert _gone(correction, back + timedelta(minutes=30), unavailable=True) == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR
+
+
+def test_a_clock_set_back_after_a_restart_keeps_it_no_longer_than_sensor_stale() -> None:
+    restored = _correction()
+    stale = timedelta(hours=3)
+    restored.restore(
+        {"offset": 2.0, "hand_until": None, "checked": START.isoformat()}, START, stale
+    )
+    back = START - timedelta(hours=6)
+    assert _gone(restored, back, unavailable=True) == 2.0
+    assert restored.next_deadline() == back + stale
+    assert _gone(restored, back + stale, unavailable=True) == 0.0
+    assert restored.state is CorrectionState.NO_SENSOR
+
+
+def test_a_maximum_below_the_thermostats_step_sends_nothing() -> None:
+    """0.5 K on thermostats that take whole degrees: it reaches the maximum and holds there."""
+    whole = Limits(5.0, 30.0, 1.0)
+    correction = _correction(max_offset=0.5)
+    added = _run(correction, [19.0] * 4, limits=whole)
+    assert added == [0.0] * 4
+    assert correction.offset == 0.5
+    assert correction.state is CorrectionState.HOLDING
+    assert correction.holding is Hold.LIMIT
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_every_state_has_a_name(language: str) -> None:
+    translations = json.loads((TRANSLATIONS / f"{language}.json").read_text(encoding="utf-8"))
+    attributes = translations["entity"]["climate"]["room"]["state_attributes"]
+    names = attributes["sensor_correction_state"]["state"]
+    assert set(names) == {state.value for state in CorrectionState}
