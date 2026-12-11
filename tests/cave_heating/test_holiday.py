@@ -302,12 +302,76 @@ def test_the_warmup_is_told_once_and_holds_while_nobody_is_home() -> None:
     notes = holiday.step(WARMUP_FROM, home=False)
     assert [(note.key, note.title) for note in notes] == [("holiday", "Holiday")]
     assert notes[0].message == (
-        "The warm-up for the return has begun: every room that is switched on heats to 26 °C "
-        "until someone is home, at the latest until 17:00 on 20 January. Then the rooms follow "
-        "their schedule again."
+        "The holiday lasts until Sun 20 Jan, 15:00. The warm-up for the return has begun: every "
+        "room that is switched on heats to 26 °C until someone is home, at the latest until "
+        "Sun 20 Jan, 17:00. Then the rooms follow their schedule again."
     )
     assert holiday.step(WARMUP_FROM + timedelta(hours=1), home=False) == []
     assert holiday.target(WARMUP_FROM + timedelta(hours=1)) == WARMUP
+
+
+@pytest.mark.parametrize(
+    ("event", "lasts", "latest"),
+    [
+        # A timed event: its end as a day and a time, in the home's zone.
+        (
+            {"start": "2030-01-10T09:00:00+01:00", "end": "2030-01-20T14:00:00+00:00"},
+            "until Sun 20 Jan, 15:00",
+            "Sun 20 Jan, 17:00",
+        ),
+        # An all-day event: its last day, without a time; the wait runs into the next day.
+        (
+            {"start": "2030-01-10", "end": "2030-01-21"},
+            "until the end of Sun 20 Jan",
+            "Mon 21 Jan, 02:00",
+        ),
+        # The same in summer time, and at the turn of a month and a year.
+        (
+            {"start": "2030-07-01", "end": "2030-07-13"},
+            "until the end of Fri 12 Jul",
+            "Sat 13 Jul, 02:00",
+        ),
+        (
+            {"start": "2030-12-20", "end": "2031-01-01"},
+            "until the end of Tue 31 Dec",
+            "Wed 1 Jan, 02:00",
+        ),
+        # A timed event late in the evening: the warm-up's latest end is on the next day.
+        (
+            {"start": "2030-03-01T09:00:00+01:00", "end": "2030-03-04T23:30:00+01:00"},
+            "until Mon 4 Mar, 23:30",
+            "Tue 5 Mar, 01:30",
+        ),
+    ],
+)
+def test_the_warmups_notification_names_the_holidays_end(
+    event: dict[str, str], lasts: str, latest: str
+) -> None:
+    """H7: the notification names when the holiday ends, in the home's zone: a day and a time, or
+    for an all-day event its last day; and the latest end of the warm-up as a day and a time."""
+    holiday = Holiday(HolidayConfig(calendar="calendar.holidays", title="Holiday"), ZONE)
+    spans = calendar_spans([{"summary": "Holiday", **event}], "Holiday", ZONE)
+    holiday.read(spans, spans[0].start - timedelta(days=1))
+    notes = holiday.step(spans[0].end - DEFAULT_WARMUP_LEAD, home=False)
+    assert [note.message for note in notes] == [
+        f"The holiday lasts {lasts}. The warm-up for the return has begun: every room that is "
+        f"switched on heats to 26 °C until someone is home, at the latest until {latest}. Then "
+        "the rooms follow their schedule again."
+    ]
+
+
+def test_a_dashboard_holiday_that_ends_at_midnight_ends_with_the_day_before() -> None:
+    """H7: an end at local midnight is the end of the day before it, also from the dashboard."""
+    holiday = Holiday(HolidayConfig(), ZONE)
+    holiday.set_start(START)
+    holiday.set_end(datetime(2030, 1, 21, 0, 0, tzinfo=ZONE))
+    holiday.arm(True, START - timedelta(days=1))
+    notes = holiday.step(datetime(2030, 1, 20, 18, 0, tzinfo=ZONE), home=None)
+    assert [note.message for note in notes] == [
+        "The holiday lasts until the end of Sun 20 Jan. The warm-up for the return has begun: "
+        "every room that is switched on heats to 26 °C until Mon 21 Jan, 02:00. Then the rooms "
+        "follow their schedule again."
+    ]
 
 
 def test_someone_home_during_the_warmup_ends_the_holiday_for_good() -> None:
@@ -336,8 +400,9 @@ def test_without_presence_the_warmup_holds_until_the_end_plus_the_wait() -> None
     holiday = _armed()
     notes = holiday.step(WARMUP_FROM, home=None)
     assert notes[0].message == (
-        "The warm-up for the return has begun: every room that is switched on heats to 26 °C "
-        "until 17:00 on 20 January. Then the rooms follow their schedule again."
+        "The holiday lasts until Sun 20 Jan, 15:00. The warm-up for the return has begun: every "
+        "room that is switched on heats to 26 °C until Sun 20 Jan, 17:00. Then the rooms follow "
+        "their schedule again."
     )
     assert holiday.target(OVER - MIN) == WARMUP
     holiday.step(OVER, home=None)
@@ -451,6 +516,24 @@ def test_a_later_calendar_holiday_survives_someone_home_in_an_earlier_ones_warmu
     assert holiday.target(later.start) == HOLIDAY
     assert holiday.step(later.end - DEFAULT_WARMUP_LEAD, home=False) != []
     assert holiday.target(later.end - DEFAULT_WARMUP_LEAD) == WARMUP
+
+
+def test_a_new_event_with_the_end_of_one_ended_early_counts_as_ended_until_its_end_moves() -> None:
+    """H5, as the README and the concept describe it: a holiday is known by its end, so a new,
+    separate event that ends at exactly the same moment as one ended early never acts and is not
+    shown as planned; moved by a minute, it acts."""
+    holiday = _calendar(Span(START, END))
+    assert holiday.end_now(START + timedelta(hours=1))
+    renewed = Span(START + timedelta(days=2), END)
+    holiday.read((renewed,), START + timedelta(days=1))
+    assert holiday.shown(START + timedelta(days=1)) is None
+    assert holiday.target(renewed.start) is None
+    moved = Span(renewed.start, END + MIN)
+    holiday.read((moved,), START + timedelta(days=1))
+    shown = holiday.shown(START + timedelta(days=1))
+    assert shown is not None
+    assert (shown.span, shown.phase) == (moved, Phase.PLANNED)
+    assert holiday.target(moved.start) == HOLIDAY
 
 
 def test_a_calendar_holiday_first_seen_after_its_end_does_nothing() -> None:
