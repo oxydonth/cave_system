@@ -373,7 +373,16 @@ def test_the_maintenance_view_shows_each_rooms_link_losses() -> None:
         ],
     }
     empty = yaml.safe_load(render_file(GOLDEN / "no_rooms" / "heating.yaml"))
-    assert "link_losses" not in render(empty)
+    maintenance = empty["views"][1]
+    assert maintenance["path"] == "maintenance"
+    headings = [
+        card["heading"]
+        for section in maintenance["sections"]
+        for card in section["cards"]
+        if card["type"] == "heading"
+    ]
+    assert headings, "the maintenance view of a home without rooms has its other sections"
+    assert "Thermostat link losses, 7 days" not in headings
 
 
 def test_the_generator_names_no_device(tmp_path: Path) -> None:

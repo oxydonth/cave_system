@@ -80,9 +80,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry)
     """Stop the controller and keep its state."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        # The controller first: its state file is written even if the link watch's stop fails.
+        await entry.runtime_data.async_stop()
         if (links := entry.runtime_data.links) is not None:
             await links.async_stop()
-        await entry.runtime_data.async_stop()
     return unloaded
 
 

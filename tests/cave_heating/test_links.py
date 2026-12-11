@@ -71,21 +71,39 @@ def test_a_loss_counts_only_once_its_group_is_decided() -> None:
     assert log.figures(BED, T0 + MIN).losses_7_days == 1
 
 
-def test_a_loss_under_30_seconds_is_not_counted_and_forgotten() -> None:
+def test_a_loss_under_45_seconds_is_not_counted_and_forgotten() -> None:
     log = log_of(BED, LIVING)
-    lose(log, BED, T0, 29 * SEC)
+    lose(log, BED, T0, 44 * SEC)
     log.step(T0 + MIN)
     assert log.figures(BED, T0 + MIN) == Figures()
     log.step(T0 + 2 * MIN)
     assert log.losses == []
 
 
-def test_a_loss_of_exactly_30_seconds_is_counted() -> None:
+def test_a_loss_of_exactly_45_seconds_is_counted() -> None:
+    """More than one FRITZ!SmartHome poll of 30 seconds."""
     log = log_of(BED, LIVING)
-    lose(log, BED, T0, 30 * SEC)
+    lose(log, BED, T0, 45 * SEC)
     log.step(T0 + MIN)
     assert log.figures(BED, T0 + MIN).losses_7_days == 1
-    assert log.figures(BED, T0 + MIN).last_minutes == 0.5
+    assert log.figures(BED, T0 + MIN).last_minutes == 0.8
+
+
+def test_a_lasting_loss_counts_only_once_it_has_lasted_45_seconds() -> None:
+    """A loss that is the hub's from its start (its integration stopped) is not shown before
+    it has lasted the minimum, so that a reload of seconds shows nothing."""
+    log = log_of(BED, LIVING)
+    assert log.went_down(BED, T0, hub=True)
+    log.step(T0)
+    assert log.figures(BED, T0 + 44 * SEC).hub_losses == 0
+    assert log.next_moment(T0) == T0 + 45 * SEC, "the sensor is told when it starts to count"
+    assert log.figures(BED, T0 + 45 * SEC).hub_losses == 1
+    log.available(BED, T0 + 50 * SEC)
+    assert log.figures(BED, T0 + 50 * SEC).hub_losses == 1, "and keeps counting once it ended"
+    assert log.went_down(LIVING, T0 + 5 * MIN, hub=True)
+    log.available(LIVING, T0 + 5 * MIN + 3 * SEC)
+    for moment in (T0 + 5 * MIN, T0 + 5 * MIN + 2 * SEC, T0 + 5 * MIN + 3 * SEC, T0 + 8 * MIN):
+        assert log.figures(LIVING, moment).hub_losses == 0, moment
 
 
 def test_all_thermostats_of_one_hub_dropping_together_are_the_hubs_losses() -> None:
@@ -100,11 +118,55 @@ def test_all_thermostats_of_one_hub_dropping_together_are_the_hubs_losses() -> N
         assert figures.last_start is None
 
 
+def test_drops_each_within_a_minute_of_the_one_before_count_together() -> None:
+    """The hub's, although the first and the last are more than a minute apart; decided a
+    minute after the last, when no thermostat can still join them."""
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, 5 * MIN)
+    lose(log, LIVING, T0 + 50 * SEC, 5 * MIN)
+    lose(log, KITCHEN, T0 + 100 * SEC, 5 * MIN)
+    log.step(T0 + 159 * SEC)
+    assert log.figures(BED, T0 + 159 * SEC) == Figures(), "not decided while one could join"
+    assert log.next_moment(T0 + 159 * SEC) == T0 + 160 * SEC
+    log.step(T0 + 160 * SEC)
+    for entity in (BED, LIVING, KITCHEN):
+        figures = log.figures(entity, T0 + 160 * SEC)
+        assert (figures.losses_7_days, figures.hub_losses) == (0, 1), entity
+
+
+def test_a_thermostat_down_on_its_own_before_the_box_fails_is_left_out() -> None:
+    """One thermostat drops on its own, the box fails 90 seconds later: the first loss is the
+    thermostat's, the later ones the hub's."""
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, None)
+    lose(log, LIVING, T0 + 90 * SEC, 5 * MIN)
+    lose(log, KITCHEN, T0 + 95 * SEC, 5 * MIN)
+    log.step(T0 + 10 * MIN)
+    assert [
+        (log.figures(e, T0 + 10 * MIN).losses_7_days, log.figures(e, T0 + 10 * MIN).hub_losses)
+        for e in (BED, LIVING, KITCHEN)
+    ] == [(1, 0), (0, 1), (0, 1)]
+
+
+def test_a_thermostat_that_keeps_dropping_does_not_hold_up_the_decision() -> None:
+    """Its second drop belongs to the drops it is among but does not lengthen them: a FRITZ!
+    thermostat that drops at every second poll of 30 seconds would otherwise keep every loss of
+    its box undecided for as long as it does."""
+    log = log_of(BED, LIVING, KITCHEN)
+    lose(log, BED, T0, 10 * MIN)
+    for minute in range(10):
+        lose(log, KITCHEN, T0 + minute * MIN, 30 * SEC)
+        log.step(T0 + minute * MIN + 30 * SEC)
+    assert log.figures(BED, T0 + 2 * MIN).losses_7_days == 1
+    assert log.figures(BED, T0 + 2 * MIN).hub_losses == 0
+    assert log.figures(KITCHEN, T0 + 10 * MIN) == Figures(), "each drop too short to count"
+
+
 def test_a_thermostat_that_drops_more_than_a_minute_apart_has_its_own_loss() -> None:
     log = log_of(BED, LIVING, KITCHEN)
     lose(log, BED, T0, 5 * MIN)
     lose(log, LIVING, T0 + 20 * SEC, 5 * MIN)
-    lose(log, KITCHEN, T0 + 61 * SEC, 5 * MIN)
+    lose(log, KITCHEN, T0 + 81 * SEC, 5 * MIN)  # 61 seconds after the one before
     log.step(T0 + 10 * MIN)
     assert [log.figures(e, T0 + 10 * MIN).losses_7_days for e in (BED, LIVING, KITCHEN)] == [
         1,
@@ -170,16 +232,21 @@ def test_the_hubs_losses_count_7_days() -> None:
 
 
 def test_the_losses_are_kept_across_a_restart() -> None:
+    """The thermostats' own losses and the hub's, each as it was decided."""
     log = log_of(BED, LIVING)
+    lose(log, BED, T0 - DAY, 5 * MIN)
+    lose(log, LIVING, T0 - DAY, 5 * MIN)
     lose(log, BED, T0, 4 * MIN)
     lose(log, LIVING, T0 + 10 * MIN, None)
     log.step(T0 + 12 * MIN)
     restored = LinkLog.from_dict(log.to_dict())
     restored.configure(dict.fromkeys((BED, LIVING), BOX))
+    restored.step(T0 + 12 * MIN)
     later = T0 + 20 * MIN
     assert restored.figures(BED, later) == log.figures(BED, later)
     assert restored.figures(LIVING, later) == log.figures(LIVING, later)
-    assert restored.figures(BED, later).losses_7_days == 1
+    figures = restored.figures(BED, later)
+    assert (figures.losses_7_days, figures.hub_losses) == (1, 1)
 
 
 def test_a_loss_that_spans_a_restart_counts_once() -> None:

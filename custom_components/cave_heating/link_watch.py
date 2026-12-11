@@ -6,7 +6,11 @@ What a loss is and how it is counted is ``links.py``'s; this is what Home Assist
   controller after each of its evaluations (so after a reload too), and only while a valid file
   is loaded, so that a file that cannot be read forgets nothing;
 - a thermostat's group is its config entry in the entity registry (one FRITZ!Box), or, for one
-  set up without a config entry, its integration; one the registry does not know has none;
+  set up without a config entry, its integration; one the registry does not know has none. The
+  groups are taken again whenever the registry changes a watched thermostat, so that one that
+  joins the registry after the start gets its group at once;
+- a thermostat without a state (disabled, or not there) is noted as unavailable, so that it is
+  left out of the hub's comparison as one with an empty battery is;
 - a change to ``unavailable`` is a loss only when the state before was available (neither
   ``unavailable`` nor ``unknown``, and not the first state after a start), Home Assistant is
   running (not starting or stopping), and the thermostat's config entry is loaded; any other
@@ -15,7 +19,7 @@ What a loss is and how it is counted is ``links.py``'s; this is what Home Assist
   loss. FRITZ!SmartHome reloads its entry as soon as the box does not answer (its coordinator
   calls ``async_schedule_reload``, read in Home Assistant 2026.11), so a box that restarts takes
   every thermostat down that way, and they stay so until the box is back. A reload by hand is
-  over within seconds, shorter than a loss, and counts nothing;
+  over within seconds, shorter than a loss, and changes nothing that is shown;
 - the losses are kept in ``.storage/cave_heating.link_losses``, written a few seconds after a
   change and when the integration stops.
 """
@@ -112,6 +116,11 @@ class LinkWatch:
         """Follow the controller's rooms from now on."""
         self._runtime = runtime
         self._unsub.append(runtime.async_add_listener(self._sync))
+        self._unsub.append(
+            self.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry, event_filter=self._watches
+            )
+        )
         self._sync()
 
     async def async_stop(self) -> None:
@@ -164,9 +173,24 @@ class LinkWatch:
             state = self.hass.states.get(entity_id)
             if _available(state):
                 changed = self.log.available(entity_id, now) or changed
-            elif state is not None and state.state == STATE_UNAVAILABLE:
+            elif state is None or state.state == STATE_UNAVAILABLE:
                 self.log.unavailable(entity_id, now)
         self._changed(now, save=changed)
+
+    @callback
+    def _watches(self, data: er.EventEntityRegistryUpdatedData) -> bool:
+        watched = self._watched or frozenset()
+        return data["entity_id"] in watched or data.get("old_entity_id") in watched
+
+    @callback
+    def _on_registry(self, _event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        """A watched thermostat joined, left or changed in the registry: take its group again."""
+        if self._runtime is None or self._watched is None:
+            return
+        groups = self._groups(self._watched)
+        if groups != self.log.groups:
+            now = dt_util.utcnow()
+            self._changed(now, save=self.log.configure(groups))
 
     def _groups(self, entity_ids: frozenset[str]) -> dict[str, str | None]:
         registry = er.async_get(self.hass)
@@ -207,7 +231,9 @@ class LinkWatch:
         changed = False
         if _available(new):
             changed = self.log.available(entity_id, now)
-        elif new is not None and new.state == STATE_UNAVAILABLE:
+        elif new is None:  # removed, or disabled
+            self.log.unavailable(entity_id, now)
+        elif new.state == STATE_UNAVAILABLE:
             cause = self._cause(entity_id) if _available(old) else Cause.NONE
             if cause is Cause.NONE:
                 self.log.unavailable(entity_id, now)
