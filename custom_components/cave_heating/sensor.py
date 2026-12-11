@@ -1,8 +1,8 @@
 """``sensor.cave_<room>_reason`` (concept section 5.2) with the week of the room's schedule
-helper, ``sensor.cave_<room>_temperature`` (the room's temperature as its thermostat shows
-it, work package 50), for the home the outdoor temperature and the season (section 5.7) and the
-holiday (section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section 5.9) and
-the mould risk (section 5.12), each only while ``heating.yaml`` configures it, and the
+helper, ``sensor.cave_<room>_temperature`` (the room's temperature as its thermostat shows it,
+work package 50), for the home the outdoor temperature and the season (section 5.7) and the
+holiday (section 5.11), and per room the insights' figures (section 5.8), the pre-heat (section
+5.9) and the mould risk (section 5.12), each only while ``heating.yaml`` configures it, and the
 thermostats' link losses (work package 49)."""
 
 from __future__ import annotations

@@ -44,14 +44,16 @@ what every room accepts (concept section 5.2, "What the thermostats accept").
 
 **At a glance.** A list with every room's temperature, in the order of `cave/heating.yaml`, each
 by the room's name, and last the outdoor temperature while `outdoor_temperature` is configured;
-under it one graph of the last 24 hours with all of them. A room's temperature is the one its line
-shows: its room sensor, or the average of its thermostats' own readings (the attribute
-`current_temperature` of `climate.cave_<room>`). No entity of a room carries that number as its
-state, so the graph shows each room's thermostat, which Home Assistant draws as three lines: the
-room's current temperature, its target, and a band while it heats. A tap on a name in the graph's
-legend hides that line, a second tap shows it again; a tap on a room's row opens the thermostat's
-dialog. The graph starts with the history Home Assistant has kept already, so it is full from the
-first day. A home without rooms has no such part, and there is nothing to switch on or off.
+under it one graph of the last 24 hours with one line per room and one for outdoor, and nothing
+else: no targets, no times of heating. A room's temperature is the one its line shows: its room
+sensor, or the average of its thermostats' own readings. It comes from the room's
+`sensor.cave_<room>_temperature`, which carries the number `climate.cave_<room>` shows as its
+current temperature (concept section 5.2). The icons all look alike: the list does not colour them
+by state. A tap on a name in the graph's legend hides that line, a second tap shows it again; a
+tap on a row opens the sensor's dialog, with its own history. The room sensors are new with this
+part, so after the update that brings it the graph starts empty and fills over the first 24 hours;
+the outdoor line has its history already. A home without rooms has no such part, and there is
+nothing to switch on or off.
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is

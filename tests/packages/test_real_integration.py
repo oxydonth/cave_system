@@ -163,11 +163,13 @@ async def test_every_cave_entity_in_the_generated_dashboard_exists_in_the_integr
     dashboard = yaml.safe_load(render_file(source))
 
     wanted = set(_entity_ids(dashboard))
-    # The room's and the home's own entities (the room's link losses in the maintenance view),
-    # and the package's attention sensors and the automation that evaluates them (the banner).
-    assert len(wanted) == 14
+    # The room's and the home's own entities (the room's link losses in the maintenance view, its
+    # temperature at a glance), and the package's attention sensors and the automation that
+    # evaluates them (the banner).
+    assert len(wanted) == 15
     assert {
         "sensor.cave_living_room_link_losses",
+        "sensor.cave_living_room_temperature",
         "sensor.cave_attention_battery",
         "sensor.cave_attention_unavailable",
         "automation.cave_notify_about_what_needs_attention",

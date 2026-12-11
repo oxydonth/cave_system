@@ -76,16 +76,14 @@ views:
       icon: mdi:home-thermometer-outline
     - type: entities
       show_header_toggle: false
+      color: none
       entities:
-      - type: attribute
-        entity: climate.cave_office
-        attribute: current_temperature
+      - entity: sensor.cave_office_temperature
         name: Office
-        icon: mdi:thermometer
     - type: history-graph
       hours_to_show: 24
       entities:
-      - climate.cave_office
+      - sensor.cave_office_temperature
     - type: heading
       heading: Rooms
       icon: mdi:radiator

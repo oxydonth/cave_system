@@ -91,37 +91,26 @@ views:
       icon: mdi:home-thermometer-outline
     - type: entities
       show_header_toggle: false
+      color: none
       entities:
-      - type: attribute
-        entity: climate.cave_bedroom
-        attribute: current_temperature
+      - entity: sensor.cave_bedroom_temperature
         name: Schlafzimmer
-        icon: mdi:thermometer
-      - type: attribute
-        entity: climate.cave_living_room
-        attribute: current_temperature
+      - entity: sensor.cave_living_room_temperature
         name: Wohnzimmer
-        icon: mdi:thermometer
-      - type: attribute
-        entity: climate.cave_bathroom
-        attribute: current_temperature
+      - entity: sensor.cave_bathroom_temperature
         name: Bad
-        icon: mdi:thermometer
-      - type: attribute
-        entity: climate.cave_kitchen
-        attribute: current_temperature
+      - entity: sensor.cave_kitchen_temperature
         name: Küche
-        icon: mdi:thermometer
       - entity: sensor.cave_outdoor_temperature
         name:
           type: entity
     - type: history-graph
       hours_to_show: 24
       entities:
-      - climate.cave_bedroom
-      - climate.cave_living_room
-      - climate.cave_bathroom
-      - climate.cave_kitchen
+      - sensor.cave_bedroom_temperature
+      - sensor.cave_living_room_temperature
+      - sensor.cave_bathroom_temperature
+      - sensor.cave_kitchen_temperature
       - sensor.cave_outdoor_temperature
     - type: heading
       heading: Rooms

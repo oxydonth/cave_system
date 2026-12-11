@@ -17,6 +17,7 @@ import yaml
 
 from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
+    GLANCE_HEADING,
     OUTDOOR_TEMPERATURE,
     SEASON,
     SEASON_TEMPLATE,
@@ -44,19 +45,25 @@ def _data(home: str) -> dict[str, Any]:
     return data
 
 
-def _without_outdoor(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _without_outdoor(sections: list[dict[str, Any]], *, outdoor: bool) -> list[dict[str, Any]]:
     """The sections without the outdoor temperature's row and line at a glance
-    (``test_glance.py``), the one other place it adds itself to."""
+    (``test_glance.py``), the one other place it adds itself to: only the list and the graph
+    right after the heading "At a glance", and only their last entity, the outdoor one, which
+    must be there exactly when ``outdoor`` is configured."""
     copied: list[dict[str, Any]] = copy.deepcopy(sections)
+    found = 0
     for section in copied:
-        for card in section["cards"]:
-            if card["type"] in ("entities", "history-graph"):
-                card["entities"] = [
-                    item
-                    for item in card["entities"]
-                    if item != OUTDOOR_TEMPERATURE
-                    and not (isinstance(item, dict) and item.get("entity") == OUTDOOR_TEMPERATURE)
-                ]
+        cards = section["cards"]
+        for index, card in enumerate(cards):
+            if card.get("type") == "heading" and card.get("heading") == GLANCE_HEADING:
+                listing, graph = cards[index + 1], cards[index + 2]
+                assert (listing["type"], graph["type"]) == ("entities", "history-graph")
+                if outdoor:
+                    row = listing["entities"].pop()
+                    assert row == {"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME}
+                    assert graph["entities"].pop() == OUTDOOR_TEMPERATURE
+                found += 1
+    assert found == 1
     return copied
 
 
@@ -121,7 +128,8 @@ def test_each_key_adds_its_own_cards_and_nothing_else(
             assert card == {"type": "tile", "entity": card["entity"], "name": OWN_NAME}
         else:
             assert card == {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]}
-    assert _without_outdoor(other_sections(dashboard)) == other_sections(base)
+    outdoor = "outdoor_temperature" in keys
+    assert _without_outdoor(other_sections(dashboard), outdoor=outdoor) == other_sections(base)
     assert dashboard["views"][1:] == base["views"][1:]
     assert check_dashboard(dashboard) == []
     text = render(dashboard)

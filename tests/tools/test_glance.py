@@ -2,9 +2,12 @@
 
 After the banner and before the rooms' lines: the heading "At a glance", one list with every
 room's temperature and the outdoor temperature, and one 24-hour history graph with all of them.
-A room's temperature is its thermostat's ``current_temperature``, the number its line shows; the
-outdoor temperature is ``sensor.cave_outdoor_temperature``, only while it is configured. These
-tests do not use Home Assistant; the browser check of the end-to-end job renders the cards.
+A room's temperature is its sensor ``sensor.cave_<room>_temperature``, the number its thermostat
+shows as its current temperature and its line shows; the outdoor temperature is
+``sensor.cave_outdoor_temperature``, only while it is configured. The graph has nothing else: no
+climate entity, whose target and heating Home Assistant would draw as well. These tests do not use
+Home Assistant (``tests/cave_heating/test_room_temperature.py`` has the sensor); the browser check
+of the end-to-end job renders the cards.
 """
 
 from pathlib import Path
@@ -58,13 +61,7 @@ def _home(rooms: int, outdoor: str | None = None) -> dict[str, Any]:
 
 
 def _row(room_id: str, name: str) -> dict[str, Any]:
-    return {
-        "type": "attribute",
-        "entity": f"climate.cave_{room_id}",
-        "attribute": "current_temperature",
-        "name": name,
-        "icon": "mdi:thermometer",
-    }
+    return {"entity": f"sensor.cave_{room_id}_temperature", "name": name}
 
 
 @pytest.mark.parametrize("home", [home for home in HOMES if home != "no_rooms"])
@@ -84,13 +81,14 @@ def test_every_room_of_the_file_and_the_outdoor_temperature_where_configured(hom
     assert listing == {
         "type": "entities",
         "show_header_toggle": False,
+        "color": "none",
         "entities": rows + ([{"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME}] * outdoor),
     }
-    climates = [f"climate.cave_{room['id']}" for room in rooms]
+    sensors = [f"sensor.cave_{room['id']}_temperature" for room in rooms]
     assert graph == {
         "type": "history-graph",
         "hours_to_show": 24,
-        "entities": climates + [OUTDOOR_TEMPERATURE] * outdoor,
+        "entities": sensors + [OUTDOOR_TEMPERATURE] * outdoor,
     }
 
 
@@ -113,26 +111,34 @@ def test_any_number_of_rooms_has_one_list_and_one_graph(count: int, outdoor: str
     assert [card["type"] for card in first].count("entities") == 1
     assert [card["type"] for card in first].count("history-graph") == 1
     rows = [_row(f"room_{n}", f"Room {n}") for n in range(1, count + 1)]
-    climates = [f"climate.cave_room_{n}" for n in range(1, count + 1)]
+    sensors = [f"sensor.cave_room_{n}_temperature" for n in range(1, count + 1)]
     if outdoor is None:
         assert listing["entities"] == rows
-        assert graph["entities"] == climates
+        assert graph["entities"] == sensors
     else:
         assert listing["entities"] == [*rows, {"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME}]
-        assert graph["entities"] == [*climates, OUTDOOR_TEMPERATURE]
+        assert graph["entities"] == [*sensors, OUTDOOR_TEMPERATURE]
         assert outdoor not in str(listing) + str(graph)
     assert check_dashboard(dashboard) == []
 
 
-def test_the_temperature_has_no_unit_written_in() -> None:
-    """Without a suffix the frontend writes the unit Home Assistant is set to, after the number
-    formatted for the user's language; a suffix of its own would hide that unit (the attribute
-    row of the frontend, ``hideUnit`` while a suffix is set)."""
+def test_the_graph_draws_temperatures_only() -> None:
+    """One line per room and one for outdoor: no climate entity, which Home Assistant would draw
+    with its target and a band while it heats, and every entity a sensor of the heating."""
+    _, listing, graph = _glance(build_dashboard(parse_home(_home(3, "weather.cave_outdoor"))))
+
+    for entity in [*graph["entities"], *(row["entity"] for row in listing["entities"])]:
+        assert entity.startswith("sensor.cave_"), entity
+        assert entity.endswith("_temperature"), entity
+
+
+def test_the_icons_are_not_coloured_by_state() -> None:
+    """The entities card colours icons by state unless told otherwise (its default ``color``,
+    ``state``, in the frontend 20261028.8): every row looks alike."""
     _, listing, _ = _glance(build_dashboard(parse_home(_home(2, "weather.cave_outdoor"))))
 
-    for row in listing["entities"]:
-        assert "suffix" not in row
-        assert "prefix" not in row
+    assert listing["color"] == "none"
+    assert all("color" not in row for row in listing["entities"])
 
 
 def test_a_home_without_rooms_has_nothing_at_a_glance() -> None:

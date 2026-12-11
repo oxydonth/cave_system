@@ -306,13 +306,24 @@ def test_the_rooms_and_the_homes_own_entities_are_named_without_their_device() -
     """Under the heading "Wohnzimmer" a row says "Comfort temperature", not the room again.
 
     Home Assistant's name, "Wohnzimmer Comfort temperature", is cut to "Wohnzimmer Comf..." on a
-    phone. Every `cave_` entity in a row or tile is named by its own name, and nothing else is.
+    phone. Every `cave_` entity in a row or tile is named by its own name, and nothing else is,
+    except the rooms' temperatures at a glance, where the room's name is the whole row (work
+    package 50).
     """
-    dashboard = yaml.safe_load(render_file(GOLDEN / "all_optional" / "heating.yaml"))
+    source = GOLDEN / "all_optional" / "heating.yaml"
+    dashboard = yaml.safe_load(render_file(source))
     tiles = [card for card in home_cards(dashboard) if card["type"] == "tile"]
     rows = [row for row in _rows(dashboard) if isinstance(row, dict)]
+    temperatures = {
+        f"sensor.cave_{room.id}_temperature": room.name for room in load_home(source).rooms
+    }
 
+    assert {row["entity"]: row["name"] for row in rows if row["entity"] in temperatures} == (
+        temperatures
+    )
     for item in [*tiles, *rows]:
+        if item["entity"] in temperatures:
+            continue
         is_cave = item["entity"].split(".")[1].startswith("cave_")
         assert (item.get("name") == OWN_NAME) == is_cave, item
     assert len(tiles) == 3

@@ -81,6 +81,7 @@ async def test_entity_ids_and_unique_ids_are_exactly_those_of_section_5_2(
             f"binary_sensor.cave_{room_id}_window_open": f"{room_id}_window_open",
             f"binary_sensor.cave_{room_id}_problem": f"{room_id}_problem",
             f"sensor.cave_{room_id}_reason": f"{room_id}_reason",
+            f"sensor.cave_{room_id}_temperature": f"{room_id}_temperature",
             f"sensor.cave_{room_id}_link_losses": f"{room_id}_link_losses",
         }
     assert entities == expected
