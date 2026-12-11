@@ -8,14 +8,15 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--cooling /config/cave/.applied/cooling.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view made for a
-phone (a banner that appears only while something needs attention, every room on one line, quick
-actions, the home's controls and the week plan of the rooms' schedule helpers), a page per room
-with its full card, a maintenance view, and with ``--costs`` the costs view of concept section
-15.8, generated from the applied cost configuration. With ``--garage`` the room view has the
-garage door's card after the home's controls (concept section 13): its state, opening behind a
-confirmation with the sentence that it is for a person who sees the door, closing only with a
-light barrier, the switch for arrival opening, and the problem with how to clear it. With
-``--cooling`` it has after that a card per cooled room (concept section 14): the deciding
+phone (a banner that appears only while something needs attention, the flat at a glance: every
+room's temperature and the outdoor temperature in one list and one 24-hour graph, every room on
+one line, quick actions, the home's controls and the week plan of the rooms' schedule helpers), a
+page per room with its full card, a maintenance view, and with ``--costs`` the costs view of
+concept section 15.8, generated from the applied cost configuration. With ``--garage`` the room
+view has the garage door's card after the home's controls (concept section 13): its state,
+opening behind a confirmation with the sentence that it is for a person who sees the door, closing
+only with a light barrier, the switch for arrival opening, and the problem with how to clear it.
+With ``--cooling`` it has after that a card per cooled room (concept section 14): the deciding
 temperature and its source, the cooling target, whether the air conditioner cools, the reason,
 the switch that turns the room's cooling off, the resume button and the problem. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
@@ -854,9 +855,46 @@ def _room_tile(room: Room) -> Card:
     }
 
 
+GLANCE_HEADING = "At a glance"
+
+
+def _glance_cards(home: Home) -> list[Card]:
+    """Every room's temperature and the outdoor temperature, now and over the last 24 hours.
+
+    A room's temperature is its thermostat's ``current_temperature`` (concept section 5.2): the
+    room sensor, or the average of the thermostats' own readings, the number its line below shows.
+    No entity of the room has it as its state, so the list shows the attribute, and the graph the
+    thermostat, which Home Assistant draws as its current temperature, its target and when it
+    heated, from the history it records already. The outdoor temperature only while it is
+    configured (concept section 5.7). A home without rooms has nothing to glance at.
+    """
+    if not home.rooms:
+        return []
+    rows: list[Card] = [
+        {
+            "type": "attribute",
+            "entity": room_climate(room),
+            "attribute": "current_temperature",
+            "name": room.name,
+            "icon": "mdi:thermometer",
+        }
+        for room in home.rooms
+    ]
+    history = [room_climate(room) for room in home.rooms]
+    if home.outdoor_temperature is not None:
+        rows.append(_own_name(OUTDOOR_TEMPERATURE))
+        history.append(OUTDOOR_TEMPERATURE)
+    return [
+        {"type": "heading", "heading": GLANCE_HEADING, "icon": "mdi:home-thermometer-outline"},
+        {"type": "entities", "show_header_toggle": False, "entities": rows},
+        {"type": "history-graph", "hours_to_show": 24, "entities": history},
+    ]
+
+
 def _overview_section(home: Home) -> dict[str, Any]:
-    """The top of the rooms view: the banner, then every room on one line."""
-    cards: list[Card] = [_banner(home.rooms)]
+    """The top of the rooms view: the banner, the flat at a glance, then every room on one
+    line."""
+    cards: list[Card] = [_banner(home.rooms), *_glance_cards(home)]
     if home.rooms:
         cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
         cards.extend(_room_tile(room) for room in home.rooms)

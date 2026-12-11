@@ -77,7 +77,8 @@ def _warm_up_rows(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_the_rooms_view_comes_in_the_order_made_for_a_phone() -> None:
-    """Banner and rooms, quick actions, the home, the garage door, the cooled rooms, the week."""
+    """Banner, the flat at a glance and the rooms, quick actions, the home, the garage door, the
+    cooled rooms, the week."""
     home = GOLDEN / "cooling_costs"
     dashboard = build_dashboard(
         load_home(home / "heating.yaml"),
@@ -86,8 +87,17 @@ def test_the_rooms_view_comes_in_the_order_made_for_a_phone() -> None:
     )
     sections = rooms_view(dashboard)["sections"]
     first = sections[0]["cards"]
-    assert [card["type"] for card in first] == ["markdown", "heading", "tile", "tile", "tile"]
-    assert first[1]["heading"] == "Rooms"
+    assert [card["type"] for card in first] == [
+        "markdown",
+        "heading",
+        "entities",
+        "history-graph",
+        "heading",
+        "tile",
+        "tile",
+        "tile",
+    ]
+    assert [first[1]["heading"], first[4]["heading"]] == ["At a glance", "Rooms"]
     assert [section["cards"][0].get("heading") for section in sections[1:]] == [
         "Quick actions",
         "Home",

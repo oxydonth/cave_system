@@ -7,6 +7,7 @@ of ``sensor.cave_outdoor_temperature``, ``summer`` (a mapping, also an empty one
 These tests do not use Home Assistant.
 """
 
+import copy
 import re
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,22 @@ BASE_HOME = [
 def _data(home: str) -> dict[str, Any]:
     data: dict[str, Any] = yaml.safe_load((GOLDEN / home / "heating.yaml").read_text())
     return data
+
+
+def _without_outdoor(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The sections without the outdoor temperature's row and line at a glance
+    (``test_glance.py``), the one other place it adds itself to."""
+    copied: list[dict[str, Any]] = copy.deepcopy(sections)
+    for section in copied:
+        for card in section["cards"]:
+            if card["type"] in ("entities", "history-graph"):
+                card["entities"] = [
+                    item
+                    for item in card["entities"]
+                    if item != OUTDOOR_TEMPERATURE
+                    and not (isinstance(item, dict) and item.get("entity") == OUTDOOR_TEMPERATURE)
+                ]
+    return copied
 
 
 def _home_cards(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -104,7 +121,7 @@ def test_each_key_adds_its_own_cards_and_nothing_else(
             assert card == {"type": "tile", "entity": card["entity"], "name": OWN_NAME}
         else:
             assert card == {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]}
-    assert other_sections(dashboard) == other_sections(base)
+    assert _without_outdoor(other_sections(dashboard)) == other_sections(base)
     assert dashboard["views"][1:] == base["views"][1:]
     assert check_dashboard(dashboard) == []
     text = render(dashboard)

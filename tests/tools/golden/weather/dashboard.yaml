@@ -72,6 +72,25 @@ views:
           entity: sensor.cave_attention_unavailable
           above: 0
     - type: heading
+      heading: At a glance
+      icon: mdi:home-thermometer-outline
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: attribute
+        entity: climate.cave_office
+        attribute: current_temperature
+        name: Office
+        icon: mdi:thermometer
+      - entity: sensor.cave_outdoor_temperature
+        name:
+          type: entity
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_office
+      - sensor.cave_outdoor_temperature
+    - type: heading
       heading: Rooms
       icon: mdi:radiator
     - type: tile

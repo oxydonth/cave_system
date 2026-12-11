@@ -604,17 +604,19 @@ def test_the_check_rejects_a_view_option_outside_the_list() -> None:
 def test_the_check_rejects_a_grid_option_outside_the_list() -> None:
     """The width of a room's line: `columns` only, not the unused `rows`, nor an older name."""
     dashboard = _dashboard()
-    tile = rooms_view(dashboard)["sections"][0]["cards"][2]
-    tile["grid_options"]["rows"] = 2
-    tile["grid_options"]["grid_columns"] = 4
-    rooms_view(dashboard)["sections"][0]["cards"][3]["grid_options"] = "full"
+    cards = rooms_view(dashboard)["sections"][0]["cards"]
+    first, second = [index for index, card in enumerate(cards) if card["type"] == "tile"][:2]
+    cards[first]["grid_options"]["rows"] = 2
+    cards[first]["grid_options"]["grid_columns"] = 4
+    cards[second]["grid_options"] = "full"
 
     problems = check_dashboard(dashboard)
 
+    where = "views[0].sections[0].cards"
     assert problems == [
-        "views[0].sections[0].cards[2].grid_options: grid option `rows` is not allowed",
-        "views[0].sections[0].cards[2].grid_options: grid option `grid_columns` is not allowed",
-        "views[0].sections[0].cards[3].grid_options: expected a mapping",
+        f"{where}[{first}].grid_options: grid option `rows` is not allowed",
+        f"{where}[{first}].grid_options: grid option `grid_columns` is not allowed",
+        f"{where}[{second}].grid_options: expected a mapping",
     ]
 
 
