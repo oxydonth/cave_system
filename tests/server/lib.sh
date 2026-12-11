@@ -285,6 +285,24 @@ noon_zone() {
   fi
 }
 
+# nightly_runs_out_of_the_way: the next runs of the nightly backup and update, random delay
+# included, are each more than the longest rehearsal (REHEARSAL_LONGEST) from now. Otherwise the
+# real backup or update could start during a part and break its checks (issue #143): the part
+# provision stops the run with this step instead, and says why. The part machine's time zone
+# (noon_zone) keeps them about fourteen hours away. Here, not in the part, so that test_lib.py
+# runs it with a stand-in for systemctl.
+nightly_runs_out_of_the_way() {
+  vm "now=\$(date +%s)
+      for timer in cave-backup.timer cave-update.timer; do
+        next=\$(TZ=UTC systemctl show -p NextElapseUSecRealtime --value \$timer)
+        [ -n \"\$next\" ] || { echo \"\$timer has no next run\"; exit 1; }
+        next=\$(date -d \"\$next\" +%s) || exit 1
+        echo \"\$timer: next run \$(date -d @\$next '+%F %T %Z'), \$(( (next - now) / 60 )) minutes from now\"
+        [ \$((next - now)) -gt ${REHEARSAL_LONGEST} ] || {
+          echo \"that is within the longest rehearsal, $((REHEARSAL_LONGEST / 60)) minutes\"; exit 1; }
+      done"
+}
+
 # cave ARGS: `cd /opt/cave && sudo -u cave ./cave ARGS`, the owner's everyday form.
 cave() {
   vm "cd /opt/cave && sudo -u cave ./cave $*"

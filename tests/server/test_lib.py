@@ -166,19 +166,78 @@ def lib(tmp_path: Path, command: str) -> str:
 
 
 def test_the_longest_rehearsal_is_the_jobs_timeout(tmp_path):
-    [minutes] = re.findall(r"^ +timeout-minutes: (\d+)$", WORKFLOW.read_text(), re.M)
+    found = re.findall(r"^ +timeout-minutes: (\d+)$", WORKFLOW.read_text(), re.M)
+    assert len(found) == 1, (
+        f"{WORKFLOW.name} has {len(found)} lines timeout-minutes ({', '.join(found) or 'none'}), "
+        "not one: REHEARSAL_LONGEST in lib.sh is the rehearsal job's timeout, so this test has to "
+        "pick that job's line"
+    )
 
-    assert lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"') == str(int(minutes) * 60)
+    assert lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"') == str(int(found[0]) * 60)
 
 
-# The nightly timers, local time: the backup from 02:30 (scripts/systemd/cave-backup.timer) and
-# the update until 03:45 (cave-update.timer, 03:30 plus up to 15 minutes).
-FIRST_NIGHTLY = datetime.time(2, 30)
-LAST_NIGHTLY = datetime.time(3, 45)
+SYSTEMD = Path(__file__).resolve().parents[2] / "scripts" / "systemd"
+NIGHTLY_TIMERS = ("cave-backup.timer", "cave-update.timer")
+# systemd's time spans as the timers write them (systemd.time(7)); a bare number is seconds.
+SPAN_SECONDS = {"": 1, "s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600}
 
 
-def nightly(day: datetime.date, clock: datetime.time, zone: ZoneInfo) -> datetime.datetime:
-    return datetime.datetime.combine(day, clock, tzinfo=zone)
+def only_setting(unit: Path, name: str) -> str | None:
+    """The value of a setting the unit has at most once."""
+    found = re.findall(rf"^{name}=(.*)$", unit.read_text(), re.M)
+    if len(found) > 1:
+        pytest.fail(f"{unit.name} has {name} {len(found)} times; read them here anew")
+    return found[0].strip() if found else None
+
+
+def timer_window(unit: Path) -> tuple[datetime.timedelta, datetime.timedelta]:
+    """When a nightly timer's run starts, as the time after local midnight: from its OnCalendar
+    (one time a day, ``*-*-* HH:MM``) to that time plus its RandomizedDelaySec."""
+    calendar = only_setting(unit, "OnCalendar") or ""
+    daily = re.fullmatch(r"\*-\*-\* (\d\d):(\d\d)", calendar)
+    if daily is None:
+        pytest.fail(f"{unit.name}: OnCalendar={calendar} is not one time a day, *-*-* HH:MM")
+    begin = datetime.timedelta(hours=int(daily[1]), minutes=int(daily[2]))
+    delay = only_setting(unit, "RandomizedDelaySec") or "0"
+    span = re.fullmatch(r"(\d+) ?([a-z]*)", delay)
+    if span is None or span[2] not in SPAN_SECONDS:
+        pytest.fail(f"{unit.name}: RandomizedDelaySec={delay} is no span this test reads")
+    return begin, begin + datetime.timedelta(seconds=int(span[1]) * SPAN_SECONDS[span[2]])
+
+
+@pytest.mark.parametrize(
+    ("settings", "window"),
+    [
+        ("OnCalendar=*-*-* 02:30\nRandomizedDelaySec=10min\n", ((2, 30), (2, 40))),
+        ("OnCalendar=*-*-* 03:30\nRandomizedDelaySec=1h\nPersistent=false\n", ((3, 30), (4, 30))),
+        ("OnCalendar=*-*-* 23:50\nRandomizedDelaySec=900\n", ((23, 50), (24, 5))),
+        ("OnCalendar=*-*-* 04:00\n", ((4, 0), (4, 0))),
+    ],
+)
+def test_a_timers_window_is_its_time_plus_its_random_delay(tmp_path, settings, window):
+    unit = tmp_path / "nightly.timer"
+    unit.write_text(f"[Timer]\n{settings}")
+
+    assert timer_window(unit) == tuple(
+        datetime.timedelta(hours=hours, minutes=minutes) for hours, minutes in window
+    )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        "OnCalendar=daily\n",
+        "OnCalendar=*-*-* 02:30\nOnCalendar=*-*-* 14:30\n",
+        "OnCalendar=*-*-* 02:30\nRandomizedDelaySec=2weeks\n",
+        "RandomizedDelaySec=10min\n",
+    ],
+)
+def test_a_timer_this_test_cannot_read_fails_it_and_says_why(tmp_path, settings):
+    unit = tmp_path / "nightly.timer"
+    unit.write_text(f"[Timer]\n{settings}")
+
+    with pytest.raises(pytest.fail.Exception, match=r"^nightly\.timer"):
+        timer_window(unit)
 
 
 # The hour as `date -u +%H` prints it, with a leading zero: 08 and 09 are no octal numbers.
@@ -189,14 +248,19 @@ def test_a_rehearsal_at_any_hour_runs_at_midday_far_from_the_nightly_timers(tmp_
     longest = datetime.timedelta(seconds=int(lib(tmp_path, 'echo "${REHEARSAL_LONGEST}"')))
     start = datetime.datetime(2026, 12, 11, int(hour), minute, tzinfo=datetime.UTC).astimezone(zone)
     end = start + longest
-    today = start.date()
     one_day = datetime.timedelta(days=1)
 
     assert start.hour == 12
-    # The last nightly run ended more than eight hours before the start, and the next begins more
-    # than ten hours after the end of the longest rehearsal.
-    assert start - nightly(today, LAST_NIGHTLY, zone) > datetime.timedelta(hours=8)
-    assert nightly(today + one_day, FIRST_NIGHTLY, zone) - end > datetime.timedelta(hours=10)
+    # Every nightly run on the days around it, anywhere in its timer's window (from
+    # scripts/systemd), ended more than eight hours before the start or begins more than ten hours
+    # after the end of the longest rehearsal.
+    for timer in NIGHTLY_TIMERS:
+        begin, last = timer_window(SYSTEMD / timer)
+        for day in (start.date() - one_day, start.date(), start.date() + one_day):
+            midnight = datetime.datetime.combine(day, datetime.time(), tzinfo=zone)
+            before = start - (midnight + last) > datetime.timedelta(hours=8)
+            after = (midnight + begin) - end > datetime.timedelta(hours=10)
+            assert before or after, f"{timer} on {day}: {midnight + begin} to {midnight + last}"
 
 
 @pytest.mark.parametrize(
@@ -205,3 +269,82 @@ def test_a_rehearsal_at_any_hour_runs_at_midday_far_from_the_nightly_timers(tmp_
 )
 def test_etc_gmt_has_posixs_sign_ahead_of_utc_is_minus(tmp_path, hour, zone):
     assert lib(tmp_path, f"noon_zone {hour}") == zone
+
+
+GNU_DATE = (
+    subprocess.run(["date", "-d", "@0", "+%s"], capture_output=True, text=True, check=False).stdout
+    == "0\n"
+)
+
+
+def guard(tmp_path: Path, next_runs: dict[str, datetime.timedelta | None]) -> tuple[int, str]:
+    """Run the part provision's guard nightly_runs_out_of_the_way here: `vm` runs its command in
+    bash, and a stand-in for systemctl answers each timer's next run, that far from now (nothing
+    for None), as systemd prints it with TZ=UTC."""
+    runs = tmp_path / "next-runs"
+    runs.mkdir()
+    now = datetime.datetime.now(datetime.UTC)
+    for timer, away in next_runs.items():
+        shown = "" if away is None else (now + away).strftime("%a %Y-%m-%d %H:%M:%S UTC")
+        (runs / timer).write_text(shown)
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    systemctl = stand_ins / "systemctl"
+    systemctl.write_text(
+        "#!/usr/bin/env bash\n"
+        '[ "$1 $2 $3 $4" = "show -p NextElapseUSecRealtime --value" ] || exit 2\n'
+        'cat "${NEXT_RUNS}/$5"\n'
+    )
+    systemctl.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-c", f". '{LIB}'\nvm() {{ bash -c \"$1\"; }}\nnightly_runs_out_of_the_way"],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{stand_ins}{os.pathsep}{os.environ['PATH']}",
+            "NEXT_RUNS": str(runs),
+            "REHEARSAL_DIR": str(tmp_path / "run"),
+        },
+        check=False,
+    )
+    return done.returncode, done.stdout
+
+
+needs_gnu_date = pytest.mark.skipif(
+    not GNU_DATE, reason="the guard runs in the machine, with GNU date (date -d); this one has not"
+)
+HOURS_14 = datetime.timedelta(hours=14)
+
+
+@needs_gnu_date
+def test_the_guard_lets_the_rehearsal_go_on_when_both_nightly_runs_are_far_away(tmp_path):
+    status, output = guard(
+        tmp_path,
+        {"cave-backup.timer": HOURS_14, "cave-update.timer": datetime.timedelta(minutes=91)},
+    )
+
+    assert status == 0, output
+    assert re.search(r"^cave-backup\.timer: next run .+, 8[34]\d minutes from now$", output, re.M)
+    assert re.search(r"^cave-update\.timer: next run .+, (90|91) minutes from now$", output, re.M)
+
+
+@needs_gnu_date
+@pytest.mark.parametrize("timer", NIGHTLY_TIMERS)
+def test_the_guard_stops_the_rehearsal_when_a_nightly_run_would_fall_into_it(tmp_path, timer):
+    soon = datetime.timedelta(minutes=89)
+    status, output = guard(
+        tmp_path, {name: soon if name == timer else HOURS_14 for name in NIGHTLY_TIMERS}
+    )
+
+    assert status == 1
+    assert re.search(rf"^{re.escape(timer)}: next run .+, (88|89) minutes from now$", output, re.M)
+    assert output.endswith("that is within the longest rehearsal, 90 minutes\n")
+
+
+@needs_gnu_date
+def test_the_guard_stops_the_rehearsal_when_a_nightly_timer_has_no_next_run(tmp_path):
+    status, output = guard(tmp_path, {"cave-backup.timer": None, "cave-update.timer": HOURS_14})
+
+    assert status == 1
+    assert output == "cave-backup.timer has no next run\n"
