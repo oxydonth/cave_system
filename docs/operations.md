@@ -1437,11 +1437,13 @@ from the hour in UTC (`noon_zone` in `tests/server/lib.sh`; in these names the s
 timers stay installed, enabled and active as on a server, and their next runs are more than eight
 hours from the whole run. The part `provision` checks that the next runs of `cave-backup.timer` and
 `cave-update.timer` are further away than the job's 90 minutes, and stops the run with their times
-when they are not, rather than letting it fail by chance later. Nothing the rehearsal asserts
-depends on the zone: the commands write their times in UTC (the lock's holder its own in local
-time, which `cave status` reads back the same way), the containers keep the `TZ` of `.env`,
-the release check's timer counts minutes past the hour, and the part `reboot` reads the timers'
-next runs in the machine's own time.
+when they are not, rather than letting it fail by chance later. What the rehearsal asserts holds
+in each of these zones. Most of it does not read the zone at all: the commands write their times in
+UTC (the lock's holder its own in local time, which `cave status` reads back the same way), the
+containers keep the `TZ` of `.env`, and the release check's timer counts minutes past the hour.
+Two parts do read the machine's local time, and expect what holds in any zone: the part `machine`
+that it is 12 or 13 o'clock there, and the part `reboot` that the update's next run is between
+03:30 and 03:45 there, as its timer fires.
 
 **Known findings** are listed in `tests/server/known-findings.tsv` with their issue: such a
 failure is reported and does not fail the run, and one that starts to pass fails it until the line

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import threading
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.recorder import Recorder, get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.cave_costs.const import DOMAIN
@@ -17,6 +23,7 @@ from tests.cave_costs.rig import call, start_costs
 from tests.cave_costs.synthetic import at, config_data
 
 LIVING = "cave_costs:living_window_units"
+STATISTICS = "homeassistant.components.recorder.statistics"
 
 
 @pytest.fixture(autouse=True)
@@ -111,3 +118,110 @@ async def test_a_corrected_past_reading_rewrites_the_statistics_after_it(
         (590, False),
         (300, False),
     ]
+
+
+class HeldCheck:
+    """The start-up check of the statistics, held in its first look-up of a radiator's last
+    statistics until ``release``; every look-up is counted. The look-ups run in the recorder's
+    executor, so the events are threads' events."""
+
+    def __init__(self) -> None:
+        self.looked_up: list[str] = []
+        self.entered = threading.Event()
+        self.released = threading.Event()
+
+    def get_last_statistics(
+        self, _hass: HomeAssistant, _number: int, identifier: str, *_args: Any
+    ) -> dict[str, list[dict[str, float]]]:
+        self.looked_up.append(identifier)
+        if len(self.looked_up) == 1:
+            self.entered.set()
+            self.released.wait(10)
+        return {identifier: [{"sum": 0.0}]}  # found: nothing is written
+
+    def release(self) -> None:
+        self.released.set()
+
+    async def wait_entered(self, hass: HomeAssistant) -> None:
+        assert await hass.async_add_executor_job(self.entered.wait, 10)
+
+
+@pytest.fixture
+def held() -> Iterator[HeldCheck]:
+    """The check held; released at the latest when the test ends, so no thread waits on."""
+    check = HeldCheck()
+    with patch(f"{STATISTICS}.get_last_statistics", check.get_last_statistics):
+        yield check
+    check.release()
+
+
+def problems(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Every warning and error logged, but the loader's about the custom integrations."""
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno >= logging.WARNING and r.name != "homeassistant.loader"
+    ]
+
+
+async def test_the_recorder_stopping_during_the_start_up_check_ends_it_quietly(
+    hass: HomeAssistant, held: HeldCheck, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #142: the recorder stops (as at a test's end) while the start-up check of the
+    statistics waits for its first look-up. The check ends without an error and asks the stopped
+    recorder for nothing more."""
+    await start_costs(hass, config_data())
+    await held.wait_entered(hass)
+    [task] = [t for t in asyncio.all_tasks() if t.get_name() == f"{DOMAIN} start"]
+    instance = get_instance(hass)
+    executor = instance._db_executor  # the recorder's own executor
+    assert executor is not None
+    shutdown = executor.shutdown
+
+    def shut_then_release(*args: Any, **kwargs: Any) -> None:
+        shutdown(*args, **kwargs)
+        held.release()  # the look-up returns once the executor takes no more jobs
+
+    with patch.object(executor, "shutdown", shut_then_release):
+        # How the recorder's test fixture stops it, before Home Assistant stops.
+        await instance._async_shutdown(None)
+    done, _ = await asyncio.wait([task], timeout=10)
+    assert done == {task}
+    assert not task.cancelled()
+    assert task.exception() is None
+    assert held.looked_up == [LIVING]
+    assert problems(caplog) == []
+
+
+async def test_unloading_cancels_the_start_up_work_begun_at_home_assistants_start(
+    hass: HomeAssistant, held: HeldCheck, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Set up before Home Assistant has started, the start-up work begins with its start; an
+    unload while it waits for its first look-up cancels it: it looks nothing more up, and the
+    unload logs nothing."""
+    hass.set_state(CoreState.starting)
+    await start_costs(hass, config_data())
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await held.wait_entered(hass)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    held.release()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_wait_recording_done(hass)
+    assert held.looked_up == [LIVING]
+    assert problems(caplog) == []
+
+
+async def test_costs_unloaded_before_home_assistant_has_started_do_not_start_with_it(
+    hass: HomeAssistant, held: HeldCheck, caplog: pytest.LogCaptureFixture
+) -> None:
+    hass.set_state(CoreState.starting)
+    await start_costs(hass, config_data())
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert held.looked_up == []
+    assert problems(caplog) == []
