@@ -59,7 +59,7 @@ from .const import (
     STORAGE_SAVE_DELAY_SECONDS,
     WATCHED_DEVICE_PREFIX,
 )
-from .correction import CLOSED_ABOVE, Correction, Hold
+from .correction import CLOSED_ABOVE, Correction, CorrectionState, Hold
 from .driver import (
     DEFAULT_STEP,
     PROBLEM_STATUSES,
@@ -1925,7 +1925,8 @@ class HeatingRuntime:
     ) -> float:
         """What the room's sensor correction adds to the target sent to its thermostats.
 
-        A failure is logged once and adds nothing: the room's heating goes on without it."""
+        A failure is logged once, adds nothing and shows as the state ``failed`` while it lasts:
+        the room's heating goes on without it."""
         correction = room.correction
         if correction is None:
             return 0.0
@@ -1989,9 +1990,10 @@ class HeatingRuntime:
         only for a room that has the correction."""
         if room.correction is None:
             return {}
+        state = CorrectionState.FAILED if room.correction_failed else room.correction.state
         return {
             SENSOR_CORRECTION: room.correction_applied,
-            SENSOR_CORRECTION_STATE: room.correction.state.value,
+            SENSOR_CORRECTION_STATE: state.value,
         }
 
     # --- Concept section 5.9: the learning pre-heat ----------------------------------------------
@@ -3507,7 +3509,11 @@ class HeatingRuntime:
                     "temperature_from_sensor": room.sensor_fresh,
                     "sensor_correction": None
                     if room.correction is None
-                    else {**room.correction.diagnostics(), "applied": room.correction_applied},
+                    else {
+                        **room.correction.diagnostics(),
+                        "applied": room.correction_applied,
+                        "failed": room.correction_failed,
+                    },
                     "settling": room.settle is not None,
                     "missing": dict(room.missing),
                     "pending_settings": dict(room.pending_settings),

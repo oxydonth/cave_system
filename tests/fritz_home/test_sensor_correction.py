@@ -154,7 +154,7 @@ async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(
     home.mark_sent()
     await home.device(lambda: home.sim.home.set_online(LIVING_SENSOR, False))
     await home.advance(2 * MIN)
-    # Unavailable: kept for 30 minutes after its last fresh reading, then the room's target.
+    # Unavailable: kept until 30 minutes after it last reported, then the room's target.
     assert targets(home) == []
     assert home.state(LIVING.climate).attributes["sensor_correction_state"] == "holding"
     await home.advance(30 * MIN)

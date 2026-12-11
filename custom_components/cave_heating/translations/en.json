@@ -97,7 +97,8 @@
               "active": "Active",
               "holding": "Holding",
               "no_sensor": "No room sensor",
-              "hand": "Set at the thermostat"
+              "hand": "Set at the thermostat",
+              "failed": "Failed"
             }
           }
         }
