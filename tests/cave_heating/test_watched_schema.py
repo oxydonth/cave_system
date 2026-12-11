@@ -112,6 +112,19 @@ def test_sensors_must_be_sensors() -> None:
     ], "a wrong humidity sensor does not hide the next error"
 
 
+def test_a_heated_rooms_temperature_sensor_is_not_a_room_sensor() -> None:
+    """``sensor.cave_<room>_temperature`` is what cave_heating creates for a heated room (work
+    package 50), refused as a watched room's sensor as it is as a heated room's."""
+    assert _errors(_watched(temperature_sensor="sensor.cave_study_temperature")) == [
+        f'{AT}field "temperature_sensor": "sensor.cave_study_temperature" is the temperature '
+        'sensor of room "study" that cave_heating creates, not a room sensor.'
+    ]
+    config = parse(_config(_watched(temperature_sensor="sensor.cave_bathroom_temperature")))
+    assert config.watched_rooms[0].temperature_sensor == "sensor.cave_bathroom_temperature", (
+        "a watched room creates no such sensor"
+    )
+
+
 def test_each_humidity_sensor_belongs_to_one_room() -> None:
     assert _errors(_watched(humidity_sensor=TEMPERATURE)) == [
         f'{AT}field "humidity_sensor": must not be the temperature_sensor: a sensor reports one '

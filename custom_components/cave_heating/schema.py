@@ -1336,6 +1336,9 @@ def _watched_rooms(
         err.add("watched_rooms", f"must be a list of rooms, but is {_describe(value)}")
         return ()
     ids = {room.id: f"rooms[{index}]" for index, room in rooms}
+    # The heated rooms' temperature sensors that cave_heating creates (work package 50) are not a
+    # room's sensor, as for a heated room.
+    room_temperatures = {f"sensor.cave_{room.id}_temperature": room.id for _, room in rooms}
     humidity_sensors: dict[str, str] = {}
     watched: list[WatchedRoomConfig] = []
     for index, raw in enumerate(value):
@@ -1345,15 +1348,23 @@ def _watched_rooms(
         path = f"watched_rooms[{index}]"
         taken = room.id in ids
         shared = room.humidity_sensor is not None and room.humidity_sensor in humidity_sensors
+        created = room.temperature_sensor in room_temperatures
         with err.room(f'watched room "{room.id}" ({path})'):
             if taken:
                 err.add("id", f"is already used by {ids[room.id]}")
+            if created:
+                err.add(
+                    "temperature_sensor",
+                    f'"{room.temperature_sensor}" is the temperature sensor of room '
+                    f'"{room_temperatures[room.temperature_sensor]}" that cave_heating creates, '
+                    "not a room sensor",
+                )
             if shared and room.humidity_sensor is not None:
                 err.add(
                     "humidity_sensor",
                     f"is already the humidity_sensor of {humidity_sensors[room.humidity_sensor]}",
                 )
-        if taken or shared:
+        if taken or shared or created:
             continue
         ids[room.id] = path
         if room.humidity_sensor is not None:
