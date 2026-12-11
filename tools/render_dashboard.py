@@ -926,15 +926,17 @@ def _glance_cards(home: Home) -> list[Card]:
     average of the thermostats' own readings, the number its line below shows. The list names
     each by the room; the graph draws one line per room and one for outdoor on one temperature
     axis, and nothing else (no targets, no heating). The icons are not coloured by state, so that
-    all rows look alike. The outdoor temperature only while it is configured (concept section
-    5.7). A home without rooms has nothing to glance at.
+    all rows look alike. A room without a thermostat (``watched_rooms``, work package 51) comes
+    after the heated rooms, by its name, with its own ``temperature_sensor``. The outdoor
+    temperature only while it is configured (concept section 5.7). A home without rooms and
+    without watched rooms has nothing to glance at.
     """
-    if not home.rooms:
+    temperatures = [(room_temperature(room), room.name) for room in home.rooms]
+    temperatures += [(room.temperature_sensor, room.name) for room in home.watched_rooms]
+    if not temperatures:
         return []
-    rows: list[Card] = [
-        {"entity": room_temperature(room), "name": room.name} for room in home.rooms
-    ]
-    history = [room_temperature(room) for room in home.rooms]
+    rows: list[Card] = [{"entity": entity, "name": name} for entity, name in temperatures]
+    history = [entity for entity, _ in temperatures]
     if home.outdoor_temperature is not None:
         rows.append(_own_name(OUTDOOR_TEMPERATURE))
         history.append(OUTDOOR_TEMPERATURE)
