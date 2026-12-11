@@ -32,6 +32,11 @@ CURRENT_VERSION: Final = 1
 _ENTITY_ID: Final = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$")
 # A room id becomes part of entity IDs, so it follows the same rule as their object part.
 _ROOM_ID: Final = re.compile(r"^(?!.*__)[a-z0-9](?:[a-z0-9_]*[a-z0-9])?$")
+# A room's temperature sensor, ``sensor.cave_<room>_temperature`` with the unique ID
+# ``<room>_temperature`` (concept section 5.2), would be the home's outdoor temperature sensor
+# for these ids: its entity ID for ``outdoor``, its unique ID ``home_outdoor_temperature`` for
+# ``home_outdoor``.
+_RESERVED_ROOM_IDS: Final = frozenset({"outdoor", "home_outdoor"})
 _DURATION: Final = re.compile(r"^(\d+):([0-5]?\d)(?::([0-5]?\d))?$")
 # A time of day, HH:MM (concept section 5.8, summary_time).
 _TIME_OF_DAY: Final = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -655,6 +660,12 @@ def _room(
                 "must be lower-case ASCII letters, digits and single underscores, starting and "
                 f"ending with a letter or digit, but is {_describe(data['id'])}",
             )
+        elif data["id"] in _RESERVED_ROOM_IDS:
+            err.add(
+                "id",
+                f'must not be "{data["id"]}": the room\'s temperature sensor would take the '
+                "place of the home's sensor.cave_outdoor_temperature",
+            )
         else:
             room_id = data["id"]
         name: str | None = None
@@ -737,11 +748,23 @@ def _check_unique(err: _Collector, rooms: list[tuple[int, RoomConfig]]) -> None:
     inputs: dict[str, str] = {}
     # The room thermostats this file creates; none of them can be a radiator thermostat.
     room_climates = {f"climate.cave_{room.id}": room.id for _, room in rooms}
+    # The rooms' temperature sensors this file creates (concept section 5.2); none of them can be
+    # a room sensor: each shows a room's temperature, so a room reading one would read itself,
+    # or a room that reads it, in a loop that never goes stale.
+    room_temperatures = {f"sensor.cave_{room.id}_temperature": room.id for _, room in rooms}
     for index, room in rooms:
         if room.id in room_ids:
             with err.room(f'room "{room.id}" (rooms[{index}])'):
                 err.add("id", f"is already used by rooms[{room_ids[room.id]}]")
         room_ids.setdefault(room.id, index)
+        if room.temperature_sensor in room_temperatures:
+            with err.room(f'room "{room.id}" (rooms[{index}])'):
+                err.add(
+                    "temperature_sensor",
+                    f'"{room.temperature_sensor}" is the temperature sensor of room '
+                    f'"{room_temperatures[room.temperature_sensor]}" that cave_heating creates, '
+                    "not a room sensor",
+                )
         for trv_index, trv in enumerate(room.trvs):
             with err.room(f'room "{room.id}" (rooms[{index}])'):
                 if trv.entity in room_climates:

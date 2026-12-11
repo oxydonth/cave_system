@@ -12,14 +12,14 @@ The dashboard has two views, **Rooms** and **Maintenance**; with a cost configur
 **Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below). Each
 room also has a page of its own, which is not a tab: its line on the rooms view opens it.
 
-**Rooms** is made for a phone: what needs attention first, then every room on one line, the
-quick actions, the home's controls, the garage door and the cooled rooms where there are any,
+**Rooms** is made for a phone: what needs attention first, then the flat at a glance, then
+every room on one line, the quick actions, the home's controls, the garage door and the cooled rooms where there are any,
 and the week plan. On a wider screen the sections stand side by side. The rooms are in the order
 of `cave/heating.yaml`.
 
 | Section | Cards |
 |---|---|
-| Needs attention, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets |
+| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets |
 | Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). The warm-up buttons are on each room's page (below) |
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
@@ -41,6 +41,19 @@ The comfort, eco and away temperatures are changed on the room's page and the ho
 and not in `heating.yaml` (concept section 5.1). Each offers only what the thermostats it reaches
 accept: a room of FRITZ! thermostats 8 to 28 °C in half degrees, the away and holiday temperatures
 what every room accepts (concept section 5.2, "What the thermostats accept").
+
+**At a glance.** A list with every room's temperature, in the order of `cave/heating.yaml`, each
+by the room's name, and last the outdoor temperature while `outdoor_temperature` is configured;
+under it one graph of the last 24 hours with one line per room and one for outdoor, and nothing
+else: no targets, no times of heating. A room's temperature is the one its line shows: its room
+sensor, or the average of its thermostats' own readings. It comes from the room's
+`sensor.cave_<room>_temperature`, which carries the number `climate.cave_<room>` shows as its
+current temperature (concept section 5.2). The icons all look alike: the list does not colour them
+by state. A tap on a name in the graph's legend hides that line, a second tap shows it again; a
+tap on a row opens the sensor's dialog, with its own history. The room sensors are new with this
+part, so after the update that brings it the graph starts empty and fills over the first 24 hours;
+the outdoor line has its history already. A home without rooms has no such part, and there is
+nothing to switch on or off.
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is

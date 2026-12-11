@@ -82,6 +82,25 @@ views:
           entity: sensor.cave_attention_unavailable
           above: 0
     - type: heading
+      heading: At a glance
+      icon: mdi:home-thermometer-outline
+    - type: entities
+      show_header_toggle: false
+      color: none
+      entities:
+      - entity: sensor.cave_living_room_temperature
+        name: Wohnzimmer
+      - entity: sensor.cave_bathroom_temperature
+        name: Bad
+      - entity: sensor.cave_kids_temperature
+        name: Kid's "room" | {{ 1 }}
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - sensor.cave_living_room_temperature
+      - sensor.cave_bathroom_temperature
+      - sensor.cave_kids_temperature
+    - type: heading
       heading: Rooms
       icon: mdi:radiator
     - type: tile

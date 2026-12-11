@@ -87,6 +87,32 @@ views:
           entity: sensor.cave_attention_unavailable
           above: 0
     - type: heading
+      heading: At a glance
+      icon: mdi:home-thermometer-outline
+    - type: entities
+      show_header_toggle: false
+      color: none
+      entities:
+      - entity: sensor.cave_bedroom_temperature
+        name: Schlafzimmer
+      - entity: sensor.cave_living_room_temperature
+        name: Wohnzimmer
+      - entity: sensor.cave_bathroom_temperature
+        name: Bad
+      - entity: sensor.cave_kitchen_temperature
+        name: Küche
+      - entity: sensor.cave_outdoor_temperature
+        name:
+          type: entity
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - sensor.cave_bedroom_temperature
+      - sensor.cave_living_room_temperature
+      - sensor.cave_bathroom_temperature
+      - sensor.cave_kitchen_temperature
+      - sensor.cave_outdoor_temperature
+    - type: heading
       heading: Rooms
       icon: mdi:radiator
     - type: tile
