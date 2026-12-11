@@ -59,9 +59,9 @@ SWITCH, WARMUP = "switch.cave_holiday", "switch.cave_holiday_warmup"
 FROM, TO = "datetime.cave_holiday_start", "datetime.cave_holiday_end"
 SENSOR, BUTTON = "sensor.cave_holiday", "button.cave_end_holiday"
 TOLD = (
-    "The warm-up for the return has begun: every room that is switched on heats to 26 °C until "
-    "someone is home, at the latest until 17:00 on 11 January. Then the rooms follow their "
-    "schedule again."
+    "The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every room "
+    "that is switched on heats to 26 °C until someone is home, at the latest until "
+    "Fri 11 Jan, 17:00. Then the rooms follow their schedule again."
 )
 
 
@@ -557,13 +557,21 @@ async def test_a_holiday_from_the_calendar(
 
 
 async def test_an_all_day_event_runs_from_midnight_to_midnight(
-    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
+    """H1, and H7: the notification names the event's last day, without a time."""
     await add_calendar(hass, event(START.date(), END.date() + timedelta(days=1)))
     await started(home, heating({"calendar": CALENDAR, "title": "Holiday"}))
     attributes = home.state(SENSOR).attributes
     assert dt_util.parse_datetime(attributes["start"]) == datetime(2030, 1, 9, tzinfo=ZONE)
     assert dt_util.parse_datetime(attributes["end"]) == datetime(2030, 1, 12, tzinfo=ZONE)
+    home.set(PHONE, "not_home")
+    await advance_to(home, freezer, datetime(2030, 1, 11, 17, 0, tzinfo=ZONE))
+    assert notes.told() == [
+        "The holiday lasts until the end of Fri 11 Jan. The warm-up for the return has begun: "
+        "every room that is switched on heats to 26 °C until someone is home, at the latest "
+        "until Sat 12 Jan, 02:00. Then the rooms follow their schedule again."
+    ]
 
 
 async def test_a_changed_calendar_is_read_again_and_a_failing_one_changes_nothing(
