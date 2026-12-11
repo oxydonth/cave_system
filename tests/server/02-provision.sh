@@ -41,6 +41,22 @@ timers_with_a_next_run() {
       done | xargs"
 }
 
+# The next runs of the nightly backup and update, random delay included, each more than the
+# longest rehearsal (REHEARSAL_LONGEST, the job's timeout) from now. Otherwise the real backup or
+# update could start during a part and break its checks (issue #143): the run stops here instead,
+# and says why. The part machine's time zone (noon_zone) keeps them about fourteen hours away.
+nightly_runs_out_of_the_way() {
+  vm "now=\$(date +%s)
+      for timer in cave-backup.timer cave-update.timer; do
+        next=\$(TZ=UTC systemctl show -p NextElapseUSecRealtime --value \$timer)
+        [ -n \"\$next\" ] || { echo \"\$timer has no next run\"; exit 1; }
+        next=\$(date -d \"\$next\" +%s) || exit 1
+        echo \"\$timer: next run \$(date -d @\$next '+%F %T %Z'), \$(( (next - now) / 60 )) minutes from now\"
+        [ \$((next - now)) -gt ${REHEARSAL_LONGEST} ] || {
+          echo \"that is within the longest rehearsal, $((REHEARSAL_LONGEST / 60)) minutes\"; exit 1; }
+      done"
+}
+
 # A run of the script that finds everything done prints, for each of its steps, the line that
 # says so; a step that acts prints nothing of the kind (most of its commands print nothing).
 third_run_does_nothing() {
@@ -158,6 +174,8 @@ check "the second run points to the restore for a new server, which stops before
   contains '^docs/operations\.md, "Onto a new server"\.$' vm 'cat provision-2.log'
 check "the three timers are listed with their next run" \
   equals "cave-backup.timer cave-update.timer cave-watch.timer" timers_with_a_next_run
+step "the nightly backup and update are further away than the longest rehearsal (issue #143)" \
+  nightly_runs_out_of_the_way
 check "the timers and the recovery at boot are enabled" \
   equals "enabled enabled enabled enabled" \
   vm 'systemctl is-enabled cave-update.timer cave-backup.timer cave-watch.timer cave-recover.service | xargs'
