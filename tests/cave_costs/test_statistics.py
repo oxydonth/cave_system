@@ -174,7 +174,7 @@ async def test_the_recorder_stopping_during_the_start_up_check_ends_it_quietly(
     await held.wait_entered(hass)
     [task] = [t for t in asyncio.all_tasks() if t.get_name() == f"{DOMAIN} start"]
     instance = get_instance(hass)
-    executor = instance._db_executor  # noqa: SLF001  (the recorder's own executor)
+    executor = instance._db_executor  # the recorder's own executor
     assert executor is not None
     shutdown = executor.shutdown
 
@@ -184,7 +184,7 @@ async def test_the_recorder_stopping_during_the_start_up_check_ends_it_quietly(
 
     with patch.object(executor, "shutdown", shut_then_release):
         # How the recorder's test fixture stops it, before Home Assistant stops.
-        await instance._async_shutdown(None)  # noqa: SLF001
+        await instance._async_shutdown(None)
     done, _ = await asyncio.wait([task], timeout=10)
     assert done == {task}
     assert not task.cancelled()
@@ -210,4 +210,18 @@ async def test_unloading_cancels_the_start_up_work_begun_at_home_assistants_star
     await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
     assert held.looked_up == [LIVING]
+    assert problems(caplog) == []
+
+
+async def test_costs_unloaded_before_home_assistant_has_started_do_not_start_with_it(
+    hass: HomeAssistant, held: HeldCheck, caplog: pytest.LogCaptureFixture
+) -> None:
+    hass.set_state(CoreState.starting)
+    await start_costs(hass, config_data())
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert held.looked_up == []
     assert problems(caplog) == []

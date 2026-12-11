@@ -389,9 +389,7 @@ class CostsRuntime:
     def _start_in_background(self) -> None:
         """The start-up work as a background task of the entry: unloading the costs and stopping
         Home Assistant cancel it (issue #142)."""
-        self.entry.async_create_background_task(
-            self.hass, self._async_started(), f"{DOMAIN} start"
-        )
+        self.entry.async_create_background_task(self.hass, self._async_started(), f"{DOMAIN} start")
 
     async def _async_started(self) -> None:
         """The start-up work. It ends quietly when Home Assistant or its recorder stops
