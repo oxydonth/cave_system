@@ -1,8 +1,8 @@
 """Where the parts of the generated dashboard are, for the generator's tests.
 
-The rooms view begins with the banner and the rooms' lines, then the quick actions, then the
-home's section (its heading "Home"), the garage door, the cooled rooms and the week plan; each
-room's full card is the first section of its own page, a subview after the tabs.
+The rooms view begins with the banner, the flat at a glance and the rooms' lines, then the quick
+actions, then the home's section (its heading "Home"), the garage door, the cooled rooms and the
+week plan; each room's full card is the first section of its own page, a subview after the tabs.
 """
 
 from typing import Any

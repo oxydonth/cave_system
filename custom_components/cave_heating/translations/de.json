@@ -179,6 +179,9 @@
           }
         }
       },
+      "temperature": {
+        "name": "Temperatur"
+      },
       "season": {
         "name": "Saison",
         "state": {
