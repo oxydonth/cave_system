@@ -828,7 +828,8 @@ know it. It gets:
   protection (above). The sensor belongs to a device of the room, model "Room without a
   thermostat", in the area named like the room.
 - A read-only line in the dashboard's rooms view after the heated rooms: its temperature sensor
-  named like the room, with its humidity sensor beside it. Its sensor's battery and availability
+  named like the room, with its humidity sensor beside it; above, in "At a glance", its
+  temperature sensor after the heated rooms' temperatures. Its sensor's battery and availability
   are in the maintenance view and the notifications as every device's are.
 
 Its `id` names one room of the home: it may not be the id of a room under `rooms`. Its window
