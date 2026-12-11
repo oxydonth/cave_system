@@ -205,6 +205,7 @@ home). Each room is a device in the area named like the room.
 | `button.cave_<room>_resume_schedule` | Ends a boost or override. |
 | `binary_sensor.cave_<room>_window_open` | On exactly while the window pause is in effect. Named "Window pause", with the states "Paused" and "Not paused" (German: "Fensterpause", "Pausiert", "Nicht pausiert"); it has no device class, because it is not a window. |
 | `binary_sensor.cave_<room>_problem` | On when something needs attention. Attribute `thermostats`: thermostat entity ID → `ok`, `pending`, `unresponsive`, `blocked`, `held`, `unavailable` or `missing`. Attribute `messages`: a list of sentences. `held` and `pending` are not problems. |
+| `sensor.cave_<room>_link_losses` | How often the room's thermostats lost their link in the last 7 days ("Link losses", German "Verbindungsabbrüche"; diagnostic, state class `measurement`): the thermostats' own losses, not the hub's (below, [Thermostat link losses](#thermostat-link-losses)). Attributes `losses_30_days`, `hub_losses` (the hub's losses of the last 7 days), `minutes_7_days` (the minutes of the own losses of the last 7 days that have ended), `last_start` and `last_minutes` (the last own loss; `last_minutes` is none while it lasts); a room with several thermostats adds `thermostats`: each thermostat's entity ID → the same figures, with `losses_7_days`. The room's figures are the sums of its thermostats', its last loss their latest. |
 | `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `mould`, `holiday`, `warmup`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. `mould` (shown "Mould protection") while the mould protection raises the room to its temperature; the preset stays the one of the schedule, away or the holiday. `holiday` and `warmup` (shown "Holiday" and "Warm-up") during a holiday and its warm-up for the return; the preset is then `away` and `boost`. For a room whose `schedule` is a schedule helper (`schedule.…`), the attribute `week`: the helper's periods per weekday, `monday` to `sunday`, each a list of `"HH:MM-HH:MM"` in the order of their start (`24:00` is the end of the day; a day without periods is an empty list), read with `schedule.get_schedule` when the sensor starts, when a reload gives the room another helper, and whenever the helper writes its state (after every edit, also one that leaves its state as it was); none while the helper cannot be read (it does not exist yet, or was deleted). Home Assistant's templates cannot read a helper's week, so the dashboard's week plan reads this attribute. It changes nothing the controller does, and the recorder does not keep it. A room without a schedule, or with an `input_boolean` or binary sensor as its schedule, has no such attribute. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
 | `number.cave_away_temperature` | The setback temperature of the whole home, within what every room's thermostats accept. |
@@ -783,6 +784,39 @@ To switch it off: `switch.cave_mould_protection` off ends the protection and kee
 notifications; `mould: false` in a room's entry leaves the room out; removing the block removes
 the entities, the notifications and what was stored, and brings back "High humidity" for every
 room.
+
+## Thermostat link losses
+
+`sensor.cave_<room>_link_losses` (work package 49) counts how often each thermostat a room drives
+loses its link, so that a thermostat that keeps dropping out (a FRITZ! thermostat far from the
+FRITZ!Box, say) shows, and the owner can decide whether it needs a DECT repeater. It needs no
+configuration and sends no notification. Home Assistant's FRITZ!SmartHome integration knows no
+signal strength; it marks a thermostat `unavailable` while the box reports it not connected, and
+that is what is counted.
+
+- **A loss** begins when a thermostat goes from available to `unavailable` while Home Assistant
+  runs (not while it starts or stops) and the thermostat's integration is loaded, and ends when it
+  is available again. It counts once it has lasted 30 seconds; a shorter one is forgotten. A
+  thermostat that is unavailable at a start, or `unknown`, has no loss, so a restart counts
+  nothing.
+- **The hub's losses** are counted apart, in `hub_losses`, not in the state: when every other
+  thermostat of the same config entry (the same FRITZ!Box) went unavailable too, all within one
+  minute of each other, the box or the way to it failed, not the thermostat's radio. A thermostat
+  that was unavailable already two minutes before (an empty battery) is left out of that
+  comparison. Whether a loss is the hub's is decided one minute after its start, and until then
+  it is not counted. A thermostat alone in its config entry cannot be compared, so its losses are
+  its own; except that a thermostat that goes unavailable while its config entry is being
+  unloaded has the hub's loss: FRITZ!SmartHome reloads its entry as soon as the box stops
+  answering, so a box that restarts shows as one hub loss per thermostat. A reload by hand is over
+  within seconds and counts nothing.
+- **Kept** in `.storage/cave_heating.link_losses`, written a few seconds after a change and when
+  the integration stops, for 30 days. A loss that lasts across a restart counts once and ends when
+  its thermostat is seen available again, so its length includes the time Home Assistant was
+  stopped. A thermostat that a valid file no longer names is forgotten with its losses. The
+  counting starts with the installation: nothing from before is imported.
+
+The maintenance view lists each room's sensor (`docs/dashboard-and-notifications.md`); its history
+shows when the count rose.
 
 ## Restarts
 
