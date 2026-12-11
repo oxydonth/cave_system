@@ -234,7 +234,8 @@ class RoomTemperatureSensor(RoomEntity, SensorEntity):
     It is the room's ``temperature`` that the controller works with, the one the climate entity
     shows: the room sensor while it is fresh, otherwise the average of the thermostats' own
     readings. Rounded to tenths, as the climate entity rounds it in a home that uses °C (its
-    precision is tenths). Unknown while the room has no temperature, unavailable while the
+    precision is tenths), and shown to a tenth, Home Assistant's own display precision for a
+    temperature. Unknown while the room has no temperature, unavailable while the
     climate entity is. It is written after every evaluation, as the climate entity is, and Home
     Assistant records a state only when the number changes.
     """
@@ -243,7 +244,6 @@ class RoomTemperatureSensor(RoomEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 1
 
     def __init__(self, runtime: HeatingRuntime, room: RoomRuntime) -> None:
         """Set ``sensor.cave_<room>_temperature``."""

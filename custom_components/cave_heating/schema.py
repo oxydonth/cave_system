@@ -748,11 +748,23 @@ def _check_unique(err: _Collector, rooms: list[tuple[int, RoomConfig]]) -> None:
     inputs: dict[str, str] = {}
     # The room thermostats this file creates; none of them can be a radiator thermostat.
     room_climates = {f"climate.cave_{room.id}": room.id for _, room in rooms}
+    # The rooms' temperature sensors this file creates (concept section 5.2); none of them can be
+    # a room sensor: each shows a room's temperature, so a room reading one would read itself,
+    # or a room that reads it, in a loop that never goes stale.
+    room_temperatures = {f"sensor.cave_{room.id}_temperature": room.id for _, room in rooms}
     for index, room in rooms:
         if room.id in room_ids:
             with err.room(f'room "{room.id}" (rooms[{index}])'):
                 err.add("id", f"is already used by rooms[{room_ids[room.id]}]")
         room_ids.setdefault(room.id, index)
+        if room.temperature_sensor in room_temperatures:
+            with err.room(f'room "{room.id}" (rooms[{index}])'):
+                err.add(
+                    "temperature_sensor",
+                    f'"{room.temperature_sensor}" is the temperature sensor of room '
+                    f'"{room_temperatures[room.temperature_sensor]}" that cave_heating creates, '
+                    "not a room sensor",
+                )
         for trv_index, trv in enumerate(room.trvs):
             with err.room(f'room "{room.id}" (rooms[{index}])'):
                 if trv.entity in room_climates:

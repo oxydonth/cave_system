@@ -501,6 +501,50 @@ def test_a_room_thermostat_cannot_be_a_radiator_thermostat() -> None:
     ]
 
 
+def test_a_rooms_temperature_sensor_cannot_be_a_room_sensor() -> None:
+    """sensor.cave_<room>_temperature shows a room's temperature, which comes from the room
+    sensor: as a room sensor, of its own room or another, it would feed itself (work package 50).
+    Any other sensor, also one named like it for a room not in the file, is a room sensor."""
+    assert _errors(
+        {
+            "version": 1,
+            "rooms": [
+                _room(temperature_sensor="sensor.cave_living_room_temperature"),
+                _room(
+                    id="bath",
+                    trvs=[{"entity": "climate.b"}],
+                    temperature_sensor="sensor.cave_living_room_temperature",
+                ),
+            ],
+        }
+    ) == [
+        'Room "living_room" (rooms[0]), field "temperature_sensor": '
+        '"sensor.cave_living_room_temperature" is the temperature sensor of room "living_room" '
+        "that cave_heating creates, not a room sensor.",
+        'Room "bath" (rooms[1]), field "temperature_sensor": '
+        '"sensor.cave_living_room_temperature" is the temperature sensor of room "living_room" '
+        "that cave_heating creates, not a room sensor.",
+    ]
+    home = parse(
+        {
+            "version": 1,
+            "rooms": [
+                _room(temperature_sensor="sensor.cave_kitchen_temperature"),
+                _room(
+                    id="bath",
+                    trvs=[{"entity": "climate.b"}],
+                    temperature_sensor="sensor.cave_living_room_humidity",
+                    humidity_sensor="sensor.bath_humidity",
+                ),
+            ],
+        }
+    )
+    assert [room.temperature_sensor for room in home.rooms] == [
+        "sensor.cave_kitchen_temperature",
+        "sensor.cave_living_room_humidity",
+    ]
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
