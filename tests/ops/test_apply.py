@@ -595,7 +595,7 @@ def test_the_real_generator_turns_the_applied_copy_into_the_dashboard_home_assis
         for card in section["cards"]
         if card["type"] == "heading"
     ]
-    assert headings == ["Rooms", "Quick actions", "Home", "Office", "Warm up now"]
+    assert headings == ["At a glance", "Rooms", "Quick actions", "Home", "Office", "Warm up now"]
     # The warm-up buttons are on the room's page only.
     assert "cave_heating.boost" not in str(rooms_view)
     assert "cave_heating.boost" in str(office)
