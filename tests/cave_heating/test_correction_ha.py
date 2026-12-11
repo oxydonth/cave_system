@@ -1,0 +1,539 @@
+"""The room-sensor correction of concept section 5.13 in Home Assistant, with fake thermostats:
+what is sent, what the room shows, a change at the dial, a stale sensor, a restart, the holds,
+and a home that does not ask for it."""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+
+from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.logic import Decision, Reason
+from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
+
+SEC = timedelta(seconds=1)
+MIN = timedelta(minutes=1)
+STEP = timedelta(minutes=15)
+LIVING = "climate.cave_living_room"
+TRV = "climate.wohnzimmer_heizung"
+SENSOR = "sensor.wohnzimmer_temperature"
+
+
+def targets(trv: FakeThermostat) -> list[float]:
+    """Every target the thermostat was sent, in order."""
+    return [data["temperature"] for _name, data in trv.commands if "temperature" in data]
+
+
+def living(**fields: Any) -> dict[str, Any]:
+    """The living room with one thermostat, its room sensor and ``fields``."""
+    return room("living_room", TRV, temperature_sensor=SENSOR, **fields)
+
+
+async def begin(
+    home: FakeHome, freezer: FrozenDateTimeFactory, reading: float = 19.0, **fields: Any
+) -> FakeThermostat:
+    """The thermostat at the comfort temperature, the room sensor at ``reading``, the heating
+    started with the correction (unless ``fields`` say otherwise)."""
+    trv = await home.thermostat(TRV, target=21.0, current=22.0, min_temp=8.0, max_temp=28.0)
+    home.set(SENSOR, str(reading), unit_of_measurement="°C")
+    await home.start(config(living(**({"sensor_correction": True} | fields))))
+    await home.advance(freezer, 3 * SEC)
+    return trv
+
+
+async def steps(
+    home: FakeHome, freezer: FrozenDateTimeFactory, count: int, reading: float = 19.0
+) -> None:
+    """``count`` intervals, the room sensor reporting ``reading`` each minute."""
+    for _ in range(count * 15):
+        home.set(SENSOR, str(reading), unit_of_measurement="°C")
+        await home.advance(freezer, MIN)
+
+
+def attributes(home: FakeHome) -> dict[str, Any]:
+    return dict(home.state(LIVING).attributes)
+
+
+def diagnostics(home: FakeHome) -> dict[str, Any]:
+    """The living room's correction in the diagnostics download."""
+    result: dict[str, Any] = home.runtime().diagnostics()["rooms"]["living_room"][
+        "sensor_correction"
+    ]
+    return result
+
+
+async def test_a_home_that_does_not_ask_for_it_sends_the_room_target(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer, sensor_correction=False)
+    await steps(home, freezer, 8)
+    assert targets(trv) == []
+    assert trv.state == "heat"
+    assert "sensor_correction" not in attributes(home)
+    assert "sensor_correction_state" not in attributes(home)
+    stored = home.runtime()._serialize()["rooms"]["living_room"]
+    assert "sensor_correction" not in stored
+
+
+async def test_a_cold_room_gets_a_higher_target_sent_and_shows_its_own(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    assert targets(trv) == []
+    assert attributes(home)["sensor_correction"] == 0.0
+    await steps(home, freezer, 4)
+    assert targets(trv) == [21.5, 22.0, 22.5, 23.0]
+    shown = attributes(home)
+    # The room's own target is what the entity shows and the costs count.
+    assert shown["temperature"] == 21.0
+    assert shown["reason"] == "comfort"
+    assert shown["override_until"] is None
+    assert shown["sensor_correction"] == 2.0
+    assert shown["sensor_correction_state"] == "active"
+    assert home.state("binary_sensor.cave_living_room_problem").state == "off"
+    room_diagnostics = home.runtime().diagnostics()["rooms"]["living_room"]
+    assert room_diagnostics["sensor_correction"]["applied"] == 2.0
+    assert room_diagnostics["sensor_correction"]["offset"] == 2.0
+    # Up to its maximum, and no further.
+    await steps(home, freezer, 4)
+    assert targets(trv)[-1] == 24.0
+    assert attributes(home)["sensor_correction"] == 3.0
+
+
+async def test_the_maximum_is_the_rooms_key(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer, reading=17.0, sensor_correction_max=1.0)
+    await steps(home, freezer, 4, reading=17.0)
+    assert targets(trv) == [21.5, 22.0]
+
+
+async def test_the_corrected_target_reported_back_is_never_a_hand_change(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A slow thermostat reports each corrected target minutes later: no override arises, and
+    no command is sent twice."""
+    trv = await begin(home, freezer)
+    trv.delay = timedelta(minutes=4)
+    await steps(home, freezer, 3)
+    await home.advance(freezer, 5 * MIN)
+    assert targets(trv) == [21.5, 22.0, 22.5]
+    assert trv.target_temperature == 22.5
+    assert attributes(home)["reason"] == "comfort"
+    assert attributes(home)["override_until"] is None
+
+
+async def test_a_turned_dial_wins_and_the_correction_starts_again_after_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 3)
+    assert targets(trv)[-1] == 22.5
+    sent = len(trv.commands)
+    trv.turn_dial(22.0)
+    await home.advance(freezer, MIN)
+    shown = attributes(home)
+    assert shown["reason"] == "override"
+    assert shown["temperature"] == 22.0
+    assert shown["sensor_correction"] == 0.0
+    assert shown["sensor_correction_state"] == "hand"
+    # The thermostat keeps what was set at it, for as long as the override lasts.
+    await steps(home, freezer, 4)
+    assert len(trv.commands) == sent
+    assert trv.target_temperature == 22.0
+    assert home.runtime().rooms["living_room"].correction.offset == 0.0
+    # The override ends: the room's target again, and the correction from zero.
+    await hass.services.async_call(DOMAIN, "resume_schedule", {"entity_id": LIVING}, blocking=True)
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[sent:] == [21.0]
+    await steps(home, freezer, 2)
+    assert targets(trv)[sent:] == [21.0, 21.5, 22.0]
+
+
+async def test_a_temperature_set_in_the_app_keeps_the_correction(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": LIVING, "temperature": 22.0}, blocking=True
+    )
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 23.0
+    assert attributes(home)["sensor_correction_state"] in ("active", "holding")
+
+
+async def test_a_silent_room_sensor_holds_it_and_a_stale_one_drops_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    assert targets(trv)[-1] == 23.0
+    # Silent from now: its reading may be frozen, so after two intervals the correction holds,
+    # though the reading stays fresh (and cold) for three hours.
+    await home.advance(freezer, 35 * MIN)
+    held = targets(trv)[-1]
+    assert attributes(home)["sensor_correction_state"] == "holding"
+    assert diagnostics(home)["holding"] == "quiet"
+    await home.advance(freezer, timedelta(hours=3) - 40 * MIN)
+    assert targets(trv)[-1] == held
+    assert attributes(home)["sensor_correction_state"] == "holding"
+    # Stale: the room's target is sent at once.
+    await home.advance(freezer, 6 * MIN)
+    assert targets(trv)[-1] == 21.0
+    assert attributes(home)["sensor_correction"] == 0.0
+    assert attributes(home)["sensor_correction_state"] == "no_sensor"
+    # Back: it starts again from zero.
+    await steps(home, freezer, 2)
+    assert targets(trv)[-2:] == [21.0, 21.5]
+
+
+async def test_a_quiet_room_sensor_that_reports_again_lets_it_move(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    assert targets(trv)[-1] == 22.0
+    await home.advance(freezer, 50 * MIN)
+    assert diagnostics(home)["holding"] == "quiet"
+    held = home.runtime().rooms["living_room"].correction.offset
+    # The same reading again is a report: the correction moves at its next step.
+    await steps(home, freezer, 2)
+    assert home.runtime().rooms["living_room"].correction.offset > held
+    assert diagnostics(home)["holding"] is None
+
+
+async def test_an_unavailable_room_sensor_keeps_it_for_the_grace_then_drops_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    sent = len(trv.commands)
+    home.set(SENSOR, "unavailable")
+    await home.settle()
+    await home.advance(freezer, 3 * SEC)
+    # Within the grace nothing is sent, and the correction is held as it is.
+    await home.advance(freezer, 27 * MIN)
+    assert len(trv.commands) == sent
+    assert attributes(home)["sensor_correction"] == 1.0
+    assert attributes(home)["sensor_correction_state"] == "holding"
+    assert diagnostics(home)["holding"] == "quiet"
+    # Thirty minutes after the last fresh reading it drops to zero.
+    await home.advance(freezer, 3 * MIN)
+    assert targets(trv)[sent:] == [21.0]
+    assert attributes(home)["sensor_correction_state"] == "no_sensor"
+
+
+async def test_a_room_sensor_back_within_the_grace_goes_on(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    sent = len(trv.commands)
+    home.set(SENSOR, "unavailable")
+    await home.settle()
+    await home.advance(freezer, 20 * MIN)
+    await steps(home, freezer, 1)
+    assert len(trv.commands) > sent
+    assert targets(trv)[sent:] == [22.5]
+    assert attributes(home)["sensor_correction_state"] == "active"
+
+
+async def test_a_restart_keeps_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    stored = hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"]
+    assert stored["offset"] == 2.0
+    sent = len(trv.commands)
+    # The room sensor has not reported yet after the restart.
+    home.set(SENSOR, "unknown")
+    await home.advance(freezer, 2 * MIN)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, MIN)
+    assert len(trv.commands) == sent
+    assert attributes(home)["sensor_correction"] == 2.0
+    assert attributes(home)["sensor_correction_state"] == "holding"
+    await steps(home, freezer, 2)
+    assert targets(trv)[sent:] == [23.5]
+
+
+async def test_a_restart_after_a_long_time_starts_from_zero(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    freezer.tick(timedelta(hours=4))
+    home.set(SENSOR, "19.0", unit_of_measurement="°C")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 21.0
+    assert attributes(home)["sensor_correction"] == 0.0
+
+
+async def test_radiators_off_and_a_hold_keep_it_as_it_is(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    assert targets(trv)[-1] == 22.0
+    await hass.services.async_call(
+        "climate", "set_hvac_mode", {"entity_id": LIVING, "hvac_mode": "off"}, blocking=True
+    )
+    await steps(home, freezer, 4, reading=16.0)
+    assert attributes(home)["sensor_correction_state"] == "holding"
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    await hass.services.async_call(
+        "climate", "set_hvac_mode", {"entity_id": LIVING, "hvac_mode": "heat"}, blocking=True
+    )
+    await home.advance(freezer, 3 * SEC)
+    assert trv.commands[-1] == ("set_temperature", {"temperature": 22.0, "hvac_mode": "heat"})
+    await hass.services.async_call(
+        DOMAIN, "hold", {"entity_id": TRV, "duration": "01:00:00"}, blocking=True
+    )
+    await steps(home, freezer, 3)
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    assert home.runtime().diagnostics()["rooms"]["living_room"]["sensor_correction"]["holding"] == (
+        "thermostats"
+    )
+
+
+async def test_a_boost_and_away_keep_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    await hass.services.async_call(DOMAIN, "boost", {"entity_id": LIVING}, blocking=True)
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 26.0
+    await steps(home, freezer, 1)
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_home_mode", "option": "away"},
+        blocking=True,
+    )
+    await steps(home, freezer, 3, reading=21.0)
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    assert targets(trv)[-1] == 17.0
+
+
+async def test_a_reload_that_turns_it_off_sends_the_room_target(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    await home.reload(config(living()))
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 21.0
+    assert "sensor_correction" not in attributes(home)
+
+
+async def test_a_boost_holds_it_for_as_long_as_it_lasts(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer, boost_duration="02:00:00")
+    await steps(home, freezer, 2)
+    await hass.services.async_call(DOMAIN, "boost", {"entity_id": LIVING}, blocking=True)
+    await steps(home, freezer, 4)
+    assert targets(trv)[-1] == 26.0
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    assert diagnostics(home)["holding"] == "boost"
+
+
+async def test_away_holds_it_though_the_room_is_below_the_away_temperature(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 2)
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.cave_home_mode", "option": "away"},
+        blocking=True,
+    )
+    await steps(home, freezer, 4, reading=14.0)
+    assert targets(trv)[-1] == 17.0
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+    assert diagnostics(home)["holding"] == "away"
+
+
+@pytest.mark.parametrize(
+    ("reason", "hold"),
+    [(Reason.HOLIDAY, "holiday"), (Reason.WARMUP, "holiday"), (Reason.PREHEAT, "preheat")],
+)
+async def test_a_holiday_its_warmup_and_a_preheat_hold_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: Reason,
+    hold: str,
+) -> None:
+    """The room's decision row is the one these set; its target stays the same here, so that
+    only the row holds the correction."""
+    await begin(home, freezer)
+    await steps(home, freezer, 2)
+    runtime = home.runtime()
+    decide = runtime._decide
+
+    def decided(room_runtime: Any, now: datetime, away: bool) -> Decision:
+        return dataclasses.replace(decide(room_runtime, now, away), reason=reason)
+
+    monkeypatch.setattr(runtime, "_decide", decided)
+    await steps(home, freezer, 4)
+    assert runtime.rooms["living_room"].correction.offset == 1.0
+    assert diagnostics(home)["holding"] == hold
+
+
+async def test_shut_valves_in_a_warm_room_hold_it_until_a_thermostat_reads_below(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The thermostat reads 22.0 with 21.0 set: its valve is shut, and lowering the target
+    would wind the correction down for nothing."""
+    trv = await begin(home, freezer, reading=23.0)
+    await steps(home, freezer, 3, reading=23.0)
+    assert targets(trv) == []
+    assert diagnostics(home)["holding"] == "closed"
+    trv.report(current=21.4)
+    await steps(home, freezer, 1, reading=23.0)
+    assert targets(trv) == [20.5]
+
+
+async def test_one_thermostat_still_heating_lets_it_move_down(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    other = "climate.wohnzimmer_heizung_2"
+    trv = await home.thermostat(TRV, target=21.0, current=22.0, min_temp=8.0, max_temp=28.0)
+    second = await home.thermostat(other, target=21.0, current=21.0, min_temp=8.0, max_temp=28.0)
+    home.set(SENSOR, "23.0", unit_of_measurement="°C")
+    await home.start(
+        config(room("living_room", TRV, other, temperature_sensor=SENSOR, sensor_correction=True))
+    )
+    await home.advance(freezer, 3 * SEC)
+    await steps(home, freezer, 2, reading=23.0)
+    assert targets(trv) == [20.5]
+    assert targets(second) == [20.5]
+
+
+async def test_a_restart_during_a_dial_override_keeps_it_at_zero(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 3)
+    trv.turn_dial(22.0)
+    await home.advance(freezer, MIN)
+    assert attributes(home)["sensor_correction_state"] == "hand"
+    sent = len(trv.commands)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    stored = hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"]
+    assert stored["hand_until"] is not None
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await home.advance(freezer, MIN)
+    assert attributes(home)["sensor_correction_state"] == "hand"
+    await steps(home, freezer, 2)
+    assert len(trv.commands) == sent
+    assert trv.target_temperature == 22.0
+    assert attributes(home)["sensor_correction_state"] == "hand"
+
+
+async def test_a_temperature_set_in_the_app_after_a_turned_dial_starts_it_again(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 3)
+    trv.turn_dial(22.0)
+    await home.advance(freezer, MIN)
+    assert attributes(home)["sensor_correction_state"] == "hand"
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": LIVING, "temperature": 22.5}, blocking=True
+    )
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 22.5
+    assert attributes(home)["sensor_correction_state"] != "hand"
+    await steps(home, freezer, 2)
+    assert targets(trv)[-1] == 23.5
+
+
+async def test_a_reload_that_keeps_it_keeps_its_size(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    sent = len(trv.commands)
+    await home.reload(config(living(sensor_correction=True)))
+    assert attributes(home)["sensor_correction"] == 2.0
+    await home.advance(freezer, 3 * SEC)
+    assert len(trv.commands) == sent
+    assert attributes(home)["sensor_correction"] == 2.0
+    assert home.runtime().rooms["living_room"].correction.offset == 2.0
+
+
+async def test_a_reload_with_another_room_sensor_starts_it_from_zero(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    other = "sensor.wohnzimmer_temperature_2"
+    home.set(other, "19.0", unit_of_measurement="°C")
+    await home.reload(
+        config(room("living_room", TRV, temperature_sensor=other, sensor_correction=True))
+    )
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 21.0
+    assert home.runtime().rooms["living_room"].correction.offset == 0.0
+
+
+async def test_a_reload_with_a_smaller_maximum_cuts_it_back(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 4)
+    await home.reload(config(living(sensor_correction=True, sensor_correction_max=1.0)))
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv)[-1] == 22.0
+    assert home.runtime().rooms["living_room"].correction.offset == 1.0
+
+
+async def test_a_failing_correction_is_logged_once_and_the_heating_goes_on(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    trv = await begin(home, freezer)
+
+    def broken(*_args: Any, **_kwargs: Any) -> float:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(Correction, "update", broken)
+    await steps(home, freezer, 2)
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": LIVING, "temperature": 22.0}, blocking=True
+    )
+    await home.advance(freezer, 3 * SEC)
+    assert targets(trv) == [22.0]
+    assert caplog.text.count("The sensor correction of living_room failed") == 1

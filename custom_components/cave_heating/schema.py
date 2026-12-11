@@ -66,6 +66,8 @@ class Timing:
     # Concept section 5.9: how often the controller evaluates while a comfort start lies within
     # max_lead (P2).
     preheat_check: timedelta = timedelta(minutes=5)
+    # Concept section 5.13: how often a room's sensor correction moves.
+    sensor_correction_interval: timedelta = timedelta(minutes=15)
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +108,10 @@ class RoomConfig:
     window_reminder: bool = True
     # Concept section 5.12, M1: false leaves the room out of the mould guard.
     mould: bool = True
+    # Concept section 5.13: true corrects the target sent to the room's thermostats from its
+    # temperature_sensor, by at most sensor_correction_max either way.
+    sensor_correction: bool = False
+    sensor_correction_max: float = 3.0
 
     @property
     def takes_part(self) -> bool:
@@ -484,7 +490,11 @@ def _timing(err: _Collector, value: object) -> Timing:
                     path,
                     f"must be at least {_SUMMER_DAY_MIN.seconds} seconds, but is {_describe(raw)}",
                 )
-            elif name == "preheat_check" and duration is not None and duration < _PREHEAT_CHECK_MIN:
+            elif (
+                name in ("preheat_check", "sensor_correction_interval")
+                and duration is not None
+                and duration < _PREHEAT_CHECK_MIN
+            ):
                 err.add(
                     path,
                     f"must be at least {_PREHEAT_CHECK_MIN.seconds} seconds, but is "
@@ -519,6 +529,8 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "preheat",
     "window_reminder",
     "mould",
+    "sensor_correction",
+    "sensor_correction_max",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -712,6 +724,7 @@ def _room(
                 optional["window_reminder"] = data["window_reminder"]
         if "mould" in data:
             _room_mould(err, data, optional)
+        _room_correction(err, data, raw_trvs, optional)
         values = {**defaults, **_room_defaults(err, "", data)}
         if room_id is None or name is None or not trvs or len(trvs) != len(raw_trvs or []):
             return None
@@ -1084,6 +1097,50 @@ def _mould(err: _Collector, value: object) -> MouldConfig | None:
         elif duration is not None:
             values["high_for"] = duration
     return MouldConfig(**values)
+
+
+# Concept section 5.13: what sensor_correction_max may be, in K.
+_CORRECTION_MAX_RANGE: Final = (0.5, 5.0)
+
+
+def _room_correction(
+    err: _Collector, data: Mapping[str, Any], raw_trvs: object, optional: dict[str, Any]
+) -> None:
+    """A room's ``sensor_correction`` and ``sensor_correction_max`` (section 5.13): true needs a
+    room sensor and thermostats that take no external temperature."""
+    on = data.get("sensor_correction", False)
+    if not isinstance(on, bool):
+        err.add("sensor_correction", f"must be true or false, but is {_describe(on)}")
+        on = False
+    elif "sensor_correction" in data:
+        optional["sensor_correction"] = on
+    if on and not data.get("temperature_sensor"):
+        err.add(
+            "sensor_correction",
+            "true needs a temperature_sensor: the correction follows the room sensor's reading",
+        )
+    if on and isinstance(raw_trvs, list):
+        for index, trv in enumerate(raw_trvs):
+            if isinstance(trv, Mapping) and trv.get("external_temperature") is not None:
+                err.add(
+                    "sensor_correction",
+                    f"true is for thermostats without an input for the room's temperature, but "
+                    f"trvs[{index}] has external_temperature: that thermostat regulates on the "
+                    "room sensor already",
+                )
+    if "sensor_correction_max" not in data:
+        return
+    raw = data["sensor_correction_max"]
+    low, high = _CORRECTION_MAX_RANGE
+    if not on:
+        err.add("sensor_correction_max", "needs sensor_correction: true")
+    elif not _finite(raw) or not low <= raw <= high:
+        err.add(
+            "sensor_correction_max",
+            f"must be a temperature difference from {low:g} to {high:g} K, but is {_describe(raw)}",
+        )
+    else:
+        optional["sensor_correction_max"] = float(raw)
 
 
 def _room_mould(err: _Collector, data: Mapping[str, Any], optional: dict[str, Any]) -> None:
