@@ -1097,7 +1097,7 @@ class HeatingRuntime:
                 entities.async_remove(entity_id)
         self.preheat_sensors &= preheat_rooms
         mould_rooms = self.wanted_mould_sensors()
-        for room_id in (self.rooms.keys() | self.watched.keys()) - mould_rooms:
+        for room_id in self.rooms.keys() - mould_rooms:
             entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{room_id}_{MOULD_RISK}")
             if entity_id is not None:
                 entities.async_remove(entity_id)

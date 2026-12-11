@@ -19,6 +19,7 @@ LIST = "sensor.cave_watched_rooms"
 SWITCH = "switch.cave_mould_protection"
 HUMIDITY = "sensor.bathroom_humidity"
 ID = f"cave_humidity_{HUMIDITY}"
+BEDROOM_ID = "cave_humidity_climate.cave_bedroom"
 BATHROOM = {
     "id": "bathroom",
     "name": "Bathroom",
@@ -118,6 +119,34 @@ async def test_while_cave_heating_is_unavailable_the_entry_is_kept_for_an_hour(
     assert shown.messages == ["Bathroom: humidity is 75 %, time to air the room"]
     await advance(hass, freezer, 2)
     assert shown.messages == []
+
+
+async def test_while_cave_heating_is_unavailable_a_heated_room_follows_its_own_reading(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    """The list unavailable while the room thermostats are live (cave_heating's start or reload)
+    does not take a heated room's reading: its entry is not held as one without a reading."""
+    set_humidity(hass, "bedroom", 72)
+    await advance(hass, freezer, 1)
+    listed(hass, "unavailable")
+    await advance(hass, freezer, 1)
+    set_humidity(hass, "bedroom", 60)
+    await advance(hass, freezer, 1)
+    assert shown.messages == [], "dry again, its entry ends at once"
+    assert BEDROOM_ID in shown.removed
+
+
+async def test_while_cave_heating_is_unavailable_a_heated_room_is_not_pushed_again(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    """A heated room still humid keeps its entry past the hour's hold without a reading, neither
+    dismissed nor pushed again."""
+    set_humidity(hass, "bedroom", 72)
+    await advance(hass, freezer, 1)
+    listed(hass, "unavailable")
+    await advance(hass, freezer, 62)
+    assert shown.messages == ["Schlafzimmer: humidity is 72 %, time to air the room"]
+    assert BEDROOM_ID not in shown.removed
 
 
 async def test_a_room_no_longer_listed_ends_at_once(
