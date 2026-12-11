@@ -225,3 +225,35 @@ async def test_costs_unloaded_before_home_assistant_has_started_do_not_start_wit
     await hass.async_block_till_done(wait_background_tasks=True)
     assert held.looked_up == []
     assert problems(caplog) == []
+
+
+async def test_a_runtime_error_while_nothing_stops_ends_the_start_up_work_with_it(
+    hass: HomeAssistant,
+) -> None:
+    """Only a stop makes the start-up work swallow a ``RuntimeError`` (issue #142): while Home
+    Assistant and its recorder run, the error ends the start-up task, which raises it. The
+    look-up fails only once the test holds the task."""
+    looked_up: list[str] = []
+    entered = threading.Event()
+    released = threading.Event()
+
+    def failing(_hass: HomeAssistant, _number: int, identifier: str, *_args: Any) -> None:
+        looked_up.append(identifier)
+        entered.set()
+        released.wait(10)
+        raise RuntimeError("the look-up failed")
+
+    with patch(f"{STATISTICS}.get_last_statistics", failing):
+        try:
+            await start_costs(hass, config_data())
+            assert await hass.async_add_executor_job(entered.wait, 10)
+            [task] = [t for t in asyncio.all_tasks() if t.get_name() == f"{DOMAIN} start"]
+        finally:
+            released.set()  # no thread waits on, whatever failed
+        done, _ = await asyncio.wait([task], timeout=10)
+    assert done == {task}
+    assert not task.cancelled()
+    error = task.exception()
+    assert isinstance(error, RuntimeError)
+    assert str(error) == "the look-up failed"
+    assert looked_up == [LIVING]
