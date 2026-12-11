@@ -229,6 +229,7 @@ class CostsRuntime:
         self.form_reference: float | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribe: list[Callable[[], None]] = []
+        self._unsubscribe_started: Callable[[], None] | None = None
         self._day: date | None = None
         self._tick_lock = asyncio.Lock()
         self.weights_store: Store[dict[str, Any]] | None = None
@@ -373,24 +374,41 @@ class CostsRuntime:
                 mqtt.async_subscribe_connection_status(self.hass, self._on_mqtt_connection)
             )
         if self.hass.state is CoreState.running:
-            self.entry.async_create_background_task(
-                self.hass, self._async_started(), f"{DOMAIN} start"
-            )
+            self._start_in_background()
         else:
-            self._unsubscribe.append(
-                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._async_on_started)
+            self._unsubscribe_started = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, self._on_started
             )
 
-    async def _async_on_started(self, _event: Event) -> None:
-        await self._async_started()
+    @callback
+    def _on_started(self, _event: Event) -> None:
+        self._unsubscribe_started = None  # fired: nothing left to remove
+        self._start_in_background()
+
+    @callback
+    def _start_in_background(self) -> None:
+        """The start-up work as a background task of the entry: unloading the costs and stopping
+        Home Assistant cancel it (issue #142)."""
+        self.entry.async_create_background_task(
+            self.hass, self._async_started(), f"{DOMAIN} start"
+        )
 
     async def _async_started(self) -> None:
-        await self.async_rebuild_statistics()
-        if self.cooling is not None:
-            await self.cooling.async_sync()
-        await self._async_tick()
-        if self.radio is not None:
-            await self._async_subscribe_radio()
+        """The start-up work. It ends quietly when Home Assistant or its recorder stops
+        meanwhile (``_stopping``): what it has not done, the next start does."""
+        try:
+            await self.async_rebuild_statistics()
+            if self.cooling is not None:
+                await self.cooling.async_sync()
+            await self._async_tick()
+            if self.radio is not None:
+                await self._async_subscribe_radio()
+        except RuntimeError:
+            # A stopped recorder's executor refuses new jobs: "cannot schedule new futures after
+            # shutdown". Anything else is raised.
+            if not self._stopping():
+                raise
+            _LOGGER.debug("The start-up work ended: Home Assistant or its recorder stops")
 
     # --- the allocators by radio (work package 30) ----------------------------------------------
 
@@ -502,6 +520,9 @@ class CostsRuntime:
         self._add_finer(radiator, serial, now, decision.telegram.current)
 
     async def async_stop(self) -> None:
+        if self._unsubscribe_started is not None:
+            self._unsubscribe_started()
+            self._unsubscribe_started = None
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe.clear()
@@ -782,6 +803,18 @@ class CostsRuntime:
 
     def _recording(self) -> bool:
         return "recorder" in self.hass.config.components and self.report is not None
+
+    def _stopping(self) -> bool:
+        """Home Assistant stops, or its recorder has been asked to stop: the recorder stops at
+        Home Assistant's final write and then takes no more jobs (issue #142)."""
+        if self.hass.is_stopping:
+            return True
+        if "recorder" not in self.hass.config.components:
+            return False
+        from homeassistant.components.recorder import get_instance
+
+        # Set by the recorder's thread when it takes its stop task, before its executor stops.
+        return bool(getattr(get_instance(self.hass), "stop_requested", False))
 
     async def async_write_statistics(self, radiators: list[str], *, clear: bool = True) -> None:
         """Write a radiator's statistics anew from the ledger: cleared, then every point. A new
