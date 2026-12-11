@@ -17,7 +17,10 @@ What such a sensor does in this system:
   gives such a room is the real temperature, and with it the number to set as the thermostat's
   offset in the FRITZ!Box ([part 6](#6-set-the-fritz-thermostats-offset-with-the-sensor)). The
   FRITZ!Box sets that offset by itself only from a FRITZ!Smart Control 440, which
-  [work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact) covers.
+  [work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact) covers. Instead
+  of the offset, `sensor_correction: true` in the room's entry makes `cave_heating` correct the
+  target it sends the thermostat from the sensor by itself (concept section 5.13,
+  [work package 13](work-packages.md#wp13--room-sensor-regulation-for-fritz-thermostats)).
 - A thermostat with an input for an external temperature (a Sonoff, concept section 3.1) is fed
   from it as from any room sensor.
 
@@ -312,6 +315,16 @@ offset sends no command and starts no override (concept section 5.5). The thermo
 closer to the room's real temperature. Look again after a week, and after the heating season
 changes. The box can only do this by itself from a FRITZ!Smart Control 440 as its external sensor
 [AVM-3422]; that is [work package 19](work-packages.md#wp19--fritz-room-sensor-and-window-contact).
+
+**Or let the heating correct it, and skip this part.** With `sensor_correction: true` in the
+room's entry of `heating.yaml` (next to its `temperature_sensor`, then `./cave apply`),
+`cave_heating` raises the target it sends the thermostat until the sensor shows the room's target,
+by at most 3 K, half a degree a quarter of an hour at most (concept section 5.13). The offset by
+hand is then not needed: leave it at 0 in the FRITZ!Box, or set it back to 0, because both at once
+would correct the same difference twice. The room's dashboard still shows the target you set; the
+thermostat's display shows the corrected one. A target set at the thermostat's dial wins, and the
+correction waits until that override has ended. Without the sensor's readings the correction is
+zero, and the thermostat regulates on its own reading as before.
 
 ## 7. Wi-Fi and Bluetooth on one card
 

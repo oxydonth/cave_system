@@ -87,6 +87,18 @@
               "holiday": "Urlaub",
               "warmup": "Aufheizen"
             }
+          },
+          "sensor_correction": {
+            "name": "Sensorkorrektur"
+          },
+          "sensor_correction_state": {
+            "name": "Zustand der Sensorkorrektur",
+            "state": {
+              "active": "Aktiv",
+              "holding": "Gehalten",
+              "no_sensor": "Kein Raumsensor",
+              "hand": "Am Thermostat eingestellt"
+            }
           }
         }
       }
