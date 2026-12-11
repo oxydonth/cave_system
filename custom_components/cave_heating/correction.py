@@ -14,10 +14,13 @@ boost, away, a holiday or its warm-up, or a pre-heat is in effect, while a therm
 a command in flight or cannot be reached, while the room's target has changed within the last
 interval, while the room is already moving towards its target faster than ``SETTLING_RATE``, and
 while the room is too warm with every thermostat reading at least ``CLOSED_ABOVE`` above the
-target it has, its valve shut, as after a change to a lower target. It drops to zero at once when
-the room sensor has no fresh reading, and when a target is set at the thermostat by hand: the hand
-change wins (concept section 5.5), and the correction stays at zero until the override it became
-has ended, and then starts again from zero.
+target it has, its valve shut, as after a change to a lower target, and while the room sensor has
+not reported for ``QUIET_INTERVALS`` intervals, so that its reading may be frozen. It drops to
+zero when the room sensor's reading turns stale, ``SENSOR_GRACE`` after its last fresh reading
+when the room sensor turns unavailable (back within that time, it goes on), and at once when a
+target is set at the thermostat by hand: the hand change wins (concept section 5.5), and the
+correction stays at zero until the override it became has ended, and then starts again from
+zero.
 
 Nothing here imports Home Assistant; ``runtime.py`` calls :meth:`Correction.update` at every
 evaluation of the room and adds what it returns to the target it wants from the thermostats.
@@ -28,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Any, Final
 
@@ -43,6 +46,12 @@ CLOSED_ABOVE: Final = 0.5
 # The stored ``checked`` is renewed at least this often while the correction is followed, so
 # that the state file is not written at every step.
 REFRESH: Final = timedelta(hours=1)
+# A room sensor that has not reported for this many intervals may have a frozen reading: the
+# correction holds until it reports again, or until its reading turns stale.
+QUIET_INTERVALS: Final = 2
+# An unavailable room sensor keeps the correction held this long after its last fresh reading:
+# a short dropout of the sensor or its integration does not throw it away.
+SENSOR_GRACE: Final = timedelta(minutes=30)
 _TOLERANCE: Final = 1e-6
 
 
@@ -68,6 +77,9 @@ class Hold(StrEnum):
     ON_ITS_WAY = "on_its_way"  # moving towards its target faster than SETTLING_RATE
     CLOSED = "closed"  # too warm, and the thermostats read above their target: valves shut
     LIMIT = "limit"  # at sensor_correction_max, or at what the thermostats accept
+    # The room sensor has not reported for QUIET_INTERVALS intervals, or is unavailable for less
+    # than SENSOR_GRACE.
+    QUIET = "quiet"
     STARTING = "starting"  # the first interval, or waiting for a reading after a restart
 
 
@@ -75,6 +87,16 @@ def _snap(value: float, step: float) -> float:
     """``value`` to the nearest multiple of ``step``, halves away from zero."""
     exact = Decimal(str(value)) / Decimal(str(step))
     return float(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP) * Decimal(str(step)))
+
+
+def _within(value: float, bound: float, step: float) -> float:
+    """``value``, a multiple of ``step``, cut back towards zero to the largest multiple of
+    ``step`` that is at most ``bound`` in magnitude, if it is beyond that."""
+    if abs(value) <= bound + _TOLERANCE:
+        return value
+    most = Decimal(str(bound)) / Decimal(str(step))
+    largest = float(most.to_integral_value(rounding=ROUND_DOWN) * Decimal(str(step)))
+    return largest if value > 0 else -largest
 
 
 def _datetime(value: object) -> datetime | None:
@@ -106,6 +128,7 @@ class Correction:
     # A correction taken from the state file is kept until this time, unless a fresh reading
     # comes first: after a restart the room sensor may take a while to report.
     keep_until: datetime | None = None
+    last_fresh: datetime | None = None  # the last update with a fresh reading
 
     def give_way(self, until: datetime) -> None:
         """A target set at the thermostat became an override that lasts until ``until``."""
@@ -121,6 +144,7 @@ class Correction:
         self.last_temperature = None
         self.checked = None
         self.keep_until = None
+        self.last_fresh = None
 
     def update(
         self,
@@ -132,14 +156,18 @@ class Correction:
         hold: Hold | None,
         limits: Limits,
         closed: bool = False,
+        reported: datetime | None = None,
+        unavailable: bool = False,
     ) -> float:
         """Take the room as it is now and return what to add to its target.
 
-        ``temperature`` is the room sensor's reading while it is fresh, else None;
-        ``override_until`` the end of the room's override, if one is in effect; ``hold`` why
-        the room does not let the correction move now, if anything; ``closed`` whether the
-        thermostats read at least ``CLOSED_ABOVE`` above the target they have, so that their
-        valves are shut and a lower target would change nothing.
+        ``temperature`` is the room sensor's reading while it is fresh, else None; ``reported``
+        when the room sensor last reported; ``unavailable`` whether it is unavailable or
+        unknown, rather than silent for too long; ``override_until`` the end of the room's
+        override, if one is in effect; ``hold`` why the room does not let the correction move
+        now, if anything; ``closed`` whether the thermostats read at least ``CLOSED_ABOVE``
+        above the target they have, so that their valves are shut and a lower target would
+        change nothing.
         """
         if self.hand_until is not None:
             if override_until is not None and override_until == self.hand_until:
@@ -148,19 +176,37 @@ class Correction:
             self.hand_until = None
             self._restart()
         if temperature is None:
+            if (
+                unavailable
+                and self.keep_until is None
+                and self.last_fresh is not None
+                and self.state in (CorrectionState.ACTIVE, CorrectionState.HOLDING)
+            ):
+                self.keep_until = self.last_fresh + SENSOR_GRACE
+                self._show(Hold.QUIET)
             if self.keep_until is not None and now < self.keep_until:
-                self._show(Hold.STARTING)
+                # Kept as it is (taken from the state file, or within the grace).
                 return self.applied(target, limits)
             self._restart()
             self.state = CorrectionState.NO_SENSOR
             return 0.0
         self.keep_until = None
+        self.last_fresh = now
+        if (
+            hold is None
+            and reported is not None
+            and now - reported > QUIET_INTERVALS * self.interval
+        ):
+            hold = Hold.QUIET
         if self.due is None:
             self.due = now + self.interval
             self.last_target, self.last_temperature = target, temperature
             self._show(hold or Hold.STARTING)
         elif now >= self.due:
             self._step(now, temperature, target, hold, limits, closed=closed)
+            self.due = now + self.interval
+        elif self.due - now > self.interval:
+            # The clock was set back: the next step one interval from now, not hours later.
             self.due = now + self.interval
         return self.applied(target, limits)
 
@@ -227,7 +273,8 @@ class Correction:
         they accept."""
         if self.state in (CorrectionState.HAND, CorrectionState.NO_SENSOR):
             return 0.0
-        sent = limits.fit(target + _snap(self.offset, limits.step))
+        offset = _within(_snap(self.offset, limits.step), self.max_offset, limits.step)
+        sent = limits.fit(target + offset)
         return round(sent - target, 3)
 
     def next_deadline(self) -> datetime | None:
@@ -280,4 +327,5 @@ class Correction:
             "last_temperature": self.last_temperature,
             "checked": self.checked.isoformat() if self.checked else None,
             "keep_until": self.keep_until.isoformat() if self.keep_until else None,
+            "last_fresh": self.last_fresh.isoformat() if self.last_fresh else None,
         }

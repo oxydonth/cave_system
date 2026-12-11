@@ -317,3 +317,119 @@ def test_a_warm_room_whose_valves_are_shut_holds_it() -> None:
         closed=False,
     )
     assert correction.offset == 1.5
+
+
+def test_on_its_way_means_towards_the_target_only() -> None:
+    """A cold room that cools fast, or a warm one that warms fast, is not on its way: it moves."""
+    correction = _correction()
+    _run(correction, [19.6, 19.4, 19.2])
+    assert correction.holding is None
+    assert correction.offset == 1.0
+    correction = _correction()
+    _run(correction, [22.4, 22.6, 22.8])
+    assert correction.holding is None
+    assert correction.offset == -1.0
+
+
+def test_what_is_sent_never_exceeds_the_maximum() -> None:
+    """A maximum between two steps of the thermostats is not rounded beyond: 0.75 on a 0.5 K
+    step sends at most 0.5, 2.5 on a 1 K step at most 2, either way."""
+    correction = _correction(max_offset=0.75)
+    added = _run(correction, [17.0] * 4)
+    assert correction.offset == 0.75
+    assert added[-1] == 0.5
+    correction = _correction(max_offset=0.75)
+    added = _run(correction, [25.0] * 4)
+    assert added[-1] == -0.5
+    whole = Limits(5.0, 30.0, 1.0)
+    correction = _correction(max_offset=2.5)
+    added = _run(correction, [17.0] * 7, limits=whole)
+    assert correction.offset == 2.5
+    assert added[-1] == 2.0
+    correction = _correction(max_offset=2.5)
+    added = _run(correction, [25.0] * 7, limits=whole)
+    assert added[-1] == -2.0
+
+
+def test_a_clock_set_back_does_not_stop_it_for_hours() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 2)
+    assert correction.offset == 0.5
+    back = START - timedelta(hours=2)
+    _run(correction, [19.0] * 3, start=back)
+    assert correction.due == back + STEP * 3
+    assert correction.offset == 1.5
+
+
+def test_a_room_sensor_quiet_for_two_intervals_holds_it() -> None:
+    """Its reading may be frozen: the correction holds while it stays fresh."""
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    assert correction.offset == 1.0
+
+    def update(index: int, reported: datetime) -> None:
+        correction.update(
+            START + STEP * index,
+            temperature=19.0,
+            target=21.0,
+            override_until=None,
+            hold=None,
+            limits=FRITZ,
+            reported=reported,
+        )
+
+    # Reported two intervals ago: it moves; longer ago: it holds.
+    update(3, START + STEP)
+    assert correction.offset == 1.5
+    update(4, START + STEP * 2 - timedelta(seconds=1))
+    assert correction.holding is Hold.QUIET
+    assert correction.state is CorrectionState.HOLDING
+    assert correction.offset == 1.5
+    update(5, START + STEP * 5)
+    assert correction.holding is None
+    assert correction.offset == 2.0
+
+
+def _gone(correction: Correction, now: datetime, *, unavailable: bool) -> float:
+    return correction.update(
+        now,
+        temperature=None,
+        target=21.0,
+        override_until=None,
+        hold=None,
+        limits=FRITZ,
+        unavailable=unavailable,
+    )
+
+
+def test_an_unavailable_room_sensor_keeps_it_for_half_an_hour() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    last = START + STEP * 2
+    # Unavailable: kept, not moved, for 30 minutes after the last fresh reading.
+    assert _gone(correction, last + timedelta(minutes=1), unavailable=True) == 1.0
+    assert correction.holding is Hold.QUIET
+    assert correction.next_deadline() == last + timedelta(minutes=30)
+    assert _gone(correction, last + timedelta(minutes=29), unavailable=True) == 1.0
+    assert correction.offset == 1.0
+    assert _gone(correction, last + timedelta(minutes=30), unavailable=True) == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR
+    assert correction.offset == 0.0
+
+
+def test_a_room_sensor_back_within_the_grace_goes_on() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    last = START + STEP * 2
+    _gone(correction, last + timedelta(minutes=10), unavailable=True)
+    added = _run(correction, [19.0], start=last + timedelta(minutes=20))
+    assert added == [1.5]
+    assert correction.state is CorrectionState.ACTIVE
+    assert correction.next_deadline() == last + timedelta(minutes=35)
+
+
+def test_a_stale_room_sensor_has_no_grace() -> None:
+    correction = _correction()
+    _run(correction, [19.0] * 3)
+    assert _gone(correction, START + STEP * 2 + timedelta(minutes=1), unavailable=False) == 0.0
+    assert correction.state is CorrectionState.NO_SENSOR

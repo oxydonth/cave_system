@@ -367,6 +367,7 @@ class RoomRuntime:
     # ``sensor_correction: true``, and what it added to the target sent at the last evaluation.
     correction: Correction | None = None
     correction_applied: float = 0.0
+    correction_failed: bool = False  # the last update failed, and was logged
 
     @property
     def thermostats(self) -> Mapping[str, ThermostatConfig]:
@@ -1875,20 +1876,36 @@ class HeatingRuntime:
     def _correct(
         self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
     ) -> float:
-        """What the room's sensor correction adds to the target sent to its thermostats."""
+        """What the room's sensor correction adds to the target sent to its thermostats.
+
+        A failure is logged once and adds nothing: the room's heating goes on without it."""
         correction = room.correction
         if correction is None:
             return 0.0
-        hand = room.state.hand
-        return correction.update(
-            now,
-            temperature=sensor,
-            target=decision.target,
-            override_until=hand.until if isinstance(hand, Override) else None,
-            hold=self._correction_hold(room, decision, now),
-            limits=room.limits,
-            closed=self._valves_closed(room),
-        )
+        try:
+            hand = room.state.hand
+            entity = room.config.temperature_sensor
+            state = self.hass.states.get(entity) if entity else None
+            applied = correction.update(
+                now,
+                temperature=sensor,
+                target=decision.target,
+                override_until=hand.until if isinstance(hand, Override) else None,
+                hold=self._correction_hold(room, decision, now),
+                limits=room.limits,
+                closed=self._valves_closed(room),
+                reported=self._sensor_last_report(entity)
+                if entity and sensor is not None
+                else None,
+                unavailable=state is None or state.state in UNAVAILABLE_STATES,
+            )
+        except Exception:  # the correction must not stop the heating
+            if not room.correction_failed:
+                _LOGGER.exception("The sensor correction of %s failed", room.config.id)
+            room.correction_failed = True
+            return 0.0
+        room.correction_failed = False
+        return applied
 
     @staticmethod
     def _valves_closed(room: RoomRuntime) -> bool:

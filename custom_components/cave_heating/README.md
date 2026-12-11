@@ -844,14 +844,22 @@ section 5.13):
   count, and its presets are unchanged. Its attributes `sensor_correction` (the K added now) and
   `sensor_correction_state` say what the correction does: `active` (it follows the sensor),
   `holding` (kept, not moving: the radiators are off, a boost, away, a holiday, its warm-up or a
-  pre-heat, a command in flight or a held thermostat, the target just changed, the room on its way
-  to its target, or the room too warm with the valves shut), `no_sensor` (zero: no fresh reading)
-  or `hand` (zero: a target set at the thermostat). The diagnostics show its whole state.
+  pre-heat, a command in flight or a thermostat held or one that cannot be reached, the target just
+  changed, the room on its way to its target, the room too warm with the valves shut, or the room
+  sensor quiet for two intervals or unavailable for less than 30 minutes), `no_sensor` (zero: no
+  fresh reading) or `hand` (zero: a target set at the thermostat). The state and the reason for a
+  hold are those of the last step, which comes every interval; the diagnostics show its whole
+  state, with the reason under `holding`.
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
   thermostat, and the correction is zero until the override ends; then it starts from zero. A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
-- Without a fresh reading of the room sensor (unavailable, or silent for `sensor_stale`) the
-  correction is zero at once, and the thermostat regulates on its own reading as without it.
+- A room sensor that has not reported for two intervals may have a frozen reading: the
+  correction holds until it reports again. Once its reading is stale (silent for `sensor_stale`)
+  the correction is zero at once, and the thermostat regulates on its own reading as without it.
+  A room sensor that turns unavailable or unknown keeps the correction held for 30 minutes after
+  its last fresh reading, then it is zero; back within that time, it goes on.
+- A kept correction is sent with the target also during a boost, away or a holiday, which keeps
+  the room nearer the lower target on the room sensor, at the cost of a little energy.
 - The corrected target a thermostat reports back is what was sent: it is never taken for a turned
   dial.
 - Not with the FRITZ!Box's automatic offset from a FRITZ!Smart Control 440, nor with an offset set

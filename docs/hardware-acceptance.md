@@ -901,11 +901,20 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
 - [ ] **A turned dial.** Turn the dial by a degree: the room's reason becomes `override` with the
   dial's value, `sensor_correction_state` `hand`, and the thermostat keeps what you set; after
   **Resume schedule** the correction starts again from 0.
-- [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable, the thermostat
-  is sent the room's own target, and `sensor_correction_state` is `no_sensor`.
+- [ ] **The sensor gone.** Take the sensor's battery out: once it is unavailable,
+  `sensor_correction_state` is `holding` for up to 30 minutes after its last reading, then the
+  thermostat is sent the room's own target, and `sensor_correction_state` is `no_sensor`.
+- [ ] **The morning after the boiler's night.** If the boiler lowers its water at night, read
+  `sensor_correction` at the end of the night and the room's temperature in the first two hours of
+  comfort: a correction that climbed to its maximum overnight while no heat came may make the room
+  overshoot its target in the morning.
+- [ ] **Slow hunting.** Over a day at comfort, whether the room swings slowly by about half a
+  degree around its target, the correction moving up and down by one step: within 0.2 K the room
+  counts as there, while the thermostat moves in 0.5 K steps.
 - Result: hours to within 0.3 K ______ ; above the target on the way ______ K ; targets received
   in the day ______ ; correction at rest ______ K ; display shows ______ ; dial: override and hand:
-  yes / no ; sensor gone: room's target sent: yes / no.
+  yes / no ; sensor gone: room's target sent: yes / no ; morning overshoot ______ K ; slow
+  hunting: yes / no.
 - **Do with it.** A room that does not reach its target with `sensor_correction` at 3.0 needs a
   larger `sensor_correction_max` (up to 5). A room that swings around its target by more than half
   a degree for hours, or targets sent more often than the rule allows, is a defect to report with

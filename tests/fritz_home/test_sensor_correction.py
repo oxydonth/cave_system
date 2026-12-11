@@ -127,7 +127,8 @@ async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(
 ) -> None:
     """A target set at the thermostat becomes the room's override and stays at the thermostat:
     the correction is zero while it lasts. After the override, the correction starts from zero
-    again; with the 440 gone, the box is sent the room's target at once."""
+    again; with the 440 gone, the box is sent the room's target 30 minutes after its last
+    reading."""
     await start(home, tmp_path, sensor_correction=True)
     await readings(home, 3)
     corrected = home.device_target(LIVING)
@@ -153,6 +154,10 @@ async def test_a_turned_dial_wins_and_the_room_sensor_gone_drops_it(
     home.mark_sent()
     await home.device(lambda: home.sim.home.set_online(LIVING_SENSOR, False))
     await home.advance(2 * MIN)
+    # Unavailable: kept for 30 minutes after its last fresh reading, then the room's target.
+    assert targets(home) == []
+    assert home.state(LIVING.climate).attributes["sensor_correction_state"] == "holding"
+    await home.advance(30 * MIN)
     assert targets(home) == [COMFORT]
     assert home.state(LIVING.climate).attributes["sensor_correction_state"] == "no_sensor"
     await home.advance(1 * HOUR)
