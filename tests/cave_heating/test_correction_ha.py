@@ -79,6 +79,7 @@ async def test_a_home_that_does_not_ask_for_it_sends_the_room_target(
     assert "sensor_correction_state" not in attributes(home)
     stored = home.runtime()._serialize()["rooms"]["living_room"]
     assert "sensor_correction" not in stored
+    assert home.runtime().diagnostics()["rooms"]["living_room"]["sensor_correction"] is None
 
 
 async def test_a_cold_room_gets_a_higher_target_sent_and_shows_its_own(
