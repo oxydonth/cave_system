@@ -3,11 +3,13 @@ and the stored form."""
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any
 
 import pytest
 
+from custom_components.cave_heating.driver import round_target
 from custom_components.cave_heating.limits import (
     DEFAULT_LIMITS,
     Combined,
@@ -18,6 +20,7 @@ from custom_components.cave_heating.limits import (
     ranges_from_dict,
     ranges_to_dict,
 )
+from custom_components.cave_heating.logic import plausible, restored
 
 
 @pytest.mark.parametrize(
@@ -73,6 +76,63 @@ def test_ranges_without_a_common_temperature_give_the_widest_and_a_conflict() ->
 )
 def test_fit_rounds_half_up_then_clamps(value: float, fitted: float) -> None:
     assert Limits(8.0, 28.0, 0.5).fit(value) == fitted
+
+
+@pytest.mark.parametrize(
+    ("value", "fitted"),
+    [(1e30, 28.0), (1e15, 28.0), (-1e30, 8.0), (1e300, 28.0), (math.inf, 28.0), (-math.inf, 8.0)],
+)
+def test_fit_takes_any_value_however_large(value: float, fitted: float) -> None:
+    """Issue #133: clamped before it is rounded, a value too large to round fits to an end."""
+    assert Limits(8.0, 28.0, 0.5).fit(value) == fitted
+
+
+@pytest.mark.parametrize(
+    ("value", "rounded"), [(40.0, 30.2), (1e30, 30.2), (30.1, 30.0), (-1e30, 4.8), (4.9, 5.0)]
+)
+def test_round_target_beyond_ends_off_the_grid_is_as_before(value: float, rounded: float) -> None:
+    """A thermostat's own range need not lie on its step's grid: a value beyond 30.2 °C is still
+    clamped to 30.2 (not first to 30.2 and then rounded down to 30), as before issue #133."""
+    assert round_target(value, 0.5, 4.8, 30.2) == rounded
+
+
+def test_round_target_refuses_not_a_number() -> None:
+    with pytest.raises(ValueError, match="not a number"):
+        round_target(math.nan, 0.5, 8.0, 28.0)
+
+
+@pytest.mark.parametrize(
+    ("value", "taken"),
+    [
+        (21.5, 21.5),
+        (21, 21.0),
+        (-50.0, -50.0),
+        (100.0, 100.0),
+        (-50.01, None),
+        (100.01, None),
+        (1e30, None),
+        (10**400, None),  # an integer JSON can hold and no float can
+        (math.nan, None),
+        (math.inf, None),
+        ("21.5", None),
+        ("inf", None),
+        (True, None),
+        (None, None),
+    ],
+    ids=repr,
+)
+def test_a_plausible_stored_temperature(value: Any, taken: float | None) -> None:
+    assert plausible(value) == taken
+
+
+def test_a_restored_temperature_warns_only_for_damage(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        assert restored(None, "the away temperature") is None
+        assert restored(35.0, "the away temperature") == 35.0
+        assert caplog.records == []
+        assert restored(1e30, "the away temperature") is None
+    assert len(caplog.records) == 1
+    assert "the away temperature" in caplog.records[0].getMessage()
 
 
 @pytest.mark.parametrize(

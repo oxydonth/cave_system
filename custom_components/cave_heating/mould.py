@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
+from .logic import restored
 from .window_reminder import Button, Message
 
 TITLE: Final = "Mould risk"
@@ -333,14 +334,10 @@ class MouldGuard:
         if isinstance(data.get("switch"), bool):
             self.switch_on = data["switch"]
         # Kept as stored; fitted to what the thermostats accept once they have reported (work
-        # package 48).
-        temperature = data.get("temperature")
-        if (
-            not isinstance(temperature, bool)
-            and isinstance(temperature, int | float)
-            and math.isfinite(temperature)
-        ):
-            self.protection_temperature = float(temperature)
+        # package 48). Outside -50 to 100 °C the default stays (issue #133).
+        temperature = restored(data.get("temperature"), "the mould protection temperature")
+        if temperature is not None:
+            self.protection_temperature = temperature
         rooms = data.get("rooms")
         for room_id, raw in (rooms if isinstance(rooms, Mapping) else {}).items():
             room = self.rooms.get(room_id)

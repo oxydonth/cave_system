@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
@@ -731,4 +733,160 @@ async def test_a_failure_working_out_the_ranges_stops_no_room(
     await home.advance(freezer, 3 * SEC)
     assert last_target(trv) == 23.0
     assert limits(home, "climate.cave_bathroom") == (8.0, 28.0, 0.5)
+    assert "Working out what the thermostats accept failed" in caplog.text
+
+
+# --- Issue #133: a damaged state file never stops the setup --------------------------------------
+
+DAMAGED: list[Any] = [1e30, 1e15, -1e30, math.nan, math.inf, "inf", "warm"]
+UNTIL = "2099-01-01T00:00:00+00:00"
+
+
+def damaged_file(setting: str, value: Any) -> dict[str, Any]:
+    """A state file holding ``value`` for one setting of the room ``attic``, as only a file edited
+    by hand can."""
+    rooms: dict[str, Any] = {"attic": {}}
+    data: dict[str, Any] = {"rooms": rooms}
+    if setting in ("comfort", "eco"):
+        rooms["attic"][f"{setting}_temperature"] = value
+    elif setting == "boost":
+        rooms["attic"]["hand"] = {"kind": "boost", "temperature": value, "until": UNTIL}
+    elif setting == "away":
+        data["home"] = {"mode": "auto", "away_temperature": value}
+    elif setting in ("holiday", "warmup"):
+        data["holiday"] = {"temperature" if setting == "holiday" else "warmup_temperature": value}
+    else:
+        data["mould"] = {"temperature": value}
+    return data
+
+
+# The setting, the entity that shows it, its default and the name the warning gives it.
+RESTORES = [
+    ("comfort", "number.cave_attic_comfort_temperature", 21.0, "room attic: comfort"),
+    ("eco", "number.cave_attic_eco_temperature", 17.5, "room attic: eco"),
+    ("away", AWAY, 16.0, "the away temperature"),
+    ("holiday", "number.cave_holiday_temperature", 8.0, "the holiday temperature"),
+    ("warmup", "number.cave_holiday_warmup_temperature", 26.0, "the holiday's warm-up"),
+    ("mould", "number.cave_mould_protection_temperature", 16.0, "the mould protection"),
+    ("boost", "climate.cave_attic", 25.0, "room attic: the boost"),
+]
+
+
+async def start_wide_attic(home: FakeHome) -> Any:
+    """A 4 to 35 °C room with the holiday and the mould guard, so that every setting exists."""
+    await wide(home, "climate.a")
+    home.set("sensor.t", "19.0", unit_of_measurement="°C")
+    home.set("sensor.h", "50", unit_of_measurement="%")
+    return await home.start(
+        config(
+            room("attic", "climate.a", temperature_sensor="sensor.t", humidity_sensor="sensor.h"),
+            holiday={},
+            mould={},
+        )
+    )
+
+
+def shown(home: FakeHome, entity_id: str) -> float:
+    if entity_id.startswith("climate."):
+        return float(home.state(entity_id).attributes["temperature"])
+    return float(home.state(entity_id).state)
+
+
+def state_file_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "The state file holds" in record.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("value", DAMAGED, ids=repr)
+@pytest.mark.parametrize(("setting", "entity_id", "default", "name"), RESTORES, ids=str)
+async def test_a_damaged_stored_temperature_takes_the_default_and_says_so(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    setting: str,
+    entity_id: str,
+    default: float,
+    name: str,
+    value: Any,
+) -> None:
+    """Outside -50 to 100 °C, not a number or a string: the setup succeeds, the setting is its
+    default (1e15 is not clamped to 35), and one warning names it. A boost keeps running at the
+    room's boost temperature."""
+    hass_storage[STORAGE_KEY] = state_file(damaged_file(setting, value))
+    with caplog.at_level(logging.WARNING):
+        entry = await start_wide_attic(home)
+        await home.settle()
+    assert entry.state is ConfigEntryState.LOADED
+    assert shown(home, entity_id) == default
+    if setting == "boost":
+        assert home.state("climate.cave_attic").attributes["preset_mode"] == "boost"
+    warnings = state_file_warnings(caplog)
+    assert len(warnings) == 1, warnings
+    assert name in warnings[0]
+
+
+@pytest.mark.parametrize(("setting", "entity_id", "default", "name"), RESTORES, ids=str)
+@pytest.mark.parametrize("value", [-50.0, 100.0], ids=repr)
+async def test_a_stored_temperature_at_the_windows_ends_is_taken(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    setting: str,
+    entity_id: str,
+    default: float,
+    name: str,
+    value: float,
+) -> None:
+    """-50 and 100 °C lie within the window: taken without a warning, and then fitted to the
+    thermostat's 4 to 35 °C as the rules of work package 48 say."""
+    hass_storage[STORAGE_KEY] = state_file(damaged_file(setting, value))
+    with caplog.at_level(logging.WARNING):
+        await start_wide_attic(home)
+        await home.settle()
+    assert shown(home, entity_id) == (4.0 if value < 0 else 35.0)
+    assert state_file_warnings(caplog) == []
+
+
+async def test_a_damaged_override_is_dropped(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An override has no default: one with a target of 1e30 °C is dropped, as one that cannot
+    be read is, with a warning, and the room follows its schedule."""
+    hand = {"kind": "override", "target": 1e30, "until": UNTIL}
+    hass_storage[STORAGE_KEY] = state_file({"rooms": {"attic": {"hand": hand}}})
+    with caplog.at_level(logging.WARNING):
+        entry = await start_wide_attic(home)
+        await home.settle()
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_attic").attributes["reason"] != "override"
+    warnings = state_file_warnings(caplog)
+    assert len(warnings) == 1, warnings
+    assert "room attic: the override" in warnings[0]
+
+
+async def test_a_failure_working_out_the_ranges_stops_no_setup(
+    hass: HomeAssistant,
+    home: FakeHome,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The ranges worked out when the file is applied are guarded as those of every evaluation:
+    the failure is logged, and the entry loads with the room's entities."""
+
+    def broken(_ranges: Any) -> Any:
+        raise RuntimeError("broken")
+
+    await fritz(home, "climate.bath_trv")
+    monkeypatch.setattr("custom_components.cave_heating.runtime.combine", broken)
+    entry = await home.start(config(room("bathroom", "climate.bath_trv")))
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_bathroom").state == "heat"
     assert "Working out what the thermostats accept failed" in caplog.text

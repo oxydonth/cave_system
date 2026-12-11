@@ -8,9 +8,11 @@ and a stored target outside becomes the nearest accepted one.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
@@ -160,6 +162,64 @@ def test_without_a_report_a_stored_target_is_not_fitted() -> None:
     logic.unit_report(1.0, UnitReport(mode="off", min_temp=16.0, max_temp=30.0, step=1.0))
     assert logic.fit_target() == (31.0, 30.0)
     assert logic.target == 30.0
+
+
+DAMAGED: list[Any] = [1e30, 1e15, -1e30, math.nan, math.inf, "inf", "warm"]
+
+
+@pytest.mark.parametrize("value", DAMAGED, ids=repr)
+async def test_a_damaged_stored_target_takes_the_default_and_says_so(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    value: Any,
+) -> None:
+    """Issue #133: a target outside -50 to 100 °C, not a number or a string, which only a file
+    edited by hand holds: the setup succeeds, the room's target is the configured one (1e15 is
+    not clamped to 30), and one warning names the setting."""
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"rooms": {"bedroom": {"target": value, "unit_range": [16.0, 30.0, 1.0]}}},
+    }
+    with caplog.at_level(logging.WARNING):
+        await cooling.async_start(with_target(24.0))
+        await cooling.advance(10 * 60)
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert target(hass) == 24.0
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "The state file holds" in record.getMessage()
+    ]
+    assert len(warnings) == 1, warnings
+    assert "room bedroom: the cooling target" in warnings[0]
+
+
+@pytest.mark.parametrize(("value", "kept"), [(-50.0, 16.0), (100.0, 30.0), (31.0, 30.0)])
+def test_a_stored_target_within_the_window_is_read(value: float, kept: float) -> None:
+    """Within -50 to 100 °C a stored target is read as it is, and fitted to the unit's range
+    once it has reported, as before issue #133."""
+    stored = Stored.from_dict({"target": value})
+    assert stored.target == value
+    logic = RoomLogic(RoomConfig(id="bedroom", name="Schlafzimmer", unit=UNIT), stored)
+    logic.unit_report(1.0, UnitReport(mode="off", min_temp=16.0, max_temp=30.0, step=1.0))
+    assert logic.fit_target() == (value, kept)
+
+
+@pytest.mark.parametrize(
+    ("value", "fitted"),
+    [(1e30, 30.0), (1e300, 30.0), (-1e30, 16.0), (math.inf, 30.0), (-math.inf, 16.0)],
+)
+def test_fit_takes_any_value_however_large(value: float, fitted: float) -> None:
+    assert TargetRange(16.0, 30.0, 0.5).fit(value) == fitted
+
+
+def test_fit_refuses_not_a_number() -> None:
+    with pytest.raises(ValueError, match="not a number"):
+        TargetRange(16.0, 30.0, 0.5).fit(math.nan)
 
 
 @pytest.mark.parametrize(
