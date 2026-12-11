@@ -50,6 +50,9 @@
       }
     },
     "sensor": {
+      "watched_rooms": {
+        "default": "mdi:home-thermometer-outline"
+      },
       "holiday": {
         "default": "mdi:bag-suitcase",
         "state": {

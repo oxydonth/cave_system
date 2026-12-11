@@ -146,6 +146,14 @@
       }
     },
     "sensor": {
+      "watched_rooms": {
+        "name": "Rooms without a thermostat",
+        "state_attributes": {
+          "rooms": {
+            "name": "Rooms"
+          }
+        }
+      },
       "outdoor_temperature": {
         "name": "Outdoor temperature",
         "state_attributes": {

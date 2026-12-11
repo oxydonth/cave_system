@@ -57,6 +57,7 @@ from .const import (
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
     STORAGE_SAVE_DELAY_SECONDS,
+    WATCHED_DEVICE_PREFIX,
 )
 from .correction import CLOSED_ABOVE, Correction, Hold
 from .driver import (
@@ -127,7 +128,15 @@ from .logic import (
 )
 from .mould import MouldGuard, assess
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
-from .schema import ConfigError, HeatingConfig, RoomConfig, ThermostatConfig, Timing, load_file
+from .schema import (
+    ConfigError,
+    HeatingConfig,
+    RoomConfig,
+    ThermostatConfig,
+    Timing,
+    WatchedRoomConfig,
+    load_file,
+)
 from .summer import (
     DayClock,
     DayMeans,
@@ -190,6 +199,9 @@ MOULD: Final = "mould"
 MOULD_RISK: Final = "mould_risk"
 MOULD_PROTECTION: Final = "mould_protection"
 MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
+# Concept section 5.2: the home's ``sensor.cave_watched_rooms``, while ``watched_rooms``
+# lists a room without a thermostat (work package 51).
+WATCHED_ROOMS: Final = "watched_rooms"
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
@@ -198,6 +210,7 @@ HOME_EXTRA_DOMAINS: Final = {
     WINDOW_REMINDER: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
+    WATCHED_ROOMS: "sensor",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -433,6 +446,9 @@ class HeatingRuntime:
         self.presence = PresenceReadings(Timing().presence_unavailable_grace)
         self.presence.restore(home.get("presence"), now)
         self.rooms: dict[str, RoomRuntime] = {}
+        # The rooms without a thermostat (``watched_rooms``): never heated, only watched by
+        # the mould guard; the notification package reads their humidity sensors itself.
+        self.watched: dict[str, WatchedRoomConfig] = {}
         self.drivers: dict[str, ThermostatDriver] = {}
         self._roles: dict[str, list[Callable[[State | None, datetime], None]]] = {}
         # Room sensor -> the other entities of its device, as last looked up.
@@ -696,6 +712,7 @@ class HeatingRuntime:
             self.away_temperature = config.away_temperature
         self.config = config
         self.loaded = True
+        self.watched = {room.id: room for room in config.watched_rooms}
         self.away.delay = config.away_delay
         self.presence.grace = config.timing.presence_unavailable_grace
         timing = config.timing
@@ -963,11 +980,14 @@ class HeatingRuntime:
             self._mould_stored = None
             return
         rooms = {room.id: room.name for room in config.rooms if room.mould_guarded}
+        # The watched rooms take part as the heated ones, without the protection (M1, M9).
+        unheated = {room.id for room in config.watched_rooms if room.mould_guarded}
+        rooms |= {room.id: room.name for room in config.watched_rooms if room.id in unheated}
         hold = config.timing.sensor_stale
         if guard is not None:
-            guard.configure(config.mould, rooms, hold)
+            guard.configure(config.mould, rooms, hold, unheated)
             return
-        guard = MouldGuard(config.mould, rooms, hold)
+        guard = MouldGuard(config.mould, rooms, hold, unheated)
         if self._mould_stored is not None:
             guard.restore(self._mould_stored)
             self._mould_stored = None
@@ -977,7 +997,11 @@ class HeatingRuntime:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
         if self.mould is None:
             return set()
-        return {room_id for room_id in self.mould.rooms if room_id in self.rooms}
+        return {
+            room_id
+            for room_id in self.mould.rooms
+            if room_id in self.rooms or room_id in self.watched
+        }
 
     @callback
     def register_mould_adder(self, adder: Callable[[set[str]], None]) -> None:
@@ -1021,6 +1045,8 @@ class HeatingRuntime:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
             wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
+        if self.config.watched_rooms:
+            wanted.add(WATCHED_ROOMS)
         return wanted
 
     @callback
@@ -1071,13 +1097,18 @@ class HeatingRuntime:
                 entities.async_remove(entity_id)
         self.preheat_sensors &= preheat_rooms
         mould_rooms = self.wanted_mould_sensors()
-        for room_id in self.rooms.keys() - mould_rooms:
+        for room_id in (self.rooms.keys() | self.watched.keys()) - mould_rooms:
             entity_id = entities.async_get_entity_id("sensor", DOMAIN, f"{room_id}_{MOULD_RISK}")
             if entity_id is not None:
                 entities.async_remove(entity_id)
         self.mould_sensors &= mould_rooms
         registry = dr.async_get(self.hass)
-        wanted = {f"{ROOM_DEVICE_PREFIX}{room_id}": room for room_id, room in self.rooms.items()}
+        wanted: dict[str, RoomConfig | WatchedRoomConfig] = {
+            f"{ROOM_DEVICE_PREFIX}{room_id}": room.config for room_id, room in self.rooms.items()
+        }
+        wanted |= {
+            f"{WATCHED_DEVICE_PREFIX}{room_id}": room for room_id, room in self.watched.items()
+        }
         for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
             identifiers = {value for domain, value in device.identifiers if domain == DOMAIN}
             if HOME_DEVICE_ID in identifiers:
@@ -1085,8 +1116,8 @@ class HeatingRuntime:
             matching = [wanted[key] for key in identifiers if key in wanted]
             if not matching:
                 registry.async_remove_device(device.id)
-            elif device.name != matching[0].config.name:
-                registry.async_update_device(device.id, name=matching[0].config.name)
+            elif device.name != matching[0].name:
+                registry.async_update_device(device.id, name=matching[0].name)
 
     @callback
     def register_room_adder(self, adder: Callable[[list[RoomRuntime]], None]) -> None:
@@ -1266,6 +1297,9 @@ class HeatingRuntime:
                 add(window, lambda _state, _now: None)
             if room.config.schedule:
                 add(room.config.schedule, self._schedule_role(room))
+        for sensor in self._watched_sensors():
+            # Read by the mould guard in each evaluation; a change is a reason to evaluate.
+            add(sensor, lambda _state, _now: None)
         if self.window_reminder is not None:
             for source in self.window_reminder.rooms.values():
                 for entity_id in (*source.contacts, *source.detection):
@@ -1291,6 +1325,8 @@ class HeatingRuntime:
                 for room_id, room in self.rooms.items()
                 if room_id in self.mould.rooms and room.config.humidity_sensor
             }
+        # A watched room's sensors, judged as a room sensor is (M2).
+        sensors |= self._watched_sensors()
         self._sensor_devices = {
             sensor: {entry.entity_id for entry in self._device_entries(sensor)}
             for sensor in sensors
@@ -1796,6 +1832,8 @@ class HeatingRuntime:
                 room.error = str(err) or type(err).__name__
             else:
                 room.error = None
+        for watched in self.watched.values():
+            self._observe_watched(watched, now)
         try:
             self._step_insights(now)
         except Exception:  # the insights must not stop the heating
@@ -1829,7 +1867,7 @@ class HeatingRuntime:
         ]
         room.temperature, room.sensor_fresh = room_temperature(sensor, readings)
         # The mould guard's reading before the decision: row 4a depends on it (5.12, M9).
-        self._observe_mould(room, sensor, now)
+        self._observe_mould(room.config.id, room.config.humidity_sensor, sensor, now)
         decision = self._decide(room, now, away)
         if room.settle is not None and now >= room.settle.due:
             self._finish_settle(room, decision, now, away)
@@ -2355,18 +2393,39 @@ class HeatingRuntime:
         if self.mould is not None:
             self.mould.started(now)
 
-    def _observe_mould(self, room: RoomRuntime, sensor: float | None, now: datetime) -> None:
+    def _watched_sensors(self) -> set[str]:
+        """The sensors of the watched rooms the mould guard covers (work package 51)."""
+        if self.mould is None:
+            return set()
+        return {
+            sensor
+            for room in self.watched.values()
+            if room.id in self.mould.rooms
+            for sensor in (room.temperature_sensor, room.humidity_sensor)
+            if sensor is not None
+        }
+
+    def _observe_watched(self, room: WatchedRoomConfig, now: datetime) -> None:
+        """A watched room's readings for the mould guard; nothing of it is heated (M2)."""
+        if self.mould is None or room.id not in self.mould.rooms:
+            return
+        try:
+            temperature = self._fresh_reading(room.temperature_sensor, now)
+        except Exception:  # the guard must not stop the heating
+            _LOGGER.exception("The mould guard failed for room %s", room.id)
+            return
+        self._observe_mould(room.id, room.humidity_sensor, temperature, now)
+
+    def _observe_mould(
+        self, room_id: str, humidity_sensor: str | None, sensor: float | None, now: datetime
+    ) -> None:
         """Give the guard the room's fresh readings (M2, M3). Nothing is read before Home
         Assistant has finished starting; meanwhile the level kept holds (M9, M12)."""
         guard = self.mould
-        if guard is None or not self._started or room.config.id not in guard.rooms:
+        if guard is None or not self._started or room_id not in guard.rooms:
             return
         try:
-            humidity = (
-                self._fresh_reading(room.config.humidity_sensor, now)
-                if room.config.humidity_sensor
-                else None
-            )
+            humidity = self._fresh_reading(humidity_sensor, now) if humidity_sensor else None
             outdoor = self.outdoor if self.config.outdoor_temperature is not None else None
             risk = assess(
                 sensor,
@@ -2375,9 +2434,9 @@ class HeatingRuntime:
                 month=dt_util.as_local(now).month,
                 factor=guard.config.surface_factor,
             )
-            guard.observe(room.config.id, risk, now)
+            guard.observe(room_id, risk, now)
         except Exception:  # the guard must not stop the room
-            _LOGGER.exception("The mould guard failed for room %s", room.config.id)
+            _LOGGER.exception("The mould guard failed for room %s", room_id)
 
     def _mould_floor(self, room: RoomRuntime, now: datetime) -> float | None:
         """Row 4a's temperature for the room, or None (M9)."""

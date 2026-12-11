@@ -17,7 +17,7 @@ and sends the messages it gets back (:meth:`MouldGuard.step`) through ``script.c
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -32,6 +32,9 @@ KEY_PREFIX: Final = "mould_"
 # M7: the alert's button on the phone opens the room's page of the heating dashboard (concept
 # section 4.5: URL path cave-heating; the generator names each room's page room-<room id>).
 ROOM_PAGE: Final = "/cave-heating/room-{room_id}"
+# A watched room, which has no thermostat, has no page of its own: its button opens the
+# rooms view, where its readings and its risk are (work package 51).
+ROOMS_PAGE: Final = "/cave-heating/rooms"
 
 # M4: the Magnus formula for the saturation vapour pressure over water, with the coefficients of
 # the WMO's Guide to Instruments and Methods of Observation (WMO-No. 8), Annex 4.B: e_w(t) =
@@ -212,11 +215,17 @@ class RoomGuard:
     alerted: bool = False  # the notification of M7 was sent, and not yet told over
     text: str | None = None  # its text, shown again after a start (M8)
     needs_protection: bool = False  # M9: from high_for of high until low
+    # False for a room of ``watched_rooms``: no thermostat, so no protection (M9), and its
+    # notification advises warming it by other means (M7).
+    heated: bool = True
 
 
-def open_room(room_id: str) -> Button:
-    """M7: "Open dashboard", to the room's page with its risk and the protection."""
-    return Button("URI", "Open dashboard", ROOM_PAGE.format(room_id=room_id))
+def open_room(room_id: str, *, heated: bool = True) -> Button:
+    """M7: "Open dashboard", to the room's page with its risk and the protection; for a watched
+    room, which has no page, to the rooms view."""
+    return Button(
+        "URI", "Open dashboard", ROOM_PAGE.format(room_id=room_id) if heated else ROOMS_PAGE
+    )
 
 
 def room_key(room_id: str) -> str:
@@ -266,7 +275,13 @@ class MouldGuard:
     """The guard of every room that takes part (M1); one per controller while ``mould`` is
     configured."""
 
-    def __init__(self, config: MouldConfig, rooms: Mapping[str, str], hold: timedelta) -> None:
+    def __init__(
+        self,
+        config: MouldConfig,
+        rooms: Mapping[str, str],
+        hold: timedelta,
+        unheated: Collection[str] = (),
+    ) -> None:
         """No reading known; the protection off and at its first temperature."""
         self.config = config
         self.hold = hold
@@ -274,24 +289,34 @@ class MouldGuard:
         self.protection_temperature = PROTECTION_TEMPERATURE
         self.rooms: dict[str, RoomGuard] = {}
         self._outbox: list[Message] = []
-        self.configure(config, rooms, hold)
+        self.configure(config, rooms, hold, unheated)
 
     # --- Configuration, restart and reload (M12) ---------------------------------------------
 
-    def configure(self, config: MouldConfig, rooms: Mapping[str, str], hold: timedelta) -> None:
+    def configure(
+        self,
+        config: MouldConfig,
+        rooms: Mapping[str, str],
+        hold: timedelta,
+        unheated: Collection[str] = (),
+    ) -> None:
         """Take the configuration in effect: ``rooms`` maps each room that takes part to its
-        name. A room that stays keeps its state; a room that leaves loses it and its notification
-        is removed from the UI."""
+        name, ``unheated`` names the watched rooms among them, which have no thermostat. A room
+        that stays keeps its state; a room that leaves loses it and its notification is removed
+        from the UI."""
         self.config = config
         self.hold = hold
         for room_id in list(self.rooms):
             if room_id not in rooms and self.rooms.pop(room_id).alerted:
                 self._outbox.append(Message(room_key(room_id), TITLE, None))
         for room_id, name in rooms.items():
-            if room_id in self.rooms:
-                self.rooms[room_id].name = name
-            else:
+            if room_id not in self.rooms:
                 self.rooms[room_id] = RoomGuard(name)
+            room = self.rooms[room_id]
+            room.name = name
+            room.heated = room_id not in unheated
+            if not room.heated:
+                room.needs_protection = False
 
     def close(self) -> list[Message]:
         """The block is gone from the file: every notification shown is removed (M12)."""
@@ -352,7 +377,9 @@ class MouldGuard:
             room.alerted = raw.get("alerted") is True
             text = raw.get("text")
             room.text = text if isinstance(text, str) and room.alerted else None
-            room.needs_protection = raw.get("needs_protection") is True and room.level in (
+            room.needs_protection = (
+                room.heated and raw.get("needs_protection") is True
+            ) and room.level in (
                 Level.HIGH,
                 Level.ELEVATED,
             )
@@ -388,7 +415,7 @@ class MouldGuard:
         if room.level is Level.HIGH:
             if room.high_since is None:
                 room.high_since = now
-            if now >= room.high_since + self.config.high_for:
+            if room.heated and now >= room.high_since + self.config.high_for:
                 room.needs_protection = True
             return
         room.high_since = None
@@ -447,7 +474,12 @@ class MouldGuard:
             room.alerted = True
             room.text = self._high(room, room.risk, now - room.high_since)
             self._outbox.append(
-                Message(room_key(room_id), TITLE, room.text, buttons=(open_room(room_id),))
+                Message(
+                    room_key(room_id),
+                    TITLE,
+                    room.text,
+                    buttons=(open_room(room_id, heated=room.heated),),
+                )
             )
         return self._drain()
 
@@ -477,7 +509,12 @@ class MouldGuard:
 
     def _high(self, room: RoomGuard, risk: Risk, lasted: timedelta) -> str:
         warmth = _celsius(self.protection_temperature)
-        if self.switch_on:
+        if not room.heated:
+            what = (
+                f"{ADVICE}, and warm it to at least {warmth} by other means: the heating has no "
+                "thermostat in it."
+            )
+        elif self.switch_on:
             what = (
                 f"{ADVICE}; the mould protection heats it to at least {warmth} until the risk is "
                 "low."
