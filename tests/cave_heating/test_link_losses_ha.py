@@ -14,7 +14,11 @@ from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_UNAVAILABLE
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_FINAL_WRITE,
+    EVENT_HOMEASSISTANT_STARTED,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
@@ -83,10 +87,17 @@ async def restart(
     stopped: timedelta,
     *unavailable: str,
 ) -> None:
-    """Stop and start again; ``unavailable`` are restored unavailable, as at a real start."""
+    """Stop and start again; ``unavailable`` are restored unavailable, as at a real start.
+
+    Home Assistant holds every write of a ``Store`` while it stops and makes them at its final
+    write, so that is fired too.
+    """
     hass.set_state(CoreState.stopping)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.set_state(CoreState.final_write)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
     hass.set_state(CoreState.not_running)
     freezer.tick(stopped)
     for entity_id in unavailable:
@@ -213,8 +224,11 @@ async def test_while_home_assistant_starts_nothing_is_counted(
 
 
 async def test_unknown_is_no_loss(home: FakeHome, freezer: FrozenDateTimeFactory) -> None:
+    """Neither ``unknown`` nor ``unavailable`` after it: the thermostat was not seen available."""
     await started(home, BED, LIVING)
     home.set(BED, "unknown", **CLIMATE)
+    await home.advance(freezer, 5 * MIN)
+    home.set(BED, STATE_UNAVAILABLE)
     await home.advance(freezer, 5 * MIN)
     assert shown(home)[0] == "0"
 
@@ -355,6 +369,26 @@ async def test_the_losses_are_kept_across_a_restart(
     await running(hass)
     assert shown(home) == before
     assert hass_storage[LINKS_STORAGE_KEY]["data"]["losses"][0]["entity_id"] == BED
+
+
+async def test_what_changed_just_before_the_integration_stops_is_kept(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The losses are written when the integration is unloaded while Home Assistant runs (a
+    reload), not only a few seconds after a change: a loss that ended just before keeps its
+    end, and is not taken as lasting."""
+    bed, _living = await started(home, BED, LIVING)
+    bed.set_available(False)
+    await home.advance(freezer, 3 * MIN)
+    bed.set_available(True)
+    await home.settle()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    freezer.tick(2 * MIN)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    state, attributes = shown(home)
+    assert (state, attributes["last_minutes"]) == ("1", 3.0)
 
 
 async def test_a_loss_that_spans_a_restart_counts_once(

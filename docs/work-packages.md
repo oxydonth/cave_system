@@ -1467,7 +1467,7 @@ Implementer Opus 5.5, high; reviewer Opus 5.5, high.
 - A breakage table in the pull request.
 - New entities only: nothing a room heats to changes, and the dashboard gains a section. The owner's history is not imported; the counting starts at the installation.
 
-**Paths:** `custom_components/cave_heating/` (`links.py`, `link_watch.py`, `sensor.py`, `__init__.py`, `runtime.py` for the watch's attribute, `icons.json`, the translations, README), `tests/cave_heating/test_links.py`, `test_link_losses_ha.py` and `test_setup.py` (the entity list), `tests/fritz_home/test_link_losses.py`, `tools/render_dashboard.py` (the maintenance view) with `tests/tools/test_render_dashboard.py`, `tests/tools/templates/test_maintenance_templates.py` and the golden dashboards. Shared: `docs/concept.md` (section 5.2), `docs/dashboard-and-notifications.md`, this file (the package's row and section).
+**Paths:** `custom_components/cave_heating/` (`links.py`, `link_watch.py`, `sensor.py`, `__init__.py`, `runtime.py` for the watch's attribute, `icons.json`, the translations, README), `tests/cave_heating/test_links.py`, `test_link_losses_ha.py` and `test_setup.py` (the entity list), `tests/fritz_home/test_link_losses.py`, `tests/packages/test_real_integration.py` (the dashboard's entities), `tools/render_dashboard.py` (the maintenance view) with `tests/tools/test_render_dashboard.py`, `tests/tools/templates/test_maintenance_templates.py` and the golden dashboards. Shared: `docs/concept.md` (section 5.2), `docs/dashboard-and-notifications.md`, this file (the package's row and section).
 
 **Implementer:** Opus 5.5, high. **Reviewer:** Fable 5.2, high.
 
