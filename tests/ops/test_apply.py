@@ -522,7 +522,7 @@ def test_a_state_directory_that_cannot_be_written_gives_one_line_not_a_traceback
     def refuse(*args, **kwargs):
         raise PermissionError(13, "Permission denied", str(applied_dir))
 
-    monkeypatch.setattr("cave_ops.heating.tempfile.mkstemp", refuse)
+    monkeypatch.setattr("cave_ops.nofollow._create", refuse)
 
     result = run_cave("apply")
 

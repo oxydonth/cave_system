@@ -19,6 +19,7 @@ An archive ``cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`` (mode 0600: it holds every se
 from __future__ import annotations
 
 import datetime
+import errno
 import os
 import re
 import shutil
@@ -30,6 +31,7 @@ import urllib.parse
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .. import nofollow
 from ..errors import CaveError
 from ._server import safe_link_target, touches_reserved
 
@@ -114,19 +116,33 @@ def copy_archive(source: Path, directory: Path) -> Path:
 
 
 # ----------------------------------------------------------------------------------- SQLite
-def is_sqlite(path: Path) -> bool:
+_READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+
+
+def _starts_as_sqlite(fd: int) -> bool:
+    return os.pread(fd, len(_SQLITE_HEADER), 0) == _SQLITE_HEADER
+
+
+def is_sqlite(name: str, directory: int) -> bool:
+    """Whether ``name`` in the opened ``directory`` is a regular file that starts as a SQLite
+    database; a link is not followed."""
     try:
-        with open(path, "rb") as handle:
-            return handle.read(len(_SQLITE_HEADER)) == _SQLITE_HEADER
+        fd = os.open(name, _READ, dir_fd=directory)
     except OSError:
         return False
+    try:
+        return stat.S_ISREG(os.fstat(fd).st_mode) and _starts_as_sqlite(fd)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
-def is_sidecar(path: Path) -> bool:
+def is_sidecar(name: str, directory: int) -> bool:
     """A ``-wal``, ``-shm`` or ``-journal`` file next to a SQLite database."""
     for suffix in SIDECARS:
-        if path.name.endswith(suffix):
-            return is_sqlite(path.with_name(path.name[: -len(suffix)]))
+        if name.endswith(suffix):
+            return is_sqlite(name[: -len(suffix)], directory)
     return False
 
 
@@ -180,6 +196,11 @@ def _exposes_reserved(link: Path, data: Path) -> bool:
     return touches_reserved(lands) is not None
 
 
+def _copy_from(fd: int, target: Path) -> None:
+    with os.fdopen(os.dup(fd), "rb") as source, open(target, "wb") as copy:
+        shutil.copyfileobj(source, copy)
+
+
 def add_tree(
     archive: tarfile.TarFile,
     data: Path,
@@ -198,47 +219,93 @@ def add_tree(
     ``unreadable``, so that it cannot stop the backup of everything else. A symbolic link that is
     absolute or contains ``..`` is left out and listed in ``left_out``: ``restore`` refuses such
     links (``_server.safe_link_target``), and no service keeps one in its state.
+
+    Each path is reached through its directories without following a link (``nofollow``), and a
+    file is read only through a descriptor opened without following one, which must be the file
+    that was looked at. A path whose directory became a link, or a file that was replaced, while
+    the backup ran is left out like a file that disappeared.
     """
     count = 0
     for path in paths:
         relative = path.relative_to(data).as_posix()
         name = f"data/{relative}"
         try:
-            info = path.lstat()
-            if stat.S_ISDIR(info.st_mode):
-                archive.addfile(_info(name, info, tarfile.DIRTYPE))
-            elif stat.S_ISLNK(info.st_mode):
-                link = os.readlink(path)
-                if not safe_link_target(link) or _exposes_reserved(path, data):
-                    # `restore` refuses such a link; leaving it out keeps the archive restorable.
-                    left_out.append(f"{relative} -> {link}")
-                    continue
-                entry = _info(name, info, tarfile.SYMTYPE)
-                entry.linkname = link
-                archive.addfile(entry)
-            elif stat.S_ISREG(info.st_mode):
-                if is_sidecar(path):
-                    continue
-                copy = spool / "file"
-                if is_sqlite(path):
-                    copy.unlink(missing_ok=True)
-                    try:
-                        online_copy(path, copy)
-                        databases.append(relative)
-                    except (sqlite3.Error, CaveError):
-                        copy.unlink(missing_ok=True)
-                        shutil.copyfile(path, copy)
-                        unreadable.append(relative)
-                else:
-                    shutil.copyfile(path, copy)
-                add_file(archive, name, copy, info)
-                copy.unlink()
-            else:
-                continue
+            directory = nofollow.open_directory(path.parent, data)
+        except (FileNotFoundError, nofollow.NotRegularFile):
+            continue
+        try:
+            if _add_entry(
+                archive, data, path, name, directory, spool, databases, unreadable, left_out
+            ):
+                count += 1
         except FileNotFoundError:
             continue
-        count += 1
+        finally:
+            os.close(directory)
     return count
+
+
+def _add_entry(
+    archive: tarfile.TarFile,
+    data: Path,
+    path: Path,
+    name: str,
+    directory: int,
+    spool: Path,
+    databases: list[str],
+    unreadable: list[str],
+    left_out: list[str],
+) -> bool:
+    """Add ``path``, ``path.name`` in the opened ``directory``, as ``name``; whether it was."""
+    relative = name.removeprefix("data/")
+    info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+    if stat.S_ISDIR(info.st_mode):
+        archive.addfile(_info(name, info, tarfile.DIRTYPE))
+    elif stat.S_ISLNK(info.st_mode):
+        link = os.readlink(path.name, dir_fd=directory)
+        if not safe_link_target(link) or _exposes_reserved(path, data):
+            # `restore` refuses such a link; leaving it out keeps the archive restorable.
+            left_out.append(f"{relative} -> {link}")
+            return False
+        entry = _info(name, info, tarfile.SYMTYPE)
+        entry.linkname = link
+        archive.addfile(entry)
+    elif stat.S_ISREG(info.st_mode):
+        if is_sidecar(path.name, directory):
+            return False
+        try:
+            fd = os.open(path.name, _READ, dir_fd=directory)
+        except OSError as error:
+            if error.errno in (errno.ELOOP, errno.EMLINK):
+                return False  # replaced by a link since it was looked at
+            raise
+        copy = spool / "file"
+        try:
+            now = os.fstat(fd)
+            if not stat.S_ISREG(now.st_mode) or (now.st_dev, now.st_ino) != (
+                info.st_dev,
+                info.st_ino,
+            ):
+                return False  # replaced since it was looked at
+            os.set_blocking(fd, True)
+            if _starts_as_sqlite(fd):
+                copy.unlink(missing_ok=True)
+                try:
+                    online_copy(path, copy)
+                    databases.append(relative)
+                except (sqlite3.Error, CaveError):
+                    copy.unlink(missing_ok=True)
+                    _copy_from(fd, copy)
+                    unreadable.append(relative)
+            else:
+                _copy_from(fd, copy)
+        finally:
+            os.close(fd)
+        add_file(archive, name, copy, info)
+        copy.unlink()
+    else:
+        return False
+    return True
 
 
 def spool_dir(directory: Path) -> tempfile.TemporaryDirectory[str]:

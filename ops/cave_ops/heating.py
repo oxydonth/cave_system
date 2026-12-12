@@ -12,13 +12,13 @@ through the runner and never imports it.
 
 from __future__ import annotations
 
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import nofollow
 from .container import run_in_homeassistant
+from .nofollow import NotRegularFile
 from .paths import CONTAINER_CONFIG
 from .runner import Result
 
@@ -51,20 +51,28 @@ def store_applied(ctx: Context, source: Path | bytes) -> bool:
     Callers other than ``init`` must validate first: use ``validate_and_store``.
     """
     target = ctx.paths.heating_applied
-    content = source if isinstance(source, bytes) else source.read_bytes()
-    if target.is_file() and target.read_bytes() == content:
+    content = source if isinstance(source, bytes) else read_state_file(ctx, source)
+    if nofollow.holds(target, ctx.paths.data, content):
         return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".heating-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.chmod(tmp_name, 0o644)
-        os.replace(tmp_name, target)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    nofollow.replace(target, ctx.paths.data, content, 0o644, ".heating-")
     return True
+
+
+def refused(error: NotRegularFile) -> tuple[Result, tuple[str, ...]]:
+    """A file to validate, or the directory to stage it in, that was refused (``nofollow``): a
+    rejection that names the path, as the validator's own (exit status 1), so that every caller
+    ends as for any other file the validator rejects."""
+    message = str(error)
+    return Result(("cave", "validate"), 1, stderr=f"{message}\n"), (message,)
+
+
+def read_state_file(ctx: Context, source: Path) -> bytes:
+    """The bytes of ``source``: a file in the state directory only as a regular file reached
+    without following a link (``nofollow``), any other file (the demo's, in the checkout) as it
+    is."""
+    if source.is_relative_to(ctx.paths.data):
+        return nofollow.read_bytes(source, ctx.paths.data)
+    return source.read_bytes()
 
 
 def _validate_snapshot(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[str, ...]]:
@@ -73,20 +81,16 @@ def _validate_snapshot(ctx: Context, content: bytes, label: str) -> tuple[Result
     The staged file has a name of its own for every run, so two runs at the same time (``apply``
     does not hold the lock) never validate each other's bytes or delete each other's file.
     """
-    cave_dir = ctx.paths.ha_config / "cave"
-    cave_dir.mkdir(parents=True, exist_ok=True)
-    fd, staged_name = tempfile.mkstemp(dir=cave_dir, prefix=STAGED_PREFIX, suffix=".yaml")
-    staged = Path(staged_name)
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.chmod(staged, 0o644)
-        container_file = f"{CONTAINER_CONFIG}/cave/{staged.name}"
+        staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
+    except NotRegularFile as error:
+        return refused(error)
+    with staging:
+        name = staging.add(content, STAGED_PREFIX, ".yaml", 0o644)
+        container_file = f"{CONTAINER_CONFIG}/cave/{name}"
         result = run_in_homeassistant(
             ctx, ["-m", VALIDATOR_MODULE, container_file], workdir=CONTAINER_CONFIG
         )
-    finally:
-        staged.unlink(missing_ok=True)
     # The person edited `label`, not the staged copy: name the file they know.
     lines = (line.rstrip().replace(container_file, label) for line in result.output.splitlines())
     return result, tuple(line for line in lines if line.strip())
@@ -105,7 +109,11 @@ def validation_result(ctx: Context, source: Path | None = None) -> tuple[Result,
     tell a rejection (exit status 1 from a validator that ran) from a validator that could not
     run at all (a Docker failure, a timeout, a release without the validator): ``update``."""
     source = ctx.paths.heating if source is None else source
-    return _validate_snapshot(ctx, source.read_bytes(), str(source))
+    try:
+        content = read_state_file(ctx, source)
+    except NotRegularFile as error:
+        return refused(error)
+    return _validate_snapshot(ctx, content, str(source))
 
 
 def validate(ctx: Context, source: Path | None = None) -> tuple[bool, tuple[str, ...]]:
@@ -129,7 +137,10 @@ def validate_and_store(ctx: Context, source: Path | None = None) -> ApplyResult:
     ``apply`` and ``demo`` call this.
     """
     source = ctx.paths.heating if source is None else source
-    content = source.read_bytes()
+    try:
+        content = read_state_file(ctx, source)
+    except NotRegularFile as error:
+        return ApplyResult(False, refused(error)[1])
     result, messages = _validate_snapshot(ctx, content, str(source))
     ok = result.ok
     if not ok:
