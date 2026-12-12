@@ -208,7 +208,7 @@ only entities the simulators produce (`tests/demo/`).
 
 The demo home also has a garage door: the Shelly `Garage` (ID `shelly1g4-02ca0e000021`, an invented,
 locally administered MAC address), with the settings rule G7 asks for and a travel time of 10 s.
-Home Assistant's Shelly integration (2026.11.3) creates these entities for it, recorded by
+Home Assistant's Shelly integration (2026.12.2) creates these entities for it, recorded by
 `tests/devices/test_garage_door.py` (`test_shelly_entities`), which work package 22 relies on:
 
 | What | Entity ID | Notes |
@@ -217,14 +217,15 @@ Home Assistant's Shelly integration (2026.11.3) creates these entities for it, r
 | The input (the reed contact) | `binary_sensor.garage_input_0` | unique ID `<MAC>-input:0-input`, device class `power`; `on` while the contact is closed, that is while the door is closed. Only for an input of type `switch`: for a `button` there is `event.garage_input` instead, and no state of the contact |
 | Diagnostics | `binary_sensor.garage_cloud`, `binary_sensor.garage_restart_required`, `sensor.garage_last_command_source`, `sensor.garage_signal_strength`, `sensor.garage_uptime` | most disabled by default |
 | Device | `button.garage_restart`, `update.garage_firmware`, `update.garage_beta_firmware` | |
+| Configuration | `switch.garage_input_lock` | the output's "Lock inputs" (`in_locked`), off by the setup sheet ([garage-door.md](../docs/garage-door.md), row 18); disabled by default; since Home Assistant 2026.12 |
 
 None of the Shelly's settings of rule G7 (the input's type and inversion, detached, the state at
-power-on, the automatic switch-off) has an entity.
+power-on, the automatic switch-off) has an entity. `cave_garage` does not read the input lock.
 
 The demo home also has a PortaSplit in the bedroom (`portasplit` in `sim/demo/home.yaml`), off at
 the start, with an invented appliance ID (`150673205697265`), MAC address, token and key that
 `cave demo` types into the Midea integration's manual flow. Home Assistant's Midea integration
-(2026.11.3, `midea-local` 15.2.1) names an entry added by hand ("Configure manually") "Air
+(2026.12.2, `midea-local` 15.5.0, as 2026.11.3 with 15.2.1) names an entry added by hand ("Configure manually") "Air
 Conditioner", the name of the device type, whatever the unit is called, and its entity IDs
 follow from that title. (A unit added through "Search automatically" with a cloud login is named
 as in the MSmartHome app instead, because the flow takes the name the cloud has for it,

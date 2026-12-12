@@ -171,7 +171,7 @@ jobs:
       # hassfest's image from ghcr.io, pulled logged in.
       packages: read
     env:
-      HASSFEST_IMAGE: ghcr.io/home-assistant/hassfest:2026.11.3@sha256:d5269221a05a4b744f2bf88d22af9449f8c490bbc54c9097a9c53cd9cfc76bfe
+      HASSFEST_IMAGE: ghcr.io/home-assistant/hassfest:2026.12.2@sha256:21979164a54e845adcc8e9683fa8c58c88e5ded5ea2d9ae47c64e92c8fa041f5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

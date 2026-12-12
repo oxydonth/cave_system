@@ -107,7 +107,7 @@ another app is connected [HA-DOC, Troubleshooting].
 
 ## 3. Add the unit in Home Assistant
 
-What follows is the setup as Home Assistant 2026.11.3 with `midea-local` 15.2.1 behaves, read in
+What follows is the setup as Home Assistant 2026.12.2 with `midea-local` 15.5.0 behaves, read in
 its config flow [CF] and the cloud client [ML]; the names in bold are the ones the flow shows. A
 later Home Assistant may differ: the document check of this repository fails when the pinned
 version changes, so that this part is read again.
@@ -167,7 +167,8 @@ Assistant's integration is **not confirmed**.
 5. **Authentication**: under **Login mode** choose **Your account credentials** (not the default
    **Preset cloud credentials**). **Submit**.
 6. **Cloud login**: **Account** (the e-mail address of your MSmartHome account), **Password**, and
-   **Server**: **SmartHome**. **Submit**.
+   **Server**: **SmartHome**. **Submit**. The form says that the Midea cloud supports passwords
+   of up to 20 characters [CF-STRINGS].
 7. The flow logs in, reads the name and model number your account has for the unit, asks the
    cloud for the unit's token and key, and tries each pair it got, together with a well-known
    default pair built into `midea-local`, against the unit itself; the first the unit accepts is
@@ -431,14 +432,14 @@ Read for this guide on 6 December 2026, unless the tag says otherwise.
 |---|---|---|
 | PM | Midea, *PortaSplit User Manual* (English), CS035UI-CSP, 2024.03.30: [PDF](https://www.midea.com/content/dam/midea-aem/nl/nl-en/air-solutions/air-conditioning/portasplit/portasplit/Portasplit-User-Manual-ENG.pdf). Page numbers as printed | 13 (operating ranges), 17, 20, 22 (window lock, sealing cloth), 25 to 31 (modes, ECO, sleep, timer, silent), 32 and 33 (the app, Wi-Fi, scheduling), 36 (troubleshooting: the protection of up to 3 minutes, P1 and EH44) |
 | MSH | Midea, *MSmartHome Air Conditioner and Dehumidifier Instructions*, version A-03-2023, for the US: [PDF](https://www.midea.com/content/dam/midea-aem/us/msmarthome/updated-rac-user-manual/MSmartHome-AC-and-Dehum-Instructions.pdf). Not specific to the PortaSplit | 15 and 16 (Schedules) |
-| CF | Home Assistant 2026.11.3, [`components/midea/config_flow.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/config_flow.py), identical to the copy `uv.lock` installs | `async_step_user` (the menu), `async_step_list`, `async_step_search`, `async_step_auto` (the two phases with your account and the preset one), `async_step_auth_method`, `async_step_login_credentials`, `_check_key_from_cloud`, `async_step_manually` (empty token: preset only), `_async_create_midea_entry` (the entry's data and name), `async_step_reconfigure`, `async_step_dhcp` |
-| CF-STRINGS | The same version's [`strings.json`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/strings.json) | `config` (step titles, fields, menu, errors) and `selector.login_mode` |
-| HA-INIT | The same version's [`__init__.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/__init__.py) | `async_setup_entry`: the search for a unit that moved; no cloud after setup |
-| HA-SW | The same version's [`switch.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/switch.py) and [`utils.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/utils.py) | `out_silent` for every air conditioner; the entities removed by capability, of which it is not one |
-| HA-DIAG | The same version's [`diagnostics.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/midea/diagnostics.py) | What the diagnostics leave out |
-| HA-CE | Home Assistant 2026.11.3, [`config_entries.py`](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/config_entries.py) | `STORAGE_KEY = "core.config_entries"` |
-| ML | `midea-local` 15.2.1, [`midealocal/cloud.py`](https://github.com/midea-lan/midea-local/blob/v15.2.1/midealocal/cloud.py), identical to the copy `uv.lock` installs | `SUPPORTED_CLOUDS` (NetHome Plus the default, SmartHome the MSmartHome cloud), the preset account, `DEFAULT_KEYS`, `get_cloud_keys`, `list_appliances` of the SmartHome cloud (the name) |
-| HA-DOC | Home Assistant, [the Midea integration](https://www.home-assistant.io/integrations/midea/); the page shows the current release (2026.12), not the pinned one | Setup, the cloud only for the token and key, Troubleshooting (one local connection, the changed address, a DHCP reservation) |
+| CF | Home Assistant 2026.12.2, [`components/midea/config_flow.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/config_flow.py), identical to the copy `uv.lock` installs | `async_step_user` (the menu), `async_step_list`, `async_step_search`, `async_step_auto` (the two phases with your account and the preset one), `async_step_auth_method`, `async_step_login_credentials`, `_check_key_from_cloud`, `async_step_manually` (empty token: preset only), `_async_create_midea_entry` (the entry's data and name), `async_step_reconfigure`, `async_step_dhcp` |
+| CF-STRINGS | The same version's [`strings.json`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/strings.json) | `config` (step titles, fields, menu, errors) and `selector.login_mode` |
+| HA-INIT | The same version's [`__init__.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/__init__.py) | `async_setup_entry`: the search for a unit that moved; no cloud after setup |
+| HA-SW | The same version's [`switch.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/switch.py) and [`utils.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/utils.py) | `out_silent` for every air conditioner; the entities removed by capability, of which it is not one |
+| HA-DIAG | The same version's [`diagnostics.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/midea/diagnostics.py) | What the diagnostics leave out |
+| HA-CE | Home Assistant 2026.12.2, [`config_entries.py`](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/config_entries.py) | `STORAGE_KEY = "core.config_entries"` |
+| ML | `midea-local` 15.5.0, [`midealocal/cloud.py`](https://github.com/midea-lan/midea-local/blob/v15.5.0/midealocal/cloud.py), identical to the copy `uv.lock` installs | `SUPPORTED_CLOUDS` (NetHome Plus the default, SmartHome the MSmartHome cloud), the preset account, `DEFAULT_KEYS`, `get_cloud_keys`, `list_appliances` of the SmartHome cloud (the name) |
+| HA-DOC | Home Assistant, [the Midea integration](https://www.home-assistant.io/integrations/midea/); the page shows the current release (2026.12, the pinned one) | Setup, the cloud only for the token and key, Troubleshooting (one local connection, the changed address, a DHCP reservation) |
 | HA-SCHED | Home Assistant, [Schedule](https://www.home-assistant.io/integrations/schedule/) | Creating the helper, its states |
 | MAL | Midea AC LAN, [README](https://github.com/wuwentao/midea_ac_lan) on `main`, last changed on 3 December 2026 | The Wi-Fi module and a blocked internet; the token services (personal account, NetHome Plus, the preset account, migrated SmartHome accounts, possible closing) |
 | MS-277 | midea-msmart, [issue 277](https://github.com/mill1000/midea-msmart/issues/277), open, July 2026 | A unit without internet leaves and rejoins the Wi-Fi every hour (one owner's report) |

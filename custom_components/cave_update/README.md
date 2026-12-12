@@ -135,7 +135,7 @@ the newer one. A press for that one works at once: an install that changed nothi
 for the server's 5 minutes between installs.
 
 **The release notes in the dialog.** Home Assistant's update dialog asks for the notes once, when
-it opens, and keeps them while the entry changes under it (frontend 20261028.8,
+it opens, and keeps them while the entry changes under it (frontend 20261125.5 of Home Assistant 2026.12.2, as 20261028.8,
 `more-info-update.ts`, `firstUpdated`). So the notes start with a line that names the release they
 belong to and the installed one, read from the same release file as the notes:
 `What v2026.12.10.1 brings, since the installed v2026.12.07.5, newest first:`. When the version at

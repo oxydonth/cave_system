@@ -72,7 +72,10 @@ class MetNo:
     """Met.no as the integration sees it: what it answers, and every request it received."""
 
     temperature: float = 7.4
-    steps: int = 3
+    # Hours enough for the integration's refreshes between two requests, which read the stored
+    # answer again (PyMetno asks Met.no at most every three hours), and fewer than a whole day,
+    # so that no day's forecast is complete unless a test asks for one (49 steps).
+    steps: int = 8
     status: int = 200
     error: Exception | None = None
     seen: list[dict[str, str]] = field(default_factory=list)
@@ -106,7 +109,17 @@ async def add_entry(hass: HomeAssistant) -> ConfigEntry:
 
 
 async def refresh(hass: HomeAssistant) -> None:
-    """Ask Met.no now, as the integration does about once an hour."""
+    """Ask Met.no now, as the integration's refresh of about once an hour does when PyMetno's
+    stored answer has run out.
+
+    Since PyMetno 0.14 (Home Assistant 2026.12) a refresh asks Met.no only when the last answer
+    is at least three hours old (``metno/cache.py``, ``MIN_FETCH_INTERVAL``, or later if Met.no's
+    ``Expires`` says so) or a retry after a failure is due; until then it reads the stored
+    answer again. Here the stored answer is made due first, which stands for those hours having
+    passed without moving the clock; ``test_met_no_is_asked_at_most_every_three_hours`` shows
+    the waiting itself."""
     (entry,) = hass.config_entries.async_entries("met")
+    for stored in entry.runtime_data.weather._weather_data._cache.values():
+        stored.next_fetch_at = None
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
