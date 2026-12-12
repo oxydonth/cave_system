@@ -13,6 +13,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from . import nofollow
 from .errors import CaveError
 from .paths import Paths
 
@@ -34,13 +35,25 @@ class HAUnreachable(CaveError):
     """Home Assistant could not be reached at all."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is returned as its status: the request, and the token in its header, go to the
+    URL asked for only."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
 def urllib_transport(
     method: str, url: str, headers: Mapping[str, str], body: bytes | None, timeout: float
 ) -> tuple[int, bytes]:
-    """The real transport. HTTP error statuses are returned, not raised."""
-    request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
+    """The real transport. HTTP error statuses are returned, not raised. It goes to ``url``
+    directly: no proxy from the environment is used and no redirect is followed."""
+    # The URL is the client's base, DEFAULT_URL (http://127.0.0.1:8123), and a path of the API:
+    # never another scheme.
+    request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)  # noqa: S310
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
@@ -65,10 +78,11 @@ def _error_message(raw: bytes) -> str:
 def read_token(paths: Paths) -> str | None:
     """The script token (``CAVE_DATA/homeassistant/.cave/token``), or ``None`` if there is none yet.
 
-    ``cave bootstrap`` creates it. An empty file counts as missing.
+    ``cave bootstrap`` creates it. An empty file counts as missing. It is read only as a regular
+    file reached without following a link (``nofollow``).
     """
     try:
-        token = paths.token.read_text(encoding="utf-8").strip()
+        token = nofollow.read_bytes(paths.token, paths.data).decode("utf-8").strip()
     except FileNotFoundError:
         return None
     except PermissionError as error:

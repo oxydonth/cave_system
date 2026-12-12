@@ -1,0 +1,13 @@
+# What `systemd-analyze security` says about each service of cave on the rehearsal's machine
+# (part install; work package 53): `<unit> <exposure>`, the overall exposure level from 0.0 (most
+# restricted) to 10.0, as Debian 13's systemd gives it for the installed unit. Each is a bound: a
+# change that raises a unit's level above it fails the check, a change that lowers it lowers the
+# line here. The units that run as root (the update, the backup, the recovery, the power guard)
+# need to reach all of the server and are near 10.
+cave-backup.service 9.6
+cave-power-guard.service 9.6
+cave-recover.service 9.6
+cave-release-check.service 8.7
+cave-update-request.service 9.6
+cave-update.service 9.6
+cave-watch.service 9.2

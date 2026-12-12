@@ -59,7 +59,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from .. import cooling, costs, dashboard, garage, radio
+from .. import cooling, costs, dashboard, garage, nofollow, radio
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
@@ -188,11 +188,15 @@ def _apply(ctx: Context) -> int:
     paths = ctx.paths
     if not paths.heating.is_file():
         raise CaveError(f"{paths.heating} does not exist; run `./cave init` first")
-    # Each file is read once: the bytes that are validated are the bytes that are stored.
-    heating = paths.heating.read_bytes()
-    cost_bytes = paths.costs.read_bytes() if paths.costs.is_file() else None
-    garage_bytes = paths.garage.read_bytes() if paths.garage.is_file() else None
-    cooling_bytes = paths.cooling.read_bytes() if paths.cooling.is_file() else None
+    # Each file is read once: the bytes that are validated are the bytes that are stored. Only a
+    # regular file reached without following a link is read (`nofollow`); anything else is an
+    # OSError, which `run` reports.
+    heating = nofollow.read_bytes(paths.heating, paths.data)
+    cost_bytes = nofollow.read_bytes(paths.costs, paths.data) if paths.costs.is_file() else None
+    garage_bytes = nofollow.read_bytes(paths.garage, paths.data) if paths.garage.is_file() else None
+    cooling_bytes = (
+        nofollow.read_bytes(paths.cooling, paths.data) if paths.cooling.is_file() else None
+    )
     checked, messages = validate_bytes(ctx, heating, str(paths.heating))
     if not checked.ok:
         ctx.warn(f"{paths.heating} is not valid:")

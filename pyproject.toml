@@ -35,6 +35,11 @@ dev = [
     # Pre-built ShellCheck and actionlint binaries, so no system packages are needed.
     "shellcheck-py",
     "actionlint-py",
+    # The security scan (docs/operations.md, "The security scan"): zizmor reads the workflows
+    # offline in `make lint`; pip-audit looks up everything uv.lock locks in the Python Packaging
+    # Authority's advisory database (`make scan` and .github/workflows/security-scan.yml).
+    "zizmor",
+    "pip-audit",
     # The client libraries of Home Assistant's MQTT and FRITZ!SmartHome integrations, pinned to
     # exactly the versions their manifests ask for (homeassistant/components/mqtt/manifest.json and
     # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.11.3). The test library
@@ -166,8 +171,9 @@ known-first-party = ["custom_components", "cave_sim", "cave_ops", "sim", "tools"
 # assert is how pytest tests state expectations; the others are fixtures, fake credentials and
 # scratch paths in test code.
 "tests/**" = ["S101", "S105", "S106", "S107", "S311", "S603", "S607"]
-"sim/**" = ["S104", "S311"]  # control API binds 0.0.0.0 in its container; random sensor noise
-"ops/**" = ["T201", "S603", "S607", "S310"]  # CLI prints, runs docker and git, uses urllib
+# The CLI prints. Its calls of programs and URLs (S603, S607, S310) are allowed line by line, each
+# with why it is safe (work package 53).
+"ops/**" = ["T201"]
 "tools/**" = ["T201"]
 
 [tool.mypy]

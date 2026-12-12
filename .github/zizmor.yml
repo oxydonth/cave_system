@@ -1,0 +1,7 @@
+# zizmor's settings (`make lint` runs it offline over .github/; docs/operations.md, "The security
+# scan"). Each rule turned off here says why.
+rules:
+  # It asks for `uses: $/.github/...` instead of `./.github/...` for this repository's own
+  # workflows and actions. Both name the same commit; actionlint 1.7.12 rejects the `$/` form.
+  self-repository:
+    disable: true

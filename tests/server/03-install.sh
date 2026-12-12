@@ -150,4 +150,55 @@ check "from compose.yaml alone, Home Assistant's container has no D-Bus, no NET_
 check "with compose.bluetooth.yaml it reaches the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW, still no MKNOD" \
   contains '^dbus=True bluez=True NET_ADMIN=True NET_RAW=True MKNOD=False$' \
   container_bluetooth -f compose.yaml -f compose.bluetooth.yaml
+# Work package 53: the server's configuration, read only, against lists in tests/server.
+# list_of FILE: the lines of a list, without comments and blank lines.
+list_of() {
+  sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "${SERVER_TESTS}/$1"
+}
+
+# The sockets that listen, against listening.txt: one line per difference.
+listening_differences() {
+  local sockets
+  sockets=$(vm 'sudo ss -Hlntup') || return 1
+  python3 "${SERVER_TESTS}/listening.py" "${SERVER_TESTS}/listening.txt" <<< "${sockets}"
+}
+
+modes_of_the_listed_paths() {
+  vm "sudo stat -c '%n %U %a' $(list_of modes.txt | awk '{ print $1 }' | xargs)"
+}
+
+# Each unit of unit-exposure.txt whose overall exposure is above its bound, or cannot be read:
+# "<unit> <level> > <bound>". Every unit's level goes to the log.
+exposures_above_their_bounds() {
+  local report
+  report=$(vm "for unit in $(list_of unit-exposure.txt | awk '{ print $1 }' | xargs); do
+      printf '%s ' \"\${unit}\"; sudo systemd-analyze security --no-pager \"\${unit}\" | tail -n 1
+    done") || return 1
+  printf '%s\n' "${report}" >&2
+  awk 'NR == FNR { bound[$1] = $2; next }
+    {
+      level = ""
+      for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+$/) level = $i
+      if (level == "" || level + 0 > bound[$1] + 0) print $1, (level == "" ? "unknown" : level), ">", bound[$1]
+    }' <(list_of unit-exposure.txt) <(printf '%s\n' "${report}")
+}
+
+# Whether the machine installs its operating system's security updates by itself. Reported only:
+# the provisioning does not switch it on (docs/operations.md, "The security scan").
+security_updates() {
+  vm 'if dpkg-query -W -f "\${Status}" unattended-upgrades 2> /dev/null | grep -q "ok installed"; then
+        echo "unattended-upgrades: installed; apt-daily-upgrade.timer: $(systemctl is-enabled apt-daily-upgrade.timer)"
+        apt-config dump APT::Periodic::Unattended-Upgrade
+      else
+        echo "unattended-upgrades: not installed: the machine installs no security update by itself"
+      fi'
+}
+
+check "the sockets that listen after cave up are those of tests/server/listening.txt" \
+  equals "" listening_differences
+check "every path the provisioning and the commands create has the owner and mode of tests/server/modes.txt" \
+  equals "$(list_of modes.txt)" modes_of_the_listed_paths
+check "no unit of cave is more exposed than tests/server/unit-exposure.txt allows (systemd-analyze security)" \
+  equals "" exposures_above_their_bounds
+step "the machine's own security updates, reported and not switched on" security_updates
 step "memory, containers and images, for the size budget" memory_and_containers

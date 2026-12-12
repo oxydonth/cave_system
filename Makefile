@@ -8,12 +8,12 @@ RUN := $(UV) run --locked
 # Never descend into the virtualenv, agent worktrees, runtime state or Git's own directory.
 PRUNE := -path ./.git -prune -o -path ./.venv -prune -o -path ./.claude -prune -o -path ./data -prune -o
 
-# mypy strict: only directories that exist. sim/ and tools/ arrive in later work packages.
+# mypy strict: only directories that exist. sim/, tools/ and security/ arrive in later work packages.
 # ops/ (the `cave` tool, Python 3.11+, standard library only) has its own mypy run with
 # `--python-version 3.11`; see the note in pyproject.toml.
 # A directory counts once it holds Python files: `./cave init` creates an empty tools/ (the
 # mount source for Home Assistant), and mypy refuses a directory without any.
-TYPED_DIRS := custom_components $(foreach dir,sim tools,$(if $(shell find $(dir) -name '*.py' -print -quit 2>/dev/null),$(dir)))
+TYPED_DIRS := custom_components $(foreach dir,sim tools security,$(if $(shell find $(dir) -name '*.py' -print -quit 2>/dev/null),$(dir)))
 COV_ARGS := $(addprefix --cov=,$(TYPED_DIRS)) --cov=cave_ops
 # The tests run in parallel (pytest-xdist), in PYTEST_WORKERS processes: `logical`, the default,
 # is one per logical CPU; a number sets the count; 0 runs every test in the pytest process itself.
@@ -30,7 +30,7 @@ SHELL_FILES = $(strip $(shell find . $(PRUNE) -type f -name '*.sh' -print) $(she
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup lint format typecheck test test-py311 versions check
+.PHONY: help setup lint format typecheck test test-py311 versions scan check
 
 help: ## List the targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z]+):.*## (.*)/  make \1\t\2/'
@@ -38,7 +38,7 @@ help: ## List the targets
 setup: ## Install Python 3.14 and every dependency from uv.lock
 	$(UV) sync --locked
 
-lint: ## Ruff (lint and format check), yamllint, ShellCheck, actionlint
+lint: ## Ruff (lint and format check), yamllint, ShellCheck, actionlint, zizmor
 	$(RUN) ruff check .
 	$(RUN) ruff format --check .
 	$(RUN) yamllint --strict $(YAML_FILES)
@@ -48,6 +48,8 @@ lint: ## Ruff (lint and format check), yamllint, ShellCheck, actionlint
 	@if $(RUN) actionlint -version >/dev/null 2>&1; then $(RUN) actionlint; \
 	elif [ -z "$$CI" ]; then echo "actionlint: binary unavailable, skipped (the pipeline runs it)"; \
 	else echo "actionlint: binary unavailable"; exit 1; fi
+	@# The workflows, the actions and Dependabot's settings, without the network (.github/zizmor.yml).
+	$(RUN) zizmor --offline --quiet .github
 
 format: ## Apply Ruff fixes and formatting
 	$(RUN) ruff check --fix .
@@ -75,5 +77,12 @@ test-py311: ## The tests of tests/ops on Python 3.11, without Home Assistant
 
 versions: ## Home Assistant's version in uv.lock, compose.yaml and ci.yml, and its client libraries, agree
 	PYTHONPATH=ops $(RUN) python -m cave_ops.versioncheck
+
+# The security scan's parts that need no Docker (docs/operations.md, "The security scan"). Both ask
+# the network, so `check` does not run them: pip-audit over uv.lock with the verdict against
+# security/accepted.yaml, and the digest pins of compose.yaml against the registries.
+scan: ## pip-audit over uv.lock and the digest pins against the registries (network)
+	$(RUN) python -m security.scan dependencies --output $(or $(TMPDIR),/tmp)/cave-pip-audit.json
+	$(RUN) python -m security.scan digests
 
 check: lint typecheck test test-py311 versions ## Everything that can run locally; hassfest and the stack run only in the pipeline

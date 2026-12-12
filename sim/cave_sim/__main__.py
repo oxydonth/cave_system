@@ -95,7 +95,8 @@ class Config:
             mqtt_password=env.get("CAVE_MQTT_PASSWORD") or None,
             fritz_user=env.get("CAVE_FRITZ_USER") or "cave",
             fritz_password=fritz_password,
-            bind=env.get("CAVE_SIM_BIND", "0.0.0.0"),
+            # All interfaces of its container; compose.sim.yaml publishes the ports on 127.0.0.1.
+            bind=env.get("CAVE_SIM_BIND", "0.0.0.0"),  # noqa: S104
             fritz_port=port("CAVE_SIM_FRITZ_PORT", 8480),
             control_port=port("CAVE_SIM_CONTROL_PORT", 8481),
             shelly_port=port("CAVE_SIM_SHELLY_PORT", 8482),

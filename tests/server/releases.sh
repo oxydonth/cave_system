@@ -79,7 +79,9 @@ commit r1n "Rehearsal release 1n: a document, which no service runs"
 comment_home_assistant "Rehearsal release 1h: a line that Home Assistant reads and ignores."
 commit r1h "Rehearsal release 1h: a comment in Home Assistant's configuration"
 
-current=$(sed -nE 's|^ *image: eclipse-mosquitto:([0-9.]+)$|\1|p' compose.yaml)
+# The broker's tag, pinned with its digest (work package 53); the older tags below are named by
+# tag alone, as a release may do.
+current=$(sed -nE 's|^ *image: eclipse-mosquitto:([0-9.]+)(@sha256:[0-9a-f]{64})?$|\1|p' compose.yaml)
 older=()
 for tag in 2.0.22 2.0.21 2.0.20; do
   [ "${tag}" = "${current}" ] || older+=("${tag}")
@@ -89,7 +91,7 @@ if [ -z "${current}" ] || [ "${#older[@]}" -lt 2 ]; then
   exit 1
 fi
 
-sed -i "s|image: eclipse-mosquitto:${current}\$|image: eclipse-mosquitto:${older[0]}|" compose.yaml
+sed -i -E "s#image: eclipse-mosquitto:${current}(@sha256:[0-9a-f]{64})?\$#image: eclipse-mosquitto:${older[0]}#" compose.yaml
 [ "$(changed_lines)" = 1 ]
 sed -i 's|^HEADER = ($|&\n    "# Rehearsal release 2.\\n"|' tools/render_dashboard.py
 [ "$(git diff --numstat -- tools/render_dashboard.py | awk '{ print $1 "+" $2 }')" = 1+0 ]

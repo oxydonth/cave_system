@@ -20,6 +20,13 @@ And the image of the ``wmbusmeters`` service (work package 30) is pinned by tag 
 Q caloric 5.5 (concept section 15.3). Dependabot proposes newer ones; the decoding tests run on
 them.
 
+And every image of ``compose.yaml`` that a server pulls (Home Assistant, Mosquitto, Zigbee2MQTT
+and wmbusmeters, ``PINNED_IMAGES``) is pinned by tag and digest (work package 53), so that the
+image a server pulls is the image the security scan scanned, and no two of them share a digest.
+Whether a digest is the tag's, and whether it names the multi-platform index (x86-64 and ARM64)
+rather than one platform's image, cannot be told without asking the registry: ``make scan``
+(``security/scan.py digests``) and the weekly scan check that.
+
 Run it with ``PYTHONPATH=ops python -m cave_ops.versioncheck``. Standard library only.
 """
 
@@ -55,6 +62,14 @@ _HASSFEST_IMAGE = re.compile(r"ghcr\.io/home-assistant/hassfest:([^\s@\"']+)")
 _WMBUSMETERS_IMAGE = re.compile(r"image:\s*wmbusmeters/wmbusmeters(\S*)")
 _WMBUSMETERS_PIN = re.compile(r":release-(\d+)\.(\d+)\.(\d+)@sha256:[0-9a-f]{64}")
 WMBUSMETERS_MINIMUM = (3, 1, 1)
+PINNED_IMAGES = (
+    "ghcr.io/home-assistant/home-assistant",
+    "eclipse-mosquitto",
+    "ghcr.io/koenkk/zigbee2mqtt",
+    "wmbusmeters/wmbusmeters",
+)
+_IMAGE_LINE = re.compile(r"^[ \t]*image:[ \t]*(\S+)", re.MULTILINE)
+_DIGEST_PIN = re.compile(r"(?P<name>[^\s@]+):(?P<tag>[\w][\w.-]*)@sha256:(?P<digest>[0-9a-f]{64})")
 
 
 def locked_versions(lock_text: str) -> dict[str, str]:
@@ -152,14 +167,57 @@ def check_wmbusmeters(compose_text: str) -> list[str]:
     return problems
 
 
+def _repository_of(reference: str) -> str:
+    """``name`` of ``name:tag@digest``, ``name:tag``, ``name@digest`` or ``name``."""
+    name = reference.split("@", 1)[0]
+    return name.rsplit(":", 1)[0] if ":" in name.rsplit("/", 1)[-1] else name
+
+
+def check_digests(compose_text: str) -> list[str]:
+    """Each of ``PINNED_IMAGES`` is present and pinned as ``name:tag@sha256:<digest>``, and no
+    digest is pinned for two different images or tags (a digest copied to the wrong line)."""
+    problems: list[str] = []
+    found: set[str] = set()
+    pinned: dict[str, str] = {}
+    for reference in _IMAGE_LINE.findall(compose_text):
+        name = _repository_of(reference)
+        if name not in PINNED_IMAGES:
+            continue
+        found.add(name)
+        pin = _DIGEST_PIN.fullmatch(reference)
+        if pin is None or pin["name"] != name:
+            problems.append(
+                f"compose.yaml: {reference} is not pinned as {name}:<tag>@sha256:<digest>"
+            )
+            continue
+        image = f"{name}:{pin['tag']}"
+        other = pinned.setdefault(pin["digest"], image)
+        if other != image:
+            problems.append(
+                f"compose.yaml: {image} is pinned to the digest of {other}; "
+                "two images or tags cannot share one"
+            )
+    problems.extend(
+        f"compose.yaml: the image {name} is not found"
+        for name in PINNED_IMAGES
+        if name not in found
+    )
+    return problems
+
+
 def check_repository(root: Path) -> list[str]:
-    """``check`` and ``check_wmbusmeters`` applied to the files of the checkout at ``root``."""
+    """``check``, ``check_wmbusmeters`` and ``check_digests`` applied to the files of the checkout
+    at ``root``."""
     compose = (root / "compose.yaml").read_text(encoding="utf-8")
-    return check(
-        (root / "uv.lock").read_text(encoding="utf-8"),
-        compose,
-        (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"),
-    ) + check_wmbusmeters(compose)
+    return (
+        check(
+            (root / "uv.lock").read_text(encoding="utf-8"),
+            compose,
+            (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"),
+        )
+        + check_wmbusmeters(compose)
+        + check_digests(compose)
+    )
 
 
 def main() -> int:

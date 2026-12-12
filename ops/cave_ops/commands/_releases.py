@@ -108,7 +108,9 @@ def plan_release(
 
 # ---------------------------------------------------------------------------- command line (CI)
 def _git(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    # Only in the pipeline (release.yml): git from the runner's PATH, the arguments a list built
+    # here from constants, commit ids and tag names, never a shell.
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
 
 
 def _tag_commits() -> dict[str, str]:

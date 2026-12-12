@@ -10,12 +10,12 @@ and never imports it.
 
 from __future__ import annotations
 
-import os
-import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import nofollow
 from .container import run_in_homeassistant
+from .heating import refused
+from .nofollow import NotRegularFile
 from .paths import CONTAINER_CONFIG
 from .runner import Result
 
@@ -33,20 +33,16 @@ def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[st
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
     result and its messages, with the staged name replaced by ``label``.
     """
-    cave_dir = ctx.paths.ha_config / "cave"
-    cave_dir.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=cave_dir, prefix=STAGED_PREFIX, suffix=".yaml")
-    staged = Path(name)
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.chmod(staged, 0o644)
-        container_file = f"{CONTAINER_CONFIG}/cave/{staged.name}"
+        staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
+    except NotRegularFile as error:
+        return refused(error)
+    with staging:
+        name = staging.add(content, STAGED_PREFIX, ".yaml", 0o644)
+        container_file = f"{CONTAINER_CONFIG}/cave/{name}"
         result = run_in_homeassistant(
             ctx, ["-m", VALIDATOR_MODULE, container_file], workdir=CONTAINER_CONFIG
         )
-    finally:
-        staged.unlink(missing_ok=True)
     lines = (line.rstrip().replace(container_file, label) for line in result.output.splitlines())
     return result, tuple(line for line in lines if line.strip())
 
@@ -54,7 +50,11 @@ def validate(ctx: Context, content: bytes, label: str) -> tuple[Result, tuple[st
 def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``garage.yaml``, for ``update``'s check of a new release."""
     paths = ctx.paths
-    return validate(ctx, paths.garage_applied.read_bytes(), str(paths.garage_applied))
+    try:
+        content = nofollow.read_bytes(paths.garage_applied, paths.data)
+    except NotRegularFile as error:
+        return refused(error)
+    return validate(ctx, content, str(paths.garage_applied))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
@@ -63,20 +63,8 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     does."""
     target = ctx.paths.garage_applied
     if content is None:
-        if not target.exists():
-            return False
-        target.unlink()
-        return True
-    if target.is_file() and target.read_bytes() == content:
+        return nofollow.remove(target, ctx.paths.data)
+    if nofollow.holds(target, ctx.paths.data, content):
         return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".garage-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.chmod(tmp_name, 0o644)
-        os.replace(tmp_name, target)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    nofollow.replace(target, ctx.paths.data, content, 0o644, ".garage-")
     return True

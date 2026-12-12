@@ -102,7 +102,10 @@ def _request(url: str, title: str, body: str) -> urllib.request.Request:
         if parts.port is not None:
             netloc += f":{parts.port}"
     target = urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, ""))
-    return urllib.request.Request(target, data=body.encode(), headers=headers, method="POST")
+    # The scheme is http or https: the check above refuses any other.
+    return urllib.request.Request(  # noqa: S310
+        target, data=body.encode(), headers=headers, method="POST"
+    )
 
 
 def _why(error: BaseException) -> str:

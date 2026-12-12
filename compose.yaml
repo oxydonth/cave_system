@@ -7,6 +7,12 @@
 # The Home Assistant image tag must equal the `homeassistant` version locked in uv.lock and the
 # hassfest image tag in .github/workflows/ci.yml. They are bumped together, by hand, in one pull
 # request; `make versions` enforces it and Dependabot ignores the image.
+#
+# Every image is pinned by tag and digest, so that a server pulls exactly the image the security
+# scan scanned (docs/operations.md, "The security scan"). The digest is that of the tag's
+# multi-platform index (x86-64 and ARM64 both), the registry's Docker-Content-Digest for the tag;
+# `make versions` checks that each is there, `make scan` that it is still the tag's. A bump by hand
+# changes tag and digest together: `docker buildx imagetools inspect <image>:<tag>` prints it.
 name: cave
 
 x-logging: &logging
@@ -17,7 +23,7 @@ x-logging: &logging
 
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.11.3
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847
     restart: unless-stopped
     # Host network: LAN discovery and the phone apps work, and 8123 is on the LAN. It reaches the
     # broker through 127.0.0.1, never by service name.
@@ -75,7 +81,7 @@ services:
     logging: *logging
 
   mosquitto:
-    image: eclipse-mosquitto:2.0.23
+    image: eclipse-mosquitto:2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Europe/Berlin}
@@ -107,7 +113,7 @@ services:
     logging: *logging
 
   zigbee2mqtt:
-    image: ghcr.io/koenkk/zigbee2mqtt:2.14.3
+    image: ghcr.io/koenkk/zigbee2mqtt:2.14.3@sha256:fb4a6b0f6868ad1cd6a9996479802b2420e599c3463b62bbff8c8cd9a908f43a
     # Only with a coordinator: set COMPOSE_PROFILES=zigbee in .env once it is connected.
     profiles: [zigbee]
     restart: unless-stopped
