@@ -922,6 +922,34 @@ So both bathrooms are covered, from their contacts. The rooms with a thermostat 
 
 Nothing of this subsection is open.
 
+**A guess from the room sensor** (planned on 12 December 2026 at the owner's request; work package 56 builds it, and until it is merged nothing of this part exists). Since 12 December 2026 the owner has a Bluetooth room sensor in five rooms (work package 36, section 5.1) and a contact on none of his eleven windows. A contact serves one window and costs about €20; a room sensor costs about €11 and already gives its room the temperature, the humidity, the correction of section 5.13 and the mould guard of section 5.12. A window opened wide in the cold makes a room sensor's reading fall faster than anything else in a home does, and a window closed again lets the room warm again. So the room sensor can stand in for a contact as the reminder's source, as a guess that asks rather than states. It differs from the thermostat's detection (W4), which measures on the radiator and ends on a timer: the room sensor keeps reading after the fall, and whether the room warms again says whether the window was closed, as W4a already uses.
+
+| ID | Rule |
+|---|---|
+| G1 | **Sources.** With `guess: true` in the `window_reminder:` block, a room of `heating.yaml` or of `watched_rooms` with a `temperature_sensor` and no window contact is guessed for, unless its entry says `window_reminder: false` (a key that a watched room's entry gains). A contact always wins: a room with one under its `windows:`, or a watched room with an entry of `other_rooms` of the same id, is never guessed for. In a guessed room the thermostat's detection (W4) is not read: the room sensor knows more. An entry of `other_rooms` without a watched room of its id has no sensor and nothing to guess from. |
+| G2 | **The fall.** A guessed opening begins when a fresh reading of the room sensor (section 5.4) is at least `fall` below the highest fresh reading of the last `within`, and the room has no guessed opening. That highest reading is the level before the fall. Only readings count that follow one another within `within`: the first reading after a start, a reload or the sensor's return begins nothing. |
+| G3 | **Closed.** A guessed opening ends when the reading has risen `recover` (0.5 K, as W4a) above its lowest since the opening began, or is back within `recover` of the level before the fall. Until then the window counts as open. |
+| G4 | **Reminders.** As from a contact: W3, W5, W7, W9 and W12 hold, with the guessed opening in place of the contact's, and each reminder that falls due checks G3 first. The text asks: "Bad: the room has cooled by 1.6 K since 07:12 and has not warmed since, and it is 3 °C outside. A window may be open: if it is, close it once the room is aired." |
+| G5 | **Not known.** While the room sensor is unavailable, or its reading is not fresh, the guessed opening goes on and a reminder that falls due waits, as for a contact that is unknown (W2). Once the reading is stale (`sensor_stale`), the opening is dropped without a message: the guess has nothing left to go on. |
+| G6 | **Leaving.** The leaving message (W6) names a room with a guessed opening as one whose window "may be open". |
+| G7 | **It changes nothing.** A guess starts no window pause and sends no command, as W11: a wrong guess must not keep a room cold, and a FRITZ! thermostat closes its own valve on a fast fall anyway (above). |
+| G8 | **Restarts.** As W9: a guessed opening, its level before the fall, its lowest reading and the reminders sent are kept in the state file. The recent readings are not, so no new opening begins before readings of a whole `within` have come (G2). |
+
+**What the guess cannot know.**
+
+- A window opened a little, or tilted on a mild day, may cool the room more slowly than `fall` within `within`: no opening, no reminder. A contact sees it; the guess accepts missing it.
+- A room that stays cold after its window has been closed (no radiator, its door shut) counts as open until it warms by `recover`, and may be reminded of after the closing, at most three times (W3).
+- Another fast fall in the room where the sensor hangs: a door opened to a colder room or a stairwell, the draught of an open window in another room, a sensor taken in hand or moved. Each begins a guessed opening in that room. That is why the text asks.
+- How often the sensor reports bounds how soon a fall is seen; a sensor that reports only every few minutes needs a longer `within`.
+
+**Numbers from the home's own sensors first.** `fall`, `within` and how fast a closed room warms again are not known for this home. Before work package 56 sets their defaults, readings of the owner's sensors are taken from Home Assistant's history on the server, for each kind of event: a window wide open for 5 to 10 minutes and one tilted for 30 minutes or more, each in a heated room and in one without a thermostat; a door opened to a colder room; a room going from comfort to eco; a shower. They are recorded as readings by seconds from the event's start, with no date and no time of day (section 10), as the package's test fixtures. The defaults are those with which every recorded wide-open airing begins a guessed opening, every recorded closing ends it within `delay`, and none of the other events begins one; the tilted windows show what the guess misses. Planned until then: `fall` 1.0 K within `within` 10 minutes.
+
+**What the owner still decides.**
+
+1. Which rooms are guessed for: every room with a room sensor and no contact (G1), or fewer. A room without a sensor, such as the kitchen, needs one for the guess.
+2. Whether `guess` is turned on in his `heating.yaml` once the package is merged (it is off by default).
+3. Whether a guess should ever pause the heating. Planned: never (G7).
+
 ### 5.11 Holiday mode
 
 Planned at the owner's request and built by work package 42. Before it, a holiday was the home mode `away` set by hand: every room at the away temperature, and nothing warmed the flat before the return. On the return day presence still reports nobody home, so row 5 holds the away temperature even while the schedule is on, and walls cooled for days warm up only after someone is back. The owner wants every room warmed properly before the return, high enough that the walls take up heat again, and the schedule back once someone is home. Holiday mode holds every room at a low holiday temperature for the holiday, warms every heated room high for some hours before its end, and returns the rooms to their schedule when someone is home.
