@@ -1,0 +1,316 @@
+# The accepted findings of the security scan (docs/operations.md, "The security scan").
+#
+# One entry per reason: the scanner (pip-audit, grype or codeql), where (a package of uv.lock,
+# an image's repository, a file of the repository), the identifiers it accepts there, the
+# reason, the date of the acceptance and the date by which it is looked at again, at most 90
+# days later. `python -m security.scan verdict` fails on a finding not named here, on an entry
+# past its review date, and on an identifier that matches nothing any more: remove it then. An
+# entry that has been looked at again is renewed with a new date and review date.
+#
+# A finding that someone could use against a running server, the repository, the owner's
+# account or the home is never accepted here: it is reported privately (SECURITY.md) and fixed.
+accepted:
+  - scanner: pip-audit
+    where: orjson
+    ids:
+      - PYSEC-2026-4403
+      - PYSEC-2026-4404
+      - PYSEC-2026-4405
+      - PYSEC-2026-4406
+    reason: >-
+      orjson is locked at the version Home Assistant 2026.11.3 pins, and no fixed release exists
+      yet. The system's own code does not call it; Home Assistant does, in its container, whose
+      image the image scan reads too. Waits for a fixed orjson in a Home Assistant release (the
+      Home Assistant upgrade, work package 15 under "Later work packages").
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-105437
+      - CVE-2026-107493
+      - CVE-2026-107494
+      - CVE-2026-107496
+      - CVE-2026-107696
+      - CVE-2026-107778
+      - CVE-2026-111760
+      - CVE-2026-112314
+      - CVE-2026-112320
+      - CVE-2026-112321
+      - CVE-2026-112322
+      - CVE-2026-112323
+      - CVE-2026-113351
+      - CVE-2026-115488
+      - CVE-2026-115489
+      - CVE-2026-115490
+      - CVE-2026-115491
+      - CVE-2026-115493
+      - CVE-2026-115506
+      - CVE-2026-116375
+      - CVE-2026-116462
+      - CVE-2026-117610
+      - CVE-2026-118370
+      - CVE-2026-119079
+      - CVE-2026-119170
+      - CVE-2026-119373
+      - CVE-2026-119374
+      - CVE-2026-119379
+      - CVE-2026-119586
+      - CVE-2026-11979
+      - CVE-2026-121482
+      - CVE-2026-123158
+      - CVE-2026-124709
+      - CVE-2026-125181
+      - CVE-2026-125196
+      - CVE-2026-125202
+      - CVE-2026-125204
+      - CVE-2026-125208
+      - CVE-2026-125210
+      - CVE-2026-125211
+      - CVE-2026-125212
+      - CVE-2026-125213
+      - CVE-2026-125214
+      - CVE-2026-125218
+      - CVE-2026-125219
+      - CVE-2026-125222
+      - CVE-2026-125227
+      - CVE-2026-125229
+      - CVE-2026-125233
+      - CVE-2026-125235
+      - CVE-2026-125239
+      - CVE-2026-125241
+      - CVE-2026-125248
+      - CVE-2026-125249
+      - CVE-2026-125250
+      - CVE-2026-125251
+      - CVE-2026-125256
+      - CVE-2026-125257
+      - CVE-2026-125259
+      - CVE-2026-125260
+      - CVE-2026-125262
+      - CVE-2026-125269
+      - CVE-2026-135706
+      - CVE-2026-135709
+      - CVE-2026-135722
+      - CVE-2026-135723
+      - CVE-2026-135725
+      - CVE-2026-135734
+      - CVE-2026-135736
+      - CVE-2026-135737
+      - CVE-2026-135738
+      - CVE-2026-135739
+      - CVE-2026-135740
+      - CVE-2026-135742
+      - CVE-2026-135743
+      - CVE-2026-140044
+      - CVE-2026-143951
+      - CVE-2026-16554
+      - CVE-2026-40355
+      - CVE-2026-40356
+      - CVE-2026-4738
+      - CVE-2026-56109
+      - CVE-2026-58016
+      - CVE-2026-59850
+      - CVE-2026-67215
+      - CVE-2026-67216
+      - CVE-2026-70632
+      - CVE-2026-84786
+      - CVE-2026-86138
+      - CVE-2026-86139
+      - CVE-2026-86140
+      - CVE-2026-86142
+      - CVE-2026-86143
+      - CVE-2026-86144
+      - CVE-2026-88823
+      - CVE-2026-95691
+      - CVE-2026-95692
+      - GHSA-3jp2-3mrg-2vxc
+      - GHSA-3qf3-8w2g-rqmx
+      - GHSA-3qgw-g8j9-rcg4
+      - GHSA-6v38-4h7w-rj9h
+      - GHSA-7984-qgvg-3j9c
+      - GHSA-7vr2-2fgp-9w7p
+      - GHSA-8m4g-j4wp-wgcg
+      - GHSA-c73q-w75p-j82v
+      - GHSA-wj6h-64fc-37mp
+      - GO-2026-5972
+    reason: >-
+      Packages of Home Assistant's own image, which the system runs as it is published; they
+      change only with a newer Home Assistant, which moves by hand together with the test library
+      and hassfest. Not analysed one by one; waits for the Home Assistant upgrade, work package 15
+      under "Later work packages".
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: grype
+    where: eclipse-mosquitto
+    ids:
+      - CVE-2026-107493
+      - CVE-2026-107494
+      - CVE-2026-107496
+      - CVE-2026-121482
+      - CVE-2026-124709
+      - CVE-2026-140044
+      - CVE-2026-16554
+      - CVE-2026-4738
+      - CVE-2026-67215
+      - CVE-2026-67216
+      - CVE-2026-84786
+      - CVE-2026-88823
+      - CVE-2026-95691
+      - CVE-2026-95692
+    reason: >-
+      Packages of the Eclipse Mosquitto image's Alpine base. The broker listens on 127.0.0.1 and
+      on the Compose network only, with password authentication (concept section 4.1). Fixed in a
+      newer image, which Dependabot proposes; not analysed one by one.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: grype
+    where: ghcr.io/koenkk/zigbee2mqtt
+    ids:
+      - CVE-2026-107493
+      - CVE-2026-107494
+      - CVE-2026-107496
+      - CVE-2026-119373
+      - CVE-2026-119374
+      - CVE-2026-119379
+      - CVE-2026-119586
+      - CVE-2026-121482
+      - CVE-2026-123863
+      - CVE-2026-123864
+      - CVE-2026-123865
+      - CVE-2026-123866
+      - CVE-2026-123872
+      - CVE-2026-123874
+      - CVE-2026-124709
+      - CVE-2026-126051
+      - CVE-2026-140044
+      - CVE-2026-143941
+      - CVE-2026-143942
+      - CVE-2026-143943
+      - CVE-2026-143948
+      - CVE-2026-4738
+      - CVE-2026-84786
+      - CVE-2026-88823
+      - CVE-2026-95691
+      - CVE-2026-95692
+      - GHSA-37g9-w4hg-h9qr
+    reason: >-
+      Packages of Zigbee2MQTT's image, which runs only with the profile zigbee (a coordinator).
+      The image moves by hand together with the simulator's stand-in (.github/dependabot.yml); not
+      analysed one by one.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: grype
+    where: wmbusmeters/wmbusmeters
+    ids:
+      - CVE-2026-107493
+      - CVE-2026-107494
+      - CVE-2026-107496
+      - CVE-2026-11979
+      - CVE-2026-121482
+      - CVE-2026-124709
+      - CVE-2026-140044
+      - CVE-2026-16554
+      - CVE-2026-4738
+      - CVE-2026-67215
+      - CVE-2026-67216
+      - CVE-2026-84786
+      - CVE-2026-86138
+      - CVE-2026-86139
+      - CVE-2026-86140
+      - CVE-2026-86142
+      - CVE-2026-86143
+      - CVE-2026-86144
+      - CVE-2026-88823
+      - CVE-2026-95691
+      - CVE-2026-95692
+    reason: >-
+      Packages of wmbusmeters' image, which runs only with the profile radio, with no capability
+      but DAC_OVERRIDE, a read-only root and no listening socket (compose.yaml). Fixed in a newer
+      image, which Dependabot proposes; not analysed one by one.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2025-69720
+      - CVE-2026-102010
+      - CVE-2026-107493
+      - CVE-2026-107494
+      - CVE-2026-107496
+      - CVE-2026-119170
+      - CVE-2026-119373
+      - CVE-2026-119374
+      - CVE-2026-119379
+      - CVE-2026-121482
+      - CVE-2026-124709
+      - CVE-2026-136270
+      - CVE-2026-146837
+      - CVE-2026-146838
+      - CVE-2026-148636
+      - CVE-2026-54369
+      - CVE-2026-54370
+      - CVE-2026-76642
+      - CVE-2026-78408
+      - CVE-2026-78409
+      - CVE-2026-78410
+      - CVE-2026-82560
+      - CVE-2026-84243
+      - CVE-2026-84786
+      - CVE-2026-88823
+      - CVE-2026-9538
+      - CVE-2026-95619
+      - CVE-2026-95691
+      - CVE-2026-95692
+    reason: >-
+      Debian packages of the simulator's base image python:3.14-slim (sim/Dockerfile). The
+      simulator runs in the pipeline and in the demo, never in a home. Fixed with a newer base
+      image, which Dependabot proposes.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: codeql
+    where: ops/cave_ops/commands/init.py
+    ids:
+      - py/weak-sensitive-data-hashing
+    reason: >-
+      Not a password store: a fingerprint of the broker login, kept in the state directory so that
+      `cave init` can tell whether the broker's password file still matches .env once the broker
+      owns that file.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: codeql
+    where: ops/cave_ops/context.py
+    ids:
+      - py/clear-text-logging-sensitive-data
+    reason: >-
+      Not sensitive: the value is the path of the broker's password file, which `cave init` names
+      when it creates it, not the password.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: codeql
+    where: sim/cave_sim/__main__.py
+    ids:
+      - py/clear-text-logging-sensitive-data
+    reason: >-
+      Not sensitive: the log line names the simulated Shelly's device ID, which is made from its
+      invented MAC address.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: codeql
+    where: sim/cave_sim/midea/protocol.py
+    ids:
+      - py/weak-cryptographic-algorithm
+    reason: >-
+      The simulated PortaSplit speaks the device's own protocol, which encrypts with AES in ECB
+      mode. The simulator never runs in a home.
+    date: 2026-12-11
+    review: 2027-03-11
+  - scanner: codeql
+    where: sim/cave_sim/shelly/device.py
+    ids:
+      - py/weak-sensitive-data-hashing
+    reason: >-
+      SHA-256 over the password is the Shelly device's own digest authentication (Shelly.SetAuth),
+      which the simulated Shelly answers. The simulator never runs in a home.
+    date: 2026-12-11
+    review: 2027-03-11

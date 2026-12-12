@@ -92,9 +92,14 @@ listing_as_documented() {
   listing=$(image_listing) || return 1
   printf '%s\n' "${listing}"
   # Every image here was pulled, so every line has a digest; Home Assistant's has its own line.
+  # compose.yaml pins it as name:tag@digest (work package 53): Docker lists such an image with
+  # its tag or, as on the rehearsal's machine, with the tag <none>, and with the pinned digest.
+  local pinned=${HOME_ASSISTANT%@*} digest='sha256:[0-9a-f]{64}' tag
+  tag=${pinned##*:}
+  [ "${pinned}" = "${HOME_ASSISTANT}" ] || { digest=${HOME_ASSISTANT#*@}; tag="(${tag}|<none>)"; }
   awk -F '\t' 'NF != 3 || $3 !~ /^sha256:[0-9a-f]{64}$/ { bad = 1; print "not as documented: " $0 } END { exit bad }' \
     <<< "${listing}" &&
-    grep -qE "^${HOME_ASSISTANT%:*}"$'\t'"${HOME_ASSISTANT##*:}"$'\t'"sha256:[0-9a-f]{64}\$" <<< "${listing}"
+    grep -qE "^${pinned%:*}"$'\t'"${tag}"$'\t'"${digest}\$" <<< "${listing}"
 }
 
 removal_refused() {
@@ -119,8 +124,10 @@ step "stop Home Assistant's container without cave (sudo docker stop cave-homeas
 # While the incident lasts, only what reads or is refused.
 check "docker image ls --digests prints one line per repository and tag, digest last (6.8)" \
   listing_as_documented
+# Docker words the refusal by how the image is named: for name:tag "container … is using its
+# referenced image", for a digest pin "image is being used by stopped container …".
 check "docker image rm refuses the image of a stopped container (6.8)" \
-  contains '^Error response from daemon: conflict: .* container [0-9a-f]+ is using its referenced image' \
+  contains '^Error response from daemon: conflict: .*(container [0-9a-f]+ is using its referenced image|image is being used by stopped container [0-9a-f]+)' \
   removal_refused
 check "and the image is still there" vm "sudo docker image inspect ${HOME_ASSISTANT} > /dev/null"
 check "runuser gives Git the service user's HOME (6.1)" equals /var/lib/cave-home runuser_home

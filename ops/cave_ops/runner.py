@@ -86,7 +86,12 @@ class SubprocessRunner:
         argv = tuple(args)
         full_env = {**os.environ, **env} if env else None
         try:
-            done = subprocess.run(
+            # Every program runs from a list of arguments, never through a shell, and is found on
+            # PATH (sudo's secure_path, the units' fixed one). The callers pass constants, service
+            # names of the tracked Compose files, values of .env, commit ids from Git and from the
+            # update record, and release tags rebuilt from their numbers. What Home Assistant can
+            # write (the update request) is compared with the tags, never passed on.
+            done = subprocess.run(  # noqa: S603
                 argv,
                 cwd=cwd,
                 env=full_env,

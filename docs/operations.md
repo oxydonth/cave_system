@@ -1339,7 +1339,7 @@ long it took:
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the time zone in which it is midday ("The time of day", below); the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer, the zone set and 12 or 13 o'clock on the machine. |
 | `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the nightly backup and update further away than the longest rehearsal (else the run stops there), the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
-| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed. |
+| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows; and whether the machine installs its own security updates, reported ("The security scan", below). |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | Three newer releases, each installed by `cave-update.service`: one that changes a document only, one that changes Home Assistant's configuration only, one that changes the broker's image and the dashboard generator. | What the release file says each restarts (`[]`, `["homeassistant"]`, both); for the first, `Nothing was restarted`, Home Assistant and the broker in the same containers, no snapshot; for the second, `Only homeassistant restarted`, a new Home Assistant container beside the same broker, a snapshot of Home Assistant's state alone; `restarted` in the record each time; how long Home Assistant was away, from the journal. For the third, `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), `apply` works, no alert. |
 | `update-broken` | An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
@@ -1562,3 +1562,118 @@ To see the runs on `main`, each with its release job:
 ```sh
 gh run list --repo oxydonth/cave_system --workflow ci.yml --branch main --limit 5
 ```
+
+## The security scan
+
+Known vulnerabilities and insecure patterns in what the system is made of are looked for by
+tools, every week and on every pull request that changes what they read (work package 53). A
+scan that asks a vulnerability database changes its answer without the repository changing, so
+it never decides `ci-ok` or the release: a vulnerability published overnight must not stop an
+unrelated pull request.
+
+**What runs where.**
+
+| Where | What | Asks the network |
+|---|---|---|
+| `lint` (`make lint`) | zizmor over `.github/` (permissions wider than a job needs, actions not pinned to a commit, credentials and caches that cross a trust boundary; settings and their reasons in `.github/zizmor.yml`); Ruff's security rules (`S`) over the code, with the ignores of `pyproject.toml` and, line by line, `# noqa` with its reason; actionlint | No |
+| `lint` (`make versions`) | Every image of `compose.yaml` pinned by tag and digest, no digest pinned twice | No |
+| `.github/workflows/security-scan.yml`, job `dependencies` (`make scan`) | pip-audit over every package `uv.lock` locks, on every platform, Home Assistant's own dependencies included, in the Python Packaging Authority's advisory database; each digest pin still its tag's, and a multi-platform index with x86-64 and ARM64 | Yes |
+| the same, job `images` | Grype over the images of `compose.yaml` and the simulator image built from `sim/Dockerfile`, from "high" upwards | Yes |
+| the same, job `codeql` | GitHub's CodeQL over the Python code and the workflows | Yes |
+| the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own security updates ("The server rehearsal", above) | No |
+
+The workflow runs on Mondays, on demand (`gh workflow run security-scan.yml`), and on a pull
+request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code,
+`cave`, `scripts/`, `.github/` or `security/`. It uses the event `pull_request` only, never
+`pull_request_target`, and no secrets; only the job `codeql` may write, and only its results
+into the repository's code scanning. Each job ends with the verdict against the accepted list
+(`python -m security.scan verdict`, `security/scan.py`). `make scan` runs the job `dependencies`
+on a development machine; the image scan and CodeQL need Docker or CodeQL's own tools and run in
+the workflow.
+
+**Where the results are, and who sees them.** The log and the summary of a run are public. A
+known vulnerability of a public package or image is public already: anyone can run the same scan
+on the public lock file, so the log names each finding that the accepted list does not name. A
+finding in the system's own code (CodeQL) goes to the repository's code scanning (**Security**,
+**Code scanning**), which only people with write access see; the log gives its count only. A
+finding that a pull request brings in its own new lines is shown on that pull request; that code
+runs nowhere yet. A weakness that someone could use against a running server is reported and
+fixed privately ([SECURITY.md](../SECURITY.md)), never written into an issue, a pull request or a
+log while it works.
+
+**Accepting a finding.** `security/accepted.yaml` holds the findings that stay, one entry per
+reason: the scanner, where the finding is (a package, an image's repository, a file), its
+identifiers, the reason, the date, and a review date at most 90 days later. The verdict fails on
+a finding the list does not name, on an entry past its review date, and on an identifier that
+matches nothing any more (the finding was fixed: remove it, as with
+`tests/server/known-findings.tsv`). A finding in a dependency that follows Home Assistant's pin
+names the upgrade it waits for and is renewed with new dates while that upgrade has not come.
+Ruff and zizmor keep their exceptions where they live, each with its reason.
+
+**When the weekly run is red.** Open the run's summary. For a new finding of a package or an
+image: update it if a fixed version exists and the update is ours to make (Dependabot proposes
+the tools, the Actions, Mosquitto, wmbusmeters and the simulator's base image), or accept it
+with a reason in a pull request. A finding of Home Assistant's image or of a library it pins
+waits for the Home Assistant upgrade; accept it naming that. An entry past its review date is
+looked at again and renewed or removed. A finding of CodeQL is read in code scanning, then fixed,
+accepted, or dismissed there with a reason. A digest that is no longer its tag's means the
+registry moved the tag: find out why before pinning the new digest. GitHub turns a scheduled
+workflow of a public repository off after 60 days without activity in the repository; after a
+quiet spell check that it still runs (`gh workflow enable security-scan.yml`).
+
+**The images pinned by digest.** Home Assistant, Mosquitto, Zigbee2MQTT and wmbusmeters are pinned
+as `name:tag@sha256:<digest>`, so that a server pulls exactly the image that was scanned. The
+digest is that of the tag's multi-platform index (x86-64 and ARM64 both), not that of one
+platform's image. A bump by hand (Home Assistant, Zigbee2MQTT) changes tag and digest together;
+`docker buildx imagetools inspect <name>:<tag>` prints the index's digest. Dependabot proposes
+Mosquitto and wmbusmeters with both.
+
+**The scanners' own versions.** Each is pinned in one place and gets its updates from
+Dependabot: pip-audit and zizmor in the `dev` group of `pyproject.toml` (and in Dependabot's
+`allow` list); Grype's image and gitleaks' image in `security/scanners.Dockerfile`, which is
+never built but read by Dependabot's docker ecosystem and by the workflow; CodeQL with its
+action in the workflow (Dependabot's Actions updates). Grype was chosen over Trivy because
+Trivy's releases and actions were compromised in March 2026 (Trivy's advisory
+GHSA-69fq-xp46-6x23); Grype's two published advisories concern registry credentials, and the
+workflow gives it none: it reads images saved to files, without Docker's socket.
+
+**CodeQL on a development machine.** The workflow's job `codeql` names the version (the bundle of
+its codeql-action, CodeQL 2.27.6 for v4.39.6) and the query suites (the default ones,
+`python-code-scanning.qls` and `actions-code-scanning.qls`), and reports everything on a pull
+request too. To run the same before pushing a new query or a change it might flag, from a clean
+checkout (no `.venv` in it), with that version's bundle from github/codeql-action's releases:
+
+```sh
+codeql database create /tmp/cave-db --language=python --source-root=. --build-mode=none
+codeql database analyze /tmp/cave-db codeql/python-queries:codeql-suites/python-code-scanning.qls \
+  --format=sarif-latest --output=/tmp/cave-python.sarif
+```
+
+and the same with `actions`. Its results stay on that machine; they belong in code scanning, not
+in a pull request.
+
+**The history.** Every branch and tag of a fresh clone, as they are since the history's rewrite
+of 11 December 2026, was scanned once with gitleaks (the image of `security/scanners.Dockerfile`)
+on 11 December 2026: its findings were the invented example keys of the simulated allocators,
+nothing real. To repeat it, offline, from a fresh clone:
+
+```sh
+git clone https://github.com/oxydonth/cave_system.git /tmp/cave-history
+image=$(sed -nE 's/^FROM ([^ ]+) AS gitleaks$/\1/p' security/scanners.Dockerfile)
+docker run --rm --network none -v /tmp/cave-history:/repo:ro "${image}" \
+  git /repo --log-opts=--all --redact --no-banner
+```
+
+The commits that GitHub keeps for old pull requests are not part of a clone and are not scanned:
+removing them is GitHub Support's to do, on the owner's request. GitHub's own secret scanning
+and push protection, and the owner's push hook, go on as before.
+
+**The server's own security updates.** The provisioning neither installs nor checks Debian's
+`unattended-upgrades`, which installs the operating system's security updates by itself. Debian's
+cloud image, on which the rehearsal installs, has it installed and on (its part `install`
+reports it); Debian's installer adds it only when it is chosen. It is proposed, not switched on:
+an owner checks it with `systemctl is-enabled apt-daily-upgrade.timer` and
+`apt-config dump APT::Periodic::Unattended-Upgrade` (`"1"` means on), and if it is missing
+installs it (`sudo apt-get install unattended-upgrades`), whose default takes security updates
+only. A kernel update still needs a reboot, and Docker's packages come from Docker's
+repository, which it leaves alone.

@@ -1,0 +1,190 @@
+name: security scan
+
+# The security scan (work package 53; docs/operations.md, "The security scan"): the scans that ask
+# a vulnerability database, and CodeQL. Their answer changes without the repository changing, so
+# neither `ci-ok` nor the release waits for this workflow: a vulnerability published overnight
+# must not stop an unrelated pull request. A red run on a pull request is read before the merge;
+# a red weekly run is how the owner hears of a new finding. The checks that depend only on the
+# repository run in the pipeline's `lint` (zizmor) and `make versions` (the digest pins).
+#
+#   dependencies   pip-audit over every package uv.lock locks, and the digest pins of compose.yaml
+#                  against the registries (`make scan`)
+#   images         Grype over every image of compose.yaml and the simulator image built from
+#                  sim/Dockerfile, "high" and "critical" only
+#   codeql         CodeQL for the Python code and the workflows; its findings go to the
+#                  repository's code scanning, and the log gives their count only
+#
+# Each job ends with the verdict against security/accepted.yaml (`python -m security.scan
+# verdict`). Scanners run through uv or as an image pinned in security/scanners.Dockerfile, never
+# as a third-party action, and with a token that can only read.
+
+on:
+  schedule:
+    # Mondays, early, before the week's Dependabot proposals are read.
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+  # `pull_request` only, never `pull_request_target`: a pull request runs with its own read-only
+  # token and no secrets.
+  pull_request:
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - compose.yaml
+      - compose.sim.yaml
+      - sim/Dockerfile
+      - "**.py"
+      - cave
+      - "scripts/**"
+      - ".github/**"
+      - "security/**"
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request'
+    && format('security-scan-pr-{0}', github.event.pull_request.number)
+    || format('security-scan-{0}-{1}', github.ref, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.12"
+
+jobs:
+  dependencies:
+    name: dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+      - run: make setup
+      - name: Python dependencies (pip-audit)
+        run: uv run --locked python -m security.scan dependencies --output "${RUNNER_TEMP}/pip-audit.json"
+      - name: Digest pins of compose.yaml
+        if: ${{ !cancelled() }}
+        run: uv run --locked python -m security.scan digests
+
+  images:
+    name: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The images from ghcr.io, pulled logged in.
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As in ci.yml: not for a pull request from a fork, and a failed login leaves the pulls
+      # anonymous. Grype itself never gets the token: it reads saved archives.
+      - name: Log in to ghcr.io
+        if: >-
+          ${{ github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+      - run: make setup
+      - name: Pull Grype and the images, build the simulator image
+        run: |
+          grype="$(sed -nE 's/^FROM ([^ ]+) AS grype$/\1/p' security/scanners.Dockerfile)"
+          echo "grype=${grype}" >> "${GITHUB_ENV}"
+          .github/actions/retry.sh docker pull --quiet "${grype}"
+          uv run --locked python -c 'import yaml
+          for service in yaml.safe_load(open("compose.yaml"))["services"].values():
+              print(service["image"])' > "${RUNNER_TEMP}/images.txt"
+          while read -r image; do
+            .github/actions/retry.sh docker pull --quiet "${image}"
+          done < "${RUNNER_TEMP}/images.txt"
+          docker build --quiet --file sim/Dockerfile --tag cave-sim:local .
+          echo cave-sim:local >> "${RUNNER_TEMP}/images.txt"
+      # Each image is saved to an archive that Grype reads from a read-only mount: Grype gets
+      # neither Docker's socket nor a registry login. Its vulnerability database is downloaded
+      # once into a directory of its own.
+      - name: Scan the images (Grype)
+        run: |
+          mkdir -p "${RUNNER_TEMP}/archives" "${RUNNER_TEMP}/results" "${RUNNER_TEMP}/grype-db"
+          args=()
+          while read -r image; do
+            where="${image%%@*}"
+            where="${where%:*}"
+            file="$(echo "${where}" | tr '/:' '__')"
+            docker save --output "${RUNNER_TEMP}/archives/${file}.tar" "${image}"
+            docker run --rm \
+              --volume "${RUNNER_TEMP}/archives:/archives:ro" \
+              --volume "${RUNNER_TEMP}/grype-db:/db" --env GRYPE_DB_CACHE_DIR=/db \
+              "${grype}" "docker-archive:/archives/${file}.tar" --output json --quiet \
+              > "${RUNNER_TEMP}/results/${file}.json"
+            rm "${RUNNER_TEMP}/archives/${file}.tar"
+            args+=(--grype "${where}=${RUNNER_TEMP}/results/${file}.json")
+          done < "${RUNNER_TEMP}/images.txt"
+          uv run --locked python -m security.scan verdict "${args[@]}"
+
+  codeql:
+    name: codeql
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The one job that uploads results: to the repository's code scanning.
+    permissions:
+      contents: read
+      security-events: write
+    # CodeQL 2.27.6, the bundle that codeql-action v4.39.6 names (its src/defaults.json), with its
+    # default query suites, python-code-scanning.qls and actions-code-scanning.qls: the same as the
+    # run on a development machine in docs/operations.md ("The security scan"). On a pull request
+    # the action would otherwise report its data-flow queries' results only where the pull request
+    # changes lines; every run reports everything, so that the accepted list is judged alike.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before anything installs a virtual environment into the checkout, which CodeQL would
+      # read as the project's own code.
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: python, actions
+          build-mode: none
+          config: |
+            paths-ignore:
+              - .venv
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          output: ${{ runner.temp }}/codeql
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: ${{ !cancelled() }}
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+      - run: make setup
+        if: ${{ !cancelled() }}
+      # The count of findings only: what they are is in the repository's code scanning.
+      - name: Verdict
+        if: ${{ !cancelled() }}
+        run: |
+          args=()
+          for sarif in "${RUNNER_TEMP}"/codeql/*.sarif; do
+            args+=(--codeql "${sarif}")
+          done
+          uv run --locked python -m security.scan verdict "${args[@]}"

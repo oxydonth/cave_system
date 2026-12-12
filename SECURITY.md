@@ -22,6 +22,17 @@ on `main` is supported: servers install it by themselves every night.
 Home Assistant itself and the other images and libraries the system uses are out of scope: report those to their
 projects.
 
+## How the repository is scanned
+
+Every week, and on each pull request that changes what they read, `.github/workflows/security-scan.yml`
+runs pip-audit over the locked Python packages, Grype over the container images, and GitHub's
+CodeQL over the code and the workflows; the pipeline's `lint` runs zizmor over the workflows and
+Ruff's security rules over the code. Every image is pinned by tag and digest. Findings that stay
+are listed with a reason and a review date in `security/accepted.yaml`.
+[docs/operations.md](docs/operations.md#the-security-scan) says what runs when and who sees what.
+A finding of the scans that could be used against a running server is handled like a report
+above: privately, and fixed before it is described.
+
 ## Private data
 
 The repository holds no secrets, serial numbers, readings or locations of the owner's home: those stay in `.env`, which git

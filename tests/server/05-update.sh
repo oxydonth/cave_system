@@ -78,8 +78,11 @@ broker_image() {
   vm "sudo docker inspect --format '{{.Config.Image}}' cave-mosquitto-1"
 }
 
+# The broker's images as `docker image ls` names them: repository and tag, or repository and
+# digest for an image pulled by its digest, as a release that pins one pulls it (the tag <none>).
 broker_images() {
-  vm "sudo docker image ls eclipse-mosquitto --format '{{.Repository}}:{{.Tag}}' | sort | xargs"
+  vm "sudo docker image ls --digests eclipse-mosquitto --format '{{.Repository}} {{.Tag}} {{.Digest}}'" |
+    awk '{ print ($2 == "<none>" ? $1 "@" $3 : $1 ":" $2) }' | sort | xargs
 }
 
 previous_release() {

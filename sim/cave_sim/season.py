@@ -93,7 +93,7 @@ class Weather:
         """A departure per day from ``first`` on, the same for the same seed. The departures of
         each calendar month add up to nothing, so that a month's real mean is its mean plus its
         anomaly."""
-        rng = random.Random(self.seed)
+        rng = random.Random(self.seed)  # noqa: S311 - reproducible weather, not a secret
         rho = self.day_correlation
         innovation = self.day_sigma * math.sqrt(1 - rho * rho)
         value = rng.gauss(0.0, self.day_sigma)

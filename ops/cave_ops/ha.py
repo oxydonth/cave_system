@@ -38,9 +38,11 @@ def urllib_transport(
     method: str, url: str, headers: Mapping[str, str], body: bytes | None, timeout: float
 ) -> tuple[int, bytes]:
     """The real transport. HTTP error statuses are returned, not raised."""
-    request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
+    # The URL is the client's base, DEFAULT_URL (http://127.0.0.1:8123), and a path of the API:
+    # never another scheme.
+    request = urllib.request.Request(url, data=body, headers=dict(headers), method=method)  # noqa: S310
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()

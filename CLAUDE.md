@@ -12,12 +12,13 @@ updates the concept in the same pull request.
 |---|---|
 | `make setup` | Install Python 3.14 and all dependencies from `uv.lock` (uv only; no Homebrew, pip or system packages) |
 | `make check` | Everything that can run locally: `lint`, `typecheck`, `test`, `test-py311`, `versions`. Run it before every push |
-| `make lint` | Ruff check and format check, yamllint, ShellCheck, actionlint |
+| `make lint` | Ruff check and format check, yamllint, ShellCheck, actionlint, zizmor (offline, `.github/zizmor.yml`) |
 | `make format` | Apply Ruff fixes and formatting |
 | `make typecheck` | mypy `--strict` on `custom_components`, `sim` and `tools` (the ones that exist); `ops/` and `cave` against Python 3.11 |
 | `make test` | pytest with coverage, in parallel: one process per CPU, or `PYTEST_WORKERS=<n>` (`0`: none) |
 | `make test-py311` | `tests/ops` on Python 3.11 without Home Assistant, in parallel the same way (needs network once, for uv to fetch Python 3.11) |
-| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `aiohasupervisor`, `aioshelly`, `PyMetno` and `midea-local`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; the wmbusmeters image in `compose.yaml` is pinned by tag and digest at 3.1.1 or newer |
+| `make versions` | The Home Assistant version in `uv.lock`, `compose.yaml` and `ci.yml` agree; the client libraries `paho-mqtt`, `pyfritzhome`, `aiohasupervisor`, `aioshelly`, `PyMetno` and `midea-local`, and those of the integrations the Shelly integration needs that are pinned by hand (`bleak`, `dbus-fast`, `pyturbojpeg`, `numpy`; `CLIENT_LIBRARIES` in `ops/cave_ops/versioncheck.py`), match Home Assistant; every image of `compose.yaml` is pinned by tag and digest, no digest twice, wmbusmeters at 3.1.1 or newer |
+| `make scan` | The security scan's parts without Docker, over the network: pip-audit over `uv.lock` and the verdict against `security/accepted.yaml`, and the digest pins against the registries (`docs/operations.md`, "The security scan"). Not part of `make check` |
 
 The pipeline's `lint` and `test` jobs run what `make check` runs, plus the provision-host dry run, hassfest and the
 device matrix; these, the tests that need Docker and the job `e2e` (the stack, the simulator image, the end-to-end tests) run only in the pipeline. The `cave` command (`ops/`, see `ops/README.md`) is standard library only and runs on Python 3.11; run it here with `uv run python cave ...`. Run any tool by hand with `uv run <tool>`.
@@ -57,6 +58,14 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   `tests/e2e/` or the run itself, and when it ran, it has to be green on the latest commit before the merge. Every
   push to `main` runs it from `ci.yml`, and the release waits for it as for the rehearsal. It also runs weekly
   (`gh workflow enable arm64.yml` after a quiet spell, as above).
+- The security scan (`.github/workflows/security-scan.yml`, `docs/operations.md`, "The security scan") is not
+  part of `ci-ok` or the release either: its scans ask vulnerability databases. It runs weekly, on demand and on a
+  pull request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code, `cave`,
+  `scripts/`, `.github/` or `security/`; when it ran, read it before the merge: what the pull request brings is
+  fixed or accepted in `security/accepted.yaml` in it, what `main` has as well does not hold it. Run every new
+  scanner locally over the existing code before pushing its step: a public log must not be the first to show a
+  finding, and a weakness that works goes to a private report (`SECURITY.md`), never into a log. After a quiet
+  spell check that it still runs (`gh workflow enable security-scan.yml`).
 - Tests assert behaviour; a test that cannot fail does not count.
 - No secrets, no commented-out code, no `TODO` without saying what is missing and why.
 - Nothing about the owner's presence goes into the repository, a commit message, a pull request or an issue: no
@@ -95,7 +104,8 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
   `custom_components.cave_heating` and the autouse `enable_custom_integrations` fixture. Keep both, or the loader
   reports "Integration not found".
 - The Home Assistant version appears in `uv.lock` (through `pytest-homeassistant`, whose version is Home Assistant's), in the hassfest
-  image tag in `ci.yml` and in the image tag in `compose.yaml`. They are bumped together by hand, in one pull
+  image tag in `ci.yml` and in the image tag in `compose.yaml`, which carries the tag's digest too (its multi-platform index,
+  `docker buildx imagetools inspect`; the same for Zigbee2MQTT's bump by hand). They are bumped together by hand, in one pull
   request; Dependabot ignores them and `make versions` enforces it. See the comment at `HASSFEST_IMAGE` in `ci.yml`.
 - Linters skip `.venv`, `.claude` and the root `data/`, anchored to the repository root so that nested directories
   named `data` are still linted. Keep the virtualenv out of every linter's path: it is about 650 MB.

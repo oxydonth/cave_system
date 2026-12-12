@@ -1,0 +1,35 @@
+# The owners and modes of every path that the provisioning and the `cave` commands create, as
+# the rehearsal's machine has them after `cave init`, `up`, `bootstrap` and `apply` (part
+# install; work package 53): `<path> <owner> <mode>`, as `stat -c '%n %U %a'` prints them. A
+# path that holds a secret is the service user's or root's and closed to everyone else.
+#
+# The checkout and its secrets.
+/opt/cave cave 755
+/opt/cave/.env cave 600
+# The state directory, the update's records, the Install button's directories and the script
+# token.
+/var/lib/cave cave 750
+/var/lib/cave/.cave cave 755
+/var/lib/cave/.cave/update cave 755
+/var/lib/cave/.cave/update/status cave 755
+/var/lib/cave/.cave/update/request cave 700
+/var/lib/cave/homeassistant/.cave cave 700
+/var/lib/cave/homeassistant/.cave/token cave 600
+# The backups.
+/var/backups/cave cave 750
+# The host's scripts, Docker's drop-in and the units.
+/usr/local/sbin/cave-wait-for-dns root 755
+/usr/local/sbin/cave-power-guard root 755
+/etc/systemd/system/docker.service.d/cave-wait-for-dns.conf root 644
+/etc/systemd/system/cave-backup.service root 644
+/etc/systemd/system/cave-backup.timer root 644
+/etc/systemd/system/cave-power-guard.service root 644
+/etc/systemd/system/cave-power-guard.timer root 644
+/etc/systemd/system/cave-recover.service root 644
+/etc/systemd/system/cave-release-check.service root 644
+/etc/systemd/system/cave-release-check.timer root 644
+/etc/systemd/system/cave-update-request.service root 644
+/etc/systemd/system/cave-update.service root 644
+/etc/systemd/system/cave-update.timer root 644
+/etc/systemd/system/cave-watch.service root 644
+/etc/systemd/system/cave-watch.timer root 644
