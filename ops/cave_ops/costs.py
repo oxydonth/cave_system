@@ -93,10 +93,7 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     costs were removed). Returns whether anything changed. Validate first: ``apply`` does."""
     target = ctx.paths.costs_applied
     if content is None:
-        if not target.exists():
-            return False
-        target.unlink()
-        return True
+        return nofollow.remove(target, ctx.paths.data)
     if nofollow.holds(target, ctx.paths.data, content):
         return False
     nofollow.replace(target, ctx.paths.data, content, 0o600, ".costs-")

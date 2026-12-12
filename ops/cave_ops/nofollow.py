@@ -122,6 +122,23 @@ def holds(path: Path, top: Path, content: bytes) -> bool:
         return False
 
 
+def remove(path: Path, top: Path) -> bool:
+    """Remove ``path`` below ``top`` (a link itself, never what it points to), through its
+    directory opened without following a link. Returns whether something was removed: nothing is
+    when it is missing or its directory is a link or not a directory."""
+    try:
+        directory = open_directory(path.parent, top)
+    except (FileNotFoundError, NotRegularFile):
+        return False
+    try:
+        os.unlink(path.name, dir_fd=directory)
+    except FileNotFoundError:
+        return False
+    finally:
+        os.close(directory)
+    return True
+
+
 def _create(directory: int, prefix: str, suffix: str) -> tuple[int, str]:
     """A new file, mode 0600, under a name of its own in the opened ``directory``."""
     for _ in range(tempfile.TMP_MAX):

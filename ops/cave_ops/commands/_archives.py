@@ -221,9 +221,9 @@ def add_tree(
     links (``_server.safe_link_target``), and no service keeps one in its state.
 
     Each path is reached through its directories without following a link (``nofollow``), and a
-    file is read only through a descriptor opened without following one, which must be the file
-    that was looked at. A path whose directory became a link, or a file that was replaced, while
-    the backup ran is left out like a file that disappeared.
+    file is read only through a descriptor opened without following one; a file replaced while the
+    backup ran is archived as it is then. A path whose directory became a link while the backup
+    ran is left out like a file that disappeared.
     """
     count = 0
     for path in paths:
@@ -281,12 +281,12 @@ def _add_entry(
             raise
         copy = spool / "file"
         try:
-            now = os.fstat(fd)
-            if not stat.S_ISREG(now.st_mode) or (now.st_dev, now.st_ino) != (
-                info.st_dev,
-                info.st_ino,
-            ):
-                return False  # replaced since it was looked at
+            # The descriptor is the file now at this name, reached without following a link. A
+            # file replaced since it was looked at (a service saving it atomically) is archived
+            # as it is now, with its own metadata.
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                return False
             os.set_blocking(fd, True)
             if _starts_as_sqlite(fd):
                 copy.unlink(missing_ok=True)

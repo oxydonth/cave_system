@@ -337,3 +337,69 @@ def test_a_backup_archives_a_link_as_a_link(home, tmp_path):
         assert alias.issym()
         assert alias.linkname == "plain.txt"
         assert archive.extractfile("data/homeassistant/plain.txt").read() == b"plain\n"
+
+
+def test_a_file_saved_anew_during_the_backup_is_archived_as_it_is_then(home, tmp_path, monkeypatch):
+    """A service replaces a file atomically after the backup looked at it, before it is read."""
+    storage = home.ha_config / ".storage"
+    storage.mkdir()
+    saved = storage / "core.config"
+    saved.write_text('{"old": true}\n')
+    real_is_sidecar = _archives.is_sidecar
+
+    def save_anew(name, directory):
+        if name == saved.name:
+            fresh = storage / "core.config.tmp"
+            fresh.write_text('{"new": true}\n')
+            fresh.chmod(0o600)
+            os.replace(fresh, saved)
+        return real_is_sidecar(name, directory)
+
+    monkeypatch.setattr(_archives, "is_sidecar", save_anew)
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    target = tmp_path / "backup.tar"
+
+    with tarfile.open(target, "w") as archive:
+        _archives.add_tree(archive, home.data, iter([saved]), spool, [], [], [])
+
+    with tarfile.open(target) as archive:
+        member = archive.getmember("data/homeassistant/.storage/core.config")
+        assert archive.extractfile(member).read() == b'{"new": true}\n'
+        assert member.mode == 0o600
+
+
+# ------------------------------------------------------- removing an applied copy (apply)
+@pytest.mark.parametrize(
+    ("module", "applied", "linked"),
+    [
+        (costs, "costs_applied", ".applied"),
+        (garage, "garage_applied", ".applied"),
+        (cooling, "cooling_applied", ".applied"),
+        (costs, "costs_applied", "cave"),
+    ],
+)
+def test_removing_an_applied_copy_removes_nothing_through_a_linked_directory(
+    ctx, home, outside, module, applied, linked
+):
+    name = getattr(home, applied).name
+    if linked == "cave":
+        (outside / ".applied").mkdir()
+        kept = outside / ".applied" / name
+        directory = home.ha_config / "cave"
+    else:
+        kept = outside / name
+        directory = home.heating_applied.parent
+    kept.write_text(OUTSIDE)
+    link(directory, outside)
+
+    assert module.store_applied(ctx, None) is False
+    assert kept.read_text() == OUTSIDE
+
+
+def test_removing_an_applied_copy_removes_a_regular_one(ctx, home):
+    home.garage_applied.write_text(VALID)
+
+    assert garage.store_applied(ctx, None) is True
+    assert not home.garage_applied.exists()
+    assert garage.store_applied(ctx, None) is False
