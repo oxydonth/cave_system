@@ -1622,59 +1622,7 @@ The defaults above apply until the owner answers otherwise. Settled without a qu
 9. **Reading day.** The 1st of each month, another day, or no reminder? Default: the 1st.
 10. **Cooling costs before the checklist.** Shown and labelled unverified, or hidden until the counter is compared with a meter? Default: shown, labelled.
 
-## 16. Laundry
-
-Added on 12 December 2026 by the owner's decision. Work package 55 builds it; until it is merged, nothing of this section exists.
-
-The washing machine and the dryer stand on another floor, where nobody hears them finish. The system tells when each is done, from how much power it draws, and changes nothing about how either runs.
-
-### 16.1 Hardware and path
-
-Each machine is plugged into a FRITZ! smart plug that measures power, on a socket on the owner's own meter. The plug joins the FRITZ!Box over DECT, as the thermostats do, and Home Assistant's FRITZ!SmartHome integration, which the heating uses already, shows its switch and its power, energy and voltage, polled every 30 seconds. No cloud, no new radio, no new integration of Home Assistant.
-
-The owner decided on the FRITZ! plug on 12 December 2026; the machines have no Wi-Fi and no app. Which model:
-
-- **FRITZ!Smart Energy 201** is recommended for both machines. It switches up to 3,680 W (16 A).
-- **FRITZ!Smart Energy 200** (formerly FRITZ!DECT 200) switches up to 2,300 W (10 A), given for a resistive load. A washing machine that heats water and a condenser or vented dryer can draw more. It is enough only where the machine's rating label says clearly less; a heat-pump dryer usually does.
-- Both are for dry rooms from 0 to 40 °C: a damp laundry room is no place for either.
-- DECT reaches about 40 m indoors, less through a floor. The FRITZ!Box shows each device's signal; a plug with a weak signal needs a FRITZ! repeater with DECT before it is relied on.
-- The Smart Energy 201 is new (autumn 2026). That Home Assistant's integration shows its power and energy is not confirmed here: the checklist confirms it on the real plug, and the 200 is the fallback.
-
-Sources: the FRITZ!Smart Energy 200's technical data and manual (fritz.com, manualslib) and reports of the 201's launch, read on 12 December 2026; Home Assistant's FRITZ!SmartHome documentation for the entities and the 30-second poll.
-
-### 16.2 What the system can know
-
-The power a machine draws, every 30 seconds, and the plug's total energy. Not the program, not the time left, not whether the door was opened or the laundry taken out. A machine pauses during a program (soaking, a washing machine's pauses between rinses, a dryer's cooling), and a dryer with crease protection turns its drum for a few seconds every few minutes for up to two hours after its program; each looks, for a moment, like the end or like a new start.
-
-### 16.3 Rules
-
-- **L1 Never switch.** The system never switches a laundry plug, on or off: a plug switched off stops a machine in the middle of its program. The plug's switch is hidden in Home Assistant's own dashboards by the rules of section 5.2 for the thermostats, and the generated dashboard shows no switch for it. The guide sets each plug to switch on again after a power cut, and says how to lock its button against an accidental press.
-- **L2 Running.** A machine is running once its power has been at or above `start_power` in two polls in a row. One poll above it is not a start.
-- **L3 Done.** A running machine is done when its power has stayed below `stop_power` for `stop_after`. Once a run has lasted `min_run`, a reading above `stop_power` that lasts at most `ignore_short` does not end that waiting: the crease protection's turns and the pauses of a program do not count. A run that ends before `min_run` is no run: no notification.
-- **L4 Tell once.** When a machine is done, one notification says so, with how long it ran and the energy it used ("The washing machine is done: 1 h 42 min, 0.9 kWh"), and a button "Emptied". A reminder repeats it every `remind_after` until someone presses "Emptied", at most three times; without `remind_after`, none. A done machine becomes idle when "Emptied" is pressed (on the notification or the dashboard), when its next run starts, or after 12 hours.
-- **L5 No guessing.** While a plug's power is unknown (the plug unavailable, DECT lost), nothing starts or ends. A machine that was running stays running; once the power reads again, L3 counts from then. A plug that stays unavailable is reported like every device that matters (section 6), since the system relies on it.
-- **L6 Restarts.** A machine's state, the start of its run and the energy reading at that start survive a restart of Home Assistant; L3's waiting starts again after a restart.
-- **L7 The plug's limit.** Each plug has its limit (`max_power`, from its model). A machine that draws more than the limit in two polls in a row raises a problem: the plug is overloaded and should be replaced by one that carries it. The system does not switch it off (L1).
-
-Laundry times tell when someone is at home. They stay on the server as every reading does, and nothing about them goes into the repository (section 10). A notification on a locked phone says only that a machine is done.
-
-### 16.4 Configuration and entities
-
-Laundry is optional: a home without its file has none of it. Work package 55 decides the names and keys; this is the plan.
-
-**The file** is `cave/laundry.yaml` in the state directory, applied as the heating's, the garage door's and the cooling's are (sections 4.2, 4.4 and 4.5), version 1, with a list of machines. Per machine: an `id` (`washing_machine`, `dryer`), a `name`, the plug's `power` sensor and its `energy` sensor, `max_power` (2300 or 3680, from the model), and `start_power`, `stop_power`, `stop_after`, `min_run`, `ignore_short` and `remind_after`, each with a default that work package 55 sets from the simulated cycles and the guide's first real run.
-
-**The entities**, per machine: a sensor `sensor.cave_laundry_<id>` with the state `idle`, `running`, `done` or unknown, and the attributes `power`, `started`, `finished`, `duration` and `energy` of the current or last run; a button "Emptied"; and one problem sensor for L7. A card on the dashboard's home view shows each machine's state and since when.
-
-When work package 55 is merged, this section is a contract like sections 13.5 and 14.5.
-
-### 16.5 What the owner still decides
-
-1. The plug model for each machine, from its rating label (16.1).
-2. Whether a reminder repeats, and how often (L4).
-3. Whether each plug's button is locked (L1).
-
-## 17. Sources
+## 16. Sources
 
 Thermostats and tests
 - [heise: the ten best radiator thermostats, 7 Nov 2026](https://www.heise.de/bestenlisten/testsieger/top-10-das-beste-heizkoerperthermostat-im-test-testsieger-heizt-ohne-cloud/1e43f3r)
@@ -1761,3 +1709,64 @@ Outdoor temperature and summer mode (read on 3 December 2026)
 - [Met.no's Locationforecast documentation](https://api.met.no/weatherapi/locationforecast/2.0/documentation): `altitude` optional but recommended, used to correct the temperature
 - [Met.no's terms of service](https://api.met.no/doc/TermsOfService): identification, 20 requests a second, `Expires` and `If-Modified-Since`, four decimals, 429 and blocking, CC BY 4.0, the IP address and coordinates in its logs
 - The heating limit: [BauNetz Wissen, "Heizgrenze"](https://www.baunetzwissen.de/glossar/h/heizgrenze-664246) (the daily mean outdoor temperature, about 15 °C for 20 °C inside, about 12 °C in new buildings); the DWD's ["Gradtage"](https://www.dwd.de/DE/service/lexikon/Functions/glossar.html?lv2=100932&lv3=101064) (VDI 3807, days below 15 °C); [Gewobag, "Wann beginnt die Heizsaison?"](https://www.gewobag.de/service-frage/wann-beginnt-die-heizsaison/) (three consecutive days with a mean below 16 °C); [BEW, "Heizperiode"](https://www.bew.berlin/aktuelles-und-presse/2026/heizperiode/) (three consecutive days at 21:00, 12 °C, Berlin-Dahlem)
+
+Laundry (section 17)
+- [FRITZ!Smart Energy 200, technical data](https://fritz.com/produkte/smart-home/fritzsmart-energy-200/technische-daten/) and [its manual](https://www.manualslib.com/manual/4031870/Fritz-Smart-Energy-200.html): 2,300 W / 10 A for a resistive load, 0 to 40 °C, no damp rooms, about 40 m indoors
+- [The FRITZ!Smart Energy 201's launch](https://basic-tutorials.com/news/fritzsmart-energy-201-is-here-smart-outlet-with-16-a-for-49-euros/): 3,680 W / 16 A, no temperature sensor
+- [Home Assistant's FRITZ!SmartHome integration](https://www.home-assistant.io/integrations/fritzbox/): a plug's switch, power, energy, voltage, current and (200) temperature, polled every 30 seconds
+- How often the FRITZ!Box refreshes a plug's power, about every two minutes: [openHAB add-ons issue 4711](https://github.com/openhab/openhab-addons/issues/4711) and [Home Assistant community thread 679737](https://community.home-assistant.io/t/679737) (not confirmed for current FRITZ!OS or the 201)
+
+## 17. Laundry
+
+Added on 12 December 2026 by the owner's decision. Work package 55 builds it; until it is merged, nothing of this section exists. It follows the sources (section 16) so that no section number before it changes.
+
+The washing machine and the dryer stand on another floor, where nobody hears them finish. The system tells when each is done, from how much power it draws, and changes nothing about how either runs.
+
+### 17.1 Hardware and path
+
+Each machine is plugged into a FRITZ! smart plug that measures power, on a socket on the owner's own meter. The plug joins the FRITZ!Box over DECT, as the thermostats do, and Home Assistant's FRITZ!SmartHome integration, which the heating uses already, shows its switch and its power, energy and voltage. No cloud, no new radio, no new integration of Home Assistant.
+
+The owner decided on the FRITZ! plug on 12 December 2026; the machines have no Wi-Fi and no app. Which model:
+
+- **FRITZ!Smart Energy 201** is recommended for both machines. It switches up to 3,680 W (16 A).
+- **FRITZ!Smart Energy 200** (formerly FRITZ!DECT 200) switches up to 2,300 W (10 A), given for a resistive load. A washing machine that heats water and a condenser or vented dryer can draw more. It is enough only where the machine's rating label says clearly less; a heat-pump dryer usually does.
+- The 200 is for dry rooms from 0 to 40 °C; for the 201 its maker says indoor use. A damp laundry room is no place for either.
+- DECT reaches about 40 m indoors, less through a floor. The FRITZ!Box shows each device's signal; a plug with a weak signal needs a FRITZ! repeater with DECT before it is relied on.
+- The Smart Energy 201 is new (November 2026). That Home Assistant's integration shows its power and energy is not confirmed here: the checklist confirms it on the real plug, and the 200 is the fallback.
+
+The sources are in section 16, under "Laundry".
+
+### 17.2 What the system can know
+
+The power a machine draws and the plug's total energy, as the FRITZ!Box last measured them. Home Assistant asks every 30 seconds, but the FRITZ!Box refreshes a plug's power only about every two minutes (reports for older plugs and FRITZ!OS; the checklist measures it on the owner's): one reading can be seen four times, and anything shorter than the refresh can be missed or held for a whole refresh. Not the program, not the time left, not whether the door was opened or the laundry taken out. A machine pauses during a program (soaking, a washing machine's pauses between rinses, a dryer's cooling), and a dryer with crease protection turns its drum for a few seconds every few minutes for up to two hours after its program; each looks, for a while, like the end or like a new start. Switching a plug on and off to force a new reading is ruled out (L1).
+
+### 17.3 Rules
+
+All times count in time, from the readings' changes, never in polls.
+
+- **L1 Never switch.** The system never switches a laundry plug, on or off: a plug switched off stops a machine in the middle of its program. No code of the integration, no automation or script of the system's packages and no card of the generated dashboard switches one, and a test says so. The plug's switch is hidden in Home Assistant's own dashboards by the rules of section 5.2 for the thermostats. The FRITZ!Box can switch a plug by itself as well: the guide switches off, and the checklist confirms off, the plug's timers, its standby switch-off below a power (which would stop a soaking machine), routines, and switching from the FRITZ!App or a voice assistant; it sets each plug to switch on again after a power cut, and says how to lock its button.
+- **L2 Running.** A machine is running once its power has been at or above `start_power` for `start_after`. A dryer's `start_power` lies above what its crease protection draws, so that a turn after its program is no new run.
+- **L3 Done.** A running machine is done when its power has stayed below `stop_power` for `stop_after`. Once a run has lasted `min_run`, a reading above `stop_power` that lasts at most `ignore_short` does not end that waiting: a program's pauses and the crease protection's turns do not count. `stop_power` lies above what the machine draws in standby, with its display on or a delayed start set; `stop_after` is longer than the machine's longest pause, and the guide says that a longer one makes the notification later. A run that ends before `min_run` is no run: no notification.
+- **L4 Tell once.** When a machine is done, one notification says so, with how long it ran and the energy it used ("The washing machine is done: 1 h 42 min, 0.9 kWh"), and a button "Emptied". A reminder repeats it every `remind_after` until someone presses "Emptied", at most three times; without `remind_after`, none. A done machine becomes idle when "Emptied" is pressed (on the notification or the dashboard), when its next run starts, or after 12 hours. The text holds no time of day.
+- **L5 No guessing.** While a plug's power is unknown (the plug unavailable, DECT lost), nothing starts or ends. A machine that was running stays running; once the power reads again, L3 counts from then. A plug that stays unavailable is reported like every device that matters (section 6), since the system relies on it. An energy counter that goes down (the plug reset or paired again) gives an unknown energy for that run, never a negative one.
+- **L6 Stopped is not done.** A run during which the plug's switch was off, or during which the plug was unavailable for longer than a refresh, does not end as done: it ends as `stopped`, and the notification says that the machine may have stopped before its program ended, and why (the plug was switched off; the plug could not be reached from one time to another). The system cannot tell a power cut from a lost DECT link, so it says so rather than guess.
+- **L7 Restarts.** A machine's state, the start of its run and the energy reading at that start survive a restart of Home Assistant; L3's waiting starts again after a restart.
+- **L8 The plug's limit.** Each plug has its limit (`max_power`, from its model). A machine whose power stays above the limit for two refreshes raises a problem: the plug is overloaded and should be replaced by one that carries it. The system does not switch it off (L1).
+
+Laundry times tell when someone is at home. They stay on the server as every reading does, and nothing about them goes into the repository (section 10): recorded test cycles hold seconds from their start only, no date and no time of day.
+
+### 17.4 Configuration and entities
+
+Laundry is optional: a home without its file has none of it. Work package 55 decides the names and keys; this is the plan.
+
+**The file** is `cave/laundry.yaml` in the state directory, applied as the heating's, the garage door's and the cooling's are (sections 4.2, 4.4 and 4.5), version 1, with a list of machines. Per machine: an `id` (`washing_machine`, `dryer`), a `name`, the plug's `power` sensor, its `energy` sensor and its `switch` (read only, for L6), `max_power` (2300 or 3680, from the model), and `start_power`, `start_after`, `stop_power`, `stop_after`, `min_run`, `ignore_short` and `remind_after`, each with a default that work package 55 sets from the simulated cycles, to be adjusted from the first real cycle as the guide shows.
+
+**The entities**, per machine: a sensor `sensor.cave_laundry_<id>` with the state `idle`, `running`, `done`, `stopped` or unknown, and the attributes `power`, `started`, `finished`, `duration` and `energy` of the current or last run; a button "Emptied"; and one problem sensor for L8. A card on the dashboard's home view shows each machine's state and since when.
+
+When work package 55 is merged, this section is a contract like sections 13.5 and 14.5.
+
+### 17.5 What the owner still decides
+
+1. The plug model for each machine, from its rating label (17.1).
+2. Whether a reminder repeats, and how often (L4).
+3. Whether each plug's button is locked (L1).
