@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from .. import nofollow
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
@@ -188,13 +189,13 @@ def _release(ctx: Context) -> bool:
 def _heating(ctx: Context) -> str:
     edited, applied = ctx.paths.heating, ctx.paths.heating_applied
     try:
-        edited_bytes = edited.read_bytes()
+        edited_bytes = nofollow.read_bytes(edited, ctx.paths.data)
     except FileNotFoundError:
         return f"{edited} is missing"
     except OSError as error:
         return f"cannot read {edited}: {error}"
     try:
-        applied_bytes = applied.read_bytes()
+        applied_bytes = nofollow.read_bytes(applied, ctx.paths.data)
     except FileNotFoundError:
         return "never applied: run `./cave apply`"
     except OSError as error:

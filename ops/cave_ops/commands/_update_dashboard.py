@@ -43,7 +43,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .. import dashboard, records
+from .. import dashboard, nofollow, records
 from ..context import Context
 from ..notify import notify
 from . import _server
@@ -89,10 +89,11 @@ def save(ctx: Context, stamp: Stamp) -> None:
     records.give_to_directory_owner(path)
 
 
-def digest(path: Path) -> str | None:
-    """The SHA-256 of a file, or ``None`` when it cannot be read (or is not there)."""
+def digest(ctx: Context) -> str | None:
+    """The SHA-256 of the dashboard file, or ``None`` when it cannot be read, is not there or is
+    not a regular file (it is read without following a link, ``nofollow``)."""
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        return hashlib.sha256(nofollow.read_bytes(ctx.paths.dashboard, ctx.paths.data)).hexdigest()
     except OSError:
         return None
 
@@ -109,7 +110,7 @@ def owed(ctx: Context) -> str | None:
         if not commit:
             return None
         stamp = load(ctx)
-        made = stamp.dashboard is not None and stamp.dashboard == digest(ctx.paths.dashboard)
+        made = stamp.dashboard is not None and stamp.dashboard == digest(ctx)
         return None if stamp.commit == commit and made else commit
     except Exception:  # whatever goes wrong, the recovery goes on
         return None
@@ -124,7 +125,7 @@ def made_by_apply(ctx: Context) -> None:
     try:
         head = _server.git(ctx, "rev-parse", "--verify", "HEAD", timeout=GIT_TIMEOUT)
         commit = head.stdout.strip() if head.ok else ""
-        made = digest(ctx.paths.dashboard)
+        made = digest(ctx)
         if commit and made is not None:
             save(ctx, Stamp(commit=commit, dashboard=made))
     except Exception:  # whatever goes wrong here, apply's outcome stands
@@ -187,7 +188,7 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
     ctx.say(said)
     ctx.journal(f"{title}: {said}")
     try:
-        save(ctx, Stamp(commit=commit, dashboard=digest(ctx.paths.dashboard)))
+        save(ctx, Stamp(commit=commit, dashboard=digest(ctx)))
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")
     return None
