@@ -5,7 +5,7 @@ description = "Local-first home automation for a flat in Germany, heating first.
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-# Home Assistant 2026.11.3 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
+# Home Assistant 2026.12.2 refuses anything below 3.14.2, and uv cannot resolve with ">=3.14".
 requires-python = ">=3.14.2"
 dependencies = []
 
@@ -20,12 +20,12 @@ dev = [
     # does not. Only for tests that need it; there is no default timeout.
     "pytest-timeout",
     # Home Assistant's own test library; each release pins exactly the Home Assistant release of the
-    # same number (this one 2026.11.3). Bump together with the image tag in compose.yaml and the
+    # same number (this one 2026.12.2). Bump together with the image tag in compose.yaml and the
     # hassfest image in ci.yml. Its extras pin, exactly as Home Assistant does, the client libraries
     # of the integrations the Shelly integration needs: `bluetooth` those of Bluetooth (habluetooth,
     # bluetooth-adapters, -auto-recovery, -data-tools) and of USB (aiousbwatcher, serialx),
     # `infrared` infrared-protocols. They move with the test library.
-    "pytest-homeassistant[bluetooth,infrared]==2026.11.3",
+    "pytest-homeassistant[bluetooth,infrared]==2026.12.2",
     "ruff",
     "mypy",
     "types-PyYAML",
@@ -42,7 +42,7 @@ dev = [
     "pip-audit",
     # The client libraries of Home Assistant's MQTT and FRITZ!SmartHome integrations, pinned to
     # exactly the versions their manifests ask for (homeassistant/components/mqtt/manifest.json and
-    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.11.3). The test library
+    # homeassistant/components/fritzbox/manifest.json in Home Assistant 2026.12.2). The test library
     # does not install integration requirements; it happens to require paho-mqtt itself, but not
     # pyfritzhome. The simulator tests drive both real clients, and `make versions` checks the pins.
     # Bump together with Home Assistant; Dependabot ignores them.
@@ -52,19 +52,19 @@ dev = [
     # (homeassistant/components/hassio/manifest.json). The MQTT integration's config flow imports
     # hassio, so without it every test that sets up MQTT fails with "Platform mqtt.config_flow not
     # found". pytest-homeassistant-custom-component used to bring it; pytest-homeassistant does not.
-    "aiohasupervisor==0.8.1",
+    "aiohasupervisor==0.11.0",
     # The client library of Home Assistant's Met.no integration, pinned the same way
     # (homeassistant/components/met/manifest.json). The tests of the outdoor temperature and of
     # `cave bootstrap` run the real integration with its requests answered in-process.
-    "PyMetno==0.13.0",
+    "PyMetno==0.14.0",
     # The client library of Home Assistant's Shelly integration, pinned the same way
     # (homeassistant/components/shelly/manifest.json). The simulator tests drive it against the
     # simulated Shelly 1 Gen4, and the device tests set up the real Shelly integration with it.
-    "aioshelly==14.0.1",
+    "aioshelly==14.8.0",
     # The client library of Home Assistant's Midea integration, pinned the same way
     # (homeassistant/components/midea/manifest.json). The simulator tests drive it against the
     # simulated Midea PortaSplit, and the device tests set up the real Midea integration with it.
-    "midea-local==15.2.1",
+    "midea-local==15.5.0",
     # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
     # library's extra does not pin, so they are pinned the same way
     # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)
@@ -72,7 +72,7 @@ dev = [
     # adapters read it on every system). Without them the Shelly integration does not load in the
     # device tests ("Setup failed for dependencies").
     "bleak==3.0.2",
-    "dbus-fast==5.0.22",
+    "dbus-fast==5.2.0",
     # The Shelly integration sets up every platform it has, whatever the device; its camera
     # platform imports Home Assistant's camera and stream integrations, which import these at load
     # time (homeassistant/components/camera/manifest.json and stream/manifest.json).

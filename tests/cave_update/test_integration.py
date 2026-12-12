@@ -306,11 +306,17 @@ async def test_the_full_release_notes_are_for_administrators_only(
     await admin.send_json({"id": 1, "type": "update/release_notes", "entity_id": UPDATE})
     result = await admin.receive_json()
     assert result["success"] is True
-    assert result["result"] == (
-        f"What {LATEST} brings, since the installed {INSTALLED}, newest first:\n\n"
-        "Installing restarts Home Assistant for about a minute; this page reconnects by itself.\n\n"
-        "- WP34: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
-    )
+    # Since Home Assistant 2026.12 the answer is an object: the entity's notes, and the messages
+    # an entity may show above them, of which this one has none.
+    assert result["result"] == {
+        "release_notes": (
+            f"What {LATEST} brings, since the installed {INSTALLED}, newest first:\n\n"
+            "Installing restarts Home Assistant for about a minute; this page reconnects by "
+            "itself.\n\n"
+            "- WP34: the update in Home Assistant \\(\\#74\\)\n- Fix the \\*dashboard\\*"
+        ),
+        "messages": [],
+    }
     other = await hass_ws_client(hass, hass_read_only_access_token)
     await other.send_json({"id": 1, "type": "update/release_notes", "entity_id": UPDATE})
     result = await other.receive_json()
@@ -328,7 +334,7 @@ async def test_the_notes_asked_for_are_always_those_of_the_release_offered_then(
     await set_up(hass)
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": "update/release_notes", "entity_id": UPDATE})
-    first = (await client.receive_json())["result"]
+    first = (await client.receive_json())["result"]["release_notes"]
     newer = "v2026.12.04.1"
     server.release(
         latest=newer,
@@ -340,7 +346,7 @@ async def test_the_notes_asked_for_are_always_those_of_the_release_offered_then(
     await reread(hass)
 
     await client.send_json({"id": 2, "type": "update/release_notes", "entity_id": UPDATE})
-    second = (await client.receive_json())["result"]
+    second = (await client.receive_json())["result"]["release_notes"]
 
     assert (
         first.splitlines()[0]

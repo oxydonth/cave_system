@@ -12,7 +12,7 @@ so the validator checks the domain and this module checks the rest, every time i
   names exactly one entity, in quotes, and reads nothing else, and that entity is a sensor of
   the phone app (``mobile_app``) for the Wi-Fi connection: Android's ``wifi_connection`` or
   ``wifi_bssid``, iOS's ``connectivity_ssid`` or ``connectivity_bssid``. The app registers its
-  sensors with the unique ID ``<webhook id>_<sensor id>`` (Home Assistant 2026.11.3,
+  sensors with the unique ID ``<webhook id>_<sensor id>`` (Home Assistant 2026.12.2, as 2026.11.3,
   ``mobile_app/webhook.py``, ``_gen_unique_id``). For example
   ``{{ is_state('sensor.pixel_8_wifi_connection', 'Home') }}``.
 * Everything else is refused, a person entity included, because it falls back to the location.

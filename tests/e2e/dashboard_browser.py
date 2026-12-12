@@ -10,7 +10,8 @@ something needs attention, to be shown. Cards with a ``visibility`` are not wait
 are on the page only in some states.
 
 What counts as a failed card was read from the frontend this project pins
-(``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 requires):
+(``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 required, and
+again 20261125.5, the one Home Assistant 2026.12.2 requires, which has the same elements):
 
 * ``hui-error-card``: a card whose type is unknown, whose configuration is rejected (``setConfig``
   threw) or that could not be created. It shows "Configuration error" or the reason.

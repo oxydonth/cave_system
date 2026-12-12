@@ -18,12 +18,14 @@ accepted:
       - PYSEC-2026-4405
       - PYSEC-2026-4406
     reason: >-
-      orjson is locked at the version Home Assistant 2026.11.3 pins, and no fixed release exists
-      yet. The system's own code does not call it; Home Assistant does, in its container, whose
-      image the image scan reads too. Waits for a fixed orjson in a Home Assistant release (the
-      Home Assistant upgrade, work package 15 under "Later work packages").
-    date: 2026-12-11
-    review: 2027-03-11
+      orjson is still locked, because Home Assistant 2026.12.2 and aiohasupervisor require it,
+      and no fixed release exists yet. Since 2026.12.2 it is installed but not loaded: Home
+      Assistant's meteorjson-orjson makes every `import orjson` load meteorjson, Trail of Bits'
+      fork that contains the fixes (the release notes of 2026.12.2). The system's own code does
+      not call it. Looked at again for the upgrade to 2026.12.2; removed once a fixed orjson is
+      locked.
+    date: 2026-12-12
+    review: 2027-03-12
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -126,21 +128,16 @@ accepted:
       - CVE-2026-95692
       - GHSA-3jp2-3mrg-2vxc
       - GHSA-3qf3-8w2g-rqmx
-      - GHSA-3qgw-g8j9-rcg4
-      - GHSA-6v38-4h7w-rj9h
       - GHSA-7984-qgvg-3j9c
-      - GHSA-7vr2-2fgp-9w7p
-      - GHSA-8m4g-j4wp-wgcg
-      - GHSA-c73q-w75p-j82v
       - GHSA-wj6h-64fc-37mp
       - GO-2026-5972
     reason: >-
       Packages of Home Assistant's own image, which the system runs as it is published; they
       change only with a newer Home Assistant, which moves by hand together with the test library
-      and hassfest. Not analysed one by one; waits for the Home Assistant upgrade, work package 15
-      under "Later work packages".
-    date: 2026-12-11
-    review: 2027-03-11
+      and hassfest. Looked at again for the upgrade to 2026.12.2, whose image fixes five of them
+      and adds none. Not analysed one by one; waits for the next Home Assistant upgrade.
+    date: 2026-12-12
+    review: 2027-03-12
   - scanner: grype
     where: eclipse-mosquitto
     ids:
