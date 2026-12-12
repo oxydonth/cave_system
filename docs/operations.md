@@ -605,7 +605,7 @@ installed v2026.12.07.5, newest first:`, then `- v2026.12.10.1: WP40: dashboard 
 changes there are and in which releases). The server writes them with the offer, from the commits
 it has fetched; Home Assistant fetches nothing. **The link** under them opens the offered
 release's page on GitHub, which lists that release's own pull requests only. Home Assistant's
-update dialog reads the notes once, when it opens (frontend 20261028.8,
+update dialog reads the notes once, when it opens (frontend 20261125.5, as 20261028.8,
 `src/dialogs/more-info/controls/more-info-update.ts`, `firstUpdated`), and keeps them while the
 offer changes under it, for example when a press of Install found a newer release: the version at
 the top then is the new offer, the notes below are still the old one's, and their first line says

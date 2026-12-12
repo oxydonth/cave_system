@@ -18,12 +18,14 @@ accepted:
       - PYSEC-2026-4405
       - PYSEC-2026-4406
     reason: >-
-      orjson is locked at the version Home Assistant 2026.11.3 pins, and no fixed release exists
-      yet. The system's own code does not call it; Home Assistant does, in its container, whose
-      image the image scan reads too. Waits for a fixed orjson in a Home Assistant release (the
-      Home Assistant upgrade, work package 15 under "Later work packages").
-    date: 2026-12-11
-    review: 2027-03-11
+      orjson is still locked, because Home Assistant 2026.12.2 and aiohasupervisor require it,
+      and no fixed release exists yet. Since 2026.12.2 it is installed but not loaded: Home
+      Assistant's meteorjson-orjson makes every `import orjson` load meteorjson, Trail of Bits'
+      fork that contains the fixes (the release notes of 2026.12.2). The system's own code does
+      not call it. Looked at again for the upgrade to 2026.12.2; removed once a fixed orjson is
+      locked.
+    date: 2026-12-12
+    review: 2027-03-12
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:

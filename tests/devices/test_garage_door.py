@@ -112,7 +112,9 @@ async def test_shelly_entities(hass: HomeAssistant, simulated_home: Any, device:
     assert state(hass, CONTACT) == STATE_ON  # the door is closed, so is the contact
 
     # Everything else the integration creates for this device, so that a change shows. None of
-    # it is a setting of G7: the integration has no entity for them (concept section 13.3).
+    # it is a setting of G7: the integration has no entity for them (concept section 13.3). Since
+    # Home Assistant 2026.12 it has one for the output's "Lock inputs" (`in_locked`, off by the
+    # setup sheet, docs/garage-door.md, row 18), a configuration switch disabled by default.
     assert sorted(shelly) == [
         "binary_sensor.garage_cloud",
         CONTACT,
@@ -122,6 +124,7 @@ async def test_shelly_entities(hass: HomeAssistant, simulated_home: Any, device:
         "sensor.garage_signal_strength",
         "sensor.garage_uptime",
         RELAY,
+        "switch.garage_input_lock",
         "update.garage_beta_firmware",
         "update.garage_firmware",
     ]

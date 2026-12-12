@@ -38,7 +38,9 @@ OUTDOOR = "sensor.cave_outdoor_temperature"
 MODE = "select.cave_home_mode"
 NOTHING: dict[str, list[tuple[str, object]]] = {room.id: [] for room in ROOMS}
 HOUR = 60 * MIN
-MET_REQUESTS = 6  # Met.no asked every 60 minutes from 05:00 to 10:30: at the start and 5 more
+# From 05:00 to 10:30 the integration refreshes every 60 minutes, and PyMetno asks Met.no when its
+# stored answer is three hours old: at the start and once more, at 08:00 or the refresh after it.
+MET_REQUESTS = 2
 JANUARY_MEAN = 0.9  # the costs table's long-term mean of January (DWD 1991 to 2020)
 
 
@@ -99,6 +101,22 @@ async def test_met_no_is_asked_for_the_rounded_location_and_its_temperature_reac
     await home.advance(10 * MIN)
     assert home.sent_everywhere() == NOTHING, "the outdoor temperature changes no room's target"
     assert targets(home) == before
+
+
+async def test_met_no_is_asked_at_most_every_three_hours(home: FritzHome, met: MetNo) -> None:
+    """Since Home Assistant 2026.12 (PyMetno 0.14) the integration's refresh of about once an
+    hour asks Met.no only when the stored answer is three hours old, and reads that answer again
+    in between: fewer requests leave the home, and a new temperature arrives up to three hours
+    and one refresh later."""
+    await start(home, with_weather())
+    assert met.seen == [ASKED]
+    met.temperature = 25.0
+    await home.advance(2 * HOUR + 50 * MIN)  # two or three refreshes of the integration's own
+    assert met.seen == [ASKED]
+    assert home.state(OUTDOOR).state == "7.4"
+    await home.advance(HOUR + 10 * MIN)  # past three hours and one more refresh (55 to 65 min)
+    assert met.seen == [ASKED, ASKED]
+    assert home.state(OUTDOOR).state == "25.0"
 
 
 @pytest.mark.parametrize("failure", ["status 500", "no answer"])

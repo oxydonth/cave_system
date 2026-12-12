@@ -115,7 +115,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
 # The size of a card in a section (`grid_options`): what the card editor's Layout tab writes
 # (https://www.home-assistant.io/dashboards/cards/, "Layout", its "Full width" switch writes
 # `columns: full`; read in the frontend of Home Assistant 2026.11.3, 20261028.8,
-# hui-card-layout-editor.ts, on 9 December 2026).
+# hui-card-layout-editor.ts, on 9 December 2026, and again in 20261125.5 of 2026.12.2).
 ALLOWED_GRID_OPTIONS = frozenset({"columns"})
 
 ALLOWED_CARD_TYPES = frozenset(ALLOWED_CARD_OPTIONS)
@@ -163,8 +163,9 @@ ALLOWED_CONDITION_OPTIONS: dict[str, frozenset[str]] = {
 }
 
 # The `name` of a card, row or badge is a text, or a name item (or a list of them) that the
-# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.11.3
-# (home-assistant-frontend 20261028.8, `computeEntityNameDisplay`, used by entity rows, tiles
+# frontend fills in from Home Assistant's registries. The frontend of Home Assistant 2026.12.2
+# (home-assistant-frontend 20261125.5, as 20261028.8 of 2026.11.3, `computeEntityNameDisplay`,
+# used by entity rows, tiles
 # and badges) knows the item types entity, device, parent_device, area, floor and text; `entity`
 # is the entity's own name, without its device's.
 ALLOWED_NAME_ITEM_OPTIONS: dict[str, frozenset[str]] = {

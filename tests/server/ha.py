@@ -92,7 +92,8 @@ async def main(command: str, token: str) -> int:
         return 1
     result = answer.get("result")
     if command == "notes":
-        say(result)
+        # Since Home Assistant 2026.12 an object: the entity's notes, and messages shown above them.
+        say((result or {}).get("release_notes") or "")
     elif command == "issues":
         for issue in (result or {}).get("issues", []):
             if issue.get("domain") == "cave_update":
