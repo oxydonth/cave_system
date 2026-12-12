@@ -11,12 +11,12 @@ runs it through the runner and never imports it.
 
 from __future__ import annotations
 
-import os
-import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import nofollow
 from .container import run_in_homeassistant
+from .heating import refused
+from .nofollow import NotRegularFile
 from .paths import CONTAINER_CONFIG
 from .runner import Result
 
@@ -25,14 +25,6 @@ if TYPE_CHECKING:
 
 VALIDATOR_MODULE = "custom_components.cave_cooling.validate"
 STAGED_PREFIX = ".validating-"
-
-
-def _stage(directory: Path, content: bytes) -> Path:
-    fd, name = tempfile.mkstemp(dir=directory, prefix=STAGED_PREFIX, suffix=".yaml")
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(content)
-    os.chmod(name, 0o644)
-    return Path(name)
 
 
 def validate(
@@ -44,23 +36,20 @@ def validate(
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
     result and its messages, with the staged name replaced by ``label``.
     """
-    cave_dir = ctx.paths.ha_config / "cave"
-    cave_dir.mkdir(parents=True, exist_ok=True)
-    staged_cooling = _stage(cave_dir, cooling)
-    staged_heating: Path | None = None
     try:
-        staged_heating = _stage(cave_dir, heating)
-        cooling_file = f"{CONTAINER_CONFIG}/cave/{staged_cooling.name}"
-        heating_file = f"{CONTAINER_CONFIG}/cave/{staged_heating.name}"
+        staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
+    except NotRegularFile as error:
+        return refused(error)
+    with staging:
+        cooling_name = staging.add(cooling, STAGED_PREFIX, ".yaml", 0o644)
+        heating_name = staging.add(heating, STAGED_PREFIX, ".yaml", 0o644)
+        cooling_file = f"{CONTAINER_CONFIG}/cave/{cooling_name}"
+        heating_file = f"{CONTAINER_CONFIG}/cave/{heating_name}"
         result = run_in_homeassistant(
             ctx,
             ["-m", VALIDATOR_MODULE, cooling_file, "--heating", heating_file],
             workdir=CONTAINER_CONFIG,
         )
-    finally:
-        staged_cooling.unlink(missing_ok=True)
-        if staged_heating is not None:
-            staged_heating.unlink(missing_ok=True)
     lines = (
         line.rstrip().replace(cooling_file, label).replace(heating_file, "heating.yaml")
         for line in result.output.splitlines()
@@ -72,12 +61,12 @@ def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
     """The applied ``cooling.yaml`` against the applied ``heating.yaml``, for ``update``'s check
     of a new release."""
     paths = ctx.paths
-    return validate(
-        ctx,
-        paths.cooling_applied.read_bytes(),
-        paths.heating_applied.read_bytes(),
-        str(paths.cooling_applied),
-    )
+    try:
+        cooling = nofollow.read_bytes(paths.cooling_applied, paths.data)
+        heating = nofollow.read_bytes(paths.heating_applied, paths.data)
+    except NotRegularFile as error:
+        return refused(error)
+    return validate(ctx, cooling, heating, str(paths.cooling_applied))
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
@@ -85,20 +74,8 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
     was removed). Returns whether anything changed. Validate first: ``apply`` does."""
     target = ctx.paths.cooling_applied
     if content is None:
-        if not target.exists():
-            return False
-        target.unlink()
-        return True
-    if target.is_file() and target.read_bytes() == content:
+        return nofollow.remove(target, ctx.paths.data)
+    if nofollow.holds(target, ctx.paths.data, content):
         return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".cooling-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.chmod(tmp_name, 0o644)
-        os.replace(tmp_name, target)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    nofollow.replace(target, ctx.paths.data, content, 0o644, ".cooling-")
     return True

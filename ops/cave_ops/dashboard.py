@@ -14,9 +14,9 @@ file is newer than what it read, so nothing has to be reloaded after a regenerat
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import nofollow
 from .container import DEFAULT_TIMEOUT, run_in_homeassistant
 from .paths import (
     APPLIED_IN_CONTAINER,
@@ -59,10 +59,12 @@ def generator_arguments(paths: Paths) -> list[str]:
     return arguments
 
 
-def _content(path: Path) -> tuple[bytes, int] | None:
-    """The file's bytes and mode: the generator writes it when either is not what it makes."""
+def _content(ctx: Context) -> tuple[bytes, int] | None:
+    """The dashboard file's bytes and mode: the generator writes it when either is not what it
+    makes. ``None`` when it cannot be read, is not there or is not a regular file (it is read
+    without following a link, ``nofollow``)."""
     try:
-        return path.read_bytes(), path.stat().st_mode & 0o777
+        return nofollow.read_bytes_and_mode(ctx.paths.dashboard, ctx.paths.data)
     except OSError:
         return None
 
@@ -70,7 +72,7 @@ def _content(path: Path) -> tuple[bytes, int] | None:
 def regenerate(ctx: Context, *, timeout: float | None = DEFAULT_TIMEOUT) -> Regenerated:
     """Run the checked-out release's generator on the applied copies. Raises nothing of its own;
     a generator that failed or could not run is ``ok`` false, and the old file is untouched."""
-    before = _content(ctx.paths.dashboard)
+    before = _content(ctx)
     result = run_in_homeassistant(ctx, generator_arguments(ctx.paths), timeout=timeout)
-    changed = result.ok and _content(ctx.paths.dashboard) != before
+    changed = result.ok and _content(ctx) != before
     return Regenerated(result, changed)
