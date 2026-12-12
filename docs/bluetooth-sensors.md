@@ -35,6 +35,9 @@ line for it. The labels of web pages and of Home Assistant are quoted as they we
 
 ### The sensor, and how not to get a bad one
 
+A sensor that needs no flashing at all is the Govee H5104, which this home runs
+([below](#a-sensor-without-flashing-the-govee-h5104)); what follows is about the Xiaomi.
+
 The LYWSD03MMC is sold by Xiaomi as the "Mi Temperature and Humidity Monitor 2": a small display,
 a CR2032 cell, Bluetooth 4.2 Low Energy [MI]. pvvx's firmware supports several of its hardware
 versions, but its author no longer recommends buying it: "LYWSD03MMC is no longer recommended for
@@ -425,6 +428,35 @@ connected" and that ESPHome "misses a lot of advertising packets" [PVVX, Warning
 proxy does not connect to the sensors; whether it misses enough readings to matter is **not
 confirmed**, and the checklist has a line for it if you use one.
 
+## A sensor without flashing: the Govee H5104
+
+The GoveeLife H5104 is a thermometer and hygrometer with a display that Home Assistant's own
+"Govee Bluetooth" integration reads as it comes: no flashing, no app. The integration decodes the
+H5104's temperature, humidity and battery from what it broadcasts [GOVEE-BLE], and declares every
+Govee device it knows not connectable [GOVEE-HA], so the passive scanning of
+[part 3](#3-bluetooth-for-home-assistant) is all it needs. This home's five H5104 were set up this
+way on 12 December 2026, with passive scanning, and what this part says beyond the two sources was
+seen there. It cost about €11 a sensor in a pack of three (Amazon, 11 December 2026).
+
+1. **Parts 2 and 3 first**: Bluetooth on the server, and Home Assistant's Bluetooth integration in
+   passive mode.
+2. **Pull the battery tab.** Nothing else is needed on the device: it has no button to press for
+   this and is not set up in Govee's app.
+3. **Add it in Home Assistant**: **Settings**, **Devices & services**, **Discovered**, the
+   "Govee Bluetooth" device named `H5104` and four characters of its address, **Add**; or **Add
+   integration**, **Govee Bluetooth**, and choose it. Unpack the sensors one at a time, so that
+   only one new device is listed and you know which room it is for.
+4. **Rename the device** to the room, for example `Wohnzimmer Klima`, and let Home Assistant rename
+   its entities with it: `sensor.wohnzimmer_klima_temperature`, `sensor.wohnzimmer_klima_humidity`
+   and `sensor.wohnzimmer_klima_battery`. A fourth, the signal strength, is disabled.
+5. **Wait until the humidity has settled** before part 5. Straight out of the pack the sensors here
+   showed 88 to 93 % for some minutes, which would raise "High humidity" or the mould guard's
+   warning; within a quarter of an hour they read as the rooms are.
+6. **Place it** as part 4 says, and enter it in `heating.yaml` as part 5 does.
+
+The sensors here send a new reading every few seconds, in tenths of a degree and of a percent.
+**Not confirmed:** how long the batteries last, and the accuracy against a reference.
+
 ## A window contact: the Shelly BLU Door/Window
 
 The window reminder (concept section 5.10,
@@ -497,7 +529,7 @@ sensor or a contact, the firmware, the flasher, the FRITZ!Box offset and the Wi-
 
 ## Sources
 
-Read for this guide on 5 December 2026, those of the window contact on 6 December 2026.
+Read for this guide on 5 December 2026, those of the window contact on 6 December 2026, those of the Govee H5104 on 13 December 2026.
 
 | Tag | Document | What was read |
 |---|---|---|
@@ -524,6 +556,8 @@ Read for this guide on 5 December 2026, those of the window contact on 6 Decembe
 | INTEL-COMM | Intel Communities, [How many antennas for 3165?](https://community.intel.com/t5/Wireless/How-many-antennas-for-3165/td-p/607721) (3 September 2018, an Intel employee; a forum answer, not a datasheet) | Main antenna Wi-Fi, auxiliary Wi-Fi and Bluetooth |
 | ESPH | ESPHome, [Bluetooth Proxy](https://esphome.io/components/bluetooth_proxy/) | What it does, passive and active, the recommended board |
 | ESPH-PROJ | ESPHome, [ready-made projects: Bluetooth proxy](https://esphome.io/projects/?type=bluetooth) | The boards, installing in the browser, the Olimex without Wi-Fi |
+| GOVEE-HA | Home Assistant 2026.12.2, `components/govee_ble/manifest.json`, in this repository's locked environment | The requirement `govee-ble==1.4.0`; every Bluetooth matcher `connectable: false` |
+| GOVEE-BLE | `govee-ble` 1.4.0 from PyPI, `parser.py` | The H5104 recognised by its advertised name, and its temperature, humidity and battery decoded from the advertisement |
 | SHELLY-DW | Shelly, [BLU Door/Window](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/dw) | The short name SBDW-002C, the objects window, rotation, illuminance, battery and button, beacon mode "with the last status" and no interval |
 | SHELLY-BLU | Shelly, [BLU devices, common features](https://shelly-api-docs.shelly.cloud/docs-ble/common) | Beacon mode, encryption through "the Shelly mobile applications", the 16-byte AES CCM key, the apps named |
 | BTHOME-CODE | Home Assistant's BTHome integration at 2026.11.3 (`binary_sensor.py`, `sensor.py`, `config_flow.py`; unchanged at the pinned 2026.12.2), `bthome-ble` 3.25.0 (`parser.py`, `const.py`) and `habluetooth` 7.1.2 (7.2.1 at 2026.12.2), in this repository's locked environment and the published wheel, as concept section 5.10 cites them | The name SBDW-002C as "Shelly BLU Door/Window" and the device's name, the window as a binary sensor of the class `window`, the rotation, battery and illuminance sensors, the 32-character key in the form, the sleepy flag and when a device is shown unavailable |
