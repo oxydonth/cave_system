@@ -450,12 +450,14 @@ seen there. It cost about €11 a sensor in a pack of three (Amazon, 11 December
    its entities with it: `sensor.wohnzimmer_klima_temperature`, `sensor.wohnzimmer_klima_humidity`
    and `sensor.wohnzimmer_klima_battery`. A fourth, the signal strength, is disabled.
 5. **Wait until the humidity has settled** before part 5. Straight out of the pack the sensors here
-   showed 88 to 93 % for some minutes, which would raise "High humidity" or the mould guard's
-   warning; within a quarter of an hour they read as the rooms are.
+   showed 88 to 93 % for some minutes, which in a room the mould guard does not cover would raise
+   "High humidity" (the mould guard itself warns only after two hours at its level `high`);
+   within a quarter of an hour they read as the rooms are.
 6. **Place it** as part 4 says, and enter it in `heating.yaml` as part 5 does.
 
 The sensors here send a new reading every few seconds, in tenths of a degree and of a percent.
-**Not confirmed:** how long the batteries last, and the accuracy against a reference.
+**Not confirmed:** how long the batteries last, and the accuracy against a reference; both are
+lines of [point 8.3](hardware-acceptance.md#83-home-assistant-and-the-sensors) of the checklist.
 
 ## A window contact: the Shelly BLU Door/Window
 

@@ -81,7 +81,7 @@ flowchart LR
 | 12 | Notification and dashboard follow-ups | 5, 9 | Sonnet 5.5, high | Opus 5.5, high | Templates, the generator and their tests |
 | 13 | Room-sensor regulation for FRITZ! thermostats | 10, 36, 48 | Opus 5.5, extra-high | Fable 5.2, high | Touches the most delicate rule of the controller: a corrected target must never be taken for a turned dial, and a turned dial must win; and a contract change of `cave_heating`. Built in December 2026, off unless a room asks for it |
 | 14 | Heating insights | 10, 12, 18, 32 | Sonnet 5.5, high | Opus 5.5, high | New entities, statistics and a dashboard view, and a contract change of `cave_heating`; built on 5 December 2026, planned in the same pull request |
-| 15 | Home Assistant upgrade | all others | Sonnet 5.5, high | Opus 5.5, high | Mechanical, proven by the whole pipeline. Later |
+| 15 | Home Assistant upgrade | all others | Sonnet 5.5, high | Opus 5.5, high | Mechanical, proven by the whole pipeline. Done in December 2026 |
 | 16 | Pipeline diet | 9 | Opus 5.5, high | Opus 5.5, high | Pipeline structure, where a mistake lets a broken change through |
 | 17 | Server rehearsal | 8, 11, 16 | Opus 5.5, high | Opus 5.5, high | Runs the operations commands for real, as root, on a throw-away machine |
 | 18 | A home with FRITZ! thermostats only | 10, 11, 12, 17 | Opus 5.5, high | Opus 5.5, high | Tests across the simulator, the controller, first-run setup and the dashboard, and the owner's first day with real devices depends on the guides being right |
