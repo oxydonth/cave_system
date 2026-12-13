@@ -113,6 +113,17 @@ def test_a_stack_that_runs_unhealthy_is_alerted(server, receiver, watch):
     assert "Stack: running, but NOT healthy" in receiver.received[0].body
 
 
+def test_a_heating_integration_that_did_not_set_up_is_alerted(server, receiver, watch, fake_ha):
+    fake_ha.entries["cave_heating"] = ["setup_error"]
+
+    every_five_minutes(watch, 0, 30)
+    fake_ha.entries["cave_heating"] = ["loaded"]
+    watch(35)
+
+    assert headlines(receiver) == ["the stack is not healthy", "healthy again"]
+    assert "Stack: running, but NOT healthy" in receiver.received[0].body
+
+
 def test_an_interrupted_update_is_an_incident(server, run_cave, receiver, watch, killed):
     server.release(NEW)
 

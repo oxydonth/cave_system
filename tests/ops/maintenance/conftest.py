@@ -191,6 +191,11 @@ class FakeStack:
     """Release -> for how many ``ps`` polls after its start it reports "starting", as Home
     Assistant does during its start period."""
     _polls_left: int = 0
+    entry_states: dict[str, list[str]] = field(default_factory=dict)
+    """Release -> the states that ``cave_heating``'s config entry goes through after its start,
+    one for each look at the containers (each health check looks first), the last one staying. A
+    start of a release not named leaves the entries to ``ha`` (its default: ``loaded``)."""
+    _entry_left: list[str] = field(default_factory=list)
     before: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     after: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     validator_errors: str = (
@@ -224,6 +229,11 @@ class FakeStack:
         if "homeassistant" not in services:
             return
         self.ha.down = False
+        self._entry_left = list(self.entry_states.get(release, []))
+        if self._entry_left:
+            self.ha.entries["cave_heating"] = self._entry_left[:1]
+        else:
+            self.ha.entries.pop("cave_heating", None)
         ha = self.data / "homeassistant"
         (ha / f"started-{release}").write_text("started\n")
         schema = ha / "schema"
@@ -382,6 +392,9 @@ class FakeStack:
             starting = self._polls_left > 0
             if starting:
                 self._polls_left -= 1
+            if self._entry_left:
+                left = self._entry_left
+                self.ha.entries["cave_heating"] = [left.pop(0) if len(left) > 1 else left[0]]
             lines = []
             for service in SERVICES:
                 container = self.containers.get(service)

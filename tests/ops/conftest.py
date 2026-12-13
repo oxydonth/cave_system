@@ -212,7 +212,10 @@ class FakeHomeAssistant:
     """Home Assistant's REST API as a ``Transport``.
 
     Set ``components``, ``services`` (``{domain: [service, ...]}``) and ``states``
-    (``{entity_id: {...}}``) to what the test needs. ``down = True`` makes every request fail like
+    (``{entity_id: {...}}``) to what the test needs. The config entries of a domain
+    (``GET /api/config/config_entries/entry?domain=...``) are one ``loaded`` entry when the domain
+    is among ``components`` and none otherwise, unless ``entries`` (``{domain: [state, ...]}``)
+    names their states. ``down = True`` makes every request fail like
     a refused connection. ``requests`` records ``(method, path, body)``; ``service_calls`` the
     services that were called, as ``(domain, service, data)``.
     """
@@ -228,6 +231,7 @@ class FakeHomeAssistant:
             "homeassistant": ["reload_all"],
         }
         self.states: dict[str, dict[str, Any]] = {}
+        self.entries: dict[str, list[str]] = {}
         self.down = False
         self.requests: list[tuple[str, str, Any]] = []
         self.service_calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -261,6 +265,15 @@ class FakeHomeAssistant:
                 "safe_mode": self.safe_mode,
             }
             return 200, json.dumps(config).encode()
+        entries = re.fullmatch(r"/api/config/config_entries/entry\?domain=([a-z_]+)", path)
+        if method == "GET" and entries:
+            domain = entries.group(1)
+            states = self.entries.get(domain, ["loaded"] if domain in self.components else [])
+            listing = [
+                {"entry_id": f"{domain}-{number}", "domain": domain, "state": state}
+                for number, state in enumerate(states)
+            ]
+            return 200, json.dumps(listing).encode()
         if method == "GET" and path == "/api/services":
             listing = [
                 {"domain": domain, "services": {name: {} for name in names}}

@@ -156,7 +156,9 @@ def test_with_a_garage_door_applied_home_assistant_must_have_set_up_cave_garage(
     assert check_health(ctx).healthy  # no garage door: cave_garage is not asked for
     ctx.paths.garage_applied.parent.mkdir(parents=True, exist_ok=True)
     ctx.paths.garage_applied.write_text(GARAGE)
-    assert check_health(ctx).problems == ("Home Assistant has not set up cave_garage",)
+    assert check_health(ctx).problems == (
+        "Home Assistant has not set up cave_garage: it has no config entry of it",
+    )
     fake_ha.components.append("cave_garage")
     assert check_health(ctx).healthy
 

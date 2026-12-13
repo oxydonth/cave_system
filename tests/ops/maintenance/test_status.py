@@ -66,6 +66,17 @@ def test_an_unhealthy_stack_and_unapplied_changes(server, run_cave, ctx):
     assert field(result.out, "Updates") == "manual only (CAVE_AUTO_UPDATE=0)"
 
 
+def test_a_heating_integration_that_did_not_set_up_is_not_healthy(server, run_cave, fake_ha):
+    fake_ha.entries["cave_heating"] = ["setup_error"]
+
+    result = run_cave("status")
+
+    assert result.code == 1
+    assert field(result.out, "Stack") == (
+        "not healthy: Home Assistant's config entry of cave_heating is setup_error, not loaded"
+    )
+
+
 def test_an_interrupted_update_is_shown_with_what_to_do(server, run_cave, killed):
     server.release(NEW)
 

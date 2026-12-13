@@ -793,6 +793,15 @@ why: `sudo -u cave ./cave status`, `sudo -u cave ./cave ps`, `sudo -u cave ./cav
 homeassistant`. Often `sudo -u cave ./cave up` fixes it. Once it is healthy, the next night
 updates as usual.
 
+`Home Assistant's config entry of cave_heating is setup_error, not loaded` (or `cave_costs`,
+`cave_garage`, `cave_cooling`, or another state than `setup_error`) means that Home Assistant runs
+but the integration did not start: no room is controlled (or nothing of the costs, the door or the
+cooling). Home Assistant shows it under Settings, Devices & services, and its log says why:
+`sudo -u cave ./cave logs --tail 200 homeassistant | grep -i cave_`. `setup_retry` and
+`setup_in_progress` can pass by themselves; `setup_error` and `migration_error` need the cause
+fixed. `Home Assistant has not set up cave_heating: it has no config entry of it` means the entry
+is missing altogether.
+
 ### Local changes
 
 `/opt/cave` must stay exactly as released, because an update replaces it. See what was changed

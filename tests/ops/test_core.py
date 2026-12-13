@@ -249,6 +249,165 @@ def test_with_a_token_home_assistant_must_have_set_up_cave_heating(
     assert "Home Assistant API" in check_health(ctx).problems[0]
 
 
+def test_healthy_needs_cave_heating_s_config_entry_loaded(ctx, fake_runner, fake_ha, write_token):
+    """Concept section 4.5: listed among the components is not enough (issue #165)."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = ["loaded"]
+
+    assert check_health(ctx).healthy
+    assert ("GET", "/api/config/config_entries/entry?domain=cave_heating", None) in (
+        fake_ha.requests
+    )
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "setup_error",
+        "setup_retry",
+        "not_loaded",
+        "migration_error",
+        "setup_in_progress",
+        "failed_unload",
+        "unload_in_progress",
+    ],
+)
+def test_a_config_entry_in_any_other_state_is_not_healthy(
+    ctx, fake_runner, fake_ha, write_token, state
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = [state]  # while the domain is listed among the components
+    assert "cave_heating" in fake_ha.components
+
+    health = check_health(ctx)
+
+    assert not health.healthy
+    assert health.problems == (
+        f"Home Assistant's config entry of cave_heating is {state}, not loaded",
+    )
+
+
+def test_no_config_entry_is_not_healthy(ctx, fake_runner, fake_ha, write_token):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = []
+
+    assert check_health(ctx).problems == (
+        "Home Assistant has not set up cave_heating: it has no config entry of it",
+    )
+
+
+def test_every_config_entry_must_be_loaded(ctx, fake_runner, fake_ha, write_token):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = ["loaded", "setup_error", "loaded"]
+
+    assert check_health(ctx).problems == (
+        "Home Assistant's config entry of cave_heating is setup_error, not loaded",
+    )
+
+
+@pytest.mark.parametrize(
+    ("domain", "applied"),
+    [
+        ("cave_costs", "costs_applied"),
+        ("cave_garage", "garage_applied"),
+        ("cave_cooling", "cooling_applied"),
+    ],
+)
+def test_an_optional_integration_s_entry_counts_while_its_applied_copy_exists(
+    ctx, fake_runner, fake_ha, write_token, domain, applied
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.components.append(domain)
+    fake_ha.entries[domain] = ["setup_error"]
+    assert check_health(ctx).healthy  # not configured: not asked
+    assert not any(domain in path for _, path, _ in fake_ha.requests)
+
+    copy = getattr(ctx.paths, applied)
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text("version: 1\n")
+    health = check_health(ctx)
+
+    assert health.problems == (
+        f"Home Assistant's config entry of {domain} is setup_error, not loaded",
+    )
+    fake_ha.entries[domain] = ["loaded"]
+    assert check_health(ctx).healthy
+
+
+def test_the_entries_are_not_asked_while_home_assistant_starts(
+    ctx, fake_runner, fake_ha, write_token
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.state = "NOT_RUNNING"
+    fake_ha.entries["cave_heating"] = ["setup_in_progress"]
+
+    assert check_health(ctx).problems == ("Home Assistant is NOT_RUNNING, not RUNNING",)
+    assert [path for _, path, _ in fake_ha.requests] == ["/api/config"]
+
+
+def test_a_failing_question_for_the_entries_is_not_healthy(ctx, fake_runner, fake_ha, write_token):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    ctx.paths.costs_applied.parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.costs_applied.write_text("version: 1\n")
+    fake_ha.components.append("cave_costs")
+
+    def entries_fail(method, url, headers, body, timeout):
+        if "config_entries" in url:
+            return 500, b"500 Internal Server Error"
+        return fake_ha(method, url, headers, body, timeout)
+
+    ctx.transport = entries_fail
+
+    health = check_health(ctx)
+
+    assert not health.healthy
+    assert health.problems == (  # once, not once for each integration
+        "Home Assistant API: Home Assistant answered 500: 500 Internal Server Error",
+    )
+
+
+def test_a_slow_set_up_is_waited_for(ctx, fake_runner, fake_ha, write_token, clock):
+    """Live safety: an entry still setting up when Home Assistant answers is not a failure at
+    once; the health wait polls until it is loaded."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    states = iter(["not_loaded", "setup_in_progress", "setup_retry", "loaded"])
+    fake_ha.entries["cave_heating"] = [next(states)]
+    sleep = ctx.sleep
+
+    def later(seconds):
+        sleep(seconds)
+        fake_ha.entries["cave_heating"] = [next(states)]
+
+    ctx.sleep = later
+
+    health = wait_healthy(ctx, timeout=60, interval=5)
+
+    assert health.healthy
+    assert clock.now == 15
+
+
+def test_a_set_up_that_stays_failed_is_not_healthy_after_the_wait(
+    ctx, fake_runner, fake_ha, write_token, clock
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = ["setup_error"]
+
+    health = wait_healthy(ctx, timeout=20, interval=5)
+
+    assert not health.healthy
+    assert clock.now == 20
+    assert "cave_heating is setup_error" in health.describe()
+
+
 def test_without_a_token_the_api_is_not_asked(ctx, fake_runner, fake_ha):
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
 
@@ -582,6 +741,31 @@ def test_malformed_answers_are_ha_errors(ctx, fake_ha, write_token):
         client.services()
     with pytest.raises(HAError):
         client.config()
+
+
+@pytest.mark.parametrize(
+    "answer", [b'{"state": "loaded"}', b"[1]", b'[{"domain": "cave_heating"}]', b'[{"state": 1}]']
+)
+def test_a_malformed_list_of_config_entries_is_an_ha_error(ctx, write_token, answer):
+    write_token()
+    ctx.transport = lambda method, url, headers, body, timeout: (200, answer)
+
+    with pytest.raises(HAError, match="unexpected shape"):
+        ctx.ha().config_entries("cave_heating")
+
+
+def test_client_asks_for_one_domain_s_config_entries(ctx, fake_ha, write_token):
+    write_token()
+    fake_ha.entries["cave_costs"] = ["setup_retry"]
+
+    entries = ctx.ha().config_entries("cave_costs")
+
+    assert [entry["state"] for entry in entries] == ["setup_retry"]
+    assert fake_ha.requests[-1] == (
+        "GET",
+        "/api/config/config_entries/entry?domain=cave_costs",
+        None,
+    )
 
 
 def test_notify_never_raises_whatever_home_assistant_does(ctx, write_token, journal):

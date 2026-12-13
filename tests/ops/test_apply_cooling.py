@@ -194,7 +194,9 @@ def test_with_cooling_applied_home_assistant_must_have_set_up_cave_cooling(
     assert check_health(ctx).healthy  # no cooling: cave_cooling is not asked for
     ctx.paths.cooling_applied.parent.mkdir(parents=True, exist_ok=True)
     ctx.paths.cooling_applied.write_text(COOLING)
-    assert check_health(ctx).problems == ("Home Assistant has not set up cave_cooling",)
+    assert check_health(ctx).problems == (
+        "Home Assistant has not set up cave_cooling: it has no config entry of it",
+    )
     fake_ha.components.append("cave_cooling")
     assert check_health(ctx).healthy
 
