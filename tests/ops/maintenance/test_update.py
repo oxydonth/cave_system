@@ -273,6 +273,41 @@ def test_an_unhealthy_release_is_rolled_back_with_its_snapshot(
     assert server.record()["switch"] is None
 
 
+def test_a_release_whose_heating_does_not_set_up_is_rolled_back(
+    server, run_cave, notifications, fake_ha
+):
+    """Issue #165: Home Assistant runs and lists cave_heating among its components, but the
+    integration's entry ends in setup_error, so no room is controlled."""
+    server.release(NEW)
+    server.stack.entry_states[NEW] = ["setup_in_progress", "setup_error"]
+
+    result = run_cave("update")
+
+    assert result.code == 2
+    assert server.stack.running == "v2026.11.14.1"
+    assert server.schema() == "v2026.11.14.1"
+    assert "cave_heating" in fake_ha.components
+    message = notifications()[-1]
+    assert message.startswith(f"Update to {NEW} failed: {NEW} did not become healthy")
+    assert "Home Assistant's config entry of cave_heating is setup_error, not loaded" in message
+    assert "Rolled back: the previous release v2026.11.14.1" in message
+    assert "cave_heating" not in fake_ha.entries  # the previous release's: loaded, as before
+
+
+def test_a_release_whose_heating_sets_up_slowly_is_kept(server, run_cave, notifications, clock):
+    """Live safety: an entry that is still starting when Home Assistant first answers is waited
+    for within the health wait, not taken for a failure."""
+    server.release(NEW)
+    server.stack.entry_states[NEW] = ["not_loaded", "setup_in_progress", "setup_retry", "loaded"]
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.running == NEW
+    assert notifications()[-1].startswith(f"Installed {NEW}")
+    assert clock.sleeps.count(2.0) >= 3
+
+
 def test_a_half_done_checkout_is_undone_by_the_rollback(server, run_cave, notifications):
     server.release(NEW)
 

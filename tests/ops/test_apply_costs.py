@@ -213,6 +213,8 @@ def test_with_costs_applied_home_assistant_must_have_set_up_cave_costs(
     assert check_health(ctx).healthy  # no costs configured: cave_costs is not asked for
     ctx.paths.costs_applied.parent.mkdir(parents=True, exist_ok=True)
     ctx.paths.costs_applied.write_text(COSTS)
-    assert check_health(ctx).problems == ("Home Assistant has not set up cave_costs",)
+    assert check_health(ctx).problems == (
+        "Home Assistant has not set up cave_costs: it has no config entry of it",
+    )
     fake_ha.components.append("cave_costs")
     assert check_health(ctx).healthy

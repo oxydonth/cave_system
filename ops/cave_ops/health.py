@@ -4,11 +4,18 @@ Every container of the active profiles is running and its Docker health check pa
 Assistant's own check (compose.yaml) needs its frontend to answer and the line "Home Assistant
 initialized" in its log, so it is not healthy while it is still starting; it cannot tell recovery
 mode from normal operation without a login. If the script token exists, additionally
-``GET /api/config`` returns 200 and reports ``state`` RUNNING, neither ``recovery_mode`` nor
-``safe_mode``, and ``cave_heating`` among its ``components``; while costs are configured (the
-applied ``cave/.applied/costs.yaml`` exists), ``cave_costs`` as well, and while a garage door
-is configured (the applied ``cave/.applied/garage.yaml`` exists), ``cave_garage``, and while
-cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), ``cave_cooling``.
+``GET /api/config`` returns 200 and reports ``state`` RUNNING and neither ``recovery_mode`` nor
+``safe_mode``, and ``GET /api/config/config_entries/entry?domain=cave_heating`` lists at least one
+config entry and every one of them in the state ``loaded``; while costs are configured (the
+applied ``cave/.applied/costs.yaml`` exists), the same for ``cave_costs``, while a garage door is
+configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage``, and while
+cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``.
+
+Home Assistant lists a domain among ``/api/config``'s ``components`` as soon as the integration's
+``async_setup`` has run, also when the set-up of its entry then fails (``setup_error``): only the
+entry's state tells that the integration runs. An entry that is still starting
+(``setup_in_progress``, ``not_loaded``) or waiting to try again (``setup_retry``) is not healthy
+yet; ``wait_healthy`` waits for it like for anything else.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ HEATING_COMPONENT = "cave_heating"
 COSTS_COMPONENT = "cave_costs"
 GARAGE_COMPONENT = "cave_garage"
 COOLING_COMPONENT = "cave_cooling"
+ENTRY_LOADED = "loaded"  # the one state of a config entry whose set-up succeeded
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
 
@@ -127,16 +135,35 @@ def _check_api(ctx: Context) -> list[str]:
         )
     if config.get("recovery_mode") or config.get("safe_mode"):
         problems.append("Home Assistant is in recovery or safe mode: its configuration is broken")
-    components = config.get("components", [])
-    if HEATING_COMPONENT not in components:
-        problems.append(f"Home Assistant has not set up {HEATING_COMPONENT}")
-    if ctx.paths.costs_applied.is_file() and COSTS_COMPONENT not in components:
-        problems.append(f"Home Assistant has not set up {COSTS_COMPONENT}")
-    if ctx.paths.garage_applied.is_file() and GARAGE_COMPONENT not in components:
-        problems.append(f"Home Assistant has not set up {GARAGE_COMPONENT}")
-    if ctx.paths.cooling_applied.is_file() and COOLING_COMPONENT not in components:
-        problems.append(f"Home Assistant has not set up {COOLING_COMPONENT}")
+    if problems:
+        return problems  # its integrations' entries say nothing more while it starts or recovers
+    domains = [HEATING_COMPONENT]
+    if ctx.paths.costs_applied.is_file():
+        domains.append(COSTS_COMPONENT)
+    if ctx.paths.garage_applied.is_file():
+        domains.append(GARAGE_COMPONENT)
+    if ctx.paths.cooling_applied.is_file():
+        domains.append(COOLING_COMPONENT)
+    for domain in domains:
+        try:
+            entries = client.config_entries(domain)
+        except CaveError as error:
+            problems.append(f"Home Assistant API: {error}")
+            break  # the next domain's question would fail the same way
+        problem = _entries_problem(domain, [entry["state"] for entry in entries])
+        if problem is not None:
+            problems.append(problem)
     return problems
+
+
+def _entries_problem(domain: str, states: list[str]) -> str | None:
+    """What is wrong with an integration whose config entries are in ``states``, or ``None``."""
+    if not states:
+        return f"Home Assistant has not set up {domain}: it has no config entry of it"
+    wrong = sorted({state for state in states if state != ENTRY_LOADED})
+    if not wrong:
+        return None
+    return f"Home Assistant's config entry of {domain} is {', '.join(wrong)}, not {ENTRY_LOADED}"
 
 
 def wait_healthy(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -144,6 +145,18 @@ class HAClient:
         if not isinstance(result, dict):
             raise HAError(200, "/api/config answered in an unexpected shape")
         return result
+
+    def config_entries(self, domain: str) -> list[dict[str, Any]]:
+        """``GET /api/config/config_entries/entry?domain=<domain>``: the integration's config
+        entries, each with its ``state`` (``loaded``, ``setup_error``, ``setup_retry``, ...)."""
+        listing = self.request(
+            "GET", "/api/config/config_entries/entry?" + urllib.parse.urlencode({"domain": domain})
+        )
+        if not isinstance(listing, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get("state"), str) for entry in listing
+        ):
+            raise HAError(200, "/api/config/config_entries/entry answered in an unexpected shape")
+        return listing
 
     def get_state(self, entity_id: str) -> dict[str, Any] | None:
         """``GET /api/states/<entity>``; ``None`` if the entity does not exist."""
