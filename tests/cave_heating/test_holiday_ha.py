@@ -13,6 +13,7 @@ diagnostics. Every date is synthetic, in 2030, in Europe/Berlin.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -854,3 +855,141 @@ async def test_the_diagnostics_redact_the_holidays_moments(
         assert holiday[key] == "**REDACTED**", key
     assert holiday["temperature"] == 8.0
     assert home.runtime().diagnostics()["holiday"]["armed"] is True
+
+
+# What a download may show differently from one home mode to the next: the targets the rooms and
+# the thermostats have (kept for finding device faults, the README's "Diagnostics"), the
+# commands counted in the last hour, the pre-heat's daily shortfalls (one more once a day with
+# comfort has ended), and of the sensor correction its state, its offset and its moments; and
+# every moment and day in the file.
+ACCEPTED = frozenset(
+    {"target", "last_confirmed", "last_target", "queue", "commands_last_hour", "shortfalls"}
+)
+CORRECTION_ACCEPTED = frozenset(
+    {"state", "offset", "applied", "checked", "due", "last_report", "keep_until", "hand_until"}
+)
+
+
+def is_moment(value: Any) -> bool:
+    """A moment or a day, as the file writes them."""
+    if not isinstance(value, str) or not value[:4].isdigit():
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def comparable(data: Any, accepted: frozenset[str] = ACCEPTED) -> Any:
+    """The whole download with each accepted difference replaced by one placeholder."""
+    if isinstance(data, dict):
+        return {
+            key: "<accepted>"
+            if key in accepted or is_moment(value)
+            else comparable(
+                value, ACCEPTED | CORRECTION_ACCEPTED if key == "sensor_correction" else ACCEPTED
+            )
+            for key, value in data.items()
+        }
+    if isinstance(data, list):
+        return [comparable(item, accepted) for item in data]
+    return "<accepted>" if is_moment(data) else data
+
+
+async def test_the_diagnostics_leave_out_the_homes_mode_and_the_rooms_reasons(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Someone home, nobody home, the holiday, its warm-up and the home mode away set by hand
+    give the same download, but for the targets, the correction's state and offset, the
+    commands counted and the moments (``ACCEPTED``): a new value that differs fails this. The
+    living room has a schedule and the pre-heat learns from it: each download holds a warm-up
+    the schedule began and one that coming home began, and the two read the same."""
+    sensor, schedule = "sensor.living_room_temperature", "schedule.living_room"
+    home.set(sensor, "19.0", unit_of_measurement="°C")
+    home.set(schedule, "off")
+    cfg = config(
+        room(
+            "living_room",
+            LIVING,
+            temperature_sensor=sensor,
+            sensor_correction=True,
+            schedule=schedule,
+        ),
+        room("bedroom", BEDROOM),
+        presence=PHONE,
+        away_delay="00:10:00",
+        holiday={},
+        preheat={},
+        timing=TIMING,
+    )
+    await started(home, cfg)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    downloads: dict[str, dict[str, Any]] = {}
+    reasons: dict[str, str] = {}
+
+    async def wait(period: timedelta) -> None:
+        """``period`` in steps of 10 minutes, the room sensor reporting at each."""
+        for _ in range(int(period / timedelta(minutes=10))):
+            home.set(sensor, "19.0", unit_of_measurement="°C", step=dt_util.utcnow().isoformat())
+            await home.advance(freezer, timedelta(minutes=10))
+
+    async def download(name: str) -> None:
+        await wait(timedelta(minutes=10))
+        downloads[name] = await async_get_config_entry_diagnostics(hass, entry)
+        reasons[name] = why(home)[2]
+
+    await wait(timedelta(minutes=30))
+    home.set(schedule, "on")  # eco to comfort: a warm-up of the schedule
+    await wait(timedelta(hours=4, minutes=30))
+    home.set(PHONE, "not_home")
+    await wait(timedelta(minutes=30))
+    home.set(PHONE, "home")  # away to comfort: a warm-up of coming home
+    await wait(timedelta(hours=4, minutes=30))
+    kept = home.runtime().diagnostics()["preheat"]["rooms"]["living_room"]["warmups"]
+    assert [warmup["came_home"] for warmup in kept] == [False, True]
+    assert [warmup["result"] for warmup in kept] == ["not_reached", "not_reached"]
+    assert [warmup["comfort_start"] is None for warmup in kept] == [False, True]
+    await download("home")
+    home.set(PHONE, "not_home")
+    await home.advance(freezer, timedelta(minutes=30))
+    await download("away")
+    await set_holiday(hass)
+    await advance_to(home, freezer, START)
+    await download("holiday")
+    await advance_to(home, freezer, WARMUP_FROM)
+    await download("warmup")
+    home.set(PHONE, "home")
+    await home.advance(freezer, timedelta(minutes=30))
+    await call(hass, "select", "select_option", "select.cave_home_mode", option="away")
+    await home.advance(freezer, timedelta(minutes=30))
+    await download("away_by_hand")
+
+    # The five are what they are meant to be, and the controller's own state tells them apart.
+    assert reasons == {
+        "home": "comfort",
+        "away": "away",
+        "holiday": "holiday",
+        "warmup": "warmup",
+        "away_by_hand": "away",
+    }
+    assert home.runtime().diagnostics()["home"]["mode"] == "away"
+    shown = {name: json.dumps(comparable(data), sort_keys=True) for name, data in downloads.items()}
+    assert shown["away"] == shown["home"]
+    assert shown["holiday"] == shown["home"]
+    assert shown["warmup"] == shown["home"]
+    assert shown["away_by_hand"] == shown["home"]
+    for data in downloads.values():
+        schedule_warmup, came_home = data["preheat"]["rooms"]["living_room"]["warmups"]
+        assert comparable(came_home) == comparable(schedule_warmup)
+    living = downloads["home"]["rooms"]["living_room"]
+    assert living["decision"]["preset"] == living["decision"]["reason"] == "**REDACTED**"
+    assert living["sensor_correction"]["holding"] == "**REDACTED**"
+    assert downloads["home"]["home"]["mode"] == "**REDACTED**"
+    assert downloads["home"]["home"]["nobody_home_since"] == "**REDACTED**"
+    assert downloads["home"]["holiday"]["start"] == "**REDACTED**"
+    # What diagnostics are for stays: the settings and the thermostats.
+    assert downloads["home"]["home"]["away_temperature"] == 16.0
+    assert downloads["holiday"]["holiday"]["temperature"] == 8.0
+    assert living["thermostats"][LIVING]["status"] == "ok"
+    assert isinstance(living["sensor_correction"]["offset"], float)

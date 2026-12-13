@@ -634,7 +634,8 @@ async def test_a_hold_is_not_restored_after_a_restart(
 
 
 async def test_diagnostics_show_the_controller_state(hass: HomeAssistant, home: FakeHome) -> None:
-    """Rooms, decisions, thermostats and feeds; who is at home is redacted."""
+    """Rooms, decisions, thermostats and feeds; who is at home, the home's mode and the rooms'
+    presets and reasons are redacted."""
     await two_thermostats(home)
     home.set("person.max", "not_home")
     entry = await home.start({**two_rooms(), "presence": "person.max"})
@@ -645,11 +646,12 @@ async def test_diagnostics_show_the_controller_state(hass: HomeAssistant, home: 
     assert data["home"]["presence"] == "**REDACTED**", "who is at home is not in the download"
     assert data["home"]["nobody_home_since"] == "**REDACTED**"
     assert data["occupied"] == "**REDACTED**"
+    assert data["home"]["mode"] == "**REDACTED**", "nor is the home's mode"
     living = data["rooms"]["living_room"]
     assert living["decision"] == {
         "target": 21.0,
-        "preset": "comfort",
-        "reason": "comfort",
+        "preset": "**REDACTED**",
+        "reason": "**REDACTED**",
         "heating": True,
     }
     assert living["thermostats"]["climate.living_trv"]["status"] == "ok"

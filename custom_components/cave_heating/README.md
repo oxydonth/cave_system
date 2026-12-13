@@ -138,7 +138,7 @@ timing: {}                      # optional; see below
 | `mould.surface_factor` | 0.70 | The temperature factor f_Rsi of the room's coldest wall: how far its surface is from the outdoor temperature towards the room's, 0.3 to 0.95. 0.70 is DIN 4108-2's minimum; lower it for a home with colder corners. |
 | `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
-| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`, with `limit` in the diagnostics). |
+| `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
 | `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required; not a heated room's `sensor.cave_<room>_temperature`) and `humidity_sensor` (optional; not the `temperature_sensor` and not another watched room's), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
 | `rooms[].mould` | `true` with both sensors | Only with the block. `false` leaves the room out; `true` needs `temperature_sensor` and `humidity_sensor`. |
 
@@ -570,7 +570,9 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
   the `preheat` block nothing of it exists, and what it stored is forgotten.
 - **Nothing new leaves the home** (P12): it reads only states Home Assistant holds, asks no
   forecast and works without the internet and without an outdoor temperature. The warm-ups are in
-  the state file, in every backup and in the integration's diagnostics.
+  the state file, in every backup and in the integration's diagnostics, there without whether
+  someone came home, the comfort start each served and the cause a discarded one was discarded
+  for ([Diagnostics](#diagnostics)).
 - **Costs and insights**: an hour of pre-heat counts as wanted on, at its target, in the costs'
   counters, and as the comfort temperature's hours in the calculator (`docs/costs.md`); the
   insights count it as calling for heat by the same rule as comfort.
@@ -742,7 +744,7 @@ nothing on the dashboard. Do not use the FRITZ!Box's own holiday setting as well
 would follow two masters.
 
 **Diagnostics.** The download redacts whether a holiday is set, its dates and those read from the
-calendar, as it redacts presence: they say when the home is empty.
+calendar, as it redacts presence: they say when the home is empty ([Diagnostics](#diagnostics)).
 
 ## The mould guard
 
@@ -906,8 +908,8 @@ section 5.13):
   fresh reading), `hand` (zero: a target set at the thermostat) or `failed` (zero: an error in the
   correction itself, logged once; the room heats to its own target, and the correction goes on
   when the error is gone). The state and the reason for a hold are those of the last step, which
-  comes every interval; the diagnostics show its whole state, with the reason under `holding` and
-  `failed` true while it fails.
+  comes every interval; the diagnostics show its whole state, with `failed` true while it fails,
+  except the reason for a hold, which names `away` and the holiday as well ([Diagnostics](#diagnostics)).
 - A target set at the thermostat's dial wins: it becomes the room's override, stays at the
   thermostat, and the correction is zero until the override ends; then it starts from zero. A
   temperature set in the app keeps the correction, since it is meant on the room sensor.
@@ -927,6 +929,27 @@ section 5.13):
 
 To switch it off, remove `sensor_correction` from the room and run `./cave apply`; the room's own
 target is sent at once.
+
+## Diagnostics
+
+The integration's diagnostics download (**Settings**, **Devices & services**, **Cave Heating**, the
+entry's menu, **Download diagnostics**) holds the controller's state: per room the decision's target, the thermostats and
+what is sent to them, the feeds, the limits, the problems and the correction, and for the home the
+settings, the summer mode, the pre-heat, the window reminder, the mould guard and the version. It
+leaves out what says whether anybody is home, so that it can be attached to an issue: the presence
+entities' readings, since when nobody has been home and whether the home counts as occupied, the
+home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
+correction, whether an override waits for someone to come home, whether the window reminder's
+leaving message was sent, whether a holiday is set and its dates, of each warm-up of the
+pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
+cause it was discarded for, and of each room the time it has spent in settled comfort today.
+Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read
+the same in every home mode; a warm-up's flags leave out the causes that only presence and the
+home mode set. The download keeps each room's target and the thermostats' last targets, which
+are needed to find a device fault, and the pre-heat's daily shortfalls, which it learns from and
+which grow by one on each day with settled comfort. The targets can show which temperature the
+home was set to, such as the away temperature, and the shortfalls on how many days the rooms were
+in comfort, so read the file before you share it.
 
 ## Restarts
 

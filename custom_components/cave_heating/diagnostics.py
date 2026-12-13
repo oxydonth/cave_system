@@ -1,31 +1,150 @@
 """Diagnostics download: the controller's state per room and thermostat.
 
-The file names entities only, and no credentials pass through the integration. Presence is
-redacted: the trackers' readings, since when nobody has been home and whether the window
-reminder's leaving message was sent for the present time away say who is at home. So are the
-holiday's moments (concept section 5.11): whether one is set, its dates and those read from the
-calendar say when the home is empty.
+The file names entities only, and no credentials pass through the integration. It leaves out
+who is at home, and when the home is or was empty:
+
+* presence: the trackers' readings, since when nobody has been home, whether the home counts as
+  occupied, whether the window reminder's leaving message was sent for the present time away,
+  and whether an override at a thermostat waits for someone to come home;
+* the home's mode (``auto``, ``away`` or ``off``) with who set it and whether it holds against the
+  summer mode (concept section 5.7, S6), and each room's preset and reason, which name
+  ``away``, ``holiday`` and the holiday's ``warmup``; and what holds a room's sensor correction,
+  which names them as well;
+* the holiday's moments (concept section 5.11): whether one is set, its dates and those read
+  from the calendar;
+* of each warm-up the pre-heat recorded, whether it began because someone came home, the
+  comfort start it served, which it has none of then, and why a discarded one was discarded
+  (concept section 5.9, P5); and of each room the time it has spent in settled comfort today
+  (P4), which counts only while someone is home.
+
+Each of these is replaced by ``**REDACTED**`` whatever it holds, ``None``, an empty value and
+``False`` included, so that these parts read the same in every home mode. Of a warm-up's flags,
+the causes that only the home mode and a came-home warm-up set are left out of the list. What
+diagnostics are for stays: the thermostats, the settings, the problems, the limits and the
+versions.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
+
+from .preheat import Result
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry
 
-TO_REDACT = {"presence", "nobody_home_since", "occupied", "away_noted"}
-HOLIDAY_REDACT = {"armed", "start", "end", "spans", "done", "told"}
+# Left out wherever they appear.
+TO_REDACT = frozenset(
+    {"presence", "nobody_home_since", "occupied", "away_noted", "waiting_for_home"}
+)
+# Left out of the home's stored state, of each room's decision and of its sensor correction.
+HOME_REDACT = frozenset({"mode", "set_by", "held", "held_season"})
+DECISION_REDACT = frozenset({"preset", "reason"})
+CORRECTION_REDACT = frozenset({"holding"})
+HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told"})
+# Left out of each warm-up the pre-heat recorded (concept section 5.9, P4).
+WARMUP_REDACT = frozenset({"came_home", "comfort_start"})
+# The causes of P5 left out of a warm-up's ``flags``: the home mode changed while it ran, and a
+# came-home warm-up inside a no-heat time. The list reads as if they had never been set.
+WARMUP_FLAGS_LEFT_OUT = frozenset({Result.HOME_MODE, Result.NO_HEAT_TIME})
+# The results a warm-up's ``result`` shows: those of a warm-up that counts (a sample, an outlier
+# of the model, or not reached). Any other, the cause a warm-up was discarded for, is left out,
+# so that it never tells which cause it was; ``None``, a warm-up that still runs, stays.
+WARMUP_RESULTS_SHOWN = frozenset({Result.SAMPLE, Result.OUTLIER, Result.NOT_REACHED})
+# Left out of each room of the pre-heat: today's seconds of settled comfort per shortfall (P4),
+# which count only while the room's reason is ``comfort``.
+PREHEAT_ROOM_REDACT = frozenset({"day_hist"})
+# Where a room's pre-heat keeps its warm-ups: lists of them, and the one that runs.
+_WARMUP_LISTS = ("warmups", "samples")
+_WARMUP_RUNNING = "running"
+
+
+def _redact(data: Any, keys: Iterable[str]) -> Any:
+    """``data`` with the value of every key of ``keys`` replaced, at any depth, whatever it is.
+
+    Home Assistant's own ``async_redact_data`` keeps ``None`` and an empty string as they are;
+    this replaces None and empty values as well, so that a left-out value reads the same whatever
+    it holds.
+    """
+    keys = frozenset(keys)
+    if isinstance(data, Mapping):
+        return {
+            key: REDACTED if key in keys else _redact(value, keys) for key, value in data.items()
+        }
+    if isinstance(data, list):
+        return [_redact(item, keys) for item in data]
+    return data
+
+
+def _only(data: Any, keys: Iterable[str]) -> Any:
+    """``data`` with the value of every key of ``keys`` at its own level replaced; a value that
+    is not a mapping, ``None`` for a part not configured, stays as it is."""
+    if not isinstance(data, Mapping):
+        return data
+    keys = frozenset(keys)
+    return {key: REDACTED if key in keys else value for key, value in data.items()}
+
+
+def _warmup(data: Any) -> Any:
+    """A warm-up without ``WARMUP_REDACT``, without ``WARMUP_FLAGS_LEFT_OUT`` among its flags,
+    and with a result other than ``WARMUP_RESULTS_SHOWN`` replaced."""
+    shown = _only(data, WARMUP_REDACT)
+    if not isinstance(shown, dict):
+        return shown
+    if isinstance(shown.get("flags"), list):
+        shown["flags"] = [flag for flag in shown["flags"] if flag not in WARMUP_FLAGS_LEFT_OUT]
+    if shown.get("result") is not None and shown["result"] not in WARMUP_RESULTS_SHOWN:
+        shown["result"] = REDACTED
+    return shown
+
+
+def _preheat(data: Any) -> Any:
+    if not isinstance(data, Mapping) or not isinstance(data.get("rooms"), Mapping):
+        return data
+    rooms: dict[str, Any] = {}
+    for room_id, room in data["rooms"].items():
+        if not isinstance(room, Mapping):
+            rooms[room_id] = room
+            continue
+        shown = _only(room, PREHEAT_ROOM_REDACT)
+        for key in _WARMUP_LISTS:
+            if isinstance(shown.get(key), list):
+                shown[key] = [_warmup(warmup) for warmup in shown[key]]
+        if _WARMUP_RUNNING in shown:
+            shown[_WARMUP_RUNNING] = _warmup(shown[_WARMUP_RUNNING])
+        rooms[room_id] = shown
+    return {**data, "rooms": rooms}
+
+
+def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The controller's state (``HeatingRuntime.diagnostics``) as the download shows it."""
+    result: dict[str, Any] = _redact(data, TO_REDACT)
+    if "home" in result:
+        result["home"] = _only(result["home"], HOME_REDACT)
+    if isinstance(result.get("holiday"), Mapping):
+        result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
+    if "preheat" in result:
+        result["preheat"] = _preheat(result["preheat"])
+    rooms = result.get("rooms")
+    if isinstance(rooms, Mapping):
+        for room in rooms.values():
+            if not isinstance(room, dict):
+                continue
+            for key, keys in (
+                ("decision", DECISION_REDACT),
+                ("sensor_correction", CORRECTION_REDACT),
+            ):
+                if key in room:
+                    room[key] = _only(room[key], keys)
+    return result
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CaveHeatingConfigEntry
 ) -> dict[str, Any]:
     """Return the controller's state, without who is at home."""
-    data: dict[str, Any] = async_redact_data(entry.runtime_data.diagnostics(), TO_REDACT)
-    if isinstance(data.get("holiday"), dict):
-        data["holiday"] = async_redact_data(data["holiday"], HOLIDAY_REDACT)
-    return data
+    return redacted(entry.runtime_data.diagnostics())

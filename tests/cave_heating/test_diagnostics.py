@@ -1,0 +1,249 @@
+"""What the diagnostics download leaves out (``diagnostics.py``), on the controller's state as
+``HeatingRuntime.diagnostics`` gives it: each left-out value reads the same whatever it holds,
+``None`` and an empty value included, and the rest is kept as it is.
+
+The whole download in each home mode is tested with Home Assistant in ``test_holiday_ha.py``,
+the pre-heat's warm-ups in ``tests/fritz_home/test_preheat.py``."""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+import pytest
+
+from custom_components.cave_heating.diagnostics import redacted
+from custom_components.cave_heating.preheat import Result
+
+REDACTED = "**REDACTED**"
+LIVING = "living_room"
+TRV = "climate.living_trv"
+
+
+def warmup(**fields: Any) -> dict[str, Any]:
+    """A warm-up as the pre-heat stores it."""
+    return {
+        "start": "2030-01-08T06:59:00+00:00",
+        "comfort_start": "2030-01-08T07:00:00+00:00",
+        "t0": 19.0,
+        "comfort": 21.0,
+        "came_home": False,
+        "flags": [],
+        "result": "sample",
+        **fields,
+    }
+
+
+def state() -> dict[str, Any]:
+    """The controller's state with every part the download changes, and parts it keeps."""
+    return {
+        "loaded": True,
+        "version": "abc123",
+        "home": {
+            "mode": "auto",
+            "away_temperature": 16.0,
+            "nobody_home_since": None,
+            "presence": {"person.max": "home"},
+            "set_by": "hand",
+            "held": False,
+            "held_season": None,
+        },
+        "occupied": True,
+        "summer": {"season": "heating"},
+        "preheat": {
+            "switch": True,
+            "rooms": {
+                LIVING: {
+                    "warmups": [warmup()],
+                    "samples": [warmup(came_home=True, comfort_start=None)],
+                    "running": warmup(),
+                    "run": {"comfort_start": "2030-01-08T07:00:00+00:00", "probe": False},
+                    "day": "2030-01-08",
+                    "day_hist": {"20": 5466.7},
+                    "shortfalls": [2.0],
+                }
+            },
+        },
+        "window_reminder": {"switch": True, "away_noted": None, "contacts": {}},
+        "holiday": {
+            "temperature": 8.0,
+            "warmup": True,
+            "warmup_temperature": 26.0,
+            "armed": False,
+            "start": None,
+            "end": None,
+            "calendar": None,
+            "spans": [],
+            "done": [],
+            "told": [],
+        },
+        "rooms": {
+            LIVING: {
+                "decision": {
+                    "target": 21.0,
+                    "preset": "comfort",
+                    "reason": "comfort",
+                    "heating": True,
+                },
+                "state": {
+                    "mode": "heat",
+                    "comfort_temperature": 21.0,
+                    "hand": {
+                        "kind": "override",
+                        "target": 22.0,
+                        "preset": "none",
+                        "waiting_for_home": False,
+                    },
+                },
+                "sensor_correction": {"state": "active", "holding": None, "offset": 1.0},
+                "thermostats": {TRV: {"status": "ok", "want": {"heat": True, "target": 21.0}}},
+                "problems": [],
+            }
+        },
+    }
+
+
+# Every value the download leaves out, by its path in the state.
+LEFT_OUT: list[tuple[str | int, ...]] = [
+    ("home", "mode"),
+    ("home", "nobody_home_since"),
+    ("home", "presence"),
+    ("home", "set_by"),
+    ("home", "held"),
+    ("home", "held_season"),
+    ("occupied",),
+    ("window_reminder", "away_noted"),
+    *[("holiday", key) for key in ("armed", "start", "end", "spans", "done", "told")],
+    ("rooms", LIVING, "decision", "preset"),
+    ("rooms", LIVING, "decision", "reason"),
+    ("rooms", LIVING, "sensor_correction", "holding"),
+    ("rooms", LIVING, "state", "hand", "waiting_for_home"),
+    ("preheat", "rooms", LIVING, "day_hist"),
+    *[
+        ("preheat", "rooms", LIVING, *where, key)
+        for where in (("warmups", 0), ("samples", 0), ("running",))
+        for key in ("came_home", "comfort_start")
+    ],
+]
+# What each of them may hold: nothing, an empty value, false, a moment, a mode, a reading.
+VALUES: list[Any] = [
+    None,
+    "",
+    False,
+    True,
+    0,
+    [],
+    {},
+    "2030-01-08T12:00:00+00:00",
+    "away",
+    "holiday",
+    "warmup",
+    ["2030-01-09T12:00:00+00:00", "2030-01-11T15:00:00+00:00"],
+    {"person.max": "not_home"},
+]
+
+
+def put(data: dict[str, Any], path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    changed = copy.deepcopy(data)
+    place: Any = changed
+    for key in path[:-1]:
+        place = place[key]
+    place[path[-1]] = value
+    return changed
+
+
+def get(data: Any, path: tuple[str | int, ...]) -> Any:
+    for key in path:
+        data = data[key]
+    return data
+
+
+@pytest.mark.parametrize("path", LEFT_OUT, ids=lambda path: ".".join(map(str, path)))
+def test_a_left_out_value_reads_the_same_whatever_it_holds(path: tuple[str | int, ...]) -> None:
+    shown = {json.dumps(redacted(put(state(), path, value)), sort_keys=True) for value in VALUES}
+    assert len(shown) == 1, "the download tells the values apart"
+    assert get(redacted(state()), path) == REDACTED
+
+
+def test_the_rest_is_kept_as_it_is_and_the_state_is_not_changed() -> None:
+    original = state()
+    shown = redacted(original)
+    assert original == state(), "the controller's own state stays as it is"
+    expected = original
+    for path in LEFT_OUT:
+        expected = put(expected, path, REDACTED)
+    assert shown == expected
+    # Among what is kept: the room's own mode, the override's preset, the pre-heat's comfort
+    # start, the target, the thermostats and the settings.
+    living = shown["rooms"][LIVING]
+    assert living["state"]["mode"] == "heat"
+    assert living["state"]["hand"]["preset"] == "none"
+    assert living["decision"]["target"] == 21.0
+    assert living["thermostats"][TRV]["status"] == "ok"
+    assert shown["preheat"]["rooms"][LIVING]["run"]["comfort_start"] == "2030-01-08T07:00:00+00:00"
+    assert shown["holiday"]["temperature"] == 8.0
+    assert shown["home"]["away_temperature"] == 16.0
+
+
+def test_parts_that_are_not_configured_stay_none() -> None:
+    """Without a holiday, a window reminder, a pre-heat or a correction the parts are ``None``,
+    a setting that the download keeps; a room without a decision yet keeps ``None`` as well."""
+    data = state() | {"holiday": None, "window_reminder": None, "preheat": None}
+    data["rooms"][LIVING] |= {"decision": None, "sensor_correction": None}
+    data["rooms"][LIVING]["state"]["hand"] = None
+    shown = redacted(data)
+    assert shown["holiday"] is shown["window_reminder"] is shown["preheat"] is None
+    assert shown["rooms"][LIVING]["decision"] is None
+    assert shown["rooms"][LIVING]["sensor_correction"] is None
+    json.dumps(shown)
+
+
+WARMUPS: list[tuple[str | int, ...]] = [
+    ("preheat", "rooms", LIVING, *where) for where in (("warmups", 0), ("samples", 0), ("running",))
+]
+
+
+# Every result preheat.py gives a warm-up (Result), and those the download shows.
+SHOWN_RESULTS = {"sample", "outlier", "not_reached"}
+DISCARDED = [result.value for result in Result if result.value not in SHOWN_RESULTS]
+
+
+@pytest.mark.parametrize("path", WARMUPS, ids=lambda path: ".".join(map(str, path)))
+def test_a_warm_up_reads_the_same_whether_it_came_from_a_schedule_or_from_coming_home(
+    path: tuple[str | int, ...],
+) -> None:
+    """A came-home warm-up whose flags hold the causes only the home mode and coming home set
+    reads as a warm-up of the schedule: those flags are left out of the list."""
+    came_home = warmup(
+        came_home=True, comfort_start=None, flags=["home_mode", "no_heat_time"], result="sample"
+    )
+    schedule = warmup()
+    shown = get(redacted(put(state(), path, came_home)), path)
+    assert shown == get(redacted(put(state(), path, schedule)), path)
+    assert shown["flags"] == []
+    assert (shown["came_home"], shown["comfort_start"]) == (REDACTED, REDACTED)
+    other = warmup(flags=["window", "home_mode", "reason", "no_heat_time"])
+    assert get(redacted(put(state(), path, other)), path)["flags"] == ["window", "reason"]
+
+
+@pytest.mark.parametrize("path", WARMUPS, ids=lambda path: ".".join(map(str, path)))
+def test_a_discarded_warm_ups_cause_is_left_out(path: tuple[str | int, ...]) -> None:
+    """Every result but a sample, an outlier and not reached reads the same; those three stay,
+    and so does none for a warm-up that still runs."""
+    assert DISCARDED, "preheat.py gives causes"
+    assert {"home_mode", "no_heat_time", "window", "stopped"} <= set(DISCARDED)
+    shown = {
+        json.dumps(redacted(put(state(), (*path, "result"), result)), sort_keys=True)
+        for result in DISCARDED
+    }
+    assert len(shown) == 1, "the download tells the causes apart"
+    assert get(redacted(put(state(), (*path, "result"), "window")), (*path, "result")) == REDACTED
+    for result in (*sorted(SHOWN_RESULTS), None):
+        assert get(redacted(put(state(), (*path, "result"), result)), (*path, "result")) == result
+
+
+def test_a_left_out_key_is_replaced_inside_lists_as_well() -> None:
+    """At any depth: in a mapping inside a list, too."""
+    data = state() | {"listed": [{"occupied": None, "kept": 1}, [{"presence": {"a": "home"}}]]}
+    assert redacted(data)["listed"] == [{"occupied": REDACTED, "kept": 1}, [{"presence": REDACTED}]]
