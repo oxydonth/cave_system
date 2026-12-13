@@ -810,6 +810,10 @@ below needs the real adapter, sensor and FRITZ!Box. Do the points in the guide's
   chosen.
 - [ ] Each sensor discovered by BTHome; its entity IDs after the rename (the guide expects
   `sensor.<device>_temperature`, `_humidity`, `_battery`, `_voltage`).
+- [ ] A Govee H5104 instead ([the guide's part](bluetooth-sensors.md#a-sensor-without-flashing-the-govee-h5104)):
+  discovered by "Govee Bluetooth" with the scanning mode Passive, and its entity IDs after the
+  rename (`_temperature`, `_humidity`, `_battery`). Over the first months its battery level, and
+  once, beside a thermometer you trust, its temperature and humidity.
 - [ ] With a measurement a minute: how often do the temperature and the humidity change? In the
   sensor's **History**, the longest stretch in a night in which neither changed, as in point 1.7 for
   a Zigbee sensor. If it is three hours or more, did the room show the thermostat's reading meanwhile?
