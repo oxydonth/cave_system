@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from cave_ops.pull import WAITS, pull
 
 PULL = ("docker", "compose", "pull")
@@ -59,12 +61,32 @@ def test_a_pull_that_always_fails_gives_up_after_three_tries_with_the_last_outpu
     ]
 
 
-def test_an_image_the_registry_does_not_have_is_not_tried_again(ctx, fake_runner, clock):
-    missing = (
-        "Error response from daemon: manifest for eclipse-mosquitto:9.9.9 not found: "
-        "manifest unknown: manifest unknown\n"
-    )
-    fake_runner.on(PULL, sequence=[(1, "", missing), (0, "", "")])
+MISSING = [
+    "Error response from daemon: manifest for eclipse-mosquitto:9.9.9 not found: "
+    "manifest unknown: manifest unknown",
+    "no matching manifest for linux/arm64/v8 in the manifest list entries",
+    "Error response from daemon: pull access denied for wmbusmeters/nothere, repository does "
+    "not exist or may require 'docker login': denied: requested access to the resource is denied",
+    "Error response from daemon: name unknown: repository name not known to registry",
+    "Error response from daemon: repository docker.io/wmbusmeters/nothere not found: does not "
+    "exist or no pull access",
+    'failed to resolve reference "docker.io/library/eclipse-mosquitto:9.9.9": '
+    "docker.io/library/eclipse-mosquitto:9.9.9: not found",
+]
+PASSING = [
+    RESET,
+    'Error response from daemon: Get "https://registry-1.docker.io/v2/": net/http: request '
+    "canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)",
+    'failed to resolve reference "docker.io/library/eclipse-mosquitto:2.0.23": failed to do '
+    'request: Head "https://registry-1.docker.io/v2/library/eclipse-mosquitto/manifests/2.0.23": '
+    "dial tcp: lookup registry-1.docker.io: no such host",
+    "toomanyrequests: You have reached your unauthenticated pull rate limit.",
+]
+
+
+@pytest.mark.parametrize("message", MISSING)
+def test_an_image_the_registry_does_not_have_is_not_tried_again(ctx, fake_runner, clock, message):
+    fake_runner.on(PULL, sequence=[(1, "", f"Image x Pulling\n{message}\n"), (0, "", "")])
 
     result = pull(ctx, "the images", budget=3600.0)
 
@@ -72,6 +94,17 @@ def test_an_image_the_registry_does_not_have_is_not_tried_again(ctx, fake_runner
     assert len(pulls(fake_runner)) == 1
     assert clock.sleeps == []
     assert "Not trying again: the registry does not have an image it names" in ctx.err.getvalue()
+
+
+@pytest.mark.parametrize("message", PASSING)
+def test_a_failure_that_may_pass_is_tried_again(ctx, fake_runner, clock, message):
+    fake_runner.on(PULL, sequence=[(1, "", f"{message}\n"), (0, "", "")])
+
+    result = pull(ctx, "the images", budget=3600.0)
+
+    assert result.ok
+    assert len(pulls(fake_runner)) == 2
+    assert clock.sleeps == [10.0]
 
 
 def test_the_tries_together_stay_within_the_budget(ctx, fake_runner, clock):
@@ -100,3 +133,25 @@ def test_a_slow_failure_leaves_the_last_try_only_what_is_left(ctx, fake_runner, 
 
     assert result.ok
     assert [call.timeout for call in pulls(fake_runner)] == [3600.0, 2590.0, 1560.0]
+
+
+@pytest.mark.parametrize(("left", "tried_again"), [(21.0, True), (20.0, False), (15.0, False)])
+def test_a_try_starts_only_with_more_time_left_than_the_wait_before_it(
+    ctx, fake_runner, clock, left, tried_again
+):
+    """After the first failure ``left`` seconds of the budget remain; the wait is 10 seconds, so
+    the second try needs more than 10 seconds after it."""
+
+    def use_up(call):
+        clock.now += 3600.0 - left
+
+    fake_runner.on(PULL, sequence=[(1, "", RESET), (0, "", "")], side_effect=use_up)
+
+    pull(ctx, "the images", budget=3600.0)
+
+    assert len(pulls(fake_runner)) == (2 if tried_again else 1)
+    assert clock.sleeps == ([10.0] if tried_again else [])
+    if tried_again:
+        assert pulls(fake_runner)[1].timeout == left - 10.0
+    else:
+        assert "Not trying again: the time for the pull is up" in ctx.err.getvalue()
