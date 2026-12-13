@@ -1841,3 +1841,47 @@ These are defined so that they can be started without another round of planning.
 **Goal.** The monthly information is recorded by itself when its e-mail arrives, and is compared with the radiators' sum as K6 says.
 
 **Outline.** Home Assistant's own IMAP integration, set up by the owner in the UI for the mailbox that receives the message (concept section 15.3), with its search restricted to the provider's sender (for example `FROM <the provider's address> UnSeen`) or to a folder into which a rule of the mailbox files only the provider's messages; text and headers left out of the event's message data; and a custom event template that extracts the figure and its unit from the text, so that the event carries the figure and not the message. The event `imap_content` is excluded from the recorder in `homeassistant/configuration.yaml`. The integration fires for the newest matching message at each check, which suits one message a month; the cost configuration names the sender, and an event whose template found a figure becomes a reading of the source "monthly information" for the flat. The figure belongs to the month the text names, or, if it names none, to the month before the message's date. The integration remembers the message it reported last only in memory and reads with `BODY.PEEK[]`, so the message stays unread and keeps matching: it reports the same message again after every start or reload of Home Assistant, and an older one again when a newer matching message is deleted. So an event for a month already recorded from the same message changes nothing. The same message is told by the month, the message's `date` and its `sender`, which every event carries; not by its `uid`, a sequence number that shifts when messages are deleted, nor by its `Message-ID`, which arrives only with the headers that are left out of the event; a different figure for a month already recorded is a correction under K3, shown as one, not a second reading. A message from the provider in which the template finds no figure turns the problem sensor on, so that a changed layout is noticed. R1 in the concept names the read-only path, and section 10 the mailbox login in every backup, in the same pull request. The tests run Home Assistant's real IMAP integration against a fake IMAP server that serves messages in the layout of the provider's real message, rewritten with invented figures (the real message stays out of the repository), and a foreign message in the same mailbox: it leaves nothing in an event, in the database or in the costs. Further tests: Home Assistant restarted between two checks, after which the same message is reported again and the month is recorded once; the newer of two provider messages deleted, after which the older one is reported again and changes nothing; and a later message with a different figure for the same month, which becomes a correction. If the information comes as a PDF or a portal link, this package is not built, and the guide says to type the figure in.
+
+### Work packages 57 to 61, from the architecture review
+
+**Wait for:** the owner's decision on each. They are the recommendations of the architecture review (work package 52, [docs/reviews/architecture.md](reviews/architecture.md)) for five of its findings, written down so that each can be started without another round of planning. None is scheduled, none is decided, and the numbers are proposals. The review's other findings of its two higher severities are issues of the repository.
+
+### WP57 — One interface for the heating's features
+
+**Waits for:** the owner's decision on finding F1.1 of the review (with F3.1 and F5.2).
+
+**Goal.** A feature of `cave_heating` is added in one module and one line of a list, and an error in one feature cannot stop the timer, the stored state or the start of the integration.
+
+**Outline.** A small interface that the summer mode, the insights, the pre-heat, the window reminder, the holiday mode, the mould guard and the sensor correction implement: configure from the applied file, restore from the stored part, the next moment, what to store, and the hooks of an evaluation. `custom_components/cave_heating/runtime.py` keeps a list of the features and calls each through one guarded helper, which logs, reports once and goes on with the feature's first-start value. One feature is moved first, with its tests unchanged, then the others one by one; no rule of concept section 5 changes, and no stored key or entity ID. The rule for a stored part that cannot be read (the review's finding F3.1) is written into the concept with this package, for all five integrations.
+
+### WP58 — One table of the optional integrations in the `cave` command
+
+**Waits for:** the owner's decision on finding F1.2 of the review; best before work package 55 adds a fourth optional integration.
+
+**Goal.** An optional integration is one row in `ops/`, and the health check, the update's pre-check, `apply`, `demo` and `status` read that row.
+
+**Outline.** A table with, per integration, its component, its edited file, its applied copy, its validator and what its validator needs beside it. The blocks written out today in `ops/cave_ops/health.py`, `ops/cave_ops/commands/update.py`, `ops/cave_ops/commands/apply.py` and `ops/cave_ops/commands/demo.py` become loops over it. One function answers "which release would be installed" for the update, the request service and `status`. The commands' messages and exit statuses stay as they are; the server rehearsal is the proof.
+
+### WP59 — Provisioning in step with the release
+
+**Waits for:** the owner's decision on finding F6.2 of the review.
+
+**Goal.** A server whose units or host scripts are older than its checkout says so, and running the provisioning again undoes no decision of the owner.
+
+**Outline.** `cave status` compares every unit of `scripts/systemd/` and every script of `scripts/host/` that is installed with the checkout's and names those that differ; `cave watch` raises it once. `scripts/provision-host.sh` leaves a timer disabled that the owner disabled, and says so. The guide's sentences of the kind "a server provisioned before ... gets this once the script is run again" are replaced by the status line. Whether an update may ever install a unit itself is not part of this package: it would let the checkout change what root runs.
+
+### WP60 — The FRITZ! simulator against a live home
+
+**Waits for:** the owner's decision on finding F9.2 of the review, and a home with FRITZ! thermostats to record from.
+
+**Goal.** What the simulated FRITZ!Box does is what a real one was seen to do, and the three open points of concept section 12 are answered.
+
+**Outline.** A recorder for what Home Assistant's FRITZ!SmartHome integration reports, as the one for Zigbee, whose recordings hold no serial number, address or reading of the home. With it: whether the box reports a new setpoint before the valve has it, what a neutral timetable looks like, and what the box reports during its own window detection and after a turn of the dial. The simulator and `sim/README.md` are changed to match, the device matrix gets the cells that were marked as assumed, and concept section 12 loses the three points. The sources named in `sim/README.md` are read again for the pinned versions.
+
+### WP61 — The planning documents' state and size
+
+**Waits for:** the owner's decision on finding F11.1 of the review (with F2.1, F2.2 and F7.1).
+
+**Goal.** A reader of the concept can tell what is built from what is planned, a contract can be read by a script, and two work packages in flight rarely change the same line.
+
+**Outline.** Each section of the concept gets one line of state (planned, built by which work package, last changed by which), kept by the package that changes the section; the head of the document and the openings of sections 13, 14 and 17 are brought up to date, and the diagram and the layout of section 4 are drawn again. The contracts become tables of their own: the keys of each configuration file with their defaults (the `timing:` block among them), the entities, the actions. `tests/docs/contracts.py` then reads those tables and becomes a check of the job `lint`. The overview table of this document is split so that a work package changes its own row. Nothing the system does changes.
