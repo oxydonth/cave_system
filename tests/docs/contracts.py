@@ -51,8 +51,8 @@ blocks have it.
   its IDs at run time, so reading its code does not give them;
 * the keys of each integration's ``services.yaml``.
 
-Not read, and compared by hand in the review: the ports of 4.1, the paths of 4.2 and 4.5, and
-the keys of the JSON records of 4.5.
+Not read: the ports of 4.1, the paths of 4.2 and 4.5, and the keys of the JSON records of 4.5.
+The review compared the ports and the records by hand.
 """
 
 from __future__ import annotations
