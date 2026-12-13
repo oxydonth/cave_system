@@ -6,7 +6,7 @@
 # sim/Dockerfile.dockerignore keeps the build context to what is copied below. The image installs
 # the "sim" dependency group from uv.lock and nothing else: no Home Assistant, no pytest, and not
 # cave_sim.testing, which is removed so that nothing at run time can rely on it.
-FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
