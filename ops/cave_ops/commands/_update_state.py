@@ -114,6 +114,11 @@ def load(ctx: Context) -> UpdateRecord:
     except (OSError, ValueError) as error:
         return UpdateRecord(problem=f"{path} could not be read ({error}); starting afresh")
     switch = raw.get("switch")
+    bad = _not_a_commit(raw)
+    if bad is not None:
+        return UpdateRecord(
+            problem=f"{path} could not be read ({bad} is not a full commit hash); starting afresh"
+        )
     return UpdateRecord(
         switch=_switch(switch) if isinstance(switch, dict) else None,
         failed=dict(raw.get("failed") or {}),
@@ -122,6 +127,32 @@ def load(ctx: Context) -> UpdateRecord:
         previous=raw.get("previous") if isinstance(raw.get("previous"), dict) else None,
         last_switch=raw.get("last_switch") if isinstance(raw.get("last_switch"), dict) else None,
     )
+
+
+COMMIT = re.compile(r"[0-9a-f]{40}")
+"""A commit as ``git rev-parse --verify`` writes it into the record."""
+
+
+def _not_a_commit(raw: dict[str, Any]) -> str | None:
+    """The first commit of the record that is not a full hash, by its place, or ``None``.
+
+    The record's commits go to ``git checkout``, ``git show`` and ``git diff`` as they are. Only
+    root writes the record, and ``update`` writes nothing there but what ``git rev-parse``
+    printed; so a value that is not a full hash means a damaged record, and it never reaches Git,
+    where one beginning with ``-`` would be read as an option.
+    """
+    places: list[tuple[str, Any]] = []
+    switch = raw.get("switch")
+    if isinstance(switch, dict):
+        places += [(f"switch.{name}", switch.get(name)) for name in ("from_commit", "to_commit")]
+    for name in ("previous", "last_switch"):
+        entry = raw.get(name)
+        if isinstance(entry, dict) and "commit" in entry:
+            places.append((f"{name}.commit", entry["commit"]))
+    for place, value in places:
+        if not isinstance(value, str) or COMMIT.fullmatch(value) is None:
+            return place
+    return None
 
 
 def _switch(raw: dict[str, Any]) -> Switch:
