@@ -67,7 +67,7 @@ from ..heating import store_applied, validate_bytes
 from ..lock import LockBusy
 from ._common import require_initialised
 from ._update_dashboard import made_by_apply
-from ._update_state import maintenance_pending
+from ._update_state import refused_while_pending
 
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml), then "
@@ -178,10 +178,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
 
 def _apply(ctx: Context) -> int:
-    pending = maintenance_pending(ctx)
-    if pending is not None:
-        ctx.warn(f"Not applied: {pending}.")
-        ctx.warn("Nothing was changed.")
+    if refused_while_pending(ctx, "Not applied"):
         return 1
     # Only after the check above: a restore that stopped half-way may have set the file aside, and
     # `init` is then the wrong advice.

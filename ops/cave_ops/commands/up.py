@@ -5,6 +5,10 @@ Once Compose has started the containers, it removes the record of a stack stoppe
 that is not running or not healthy is something ``cave watch`` reports, and ``cave status`` no
 longer says it was stopped on purpose. An ``up`` that fails before anything is started leaves the
 record as it was.
+
+It refuses while an update is interrupted or a restore stopped half-way, as ``apply`` does
+(``_update_state.maintenance_pending``): the stack would start on a state that is half switched or
+half restored. The way out it names finishes that and starts the stack itself.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from ..health import wait_healthy
 from ..records import clear_stopped
 from . import _update_button as button
 from ._common import require_initialised
+from ._update_state import refused_while_pending
 
 HELP = "Create and start the containers of the active profiles, then wait until healthy"
 
@@ -36,6 +41,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
+    if refused_while_pending(ctx, "Not started"):
+        return 1
     # Before Compose, which would make a missing bind-mount source itself, as root.
     button.make_directories(ctx)
     # wmbusmeters' configuration, which apply writes as the user who runs it (work package 30).

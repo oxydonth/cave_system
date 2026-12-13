@@ -35,16 +35,18 @@ import datetime
 import json
 import os
 import re
+import stat
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ..context import Context
+from ..errors import CaveError
 from ..records import note_stopped
-from . import _server
+from . import _record_names, _server
 
 STATE_FILE = "update.json"
-SNAPSHOTS = "snapshots"
+SNAPSHOTS = _server.SNAPSHOTS_DIR
 KEEP_SNAPSHOTS = 2
 PARTIAL = ".partial"
 
@@ -113,12 +115,10 @@ def load(ctx: Context) -> UpdateRecord:
         return UpdateRecord()
     except (OSError, ValueError) as error:
         return UpdateRecord(problem=f"{path} could not be read ({error}); starting afresh")
-    switch = raw.get("switch")
-    bad = _not_a_commit(raw)
+    bad = _unreadable(raw)
     if bad is not None:
-        return UpdateRecord(
-            problem=f"{path} could not be read ({bad} is not a full commit hash); starting afresh"
-        )
+        return UpdateRecord(problem=f"{path} could not be read ({bad}); starting afresh")
+    switch = raw.get("switch")
     return UpdateRecord(
         switch=_switch(switch) if isinstance(switch, dict) else None,
         failed=dict(raw.get("failed") or {}),
@@ -129,29 +129,31 @@ def load(ctx: Context) -> UpdateRecord:
     )
 
 
-COMMIT = re.compile(r"[0-9a-f]{40}")
-"""A commit as ``git rev-parse --verify`` writes it into the record."""
+def _unreadable(raw: Any) -> str | None:
+    """What makes the record unreadable, by its place, or ``None``.
 
-
-def _not_a_commit(raw: dict[str, Any]) -> str | None:
-    """The first commit of the record that is not a full hash, by its place, or ``None``.
-
-    The record's commits go to ``git checkout``, ``git show`` and ``git diff`` as they are. Only
-    root writes the record, and ``update`` writes nothing there but what ``git rev-parse``
-    printed; so a value that is not a full hash means a damaged record, and it never reaches Git,
-    where one beginning with ``-`` would be read as an option.
+    The record's commits go to ``git checkout``, ``git show`` and ``git diff`` as they are, and
+    the snapshot's name is joined to the snapshot directory, whose entry of that name is read, put
+    back and removed. Only root writes the record, and ``update`` writes nothing there but what
+    ``git rev-parse`` printed and what ``take_snapshot`` named (``_record_names``); so a value of
+    another form means a damaged record, and it never reaches Git, where one beginning with ``-``
+    would be read as an option, nor becomes a path.
     """
-    places: list[tuple[str, Any]] = []
+    if not isinstance(raw, dict):
+        return "it is not one JSON object"
     switch = raw.get("switch")
     if isinstance(switch, dict):
-        places += [(f"switch.{name}", switch.get(name)) for name in ("from_commit", "to_commit")]
+        bad = _record_names.switch_problem(switch, "switch")
+        if bad is not None:
+            return bad
     for name in ("previous", "last_switch"):
         entry = raw.get(name)
-        if isinstance(entry, dict) and "commit" in entry:
-            places.append((f"{name}.commit", entry["commit"]))
-    for place, value in places:
-        if not isinstance(value, str) or COMMIT.fullmatch(value) is None:
-            return place
+        if (
+            isinstance(entry, dict)
+            and "commit" in entry
+            and not _record_names.matches(_record_names.COMMIT, entry["commit"])
+        ):
+            return f"{name}.commit is not a full commit hash"
     return None
 
 
@@ -172,11 +174,8 @@ def complete_undo(ctx: Context) -> bool:
     so the next run at boot finishes what ``--undo`` began; ``restore --undo`` itself calls it too.
     """
     marker = _server.ops_dir(ctx) / _server.RESTORE_MARKER
-    try:
-        series = json.loads(marker.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if not isinstance(series, dict) or not series.get("undone"):
+    series = _server.read_restore_marker(marker)
+    if not series or not series.get("undone"):  # none, or one that cannot be read
         return False
     superseded = series.get("superseded_update")
     if not isinstance(superseded, dict):
@@ -204,8 +203,9 @@ def complete_undo(ctx: Context) -> bool:
 
 
 def maintenance_pending(ctx: Context) -> str | None:
-    """What an owner command (``apply``, ``bootstrap``) must not run into, or ``None``: an update
-    that was interrupted (its way back would put a snapshot back over whatever is changed now) or a
+    """What an owner command (``apply``, ``bootstrap``, ``up``, ``restart``) must not run into, or
+    ``None``: an update that was interrupted (its way back would put a snapshot back over whatever
+    is changed now, and the stack started now would run on a state that is half switched) or a
     restore that stopped half-way (the state is half restored). ``backup`` refuses for the same."""
     switch = load(ctx).switch
     if switch is not None:
@@ -222,6 +222,18 @@ def maintenance_pending(ctx: Context) -> str | None:
     return None
 
 
+def refused_while_pending(ctx: Context, not_done: str) -> bool:
+    """Refuse an owner command while ``maintenance_pending`` names something: say ``not_done``
+    (``Not applied``) with what it is and its way out, then that nothing was changed. Returns
+    whether it refused; the command then ends with exit status 1."""
+    pending = maintenance_pending(ctx)
+    if pending is None:
+        return False
+    ctx.warn(f"{not_done}: {pending}.")
+    ctx.warn("Nothing was changed.")
+    return True
+
+
 def save(ctx: Context, record: UpdateRecord) -> None:
     data = {
         "switch": asdict(record.switch) if record.switch else None,
@@ -232,13 +244,29 @@ def save(ctx: Context, record: UpdateRecord) -> None:
         "last_switch": record.last_switch,
     }
     ops = _server.ops_dir(ctx)
-    ops.mkdir(parents=True, exist_ok=True)
+    _server.refuse_a_link(ops.parent)
+    ops.parent.mkdir(parents=True, exist_ok=True)
+    _server.require_own_directory(ops, create=0o755)
     _server.write_atomic(state_file(ctx), (json.dumps(data, indent=2) + "\n").encode(), 0o644)
 
 
 # ------------------------------------------------------------------------------------ snapshots
 def snapshots_dir(ctx: Context) -> Path:
     return _server.ops_dir(ctx) / SNAPSHOTS
+
+
+def snapshot_path(ctx: Context, name: str) -> Path | None:
+    """Snapshot ``name``'s directory, or ``None`` when there is none: ``name`` is not one plain
+    name of the form ``take_snapshot`` makes (``_record_names.SNAPSHOT``), or the snapshot directory
+    holds no directory of that name itself (a symbolic link is none). Nothing else is read, put
+    back or removed as a snapshot."""
+    if not _record_names.matches(_record_names.SNAPSHOT, name):
+        return None
+    path = snapshots_dir(ctx) / name
+    try:
+        return path if stat.S_ISDIR(path.lstat().st_mode) else None
+    except FileNotFoundError:
+        return None
 
 
 def snapshots(ctx: Context) -> list[str]:
@@ -273,10 +301,13 @@ def take_snapshot(ctx: Context, label: str, entries: list[str] | None = None) ->
     taken for one that holds the state; ``None``: all of them.
 
     The copy is written as ``<name>.partial``, flushed to disk and only then renamed. On any
-    failure the partial copy is removed and the error raised.
+    failure the partial copy is removed and the error raised. The name is ``NNNN-<label>``, the
+    only form a record may name (``_record_names.SNAPSHOT``).
     """
     folder = snapshots_dir(ctx)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.parent.parent.mkdir(parents=True, exist_ok=True)
+    _server.require_own_directory(folder.parent, create=0o755)
+    _server.require_own_directory(folder, create=0o700)
     remove_partial_snapshots(ctx)
     existing = [int(name[:4]) for name in snapshots(ctx)]
     safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", label)[:80].rstrip(".")
@@ -315,12 +346,15 @@ def restore_snapshot(ctx: Context, name: str) -> None:
     it) stays as it is. So this can be repeated after an interruption until it completes. The
     stack must be stopped.
     """
-    source = snapshots_dir(ctx) / name
-    manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
-    entries = manifest["entries"]
-    copied = manifest.get("copied", entries)
-    discard = _server.ops_dir(ctx) / "discard"
-    discard.mkdir(parents=True, exist_ok=True, mode=0o700)
+    source = snapshot_path(ctx, name)
+    if source is None:
+        raise FileNotFoundError(f"there is no snapshot {name!r} in {snapshots_dir(ctx)}")
+    entries, copied = read_manifest(source)
+    _require_own_data(source)
+    _server.require_own_ops(ctx)
+    discard = _server.require_own_directory(
+        _server.ops_dir(ctx) / _server.DISCARD_DIR, create=0o700
+    )
     data = ctx.paths.data
 
     def set_aside(entry: str) -> None:
@@ -347,38 +381,80 @@ def snapshot_put_back(ctx: Context, name: str) -> bool:
     """Whether snapshot ``name`` has been put back completely: the disk says so, not the record,
     which a full disk may have kept from saying it. A directory without its manifest, or whose
     ``data/`` holds none of the entries it copied any more, has been used up; one that copied
-    none of the entries that were there (``holds_nothing``) never is."""
-    source = snapshots_dir(ctx) / name
+    none of the entries that were there (``holds_nothing``) never is. No snapshot of that name
+    (``snapshot_path``) is one used up; one whose manifest cannot be read (``read_manifest``) is
+    not, so that the way back tries to put it back and names why it cannot."""
+    source = snapshot_path(ctx, name)
+    if source is None:
+        return True
     try:
-        manifest = json.loads((source / "snapshot.json").read_text(encoding="utf-8"))
+        entries, copied = read_manifest(source)
+        _require_own_data(source)
     except FileNotFoundError:
         return True
-    if _holds_nothing(manifest):
+    except (ValueError, CaveError):
         return False
-    copied = manifest.get("copied", manifest["entries"])
+    if _holds_nothing(entries, copied):
+        return False
     return not any(os.path.lexists(source / "data" / entry) for entry in copied)
 
 
 def holds_nothing(ctx: Context, name: str) -> bool:
     """Whether snapshot ``name`` copied none of the state entries that were there when it was
     taken: putting it back would put back no state. ``take_snapshot`` makes none such."""
-    try:
-        manifest = json.loads(
-            (snapshots_dir(ctx) / name / "snapshot.json").read_text(encoding="utf-8")
-        )
-    except FileNotFoundError:
+    source = snapshot_path(ctx, name)
+    if source is None:
         return False
-    return _holds_nothing(manifest)
+    try:
+        entries, copied = read_manifest(source)
+    except (FileNotFoundError, ValueError):
+        return False
+    return _holds_nothing(entries, copied)
 
 
-def _holds_nothing(manifest: dict[str, Any]) -> bool:
-    return bool(manifest["entries"]) and not manifest.get("copied", manifest["entries"])
+def _holds_nothing(entries: list[str], copied: list[str]) -> bool:
+    return bool(entries) and not copied
+
+
+def _require_own_data(source: Path) -> None:
+    """The snapshot's ``data/``, whose entries are put back by renaming, is a directory of its own
+    (``_server.require_own_directory``), or there is none: ``CaveError`` otherwise."""
+    if os.path.lexists(source / "data"):
+        _server.require_own_directory(source / "data")
+
+
+def read_manifest(source: Path) -> tuple[list[str], list[str]]:
+    """The ``entries`` and ``copied`` of the snapshot in ``source`` (``copied`` defaults to
+    ``entries``: a manifest from before work package 47).
+
+    Each is joined to ``CAVE_DATA``, to ``data/`` of the snapshot and to ``discard/``, so it is
+    accepted only in the form ``_server.state_entries`` gives it (``_record_names.STATE_ENTRY``);
+    a manifest that is not JSON, or holds anything else, is one that cannot be read: ``ValueError``
+    naming the place, and nothing of the snapshot is put back. ``FileNotFoundError`` when there is
+    no manifest."""
+    path = source / "snapshot.json"
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"{path} could not be read ({error})") from error
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{path} could not be read (it is not one JSON object)")
+    entries: Any = manifest.get("entries")
+    copied: Any = manifest.get("copied", entries)
+    for place, value in (("entries", entries), ("copied", copied)):
+        bad = _record_names.entries_problem(value, place, _server.is_record)
+        if bad is not None:
+            raise ValueError(f"{path} could not be read ({bad})")
+    return entries, copied  # lists of state entries, as checked
 
 
 def discard_after_restore(ctx: Context, name: str) -> None:
-    """Remove what ``restore_snapshot`` set aside, and the used-up snapshot."""
+    """Remove what ``restore_snapshot`` set aside, and the used-up snapshot: only a name of the
+    form ``take_snapshot`` makes, in the snapshot directory (a link there of that name goes, not
+    what it points to)."""
     _server.remove(_server.ops_dir(ctx) / "discard")
-    _server.remove(snapshots_dir(ctx) / name)
+    if _record_names.matches(_record_names.SNAPSHOT, name):
+        _server.remove(snapshots_dir(ctx) / name)
 
 
 def prune_snapshots(ctx: Context, keep: int = KEEP_SNAPSHOTS) -> list[str]:

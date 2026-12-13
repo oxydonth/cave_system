@@ -26,6 +26,7 @@ import copy
 import datetime
 import json
 import os
+import stat
 import tarfile
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -210,9 +211,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     # can never put its snapshot back over the restored state later. So the archive is checked
     # against that release. Checked before anything is created, and again under the lock.
     complete_undo(ctx)  # an --undo cut off after it had put the state back
-    earlier = _read_marker(_server.ops_dir(ctx) / _server.RESTORE_MARKER)
-    if earlier is not None and not earlier["aside"]:
-        raise CaveError(_OLD_MARKER.format(marker=_server.ops_dir(ctx) / _server.RESTORE_MARKER))
+    _refuse_unusable_marker(ctx)
     before = load_update_record(ctx).switch
     _check_release(ctx, archive.manifest, args.force, before.from_commit if before else "HEAD")
     if not data.exists():
@@ -221,7 +220,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         data.mkdir(parents=True, mode=0o750)
         _server.give_to_checkout_owner(ctx, data)
     _server.cave_dir(ctx).mkdir(parents=True, exist_ok=True)
+    _server.require_own_ops(ctx)  # makes .cave/ops in a new state directory
     with ctx.lock("restore"):
+        _refuse_unusable_marker(ctx)
         switch = load_update_record(ctx).switch
         if switch != before:
             commit = switch.from_commit if switch else "HEAD"
@@ -696,14 +697,12 @@ def _read_marker(marker: Path) -> dict[str, Any] | None:
     """The record of a restore that stopped half-way, or ``None``.
 
     A marker written by an earlier version names only the archive; it is taken as "the state
-    from before was not recorded", which ``--undo`` then refuses to guess.
+    from before was not recorded", which ``--undo`` then refuses to guess. One that cannot be read
+    (``_server.read_restore_marker``) has a ``problem`` and nothing else that counts.
     """
-    try:
-        raw = json.loads(marker.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    raw = _server.read_restore_marker(marker)
+    if raw is None:
         return None
-    except (OSError, ValueError):
-        raw = {}
     raw.setdefault("archive", "an archive")
     raw.setdefault("aside", None)
     raw.setdefault("original_entries", [])
@@ -726,13 +725,44 @@ def _write_marker(marker: Path, series: dict[str, Any]) -> None:
     _server.write_atomic(marker, json.dumps(series, indent=2).encode(), 0o644)
 
 
+_BY_HAND = (
+    "Neither a repeat nor --undo can continue it. Look at the newest .cave/ops/before-restore-* "
+    "directory (the state from before that restore), put back what you need by hand, then remove "
+    "{marker} and restore again. Nothing was changed."
+)
 _OLD_MARKER = (
     "a restore stopped half-way here, recorded by an earlier version of cave in {marker}, which "
-    "does not say where the state from before is. Neither a repeat nor --undo can continue it. "
-    "Look at the newest .cave/ops/before-restore-* directory (the state from before that "
-    "restore), put back what you need by hand, then remove {marker} and restore again. Nothing "
-    "was changed."
+    "does not say where the state from before is. " + _BY_HAND
 )
+_UNUSABLE_MARKER = "a restore stopped half-way here, but {why}. " + _BY_HAND
+
+
+def _unusable(ops: Path, series: dict[str, Any]) -> str | None:
+    """Why the marker ``series`` (``_read_marker``) cannot be acted on, or ``None``: it could not
+    be read, or its ``aside`` is there but not a directory of its own in ``ops`` (a symbolic link
+    or a file), which a repeat would move the state into and ``--undo`` take it from."""
+    if series.get("problem"):
+        return str(series["problem"])
+    if series["aside"]:
+        aside = ops / series["aside"]
+        mode = _server.mode_of(aside)  # 0: no attempt got as far as moving an entry
+        if mode and not stat.S_ISDIR(mode):
+            return f"{aside} is not a directory (a symbolic link or a file)"
+    return None
+
+
+def _refuse_unusable_marker(ctx: Context) -> None:
+    """Refuse a restore, before it changes anything, that could not continue the marker's."""
+    ops = _server.ops_dir(ctx)
+    marker = ops / _server.RESTORE_MARKER
+    earlier = _read_marker(marker)
+    if earlier is None:
+        return
+    why = _unusable(ops, earlier)
+    if why is not None:
+        raise CaveError(_UNUSABLE_MARKER.format(why=why, marker=marker))
+    if not earlier["aside"]:
+        raise CaveError(_OLD_MARKER.format(marker=marker))
 
 
 def _keep(ops: Path, series: dict[str, Any] | None) -> str:
@@ -788,6 +818,13 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                 f"there is no restore to undo in {data} ({why}): no restore stopped half-way. "
                 "Nothing was changed."
             )
+        unusable = _unusable(ops, series)
+        if unusable is not None:
+            raise CaveError(
+                f"the restore that stopped half-way in {data} cannot be undone automatically: "
+                f"{unusable}. See {OPERATIONS}, 'A restore that cannot finish'. Nothing was "
+                "changed."
+            )
         if not series["aside"]:
             raise CaveError(
                 f"the restore that stopped half-way in {data} was made by an earlier version, "
@@ -831,7 +868,8 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         _server.sync()
         env_file = ctx.paths.env_file
         backup = series.get("env_backup")
-        if backup and (env_file.parent / backup).is_file():
+        # Only a regular file of that name next to .env, never what a link there points to.
+        if backup and stat.S_ISREG(_server.mode_of(env_file.parent / backup)):
             os.replace(env_file.parent / backup, env_file)
             if _server.is_root():
                 # The .env put back is the checkout owner's, whoever wrote the copy (a copy made
