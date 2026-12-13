@@ -86,8 +86,10 @@ from ..heating import validation_result
 from ..lock import CHECK_NAME, Lock, LockBusy, holder_words
 from ..notify import notify
 from ..paths import CONTAINER_CONFIG
+from ..pull import pull
 from ..records import clear_stopped, stopped
 from ..runner import Result
+from ..runner import tail as _tail
 from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
@@ -151,6 +153,8 @@ CHECK_UNIT_TIMEOUT = 150.0
 """How long the request service waits for ``cave-release-check.service``, whose own backstop is
 two minutes."""
 PULL_TIMEOUT = 3600.0
+"""Seconds for the pull of a release's images: all its tries and the waits between them
+(``pull.pull``), as long as a single pull had before they were tried again."""
 DOWN_TIMEOUT = 300.0
 UP_TIMEOUT = 900.0
 HEALTH_POLL = 2.0
@@ -850,11 +854,6 @@ def _wait_for_lock(ctx: Context, lock: Lock) -> None:
             ctx.sleep(10)
 
 
-def _tail(result: Result, lines: int = 5) -> str:
-    text = result.output.strip().splitlines()[-lines:]
-    return " / ".join(line.strip() for line in text) or f"exit status {result.returncode}"
-
-
 class _Update:
     def __init__(
         self,
@@ -1231,7 +1230,7 @@ class _Update:
                 "compose.override.yaml, then `sudo ./cave update`.",
             )
         ctx.say(f"Pulling the images of {tag} ...")
-        pulled = release_ctx.compose("pull", timeout=PULL_TIMEOUT)
+        pulled = pull(release_ctx, f"the images of {tag}", budget=PULL_TIMEOUT)
         if not pulled.ok:
             return self.not_updated(
                 tag,

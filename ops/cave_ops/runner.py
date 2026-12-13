@@ -35,6 +35,13 @@ class Result:
         return self.stdout + self.stderr
 
 
+def tail(result: Result, lines: int = 5) -> str:
+    """The last ``lines`` lines of ``result``'s output on one line, for a message; its exit
+    status when it printed nothing."""
+    text = result.output.strip().splitlines()[-lines:]
+    return " / ".join(line.strip() for line in text) or f"exit status {result.returncode}"
+
+
 class CommandError(CaveError):
     """A program exited with a failure and the caller asked for ``check=True``."""
 
