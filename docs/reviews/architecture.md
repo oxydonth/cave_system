@@ -55,9 +55,10 @@ It is weakest where every work package added a little to a shared part. Three th
    is kept and reported as healthy.
 2. **A stored value the code cannot read is handled by a different rule in each part** (F3.1, F5.2, F4.1,
    medium). The heating and the costs stop at a state file they do not understand, the cooling starts afresh
-   without a word, the door never looks at the file's version. A stored time is believed after a restart
-   everywhere but in the pre-heat. Each rule was reasonable in its own package; together, one odd value in one
-   feature's part can take the heating down, and by the first point nothing reports it.
+   without a word, the door never looks at the file's version. The heating and the cooling believe a stored
+   time after a restart; of their parts only the pre-heat bounds it. Each rule was reasonable in its own
+   package; together, one odd value in one feature's part can take the heating down, and by the first point
+   nothing reports it.
 3. **The parts that every package touches have no interface** (F1.1, F1.2, F11.1, medium). A feature of the
    heating is wired into its controller by hand, at 18 to 25 places for each of the last three; an optional
    integration into the `cave` command at seven files and the Compose file; and nearly every change rewrites
@@ -210,10 +211,13 @@ the prefix `cave_garage` in one (`custom_components/cave_garage/schema.py:289`) 
 
 **F1.4 — The costs keep their own list of the heating's reasons** (low, a fix).
 *Evidence.* `WANTED_ON` in `custom_components/cave_costs/counters.py:37-39` names nine of the twelve reasons of
-`custom_components/cave_heating/logic.py:40-54`. No test ties the two.
+`custom_components/cave_heating/logic.py:40-54`. A third list, `sim/cave_sim/season.py:56`, names five (without
+`preheat`, `mould`, `holiday` and `warmup`), and the costs' tests take theirs from it
+(`tests/cave_costs/seasons.py:16`). No test ties the three.
 *Cost.* A new reason of the heating with the radiators on is left out of the costs' counters (the degree hours
 and heating hours of section 15.7) until someone adds it by hand, without a message.
-*Recommendation.* A test in `tests/cave_costs` that fails for a member of `Reason` that is in neither list.
+*Recommendation.* A test in `tests/cave_costs` that fails for a member of `Reason` that the costs' list neither
+has nor leaves out by name, and that holds the simulator's list to the same.
 
 **F1.5 — A corrected reading keeps the source of the reading it replaces** (low, a fix).
 *Evidence.* `custom_components/cave_costs/ledger.py:376-383` builds the correction with `source=target.source`.
@@ -235,7 +239,7 @@ three seconds:
 
 ```sh
 uv run python tests/docs/contracts.py          # the counts and the differences
-uv run python tests/docs/contracts.py --all    # every name, 360 rows
+uv run python tests/docs/contracts.py --all    # every name, 351 rows
 ```
 
 At the commit it prints:
@@ -277,11 +281,15 @@ also area 7).
 *Evidence.* The table above. Section 5.1 says only that the `timing:` block "overrides the timing values named
 in sections 5.4 and 5.5" (`docs/concept.md:487`); those sections are not in the list of contracts in `CLAUDE.md`,
 so by the delivery rules a change to one of these keys needs no change of the concept.
+*Cost.* A key of the `timing:` block can be renamed, removed or given another default without the concept
+changing, and whoever reads 5.1 for the keys of `heating.yaml` does not find these.
 *Recommendation.* A table of the `timing:` keys with their defaults in 5.1.
 
 **F2.2 — Names that parts share and no contract section holds** (low, a fix).
 *Evidence.* The table above: the entities of `cave_update` (section 4.6) and the package's helpers and attention
 sensors. `cave_costs` reads `input_text.cave_notify_service` by name, the generator the two attention sensors.
+*Cost.* A rename of one of these entities leaves the part that uses it by name without it, and no rule asks
+the pull request to change the concept or to look for the users.
 *Recommendation.* Add section 4.6 to the list of contract sections, and name the package's entities in a
 contract section (section 6 describes them in prose).
 
@@ -347,8 +355,8 @@ server that runs from an SD card, and a longer window in which a power cut meets
 
 **F3.3 — The records of the `cave` command are read without a check of their shape, and their readers disagree**
 (low, a fix).
-*Evidence.* `update.json` is loaded with only its commit hashes checked
-(`ops/cave_ops/commands/_update_state.py:108-129`): a `failed` that is not a mapping raises in `dict(...)`. A
+*Evidence.* In `update.json`, a `failed` that is not a mapping raises in `dict(...)`
+(`ops/cave_ops/commands/_update_state.py:124`). A
 `stopped.json` that cannot be read counts as "stopped on purpose" (`ops/cave_ops/records.py:116-135`), and the
 watch then raises no alert for a stopped stack (`ops/cave_ops/commands/watch.py:107-108`). `release.json`
 declares `format` 1 (concept section 4.5): `cave_update` checks it (`custom_components/cave_update/model.py:196`), the
@@ -383,7 +391,10 @@ fix, also area 6).
 *Evidence.* The restore removes its marker and then waits for the stack to be healthy
 (`ops/cave_ops/commands/restore.py:588-589`); `restore --undo` refuses without the marker
 (`restore.py:783-790`). No validator runs on the applied copies of the archive (the word "validat" does not occur
-in `restore.py`), where the update runs all four before it stops anything.
+in `restore.py`), where the update runs all four before it stops anything. The first is the documented design,
+not a slip: the guide says a restore "is finished only once the stack is started" and offers `--undo` for one
+that stopped half-way or that put its state in place without starting the stack
+(`docs/operations.md:1032-1036`). The finding is that "started" is not "healthy".
 *Cost.* A restore that ends "not healthy" leaves the owner with the state that was set aside still on the disk
 and no command to put it back. By F5.1 a restored applied copy that the integration refuses is not even "not
 healthy".
@@ -414,15 +425,15 @@ waiting. The heating has one idempotent evaluation and one timer, armed from the
 (`custom_components/cave_heating/runtime.py:1784-1788`). The `cave` command waits with the monotonic clock. Days
 are local calendar days, with 23 and 25 hours when the clocks change, in the summer mode and the insights.
 
-**F4.1 — A stored moment is believed after a restart, everywhere but in the pre-heat** (medium, a fix per
-integration).
+**F4.1 — The heating and the cooling believe a stored moment after a restart; only the pre-heat bounds it**
+(medium, a fix per integration).
 *Evidence.* A stored boost or override is kept if its `until` is later than now, however much later
 (`custom_components/cave_heating/logic.py:646-650`). The moment the away delay counts from is restored as it is
 (`runtime.py:445`). The cooling restores the end of an override and the last start and stop as plain numbers
 (`custom_components/cave_cooling/logic.py:427-433`) and derives the override's end and the minimum run time from
 them (`logic.py:877-878`, `974-976`). The insights restore the day they last summarised
-(`custom_components/cave_heating/insights.py:433-435`). The pre-heat alone has bounds, from two fixes after its
-merge (`83091b9` "pre-heat counts no clock jump", `14ed25b` "pre-heat after a clock step back";
+(`custom_components/cave_heating/insights.py:433-435`). Of these, only the pre-heat has bounds, from two fixes
+after its merge (`83091b9` "pre-heat counts no clock jump", `14ed25b` "pre-heat after a clock step back";
 `custom_components/cave_heating/preheat.py:52-55`).
 *Cost.* A server whose clock was wrong for a while (a start before the time is synchronised, a battery that ran
 down: the server is a laptop) stores moments from that clock. With the clock right again, a boost lasts days, or
@@ -507,25 +518,28 @@ around them are not.
 the two missing guards in the timer and one around each `to_dict`.
 *Follow-up.* [#166](https://github.com/oxydonth/cave_system/issues/166).
 
-**F5.3 — Any error of a thermostat's command blocks it for half an hour** (low, a fix).
+**F5.3 — Any error of a thermostat's command counts as a refusal, which can block it for half an hour** (low, a
+fix).
 *Evidence.* Every exception of the service call counts as a refusal (`runtime.py:2918-2921`), and a refusal sets
 the thermostat to blocked until `retry_interval`, 30 minutes by default
 (`custom_components/cave_heating/driver.py:506-508`, `custom_components/cave_heating/schema.py:55`). A command
 that is not confirmed is sent again three times first (`schema.py:54`).
-*Cost.* A FRITZ!Box that restarts, or a broker that is away for a minute, leaves each room that wanted a change
-in that minute at its old target for half an hour, with the problem sensor on.
+*Cost.* A device that drops out and comes back is not affected: a thermostat that was unavailable is tried
+again as soon as it returns (`driver.py:286-296`), as the concept says of a blocked thermostat
+(`docs/concept.md:639`). What remains is a call that fails while the entity stays available, a timeout of the
+call for one: that room keeps its old target for up to half an hour, with the problem sensor on.
 *Recommendation.* Tell a failure of the transport (a timeout, no connection) from a refusal, and send again
 after a short time as for an unconfirmed command.
 
-**F5.4 — The holiday mode acts on the calendar as last read, for as long as reading fails** (low, an owner's
-decision).
+**F5.4 — The holiday mode acts on the calendar as last read, for as long as reading fails** (low, a fix; one
+question is left to the owner).
 *Evidence.* A failed read keeps what was last read and writes one line at the level `info`
 (`runtime.py:2210-2214`); the spans are also restored from the state file after a restart
 (`custom_components/cave_heating/holiday.py:502-504`). Nothing limits how old they may be.
 *Cost.* A calendar that has been unreachable for days still sets rooms to the holiday temperature, or no longer
 does, by an entry that has changed since.
-*Recommendation.* A problem after a number of failed reads, so that the owner knows; whether an old reading
-should stop counting is a decision.
+*Recommendation.* A problem after a number of failed reads, so that the owner knows: that is the fix. Whether
+a reading that is too old should stop counting is the owner's decision and not part of it.
 
 **F5.5 — The cooling's own reader of `heating.yaml` skips what it does not understand** (low, a fix, also
 area 2).
@@ -544,6 +558,8 @@ check, without a message.
 call fails, the journal alone has the message (`ops/cave_ops/notify.py:47-54`). The three integrations fall
 back in both cases (`runtime.py:2747-2762`, `custom_components/cave_cooling/runtime.py:539-561`,
 `custom_components/cave_garage/runtime.py:502-526`).
+*Cost.* A month's request for a reading is not sent, and found only when the owner misses it; an outcome of an
+update or a backup stays in the journal and does not appear in Home Assistant.
 *Recommendation.* Mark after sending; the same fallback in `notify.py`.
 
 One finding of this area is recorded privately.
@@ -616,6 +632,8 @@ refuse while an update is interrupted or a restore stopped half-way (concept sec
 *Evidence.* The message is printed for any `OSError` of the whole run
 (`ops/cave_ops/commands/apply.py:171-177`); the heating's applied copy is stored first
 (`apply.py:269`) and the optional ones after it.
+*Cost.* The owner is told that nothing changed, and the heating reads a new applied copy at its next reload or
+restart.
 *Recommendation.* Say what was stored before the error.
 
 One finding of this area is recorded privately.
@@ -648,11 +666,15 @@ valid, or the version changes with a converter.
 (`ops/cave_ops/commands/check.py:33-41`). `CAVE_AUTO_UPDATE` turns the nightly install off for `0`, `false`,
 `no` and `off` (`ops/cave_ops/commands/update.py:246-247`); any other word, `disabled` for one, leaves it on
 without a message.
+*Cost.* A mistyped value means something else without a word: the owner believes the nightly installs are off,
+and they are not.
 *Recommendation.* Each variable's check in the table of `ops/cave_ops/envfile.py`, run by `check` and `status`.
 
 **F7.3 — The generator checks the version of three of the four files** (low, a fix).
 *Evidence.* `tools/render_dashboard.py:345-350`, `1258-1263` and `1431-1436` refuse an unknown version of
 `heating.yaml`, `garage.yaml` and `cooling.yaml`; `parse_costs` does not look (`render_dashboard.py:1718-1724`).
+*Cost.* None while there is one format. A later format of `costs.yaml` would be rendered by a generator that
+does not know it, where the other three files are refused with a message.
 *Recommendation.* The same check in `parse_costs`.
 
 ### 8. The dashboard generator and the notification package
@@ -674,6 +696,8 @@ sensor is `binary_sensor.cave_<room>_problem`, and the schema reserves only the 
 (`custom_components/cave_heating/schema.py:39`). Concept section 13.5 records the clash as an open point
 (`docs/concept.md:1355`). A room called `costs` would claim `binary_sensor.cave_costs_problem`
 (section 15.9) in the same way.
+*Cost.* A problem of the heating in that room raises no "Heating problem" notification, and the room and the
+door want the same entity ID.
 *Recommendation.* Reserve `garage`, `costs` and ids that begin with `cooling_` or `costs_` in the heating's
 schema, which closes the open point.
 
@@ -683,6 +707,8 @@ fix, also area 2).
 `46-57`). At the commit every entity it names exists: in the table of area 2, each entity that the generator
 names is also registered by an integration or defined by the package. One test ties the names of one room
 (`tests/packages/test_real_integration.py:155-180`).
+*Cost.* A renamed entity leaves a card without its entity or a notification that never fires, and outside that
+one room it is a person who notices, not a test.
 *Recommendation.* The script of area 2 as a check (see there): it already reads the generator's names.
 
 **F8.3 — The four newest features are not in the demo home** (low, a fix, also area 9).
@@ -690,6 +716,8 @@ names is also registered by an integration or defined by the package. One test t
 (`grep -rlE "window_reminder|holiday|mould|watched" tests/e2e sim/demo` finds nothing). The end-to-end tests
 and the browser check run the demo, so no check runs these four with a real Home Assistant, a real frontend and
 the generated dashboard together.
+*Cost.* A fault that shows only with a real frontend and the generated dashboard would reach the home first for
+these four features.
 *Recommendation.* Add the four blocks to the demo home and one scenario for each.
 
 ### 9. Tests and pipeline
@@ -758,6 +786,8 @@ back does not end healthy in five minutes when the broker is slow, which would m
 *Evidence.* `tests/sim/test_zigbee2mqtt_settings.py:97-105` starts the Zigbee2MQTT image of `compose.yaml` with
 `docker run`. The job pulls the wmbusmeters image first through `.github/actions/retry.sh`, "so that no test
 pulls it itself" (`.github/workflows/ci.yml:200-206`), and not this one.
+*Cost.* A registry that is slow for a moment fails the job `test` at this test, without the retries every other
+pull has.
 *Recommendation.* The same step for this image.
 
 **F9.5 — Nine test files are named after the review that asked for them, and four say "Not for merging"**
@@ -768,17 +798,18 @@ tests, which run in every pipeline.
 *Cost.* A reader cannot tell from the name what a test protects.
 *Recommendation.* Move each test to the file of what it tests when that file is next touched.
 
-**F9.6 — The server rehearsal does not run for two paths it uses** (low, a fix).
-*Evidence.* Its path filter (`.github/workflows/server-rehearsal.yml:45-55`) has neither
-`compose.bluetooth.yaml` nor `wmbusmeters/`. The rehearsal checks the first
-(`tests/server/03-install.sh:150-152`) and builds its releases from the second
-(`tests/server/releases.sh:115-116`).
-*Recommendation.* Add both, here and in `tests/server/scope.py` as far as the watch is concerned.
+**F9.6 — The server rehearsal does not run for a path it uses** (low, a fix).
+*Evidence.* Its path filter (`.github/workflows/server-rehearsal.yml:45-55`) does not have
+`compose.bluetooth.yaml`, which the rehearsal checks (`tests/server/03-install.sh:150-152`).
+*Cost.* A pull request that changes only that file is merged without the rehearsal having run. The run on
+`main` would still catch it, after the merge and before the release.
+*Recommendation.* Add the file to the filter.
 
 **F9.7 — Coverage is measured and nothing reads it** (low, a fix).
 *Evidence.* `make test` prints 93 % for the whole; no threshold is set (`pyproject.toml` and the `Makefile` name
 none). `custom_components/cave_garage/kinds.py`, which decides what kind of entity the door's file names, has
 79 %, with lines 57 to 59 and 120 to 125 not run.
+*Cost.* A package can lose tests, or gain branches that no test runs, without any check changing.
 *Recommendation.* A threshold per package, set to today's figure, and tests for those lines.
 
 ### 10. Dependencies
@@ -797,6 +828,9 @@ library, and its tests run on that version.
 version of `uv` is written in four places (`.github/workflows/ci.yml:58`, `.github/workflows/e2e.yml:95` and
 `234`, `.github/workflows/security-scan.yml:52`). `playwright` is pinned by hand (`pyproject.toml:82`) and is
 neither in Dependabot's list (`.github/dependabot.yml:59-69`) nor part of `make versions`.
+*Cost.* The Python 3.11 run can pass one day and fail the next on the same commit, when `pytest` or `PyYAML`
+publish a version; a new `uv` has to be written in four places; `playwright` stays where it is until someone
+remembers it.
 *Recommendation.* Read the first from `uv.lock` as the line above it does for `pytest-xdist`; one place for the
 second; a line in Dependabot's list for the third.
 
@@ -805,6 +839,8 @@ second; a line in Dependabot's list for the third.
 *Evidence.* All five return `True` (for one, `custom_components/cave_costs/__init__.py:49-55`). Home Assistant
 2026.12.2 reports this for its own integrations as an error and still ignores it for custom ones: "Only custom
 integrations may still return a boolean" (`config_entries.py`, lines 350 to 367, of the installed `homeassistant` package).
+*Cost.* Nothing today: Home Assistant ignores it for custom integrations. If a later version ends that
+exception, the bump of Home Assistant stops all five from setting up until they are changed.
 *Recommendation.* Return `None` and raise for a failure, at the next bump of Home Assistant.
 
 ### 11. Documents
@@ -839,6 +875,8 @@ decisions moved out of the sections into one list.
 *Evidence.* `README.md:109` says "every path of the repository written in code" must exist. The check knows a
 list of roots (`tests/docs/test_documentation.py`, `REPOSITORY_ROOTS`), which has neither `security/` nor
 `wmbusmeters/`, and it leaves the files `cave`, `SECURITY.md` and `LICENSE` alone.
+*Cost.* A path under `security/` or `wmbusmeters/` that a guide names can be renamed without the check
+noticing, and the README promises more than is checked.
 *Recommendation.* Add the two roots, or say what is checked.
 
 **F11.3 — Small disagreements between documents and code** (low, a fix).
@@ -848,6 +886,8 @@ includes `security` (`Makefile:16`), and the comment above says it "arrives in l
 (`Makefile:11`). `docs/operations.md:266-267` says the new release's validator checks the applied
 `heating.yaml`; it checks all four files. The pull request template names six contract sections
 (`.github/PULL_REQUEST_TEMPLATE.md:11`), `CLAUDE.md` nine.
+*Cost.* Each is a sentence a reader may act on: a contributor who follows the template looks at six sections
+where nine are contracts.
 *Recommendation.* One pull request for the four.
 
 ### 12. Trust boundaries and data flows
@@ -958,7 +998,7 @@ These are decisions the next packages should not undo. Each was read in the code
 | F3.1 A stored file the code cannot read: a different rule in each part | 3, 5 | medium | a fix | [#166](https://github.com/oxydonth/cave_system/issues/166) |
 | F3.5 A backup can fail or degrade without anyone being told | 3, 5, 6 | medium | a fix | [#167](https://github.com/oxydonth/cave_system/issues/167) |
 | F3.6 A finished restore has no way back and checks nothing first | 3, 6 | medium | a fix | [#167](https://github.com/oxydonth/cave_system/issues/167) |
-| F4.1 A stored moment is believed after a restart | 4 | medium | a fix per integration | [#169](https://github.com/oxydonth/cave_system/issues/169) |
+| F4.1 The heating and the cooling believe a stored moment after a restart | 4 | medium | a fix per integration | [#169](https://github.com/oxydonth/cave_system/issues/169) |
 | F5.2 Shared paths of the heating's controller without a guard | 5, 1 | medium | a fix | [#166](https://github.com/oxydonth/cave_system/issues/166) |
 | F6.1 The update's pre-check writes to the live state | 6, 3, 10 | medium | a fix | [#168](https://github.com/oxydonth/cave_system/issues/168) |
 | F6.2 What the provisioning installs does not follow the release | 6, 11 | medium | a small work package | outline WP59 |
@@ -977,8 +1017,8 @@ These are decisions the next packages should not undo. Each was read in the code
 | F3.7 `compose.override.yaml` is in no backup | 3, 7 | low | a fix | [#167](https://github.com/oxydonth/cave_system/issues/167) |
 | F4.2 The insights count a gap as known time | 4 | low | a fix | [#169](https://github.com/oxydonth/cave_system/issues/169) |
 | F4.3 The release check's time limit can be swallowed | 4, 6 | low | a fix | when next touched |
-| F5.3 Any error of a thermostat's command blocks it for half an hour | 5 | low | a fix | when next touched |
-| F5.4 The holiday mode acts on the calendar as last read | 5 | low | an owner's decision | left until the owner decides |
+| F5.3 Any error of a thermostat's command counts as a refusal | 5 | low | a fix | when next touched |
+| F5.4 The holiday mode acts on the calendar as last read | 5 | low | a fix | when next touched; whether an old reading stops counting is the owner's decision |
 | F5.5 The cooling's reader of `heating.yaml` skips what it does not understand | 5, 2 | low | a fix | when next touched |
 | F5.6 Two notifications are lost when the sending fails | 5 | low | a fix | when next touched |
 | F6.3 An update started by hand dies with its SSH session | 6 | low | a fix | when next touched |
@@ -993,7 +1033,7 @@ These are decisions the next packages should not undo. Each was read in the code
 | F9.1 An end-to-end step passes when every test is skipped | 9 | low | a fix | when next touched |
 | F9.4 One image is pulled by a test | 9 | low | a fix | when next touched |
 | F9.5 Tests named after reviews, four "Not for merging" | 9 | low | a fix | when next touched |
-| F9.6 The rehearsal does not run for two paths it uses | 9 | low | a fix | when next touched |
+| F9.6 The rehearsal does not run for a path it uses | 9 | low | a fix | when next touched |
 | F9.7 Coverage is measured and nothing reads it | 9 | low | a fix | when next touched |
 | F10.1 Three versions are not held by anything | 10, 9 | low | a fix | when next touched |
 | F10.2 A boolean from `async_setup_entry` | 10 | low | a fix | at the next bump of Home Assistant |
