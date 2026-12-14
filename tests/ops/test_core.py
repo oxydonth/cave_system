@@ -14,7 +14,7 @@ import pytest
 from cave_ops.container import run_in_homeassistant
 from cave_ops.errors import CaveError
 from cave_ops.ha import REPAIR_ISSUES_TEMPLATE, HAClient, HAError, HAUnreachable, read_token
-from cave_ops.health import check_health, parse_compose_ps, wait_healthy
+from cave_ops.health import MISSING, check_health, copy_problems, parse_compose_ps, wait_healthy
 from cave_ops.lock import Lock, LockBusy
 from cave_ops.notify import notify
 from cave_ops.paths import CONTAINER_CONFIG, Paths, default_data_dir
@@ -501,6 +501,17 @@ def test_a_missing_heating_copy_is_named_beside_another_integrations_refusal(
         "cave_costs refused its applied file cave/.applied/costs.yaml: "
         "Home Assistant's repair notice of it says why",
     )
+
+
+def test_a_missing_copy_says_what_it_means_for_its_own_integration(monkeypatch):
+    """The consequence in the message is the integration's own, from ``MISSING``: one added there
+    later does not report that the heating runs no room."""
+    monkeypatch.setitem(MISSING, "cave_costs", ("applied_file_missing", "the costs count nothing"))
+
+    assert copy_problems(["cave_costs"], {("cave_costs", "applied_file_missing")}) == [
+        "cave_costs has no applied file cave/.applied/costs.yaml, so the costs count nothing: "
+        "run `sudo -u cave ./cave apply`, or restore the file from a backup"
+    ]
 
 
 @pytest.mark.parametrize("domain", ["cave_costs", "cave_garage", "cave_cooling"])
