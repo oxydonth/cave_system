@@ -429,7 +429,10 @@ more precise should be kept at all. Then the bootstrap
   location, so a moved entry would get a second entity and leave `weather.cave_outdoor` behind.
 
 **What is sent.** Home Assistant asks Met.no for the forecast when the entry is set up or reloaded,
-and then every 55 to 65 minutes: an HTTPS request to Home Assistant's own address at Met.no,
+and then about every three to four hours: it refreshes the entity every 55 to 65 minutes, but asks
+Met.no only once the answer it holds is three hours old and Met.no's `Expires` time has passed
+(`PyMetno` 0.14); the refreshes in between read the answer it holds. Each request is an HTTPS
+request to Home Assistant's own address at Met.no,
 `https://aa015h6buqvih86i1.api.met.no/weatherapi/locationforecast/2.0/complete`, with the
 parameters `lat`, `lon` and `altitude`, the rounded values, and Home Assistant's user agent.
 Nothing else of the home. Met.no stores the request in its logs with the home's public IP
@@ -438,9 +441,16 @@ recommends a proxy to anyone who must not show the address, and this system buil
 current temperature is Met.no's forecast for the present hour at that place and elevation: a
 model value, not a measurement.
 
+**When a request fails** later, the entity `weather.cave_outdoor` is unavailable until one
+succeeds. The heating then asks Home Assistant every five minutes to update it, and each time
+Home Assistant asks Met.no again if its wait after the last failure is over: a minute after the
+first failure, doubling with each further one up to about an hour. So after a short outage the
+outdoor temperature is back within minutes instead of about an hour.
+
 **When Met.no cannot be reached** while the bootstrap runs, the entry is made all the same, but it
 does not load and has no entity yet. The bootstrap says so in a warning and still ends without an
-error, because the heating does not need it. Home Assistant tries again by itself; once it loads,
+error, because the heating does not need it. Home Assistant tries again by itself, after 5 seconds
+and then twice as long each time up to every 10 minutes, each time asking Met.no; once it loads,
 its entity is `weather.cave_system_met_no`, named after the entry's title, and the next
 `./cave bootstrap` renames it to `weather.cave_outdoor`.
 

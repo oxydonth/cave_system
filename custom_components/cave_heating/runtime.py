@@ -137,6 +137,7 @@ from .schema import (
     WatchedRoomConfig,
     load_file,
 )
+from .source_retry import SourceRetry
 from .summer import (
     DayClock,
     DayMeans,
@@ -476,6 +477,8 @@ class HeatingRuntime:
         self._saved: dict[str, Any] | None = None
         # Concept section 5.7: the outdoor temperature, its days and the summer mode.
         self.outdoor: float | None = None
+        # While the source has no temperature, it is asked to update every five minutes.
+        self._outdoor_retry = SourceRetry(hass, entry, self._outdoor_to_ask)
         self.days: DayMeans | None = None
         self._stored_day = stored.get("summer_day")
         self.summer = SummerMode()
@@ -1172,8 +1175,10 @@ class HeatingRuntime:
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
         """Home Assistant stops without unloading its entries: count the outdoor temperature's
-        running day up to now, so that the state file it writes last has it (S1, S8)."""
+        running day up to now, so that the state file it writes last has it (S1, S8). Its source
+        is asked nothing more: the integrations are about to stop."""
         self._unsub_stop = None
+        self._outdoor_retry.stop()
         if not self._started:
             return
         now = dt_util.utcnow()
@@ -1211,6 +1216,7 @@ class HeatingRuntime:
                 self._checkpoint_insights(now)
             self._stop_preheat(now)
         self._running = False
+        self._outdoor_retry.stop()
         self._unsubscribe()
         if self._unsub_stop is not None:
             self._unsub_stop()
@@ -2566,21 +2572,33 @@ class HeatingRuntime:
         if source is None:
             return None, None
         state = self.hass.states.get(source)
-        if state is None or state.state in UNAVAILABLE_STATES:
-            return None, None
-        if source.startswith("weather."):
-            value = _float(state.attributes.get("temperature"))
-            unit = state.attributes.get("temperature_unit")
-        else:
-            value = _float(state.state)
-            unit = state.attributes.get("unit_of_measurement")
-        if value is None or unit not in _TEMPERATURE_UNITS:
+        celsius = _outdoor_celsius(source, state)
+        if celsius is None:
             return None, None
         last = self._sensor_last_report(source)
         stale = self.config.timing.outdoor_stale
         if last is None or not sensor_fresh(last, now, stale):
             return None, None
-        return round(_TEMPERATURE_UNITS[unit](value), 2), last + stale
+        return celsius, last + stale
+
+    def _outdoor_to_ask(self) -> str | None:
+        """The source, when it is to be asked to update (``source_retry.py``): Home Assistant
+        is running (started, not stopping) and the source has no temperature (unavailable,
+        unknown, not a number or no unit of temperature). Not when it only has not reported for
+        ``outdoor_stale``: asking a sensor that does not poll writes its last value again, which
+        would renew its report without a new reading."""
+        source = self.config.outdoor_temperature
+        if (
+            source is None
+            or not self._running
+            or not self._started
+            or self.hass.state is not CoreState.running
+        ):
+            return None
+        state = self.hass.states.get(source)
+        if state is None or _outdoor_celsius(source, state) is not None:
+            return None
+        return source
 
     def _step_outdoor(self, now: datetime) -> None:
         """Count the outdoor temperature into its day; judge each day that has ended (S1, S4).
@@ -2593,6 +2611,7 @@ class HeatingRuntime:
         applied copy missing or invalid at a start), nothing of the summer mode is changed.
         """
         self.outdoor, valid_until = self._read_outdoor(now)
+        self._outdoor_retry.follow()
         if not self._started:
             return
         summer = self.config.summer
@@ -3544,6 +3563,24 @@ _TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
     "°C": lambda value: value,
     "°F": lambda value: (value - 32) * 5 / 9,
 }
+
+
+def _outdoor_celsius(source: str, state: State | None) -> float | None:
+    """The outdoor temperature's source's temperature in °C, however old: a weather entity's
+    attribute ``temperature``, a sensor's state; ``None`` while it is missing, unavailable, not
+    a number or has no unit of temperature."""
+    if state is None or state.state in UNAVAILABLE_STATES:
+        return None
+    if source.startswith("weather."):
+        value = _float(state.attributes.get("temperature"))
+        unit = state.attributes.get("temperature_unit")
+    else:
+        value = _float(state.state)
+        unit = state.attributes.get("unit_of_measurement")
+    if value is None or unit not in _TEMPERATURE_UNITS:
+        return None
+    return round(_TEMPERATURE_UNITS[unit](value), 2)
+
 
 _STATUS_MESSAGES: Final = {
     Status.UNRESPONSIVE: "{entity} does not confirm commands",

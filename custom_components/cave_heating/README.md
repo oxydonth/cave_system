@@ -379,6 +379,20 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   in `.env`, rounded to two decimals and 10 m (`docs/install.md`, "The weather location"); a
   temperature sensor on the balcony can replace it. While the source has no fresh number,
   `sensor.cave_outdoor_temperature` is unavailable. Nothing a room does depends on it.
+- **A source without a temperature is asked again.** While the source is unavailable, unknown,
+  not a number or without a unit of temperature, `cave_heating` asks Home Assistant to update it
+  (`homeassistant.update_entity`) five minutes after it was first found without one and every
+  five minutes after that, and stops as soon as it has a temperature: at most one request per
+  five minutes, none while it is fine. For Met.no a request is a refresh of the integration,
+  which on its own would refresh only about an hour after a failure; `PyMetno` still sends
+  nothing before its own wait after a failure is over (a minute, doubling up to about an hour)
+  or before the time in Met.no's `Expires`. A source that is not an entity of Home Assistant (no
+  state, or one written by hand or kept for an integration that is not loaded) is not asked, nor
+  one that is only older than `outdoor_stale`. A request gives up after a minute, and one that
+  fails is logged once until the source has a temperature again; Home Assistant itself also logs
+  `Update of <entity> is taking over 10 seconds` for each request that takes that long, as one
+  to Met.no can while it is unreachable. When Home Assistant stops, a request under way is
+  cancelled and nothing more is asked (concept section 5.7).
 - **A day's mean** (S1) is the time-weighted mean of the outdoor temperature over the time it had
   a value. A day counts when that time covers `min_coverage` of it, and is missing otherwise. The
   time Home Assistant was stopped counts as without a value. A value counts until its source's
@@ -404,9 +418,9 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   10 seconds, too few hours, days shorter than 24 hours as in the demo) nothing happens and
   nothing is told; the measured days decide alone. Met.no's hourly forecast reaches 48 hours
   ahead, which is why `forecast_days` is at most 2. With Met.no it comes with the answer Met.no
-  already sends about once an hour: nothing more is asked or sent (R1). That is shown for Met.no
-  only; another weather integration named as `outdoor_temperature` may fetch from the internet
-  when it is asked for its forecast.
+  already sends, about every three to four hours: nothing more is asked or sent (R1). That is
+  shown for Met.no only; another weather integration named as `outdoor_temperature` may fetch
+  from the internet when it is asked for its forecast.
 - **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
   change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
   When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,
