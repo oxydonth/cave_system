@@ -24,7 +24,8 @@ the applied copy `cave/.applied/costs.yaml` in Home Assistant's configuration di
   and refuse with "No cost configuration is applied".
 - **A valid file**: the entities below, the reminders, and the costs view of the dashboard.
 - **An invalid file** (which `./cave apply` never writes): no entities and a repair notice
-  naming every problem.
+  naming every problem. Its ID, `applied_file_invalid`, is a contract (concept section 4.5,
+  "Healthy"): while it is open, `cave` counts the stack as not healthy.
 
 The edited file is `cave/costs.yaml`, next to `cave/heating.yaml`. `./cave apply` validates it
 completely against the `heating.yaml` and the `cooling.yaml` it applies at the same time (or no

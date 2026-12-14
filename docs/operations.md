@@ -802,8 +802,24 @@ but the integration did not start: no room is controlled (or nothing of the cost
 cooling). Home Assistant shows it under Settings, Devices & services, and its log says why:
 `sudo -u cave ./cave logs --tail 200 homeassistant | grep -i cave_`. `setup_retry` and
 `setup_in_progress` can pass by themselves; `setup_error` and `migration_error` need the cause
-fixed. `Home Assistant has not set up cave_heating: it has no config entry of it` means the entry
-is missing altogether.
+fixed. An entry disabled under Settings, Devices & services reads `not_loaded` and counts as not
+loaded until it is enabled there again. `Home Assistant has not set up cave_heating: it has no
+config entry of it` means the entry is missing altogether, for example deleted in the UI: the
+integration creates it again at Home Assistant's next start, so restart it:
+`sudo -u cave ./cave restart homeassistant`.
+
+`cave_heating refused its applied file cave/.applied/heating.yaml: Home Assistant's repair notice
+of it says why` (or `cave_costs`, `cave_garage`, `cave_cooling` with their file) means that Home
+Assistant runs and the integration is loaded, but without what the applied copy configures: the
+heating without rooms, or nothing of the costs, the door or the cooling. When a reload refused the
+copy (`./cave apply` then said "reload refused"), the heating keeps the rooms of the copy before
+until Home Assistant restarts. Settings, Repairs names each problem of the file. Fix the edited
+file (`/var/lib/cave/homeassistant/cave/heating.yaml`, or `costs.yaml`, `garage.yaml`,
+`cooling.yaml` next to it) and run `sudo -u cave ./cave apply`, which validates it, shows any
+problem left, stores it as the applied copy and reloads the integration; the notice goes away and
+the stack is healthy again. In the message of a failed update it means that the new release
+refused the copy the previous one took, although its validator had accepted it before the
+install, and the update rolled back to the previous release.
 
 ### Local changes
 

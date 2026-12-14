@@ -20,6 +20,12 @@ from .paths import Paths
 
 DEFAULT_URL = "http://127.0.0.1:8123"
 
+# What ``HAClient.repair_issues`` asks Home Assistant to render: ``issues()`` is its template
+# function that maps each active repair issue's ``(domain, issue_id)`` to the issue, so this is the
+# JSON list of those pairs. The REST API has no other way to the repair issues (their own API is
+# the websocket's).
+REPAIR_ISSUES_TEMPLATE = "{{ issues() | list | tojson }}"
+
 # (method, url, headers, body, timeout seconds) -> (status, response body)
 Transport = Callable[[str, str, Mapping[str, str], bytes | None, float], tuple[int, bytes]]
 
@@ -74,6 +80,17 @@ def _error_message(raw: bytes) -> str:
     if isinstance(decoded, dict) and isinstance(decoded.get("message"), str):
         text = decoded["message"].strip()
     return text[:2000]
+
+
+def parse_repair_issues(listing: Any) -> set[tuple[str, str]]:
+    """The ``(domain, issue_id)`` pairs of ``REPAIR_ISSUES_TEMPLATE``'s answer, decoded; an answer
+    of another shape is an ``HAError``."""
+    if not isinstance(listing, list) or not all(
+        isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
+        for pair in listing
+    ):
+        raise HAError(200, "/api/template answered in an unexpected shape")
+    return {(domain, issue_id) for domain, issue_id in listing}
 
 
 def read_token(paths: Paths) -> str | None:
@@ -157,6 +174,13 @@ class HAClient:
         ):
             raise HAError(200, "/api/config/config_entries/entry answered in an unexpected shape")
         return listing
+
+    def repair_issues(self) -> set[tuple[str, str]]:
+        """Home Assistant's active repair issues, as ``(domain, issue_id)`` pairs, an ignored one
+        included: ``POST /api/template`` with ``REPAIR_ISSUES_TEMPLATE``. The endpoint needs an
+        administrator's token, as the script token is (``cave bootstrap``)."""
+        listing = self.request("POST", "/api/template", {"template": REPAIR_ISSUES_TEMPLATE})
+        return parse_repair_issues(listing)
 
     def get_state(self, entity_id: str) -> dict[str, Any] | None:
         """``GET /api/states/<entity>``; ``None`` if the entity does not exist."""

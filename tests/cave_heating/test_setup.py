@@ -33,6 +33,7 @@ from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from custom_components.cave_heating.diagnostics import async_get_config_entry_diagnostics
 from homeassistant import block_async_io
 from tests.cave_heating.fakes import FakeHome, config, room
+from tests.refusals import refused
 
 TRANSLATIONS = Path(integration.__file__).parent / "translations"
 SEC = timedelta(seconds=1)
@@ -451,6 +452,50 @@ async def test_reload_over_the_rest_api_reports_an_invalid_file_as_an_error(
     response = await client.post(f"/api/services/{DOMAIN}/reload")
     assert response.status == HTTPStatus.OK
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+REFUSED = (
+    "cave_heating refused its applied file cave/.applied/heating.yaml: "
+    "Home Assistant's repair notice of it says why"
+)
+
+
+@pytest.mark.parametrize("content", ["version: 1\nrooms: 3\n", "version: [\n", "version: 7\n"])
+async def test_healthy_sees_an_applied_copy_refused_at_start_until_a_valid_one_is_reloaded(
+    hass: HomeAssistant, home: FakeHome, hass_client: ClientSessionGenerator, content: str
+) -> None:
+    """Concept section 4.5: the entry is loaded, without rooms; `cave`'s question over the REST
+    API finds the refusal, and no longer once a valid copy is applied."""
+    await two_thermostats(home)
+    entry = await home.start(content)
+    assert entry.state is ConfigEntryState.LOADED
+    assert await refused(hass, hass_client, DOMAIN) == [REFUSED]
+    await home.reload(two_rooms())
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def test_healthy_sees_a_refused_reload_until_a_valid_one(
+    hass: HomeAssistant, home: FakeHome, hass_client: ClientSessionGenerator
+) -> None:
+    """The rooms of the copy before keep running, but the stored copy is one the heating refused,
+    and the next start would run without rooms."""
+    await two_thermostats(home)
+    await home.start(two_rooms())
+    assert await refused(hass, hass_client, DOMAIN) == []
+    with pytest.raises(ServiceValidationError):
+        await home.reload("version: 1\nrooms:\n  - id: Bad Room\n")
+    assert await refused(hass, hass_client, DOMAIN) == [REFUSED]
+    await home.reload(two_rooms())
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def test_healthy_sees_no_refusal_in_a_missing_applied_copy(
+    hass: HomeAssistant, home: FakeHome, hass_client: ClientSessionGenerator
+) -> None:
+    """A home before its first `./cave apply` stays healthy, as before."""
+    await home.start(None)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_missing") is not None
+    assert await refused(hass, hass_client, DOMAIN) == []
 
 
 async def test_reload_after_a_missing_file_at_start_brings_the_rooms(

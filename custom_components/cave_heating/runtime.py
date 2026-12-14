@@ -152,6 +152,8 @@ from .window_reminder import sources as reminder_sources
 
 _LOGGER = logging.getLogger(__package__)
 
+# The IDs of the refusals, ISSUE_FILE_INVALID and ISSUE_RELOAD_INVALID, are a contract: while one
+# is open, `cave` counts the stack as not healthy (concept section 4.5, "Healthy").
 ISSUE_FILE_MISSING: Final = "applied_file_missing"
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 ISSUE_RELOAD_INVALID: Final = "reload_invalid"

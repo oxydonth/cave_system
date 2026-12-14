@@ -23,7 +23,8 @@ below do not allow, saying why.
 itself and reads only the applied copy `cave/.applied/garage.yaml`, at start-up and on
 `cave_garage.reload`. `./cave apply` validates `cave/garage.yaml` and writes that copy
 (concept sections 4.4 and 4.5). An invalid applied copy means no door and a repair notice; it
-never stops Home Assistant.
+never stops Home Assistant. The notice's ID, `applied_file_invalid`, is a contract (concept section
+4.5, "Healthy"): while it is open, `cave` counts the stack as not healthy.
 
 ## The file `cave/garage.yaml`
 

@@ -10,12 +10,21 @@ config entry and every one of them in the state ``loaded``; while costs are conf
 applied ``cave/.applied/costs.yaml`` exists), the same for ``cave_costs``, while a garage door is
 configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage``, and while
 cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``.
+Of those integrations whose entries are loaded, none may have refused its applied copy: none may
+have one of the repair issues in ``REFUSALS`` (``POST /api/template`` with
+``ha.REPAIR_ISSUES_TEMPLATE``, ``HAClient.repair_issues``).
 
 Home Assistant lists a domain among ``/api/config``'s ``components`` as soon as the integration's
 ``async_setup`` has run, also when the set-up of its entry then fails (``setup_error``): only the
 entry's state tells that the integration runs. An entry that is still starting
 (``setup_in_progress``, ``not_loaded``) or waiting to try again (``setup_retry``) is not healthy
 yet; ``wait_healthy`` waits for it like for anything else.
+
+An integration that refuses its applied copy (invalid, or naming a room the applied heating does
+not have) still loads its entry: ``cave_heating`` without rooms, or with the rooms of the copy it
+had before when a reload was refused; the others with nothing. Only its repair issue tells. A
+missing copy is no refusal: ``cave_heating``'s ``applied_file_missing`` (a home before its first
+``./cave apply``) does not count, and the others raise nothing without their file.
 """
 
 from __future__ import annotations
@@ -34,6 +43,20 @@ COSTS_COMPONENT = "cave_costs"
 GARAGE_COMPONENT = "cave_garage"
 COOLING_COMPONENT = "cave_cooling"
 ENTRY_LOADED = "loaded"  # the one state of a config entry whose set-up succeeded
+# The repair issues by which each integration says that it refused its applied copy (concept
+# section 4.5, "Healthy"), and the applied copy's name in ``cave/.applied/``.
+REFUSALS: dict[str, tuple[str, ...]] = {
+    HEATING_COMPONENT: ("applied_file_invalid", "reload_invalid"),
+    COSTS_COMPONENT: ("applied_file_invalid",),
+    GARAGE_COMPONENT: ("applied_file_invalid",),
+    COOLING_COMPONENT: ("applied_file_invalid",),
+}
+APPLIED_NAMES = {
+    HEATING_COMPONENT: "heating.yaml",
+    COSTS_COMPONENT: "costs.yaml",
+    GARAGE_COMPONENT: "garage.yaml",
+    COOLING_COMPONENT: "cooling.yaml",
+}
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
 
@@ -144,15 +167,23 @@ def _check_api(ctx: Context) -> list[str]:
         domains.append(GARAGE_COMPONENT)
     if ctx.paths.cooling_applied.is_file():
         domains.append(COOLING_COMPONENT)
+    loaded = []
     for domain in domains:
         try:
             entries = client.config_entries(domain)
         except CaveError as error:
-            problems.append(f"Home Assistant API: {error}")
-            break  # the next domain's question would fail the same way
+            return [*problems, f"Home Assistant API: {error}"]  # the next would fail the same way
         problem = _entries_problem(domain, [entry["state"] for entry in entries])
-        if problem is not None:
+        if problem is None:
+            loaded.append(domain)
+        else:
             problems.append(problem)
+    if loaded:
+        try:
+            issues = client.repair_issues()
+        except CaveError as error:
+            return [*problems, f"Home Assistant API: {error}"]
+        problems.extend(refusals(loaded, issues))
     return problems
 
 
@@ -164,6 +195,17 @@ def _entries_problem(domain: str, states: list[str]) -> str | None:
     if not wrong:
         return None
     return f"Home Assistant's config entry of {domain} is {', '.join(wrong)}, not {ENTRY_LOADED}"
+
+
+def refusals(domains: list[str], issues: set[tuple[str, str]]) -> list[str]:
+    """One problem for each of ``domains`` that refused its applied copy, by the repair
+    ``issues`` (``(domain, issue_id)`` pairs) Home Assistant has open."""
+    return [
+        f"{domain} refused its applied file cave/.applied/{APPLIED_NAMES[domain]}: "
+        "Home Assistant's repair notice of it says why"
+        for domain in domains
+        if any((domain, issue_id) in issues for issue_id in REFUSALS[domain])
+    ]
 
 
 def wait_healthy(

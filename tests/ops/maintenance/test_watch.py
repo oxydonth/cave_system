@@ -124,6 +124,18 @@ def test_a_heating_integration_that_did_not_set_up_is_alerted(server, receiver, 
     assert "Stack: running, but NOT healthy" in receiver.received[0].body
 
 
+def test_an_integration_that_refused_its_applied_copy_is_alerted(server, receiver, watch, fake_ha):
+    fake_ha.issues = {("cave_heating", "applied_file_invalid")}
+
+    every_five_minutes(watch, 0, 30)
+    fake_ha.issues = set()  # the file fixed and `./cave apply` run
+    watch(35)
+
+    assert headlines(receiver) == ["the stack is not healthy", "healthy again"]
+    assert "Stack: running, but NOT healthy" in receiver.received[0].body
+    assert "refused" not in receiver.received[0].body  # fixed words only (4.5)
+
+
 def test_an_interrupted_update_is_an_incident(server, run_cave, receiver, watch, killed):
     server.release(NEW)
 

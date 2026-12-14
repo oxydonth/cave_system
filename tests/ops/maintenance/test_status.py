@@ -77,6 +77,20 @@ def test_a_heating_integration_that_did_not_set_up_is_not_healthy(server, run_ca
     )
 
 
+def test_a_heating_integration_that_refused_its_applied_copy_is_not_healthy(
+    server, run_cave, fake_ha
+):
+    fake_ha.issues = {("cave_heating", "applied_file_invalid")}
+
+    result = run_cave("status")
+
+    assert result.code == 1
+    assert field(result.out, "Stack") == (
+        "not healthy: cave_heating refused its applied file cave/.applied/heating.yaml: "
+        "Home Assistant's repair notice of it says why"
+    )
+
+
 def test_an_interrupted_update_is_shown_with_what_to_do(server, run_cave, killed):
     server.release(NEW)
 

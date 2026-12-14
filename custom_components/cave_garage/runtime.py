@@ -67,6 +67,7 @@ from .schema import ConfigError, GarageConfig, load_file
 
 _LOGGER = logging.getLogger(__package__)
 
+# A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 # How long an impulse waits for the save of its check before it goes out all the same: the
 # impulse must leave no later than a moment after it was decided (G1, G2), whatever the disk does.

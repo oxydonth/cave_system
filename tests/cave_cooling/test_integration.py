@@ -19,6 +19,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_cooling.const import DOMAIN
 from tests.cave_cooling.fakes import (
@@ -34,6 +35,7 @@ from tests.cave_cooling.fakes import (
     UNIT,
     Cooling,
 )
+from tests.refusals import refused
 
 ENTITIES = sorted([CLIMATE, REASON, PROBLEM, RESUME])
 
@@ -466,6 +468,45 @@ async def test_an_invalid_applied_file_at_start_raises_a_repair_notice(
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_invalid")
     assert issue is not None
     assert 'field "name"' in (issue.translation_placeholders or {})["errors"]
+
+
+REFUSED = (
+    "cave_cooling refused its applied file cave/.applied/cooling.yaml: "
+    "Home Assistant's repair notice of it says why"
+)
+
+
+@pytest.mark.parametrize(
+    "heating", [None, {"version": 1, "rooms": []}], ids=["invalid", "room_not_in_heating"]
+)
+async def test_healthy_sees_an_applied_copy_refused_until_a_valid_one_is_reloaded(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_client: ClientSessionGenerator,
+    heating: dict[str, Any] | None,
+) -> None:
+    """Concept section 4.5: the entry is loaded, with no cooling; `cave`'s question over the REST
+    API finds the refusal, and no longer once a valid copy is applied."""
+    if heating is None:
+        cooling.write({"version": 1, "rooms": [{"id": "x"}]})
+    else:
+        cooling.write(COOLING, heating=heating)
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert await refused(hass, hass_client, DOMAIN) == [REFUSED]
+    cooling.write(COOLING)
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await hass.async_block_till_done()
+    assert ours(hass) == ENTITIES
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def test_healthy_sees_no_refusal_without_cooling(
+    hass: HomeAssistant, cooling: Cooling, hass_client: ClientSessionGenerator
+) -> None:
+    await cooling.async_start(None)
+    assert await refused(hass, hass_client, DOMAIN) == []
 
 
 async def test_the_heating_yaml_it_reads_is_the_applied_one(
