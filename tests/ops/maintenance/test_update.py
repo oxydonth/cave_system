@@ -101,7 +101,11 @@ def test_the_checks_use_the_exported_release_and_a_project_of_their_own(server, 
         if "cave-forecast-" not in call.env["COMPOSE_FILE"]
     )
     assert exported.endswith(".cave/ops/tmp/release/compose.yaml")
-    assert all(call.env["CAVE_DATA"] == str(server.data) for call in checks)
+    # Every check but Home Assistant's own sees the state directory; that one sees a copy of it
+    # (tests/ops/maintenance/test_update_precheck.py).
+    others = [call for call in checks if "check_config" not in call.args]
+    assert others
+    assert all(call.env["CAVE_DATA"] == str(server.data) for call in others)
     validate = [call for call in checks if "custom_components.cave_heating.validate" in call.args]
     # Through the shared heating.validate(): a staged copy of the applied file's bytes.
     assert validate[0].args[-1].startswith("/config/cave/.validating-")
