@@ -23,8 +23,10 @@ yet; ``wait_healthy`` waits for it like for anything else.
 An integration that refuses its applied copy (invalid, or naming a room the applied heating does
 not have) still loads its entry: ``cave_heating`` without rooms, or with the rooms of the copy it
 had before when a reload was refused; the others with nothing. Only its repair issue tells. A
-missing copy is no refusal: ``cave_heating``'s ``applied_file_missing`` (a home before its first
-``./cave apply``) does not count, and the others raise nothing without their file.
+missing copy is no refusal: ``cave_heating``'s ``applied_file_missing`` (the applied copy, which
+``cave init`` already writes, is gone, and the heating runs no room) does not count, and the
+others raise nothing without their file. Whether a missing heating copy should count as not
+healthy too is an open decision of the owner; until then it counts as before.
 """
 
 from __future__ import annotations

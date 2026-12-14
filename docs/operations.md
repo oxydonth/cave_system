@@ -817,7 +817,9 @@ until Home Assistant restarts. Settings, Repairs names each problem of the file.
 file (`/var/lib/cave/homeassistant/cave/heating.yaml`, or `costs.yaml`, `garage.yaml`,
 `cooling.yaml` next to it) and run `sudo -u cave ./cave apply`, which validates it, shows any
 problem left, stores it as the applied copy and reloads the integration; the notice goes away and
-the stack is healthy again. In the message of a failed update it means that the new release
+the stack is healthy again. If `./cave apply` finds no problem in the file but the integration
+refuses it again, the release's validator and its integration disagree: that is a bug, please
+report it. In the message of a failed update it means that the new release
 refused the copy the previous one took, although its validator had accepted it before the
 install, and the update rolled back to the previous release.
 

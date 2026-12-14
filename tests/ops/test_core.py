@@ -458,8 +458,9 @@ def test_the_live_home_with_four_valid_copies_is_healthy(ctx, fake_runner, fake_
 def test_a_heating_without_its_applied_copy_is_healthy_as_before(
     ctx, fake_runner, fake_ha, write_token
 ):
-    """A home before its first `./cave apply`: cave_heating loads without rooms and raises
-    `applied_file_missing`, which is no refusal (unchanged by the owner's answer)."""
+    """The applied copy (which `cave init` writes) is gone: cave_heating loads without rooms and
+    raises `applied_file_missing`, which is no refusal; counted as before, the owner's decision
+    on it being open."""
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
     write_token()
     assert not ctx.paths.heating_applied.exists()

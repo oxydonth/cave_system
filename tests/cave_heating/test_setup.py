@@ -492,7 +492,7 @@ async def test_healthy_sees_a_refused_reload_until_a_valid_one(
 async def test_healthy_sees_no_refusal_in_a_missing_applied_copy(
     hass: HomeAssistant, home: FakeHome, hass_client: ClientSessionGenerator
 ) -> None:
-    """A home before its first `./cave apply` stays healthy, as before."""
+    """A missing applied copy is no refusal: as before, it leaves the stack healthy."""
     await home.start(None)
     assert ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_missing") is not None
     assert await refused(hass, hass_client, DOMAIN) == []
