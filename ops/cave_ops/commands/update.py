@@ -1547,7 +1547,7 @@ class _Update:
             ctx.say(f"Putting back the snapshot {switch.snapshot} ...")
             try:
                 state.restore_snapshot(ctx, switch.snapshot)
-            except (OSError, ValueError, KeyError) as error:
+            except (OSError, ValueError, KeyError, CaveError) as error:
                 problems.append(
                     f"the snapshot {switch.snapshot} could not be put back ({error}); the state "
                     f"is partly what {switch.to_release} left behind"

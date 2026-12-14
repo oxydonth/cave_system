@@ -71,7 +71,8 @@ Find the start of the message in the left column.
 | `The restore failed while unpacking: … The stack was not started again (--no-start)` | A restore with `--no-start` could not unpack its archive; nothing was restored. If a restore before it had put its state in place without starting it, that state is still complete, and the message says so. | Stack stopped on purpose ([Stopped on purpose](#stopped-on-purpose)); nothing refuses because of it, the boot starts nothing. | `sudo -u cave ./cave up` when you want it to run. |
 | `The restore failed while unpacking: … The update to v… is still interrupted; with --no-start its way back, which starts the stack, was not run` | A restore with `--no-start` could not unpack its archive while an update was interrupted. | Stack stopped; the update still in flight. | `sudo ./cave update --recover` finishes the update's way back and starts the stack; the next start of the server does it too. |
 | `The restore failed while unpacking: … The state is still half restored from the earlier attempt, so the stack was NOT started` | A repeat of a restore that stopped half-way failed before it moved anything. | Stack stopped; the state half restored; the marker stays. | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
-| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
+| `Not applied: …` (`cave apply`) / `cave: not bootstrapping: …` / `Not started: …` (`cave up`) / `Not restarted: …` (`cave restart`) | An update is interrupted or a restore stopped half-way; a change made now would be undone or land in a half-restored state, and a stack started now would run on a state that is half switched or half restored. | Nothing was changed. | Finish that first (`sudo ./cave update --recover`, or see [A restore that cannot finish](#a-restore-that-cannot-finish)), then run it again. |
+| `…/.cave/ops… is a symbolic link` / `… is not a directory` / `… belongs to uid …` / `… can be written by its group or others …`; `… uses it only as a directory of its own` (`cave update`, `cave backup`, `cave restore`) | The commands' own directory `/var/lib/cave/.cave/ops`, its `snapshots` or `discard`, or a snapshot's `data`, is not a directory of root's that only root can write. | Nothing was changed; the command did not run. | Find out how it came to be so. Put it right (`sudo chown root:root …`, `sudo chmod go-w …`, or replace a link by the directory it points to), then run the command again. |
 | `cannot take the lock …/.cave/lock …` | `.cave` belongs to root (left by an earlier version) and the lock file is missing. | Nothing was changed. | The next root command that takes the lock (the nightly backup, or `sudo ./cave backup`) gives it back to the service user. |
 | `The restore failed while unpacking: …` | A restore could not unpack the archive; nothing was restored. | The stack runs again unchanged (or the message says it could not be started). If an update was interrupted, its way back was finished instead (`… was finished instead`), so the release and the state belong together; its own notification says how that went. If an earlier restore had not been started yet, the stack was started on that restore's state (`… started on the state of the restore before this one`). | Read the reason (often a full disk). |
 | `Not updating: a restore of … was interrupted` / `No backup was made: a restore of … was interrupted` | A restore was cut off while moving the state into place. Update and backup wait for it. | The stack is stopped; the state may be half restored. | Run the same `sudo ./cave restore …` again; if it stops at the same place again, restore another archive. See [A restore that cannot finish](#a-restore-that-cannot-finish). |
@@ -826,8 +827,10 @@ the snapshot was NOT put back, the state is the one the failed release left behi
 may be migrated); the way back is then tried again by itself, see the row "The way back is tried
 again" above. Then:
 
-1. `sudo -u cave ./cave up` and watch what it says. `sudo systemctl status docker` if Docker
-   itself is the problem; a reboot often helps (`sudo reboot`; the recovery runs at boot).
+1. `sudo ./cave update --recover` and watch what it says: the update is still recorded as in
+   flight, so it tries the way back again, which starts the stack (`cave up` refuses until the
+   update is finished). `sudo systemctl status docker` if Docker itself is the problem; a reboot
+   often helps (`sudo reboot`; the recovery runs at boot).
 2. `sudo -u cave ./cave status` and `sudo -u cave ./cave logs --tail 200`.
 3. If the state is damaged, put back the last backup: [Restoring](#restoring-a-backup).
 
@@ -895,7 +898,9 @@ stops for any reason, or any later `cave update`. `sudo ./cave update --recover`
 | A way back that could not finish | The update still recorded as in flight | Tries the way back again. |
 
 A backup does not run while an update is interrupted, so that a half-switched state is never
-archived. A restore, on the other hand, supersedes an interrupted update: see
+archived, and `cave up` and `cave restart` refuse, as `apply` does (`Not started: …`,
+`Not restarted: …`): `sudo ./cave update --recover` finishes the update and starts the stack.
+A restore, on the other hand, supersedes an interrupted update: see
 [Restoring](#restoring-a-backup). The lock is released by the operating system when its holder dies, so a lock file left
 behind blocks nothing.
 
@@ -1009,9 +1014,9 @@ has been run again.
 ### A restore that cannot finish
 
 A restore cut off while moving the state in leaves a marker (`/var/lib/cave/.cave/ops/restore.json`);
-`status` shows it, and `update` (also `--recover`), `backup`, `apply` and `bootstrap` refuse,
-because the state may be half restored. Every attempt of the same series moves the state from
-before into one and the same `before-restore-*` directory, named in the marker. **Do not delete
+`status` shows it, and `update` (also `--recover`), `backup`, `apply`, `bootstrap`, `up` and
+`restart` refuse, because the state may be half restored. Every attempt of the same series moves
+the state from before into one and the same `before-restore-*` directory, named in the marker. **Do not delete
 that directory** while the restore is unfinished: it is the only copy of the state from before,
 and `--undo` needs it (the messages name it). The ways out:
 
@@ -1034,7 +1039,10 @@ and `--undo` needs it (the messages name it). The ways out:
    again; once it had put the state back, the next `cave update` (at boot) also finishes it,
    starting the stack.
    A marker written by an earlier version does not record the state from before; `--undo`
-   and a repeat then refuse, before stopping anything, and say what to do by hand.
+   and a repeat then refuse, before stopping anything, and say what to do by hand. They do the
+   same for a marker that cannot be read (`… could not be read (…)`): one that is not JSON, or
+   that names its directory or its copy of `.env` otherwise than a restore names them; and for
+   one whose `before-restore-*` directory is a symbolic link or a file.
 
 If an attempt fails while unpacking (a full disk, an unreadable archive) it changes nothing, but
 the state is still half restored from the attempt before: the stack is not started, the marker

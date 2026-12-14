@@ -99,7 +99,7 @@ def test_a_refusal_because_of_a_restore_keeps_the_update_in_flight(server, run_c
         json.dumps(
             {
                 "archive": "cave-backup-x.tar.gz",
-                "aside": "before-restore-x",
+                "aside": "before-restore-20261122T000000Z",
                 "original_entries": [],
                 "env_backup": None,
             }

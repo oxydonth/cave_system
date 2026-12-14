@@ -17,6 +17,7 @@ repository owned by someone else.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pwd
@@ -31,6 +32,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..runner import Result
+from . import _record_names
 
 OPS_DIR = "ops"
 """``CAVE_DATA/.cave/ops``: the commands' own working files (update record, snapshots, staging).
@@ -76,10 +78,15 @@ def _foreign_entry(top: Path, uid: int) -> Path | None:
 def require_state_access(ctx: Context, command: str, data: Path | None = None) -> None:
     """Refuse, before anything is touched, unless this user can read and restore every file.
 
-    Root always can. Another user only if every entry of the state directory is theirs.
+    Root always can. Another user only if every entry of the state directory is theirs. Then
+    the commands' own directories in ``.cave/ops`` must be this user's own (``require_own_ops``).
     """
-    if is_root():
-        return
+    if not is_root():
+        _require_own_files(ctx, command, data)
+    require_own_ops(ctx, data)
+
+
+def _require_own_files(ctx: Context, command: str, data: Path | None) -> None:
     foreign = _foreign_entry(data or ctx.paths.data, current_uid())
     if foreign is None:
         return
@@ -92,6 +99,96 @@ def require_state_access(ctx: Context, command: str, data: Path | None = None) -
         f"and restore the files the containers own. Run `sudo ./cave {command}` (the systemd "
         "units do). Nothing was changed."
     )
+
+
+# ------------------------------------------------------------------- the commands' directories
+SNAPSHOTS_DIR = "snapshots"
+DISCARD_DIR = "discard"
+OWN_DIRECTORIES = (SNAPSHOTS_DIR, DISCARD_DIR)
+"""The directories in ``.cave/ops`` whose entries root reads, renames and removes by name."""
+
+
+def expected_owner() -> int:
+    """Who the commands' own directories must belong to: the user running the command (root on
+    the server, where only ``update``, ``backup`` and ``restore`` use them); a function so that
+    tests can pretend."""
+    return os.geteuid()
+
+
+def own_directory_problem(path: Path) -> str | None:
+    """What keeps ``path`` from being one of the commands' own directories, or ``None``: it must
+    be a directory itself (not a symbolic link), belong to ``expected_owner()`` and not be
+    writable by its group or others. ``FileNotFoundError`` when there is nothing."""
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        return "is a symbolic link"
+    if not stat.S_ISDIR(info.st_mode):
+        return "is not a directory"
+    if info.st_uid != expected_owner():
+        return f"belongs to uid {info.st_uid}, not to uid {expected_owner()}, who runs this command"
+    if info.st_mode & 0o022:
+        return f"can be written by its group or others (mode {stat.S_IMODE(info.st_mode):04o})"
+    return None
+
+
+def require_own_directory(path: Path, create: int | None = None) -> Path:
+    """``path``, after making sure it is one of the commands' own directories
+    (``own_directory_problem``); with ``create`` (a mode) one that is missing is made first, with
+    no other user's write permission whatever the umask. Anything else is a ``CaveError`` that
+    names the path, before anything in it is used."""
+    if create is not None:
+        with contextlib.suppress(FileExistsError):  # checked below, whatever it is
+            path.mkdir(mode=create & 0o755)
+    problem = own_directory_problem(path)
+    if problem is not None:
+        raise CaveError(
+            f"{path} {problem}; cave uses it only as a directory of its own, not writable by its "
+            "group or others. Put it right (or remove it, if nothing in it is needed) and run the "
+            "command again. Nothing was changed."
+        )
+    return path
+
+
+def refuse_a_link(path: Path) -> None:
+    """``CaveError`` naming ``path`` when it is a symbolic link: ``.cave``, in which the commands
+    keep ``ops``, is used only as the directory itself."""
+    if stat.S_ISLNK(mode_of(path)):
+        raise CaveError(
+            f"{path} is a symbolic link; cave uses only the directory itself. Replace the link by "
+            "the directory it points to and run the command again. Nothing was changed."
+        )
+
+
+def require_own_ops(ctx: Context, data: Path | None = None) -> None:
+    """Before ``update``, ``backup`` or ``restore`` reads or writes ``.cave/ops``: ``.cave`` is no
+    link (``refuse_a_link``), and ``ops``, those of its directories that exist
+    (``OWN_DIRECTORIES``) and the ``data/`` of every snapshot are the commands' own directories
+    (``require_own_directory``). ``ops`` is made if ``.cave`` is there and it is not, so that no
+    later step makes it with the umask's mode; the others are made where they are needed."""
+    ops = (data / ".cave" / OPS_DIR) if data is not None else ops_dir(ctx)
+    refuse_a_link(ops.parent)
+    if not os.path.lexists(ops):
+        if not stat.S_ISDIR(mode_of(ops.parent)):
+            return  # no .cave yet (a restore onto a new state directory makes it)
+        require_own_directory(ops, create=0o755)
+    require_own_directory(ops)
+    for name in OWN_DIRECTORIES:
+        if os.path.lexists(ops / name):
+            require_own_directory(ops / name)
+    snapshots = ops / SNAPSHOTS_DIR
+    if os.path.lexists(snapshots):
+        for name in sorted(os.listdir(snapshots)):
+            source = snapshots / name
+            if stat.S_ISDIR(mode_of(source)) and os.path.lexists(source / "data"):
+                require_own_directory(source / "data")
+
+
+def mode_of(path: Path) -> int:
+    """The type and mode of ``path`` itself, ``0`` when there is nothing."""
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return 0
 
 
 # ------------------------------------------------------------------------------------------ git
@@ -189,16 +286,27 @@ RESTORE_WAY_OUT = (
 )
 
 
-def _restore_marker(ctx: Context) -> dict[str, Any] | None:
-    """The restore marker's content; ``{}`` for one that cannot be read; ``None`` for none."""
-    marker = ops_dir(ctx) / RESTORE_MARKER
+def read_restore_marker(marker: Path) -> dict[str, Any] | None:
+    """The restore marker's content, ``None`` for none. One that cannot be read, is not one JSON
+    object or holds a value of another form than ``restore`` writes (``_record_names``) is only
+    ``{"problem": "<marker> could not be read (…)"}``: a restore that stopped half-way, of which
+    nothing is used. Never raises."""
     try:
         series = json.loads(marker.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError):
-        return {}
-    return series if isinstance(series, dict) else {}
+    except (OSError, ValueError) as error:
+        return {"problem": f"{marker} could not be read ({error})"}
+    if not isinstance(series, dict):
+        return {"problem": f"{marker} could not be read (it is not one JSON object)"}
+    bad = _record_names.marker_problem(series, is_record)
+    if bad is not None:
+        return {"problem": f"{marker} could not be read ({bad})"}
+    return series
+
+
+def _restore_marker(ctx: Context) -> dict[str, Any] | None:
+    return read_restore_marker(ops_dir(ctx) / RESTORE_MARKER)
 
 
 def restore_in_progress(ctx: Context) -> str | None:
@@ -258,11 +366,11 @@ def state_entries(data: Path) -> list[str]:
     entries = sorted(name for name in os.listdir(data) if name != ".cave")
     meta = data / ".cave"
     if meta.is_dir():
-        entries += sorted(f".cave/{name}" for name in os.listdir(meta) if not _a_record(name))
+        entries += sorted(f".cave/{name}" for name in os.listdir(meta) if not is_record(name))
     return entries
 
 
-def _a_record(name: str) -> bool:
+def is_record(name: str) -> bool:
     """One of ``NOT_STATE``, or a temporary file of one (``.<name>.tmp``, ``.<name>.<writer>.tmp``,
     ``records.write_atomic``)."""
     if name in NOT_STATE:

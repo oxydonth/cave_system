@@ -1,5 +1,6 @@
 """The lock of concept section 4.5 for root and the service user, in either order, and the
-owner commands (`apply`, `bootstrap`) refusing while an update or a restore is unfinished."""
+owner commands (`apply`, `bootstrap`, `up`, `restart`) refusing while an update or a restore is
+unfinished."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import time
 import pytest
 
 from cave_ops import lock as lock_module
+from cave_ops.commands import up
 from cave_ops.errors import CaveError
 from cave_ops.lock import Lock, LockBusy
 
@@ -201,6 +203,88 @@ def test_bootstrap_holds_the_shared_lock(initialised, run_cave, ctx, fake_runner
     assert result.code == 1
     assert "`cave update`" in result.err
     assert fake_runner.calls == []
+
+
+# ------------------------------------------------- up and restart refuse as apply does
+STARTS = [
+    (("up",), "Not started"),
+    (("up", "--no-wait"), "Not started"),
+    (("restart",), "Not restarted"),
+    (("restart", "homeassistant"), "Not restarted"),
+]
+HEALTHY = "\n".join(
+    json.dumps({"Service": name, "State": "running", "Health": "healthy"})
+    for name in ("homeassistant", "mosquitto")
+)
+
+
+@pytest.mark.parametrize("make", [unfinished_update, unfinished_restore])
+@pytest.mark.parametrize(("argv", "not_done"), STARTS)
+def test_up_and_restart_refuse_while_an_update_or_restore_is_unfinished(
+    initialised, run_cave, ctx, fake_runner, make, argv, not_done
+):
+    """The stack would start on a state that is half switched or half restored. They say what
+    `apply` says, with its way out, and start nothing."""
+    make(ctx)
+    stopped = ctx.paths.stopped_record.read_bytes()  # init's: the stack has not run yet
+    applied = run_cave("apply")
+    assert applied.code == 1
+    assert "Not applied: " in applied.err
+
+    result = run_cave(*argv)
+
+    assert result.code == 1
+    assert result.err == applied.err.replace("Not applied: ", f"{not_done}: ")
+    assert result.out == ""
+    assert fake_runner.calls == [], "Compose was run"
+    assert ctx.paths.stopped_record.read_bytes() == stopped
+
+
+def test_up_refuses_before_it_makes_or_writes_anything(
+    initialised, run_cave, ctx, fake_runner, monkeypatch
+):
+    """Not even the Install button's directories or the radio's configuration: the refusal
+    comes first."""
+    calls = []
+    monkeypatch.setattr(up.button, "make_directories", lambda ctx: calls.append("directories"))
+    monkeypatch.setattr(up.radio, "prepare", lambda ctx: calls.append("radio"))
+    unfinished_update(ctx)
+
+    assert run_cave("up").code == 1
+
+    assert calls == []
+    assert fake_runner.calls == []
+
+
+def start_owed(ctx):
+    """A restore whose state is in place, only the start of the stack is owed."""
+    marker = ctx.paths.data / ".cave" / "ops" / "restore.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"archive": "/var/backups/cave/x.tar.gz", "start_owed": True}))
+
+
+def finished_update(ctx):
+    record = ctx.paths.data / ".cave" / "ops" / "update.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    failed = {"v2026.11.15.1": {"time": "2026-11-15 03:40 UTC", "reason": "not healthy"}}
+    record.write_text(json.dumps({"switch": None, "failed": failed}))
+
+
+@pytest.mark.parametrize("make", [lambda ctx: None, finished_update, start_owed])
+@pytest.mark.parametrize(("argv", "not_done"), STARTS)
+def test_up_and_restart_still_start_on_a_state_that_is_whole(
+    initialised, run_cave, ctx, fake_runner, make, argv, not_done
+):
+    make(ctx)
+    fake_runner.on(["docker", "compose", argv[0]])
+    fake_runner.on(["docker", "compose", "config", "--services"], out="homeassistant\nmosquitto\n")
+    fake_runner.on(["docker", "compose", "ps"], out=HEALTHY)
+
+    result = run_cave(*argv)
+
+    assert result.code == 0, result.err
+    assert not_done not in result.err
+    assert len(fake_runner.matching("docker", "compose", argv[0])) == 1
 
 
 def test_root_refuses_a_linked_cave_directory(tmp_path, as_root):

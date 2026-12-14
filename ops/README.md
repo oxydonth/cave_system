@@ -73,8 +73,10 @@ Rules for commands:
 * A command that uses Compose starts with `require_initialised(ctx)`.
 * `apply`, `bootstrap`, `update`, `backup` and `restore` hold `ctx.lock(...)`; `apply`, `bootstrap`
   and `backup` also refuse while `_update_state.maintenance_pending(ctx)` names an interrupted
-  update or a restore that stopped half-way. `demo` (its own state), `device-check` (no state
-  of its own) and `watch` (it only reads `held_by`) take no lock.
+  update or a restore that stopped half-way. `up` and `restart` take no lock but refuse for the
+  same, as `apply` does, with its words (`_update_state.refused_while_pending(ctx, "Not started")`).
+  `demo` (its own state), `device-check` (no state of its own) and `watch` (it only reads
+  `held_by`) take no lock.
 * Report every outcome of a script (`update`, `backup`) through `notify()`, and every outcome whose
   message is a warning also through `alert.warn_owner()`, with fixed words.
 * A command that starts the home's stack calls `records.clear_stopped()` once it has started it or
@@ -124,7 +126,14 @@ home's state.
 copying files with their owners, `state_entries` (never the commands' own records), and
 `extract`, which checks an archive as a whole and never writes outside its target; use it for
 every archive that root unpacks), `commands/_update_state.py` (the update record
-and the snapshots), `commands/_archives.py` (backup archives, SQLite's online backup) and
+and the snapshots), `commands/_record_names.py` (the forms of the commits and names that the
+update record, a snapshot's manifest and the restore marker may hold; a value of another form
+makes the file unreadable, `… could not be read (<place> is not …)`, and a snapshot or set-aside
+directory is used only when it is a directory of its own there; `_server.require_own_ops`, which `require_state_access`
+runs for `update`, `backup` and `restore`, refuses when `.cave/ops`, its `snapshots` or `discard`
+or a snapshot's `data` is a link, not the running user's or writable by group or others),
+`commands/_archives.py` (backup archives, SQLite's online
+backup) and
 `commands/_releases.py` (release tags; also run by the pipeline's release job) and
 `commands/_images.py` (removing the images of releases no longer needed, at the end of an update
 run) and `commands/_update_button.py` (the Install button in Home Assistant, concept section 4.6:
