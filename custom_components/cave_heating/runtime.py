@@ -1175,8 +1175,10 @@ class HeatingRuntime:
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
         """Home Assistant stops without unloading its entries: count the outdoor temperature's
-        running day up to now, so that the state file it writes last has it (S1, S8)."""
+        running day up to now, so that the state file it writes last has it (S1, S8). Its source
+        is asked nothing more: the integrations are about to stop."""
         self._unsub_stop = None
+        self._outdoor_retry.stop()
         if not self._started:
             return
         now = dt_util.utcnow()
@@ -2581,12 +2583,17 @@ class HeatingRuntime:
 
     def _outdoor_to_ask(self) -> str | None:
         """The source, when it is to be asked to update (``source_retry.py``): Home Assistant
-        has started and the source has no temperature (unavailable, unknown, not a number or no
-        unit of temperature). Not when it only has not reported for ``outdoor_stale``: asking a
-        sensor that does not poll writes its last value again, which would renew its report
-        without a new reading."""
+        is running (started, not stopping) and the source has no temperature (unavailable,
+        unknown, not a number or no unit of temperature). Not when it only has not reported for
+        ``outdoor_stale``: asking a sensor that does not poll writes its last value again, which
+        would renew its report without a new reading."""
         source = self.config.outdoor_temperature
-        if source is None or not self._running or not self._started:
+        if (
+            source is None
+            or not self._running
+            or not self._started
+            or self.hass.state is not CoreState.running
+        ):
             return None
         state = self.hass.states.get(source)
         if state is None or _outdoor_celsius(source, state) is not None:

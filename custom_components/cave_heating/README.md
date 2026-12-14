@@ -388,8 +388,11 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   nothing before its own wait after a failure is over (a minute, doubling up to about an hour)
   or before the time in Met.no's `Expires`. A source that is not an entity of Home Assistant (no
   state, or one written by hand or kept for an integration that is not loaded) is not asked, nor
-  one that is only older than `outdoor_stale`; a request that fails is logged once until the
-  source has a temperature again (concept section 5.7).
+  one that is only older than `outdoor_stale`. A request gives up after a minute, and one that
+  fails is logged once until the source has a temperature again; Home Assistant itself also logs
+  `Update of <entity> is taking over 10 seconds` for each request that takes that long, as one
+  to Met.no can while it is unreachable. When Home Assistant stops, a request under way is
+  cancelled and nothing more is asked (concept section 5.7).
 - **A day's mean** (S1) is the time-weighted mean of the outdoor temperature over the time it had
   a value. A day counts when that time covers `min_coverage` of it, and is missing otherwise. The
   time Home Assistant was stopped counts as without a value. A value counts until its source's
@@ -415,9 +418,9 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   10 seconds, too few hours, days shorter than 24 hours as in the demo) nothing happens and
   nothing is told; the measured days decide alone. Met.no's hourly forecast reaches 48 hours
   ahead, which is why `forecast_days` is at most 2. With Met.no it comes with the answer Met.no
-  already sends about once an hour: nothing more is asked or sent (R1). That is shown for Met.no
-  only; another weather integration named as `outdoor_temperature` may fetch from the internet
-  when it is asked for its forecast.
+  already sends, about every three to four hours: nothing more is asked or sent (R1). That is
+  shown for Met.no only; another weather integration named as `outdoor_temperature` may fetch
+  from the internet when it is asked for its forecast.
 - **What it changes** (S5): when the season becomes `summer`, a home mode `auto` that no hand
   change holds becomes `off`, with the effects of a change by hand (boosts and overrides end).
   When it becomes `heating`, the summer mode's own `off` becomes `auto`. When it becomes `unknown`,

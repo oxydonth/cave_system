@@ -429,7 +429,10 @@ more precise should be kept at all. Then the bootstrap
   location, so a moved entry would get a second entity and leave `weather.cave_outdoor` behind.
 
 **What is sent.** Home Assistant asks Met.no for the forecast when the entry is set up or reloaded,
-and then every 55 to 65 minutes: an HTTPS request to Home Assistant's own address at Met.no,
+and then about every three to four hours: it refreshes the entity every 55 to 65 minutes, but asks
+Met.no only once the answer it holds is three hours old and Met.no's `Expires` time has passed
+(`PyMetno` 0.14); the refreshes in between read the answer it holds. Each request is an HTTPS
+request to Home Assistant's own address at Met.no,
 `https://aa015h6buqvih86i1.api.met.no/weatherapi/locationforecast/2.0/complete`, with the
 parameters `lat`, `lon` and `altitude`, the rounded values, and Home Assistant's user agent.
 Nothing else of the home. Met.no stores the request in its logs with the home's public IP

@@ -17,6 +17,10 @@ fails at once without asking anything.
 - Only an entity that exists as an entity of Home Assistant is asked: a state written by hand,
   a restored one whose integration is not loaded, or no state at all, is not. Home Assistant
   would only log a warning for each of those.
+- A request runs in the background, so that nothing waits for it, and gives up after
+  ``TIMEOUT``, well within ``INTERVAL``, so two never overlap; Home Assistant would not run a
+  second update of an entity beside one under way either (``Entity.async_device_update``).
+  Stopping cancels a request under way.
 - A request that fails is logged once per outage, as a warning; it never raises.
 """
 
@@ -30,8 +34,8 @@ from typing import Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback, split_entity_id
-from homeassistant.helpers.entity_component import DATA_INSTANCES
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN
@@ -45,10 +49,10 @@ TIMEOUT: Final = 60.0
 
 
 def entity_exists(hass: HomeAssistant, entity_id: str) -> bool:
-    """Whether Home Assistant has an entity object for ``entity_id``: the same lookup that
-    ``homeassistant.update_entity`` makes (``entity_component.async_update_entity``)."""
-    component = hass.data.get(DATA_INSTANCES, {}).get(split_entity_id(entity_id)[0])
-    return component is not None and component.get_entity(entity_id) is not None
+    """Whether Home Assistant has an entity object for ``entity_id``, as
+    ``homeassistant.update_entity`` needs one: entities enter ``entity_sources`` when they are
+    added to Home Assistant and leave it when they are removed."""
+    return entity_id in entity_sources(hass)
 
 
 class SourceRetry:
@@ -101,10 +105,8 @@ class SourceRetry:
             self._told = False
             return
         self._unsub = async_call_later(self._hass, INTERVAL, self._fire)
-        if self._task is not None and not self._task.done():
-            return  # the last request has not finished: no second one beside it
-        self._task = self._entry.async_create_task(
-            self._hass, self._ask(source), f"{DOMAIN} update {source}", eager_start=False
+        self._task = self._entry.async_create_background_task(
+            self._hass, self._ask(source), f"{DOMAIN} update {source}"
         )
 
     async def _ask(self, source: str) -> None:
