@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Callable, Iterable
 from datetime import timedelta
 from typing import Any
@@ -46,6 +47,7 @@ TRV = "climate.living_trv"
 MIN = timedelta(minutes=1)
 SEC = timedelta(seconds=1)
 DOWN = aiohttp.ClientConnectionError("Met.no cannot be reached")
+WAIT = 5.0  # seconds of real time for the requests under way to finish
 
 
 @pytest.fixture(autouse=True)
@@ -112,9 +114,21 @@ async def add_sensor(hass: HomeAssistant) -> FakeOutdoor:
 
 
 async def advance(home: FakeHome, freezer: FrozenDateTimeFactory, delta: timedelta) -> None:
-    """Move time on, then let the requests made meanwhile finish: they run in the background."""
+    """Move time on, then let the requests made meanwhile finish: they run in the background.
+
+    The wait is bounded in real time, so that a request that never ends fails the test instead
+    of hanging it. The loop's own clock is frozen with the simulated time, so the bound is a
+    thread that waits on the real clock."""
     await home.advance(freezer, delta)
-    await home.hass.async_block_till_done(wait_background_tasks=True)
+    done = threading.Event()
+    bound = home.hass.loop.run_in_executor(None, done.wait, WAIT)
+    settled = asyncio.ensure_future(home.hass.async_block_till_done(wait_background_tasks=True))
+    await asyncio.wait({settled, bound}, return_when=asyncio.FIRST_COMPLETED)
+    done.set()
+    await bound
+    if not settled.done():
+        settled.cancel()
+        pytest.fail(f"the requests under way did not finish within {WAIT} s of real time")
 
 
 def updates(hass: HomeAssistant) -> list[Any]:

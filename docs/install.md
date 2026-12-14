@@ -449,7 +449,8 @@ outdoor temperature is back within minutes instead of about an hour.
 
 **When Met.no cannot be reached** while the bootstrap runs, the entry is made all the same, but it
 does not load and has no entity yet. The bootstrap says so in a warning and still ends without an
-error, because the heating does not need it. Home Assistant tries again by itself; once it loads,
+error, because the heating does not need it. Home Assistant tries again by itself, after 5 seconds
+and then twice as long each time up to every 10 minutes, each time asking Met.no; once it loads,
 its entity is `weather.cave_system_met_no`, named after the entry's title, and the next
 `./cave bootstrap` renames it to `weather.cave_outdoor`.
 
