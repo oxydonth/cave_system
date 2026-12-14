@@ -92,6 +92,16 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 "back instead."
             ),
         )
+    unconfirmed = _server.restore_unconfirmed(ctx)
+    if unconfirmed is not None and not (holder and "restore" in holder):
+        # Not a failure of its own: the stack's line says whether it is healthy now.
+        _line(
+            ctx,
+            "RESTORED",
+            f"the restore of {unconfirmed} started the stack, which was not healthy when the "
+            "restore ended. `sudo ./cave restore --undo` puts the state from before the restore "
+            "back; once the stack is healthy, the next `cave update` forgets that restore.",
+        )
     deliberately = stopped(ctx.paths)
     # The record says what was meant; only a stack of which nothing runs is stopped. Over running
     # containers it is stale (a start without `cave`), and the stack's line says what is wrong.
@@ -218,7 +228,8 @@ def _last_backup(ctx: Context) -> str:
         return f"none in {directory}"
     newest = Path(directory) / names[-1]
     try:
-        size = f", {newest.stat().st_size / 2**20:.1f} MiB"
+        info = newest.stat()
+        size = f", {info.st_size / 2**20:.1f} MiB, {_archives.age(ctx.wall() - info.st_mtime)}"
     except OSError:
         size = ""
     return f"{newest}{size}; {len(names)} kept"

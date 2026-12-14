@@ -8,6 +8,12 @@ An archive ``cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`` (mode 0600: it holds every se
     ``databases`` (the SQLite files copied with the online backup).
 ``env``
     The checkout's ``.env``.
+``compose.override.yaml``
+    The checkout's local Compose override (``OVERRIDE``), where there is one: a regular file, or a
+    symbolic link whose target is relative and has no ``..`` (the Bluetooth guide's link to
+    ``compose.bluetooth.yaml``). It is not tracked, and it names what only this home has: a USB
+    coordinator's device path, Bluetooth. The manifest's ``compose_override`` says which
+    (``file``, ``link`` or ``null``).
 ``data/...``
     The state entries of ``CAVE_DATA`` (``_server.state_entries``) with their modes, times and
     owners. Every SQLite database is copied with SQLite's online backup, which gives a
@@ -28,6 +34,7 @@ import stat
 import tarfile
 import tempfile
 import urllib.parse
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -35,6 +42,10 @@ from .. import nofollow
 from ..errors import CaveError
 from ._server import safe_link_target, touches_reserved
 
+DEFAULT_DIR = "/var/backups/cave"
+"""Where the archives go without ``CAVE_BACKUP_DIR``."""
+OVERRIDE = "compose.override.yaml"
+"""The checkout's local Compose override, which an archive holds beside ``env``."""
 PREFIX = "cave-backup-"
 SUFFIX = ".tar.gz"
 PARTIAL = ".partial"
@@ -42,6 +53,12 @@ FORMAT = 1
 _NAME = re.compile(rf"^{PREFIX}(\d{{8}}T\d{{6}}Z)(?:-(\d+))?{re.escape(SUFFIX)}$")
 _SQLITE_HEADER = b"SQLite format 3\x00"
 SIDECARS = ("-wal", "-shm", "-journal")
+
+
+def backup_dir(env: Mapping[str, str]) -> Path:
+    """``CAVE_BACKUP_DIR`` of ``env`` (``.env``), where ``backup`` writes the archives and
+    ``status`` and ``cave watch`` look for them."""
+    return Path(env.get("CAVE_BACKUP_DIR") or DEFAULT_DIR).expanduser()
 
 
 def archive_name(directory: Path, when: datetime.datetime | None = None) -> str:
@@ -81,6 +98,32 @@ def archives(directory: Path) -> list[str]:
         found.append(((written, match.group(1), int(match.group(2) or 1)), name))
     found.sort()
     return [name for _key, name in found]
+
+
+def newest(directory: Path) -> tuple[str, float] | None:
+    """The newest archive in ``directory`` and when it was written (seconds since the epoch), or
+    ``None`` when there is none. Raises ``OSError`` when the directory cannot be read."""
+    found: tuple[str, float] | None = None
+    for name in os.listdir(directory):
+        if _NAME.match(name) is None:
+            continue
+        try:
+            written = (directory / name).stat().st_mtime
+        except OSError:
+            continue
+        if found is None or written > found[1]:
+            found = (name, written)
+    return found
+
+
+def age(seconds: float) -> str:
+    """How old an archive written ``seconds`` ago is, in words: minutes, hours or days."""
+    seconds = max(seconds, 0.0)
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min old"
+    if seconds < 48 * 3600:
+        return f"{int(seconds // 3600)} h old"
+    return f"{int(seconds // 86400)} days old"
 
 
 def prune(directory: Path, keep: int, protect: str | None = None) -> list[str]:
@@ -306,6 +349,48 @@ def _add_entry(
     else:
         return False
     return True
+
+
+def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | None:
+    """Add the checkout's ``compose.override.yaml`` (``path``) as ``OVERRIDE``; return ``file``
+    or ``link`` for what was added, ``None`` when there is none, or why it was left out.
+
+    A regular file is read only through a descriptor opened without following a link, so that
+    root never archives what a link in the checkout points to. A symbolic link is archived as a
+    link, only with a target that ``restore`` accepts (``_server.safe_link_target``): relative and
+    without ``..``, so it can only name a file in the checkout."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(info.st_mode):
+        link = os.readlink(path)
+        if not safe_link_target(link):
+            return f"left out: it is a symbolic link to {link}, which is absolute or contains '..'"
+        entry = _info(OVERRIDE, info, tarfile.SYMTYPE)
+        entry.linkname = link
+        archive.addfile(entry)
+        return "link"
+    if not stat.S_ISREG(info.st_mode):
+        return "left out: it is neither a regular file nor a symbolic link"
+    try:
+        fd = os.open(path, _READ)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.EMLINK):
+            return "left out: it was replaced by a symbolic link while it was read"
+        raise
+    copy = spool / "override"
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "left out: it is neither a regular file nor a symbolic link"
+        os.set_blocking(fd, True)
+        _copy_from(fd, copy)
+    finally:
+        os.close(fd)
+    add_file(archive, OVERRIDE, copy, info)
+    copy.unlink()
+    return "file"
 
 
 def spool_dir(directory: Path) -> tempfile.TemporaryDirectory[str]:
