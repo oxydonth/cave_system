@@ -916,12 +916,22 @@ async def test_a_reload_reads_heat_hours_in_home_assistant_s_new_time_zone(
 async def test_the_diagnostics_hold_the_warm_ups_and_the_pre_heat_that_runs(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
 ) -> None:
-    """P12: downloaded locally, as the state file keeps them; plain JSON."""
+    """P12: downloaded locally, as the state file keeps them; plain JSON. Of each warm-up the
+    download leaves out whether someone came home and the comfort start it served, which it has
+    none of then; the pre-heat that runs keeps its comfort start."""
     await preheating(home, hass_storage, tmp_path)
     entry = home.hass.config_entries.async_entries(DOMAIN)[0]
     data = await async_get_config_entry_diagnostics(home.hass, entry)
     living = data["preheat"]["rooms"][LIVING.id]
     assert len(living["sample_starts"]) == 8
+    kept = entry.runtime_data.diagnostics()["preheat"]["rooms"][LIVING.id]
+    warmups = [*living["samples"], *living["warmups"], living["running"]]
+    assert len(warmups) == len([*kept["samples"], *kept["warmups"], kept["running"]]) >= 9
+    assert {(warmup["came_home"], warmup["comfort_start"]) for warmup in warmups} == {
+        ("**REDACTED**", "**REDACTED**")
+    }
+    assert {warmup["came_home"] for warmup in [*kept["samples"], *kept["warmups"]]} == {False}
+    assert living["running"]["t0"] == kept["running"]["t0"]
     assert living["run"]["comfort_start"] == iso(local(8))
     assert data["preheat"]["switch"] is True
     json.dumps(data)
