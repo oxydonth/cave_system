@@ -61,9 +61,12 @@ REFUSALS: dict[str, tuple[str, ...]] = {
     COOLING_COMPONENT: ("applied_file_invalid",),
 }
 # The repair issue by which ``cave_heating`` says that its applied copy does not exist, which is
-# not healthy as well (the owner's decision of 14 December 2026). The optional integrations raise
-# none: they are asked about only while their applied copy exists.
-MISSING: dict[str, str] = {HEATING_COMPONENT: "applied_file_missing"}
+# not healthy as well (the owner's decision of 14 December 2026), and what that means for the home,
+# which the message says. The optional integrations raise none: they are asked about only while
+# their applied copy exists.
+MISSING: dict[str, tuple[str, str]] = {
+    HEATING_COMPONENT: ("applied_file_missing", "the heating runs no room"),
+}
 APPLIED_NAMES = {
     HEATING_COMPONENT: "heating.yaml",
     COSTS_COMPONENT: "costs.yaml",
@@ -216,9 +219,10 @@ def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[str]
     problems = []
     for domain in domains:
         name = f"cave/.applied/{APPLIED_NAMES[domain]}"
-        if domain in MISSING and (domain, MISSING[domain]) in issues:
+        missing = MISSING.get(domain)
+        if missing is not None and (domain, missing[0]) in issues:
             problems.append(
-                f"{domain} has no applied file {name}, so the heating runs no room: run "
+                f"{domain} has no applied file {name}, so {missing[1]}: run "
                 "`sudo -u cave ./cave apply`, or restore the file from a backup"
             )
         elif any((domain, issue_id) in issues for issue_id in REFUSALS[domain]):
