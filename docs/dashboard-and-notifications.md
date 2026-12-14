@@ -31,7 +31,10 @@ the room's name and two badges (window pause, problem); the room thermostat with
 presets; a list with the reason the room is at its target, the room's pre-heat (only with
 `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes
 the schedule, the room's schedule and window contacts if the file names them; a history graph of
-the room thermostat and the room's temperature and humidity sensors if the file names them. A
+the room thermostat and the room's temperature and humidity sensors if the file names them. The
+graph shows the last 24 hours; the entity's dialog and Home Assistant's History reach back 90
+days, as long as Home Assistant keeps the states (`purge_keep_days` in
+`homeassistant/configuration.yaml`), and its hourly long-term statistics longer. A
 room without window contacts has neither the window pause row nor its badge (below). Beside it,
 **Warm up now**: three buttons, **30 min**, **1 h** and **2 h**, each a boost of the room for that
 long (below), which act at once, without a question, and only when tapped; and the room's week
@@ -867,7 +870,7 @@ is reloaded, a copy to the phone is lost, and the notification in the bell is st
 
 **What is recorded.** Every check is a run of "Cave: notify about what needs attention", once a
 minute. Recorded, each run would add four rows to Home Assistant's database (two changes of the
-automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 30 days)
+automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 90 days)
 and a logbook line. `homeassistant/configuration.yaml` leaves that automation and the event
 `cave_attention_check` out of the recorder, so a minute in which nothing changes writes nothing.
 What is still recorded: the history of the five `sensor.cave_attention_*` sensors (when an entry
