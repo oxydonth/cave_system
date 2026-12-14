@@ -161,6 +161,65 @@ def test_a_failed_check_stops_nothing(
     assert not (server.data / ".cave/ops/tmp").exists()
 
 
+def pull_times(server, clock):
+    """The fake clock's time at each pull of the release's images (issue #170)."""
+    times = []
+    server.stack.before["pull"] = lambda release: times.append(clock.now)
+    return times
+
+
+def test_a_pull_that_works_at_once_is_not_tried_again(server, run_cave, clock):
+    server.release(NEW)
+    times = pull_times(server, clock)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert len(times) == 1
+    assert "Pulling the images of" not in result.err
+
+
+def test_a_pull_that_fails_once_is_tried_again_and_the_update_goes_ahead(
+    server, run_cave, notifications, clock
+):
+    server.release(NEW)
+    server.stack.fail_times["pull"] = 1
+    times = pull_times(server, clock)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.running == NEW
+    assert server.stack.names()[:3] == ["pull", "pull", "check_config"]
+    assert times[1] - times[0] == 10.0
+    assert (
+        f"Pulling the images of {NEW} failed (try 1 of 3): pull failed in the fake. "
+        "Trying again in 10 seconds."
+    ) in result.err
+    assert notifications()[0].startswith(f"Installed {NEW}")
+    assert server.record()["last_result"]["outcome"] == "installed"
+
+
+def test_a_pull_that_always_fails_is_tried_three_times_then_reported_as_before(
+    server, run_cave, notifications, clock
+):
+    server.release(NEW)
+    server.stack.fail["pull"] = 1
+    times = pull_times(server, clock)
+
+    result = run_cave("update")
+
+    assert result.code == 1
+    assert server.stack.names() == ["pull", "pull", "pull"]
+    assert [times[1] - times[0], times[2] - times[1]] == [10.0, 30.0]
+    assert notifications() == [
+        f"Not updating to {NEW}: pulling its images failed: pull failed in the fake. Nothing was "
+        "changed; the next run tries again."
+    ]
+    assert server.record()["last_result"]["outcome"] == "pull-failed"
+    assert NEW not in server.record()["failed"]
+
+
 def test_the_validators_messages_reach_the_owner(server, run_cave, notifications):
     server.release(NEW)
     server.stack.fail["validate"] = 1
