@@ -74,7 +74,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--undo",
         action="store_true",
-        help="put back the state from before a restore that stopped half-way (no archive)",
+        help="put back the state from before a restore that stopped half-way, waits for its "
+        "start, or ended with the stack not healthy (no archive)",
     )
     parser.add_argument(
         "--data",

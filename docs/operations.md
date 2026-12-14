@@ -59,11 +59,15 @@ Find the start of the message in the left column.
 | `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or nothing runs). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. |
 | `An update from … was interrupted` / `it was interrupted (killed or a power cut)` | The server lost power or the update was killed during an update. The next run (at boot) finished it. | As the rest of the message says. | See [Interrupted updates](#interrupted-updates). |
 | `Not updated: … is running` / `No backup was made: … is running` | Update, backup and restore never run at the same time; one was still busy. | Unchanged. | Nothing; the next night runs again. |
-| `The backup failed: …` | No archive was written; the older ones are kept. | Fine, but without a fresh backup. | Read the reason (often a full disk). Run `sudo ./cave backup` once fixed. |
+| `The backup failed: …` | No archive was written; the older ones are kept. Also for a value in `.env` that cannot be used (`The backup failed: CAVE_BACKUP_KEEP=… in .env must be a whole number of at least 1`). | Fine, but without a fresh backup. | Read the reason (often a full disk, or the value in `.env`). Run `sudo ./cave backup` once fixed. |
 | `Backup … written …; … symbolic link(s) pointing outside their directory were left out` | The state contained links that are absolute or contain `..`. A restore refuses such links, so the backup leaves them out to stay restorable; the manifest lists them. | Backup fine. | None of the services makes such links; look at the named ones. |
-| `Backup … written …; WARNING: … could not be read as a SQLite database` | The backup was made, but one database file is damaged (Home Assistant renames a damaged database to `home-assistant_v2.db.corrupt.<time>`). It is archived as it is. | Backup fine. | If the named file is a `….corrupt.*` file, Home Assistant has replaced it already: delete it to save space. Otherwise look at `journalctl -t cave`. |
+| `Backup … written …; WARNING: … could not be read as a SQLite database` | The backup was made, but one database file is damaged (Home Assistant renames a damaged database to `home-assistant_v2.db.corrupt.<time>`). It is archived as it is, and the alert `backup with an unreadable database` goes out. | Backup fine. | If the named file is a `….corrupt.*` file, Home Assistant has replaced it already: delete it to save space, and the next backup sends no alert. Otherwise look at `journalctl -t cave`. |
+| `Backup … written …; compose.override.yaml was left out (…)` | `/opt/cave/compose.override.yaml` is a symbolic link that is absolute or contains `..`, or neither a file nor a link: a restore could not put it back as it is, so the backup leaves it out ([Backups](#backups)). | Backup fine, without the override. | Make it a file, or a link to a file in `/opt/cave` (as the Bluetooth guide's link to `compose.bluetooth.yaml` is). |
 | `Not updating to v…: the validator could not run (the validator could not read the file it was given …)` | The validator ran but could not open the staged copy of `heating.yaml` (it judged nothing). | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
-| `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. |
+| `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. If it is not healthy after a restore, `sudo ./cave restore --undo` still puts the state from before back ([Restoring a backup](#restoring-a-backup)). |
+| `Restored … The stack is not healthy: … sudo ./cave restore --undo puts the state from before the restore back` | The restore put the state in place and started the stack, but it was not healthy when the restore stopped waiting (15 minutes, `--timeout`). | Running, not healthy; the restore's marker stays, `cave status` shows `RESTORED`. Nothing refuses because of it. | Fix what the message names (`sudo -u cave ./cave status`), or put the state from before back with `sudo ./cave restore --undo`. Once the stack is healthy, the next `cave update` (the nightly run, or `sudo ./cave update --recover`) forgets the restore. |
+| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml` or `cooling.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or `sudo ./cave restore --undo`. |
+| `cave restore`: `… is neither a file nor a symbolic link, and the archive holds a compose.override.yaml to put in its place` | `/opt/cave/compose.override.yaml` is a directory or something else that cannot be kept as a copy. | Nothing was changed. | Move it away, then restore again. |
 | `cave restore`: `… is neither empty nor a cave state directory` | The chosen target holds something else. | Nothing was changed. | Check `--data` (or `CAVE_DATA` in `.env`); `--force` only if you mean it. |
 | `cave restore`: `refusing archive member …` | The archive breaks a rule (see [What an archive may contain](#restoring-a-backup)). | Nothing was stopped or changed. | Use another archive; a backup written by `cave backup` never breaks these rules. |
 | `cave restore`: `… Variables in the archive's .env that cave does not know were left out: …` / `From the archive's .env, check: …` | The restore wrote only the known variables and names the settings that decide where root writes. | Restored. | Check the named settings in `/opt/cave/.env`. |
@@ -137,11 +141,25 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   purpose is not an incident ([Stopped on purpose](#stopped-on-purpose)). Two runs more than eleven
   minutes apart (the server was off) start the count afresh too, so a power cut is not reported
   for the hours it lasted while the stack is still starting.
+* `cave watch`, also at every run that is not skipped: once, at once, when **no backup was made
+  for two nights**, and once when one is made again. That is: the newest archive in
+  `CAVE_BACKUP_DIR` was written more than 50 hours ago (the nightly backup runs at 02:30, up to ten
+  minutes late, so two nights are 48 hours, 49 across a change from summer time, plus the
+  difference between the two backups' durations), or there is none. A home without an archive
+  yet, and a server that was off for more than six hours, are measured from when the watch began
+  to look, so a new home or a server switched on after a long break hears of it only after two
+  nights without a backup. A backup directory that the service user cannot read counts as one
+  without an archive (the provisioning makes `/var/backups/cave` the service user's, mode 750).
+  `cave-watch.timer` and `cave-backup.timer` are installed and enabled together by the
+  provisioning, so a server that runs the watch runs the nightly backup too: one switched off by
+  hand makes no backups, and that is what this alert is for.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
-  healthy or not running (3); a backup that failed, was not made (an interrupted update, an
-  unfinished restore, another command at work) or could not be copied; a restore that failed while
-  unpacking, stopped half-way, or whose stack could not be started or is not healthy. Outcomes
+  healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
+  used), was not made (an interrupted update, an unfinished restore, another command at work),
+  could not be copied, or archived a database as it is because it could not be read; a restore
+  that failed while unpacking, stopped half-way, put back an applied copy this release rejects, or
+  whose stack could not be started or is not healthy. Outcomes
   that are no warning send nothing: installed, up to date, not updated because a check or the
   download failed (the next night tries again).
 
@@ -156,7 +174,9 @@ command's exit status.
 
 **When the watch cannot write its memory** (a full disk, or `/var/lib/cave/.cave` not writable by
 the service user), it trusts nothing it has remembered, because it could not remember what it does
-next either. Each run tries the write first. While it fails:
+next either. Each run tries the write first. While it fails (the backups too: the newest archive's
+age alone decides, and one that is overdue is alerted at every run, saying that it repeats until a
+backup is made; without any archive it says nothing, since it cannot know how long it has looked):
 
 * every run with an incident sends that incident's alert, at once, without waiting fifteen
   minutes, and whatever the memory says was sent before; each says "this repeats every five
@@ -180,10 +200,14 @@ The title is `<server>: <what happened>`:
 | `an update was interrupted` | `cave watch`, after 15 minutes | See [Interrupted updates](#interrupted-updates). |
 | `a restore stopped half-way` | `cave watch`, after 15 minutes | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
 | `healthy again` | `cave watch` | Nothing. |
+| `no backup for two nights` | `cave watch`, at once | `sudo -u cave ./cave status` shows the newest archive and its age (`Last backup`); `journalctl -u cave-backup.service` shows the nightly runs. Is the timer on (`systemctl status cave-backup.timer`; `sudo /opt/cave/scripts/provision-host.sh` enables it again)? Is the disk full? Can the service user read `CAVE_BACKUP_DIR`? Then `sudo ./cave backup` by hand. |
+| `a backup was made again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
-| `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. |
+| `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
+| `restored copy rejected` | `cave restore` | The row of `This release's validator REJECTS` above. |
 | `backup failed`, `backup copy failed`, `no backup: …` | `cave backup` | The rows of `The backup failed`, `The copy to CAVE_BACKUP_COPY_TO … FAILED` and `No backup was made` above. |
+| `backup with an unreadable database` | `cave backup` | The row of `WARNING: … could not be read as a SQLite database` above. |
 | `restore failed`, `restore failed again`, `restore stopped half-way` | `cave restore` | The rows of `The restore failed while unpacking` above, and [A restore that cannot finish](#a-restore-that-cannot-finish). |
 
 `sudo -u cave ./cave watch` runs the watch by hand and says what it found. To test the receiver,
@@ -203,6 +227,7 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `The alert (…) could not be sent: …. The next run tries again.` | The receiver did not take it. | The incident not alerted; the next run tries again. |
 | `cave watch cannot remember what it has alerted (…): until the memory can be written it alerts an incident at once and at every run, and sends no all-clear.` (exit status 1) | `/var/lib/cave/.cave/watch.json` could not be written (a full disk, `.cave` not the service user's). | An incident is alerted at once and again every five minutes while it lasts, each alert saying so; no all-clear. Free space on the disk that holds `/var/lib/cave`, or give `.cave` back to the service user. |
 | `The stack is healthy (no all-clear while the memory cannot be written).` (exit status 1) | The stack is healthy, and the memory cannot be written. | No all-clear; the repeated incident alerts have stopped. |
+| `Alert sent: no backup for two nights.` / `No backup for two nights: alerted already.` | The newest archive is more than 50 hours old, or there is none while the watch has looked for 50 hours: the alert went out now / earlier. | That alert open, until a backup is made; then `Alert sent: a backup was made again.` |
 
 ## Stopped on purpose
 
@@ -947,7 +972,8 @@ behind blocks nothing.
 ## Backups
 
 `cave-backup.timer` runs `cave backup` at 02:30. It archives `/var/lib/cave` (without the update's
-own snapshots) and `.env` into `CAVE_BACKUP_DIR` (default `/var/backups/cave`) as
+own snapshots), `.env` and, where there is one, `/opt/cave/compose.override.yaml` (the local Compose
+override, for a USB coordinator or Bluetooth) into `CAVE_BACKUP_DIR` (default `/var/backups/cave`) as
 `cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`, mode 0600, because it holds every password. Nothing is
 stopped: Home Assistant's database (and any other SQLite database in the state) is copied with
 SQLite's own online backup, which gives a consistent copy while Home Assistant writes, and the
@@ -968,6 +994,18 @@ read them.
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time.
 
+The override goes into the archive as it is: a file, or a symbolic link, such as the Bluetooth
+guide's link to `compose.bluetooth.yaml` ([bluetooth-sensors.md](bluetooth-sensors.md)), whose
+target is relative and has no `..`, so that it can only name a file in `/opt/cave`. A link that is
+absolute or contains `..`, or anything that is neither, is left out and named in the notification,
+so that every archive can be restored. Its file is read without following a link, so that root
+never archives what a link points to outside `/opt/cave`.
+
+Every failure is notified and alerted, also a value in `.env` that cannot be used. `cave status`
+shows the newest archive with its size and age (`Last backup: … 12.3 MiB, 7 h old; 14 kept`), and
+`cave watch` alerts once no backup was made for two nights
+([Alerts without Home Assistant](#alerts-without-home-assistant)).
+
 A backup missed while the server was off is made after the next start. It waits for the recovery
 at boot (`cave-backup.service` is ordered after `cave-recover.service`), which holds the lock while
 it finishes an interrupted update or makes the heating dashboard; started beside it, the backup
@@ -984,11 +1022,34 @@ and names its entity `weather.cave_outdoor` again.
 ## Restoring a backup
 
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back
-the state and `.env`, and starts the stack. The `.env` from before is copied to `.env.before-restore-<time>` (`-2`, `-3` … added for a second restore within the same second) and `.env` is then
+the state, `.env` and, if the archive holds one, `compose.override.yaml`, checks the applied copies
+with this release's validators, and starts the stack. The `.env` from before is copied to `.env.before-restore-<time>` (`-2`, `-3` … added for a second restore within the same second) and `.env` is then
 replaced in one step, so there is always a `.env` that names the state directory. Values are
 written back as `./cave init` and Docker Compose read them: in single quotes where they contain
 `$`, `#` or spaces; a value that cannot be written so that both read it unchanged is left out and
 named.
+
+`compose.override.yaml` follows the same rules: the one in `/opt/cave` (a file or a link) is kept as
+`compose.override.yaml.before-restore-<time>`, the archive's is put in its place in one step, as
+the service user's, and `--undo` puts the one from before back (or removes the archive's, where
+there was none before). An archive without one (taken without one, or by a release before this
+one) leaves the one in `/opt/cave` as it is, and the restore says so. The restore says when it put
+one back: check that the devices it names (a USB coordinator's `/dev/serial/by-id/…`) are those of
+this server.
+
+**The applied copies are checked.** Once the state is in place, the restore runs the validators
+that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
+`heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml` and `cooling.yaml`, with the
+release checked out here. An archive taken with an older release may hold a copy that this
+release's validator rejects. The restore does not refuse it beforehand: before the state is in
+place, the validator could only run against the state and `.env` from before (on a new server there
+are none), and with the release checked out before an interrupted update is put back; and a
+rejected copy leaves the rest of the home working, which a refused restore on a new server would
+not. It says so instead (`This release's validator REJECTS …`, with the validator's messages,
+exit status 1, the alert `restored copy rejected`), still starts the stack, which is then not
+healthy (concept section 4.5, "Healthy"), and keeps its marker, so that `sudo ./cave restore
+--undo` puts the state from before back. Or fix the edited file and run `sudo -u cave ./cave
+apply`. A validator that cannot run (Docker) is named and changes nothing.
 
 **Where it restores to** is never taken from the archive: `--data DIR` if given, else `CAVE_DATA`
 of the existing `/opt/cave/.env`, else the default state directory (`/var/lib/cave` on a
@@ -1043,7 +1104,21 @@ While the state is moved in, a marker (`/var/lib/cave/.cave/ops/restore.json`) i
 restore is cut off there, `status` shows it, and update and backup refuse until the same restore
 has been run again.
 
+**A restore that ends with the stack not healthy can be undone.** The marker stays until the
+stack is healthy: if it is not when the restore stops waiting (`--timeout`, 15 minutes), the
+message, the alert `restored stack not healthy` and `cave status` (`RESTORED: the restore of … started the
+stack, which was not healthy when the restore ended …`) offer `sudo ./cave restore --undo`, which
+puts the state, the `.env` and the `compose.override.yaml` from before the restore back and starts
+the stack ([A restore that cannot finish](#a-restore-that-cannot-finish)). Nothing refuses because
+of such a marker: `apply`, `up`, `restart`, `update` and `backup` run as usual, so that you can
+fix what is wrong instead. Once the stack is healthy, the next `cave update` (the nightly run, or
+`sudo ./cave update --recover`) removes the marker and says so; from then on the restore is done,
+and `--undo` no longer applies. A new restore in the meantime is a new one; if it cannot unpack
+its archive, the marker of the restore before stays.
+
 * `--data DIR` restores into another state directory (`.env` is changed to name it).
+* `--timeout SECONDS`: how long the restore waits for the started stack to be healthy (default
+  900).
 * `--no-start` does not start the stack afterwards, also when the restore fails: see
   [Stopped on purpose](#stopped-on-purpose). An interrupted update is the exception: with
   `--no-start` the restore leaves it in flight, and its way back, at the next boot or with
@@ -1101,6 +1176,15 @@ it puts the state from before the restore and the `.env` from before back, start
 says that the restore had put its state in place but did not start the stack (not that it stopped
 half-way).
 
+Once `up` was issued, the marker of a restore says that the stack was started, and it stays until
+the stack is healthy: the restore itself removes it when it ends healthy, the next `cave update`
+when it finds the stack healthy later. Until then `cave status` shows `RESTORED: …` and
+`sudo ./cave restore --undo` puts the state from before back, saying that the restore had started
+the stack, which was not healthy at its end. Nothing refuses because of this marker, and the boot
+does not start anything for it. The same holds when the boot's recovery started the stack for a
+restore whose start was owed. The marker of an `--undo` goes once its `up` was issued: there is
+nothing left to undo.
+
 What an `--undo` that is cut off leaves is told by its marker. Until the marker says that the
 state from before is back (the undo writes that after the entries and the `.env`), it is the one
 of a restore that stopped half-way, however far the undo got: `status` shows
@@ -1136,16 +1220,27 @@ the state that was waiting is complete, so the owed start is given up for "stopp
    Stop there: do **not** run `./cave init` ([create the configuration](install.md#5-create-the-configuration)),
    because the restore brings `.env` and the state.
 2. Copy the archive onto the server, for example to `/var/backups/cave/`.
-3. `cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`. With no `.env`
+3. Before the restore, if the old server had a `compose.override.yaml` (the archive holds it, and
+   the restore puts it back and starts the stack with it):
+   * a USB coordinator or another USB stick under `devices:`: plug it into this server and check
+     that its path exists here (`ls /dev/serial/by-id/`). It names the stick itself, so the same
+     stick has the same path on any server; another stick has another, and Docker refuses to start
+     the container while the path is missing: correct it in `/opt/cave/compose.override.yaml` after
+     the restore, then `sudo -u cave ./cave up`.
+   * Bluetooth (a link to `compose.bluetooth.yaml`, or its `volumes` and `cap_add` lines): provision
+     this server with Bluetooth first (`sudo /opt/cave/scripts/provision-host.sh --bluetooth`,
+     [bluetooth-sensors.md](bluetooth-sensors.md), part 2), and check that the adapter is there
+     (`bluetoothctl list`).
+4. `cd /opt/cave && sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`. With no `.env`
    yet, it restores into the default state directory, `/var/lib/cave` (it says so), whatever
    directory the archive was taken from; give `--data DIR` for another. A restore is finished only
    once it has started the stack: wait for the command to end, and see
    [A restore that cannot finish](#a-restore-that-cannot-finish) if it does not.
-4. `sudo -u cave ./cave init`: it creates what this release needs and the archive lacks (a
+5. `sudo -u cave ./cave init`: it creates what this release needs and the archive lacks (a
    variable a newer release added to `.env`, the `tools/` directory) and changes nothing else.
    Without it, a release that needs a new variable would be refused at the Compose check every
    night.
-5. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
+6. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
    `sudo -u cave ./cave up`.
 
 ## The garage door during updates, backups and restores

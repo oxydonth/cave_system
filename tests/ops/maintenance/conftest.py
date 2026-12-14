@@ -447,8 +447,10 @@ class FakeStack:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
             op = command
-        if project == "cave" and op == "validate":
-            pass  # `cave apply` validates the edited heating.yaml in the running project
+        if project == "cave" and op.startswith("validate"):
+            # `cave apply` validates the edited heating.yaml in the running project, and
+            # `cave restore` the applied copies it has put in place.
+            pass
         elif project != "cave":
             assert project == "cave-update", project
             assert op in (

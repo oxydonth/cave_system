@@ -41,8 +41,9 @@ is measured from when the watch began to look (``Memory.watching``: its first ru
 after a break longer than ``BACKUP_GAP``), so that neither a new home nor a server switched on
 after a holiday hears of it before it has had two nights to make one. A directory the service user
 cannot read counts as one without an archive. While the memory cannot be written, the archive's
-age alone decides, and a backup that is overdue (or no archive at all) is alerted at every run, as
-an incident is, and no all-clear follows. ``cave-watch.timer`` and ``cave-backup.timer`` are
+age alone decides (without an archive, how long the watch has looked is not known, and it says
+nothing), and a backup that is overdue is alerted at every run, as an incident is, and no
+all-clear follows. ``cave-watch.timer`` and ``cave-backup.timer`` are
 installed and enabled together by ``scripts/provision-host.sh``, so a server whose watch runs has
 its nightly backup too: one switched off by hand makes no backups, which is what this is for.
 """
@@ -247,6 +248,8 @@ def overdue_backup(ctx: Context, memory: alert.Memory, now: float, trusted: bool
     except OSError:
         newest, unreadable = None, True
     written = newest[1] if newest is not None else None
+    if not trusted and written is None:
+        return None  # how long the watch has looked is not known: the archive's age alone decides
     since = written if written is not None else float("-inf")
     if trusted and memory.watching is not None:
         since = max(since, memory.watching)
