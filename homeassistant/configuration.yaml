@@ -48,9 +48,10 @@ ssdp:
 # integration still fetches an icon from brands.home-assistant.io when one is shown.
 
 # Keep the database small and its writes rare, which matters on an SSD or SD card. Heating
-# graphs need weeks, not years.
+# graphs need weeks, not years: 90 days (the owner's choice of 14 December 2026) hold a season's
+# changes and leave time to export recorded events, such as the airings of concept section 5.10.
 recorder:
-  purge_keep_days: 30
+  purge_keep_days: 90
   commit_interval: 30
   # Every Zigbee device's "Last seen" changes with every message it sends (enabled through
   # device_options in compose.yaml, for cave_heating's room sensors). Recording it would add a

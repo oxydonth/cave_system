@@ -3,7 +3,7 @@
 The sensors are checked once a minute by a run of the automation "Cave: notify about what needs
 attention" (issue #31). Every run changes that automation's `last_triggered` and `current`, and
 fires `automation_triggered` and `cave_attention_check`: four rows a minute, 5,760 a day kept for
-30 days, on a server that may run from an SD card, and 1,440 logbook lines a day. The recorder
+90 days, on a server that may run from an SD card, and 1,440 logbook lines a day. The recorder
 section of homeassistant/configuration.yaml leaves them out. These tests apply that section to what
 the package really fires, with the recorder's own event listener, so a wrong entry fails here. The
 automation keeps the traces of two hours of runs, so the run that pushed can be found.

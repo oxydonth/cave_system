@@ -867,7 +867,7 @@ is reloaded, a copy to the phone is lost, and the notification in the bell is st
 
 **What is recorded.** Every check is a run of "Cave: notify about what needs attention", once a
 minute. Recorded, each run would add four rows to Home Assistant's database (two changes of the
-automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 30 days)
+automation's state, `automation_triggered` and `cave_attention_check`, 5,760 a day kept for 90 days)
 and a logbook line. `homeassistant/configuration.yaml` leaves that automation and the event
 `cave_attention_check` out of the recorder, so a minute in which nothing changes writes nothing.
 What is still recorded: the history of the five `sensor.cave_attention_*` sensors (when an entry
