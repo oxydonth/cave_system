@@ -913,7 +913,11 @@ stopped: Home Assistant's database (and any other SQLite database in the state) 
 SQLite's own online backup, which gives a consistent copy while Home Assistant writes, and the
 copy is checked before it goes into the archive. A database that cannot be read that way (a
 damaged one) is archived as it is and named in the notification, so that it cannot stop the
-backup of everything else. Other files are copied as they are at that moment.
+backup of everything else. Other files are copied as they are at that moment. The database
+holds the last 90 days of states (`purge_keep_days` in `homeassistant/configuration.yaml`), the
+home's mode and, where `presence` is configured, who was at home among them: every archive kept,
+and every copy in `CAVE_BACKUP_COPY_TO`, holds them too, so keep the archives where only you can
+read them.
 
 | `.env` | Meaning |
 |---|---|

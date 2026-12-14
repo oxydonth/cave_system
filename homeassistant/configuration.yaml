@@ -48,8 +48,9 @@ ssdp:
 # integration still fetches an icon from brands.home-assistant.io when one is shown.
 
 # Keep the database small and its writes rare, which matters on an SSD or SD card. Heating
-# graphs need weeks, not years: 90 days (the owner's choice of 14 December 2026) hold a season's
-# changes and leave time to export recorded events, such as the airings of concept section 5.10.
+# graphs need weeks, not years: 90 days (the owner's choice of 14 December 2026) keep a quarter
+# of a year of states and leave time to export recorded events, such as the airings of concept
+# section 5.10.
 recorder:
   purge_keep_days: 90
   commit_interval: 30
