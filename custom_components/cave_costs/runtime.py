@@ -74,6 +74,7 @@ _LOGGER = logging.getLogger(__name__)
 
 type CostsConfigEntry = ConfigEntry[CostsRuntime]
 
+# A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID = "applied_file_invalid"
 NOTIFY_HELPER = "input_text.cave_notify_service"
 MOBILE_APP_ACTION = "mobile_app_notification_action"

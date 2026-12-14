@@ -353,6 +353,25 @@ def test_a_release_whose_heating_does_not_set_up_is_rolled_back(
     assert "cave_heating" not in fake_ha.entries  # the previous release's: loaded, as before
 
 
+def test_a_release_whose_heating_refuses_the_applied_copy_is_rolled_back(
+    server, run_cave, notifications, fake_ha
+):
+    """The owner's answer to #171's open question: the new release's cave_heating loads its entry,
+    but without rooms, because it refuses the applied heating.yaml."""
+    server.release(NEW)
+    server.stack.refusing[NEW] = {("cave_heating", "applied_file_invalid")}
+
+    result = run_cave("update")
+
+    assert result.code == 2
+    assert server.stack.running == "v2026.11.14.1"
+    message = notifications()[-1]
+    assert message.startswith(f"Update to {NEW} failed: {NEW} did not become healthy")
+    assert "cave_heating refused its applied file cave/.applied/heating.yaml" in message
+    assert "Rolled back: the previous release v2026.11.14.1" in message
+    assert fake_ha.issues == set()  # the previous release takes the copy
+
+
 def test_a_release_whose_heating_sets_up_slowly_is_kept(server, run_cave, notifications, clock):
     """Live safety: an entry that is still starting when Home Assistant first answers is waited
     for within the health wait, not taken for a failure."""

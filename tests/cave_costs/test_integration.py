@@ -6,14 +6,17 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_costs.const import DOMAIN, STORAGE_KEY
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import BILL_2025, at, config_data, with_factors
+from tests.refusals import refused
 
 START = at(2026, 1, 20, 12)
 
@@ -193,6 +196,35 @@ async def test_an_invalid_applied_copy_is_refused_by_reload_and_the_running_one_
         await call(hass, "reload")
     assert "is not a day of the year" in str(refused.value.translation_placeholders)
     assert hass.states.get("sensor.cave_costs_living_window_reading") is not None
+
+
+REFUSED = (
+    "cave_costs refused its applied file cave/.applied/costs.yaml: "
+    "Home Assistant's repair notice of it says why"
+)
+
+
+async def test_healthy_sees_an_applied_copy_refused_until_a_valid_one_is_reloaded(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    """Concept section 4.5: the entry is loaded, with nothing of the costs; `cave`'s question
+    over the REST API finds the refusal, and no longer once a valid copy is applied."""
+    await start_costs(hass, config_data(reference_date="02-30"))
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert costs_entities(hass) == []
+    assert await refused(hass, hass_client, DOMAIN) == [REFUSED]
+    await hass.async_add_executor_job(write_applied, hass, "costs.yaml", config_data())
+    await call(hass, "reload")
+    await hass.async_block_till_done()
+    assert costs_entities(hass)
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def test_healthy_sees_no_refusal_without_a_cost_configuration(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    await start_costs(hass, None)
+    assert await refused(hass, hass_client, DOMAIN) == []
 
 
 async def test_the_report_follows_the_date(

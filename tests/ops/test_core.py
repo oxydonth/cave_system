@@ -13,7 +13,7 @@ import pytest
 
 from cave_ops.container import run_in_homeassistant
 from cave_ops.errors import CaveError
-from cave_ops.ha import HAClient, HAError, HAUnreachable, read_token
+from cave_ops.ha import REPAIR_ISSUES_TEMPLATE, HAClient, HAError, HAUnreachable, read_token
 from cave_ops.health import check_health, parse_compose_ps, wait_healthy
 from cave_ops.lock import Lock, LockBusy
 from cave_ops.notify import notify
@@ -370,6 +370,197 @@ def test_a_failing_question_for_the_entries_is_not_healthy(ctx, fake_runner, fak
     assert not health.healthy
     assert health.problems == (  # once, not once for each integration
         "Home Assistant API: Home Assistant answered 500: 500 Internal Server Error",
+    )
+
+
+APPLIED = {
+    "cave_heating": "heating_applied",
+    "cave_costs": "costs_applied",
+    "cave_garage": "garage_applied",
+    "cave_cooling": "cooling_applied",
+}
+
+
+def configure(ctx, fake_ha, *domains):
+    """The applied copies of ``domains`` exist, and their entries are loaded."""
+    for domain in domains:
+        copy = getattr(ctx.paths, APPLIED[domain])
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text("version: 1\n")
+        fake_ha.entries[domain] = ["loaded"]
+
+
+@pytest.mark.parametrize(
+    ("domain", "issue_id", "name"),
+    [
+        ("cave_heating", "applied_file_invalid", "heating.yaml"),
+        ("cave_heating", "reload_invalid", "heating.yaml"),
+        ("cave_costs", "applied_file_invalid", "costs.yaml"),
+        ("cave_garage", "applied_file_invalid", "garage.yaml"),
+        ("cave_cooling", "applied_file_invalid", "cooling.yaml"),
+    ],
+)
+def test_an_integration_that_refused_its_applied_copy_is_not_healthy(
+    ctx, fake_runner, fake_ha, write_token, domain, issue_id, name
+):
+    """The owner's answer to #171's open question: its entry is loaded, but without what the
+    applied copy configures; only its repair issue tells."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    configure(ctx, fake_ha, *APPLIED)
+    fake_ha.issues = {(domain, issue_id)}
+
+    health = check_health(ctx)
+
+    assert not health.healthy
+    assert health.problems == (
+        f"{domain} refused its applied file cave/.applied/{name}: "
+        "Home Assistant's repair notice of it says why",
+    )
+    fake_ha.issues = set()  # a valid copy applied: the integration removed its issue
+    assert check_health(ctx).healthy
+
+
+def test_every_integration_that_refused_its_copy_is_named(ctx, fake_runner, fake_ha, write_token):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    configure(ctx, fake_ha, *APPLIED)
+    fake_ha.issues = {
+        ("cave_heating", "applied_file_invalid"),
+        ("cave_cooling", "applied_file_invalid"),
+    }
+
+    problems = check_health(ctx).problems
+
+    assert [problem.split(" ", 1)[0] for problem in problems] == ["cave_heating", "cave_cooling"]
+    templates = [path for method, path, _ in fake_ha.requests if path == "/api/template"]
+    assert templates == ["/api/template"]  # one question for all four
+
+
+def test_the_live_home_with_four_valid_copies_is_healthy(ctx, fake_runner, fake_ha, write_token):
+    """Live safety: every applied copy exists and is taken, every entry is loaded. Repair issues
+    that say something else (a garage helper of the wrong kind, the Install button, another
+    integration's) and a missing heating file's are not refusals."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    configure(ctx, fake_ha, *APPLIED)
+    fake_ha.issues = {
+        ("cave_garage", "refused_kind_binary_sensor.phone"),
+        ("cave_update", "button_not_set_up"),
+        ("cave_heating", "applied_file_missing"),
+        ("fritzbox", "applied_file_invalid"),
+    }
+
+    assert check_health(ctx).healthy
+    assert ("POST", "/api/template", {"template": REPAIR_ISSUES_TEMPLATE}) in fake_ha.requests
+
+
+def test_a_heating_without_its_applied_copy_is_healthy_as_before(
+    ctx, fake_runner, fake_ha, write_token
+):
+    """The applied copy (which `cave init` writes) is gone: cave_heating loads without rooms and
+    raises `applied_file_missing`, which is no refusal; counted as before, the owner's decision
+    on it being open."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    assert not ctx.paths.heating_applied.exists()
+    fake_ha.issues = {("cave_heating", "applied_file_missing")}
+
+    assert check_health(ctx).healthy
+
+
+@pytest.mark.parametrize("domain", ["cave_costs", "cave_garage", "cave_cooling"])
+def test_an_optional_integration_without_its_applied_copy_is_not_asked_about(
+    ctx, fake_runner, fake_ha, write_token, domain
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries[domain] = ["loaded"]
+    fake_ha.issues = {(domain, "applied_file_invalid")}
+
+    assert check_health(ctx).healthy
+    configure(ctx, fake_ha, domain)
+    assert check_health(ctx).problems == (
+        f"{domain} refused its applied file cave/.applied/{domain.removeprefix('cave_')}.yaml: "
+        "Home Assistant's repair notice of it says why",
+    )
+
+
+def test_an_entry_that_is_not_loaded_is_reported_as_such_and_not_as_refused(
+    ctx, fake_runner, fake_ha, write_token
+):
+    """An issue left from before a failed set-up says nothing; the entry's state says it all."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.entries["cave_heating"] = ["setup_error"]
+    fake_ha.issues = {("cave_heating", "applied_file_invalid")}
+
+    assert check_health(ctx).problems == (
+        "Home Assistant's config entry of cave_heating is setup_error, not loaded",
+    )
+    assert not any(path == "/api/template" for _, path, _ in fake_ha.requests)
+
+    configure(ctx, fake_ha, "cave_garage")  # loaded: the issues are asked for it alone
+    fake_ha.issues.add(("cave_garage", "applied_file_invalid"))
+    assert check_health(ctx).problems == (
+        "Home Assistant's config entry of cave_heating is setup_error, not loaded",
+        "cave_garage refused its applied file cave/.applied/garage.yaml: "
+        "Home Assistant's repair notice of it says why",
+    )
+
+
+def test_a_failing_question_for_the_repair_issues_is_not_healthy(
+    ctx, fake_runner, fake_ha, write_token
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+
+    def template_fails(method, url, headers, body, timeout):
+        if url.endswith("/api/template"):
+            return 401, b"401: Unauthorized"
+        return fake_ha(method, url, headers, body, timeout)
+
+    ctx.transport = template_fails
+
+    assert check_health(ctx).problems == (
+        "Home Assistant API: Home Assistant answered 401: 401: Unauthorized",
+    )
+
+
+def test_a_refusal_is_not_healthy_after_the_wait(ctx, fake_runner, fake_ha, write_token, clock):
+    """What the update's keep-or-roll-back sees of a release that refuses the applied copy."""
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    fake_ha.issues = {("cave_heating", "applied_file_invalid")}
+
+    health = wait_healthy(ctx, timeout=20, interval=5)
+
+    assert not health.healthy
+    assert clock.now == 20
+    assert "cave_heating refused its applied file" in health.describe()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b'{"a": "b"}', b'[["cave_heating"]]', b'[["cave_heating", 1]]', b'["cave_heating"]'],
+)
+def test_a_malformed_list_of_repair_issues_is_an_ha_error(ctx, write_token, answer):
+    write_token()
+    ctx.transport = lambda method, url, headers, body, timeout: (200, answer)
+
+    with pytest.raises(HAError, match="unexpected shape"):
+        ctx.ha().repair_issues()
+
+
+def test_client_renders_the_repair_issues_template(ctx, fake_ha, write_token):
+    write_token()
+    fake_ha.issues = {("cave_garage", "applied_file_invalid"), ("hue", "x")}
+
+    assert ctx.ha().repair_issues() == {("cave_garage", "applied_file_invalid"), ("hue", "x")}
+    assert fake_ha.requests[-1] == (
+        "POST",
+        "/api/template",
+        {"template": "{{ issues() | list | tojson }}"},
     )
 
 

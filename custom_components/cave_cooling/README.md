@@ -29,6 +29,8 @@ itself and reads only the applied copies `cave/.applied/cooling.yaml` and
 `cave_cooling.reload`. `./cave apply` validates `cave/cooling.yaml` against `cave/heating.yaml`,
 writes the applied copy, generates the card and reloads (concept sections 4.4 and 4.5). An
 invalid applied copy means no cooled room and a repair notice; it never stops Home Assistant.
+The notice's ID, `applied_file_invalid`, is a contract (concept section 4.5, "Healthy"): while it
+is open, `cave` counts the stack as not healthy.
 The heating reads nothing of the cooling.
 
 ## The file `cave/cooling.yaml`

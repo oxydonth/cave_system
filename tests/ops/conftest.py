@@ -53,6 +53,7 @@ from cave_ops import cli
 from cave_ops.commands import _update_button
 from cave_ops.context import Context
 from cave_ops.envfile import NAMES
+from cave_ops.ha import REPAIR_ISSUES_TEMPLATE
 from cave_ops.paths import Paths
 from cave_ops.runner import CommandError, Result
 
@@ -215,9 +216,11 @@ class FakeHomeAssistant:
     (``{entity_id: {...}}``) to what the test needs. The config entries of a domain
     (``GET /api/config/config_entries/entry?domain=...``) are one ``loaded`` entry when the domain
     is among ``components`` and none otherwise, unless ``entries`` (``{domain: [state, ...]}``)
-    names their states. ``down = True`` makes every request fail like
-    a refused connection. ``requests`` records ``(method, path, body)``; ``service_calls`` the
-    services that were called, as ``(domain, service, data)``.
+    names their states. ``issues`` holds the open repair issues as ``(domain, issue_id)``, which
+    ``POST /api/template`` renders for ``REPAIR_ISSUES_TEMPLATE`` (another template is a 400).
+    ``down = True`` makes every request fail like a refused connection. ``requests`` records
+    ``(method, path, body)``; ``service_calls`` the services that were called, as
+    ``(domain, service, data)``.
     """
 
     def __init__(self) -> None:
@@ -232,6 +235,7 @@ class FakeHomeAssistant:
         }
         self.states: dict[str, dict[str, Any]] = {}
         self.entries: dict[str, list[str]] = {}
+        self.issues: set[tuple[str, str]] = set()
         self.down = False
         self.requests: list[tuple[str, str, Any]] = []
         self.service_calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -274,6 +278,10 @@ class FakeHomeAssistant:
                 for number, state in enumerate(states)
             ]
             return 200, json.dumps(listing).encode()
+        if method == "POST" and path == "/api/template":
+            if payload != {"template": REPAIR_ISSUES_TEMPLATE}:
+                return 400, b'{"message": "Error rendering template: not one the fake knows"}'
+            return 200, json.dumps(sorted(self.issues)).encode()
         if method == "GET" and path == "/api/services":
             listing = [
                 {"domain": domain, "services": {name: {} for name in names}}

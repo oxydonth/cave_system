@@ -24,6 +24,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_garage import storage
 from custom_components.cave_garage.const import DOMAIN
@@ -37,6 +38,7 @@ from tests.cave_garage.fakes import (
     WITH_ARRIVAL,
     Garage,
 )
+from tests.refusals import refused
 
 COVER = "cover.cave_garage_door"
 SWITCH = "switch.cave_garage_arrival_opening"
@@ -490,6 +492,31 @@ async def test_an_invalid_applied_file_means_no_door_and_a_repair_notice(
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_invalid")
     assert issue is not None
     assert garage.relay.on_commands == 0
+
+
+async def test_healthy_sees_an_applied_copy_refused_until_a_valid_one_is_reloaded(
+    hass: HomeAssistant, garage: Garage, hass_client: ClientSessionGenerator
+) -> None:
+    """Concept section 4.5: the entry is loaded, with no door; `cave`'s question over the REST
+    API finds the refusal, and no longer once a valid copy is applied."""
+    await garage.async_start({**BASE, "travel_time": 0})
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert await refused(hass, hass_client, DOMAIN) == [
+        "cave_garage refused its applied file cave/.applied/garage.yaml: "
+        "Home Assistant's repair notice of it says why"
+    ]
+    garage.write(BASE)
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
+    await hass.async_block_till_done()
+    assert state(hass, COVER) is not None
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def test_healthy_sees_no_refusal_without_a_garage_door(
+    hass: HomeAssistant, garage: Garage, hass_client: ClientSessionGenerator
+) -> None:
+    await garage.async_start(None)
+    assert await refused(hass, hass_client, DOMAIN) == []
 
 
 async def test_a_reload_with_an_invalid_file_keeps_the_running_door(

@@ -69,6 +69,7 @@ from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heat
 
 _LOGGER = logging.getLogger(__package__)
 
+# A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
 ISSUE_FILE_INVALID: Final = "applied_file_invalid"
 _UNAVAILABLE: Final = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # The unique ID Zigbee2MQTT gives a device's last_seen sensor (as in cave_heating, section 5.4).

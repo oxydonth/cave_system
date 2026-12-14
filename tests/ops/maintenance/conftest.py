@@ -196,6 +196,9 @@ class FakeStack:
     one for each look at the containers (each health check looks first), the last one staying. A
     start of a release not named leaves the entries to ``ha`` (its default: ``loaded``)."""
     _entry_left: list[str] = field(default_factory=list)
+    refusing: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    """Release -> the repair issues (``(domain, issue_id)``) its integrations raise at its start,
+    for an applied copy they refuse. A start of a release not named raises none."""
     before: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     after: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     validator_errors: str = (
@@ -234,6 +237,7 @@ class FakeStack:
             self.ha.entries["cave_heating"] = self._entry_left[:1]
         else:
             self.ha.entries.pop("cave_heating", None)
+        self.ha.issues = set(self.refusing.get(release, set()))
         ha = self.data / "homeassistant"
         (ha / f"started-{release}").write_text("started\n")
         schema = ha / "schema"
