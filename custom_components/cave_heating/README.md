@@ -379,6 +379,17 @@ Concept section 5.7 has the rules S1 to S10 and the reasons; in short:
   in `.env`, rounded to two decimals and 10 m (`docs/install.md`, "The weather location"); a
   temperature sensor on the balcony can replace it. While the source has no fresh number,
   `sensor.cave_outdoor_temperature` is unavailable. Nothing a room does depends on it.
+- **A source without a temperature is asked again.** While the source is unavailable, unknown,
+  not a number or without a unit of temperature, `cave_heating` asks Home Assistant to update it
+  (`homeassistant.update_entity`) five minutes after it was first found without one and every
+  five minutes after that, and stops as soon as it has a temperature: at most one request per
+  five minutes, none while it is fine. For Met.no a request is a refresh of the integration,
+  which on its own would refresh only about an hour after a failure; `PyMetno` still sends
+  nothing before its own wait after a failure is over (a minute, doubling up to about an hour)
+  or before the time in Met.no's `Expires`. A source that is not an entity of Home Assistant (no
+  state, or one written by hand or kept for an integration that is not loaded) is not asked, nor
+  one that is only older than `outdoor_stale`; a request that fails is logged once until the
+  source has a temperature again (concept section 5.7).
 - **A day's mean** (S1) is the time-weighted mean of the outdoor temperature over the time it had
   a value. A day counts when that time covers `min_coverage` of it, and is missing otherwise. The
   time Home Assistant was stopped counts as without a value. A value counts until its source's
