@@ -133,7 +133,8 @@ directory is used only when it is a directory of its own there; `_server.require
 runs for `update`, `backup` and `restore`, refuses when `.cave/ops`, its `snapshots` or `discard`
 or a snapshot's `data` is a link, not the running user's or writable by group or others),
 `commands/_archives.py` (backup archives, SQLite's online
-backup) and
+backup, the checkout's `compose.override.yaml` in them, and the newest archive and its age, which
+`status` shows and `cave watch` alerts on after two nights) and
 `commands/_releases.py` (release tags; also run by the pipeline's release job) and
 `commands/_images.py` (removing the images of releases no longer needed, at the end of an update
 run) and `commands/_update_button.py` (the Install button in Home Assistant, concept section 4.6:
