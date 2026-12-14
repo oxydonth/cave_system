@@ -9,7 +9,8 @@ Concept section 9, in this order, holding the lock of section 4.5:
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door or
    cooling, the applied ``costs.yaml``, ``garage.yaml`` and ``cooling.yaml`` are validated by
-   that release in its image.
+   that release in its image; Home Assistant's own check on a copy of the state, never on the
+   live ``/config`` (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
    services run anything the release changes.
 3. **The switch:** stop what has to restart, snapshot the state it writes, check out the
