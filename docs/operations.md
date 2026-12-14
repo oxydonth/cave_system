@@ -823,6 +823,23 @@ report it. In the message of a failed update it means that the new release
 refused the copy the previous one took, although its validator had accepted it before the
 install, and the update rolled back to the previous release.
 
+``cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: run
+`sudo -u cave ./cave apply`, or restore the file from a backup`` means that Home Assistant runs
+and `cave_heating` is loaded, but found no applied copy when it started, so it controls no room;
+Settings, Repairs shows the same notice. `./cave init` writes that copy, `./cave apply` replaces
+it and every backup holds it, so it was removed by hand or lost, or a restored backup was taken
+while it was missing. Run
+`sudo -u cave ./cave apply`: it validates the edited `/var/lib/cave/homeassistant/cave/heating.yaml`,
+stores it as the applied copy and reloads the heating; the notice goes away and the stack is
+healthy again. If the edited file is gone as well, take it from the newest backup first:
+`sudo tar -xzOf /var/backups/cave/<archive> data/homeassistant/cave/heating.yaml | sudo -u cave
+tee /var/lib/cave/homeassistant/cave/heating.yaml >/dev/null`, then run `sudo -u cave ./cave
+apply`. `./cave status` and an update that refuses report this message, the end of a restore
+names it, and the watch alerts "the stack is not healthy". A copy removed while Home Assistant
+runs is noticed at its next start; until then the heating keeps its rooms, and an update refuses
+with ``Not updating to v…: /var/lib/cave/homeassistant/cave/.applied/heating.yaml does not exist.
+Run `sudo -u cave ./cave apply`. Nothing was changed.``
+
 ### Local changes
 
 `/opt/cave` must stay exactly as released, because an update replaces it. See what was changed

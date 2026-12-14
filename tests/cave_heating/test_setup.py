@@ -489,12 +489,25 @@ async def test_healthy_sees_a_refused_reload_until_a_valid_one(
     assert await refused(hass, hass_client, DOMAIN) == []
 
 
-async def test_healthy_sees_no_refusal_in_a_missing_applied_copy(
+MISSING = (
+    "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: "
+    "run `sudo -u cave ./cave apply`, or restore the file from a backup"
+)
+
+
+async def test_healthy_sees_a_missing_applied_copy_until_a_valid_one_is_reloaded(
     hass: HomeAssistant, home: FakeHome, hass_client: ClientSessionGenerator
 ) -> None:
-    """A missing applied copy is no refusal: as before, it leaves the stack healthy."""
-    await home.start(None)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "applied_file_missing") is not None
+    """The owner's decision of 14 December 2026: a missing applied copy is not healthy either,
+    with its own message and not as a refusal; `cave apply` stores a copy and reloads, which
+    clears it."""
+    await two_thermostats(home)
+    entry = await home.start(None)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("climate.cave_living_room") is None
+    assert await refused(hass, hass_client, DOMAIN) == [MISSING]
+    await home.reload(two_rooms())
+    assert hass.states.get("climate.cave_living_room") is not None
     assert await refused(hass, hass_client, DOMAIN) == []
 
 

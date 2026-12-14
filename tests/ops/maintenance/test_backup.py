@@ -313,6 +313,37 @@ def _tree(path: Path):
     }
 
 
+def test_a_backup_taken_without_the_applied_heating_copy_restores_not_healthy_and_once(
+    server, run_cave, backups, notifications
+):
+    """The owner's decision of 14 December 2026: every backup of a state that `cave init` made
+    holds the applied heating copy, so one without it was taken after the copy was lost. The
+    restore puts that state back as it was, starts the stack once and says that it is not healthy
+    and what to do; it neither rolls back nor tries again, and `cave apply` makes it healthy."""
+    applied = server.data / "homeassistant/cave/.applied/heating.yaml"
+    taken = applied.read_bytes()
+    applied.unlink()
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    applied.write_bytes(taken)
+
+    result = run_cave("restore", str(archive), "--timeout", "10")
+
+    assert result.code == 1
+    assert server.stack.names() == ["down", "up"]
+    assert not applied.exists()
+    missing = (
+        "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no "
+        "room: run `sudo -u cave ./cave apply`, or restore the file from a backup"
+    )
+    assert f"The stack is not healthy: {missing}." in result.err
+    assert f"The stack is not healthy: {missing}." in notifications()[-1]
+
+    applied.write_bytes(taken)  # what `cave apply` stores, and its reload clears the notice
+    server.stack.ha.issues.discard(("cave_heating", "applied_file_missing"))
+    assert run_cave("status").code == 0
+
+
 def test_an_interrupted_restore_is_finished_by_running_it_again(
     server, run_cave, backups, ctx, monkeypatch, killed, state_tree
 ):

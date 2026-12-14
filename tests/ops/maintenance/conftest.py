@@ -198,7 +198,9 @@ class FakeStack:
     _entry_left: list[str] = field(default_factory=list)
     refusing: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
     """Release -> the repair issues (``(domain, issue_id)``) its integrations raise at its start,
-    for an applied copy they refuse. A start of a release not named raises none."""
+    for an applied copy they refuse. A start of a release not named raises none. Any start
+    without the applied heating copy raises ``cave_heating``'s ``applied_file_missing``, as the
+    real integration does."""
     before: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     after: dict[str, Callable[[str | None], None]] = field(default_factory=dict)
     validator_errors: str = (
@@ -239,6 +241,8 @@ class FakeStack:
             self.ha.entries.pop("cave_heating", None)
         self.ha.issues = set(self.refusing.get(release, set()))
         ha = self.data / "homeassistant"
+        if not (ha / "cave/.applied/heating.yaml").is_file():
+            self.ha.issues.add(("cave_heating", "applied_file_missing"))
         (ha / f"started-{release}").write_text("started\n")
         schema = ha / "schema"
         if not schema.exists() or schema.read_text().strip() < release:

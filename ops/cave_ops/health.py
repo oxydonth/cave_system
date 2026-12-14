@@ -12,7 +12,8 @@ configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage
 cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``.
 Of those integrations whose entries are loaded, none may have refused its applied copy: none may
 have one of the repair issues in ``REFUSALS`` (``POST /api/template`` with
-``ha.REPAIR_ISSUES_TEMPLATE``, ``HAClient.repair_issues``).
+``ha.REPAIR_ISSUES_TEMPLATE``, ``HAClient.repair_issues``), and ``cave_heating`` may not miss its
+applied copy: it may not have the repair issue in ``MISSING``.
 
 Home Assistant lists a domain among ``/api/config``'s ``components`` as soon as the integration's
 ``async_setup`` has run, also when the set-up of its entry then fails (``setup_error``): only the
@@ -22,11 +23,17 @@ yet; ``wait_healthy`` waits for it like for anything else.
 
 An integration that refuses its applied copy (invalid, or naming a room the applied heating does
 not have) still loads its entry: ``cave_heating`` without rooms, or with the rooms of the copy it
-had before when a reload was refused; the others with nothing. Only its repair issue tells. A
-missing copy is no refusal: ``cave_heating``'s ``applied_file_missing`` (the applied copy, which
-``cave init`` already writes, is gone, and the heating runs no room) does not count, and the
-others raise nothing without their file. Whether a missing heating copy should count as not
-healthy too is an open decision of the owner; until then it counts as before.
+had before when a reload was refused; the others with nothing. Only its repair issue tells.
+
+A missing heating copy is not healthy either (the owner's decision of 14 December 2026): without
+it ``cave_heating`` loads its entry without rooms and raises ``applied_file_missing``, and the
+problem names the file and the remedy. It is no refusal and has its own message. Every way to a
+home's or a demo's state writes the copy before Home Assistant starts (``cave init``, ``cave
+demo``, a restore of a backup, which holds the copy of the state it was taken of; an update
+refuses without it, so its snapshot holds it), so a missing copy was removed by hand or lost.
+Home Assistant raises the issue when it sets the entry up, so a copy that goes missing while it
+runs counts from its next start. The optional integrations raise nothing without their file, and
+they are asked about only while their applied copy exists.
 """
 
 from __future__ import annotations
@@ -53,6 +60,10 @@ REFUSALS: dict[str, tuple[str, ...]] = {
     GARAGE_COMPONENT: ("applied_file_invalid",),
     COOLING_COMPONENT: ("applied_file_invalid",),
 }
+# The repair issue by which ``cave_heating`` says that its applied copy does not exist, which is
+# not healthy as well (the owner's decision of 14 December 2026). The optional integrations raise
+# none: they are asked about only while their applied copy exists.
+MISSING: dict[str, str] = {HEATING_COMPONENT: "applied_file_missing"}
 APPLIED_NAMES = {
     HEATING_COMPONENT: "heating.yaml",
     COSTS_COMPONENT: "costs.yaml",
@@ -185,7 +196,7 @@ def _check_api(ctx: Context) -> list[str]:
             issues = client.repair_issues()
         except CaveError as error:
             return [*problems, f"Home Assistant API: {error}"]
-        problems.extend(refusals(loaded, issues))
+        problems.extend(copy_problems(loaded, issues))
     return problems
 
 
@@ -199,15 +210,23 @@ def _entries_problem(domain: str, states: list[str]) -> str | None:
     return f"Home Assistant's config entry of {domain} is {', '.join(wrong)}, not {ENTRY_LOADED}"
 
 
-def refusals(domains: list[str], issues: set[tuple[str, str]]) -> list[str]:
-    """One problem for each of ``domains`` that refused its applied copy, by the repair
+def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[str]:
+    """One problem for each of ``domains`` that misses or refused its applied copy, by the repair
     ``issues`` (``(domain, issue_id)`` pairs) Home Assistant has open."""
-    return [
-        f"{domain} refused its applied file cave/.applied/{APPLIED_NAMES[domain]}: "
-        "Home Assistant's repair notice of it says why"
-        for domain in domains
-        if any((domain, issue_id) in issues for issue_id in REFUSALS[domain])
-    ]
+    problems = []
+    for domain in domains:
+        name = f"cave/.applied/{APPLIED_NAMES[domain]}"
+        if domain in MISSING and (domain, MISSING[domain]) in issues:
+            problems.append(
+                f"{domain} has no applied file {name}, so the heating runs no room: run "
+                "`sudo -u cave ./cave apply`, or restore the file from a backup"
+            )
+        elif any((domain, issue_id) in issues for issue_id in REFUSALS[domain]):
+            problems.append(
+                f"{domain} refused its applied file {name}: "
+                "Home Assistant's repair notice of it says why"
+            )
+    return problems
 
 
 def wait_healthy(
