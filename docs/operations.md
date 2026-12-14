@@ -832,8 +832,10 @@ taken: one taken after the copy was lost does not have it either, and restoring 
 message. Run
 `sudo -u cave ./cave apply`: it validates the edited `/var/lib/cave/homeassistant/cave/heating.yaml`,
 stores it as the applied copy and reloads the heating; the notice goes away and the stack is
-healthy again. If the edited file is gone as well, take it from the newest backup first (in
-`CAVE_BACKUP_DIR`, `/var/backups/cave` by default); `sudo -v` asks for the password once, so that
+healthy again. If the edited file is gone as well, take it first from the newest backup that
+still holds it (in `CAVE_BACKUP_DIR`, `/var/backups/cave` by default; `sudo tar -tzf <archive>
+data/homeassistant/cave/heating.yaml` names the file only if the archive has it); `sudo -v` asks
+for the password once, so that
 the two `sudo` of the pipe do not both ask for it at the same time:
 `sudo -v && sudo tar -xzOf /var/backups/cave/<archive> data/homeassistant/cave/heating.yaml |
 sudo -u cave tee /var/lib/cave/homeassistant/cave/heating.yaml >/dev/null`, then run
