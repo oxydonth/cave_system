@@ -32,7 +32,8 @@ presets; a list with the reason the room is at its target, the room's pre-heat (
 `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes
 the schedule, the room's schedule and window contacts if the file names them; a history graph of
 the room thermostat and the room's temperature and humidity sensors if the file names them. The
-graphs reach back 90 days: Home Assistant keeps the states that long (`purge_keep_days` in
+graph shows the last 24 hours; the entity's dialog and Home Assistant's History reach back 90
+days, as long as Home Assistant keeps the states (`purge_keep_days` in
 `homeassistant/configuration.yaml`), and its hourly long-term statistics longer. A
 room without window contacts has neither the window pause row nor its badge (below). Beside it,
 **Warm up now**: three buttons, **30 min**, **1 h** and **2 h**, each a boost of the room for that

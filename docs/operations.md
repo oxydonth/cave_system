@@ -915,7 +915,7 @@ copy is checked before it goes into the archive. A database that cannot be read 
 damaged one) is archived as it is and named in the notification, so that it cannot stop the
 backup of everything else. Other files are copied as they are at that moment. The database
 holds the last 90 days of states (`purge_keep_days` in `homeassistant/configuration.yaml`), the
-home's mode and, where `presence` is configured, who was at home among them: every archive kept,
+home's mode, the holiday mode and, where `presence` is configured, who was at home among them: every archive kept,
 and every copy in `CAVE_BACKUP_COPY_TO`, holds them too, so keep the archives where only you can
 read them.
 
