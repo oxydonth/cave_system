@@ -439,15 +439,18 @@ def test_every_integration_that_refused_its_copy_is_named(ctx, fake_runner, fake
 
 def test_the_live_home_with_four_valid_copies_is_healthy(ctx, fake_runner, fake_ha, write_token):
     """Live safety: every applied copy exists and is taken, every entry is loaded. Repair issues
-    that say something else (a garage helper of the wrong kind, the Install button, another
-    integration's) and a missing heating file's are not refusals."""
+    that say something else (a heating thermostat that does not answer, a garage helper of the
+    wrong kind, the Install button, another integration's, and a missing file's of an integration
+    other than cave_heating) are no problem."""
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
     write_token()
     configure(ctx, fake_ha, *APPLIED)
     fake_ha.issues = {
+        ("cave_heating", "unresponsive_climate.living_room"),
         ("cave_garage", "refused_kind_binary_sensor.phone"),
         ("cave_update", "button_not_set_up"),
-        ("cave_heating", "applied_file_missing"),
+        ("cave_costs", "applied_file_missing"),
+        ("fritzbox", "applied_file_missing"),
         ("fritzbox", "applied_file_invalid"),
     }
 
@@ -455,18 +458,49 @@ def test_the_live_home_with_four_valid_copies_is_healthy(ctx, fake_runner, fake_
     assert ("POST", "/api/template", {"template": REPAIR_ISSUES_TEMPLATE}) in fake_ha.requests
 
 
-def test_a_heating_without_its_applied_copy_is_healthy_as_before(
-    ctx, fake_runner, fake_ha, write_token
-):
-    """The applied copy (which `cave init` writes) is gone: cave_heating loads without rooms and
-    raises `applied_file_missing`, which is no refusal; counted as before, the owner's decision
-    on it being open."""
+MISSING_HEATING = (
+    "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: "
+    "run `sudo -u cave ./cave apply`, or restore the file from a backup"
+)
+
+
+def test_a_heating_without_its_applied_copy_is_not_healthy(ctx, fake_runner, fake_ha, write_token):
+    """The owner's decision of 14 December 2026: the applied copy (which `cave init` writes) is
+    gone, so cave_heating loads its entry without rooms and raises `applied_file_missing`. That is
+    no refusal, but not healthy either, with its own message; once `cave apply` has stored the
+    copy again, the reload removes the issue and the stack is healthy."""
     stack(fake_runner, ["a"], ps(a=("running", "healthy")))
     write_token()
     assert not ctx.paths.heating_applied.exists()
     fake_ha.issues = {("cave_heating", "applied_file_missing")}
 
+    health = check_health(ctx)
+
+    assert not health.healthy
+    assert health.problems == (MISSING_HEATING,)
+    assert health.describe() == "not healthy: " + MISSING_HEATING
+
+    configure(ctx, fake_ha, "cave_heating")  # `cave apply`: the copy is there, the issue gone
+    fake_ha.issues = set()
     assert check_health(ctx).healthy
+
+
+def test_a_missing_heating_copy_is_named_beside_another_integrations_refusal(
+    ctx, fake_runner, fake_ha, write_token
+):
+    stack(fake_runner, ["a"], ps(a=("running", "healthy")))
+    write_token()
+    configure(ctx, fake_ha, "cave_costs")
+    fake_ha.issues = {
+        ("cave_heating", "applied_file_missing"),
+        ("cave_costs", "applied_file_invalid"),
+    }
+
+    assert check_health(ctx).problems == (
+        MISSING_HEATING,
+        "cave_costs refused its applied file cave/.applied/costs.yaml: "
+        "Home Assistant's repair notice of it says why",
+    )
 
 
 @pytest.mark.parametrize("domain", ["cave_costs", "cave_garage", "cave_cooling"])

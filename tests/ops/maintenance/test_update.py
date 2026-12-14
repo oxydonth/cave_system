@@ -133,6 +133,32 @@ def test_an_unhealthy_stack_is_left_alone(server, run_cave, notifications):
     assert NEW not in server.record()["failed"]
 
 
+MISSING_HEATING = (
+    "cave_heating has no applied file cave/.applied/heating.yaml, so the heating runs no room: "
+    "run `sudo -u cave ./cave apply`, or restore the file from a backup"
+)
+
+
+def test_a_stack_whose_heating_has_no_applied_copy_is_left_alone(server, run_cave, notifications):
+    """The owner's decision of 14 December 2026: Home Assistant started without the applied
+    heating copy, so the heating runs no room. The update leaves it alone and says why, before
+    its own check of the copy; the release stays to be installed once the copy is back."""
+    server.release(NEW)
+    (server.data / "homeassistant/cave/.applied/heating.yaml").unlink()
+    server.stack.start("v2026.11.14.1")  # Home Assistant started again since
+
+    result = run_cave("update")
+
+    assert result.code == 1
+    assert server.stack.ops == []
+    assert server.checked_out() == "v2026.11.14.1"
+    assert (
+        f"Not updating to {NEW}: the running stack is not healthy: {MISSING_HEATING}."
+        in (notifications()[0])
+    )
+    assert NEW not in server.record()["failed"]
+
+
 @pytest.mark.parametrize(
     ("failing", "remembered", "says"),
     [

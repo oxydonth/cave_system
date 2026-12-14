@@ -334,10 +334,12 @@ from what is wanted for `budget_exhausted_hours`, and `missing_calendar_<entity>
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
 in effect, and the dashboard's holiday works as before.
 
-`applied_file_invalid` and `reload_invalid` are a contract (concept section 4.5, "Healthy"):
-`cave` reads them over the REST API, and while one of them is open the stack is not healthy.
-`applied_file_missing` (the applied copy, which `cave init` already writes, is gone, and the
-heating runs no room) is not counted; whether it should be is an open decision of the owner.
+`applied_file_missing`, `applied_file_invalid` and `reload_invalid` are a contract (concept
+section 4.5, "Healthy"): `cave` reads them over the REST API, and while one of them is open the
+stack is not healthy. `applied_file_missing` (the applied copy, which `cave init` already writes,
+is gone, and the heating runs no room) counts too, by the owner's decision of 14 December 2026,
+with its own message: `sudo -u cave ./cave apply` stores the copy again and reloads, which removes
+the notice.
 
 ## The room sensor's `last_seen`
 
