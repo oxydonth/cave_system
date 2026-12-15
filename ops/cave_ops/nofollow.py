@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import os
 import secrets
+import shutil
 import stat
 import tempfile
 from contextlib import suppress
@@ -148,6 +149,41 @@ def remove(path: Path, top: Path) -> bool:
     finally:
         os.close(directory)
     return True
+
+
+def make_directory(parent: int, name: str, mode: int, *, exist_ok: bool = False) -> int:
+    """A descriptor of the new directory ``name`` in the opened ``parent``, made with ``mode``
+    (less the umask) and opened without following a link; with ``exist_ok`` one that is there
+    is opened instead. The caller closes it."""
+    try:
+        os.mkdir(name, mode, dir_fd=parent)
+    except FileExistsError:
+        if not exist_ok:
+            raise
+    return os.open(name, _DIRECTORY, dir_fd=parent)
+
+
+def remove_tree(path: Path, top: Path) -> None:
+    """Remove ``path`` below ``top`` through its directory opened without following a link: a
+    link or a file itself, or a directory with everything in it, each directory opened from its
+    parent's descriptor and checked to be the one looked at (``shutil.rmtree`` with ``dir_fd``),
+    so that no link is followed. Nothing when it or its directory is missing; ``NotRegularFile``
+    when its directory is a link or not a directory."""
+    try:
+        directory = open_directory(path.parent, top)
+    except FileNotFoundError:
+        return
+    try:
+        try:
+            info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if stat.S_ISDIR(info.st_mode):
+            shutil.rmtree(path.name, dir_fd=directory)
+        else:
+            os.unlink(path.name, dir_fd=directory)
+    finally:
+        os.close(directory)
 
 
 def _create(directory: int, prefix: str, suffix: str) -> tuple[int, str]:

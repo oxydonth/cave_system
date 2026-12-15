@@ -8,6 +8,7 @@ whatever the outcome (``ops/cave_ops/commands/_update_precheck.py``).
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import sys
@@ -221,17 +222,17 @@ def test_a_stand_in_the_update_cannot_remove_refuses_it_in_one_message(
 ):
     """The update says once that nothing was changed, and promises no removal that has just
     failed as root."""
-    real_remove = precheck._server.remove
+    real_remove = precheck.remove_stand_in
     tries: list[Path] = []
 
-    def remove(path):
+    def remove(path, data):
         if path == precheck_dir(server):
             tries.append(path)
-            if len(tries) == 2:  # after clean_leftovers, when the copy is to be made
+            if len(tries) == 1:  # when the copy is to be made, after clean_leftovers
                 raise PermissionError(13, "Permission denied", str(path))
-        return real_remove(path)
+        return real_remove(path, data)
 
-    monkeypatch.setattr(precheck._server, "remove", remove)
+    monkeypatch.setattr(precheck, "remove_stand_in", remove)
     server.release(NEW)
 
     result = run_cave("update")
@@ -284,6 +285,15 @@ def live_tree(tmp_path: Path) -> tuple[Path, Path]:
     return config, outside
 
 
+def copy_to(config: Path, target: Path) -> list[str]:
+    """``copy_config`` of ``config`` to the new directory ``target``."""
+    into = os.open(target.parent, nofollow.DIRECTORY)
+    try:
+        return precheck.copy_config(config, config.parent, into, target.name)
+    finally:
+        os.close(into)
+
+
 def copied_text(target: Path) -> str:
     return "".join(p.read_text() for p in sorted(target.rglob("*")) if p.is_file())
 
@@ -321,7 +331,7 @@ def test_a_directory_that_becomes_a_link_while_the_copy_runs_is_not_followed(
     monkeypatch.setattr(os, "stat", stat_)
     target = tmp_path / "copy"
 
-    skipped = precheck.copy_config(config, config.parent, target)
+    skipped = copy_to(config, target)
 
     monkeypatch.undo()
     assert done == [True]
@@ -353,7 +363,7 @@ def test_a_tree_deeper_than_the_recursion_limit_is_copied(tmp_path):
     limit = sys.getrecursionlimit()
     sys.setrecursionlimit(stack_depth() + levels // 3)
     try:
-        skipped = precheck.copy_config(config, config.parent, target)
+        skipped = copy_to(config, target)
     finally:
         sys.setrecursionlimit(limit)
 
@@ -368,7 +378,7 @@ def test_a_link_as_the_configuration_directory_refuses_the_copy(tmp_path):
     os.symlink(outside, config)
 
     with pytest.raises(nofollow.NotRegularFile):
-        precheck.copy_config(config, config.parent, tmp_path / "copy")
+        copy_to(config, tmp_path / "copy")
 
     assert not (tmp_path / "copy").exists()
 
@@ -403,7 +413,7 @@ def test_a_pipe_is_left_out_without_waiting_for_a_writer(tmp_path, monkeypatch, 
         monkeypatch.setattr(os, "stat", stat_)
     target = tmp_path / "copy"
 
-    skipped = in_a_thread(lambda: precheck.copy_config(config, config.parent, target))
+    skipped = in_a_thread(lambda: copy_to(config, target))
 
     monkeypatch.undo()
     if skipped is None:  # let the waiting copy go on before failing
@@ -427,7 +437,7 @@ def test_a_file_is_copied_up_to_the_size_it_had_when_it_was_opened(tmp_path, mon
     monkeypatch.setattr(os, "set_blocking", set_blocking)
     target = tmp_path / "copy"
 
-    precheck.copy_config(config, config.parent, target)
+    copy_to(config, target)
 
     monkeypatch.undo()
     assert (target / ".storage/core.restore_state").read_text() == "as opened\n"
@@ -450,7 +460,7 @@ def test_a_file_that_disappears_while_the_copy_runs_is_left_out_without_a_word(
     monkeypatch.setattr(os, "stat", stat_)
     target = tmp_path / "copy"
 
-    skipped = precheck.copy_config(config, config.parent, target)
+    skipped = copy_to(config, target)
 
     monkeypatch.undo()
     assert skipped == []
@@ -501,14 +511,14 @@ def test_the_names_left_out_are_quoted_and_at_most_twenty(server, run_cave):
 def test_a_stand_in_that_is_not_a_directory_of_its_own_refuses_the_update(
     server, run_cave, monkeypatch
 ):
-    real = precheck._server.require_own_directory
+    real = precheck._server.require_own_descriptor
 
-    def require(path, create=None):
+    def require(fd, path):
         if path.name == precheck.PRECHECK_DIR:
             raise CaveError(f"{path} belongs to uid 4711, not to uid 0, who runs this command")
-        return real(path, create)
+        return real(fd, path)
 
-    monkeypatch.setattr(precheck._server, "require_own_directory", require)
+    monkeypatch.setattr(precheck._server, "require_own_descriptor", require)
     server.release(NEW)
 
     result = run_cave("update")
@@ -518,3 +528,226 @@ def test_a_stand_in_that_is_not_a_directory_of_its_own_refuses_the_update(
         result.err + result.out
     )
     assert NEW not in server.record()["failed"]
+
+
+# ------------------------------------------------------- how the copy is written
+def elsewhere(tmp_path: Path) -> Path:
+    """A directory beside the state, with a file, mode 0755 and a time of its own."""
+    place = tmp_path / "elsewhere"
+    place.mkdir()
+    (place / "keep").write_text("not of the copy\n")
+    place.chmod(0o755)
+    os.utime(place, ns=(1_000_000_000_000_000_000, 1_000_000_000_000_000_000))
+    return place
+
+
+def as_it_is(place: Path) -> tuple[list[str], str, int, int]:
+    info = place.stat()
+    return (
+        sorted(os.listdir(place)),
+        (place / "keep").read_text(),
+        stat.S_IMODE(info.st_mode),
+        info.st_mtime_ns,
+    )
+
+
+def swap(path: Path, place: Path) -> None:
+    """``path`` becomes a link to ``place``; the directory itself moves aside."""
+    os.rename(path, path.with_name(f"{path.name}.moved"))
+    os.symlink(place, path)
+
+
+def after(monkeypatch, owner, function: str, when, then) -> None:
+    """Run ``then()`` once, right after ``owner.function`` returned for a call ``when`` accepts."""
+    real = getattr(owner, function)
+    done: list[bool] = []
+
+    def hooked(*args, **kwargs):
+        result = real(*args, **kwargs)
+        if not done and when(*args, **kwargs):
+            done.append(True)
+            then()
+        return result
+
+    monkeypatch.setattr(owner, function, hooked)
+
+
+def named_as(name: str):
+    """Whether the first argument, a name or a path, ends in ``name``."""
+    return lambda path, *args, **kwargs: os.path.basename(os.fspath(path)) == name
+
+
+@pytest.mark.parametrize("as_root", [False, True], ids=["user", "root"])
+@pytest.mark.parametrize("when", ["made", "opened"])
+def test_a_directory_of_the_copy_that_becomes_a_link_is_not_written_through(
+    tmp_path, monkeypatch, when, as_root
+):
+    """The copy is written through open directories, as it is read: a directory of the copy
+    that becomes a link once made gets no file, owner, mode or time through the link."""
+    config, _outside = live_tree(tmp_path)
+    (config / "x").chmod(0o750)
+    os.utime(config / "x", ns=(1_500_000_000_000_000_000, 1_500_000_000_000_000_000))
+    place = elsewhere(tmp_path)
+    before = as_it_is(place)
+    target = tmp_path / "copy"
+    monkeypatch.setattr(precheck._server, "is_root", lambda: as_root)
+    if when == "made":
+        after(monkeypatch, os, "mkdir", named_as("x"), lambda: swap(target / "x", place))
+    else:
+        after(
+            monkeypatch,
+            nofollow,
+            "make_directory",
+            lambda parent, name, *args, **kwargs: name == "x",
+            lambda: swap(target / "x", place),
+        )
+
+    if when == "made":
+        refused = "|".join(rf"\[Errno {n}\]" for n in (errno.ENOTDIR, *nofollow.LINK_ERRORS))
+        with pytest.raises(OSError, match=refused):
+            copy_to(config, target)
+    else:
+        assert copy_to(config, target) == []
+
+    monkeypatch.undo()
+    assert os.path.islink(target / "x")
+    assert as_it_is(place) == before
+    if when == "opened":  # the directory opened is the one written, with the live one's details
+        moved = target / "x.moved"
+        assert (moved / "secret").read_text() == "decoy\n"
+        assert stat.S_IMODE(moved.stat().st_mode) == 0o750
+        assert moved.stat().st_mtime_ns == 1_500_000_000_000_000_000
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_stand_in_that_becomes_a_link_is_not_written_through(
+    server, run_cave, tmp_path, monkeypatch, when
+):
+    """The stand-in is made and opened from its directory's descriptor without following a link
+    and written through its own descriptor."""
+    place = elsewhere(tmp_path)
+    before = as_it_is(place)
+    if when == "before":  # made, not yet opened
+        owner, function, when_called = os, "mkdir", named_as(precheck.PRECHECK_DIR)
+    else:
+        owner, function = precheck._server, "require_own_descriptor"
+
+        def when_called(fd, path):
+            return path.name == precheck.PRECHECK_DIR
+
+    after(monkeypatch, owner, function, when_called, lambda: swap(precheck_dir(server), place))
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    monkeypatch.undo()
+    assert as_it_is(place) == before
+    assert not os.path.lexists(precheck_dir(server))
+    moved = precheck_dir(server).with_name(f"{precheck.PRECHECK_DIR}.moved")
+    if when == "before":
+        assert result.code == update.NOT_UPDATED
+        assert "the copy of the state for the configuration check could not be made" in (
+            result.err + result.out
+        )
+        assert ("check_config", NEW) not in server.stack.ops
+        assert os.listdir(moved) == []
+    else:  # the copy went into the directory that was opened
+        assert (moved / "homeassistant/.storage/core.config_entries").is_file()
+        assert [(moved / mount).is_dir() for mount in precheck.UPDATE_MOUNTS] == [True, True]
+
+
+@pytest.mark.parametrize("name", [".cave", "update", "status"])
+def test_a_directory_for_the_mounts_that_becomes_a_link_is_not_written_through(
+    server, run_cave, tmp_path, monkeypatch, name
+):
+    place = elsewhere(tmp_path)
+    before = as_it_is(place)
+    parents = {".cave": "", "update": ".cave", "status": ".cave/update"}
+
+    made = precheck_dir(server) / parents[name] / name
+
+    def link() -> None:
+        swap(made, place)
+
+    after(monkeypatch, os, "mkdir", lambda *args, **kwargs: made.is_dir(), link)
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    monkeypatch.undo()
+    assert result.code == update.NOT_UPDATED
+    assert ("check_config", NEW) not in server.stack.ops
+    assert as_it_is(place) == before
+    assert not os.path.lexists(precheck_dir(server))
+
+
+@pytest.mark.parametrize("what", ["stand-in", "homeassistant", ".storage"])
+def test_a_link_in_the_copy_is_removed_not_followed(server, run_cave, tmp_path, what):
+    place = elsewhere(tmp_path)
+    before = as_it_is(place)
+    paths = {"stand-in": "", "homeassistant": "homeassistant", ".storage": "homeassistant/.storage"}
+
+    def link(release):
+        swap(precheck_dir(server) / paths[what], place)
+
+    server.stack.before["check_config"] = link
+    server.release(NEW)
+
+    assert run_cave("update").code == 0
+
+    assert as_it_is(place) == before
+    assert not os.path.lexists(precheck_dir(server))
+
+
+def test_a_stand_in_is_checked_on_its_descriptor(server, run_cave, monkeypatch):
+    """What is written to is the directory opened, and it is checked to be the commands' own on
+    its descriptor."""
+    after(
+        monkeypatch,
+        nofollow,
+        "make_directory",
+        lambda parent, name, *args, **kwargs: name == precheck.PRECHECK_DIR,
+        lambda: precheck_dir(server).chmod(0o777),
+    )
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    monkeypatch.undo()
+    assert result.code == update.NOT_UPDATED
+    assert f"{precheck_dir(server)} can be written by its group or others" in (
+        result.err + result.out
+    )
+    assert ("check_config", NEW) not in server.stack.ops
+    assert not os.path.lexists(precheck_dir(server))
+
+
+def test_leftovers_are_not_removed_through_a_linked_ops_directory(
+    server, run_cave, tmp_path, monkeypatch
+):
+    """A copy left behind is removed through open directories as well: once ``.cave/ops`` is a
+    link, the update removes nothing through it."""
+    names = ("tmp", "discard", precheck.PRECHECK_DIR, "check")
+    place = tmp_path / "elsewhere"
+    for name in names:
+        (place / name).mkdir(parents=True)
+        (place / name / "keep").write_text("not of the copy\n")
+    ops = server.data / ".cave/ops"
+    after(
+        monkeypatch,
+        update.state,
+        "remove_partial_snapshots",
+        lambda *args, **kwargs: True,
+        lambda: swap(ops, place),
+    )
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    monkeypatch.undo()
+    assert result.code == 1
+    assert f"Not updating: {ops} is a symbolic link or not a directory" in result.err
+    assert ("check_config", NEW) not in server.stack.ops
+    assert sorted(os.listdir(place)) == sorted(names)
+    for name in names:
+        assert (place / name / "keep").read_text() == "not of the copy\n"

@@ -8,14 +8,16 @@ registries writes them back in its own format. Docker is faked; the copy is real
 
 from __future__ import annotations
 
+import io
 import os
 import stat
 from pathlib import Path
 
 import pytest
 
-from cave_ops import lock
+from cave_ops import lock, nofollow
 from cave_ops.commands import _server
+from cave_ops.commands import _update_precheck as precheck
 
 CHECK = ("docker", "compose", "run")
 
@@ -369,3 +371,119 @@ def test_roots_copy_keeps_the_live_modes(initialised, ctx, run_cave, fake_runner
 
     assert result.code == 0, result.err
     assert modes == [0o555]
+
+
+@pytest.mark.parametrize("as_root", [False, True], ids=["user", "root"])
+def test_a_stand_in_that_becomes_a_link_is_not_written_through(
+    initialised, ctx, run_cave, fake_runner, monkeypatch, tmp_path, as_root
+):
+    """``cave check`` writes its copy through open directories, as the update does: a stand-in
+    that becomes a link once made gets nothing through it, and the link is removed."""
+    monkeypatch.setattr(_server, "is_root", lambda: as_root)
+    folder = ctx.paths.data / (".cave/ops/check" if as_root else ".cave/check")
+    place = tmp_path / "elsewhere"
+    place.mkdir()
+    (place / "keep").write_text("not of the copy\n")
+    before = sorted(os.listdir(place)), stat.S_IMODE(place.stat().st_mode)
+    real = os.mkdir
+
+    def mkdir(path, *args, **kwargs):
+        real(path, *args, **kwargs)
+        if path == folder.name and kwargs.get("dir_fd") is not None and not folder.is_symlink():
+            folder.rename(folder.with_name("check.moved"))
+            folder.symlink_to(place)
+
+    monkeypatch.setattr(os, "mkdir", mkdir)
+
+    result = run_cave("check")
+
+    assert result.code == 1
+    assert (
+        "The copy of the state for the configuration check could not be made: "
+        f"{folder} is a symbolic link or not a directory; a link is not followed" in result.err
+    )
+    assert not fake_runner.ran(*CHECK)
+    assert (sorted(os.listdir(place)), stat.S_IMODE(place.stat().st_mode)) == before
+    assert not os.path.lexists(folder)
+
+
+@pytest.mark.parametrize("for_check", [True, False], ids=["check", "update"])
+def test_a_copy_whose_directory_becomes_a_link_is_not_removed_through_it(
+    initialised, ctx, tmp_path, for_check
+):
+    """The copy is removed through its directories' descriptors: once the directory that holds
+    the stand-in (``.cave`` for the check, ``.cave/ops`` for the update) is a link, nothing is
+    removed through it, and the warning says the copy could not be removed."""
+    folder = precheck.check_dir(ctx) if for_check else precheck.precheck_dir(ctx)
+    folder.parent.mkdir(mode=0o755, exist_ok=True)
+    place = tmp_path / "elsewhere"
+    (place / folder.name).mkdir(parents=True)
+    (place / folder.name / "keep").write_text("not of the copy\n")
+    ctx.err = io.StringIO()
+
+    with precheck.config_copy(ctx, for_check=for_check) as stand_in:
+        assert (stand_in / "homeassistant").is_dir()
+        directory = folder.parent
+        directory.rename(directory.with_name(f"{directory.name}.moved"))
+        directory.symlink_to(place)
+
+    assert (place / folder.name / "keep").read_text() == "not of the copy\n"
+    assert sorted(os.listdir(place)) == [folder.name]
+    assert (
+        "The copy of the state that the configuration check ran on could not be removed"
+        in ctx.err.getvalue()
+    )
+
+
+def test_a_cave_directory_that_is_a_link_is_named(
+    initialised, ctx, run_cave, fake_runner, tmp_path
+):
+    """A link as ``CAVE_DATA/.cave`` is not followed: the check says which directory it is, and
+    neither that something is left over nor how to remove it."""
+    cave = ctx.paths.data / ".cave"
+    moved = tmp_path / "cave-elsewhere"
+    cave.rename(moved)
+    cave.symlink_to(moved)
+
+    result = run_cave("check")
+
+    assert result.code == 1
+    assert (
+        "The copy of the state for the configuration check could not be made: "
+        f"{cave} is a symbolic link or not a directory; a link is not followed" in result.err
+    )
+    assert "left from an earlier" not in result.err
+    assert "sudo rm" not in result.err
+    assert not fake_runner.ran(*CHECK)
+    assert not (moved / "check").exists()
+
+
+@pytest.mark.parametrize("for_check", [True, False], ids=["check", "update"])
+def test_a_stand_in_is_not_made_through_a_linked_directory(
+    initialised, ctx, tmp_path, monkeypatch, for_check
+):
+    """The stand-in itself is made from its directory's descriptor, as the rest of the copy:
+    once the directory that holds it is a link, nothing is made there."""
+    folder = precheck.check_dir(ctx) if for_check else precheck.precheck_dir(ctx)
+    folder.parent.mkdir(mode=0o755, exist_ok=True)
+    place = tmp_path / "elsewhere"
+    place.mkdir()
+    (place / "keep").write_text("not of the copy\n")
+    real = precheck.remove_stand_in
+    calls: list[Path] = []
+
+    def remove(path, data):
+        real(path, data)
+        calls.append(path)
+        if len(calls) == 1:  # the one left behind is gone; the stand-in is made next
+            directory = folder.parent
+            directory.rename(directory.with_name(f"{directory.name}.moved"))
+            directory.symlink_to(place)
+
+    monkeypatch.setattr(precheck, "remove_stand_in", remove)
+    ctx.err = io.StringIO()
+
+    with pytest.raises(nofollow.NotRegularFile), precheck.config_copy(ctx, for_check=for_check):
+        pytest.fail("no copy is made")
+
+    assert os.listdir(place) == ["keep"]

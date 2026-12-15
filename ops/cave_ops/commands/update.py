@@ -77,7 +77,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, cooling, costs, garage, radio
+from .. import alert, cooling, costs, garage, nofollow, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -1898,8 +1898,12 @@ class _Update:
     # ---------------------------------------------------------------------------------- helpers
     def clean_leftovers(self) -> None:
         state.remove_partial_snapshots(self.ctx)
-        for name in ("tmp", "discard", precheck.PRECHECK_DIR, _server.CHECK_DIR):
-            _server.remove(_server.ops_dir(self.ctx) / name)
+        # A copy left behind is removed through open directories as well (nofollow.remove_tree).
+        try:
+            for name in ("tmp", "discard", precheck.PRECHECK_DIR, _server.CHECK_DIR):
+                nofollow.remove_tree(_server.ops_dir(self.ctx) / name, self.ctx.paths.data)
+        except nofollow.NotRegularFile as error:
+            raise CaveError(f"Not updating: {error}.") from error
 
     def git_lines(self, *args: str) -> list[str]:
         result = _server.git(self.ctx, *args)

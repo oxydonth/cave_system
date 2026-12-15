@@ -119,7 +119,11 @@ def own_directory_problem(path: Path) -> str | None:
     """What keeps ``path`` from being one of the commands' own directories, or ``None``: it must
     be a directory itself (not a symbolic link), belong to ``expected_owner()`` and not be
     writable by its group or others. ``FileNotFoundError`` when there is nothing."""
-    info = path.lstat()
+    return directory_problem(path.lstat())
+
+
+def directory_problem(info: os.stat_result) -> str | None:
+    """``own_directory_problem`` for what ``os.lstat`` or ``os.fstat`` gave."""
     if stat.S_ISLNK(info.st_mode):
         return "is a symbolic link"
     if not stat.S_ISDIR(info.st_mode):
@@ -139,14 +143,23 @@ def require_own_directory(path: Path, create: int | None = None) -> Path:
     if create is not None:
         with contextlib.suppress(FileExistsError):  # checked below, whatever it is
             path.mkdir(mode=create & 0o755)
-    problem = own_directory_problem(path)
+    _refuse_unless_own(path, own_directory_problem(path))
+    return path
+
+
+def require_own_descriptor(fd: int, path: Path) -> None:
+    """``require_own_directory`` for the directory ``path`` opened as ``fd``: what is checked is
+    the directory opened, whatever ``path`` names by now."""
+    _refuse_unless_own(path, directory_problem(os.fstat(fd)))
+
+
+def _refuse_unless_own(path: Path, problem: str | None) -> None:
     if problem is not None:
         raise CaveError(
             f"{path} {problem}; cave uses it only as a directory of its own, not writable by its "
             "group or others. Put it right (or remove it, if nothing in it is needed) and run the "
             "command again. Nothing was changed."
         )
-    return path
 
 
 def refuse_a_link(path: Path) -> None:
