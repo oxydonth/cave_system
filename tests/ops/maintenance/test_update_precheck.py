@@ -204,6 +204,45 @@ def test_a_copy_left_by_a_kill_is_removed_by_the_next_update(server, run_cave):
     assert not precheck_dir(server).exists()
 
 
+def test_a_copy_of_roots_cave_check_left_by_a_kill_is_removed_by_the_next_update(server, run_cave):
+    leftover = server.data / ".cave/ops/check/homeassistant/.storage/core.config_entries"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("a copy of the state\n")
+    server.stack.fail["pull"] = 1
+    server.release(NEW)
+
+    assert run_cave("update").code == update.NOT_UPDATED
+
+    assert not (server.data / ".cave/ops/check").exists()
+
+
+def test_a_stand_in_the_update_cannot_remove_refuses_it_in_one_message(
+    server, run_cave, monkeypatch
+):
+    """The update says once that nothing was changed, and promises no removal that has just
+    failed as root."""
+    real_remove = precheck._server.remove
+    tries: list[Path] = []
+
+    def remove(path):
+        if path == precheck_dir(server):
+            tries.append(path)
+            if len(tries) == 2:  # after clean_leftovers, when the copy is to be made
+                raise PermissionError(13, "Permission denied", str(path))
+        return real_remove(path)
+
+    monkeypatch.setattr(precheck._server, "remove", remove)
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    output = result.err + result.out
+    assert result.code == update.NOT_UPDATED
+    assert f"{precheck_dir(server)} is left from an earlier configuration check" in output
+    assert output.count("Nothing was changed") == 1
+    assert "The next update removes it" not in output
+
+
 def test_a_copy_that_cannot_be_made_refuses_the_update_and_is_not_remembered(
     server, run_cave, state_tree
 ):

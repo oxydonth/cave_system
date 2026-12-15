@@ -298,3 +298,74 @@ def test_root_makes_its_copy_in_its_own_ops_directory(
     assert seen == [False]
     assert not (ctx.paths.data / ".cave/ops/check").exists()
     assert not copy_dir(ctx).exists()
+
+
+def test_root_refuses_an_ops_directory_that_is_not_its_own(
+    initialised, ctx, run_cave, fake_runner, monkeypatch
+):
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    ops = ctx.paths.data / ".cave/ops"
+    ops.mkdir(exist_ok=True)
+    ops.chmod(0o777)
+    try:
+        result = run_cave("check")
+    finally:
+        ops.chmod(0o755)
+
+    assert result.code == 1
+    assert f"{ops} can be written by its group or others" in result.err
+    assert not fake_runner.ran(*CHECK)
+    assert not (ops / "check").exists()
+
+
+def test_root_names_its_own_way_out_for_a_left_over_copy_it_cannot_remove(
+    initialised, ctx, run_cave, fake_runner, monkeypatch
+):
+    """As root the removal never fails for want of permission; here the test, playing root
+    without being it, cannot remove the copy, which stands for any other failure."""
+    if os.geteuid() == 0:
+        pytest.skip("root removes anything")
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    root_copy = ctx.paths.data / ".cave/ops/check"
+    locked = make_unremovable(root_copy)
+    try:
+        result = run_cave("check")
+    finally:
+        locked.chmod(0o700)
+
+    assert result.code == 1
+    assert (
+        f"{root_copy} is left from an earlier configuration check and cannot be removed"
+        in result.err
+    )
+    assert "The next `sudo ./cave check` or update removes it." in result.err
+    assert "sudo rm" not in result.err
+    assert not fake_runner.ran(*CHECK)
+
+
+def test_roots_copy_keeps_the_live_modes(initialised, ctx, run_cave, fake_runner, monkeypatch):
+    """Only another user gives itself 0700 on the copy's directories; root keeps the live mode."""
+    if os.geteuid() == 0:
+        pytest.skip("the test plays root without being it")
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    read_only = ctx.paths.ha_config / "read-only"
+    read_only.mkdir()
+    (read_only / "file.yaml").write_text("a: 1\n")
+    read_only.chmod(0o555)
+    modes: list[int] = []
+    on_check(
+        fake_runner,
+        effect=lambda stand_in: modes.append(
+            stat.S_IMODE((stand_in / "homeassistant/read-only").stat().st_mode)
+        ),
+    )
+    try:
+        result = run_cave("check")
+    finally:
+        read_only.chmod(0o755)
+        copied = ctx.paths.data / ".cave/ops/check/homeassistant/read-only"
+        if copied.exists():  # the test is not root and cannot remove what root could
+            copied.chmod(0o755)
+
+    assert result.code == 0, result.err
+    assert modes == [0o555]

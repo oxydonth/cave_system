@@ -124,9 +124,10 @@ def check_dir(ctx: Context) -> Path:
 
 
 def removed_by(folder: Path, for_check: bool) -> str:
-    """What removes the stand-in ``folder`` when this run could not, for a message."""
+    """What removes the stand-in ``folder`` of ``cave check`` when this run could not, for a
+    message; nothing for the update's, which root failed to remove just now."""
     if not for_check:
-        return "The next update removes it."
+        return ""
     if _server.is_root():
         return "The next `sudo ./cave check` or update removes it."
     return (
@@ -153,9 +154,10 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
     try:
         _server.remove(folder)
     except OSError as error:
+        way = removed_by(folder, for_check)
         raise CaveError(
             f"{folder} is left from an earlier configuration check and cannot be removed "
-            f"({error}). {removed_by(folder, for_check)} Nothing was changed."
+            f"({error})" + (f". {way}" if way else "")
         ) from error
     try:
         _server.require_own_directory(folder, create=0o700)
@@ -184,7 +186,7 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
         except OSError as error:
             ctx.warn(
                 f"The copy of the state that the configuration check ran on could not be removed: "
-                f"{error}. {removed_by(folder, for_check)}"
+                f"{error}. {removed_by(folder, for_check) or 'The next update tries again.'}"
             )
 
 
