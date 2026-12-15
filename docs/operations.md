@@ -843,9 +843,11 @@ everything.
 The file that held the part is kept, its bytes unchanged, beside it in
 `/var/lib/cave/homeassistant/.storage/` as `<file>.unreadable-<UTC time>`, for example
 `cave_costs.readings.unreadable-20261215T131500.123456Z`: once per file and start of Home
-Assistant, written before the integration writes the file again, with the file's own mode, and the
-newest three per file kept. The notice and the log name it after the part (or say that no copy
-could be kept, and the log why). The backups of the nights before hold the file as well.
+Assistant, written before the integration writes the file again, with the file's permission bits.
+The new copy always stays; of the earlier copies of the same file, the newest two by name stay, so
+a copy made while the clock was ahead never removes the new one. The notice and the log name it
+once it is written (or say that no copy could be kept, and the log why). The backups of the
+nights before hold the file as well.
 
 A copy is worth bringing back only to a release that can read it, for example after the newer
 release that wrote it is installed again; on the release that could not read it, the same part

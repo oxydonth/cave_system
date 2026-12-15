@@ -239,7 +239,7 @@ missing. The state is written one save at a time, each with the state as it is w
 slow write cannot put back an older state. A state that cannot be stored, and a damaged state
 file or one of another version, are standing problems. Each write syncs the file and its directory to the disk.
 A file of either that cannot be read is also kept unchanged beside it as
-`<file>.unreadable-<UTC time>` (the newest three), logged and reported once by the repair notice
+`<file>.unreadable-<UTC time>` (at most three), logged and reported once by the repair notice
 `stored_state_unreadable`, which names it and the copy (concept section 11, "Stored state the code
 cannot read"; how to bring a copy back: [docs/operations.md](../../docs/operations.md#a-part-of-the-stored-state-could-not-be-read));
 the notice goes away at the next start of Home Assistant that reads both, and leaves the stack

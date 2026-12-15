@@ -33,7 +33,7 @@ from custom_components.cave_heating.insights import Insights
 from custom_components.cave_heating.logic import PresenceReadings
 from custom_components.cave_heating.mould import MouldGuard
 from custom_components.cave_heating.preheat import Preheat
-from custom_components.cave_heating.summer import DayMeans, Season, SummerMode
+from custom_components.cave_heating.summer import DayMeans, SummerMode
 from custom_components.cave_heating.window_reminder import WindowReminder
 from tests.cave_heating.fakes import FakeHome, config, room
 from tests.refusals import refused
@@ -473,17 +473,20 @@ async def test_a_restore_that_fails_half_way_leaves_nothing_of_it(
 ) -> None:
     """``_restored`` returns a fresh feature, not the one the failed restore half filled."""
     await thermostats(home)
-    hass_storage[STORAGE_KEY] = state_file()
+    hass_storage[STORAGE_KEY] = state_file(holiday={})
 
-    def half(self: SummerMode, _data: object) -> None:
-        self.season = Season.SUMMER
+    def half(self: Holiday, _data: object) -> None:
+        self.temperature = 12.5
         raise RuntimeError("a part nothing foresaw")
 
-    monkeypatch.setattr(SummerMode, "restore", half)
+    monkeypatch.setattr(Holiday, "restore", half)
     await home.start(every_feature())
-    assert reported(hass) == "- cave_heating.state: the summer mode (RuntimeError)"
-    assert home.runtime().summer.season is Season.UNKNOWN
-    assert home.runtime().diagnostics()["summer"]["season"] == "unknown"
+    assert reported(hass) == "- cave_heating.state: the holiday mode (RuntimeError)"
+    assert home.runtime().holiday.temperature != 12.5
+    assert (
+        home.runtime().holiday.to_dict()
+        == Holiday(home.runtime().config.holiday, dt_util.get_default_time_zone()).to_dict()
+    )
 
 
 async def test_the_new_copy_stays_though_earlier_ones_carry_a_later_time(

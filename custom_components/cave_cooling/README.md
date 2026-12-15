@@ -34,7 +34,7 @@ is open, `cave` counts the stack as not healthy.
 A state file `.storage/cave_cooling.state` that cannot be read starts every room from its
 first-start values, and a room's part that cannot be read that room only; either is logged and
 reported once by the repair notice `stored_state_unreadable`, which names it and the copy of the
-file kept beside it (`<file>.unreadable-<UTC time>`, the newest three), and leaves the stack
+file kept beside it (`<file>.unreadable-<UTC time>`, at most three), and leaves the stack
 healthy (concept section 11, "Stored state the code cannot read"; how to bring a copy back:
 [docs/operations.md](../../docs/operations.md#a-part-of-the-stored-state-could-not-be-read)).
 The heating reads nothing of the cooling.
