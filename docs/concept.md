@@ -1762,6 +1762,12 @@ Laundry (section 17)
 - [Home Assistant's FRITZ!SmartHome integration](https://www.home-assistant.io/integrations/fritzbox/): a plug's switch, power, energy, voltage, current and (200) temperature, polled every 30 seconds
 - How often the FRITZ!Box refreshes a plug's power, about every two minutes: [openHAB add-ons issue 4711](https://github.com/openhab/openhab-addons/issues/4711) and [Home Assistant community thread 679737](https://community.home-assistant.io/t/679737) (not confirmed for current FRITZ!OS or the 201)
 
+Lamps and the remote (section 18), read on 15 December 2026
+- Shelly's [user and safety guide of the Plug M Gen3](https://shelly.ee/wp-content/uploads/2026/03/EN_User-and-safety-guide-Shelly-Plug-M-Gen3-1.pdf) (version 1.0 of 14 November 2025): 3,000 W for a resistive load, 13 A, below 1 W of its own, 2.4 GHz Wi-Fi and Bluetooth 4.2, its meters; and its [API page](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyPlugMG3): `switch:0` with a power meter
+- Shelly's [API page of the BLU RC Button 4 ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/button4_ZB/) (SBBT-104CUS: object 0x3A per button with its kinds of press, sent for 1.5 seconds; the beacon every 15 minutes, 12 seconds in beacon mode; pairing) and its [knowledge base page](https://kb.shelly.cloud/knowledge-base/shelly-blu-rc-button-4-zb) (CR2032, up to 10 m indoors and 30 m outdoors, four presses for Bluetooth and five for Zigbee pairing, encryption); [the BLU devices' common features](https://shelly-api-docs.shelly.cloud/docs-ble/common) (the encryption key and passkey, set in Shelly's app)
+- A [Home Assistant forum thread](https://community.home-assistant.io/t/shelly-blu-rc-button-4-zigbee-mode/978579) (January and February 2026): BTHome on this model from firmware 1.7.4, and four buttons with their kinds of press through the BTHome integration; a user's report, not confirmed
+- Home Assistant 2026.12.2 in the installed packages: the Shelly integration (`manifest.json`, `utils.py`, `switch.py`, `sensor.py`; the BLE scanner option in `bluetooth/__init__.py`, `coordinator.py` and `config_flow.py` for the later option of a proxy) with `aioshelly` 14.8.0 (`const.py`: the model S3PL-30110EU); the BTHome integration (`__init__.py`, `config_flow.py`, `event.py`: the event entities, the replay at start, the downgrade repair, the re-authentication) with `bthome-ble` 3.25.0 from its published wheel (`parser.py`, `event.py`: the names it knows, the kinds of press, the packet id, the encryption counter); the event platform's `trigger.py` and the helper `trigger/entity_trigger.py` (`event.received`, never from unavailable or without an earlier state)
+
 ## 17. Laundry
 
 Added on 12 December 2026 by the owner's decision. Work package 55 builds it; until it is merged, nothing of this section exists. It follows the sources (section 16) so that no section number before it changes.
@@ -1816,3 +1822,118 @@ When work package 55 is merged, this section is a contract like sections 13.5 an
 1. The plug model for each machine, from its rating label (17.1).
 2. Whether a reminder repeats, and how often (L4).
 3. Whether each plug's button is locked (L1).
+
+## 18. Lamps and the remote
+
+Added on 15 December 2026 by the owner's decisions of that day. Work package 64 builds the lamps and work package 65 the remote; until each is merged, nothing of its part exists. It follows laundry (section 17) so that no section number before it changes.
+
+Two lamps, one in the living room and one in the winter garden, are switched from the dashboard and the phone app. When nobody is home, the system switches them off. A four-button remote, used by a second person in the household, switches them too.
+
+### 18.1 Hardware and path
+
+- **Shelly Plug M Gen3** (S3PL-30110EU), two, one per lamp. A plug with a Schuko socket that switches up to 3,000 W for a resistive load (13 A) and measures power, energy, voltage, current and its own temperature; 2.4 GHz Wi-Fi and Bluetooth 4.2; below 1 W of its own. It joins the home Wi-Fi and is reached by Home Assistant's own Shelly integration on the home network, as the garage door's Shelly 1 Gen4 is (section 13.1). It is set up on its own web page in the same way: the home Wi-Fi, a fixed address in the FRITZ!Box, a password, and its cloud and its access point off. `aioshelly` 14.8.0, which the pinned Home Assistant 2026.12.2 requires and `make versions` already checks, knows the model as "Shelly Plug M Gen3", generation 3, supported. Home Assistant then shows its switch with its power, energy, voltage, current and temperature (a `light` instead of the switch, if the plug's consumption type is set to lights on the device). Nothing changes in `compose.yaml`, in the provisioning or in the server's Bluetooth.
+- **Shelly BLU RC Button 4 ZB** (SBBT-104CUS), one: four buttons on a CR2032, with Bluetooth LE and Zigbee on one chip. The home has no Zigbee coordinator, so it is used over Bluetooth. When a button is pressed it sends a BTHome advertisement: object 0x3A per button, with one, two or three short presses, one, two or three long presses, or hold. A beacon with its battery (0x01) and firmware goes out every 15 minutes, or every 12 seconds in its beacon mode. Four presses start its Bluetooth pairing; its Zigbee commissioning starts only at five. It is received by the server's own Bluetooth (work package 36), through Home Assistant's own Bluetooth and BTHome integrations: no new integration and no cloud. `bthome-ble` 3.25.0, which the BTHome integration requires, names the older BLU RC Button 4 (SBBT-004CUS) but not this model. It decodes the model's objects all the same and lists it under the name it advertises. A Home Assistant forum thread (February 2026, not Shelly's documentation) says that BTHome came to this model with its firmware 1.7.4; the checklist reads the firmware, which the beacon carries.
+
+The sources are in section 16, under "Lamps and the remote".
+
+### 18.2 What the system can know
+
+**A lamp:** whether its plug's relay is on, and the power it draws, as the plug reports them over its connection to Home Assistant. Nothing while the plug is off the Wi-Fi or without power. Not whether the bulb works, other than by its power.
+
+**The remote:** that a button was pressed, which one and how. The event entity of each button gets the kind of press as its `event_type`; the battery comes from the beacon.
+- Home Assistant's BTHome integration creates one event entity per button (`event.<device>_button_1` to `_4`) at the first press of that button, with that press as its first state. It keeps the entity available whatever the device's state. It fires nothing for a packet replayed from before its start or already processed (`event.py`, `__init__.py` at 2026.12.2).
+- It cannot know who pressed, whether the press was meant, or anything of a press the server did not hear. The remote sends each event once, for 1.5 seconds, and is not told whether it arrived.
+- Shelly does not document whether its advertisements carry BTHome's sleepy flag. If they do, Home Assistant never shows the remote unavailable (section 5.10 explains it for the window contact). The checklist finds out which it is.
+
+### 18.3 Rules
+
+- **B1 A lamp is its plug.** The system keeps no state of its own about a lamp. It switches the plug from the state Home Assistant has of it. A plug that is unavailable is not switched, and the automation's trace says why. The system switches a lamp by itself only under B3, and never on; schedules and rules by the sun are later options (18.5).
+- **B2 The plugs do nothing of their own, and restore their last state.** Each plug is set up as the garage door's Shelly is, without that door's safety rules: cloud and access point off, a password, no schedule, timer, script or action on the device, control over Bluetooth off. After a power cut each plug restores the state it had: the setting is its switch's `initial_state`, "restore last", on its web page. Home Assistant shows none of these settings, so the guide sets them and the checklist checks them on the table: the lamp on, the plug pulled and put back, and the lamp on again; the same with the lamp off.
+- **B3 All lamps off when nobody is home.** Every lamp with `off_when_away` (true unless the file says otherwise) is switched off once each time the home becomes away. The home becomes away when one of these changes:
+  - `binary_sensor.cave_home_occupied` from `on` to `off`, the heating's presence after its away delay (section 5.2, as the cooling reads it in C7);
+  - `select.cave_home_mode` to `away` from `auto` or `off`, for instance by "Leaving now" (the occupancy sensor does not follow the home mode);
+  - `sensor.cave_holiday` to `holiday` (section 5.11, H6), only while `holiday` is configured, since the sensor exists only then.
+
+  The rule acts on these changes only, as the running system sees them. Nothing happens for:
+  - a change from or to `unavailable` or `unknown`;
+  - a state of these three entities restored or first set at a start of Home Assistant;
+  - an occupancy sensor that the heating holds at home because a presence entity has been unavailable (section 5.4).
+
+  A home without `presence` always counts as occupied, so there only the home mode and the holiday switch the lamps off. Coming home switches nothing on.
+
+  **The home is away** while `binary_sensor.cave_home_occupied` is `off`, or the home mode is `away`, or `sensor.cave_holiday` is `holiday`. The holiday's warm-up (`warmup`) does not count, and an occupancy sensor that is `unavailable` or `unknown` counts as home, as in C7.
+
+  While the home is away, one more case is acted on: a lamp whose plug comes back from `unavailable` and is on is switched off as soon as it is available. This covers a lamp that was unavailable at the change, and one whose plug's power returned and "restore last" turned it on.
+
+  It also covers a lamp that a person switched on by hand while the home is away, once its plug drops and comes back. That happens on a Wi-Fi drop, and at any restart of Home Assistant, the nightly update's included, when the Shelly entry loads after the automations. The system keeps no state of its own about a lamp (B1), so it cannot tell such a lamp from one that power brought back on. The owner accepted this on 15 December 2026. Otherwise a lamp switched on by hand while the home is away is left on.
+
+  A lamp in a room with `follows_away: false` (section 5.1) is left alone, as that room's heating is. The rule depends on the entities of contract section 5.2 and section 5.11; it is part of the lamps' generated automations, and `cave_heating` does not change.
+- **B4 The remote does only what the file maps, from a closed set.** A press does what the configuration maps to that button and kind, and nothing else. For now the one kind of action is toggling a lamp of the file. The configuration may leave out buttons and kinds, and the owner's maps only buttons 1 and 2 (18.4). The validator refuses every other action; later kinds would be added to this rule one by one. Nothing reachable from a button moves the garage door, switches the cooling or the heating, or changes the home mode.
+- **B5 One press, one action, at the time of the press.**
+  - **Duplicates:** `bthome-ble` drops a packet whose packet id it has just seen (within 4 seconds), so a repeated packet acts once.
+  - **Nothing acts later:** not a start or reload of Home Assistant, not a reload of the automations, not a state restored at a start, not a packet replayed from Home Assistant's Bluetooth history. Home Assistant's trigger `event.received` with the kind of press fires on a new event only. It never fires on a change from unavailable, and never without an earlier state (`helpers/trigger/entity_trigger.py` at 2026.12.2).
+  - **The first press of each button acts not at all,** because it creates the entity. So the guide says to press each button once after pairing, and only then to write the mapping, with the entity IDs Home Assistant then shows.
+  - **Each generated automation has a stable `id`,** made from its button and kind, so that its traces are kept, and the mode `queued`, so that a second press during the first's action is carried out after it and not dropped.
+- **B6 The remote is encrypted.** The owner decided this on 15 December 2026.
+  - **The key:** it is set once with Shelly's app over Bluetooth. It is entered in Home Assistant's BTHome entry when the remote is added, and Home Assistant keeps it there and in the backups. The owner keeps a copy in his password manager. It never goes into the repository.
+  - **A lost key:** if the copy is lost, Home Assistant and the backups still hold it. If the remote is given a new key, Home Assistant cannot decrypt its advertisements and starts BTHome's re-authentication by itself; the new key is entered there. The entry, its event entities and the mapping stay as they were.
+  - **What a known key protects:**
+    - `bthome-ble` ignores a plain advertisement from that address, and Home Assistant raises its repair "encryption removed".
+    - It refuses an advertisement whose counter is lower than the last one it saw in the same run. It accepts any counter below 100, because a remote whose battery was changed starts counting again. The last counter is held in memory only.
+    - So after a start of Home Assistant, recorded presses can be replayed in the order they were sent, until the remote's next own packet raises the counter. A recorded packet with a counter below 100 is never refused.
+
+    B4 bounds what such a press can do: switch a lamp.
+- **B7 What the buttons mean is told where the remote is used.** The mapping is in the configuration and, in words ("Button 1: living room lamp"), under the lamps' tiles on the dashboard. That way the second person and the owner read the same thing.
+- **B8 Lamps and presses are presence data.** When a lamp is switched and when a button is pressed tell when someone is at home, and B3 makes the lamps follow the home's presence. All of it stays on the server, as every reading does (section 10): in the recorder, the logbook, the automations' traces and the backups. Nothing of it goes into the repository. Tests run on invented times, invented addresses and keys made for the test.
+
+### 18.4 Configuration and where the behaviour lives
+
+Work packages 64 and 65 decide the names and keys; this is the plan. When they are merged, the file is a contract like sections 13.5 and 14.5, and sections 4.2, 4.4 and 4.5 name it.
+
+**The file** is `cave/lamps.yaml` in the state directory, optional. It is applied as the cooling's is: validated by `./cave apply` against the `heating.yaml` it is applied with, with each error named by its field, and nothing changed while it is invalid. It is checked again by the update's pre-check and by `cave restore`. `cave_heating` never reads it, so nothing in it can make the heating refuse its own copy. Version 1. Its keys:
+
+| Key | Meaning |
+|---|---|
+| `lamps` | A list. Per lamp: `id` (an ASCII slug), `name`, `entity` (the plug's `switch`, or its `light`), optionally `room` (a room of `rooms` in `heating.yaml`, on whose page its tile is shown, and whose `follows_away` B3 reads; a watched room has no page and no `follows_away`, so a lamp there names no room and its tile is in the rooms view only), and `off_when_away` (default `true`, B3). |
+| `remote` | Work package 65. A list of mappings. Per mapping: `event` (a button's event entity), `press` (one of `press`, `double_press`, `triple_press`, `long_press`, `long_double_press`, `long_triple_press`, `hold_press`; `hold_release`, which BTHome also lists, is refused because the remote does not send it), and `lamp`, the id of the lamp it toggles (B4). A button and kind appears at most once. |
+
+The owner's file maps button 1 `press` to the living room lamp and button 2 `press` to the winter garden lamp, and nothing else.
+
+**The automations.** `./cave apply` generates Home Assistant automations from the applied `lamps.yaml`: B3's rule, and one per mapping of `remote`. The generator is the one that already makes the dashboard. Its output goes into a directory of the state directory that only the generator writes. `homeassistant/configuration.yaml` loads that directory with `!include_dir_merge_list`, which gives an empty list for a directory that is missing or empty. So a home without `lamps.yaml` has no file there, and Home Assistant starts as before, also on a server updated from a release before the line.
+- `apply` reloads Home Assistant's automations after it writes them.
+- The update and `update --recover` must leave the release's automations running: they regenerate the directory before Home Assistant starts, or reload the automations after it is healthy. Work package 64 chooses one and shows it.
+- Generated automations are read-only in Home Assistant's UI, and their traces show the owner what a press or a change to away did.
+
+Rejected, after the review of the plan:
+- The keys in `heating.yaml`: `cave_heating` refuses its whole copy when it is invalid, so a lamp or a mapping could stop the heating.
+- A custom integration: it would add "Healthy" and a runtime for what is two service calls.
+- A feature of `cave_heating`: lamps are not heating.
+
+**The entities** are Home Assistant's own: the plugs' switches and sensors, and the remote's four event entities and battery sensor. The system adds only the generated automations.
+
+**The dashboard:** a tile per lamp, with its switch, in the rooms view after the flat at a glance (section 6), and on the page of the room it names. Under the tiles, the remote's mapping in words (B7).
+- The remote's battery is in the maintenance view already, as every battery sensor is.
+- "Low battery" warns at 20 %.
+- The plugs and the remote are devices that matter for "Device unavailable" (section 6). That message needs every entity of a device to be unavailable, and the remote's event entities never are. So it never names the remote: only its battery falling tells of a remote that is gone.
+
+### 18.5 What the owner still decides, and what the hardware shows
+
+The owner decided on 15 December 2026: two plugs, both for lamps; the mapping of buttons 1 and 2 (B4); the encrypted remote (B6); "restore last" (B2); and the lamps off when nobody is home (B3).
+
+Still open:
+1. **Presses in the recorder.** Do the remote's presses stay in the recorder and the logbook like every other state (B8), or are its event entities excluded from the recorder?
+   - The answer is needed before work package 65 starts.
+   - Excluding them is a recorder `exclude` in `homeassistant/configuration.yaml`. That file is public, so its glob must name no device; `event.*_button_*` would do, and would also exclude other Bluetooth buttons.
+
+For the hardware acceptance checklist:
+- whether the remote's advertisements carry the sleepy flag (18.2);
+- its firmware;
+- whether Shelly's app asks for an account to set the encryption key;
+- each plug's settings of B2 and its Wi-Fi signal where it is placed;
+- "restore last" tried on the table.
+
+**Later options, none part of work packages 64 and 65:**
+- a schedule for a lamp, or a lamp switched by the sun;
+- a lamp switched on but drawing nothing;
+- further kinds of action for buttons 3 and 4, such as a room's boost or the guest mode, each added to B4 with its own review;
+- a Bluetooth proxy. A Shelly Gen3 plug can pass Bluetooth advertisements to Home Assistant (passive scanning, set up from the Shelly entry's options). That is worth it if a plug is ever placed where the server's reception of Bluetooth sensors is weak.
