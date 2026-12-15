@@ -634,7 +634,9 @@ through the same script, titled "Holiday", with the id `cave_heating_holiday`, w
 for the return begins (concept section 5.11; `custom_components/cave_heating/README.md`, "Holiday
 mode"): "The holiday lasts until Fri 11 Jan, 15:00. The warm-up for the return has begun: every
 room that is switched on heats to 26 °C until someone is home, at the latest until Fri 11 Jan,
-17:00. Then the rooms follow their schedule again." It names the end in the home's time zone; for
+17:00. Then the rooms follow their schedule again." A room with `follows_away: false` in
+`heating.yaml`, which the holiday does not reach, is named after the time: ", except
+Gästezimmer, which keeps its schedule". It names the end in the home's time zone; for
 an all-day event in the calendar its last day without a time ("The holiday lasts until the end of
 Fri 11 Jan."). When someone is home as it begins it says "Someone is home as the warm-up for
 the return begins, so the holiday ends now and every room follows its schedule again." It is not

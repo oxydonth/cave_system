@@ -157,9 +157,9 @@ def test_with_someone_home_the_key_changes_nothing() -> None:
 
 
 def test_every_other_row_still_applies_to_a_room_that_does_not_follow_away() -> None:
-    """Rows 1 to 4c are unchanged: summer, the room off, the window pause, a boost or an
-    override, and the holiday with its warm-up, which is the owner's choice for the whole home
-    (section 5.11)."""
+    """Rows 1 to 4 are unchanged: summer, the room off, the window pause, a boost or an
+    override. The holiday (rows 4b and 4c) is not given to such a room by the controller
+    (test_follows_away_ha.py); given, it is applied as to any room."""
     away = {"follows_away": False, "home_mode": HomeMode.AWAY, "schedule": True}
     summer = _decide(follows_away=False, home_mode=HomeMode.OFF, schedule=True)
     assert summer[2:] == (Reason.SUMMER, False)

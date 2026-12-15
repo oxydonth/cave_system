@@ -84,7 +84,7 @@ List the phones of everybody who lives there. Then run `./cave apply` in the rep
 
 ### 3.5 What the away delay does
 
-When every listed phone is gone, nothing happens at once. Only after nobody has been home for the whole `away_delay` (30 minutes in the example) does the home count as empty and every room drop to the away temperature, except a room with `follows_away: false` in `heating.yaml`, such as a guest room, which keeps its schedule. The moment a phone returns, the rooms go back to their schedule.
+When every listed phone is gone, nothing happens at once. Only after nobody has been home for the whole `away_delay` (30 minutes in the example) does the home count as empty and every room drop to the away temperature, except a room with `follows_away: false` in `heating.yaml`, such as a guest room, which keeps its schedule (also during a holiday). The moment a phone returns, the rooms go back to their schedule.
 
 The delay is there because phones drop off the Wi-Fi when they sleep, and the FRITZ!Box then reports them as gone. The FRITZ!Box Tools integration has its own option, **consider home** (seconds before a disconnected device counts as not at home), under the integration's options; the two together decide how long a phone can be quiet. A phone that sleeps for ten minutes therefore does not set the heating back. A boost or an override you set by hand is not cancelled when presence turns to away, for the same reason.
 

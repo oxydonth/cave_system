@@ -1090,18 +1090,22 @@ class HeatingRuntime:
         self._calendar_due = now if config.holiday.calendar is not None else None
         if self.holiday is not None:
             self.holiday.configure(config.holiday)
-            return
-        wanted, zone = config.holiday, dt_util.get_default_time_zone()
-        stored, self._holiday_stored = self._holiday_stored, None
+        else:
+            wanted, zone = config.holiday, dt_util.get_default_time_zone()
+            stored, self._holiday_stored = self._holiday_stored, None
 
-        def new() -> Holiday:
-            return Holiday(wanted, zone)
+            def new() -> Holiday:
+                return Holiday(wanted, zone)
 
-        self.holiday = (
-            new()
-            if stored is None
-            else self._restored("the holiday mode", new, lambda holiday: holiday.restore(stored))
-        )
+            self.holiday = (
+                new()
+                if stored is None
+                else self._restored(
+                    "the holiday mode", new, lambda holiday: holiday.restore(stored)
+                )
+            )
+        # The rooms the holiday does not reach, which its warm-up's message names (H7).
+        self.holiday.kept = tuple(room.name for room in config.rooms if not room.follows_away)
 
     def _configure_mould(self, config: HeatingConfig, now: datetime) -> None:
         """The mould guard (concept section 5.12, M12), kept across a reload.
@@ -1946,7 +1950,9 @@ class HeatingRuntime:
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
-        holiday = self._holiday_target(now)
+        # A room with follows_away: false is kept out of the holiday and its warm-up as out of
+        # away (rows 4b, 4c and 5): it follows its own schedule (section 5.3).
+        holiday = self._holiday_target(now) if room.config.follows_away else None
         decision = decide(
             home_mode=self.home_mode,
             room=room.state,

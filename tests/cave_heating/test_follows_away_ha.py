@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
 
@@ -127,35 +127,86 @@ async def test_an_override_in_the_guest_room_ends_at_its_next_schedule_change_wh
     assert shown(home, GUEST) == (24.0, "comfort", "comfort")
 
 
-async def test_the_holiday_still_holds_the_guest_room(
-    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
-) -> None:
-    """Holiday mode (section 5.11) is the owner's choice for the whole home: row 4b holds every
-    room at the holiday temperature, the guest room with its switch on too."""
-    living = await home.thermostat("climate.wohnzimmer", target=21.0)
+async def holiday_home(hass: HomeAssistant, home: FakeHome, follows_away: bool | None) -> list[str]:
+    """The living room without a schedule and the guest room (guest switch off), with
+    ``holiday: {}`` and no presence, so that the warm-up lasts until its end; a holiday from now
+    for 10 hours, set on the dashboard: its warm-up begins in 3 hours (a lead of 7). Returns
+    the messages sent through ``script.cave_notify``."""
+    told: list[str] = []
+
+    async def notify(call: ServiceCall) -> None:
+        told.append(call.data["message"])
+
+    hass.services.async_register("script", "cave_notify", notify)
+    await home.thermostat("climate.wohnzimmer", target=21.0)
     await home.thermostat("climate.gast", target=8.0)
-    home.set(GUEST_MODE, "on")
+    home.set(GUEST_MODE, "off")
+    key = {} if follows_away is None else {"follows_away": follows_away}
     await home.start(
         config(
             room("living_room", "climate.wohnzimmer"),
-            room("guest_room", "climate.gast", schedule=GUEST_MODE, follows_away=False),
+            room(
+                "guest_room",
+                "climate.gast",
+                name="Gästezimmer",
+                schedule=GUEST_MODE,
+                comfort_temperature=24.0,
+                eco_temperature=8.0,
+                **key,
+            ),
             holiday={},
         )
     )
     now = home.now()
-    await call(hass, "datetime", "set_value", entity_id="datetime.cave_holiday_start", datetime=now)
-    await call(
-        hass,
-        "datetime",
-        "set_value",
-        entity_id="datetime.cave_holiday_end",
-        datetime=now + timedelta(days=3),
-    )
+    for entity_id, value in (
+        ("datetime.cave_holiday_start", now),
+        ("datetime.cave_holiday_end", now + timedelta(hours=10)),
+    ):
+        await call(hass, "datetime", "set_value", entity_id=entity_id, datetime=value)
     await call(hass, "switch", "turn_on", entity_id="switch.cave_holiday")
+    return told
+
+
+async def test_the_holiday_and_its_warm_up_leave_the_guest_room_on_its_schedule(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """The owner's decision: a room with ``follows_away: false`` is kept out of the holiday
+    (row 4b) and its warm-up (row 4c) as out of away, so guests can have their 24 °C while the
+    owners are on holiday; the warm-up's message names it (H7)."""
+    told = await holiday_home(hass, home, follows_away=False)
+    await home.advance(freezer, 3 * SEC)
+    assert shown(home, LIVING) == (8.0, "away", "holiday")
+    assert shown(home, GUEST) == (8.0, "eco", "eco")
+    home.set(GUEST_MODE, "on")
+    await home.advance(freezer, 3 * SEC)
+    assert shown(home, GUEST) == (24.0, "comfort", "comfort")
+    assert home.state("sensor.cave_guest_room_reason").state == "comfort"
+    await home.advance(freezer, timedelta(hours=3))
+    assert shown(home, LIVING) == (26.0, "boost", "warmup")
+    assert shown(home, GUEST) == (24.0, "comfort", "comfort")
+    home.set(GUEST_MODE, "off")
+    await home.advance(freezer, 3 * SEC)
+    assert shown(home, GUEST) == (8.0, "eco", "eco")
+    (message,) = told
+    assert "heats to 26 °C until " in message
+    assert message.endswith(
+        ", except Gästezimmer, which keeps its schedule. Then the rooms follow their schedule "
+        "again."
+    )
+
+
+@pytest.mark.parametrize("follows_away", [None, True])
+async def test_with_the_key_unset_or_true_the_holiday_holds_the_room_as_before(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, follows_away: bool | None
+) -> None:
+    told = await holiday_home(hass, home, follows_away=follows_away)
+    home.set(GUEST_MODE, "on")
     await home.advance(freezer, 3 * SEC)
     assert shown(home, GUEST) == (8.0, "away", "holiday")
-    assert shown(home, LIVING) == (8.0, "away", "holiday")
-    assert living.commands[-1] == ("set_temperature", {"temperature": 8.0})
+    await home.advance(freezer, timedelta(hours=3))
+    assert shown(home, GUEST) == (26.0, "boost", "warmup")
+    (message,) = told
+    assert "except" not in message
 
 
 async def test_a_reload_that_sets_the_key_takes_the_room_out_of_away_at_once(
