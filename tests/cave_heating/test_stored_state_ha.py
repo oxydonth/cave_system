@@ -33,7 +33,7 @@ from custom_components.cave_heating.insights import Insights
 from custom_components.cave_heating.logic import PresenceReadings
 from custom_components.cave_heating.mould import MouldGuard
 from custom_components.cave_heating.preheat import Preheat
-from custom_components.cave_heating.summer import DayMeans, SummerMode
+from custom_components.cave_heating.summer import DayMeans, Season, SummerMode
 from custom_components.cave_heating.window_reminder import WindowReminder
 from tests.cave_heating.fakes import FakeHome, config, room
 from tests.refusals import refused
@@ -145,7 +145,7 @@ async def test_the_probes_state_files_start_the_heating_with_the_part_reported(
     assert [path.name for path in kept] == [named_copy(hass)]
     assert kept[0].read_bytes() == original
     assert kept[0].stat().st_mode & 0o777 == 0o640
-    assert f"a copy of the file goes to {kept[0].name}" in caplog.text
+    assert f"as it was, as {kept[0].name}" in caplog.text
     name, kind = part.removesuffix(")").split(" (")
     assert home.runtime().diagnostics()["stored_state_unreadable"] == {
         name: f"{kind}, kept as {kept[0].name}"
@@ -413,3 +413,164 @@ def test_the_four_copies_of_the_helper_are_the_same() -> None:
         for name in ("cave_heating", "cave_costs", "cave_cooling", "cave_garage")
     }
     assert len(set(copies.values())) == 1, sorted(copies)
+
+
+# --- Second round of the review of #187 ------------------------------------------------------
+
+
+async def test_a_part_whose_to_dict_fails_from_the_first_save_keeps_what_the_file_held(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The review's case: nothing was written in this run yet when ``to_dict`` starts failing;
+    the part stays as the file held it at the start, never null."""
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    before = hass_storage[STORAGE_KEY]["data"]["mould"]
+    assert before is not None
+    monkeypatch.setattr(MouldGuard, "to_dict", raises)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_bedroom_eco_temperature", "value": 16.5},
+        blocking=True,
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["rooms"]["bedroom"]["eco_temperature"] == 16.5
+    assert saved["mould"] == before
+
+
+async def test_a_part_whose_to_dict_fails_and_was_never_stored_is_left_out_not_null(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing to keep: the part is left out, which the next start reads as its first-start
+    value, as for a file without it."""
+    await thermostats(home)
+    monkeypatch.setattr(MouldGuard, "to_dict", raises)
+    monkeypatch.setattr(PresenceReadings, "to_dict", raises)
+    entry = await home.start(every_feature())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert "mould" not in saved
+    assert "presence" not in saved["home"]
+    assert saved["home"]["mode"] == "auto"
+
+
+async def test_a_restore_that_fails_half_way_leaves_nothing_of_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_restored`` returns a fresh feature, not the one the failed restore half filled."""
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = state_file()
+
+    def half(self: SummerMode, _data: object) -> None:
+        self.season = Season.SUMMER
+        raise RuntimeError("a part nothing foresaw")
+
+    monkeypatch.setattr(SummerMode, "restore", half)
+    await home.start(every_feature())
+    assert reported(hass) == "- cave_heating.state: the summer mode (RuntimeError)"
+    assert home.runtime().summer.season is Season.UNKNOWN
+    assert home.runtime().diagnostics()["summer"]["season"] == "unknown"
+
+
+async def test_the_new_copy_stays_though_earlier_ones_carry_a_later_time(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """Copies made while the clock was ahead sort after the new one: they rotate among
+    themselves, and the copy the notice names exists."""
+    await thermostats(home)
+    original = store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    folder = storage(hass.config.config_dir)
+    ahead = [f"{STORAGE_KEY}.unreadable-2030010{day}T000000.000000Z" for day in (1, 2, 3)]
+    for name in ahead:
+        (folder / name).write_bytes(b"ahead")
+    await home.start(every_feature())
+    name = named_copy(hass)
+    assert sorted(path.name for path in copies(hass.config.config_dir, STORAGE_KEY)) == sorted(
+        [name, *ahead[1:]]
+    )
+    assert (folder / name).read_bytes() == original
+
+
+async def test_a_directory_named_as_a_copy_is_left_and_the_copy_still_named(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    folder = storage(hass.config.config_dir)
+    old = [f"{STORAGE_KEY}.unreadable-2026010{day}T000000.000000Z" for day in (1, 2, 3)]
+    (folder / old[0]).mkdir()
+    for name in old[1:]:
+        (folder / name).write_bytes(b"older")
+    await home.start(every_feature())
+    name = named_copy(hass)
+    assert (folder / name).is_file()
+    assert (folder / old[0]).is_dir()
+
+
+async def test_the_copy_has_the_permission_bits_only(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    path = storage(hass.config.config_dir) / STORAGE_KEY
+    os.chmod(path, 0o2640)
+    await home.start(every_feature())
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.stat().st_mode & 0o7777 == 0o640
+
+
+@pytest.mark.timeout(60)
+async def test_a_pipe_in_place_of_the_file_holds_nothing_up(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Opened without waiting for a writer, and not read: no copy, the notice and the log say
+    so, and the heating starts."""
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = VERSION_2
+    os.mkfifo(storage(hass.config.config_dir) / STORAGE_KEY)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert copies(hass.config.config_dir, STORAGE_KEY) == []
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+    assert issue is not None
+    assert (issue.translation_placeholders or {})["parts"] == (
+        f"- {STORAGE_KEY} (UnsupportedStorageVersionError, no copy kept (see the log))"
+    )
+    assert "as it was, as" not in caplog.text, "the log names no copy that was not written"
+
+
+async def test_a_part_found_after_the_set_up_is_copied_from_the_file_as_it_is_then(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without an applied file at the start, the parts are read at the first valid reload; the
+    bytes read at the start were let go at the end of the set-up, so the copy is the file then."""
+    await thermostats(home)
+    store_file(hass.config.config_dir, hass_storage, state_file(insights={"tracks": {}}))
+    monkeypatch.setattr(Insights, "restore", raises)
+    await home.start(None)
+    later = b'{"version": 1, "written": "later"}'
+    (storage(hass.config.config_dir) / STORAGE_KEY).write_bytes(later)
+    await home.reload(every_feature())
+    assert reported(hass) == "- cave_heating.state: the insights (RuntimeError)"
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.read_bytes() == later

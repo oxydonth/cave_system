@@ -253,6 +253,9 @@ PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
 # After the holiday failed, none of its moments, the calendar's read among them, is due again
 # before this long (concept section 5.11).
 HOLIDAY_RETRY: Final = timedelta(minutes=5)
+# A part of the state file that is left out: its ``to_dict`` failed and nothing of it was
+# written or read before (``_part``).
+_ABSENT: Final = object()
 # After a part failed to say when it is due next, it is asked again this much later; the timer is
 # armed for everything else all the same (issue #166).
 MOMENT_RETRY: Final = timedelta(minutes=5)
@@ -437,6 +440,9 @@ class HeatingRuntime:
         self._failing: dict[str, str] = {}
         now = dt_util.utcnow()
         stored = stored if isinstance(stored, Mapping) else {}
+        # The state file as read at the start: a part whose ``to_dict`` fails before anything
+        # was written in this run keeps what the file held (``_part``, issue #166).
+        self._loaded: Mapping[str, Any] = stored
         raw_home = stored.get("home")
         home: Mapping[str, Any] = raw_home if isinstance(raw_home, Mapping) else {}
         rooms = stored.get("rooms")
@@ -3311,14 +3317,19 @@ class HeatingRuntime:
 
     def _part(self, name: str, to_dict: Callable[[], Any], *where: str) -> Any:
         """A feature's part of the state file, as ``to_dict()`` gives it. When that fails, the
-        part as written last (at ``where`` in the last data written), so that the state file
-        keeps it and the others are written as usual (``_guarded``, issue #166)."""
+        part as written last in this run, else as the file held it at the start (at ``where``),
+        so that the state file keeps it and the others are written as usual (``_guarded``, issue
+        #166). Without either, ``_ABSENT``: the part is left out, never written as null, and the
+        next start reads its first-start value, as for a file without it."""
 
         def last() -> Any:
-            value: Any = self._saved
-            for key in where:
-                value = value.get(key) if isinstance(value, Mapping) else None
-            return value
+            for source in (self._saved, self._loaded):
+                value: Any = source
+                for key in where:
+                    value = value.get(key) if isinstance(value, Mapping) else None
+                if value is not None:
+                    return value
+            return _ABSENT
 
         return self._guarded(f"{name}: its part of the state file", to_dict, last)
 
@@ -3380,6 +3391,9 @@ class HeatingRuntime:
             data[MOULD] = self._part("the mould guard", mould.to_dict, MOULD)
         elif self._mould_stored is not None:
             data[MOULD] = self._mould_stored
+        for part in (data, data["home"], *(rooms[room_id] for room_id in self.rooms)):
+            for key in [key for key, value in part.items() if value is _ABSENT]:
+                del part[key]
         return data
 
     def _save_if_changed(self) -> None:

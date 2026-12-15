@@ -27,6 +27,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_garage import storage
+from custom_components.cave_garage import stored as garage_stored
 from custom_components.cave_garage.const import DOMAIN
 from tests.cave_garage.fakes import (
     BASE,
@@ -653,6 +654,29 @@ async def test_a_state_file_of_another_version_is_a_standing_problem_and_reporte
     assert reported_parts(hass) == (
         "- cave_garage.state, which stands as the door's problem (damaged, or of another version)"
     )
+    [kept] = copies(hass.config.config_dir, "cave_garage.state")
+    assert kept.read_bytes() == original
+
+
+async def test_the_doors_copy_is_written_before_the_door_starts(
+    hass: HomeAssistant, garage: Garage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The set-up waits for the copy: the door, whose writes go to the same file, starts only
+    after it (the copy is taken from the disk, there are no bytes read before)."""
+    of_version(garage, "cave_garage.state", 2, {"problem": []})
+    original = garage.storage_file("cave_garage.state").read_bytes()
+    seen: list[Any] = []
+    keep = garage_stored._keep
+
+    def slow_keep(*args: Any) -> None:
+        time.sleep(0.3)
+        entries = hass.config_entries.async_entries(DOMAIN)
+        seen.append(getattr(entries[0], "runtime_data", None) if entries else None)
+        keep(*args)
+
+    monkeypatch.setattr(garage_stored, "_keep", slow_keep)
+    await garage.async_start(BASE)
+    assert seen == [None], "the door had not started when the copy was written"
     [kept] = copies(hass.config.config_dir, "cave_garage.state")
     assert kept.read_bytes() == original
 
