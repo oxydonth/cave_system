@@ -1907,7 +1907,12 @@ class HeatingRuntime:
         return self.away.occupied(dt_util.utcnow())
 
     def _is_away(self, now: datetime) -> bool:
+        """The home's away: row 5's condition for a room that follows it."""
         return is_away(self.home_mode, self.away.occupied(now))
+
+    def _room_away(self, room: RoomRuntime, now: datetime) -> bool:
+        """Row 5's condition for the room: never for one with ``follows_away: false``."""
+        return is_away(self.home_mode, self.away.occupied(now), room.config.follows_away)
 
     @callback
     def _evaluate(self) -> None:
@@ -1987,7 +1992,9 @@ class HeatingRuntime:
             self.preheat.started = self._started
         for room in self.rooms.values():
             try:
-                self._evaluate_room(room, now, away)
+                # A room with follows_away: false is never away (row 5), so neither its decision,
+                # its pre-heat nor its hand actions see the home's away (section 5.3).
+                self._evaluate_room(room, now, away and room.config.follows_away)
             except Exception as err:  # one room must not stop the others
                 _LOGGER.exception("Evaluating room %s failed", room.config.id)
                 room.error = str(err) or type(err).__name__
@@ -3565,7 +3572,7 @@ class HeatingRuntime:
         room.state.set_override(
             now,
             room.config.override_max,
-            away=self._is_away(now),
+            away=self._room_away(room, now),
             target=target,
             schedule=room.schedule.last,
         )
@@ -3585,7 +3592,7 @@ class HeatingRuntime:
             room.state.set_override(
                 now,
                 room.config.override_max,
-                away=self._is_away(now),
+                away=self._room_away(room, now),
                 preset=preset,
                 schedule=room.schedule.last,
             )

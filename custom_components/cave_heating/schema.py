@@ -117,6 +117,9 @@ class RoomConfig:
     # temperature_sensor, by at most sensor_correction_max either way.
     sensor_correction: bool = False
     sensor_correction_max: float = 3.0
+    # Concept section 5.1 and 5.3, row 5: false keeps the room on its schedule while the home is
+    # away; the away temperature never applies to it.
+    follows_away: bool = True
 
     @property
     def takes_part(self) -> bool:
@@ -557,6 +560,7 @@ _ROOM_KEYS: Final = _ROOM_DEFAULT_KEYS | {
     "mould",
     "sensor_correction",
     "sensor_correction_max",
+    "follows_away",
 }
 _TRV_KEYS: Final = {"entity", "external_temperature", "settings", "slow"}
 _TOP_KEYS: Final = {
@@ -755,6 +759,14 @@ def _room(
                 )
             else:
                 optional["window_reminder"] = data["window_reminder"]
+        if "follows_away" in data:
+            if not isinstance(data["follows_away"], bool):
+                err.add(
+                    "follows_away",
+                    f"must be true or false, but is {_describe(data['follows_away'])}",
+                )
+            else:
+                optional["follows_away"] = data["follows_away"]
         if "mould" in data:
             _room_mould(err, data, optional)
         _room_correction(err, data, raw_trvs, optional)
