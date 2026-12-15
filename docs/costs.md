@@ -261,7 +261,7 @@ with readings, 1 July to 30 June), then *Calculate*:
 |---|---|
 | Comfort temperature, eco temperature, away temperature | Kelvin; -1 is one degree cooler |
 | Comfort hours a day | Hours; -2 is two comfort hours less a day, at the edges of the comfort time |
-| Days away | Days in `away`, for comparison |
+| Days away | Days in `away`, for comparison; nothing changes in a room with `follows_away: false` in `heating.yaml`, which keeps its schedule while the home is away, and the answer names it |
 
 The hours of a pre-heat are the comfort temperature's: a changed comfort temperature changes them
 as it changes the comfort hours, and days away replace them as they replace comfort. Changing the
