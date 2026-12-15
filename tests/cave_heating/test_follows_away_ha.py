@@ -82,6 +82,7 @@ async def test_the_guest_room_keeps_its_schedule_while_the_home_is_away(
         await call(hass, "select", "select_option", entity_id=MODE, option="away")
     await home.advance(freezer, 3 * SEC)
     assert shown(home, LIVING) == (16.0, "away", "away")
+    assert living.commands[-1] == ("set_temperature", {"temperature": 16.0})
     assert shown(home, GUEST) == (8.0, "eco", "eco")
     assert home.state("sensor.cave_guest_room_reason").state == "eco"
     guest.commands.clear()
@@ -142,9 +143,7 @@ async def test_the_holiday_still_holds_the_guest_room(
         )
     )
     now = home.now()
-    await call(
-        hass, "datetime", "set_value", entity_id="datetime.cave_holiday_start", datetime=now
-    )
+    await call(hass, "datetime", "set_value", entity_id="datetime.cave_holiday_start", datetime=now)
     await call(
         hass,
         "datetime",

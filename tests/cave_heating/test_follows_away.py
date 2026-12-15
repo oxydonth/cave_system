@@ -142,9 +142,12 @@ def test_a_room_that_does_not_follow_away_keeps_its_schedule(cause: str) -> None
 
 def test_a_room_that_does_not_follow_away_is_pre_heated_while_the_home_is_away() -> None:
     """Row 6 comes after the skipped row 5."""
-    assert _decide(
-        follows_away=False, home_mode=HomeMode.AWAY, schedule=False, preheat=True
-    ) == (COMFORT, Preset.COMFORT, Reason.PREHEAT, True)
+    assert _decide(follows_away=False, home_mode=HomeMode.AWAY, schedule=False, preheat=True) == (
+        COMFORT,
+        Preset.COMFORT,
+        Reason.PREHEAT,
+        True,
+    )
 
 
 def test_with_someone_home_the_key_changes_nothing() -> None:
