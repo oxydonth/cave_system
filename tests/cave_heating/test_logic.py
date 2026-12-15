@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -34,7 +35,9 @@ from custom_components.cave_heating.logic import (
     hand_to_dict,
     is_away,
     presence_of,
+    restored_end,
     restored_moment,
+    restored_start,
     room_temperature,
     schedule_on,
     sensor_fresh,
@@ -371,18 +374,21 @@ def _ahead(hand: Boost | Override, now: datetime) -> Boost | Override | None:
         (T0 + timedelta(days=3), False),  # a clock three days ahead when it was stored
     ],
 )
-def test_a_restored_override_ending_further_ahead_than_override_max_is_dropped(
+def test_a_restored_override_ending_further_ahead_than_override_max_is_cut(
     set_at: datetime, kept: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Issue #169: an override set by a clock ahead of the real one would last that much
-    longer; one ending more than ``override_max`` and a minute after now is taken as ended."""
+    """Issues #169 and #188: an override set by a clock ahead of the real one would last that
+    much longer; one ending more than ``override_max`` and a minute after now is cut to end
+    ``override_max`` after now, and keeps everything else."""
     room = _room()
-    room.set_override(set_at, OVERRIDE_MAX, away=False, target=23.0)
+    room.set_override(set_at, OVERRIDE_MAX, away=False, target=23.0, schedule=True)
+    assert isinstance(room.hand, Override)
     restored = _ahead(room.hand, T0)
-    assert (restored == room.hand) is kept
-    assert (restored is None) is not kept
+    expected = room.hand if kept else replace(room.hand, until=T0 + OVERRIDE_MAX)
+    assert restored == expected
     warned = "room living_room: the end of the override" in caplog.text
-    assert warned is not kept, "one warning names what was dropped"
+    assert warned is not kept, "one warning names what was cut"
+    assert ("is cut to" in caplog.text) is not kept
 
 
 @pytest.mark.parametrize(
@@ -394,17 +400,32 @@ def test_a_restored_override_ending_further_ahead_than_override_max_is_dropped(
         (T0 + timedelta(days=3), False),
     ],
 )
-def test_a_restored_boost_ending_further_ahead_than_its_duration_is_dropped(
+def test_a_restored_boost_ending_further_ahead_than_its_duration_runs_its_duration_from_now(
     set_at: datetime, kept: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Issue #169: the bound of a boost is its own duration, from when it began to its end; a
-    boost of four hours, as the service may set, is kept with three hours left."""
+    """Issues #169 and #188: the bound of a boost is its own duration, from when it began to its
+    end; a boost of four hours, as the service may set, is kept with three hours left. One that
+    ends further ahead began ahead of now: its start counts as now, so it runs its four hours
+    from now."""
     room = _room()
     room.start_boost(set_at, 4 * HOUR, BOOST_T)
     restored = _ahead(room.hand, T0)
-    assert (restored == room.hand) is kept
+    expected = room.hand if kept else Boost(BOOST_T, T0 + 4 * HOUR, since=T0)
+    assert restored == expected
     warned = "room living_room: the end of the boost" in caplog.text
     assert warned is not kept
+
+
+def test_a_restored_boost_that_ends_before_it_began_is_dropped() -> None:
+    """A damaged boost whose end lies before its start has no duration to run: cut to its bound,
+    it has ended."""
+    stored = {
+        "kind": "boost",
+        "temperature": BOOST_T,
+        "since": (T0 + 3 * HOUR).isoformat(),
+        "until": (T0 + 2 * HOUR).isoformat(),
+    }
+    assert hand_from_dict(stored, T0, OVERRIDE_MAX) is None
 
 
 def test_a_boost_stored_without_its_start_is_kept_as_before() -> None:
@@ -415,11 +436,16 @@ def test_a_boost_stored_without_its_start_is_kept_as_before() -> None:
 
 
 def test_a_restored_override_counts_override_max_of_the_room() -> None:
-    """The bound is the room's own ``override_max``."""
+    """The bound is the room's own ``override_max``; an override set under a longer one that was
+    lowered since keeps the person's choice within the new bound (the owner's decision on issue
+    #188)."""
     room = _room()
     room.set_override(T0, 12 * HOUR, away=False, target=23.0)
+    assert isinstance(room.hand, Override)
     assert hand_from_dict(hand_to_dict(room.hand), T0, 12 * HOUR) == room.hand
-    assert hand_from_dict(hand_to_dict(room.hand), T0, OVERRIDE_MAX) is None
+    assert hand_from_dict(hand_to_dict(room.hand), T0, OVERRIDE_MAX) == replace(
+        room.hand, until=T0 + OVERRIDE_MAX
+    )
 
 
 @pytest.mark.parametrize(
@@ -430,9 +456,46 @@ def test_a_restored_override_counts_override_max_of_the_room() -> None:
         (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
     ],
 )
-def test_a_restored_start_ahead_of_now_is_dropped(moment: datetime, kept: bool) -> None:
-    """A start has no duration: one more than a minute ahead was stored by a clock ahead."""
-    assert (restored_moment(moment, T0, timedelta(0), "a start") == moment) is kept
+def test_a_restored_mark_ahead_of_now_is_dropped(moment: datetime, kept: bool) -> None:
+    """A mark of something done (the week last summarised) has no duration: one more than a
+    minute ahead was stored by a clock ahead and is not used."""
+    assert (restored_moment(moment, T0, timedelta(0), "a mark") == moment) is kept
+    assert (restored_moment(moment, T0, timedelta(0), "a mark") is None) is not kept
+
+
+@pytest.mark.parametrize(
+    ("moment", "kept"),
+    [
+        (T0 - timedelta(days=30), True),
+        (T0 + RESTORED_TOLERANCE, True),
+        (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+        (T0 + timedelta(days=2), False),
+    ],
+)
+def test_a_restored_start_ahead_of_now_counts_as_now(
+    moment: datetime, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #188: a start more than a minute ahead has not happened; it counts from now."""
+    assert restored_start(moment, T0, "a start") == (moment if kept else T0)
+    assert ("a start" in caplog.text and "counts as now" in caplog.text) is not kept
+
+
+@pytest.mark.parametrize(
+    ("moment", "kept"),
+    [
+        (T0 + 2 * HOUR, True),
+        (T0 + 2 * HOUR + RESTORED_TOLERANCE, True),
+        (T0 + 2 * HOUR + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+        (T0 + timedelta(days=2), False),
+    ],
+)
+def test_a_restored_end_further_ahead_than_its_bound_is_cut_to_it(
+    moment: datetime, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #188: an end that lies further ahead than the longest time that could produce it is
+    at that bound, ``longest`` after now, not later and not dropped."""
+    assert restored_end(moment, T0, 2 * HOUR, "an end") == (moment if kept else T0 + 2 * HOUR)
+    assert ("an end" in caplog.text) is not kept
 
 
 # --- Section 5.3: the window pause --------------------------------------------------------------

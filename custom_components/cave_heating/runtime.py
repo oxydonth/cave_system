@@ -123,7 +123,7 @@ from .logic import (
     is_away,
     presence_of,
     restored,
-    restored_moment,
+    restored_start,
     room_temperature,
     schedule_on,
     sensor_fresh,
@@ -466,8 +466,7 @@ class HeatingRuntime:
         self.away.nobody_home_since = (
             None
             if nobody_since is None
-            else restored_moment(nobody_since, now, timedelta(0), "since when nobody is home")
-            or now
+            else restored_start(nobody_since, now, "since when nobody is home")
         )
         grace = Timing().presence_unavailable_grace
         self.presence = self._restored(
@@ -814,9 +813,9 @@ class HeatingRuntime:
         self._configure_outdoor(config, now)
         self._configure_insights(config, now)
         self._configure_preheat(config, now)
-        self._configure_reminder(config)
+        self._configure_reminder(config, now)
         self._configure_holiday(config, now)
-        self._configure_mould(config)
+        self._configure_mould(config, now)
 
         rooms: dict[str, RoomRuntime] = {}
         drivers: dict[str, ThermostatDriver] = {}
@@ -1035,7 +1034,7 @@ class HeatingRuntime:
         """The sensor platform adds the pre-heat sensors that a reload asks for through this."""
         self._preheat_adders.append(adder)
 
-    def _configure_reminder(self, config: HeatingConfig) -> None:
+    def _configure_reminder(self, config: HeatingConfig, now: datetime) -> None:
         """The window-open reminder (concept section 5.10, W9), kept across a reload.
 
         Without ``window_reminder`` every opening is forgotten and every notification it showed
@@ -1062,7 +1061,9 @@ class HeatingRuntime:
         self.window_reminder = (
             new()
             if stored is None
-            else self._restored("the window-open reminder", new, lambda kept: kept.restore(stored))
+            else self._restored(
+                "the window-open reminder", new, lambda kept: kept.restore(stored, now)
+            )
         )
 
     def _configure_holiday(self, config: HeatingConfig, now: datetime) -> None:
@@ -1094,7 +1095,7 @@ class HeatingRuntime:
             else self._restored("the holiday mode", new, lambda holiday: holiday.restore(stored))
         )
 
-    def _configure_mould(self, config: HeatingConfig) -> None:
+    def _configure_mould(self, config: HeatingConfig, now: datetime) -> None:
         """The mould guard (concept section 5.12, M12), kept across a reload.
 
         Without ``mould`` every room's level is forgotten and every notification it showed
@@ -1125,7 +1126,7 @@ class HeatingRuntime:
         self.mould = (
             new()
             if stored is None
-            else self._restored("the mould guard", new, lambda mould: mould.restore(stored))
+            else self._restored("the mould guard", new, lambda mould: mould.restore(stored, now))
         )
 
     def wanted_mould_sensors(self) -> set[str]:

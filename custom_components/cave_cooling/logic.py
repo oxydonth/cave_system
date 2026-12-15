@@ -471,46 +471,53 @@ class Stored:
         )
 
 
-def restored_moment(moment: float | None, now: float, longest: float, what: str) -> float | None:
+def restored_moment(
+    moment: float | None, now: float, longest: float, what: str, *, instead: str = "is not used"
+) -> float | None:
     """A moment read from the state file, or ``None`` when it lies further ahead of ``now`` than
     ``longest`` seconds, the longest time that could have produced it (an override's end:
     ``override_max``; a start or a stop: none), and ``RESTORED_TOLERANCE``. Such a moment was
-    stored by a clock that was ahead (a start before the time was synchronised) and is not used;
-    one warning names ``what`` (issue #169)."""
+    stored by a clock that was ahead (a start before the time was synchronised); one warning
+    names ``what`` and what is done ``instead`` (issue #169)."""
     if moment is None or moment <= now + longest + RESTORED_TOLERANCE:
         return moment
     _LOGGER.warning(
         "The state file holds a moment %.0f s ahead of now for %s, more than the %.0f s it can "
-        "lie ahead: it was stored by a clock that was ahead and is not used",
+        "lie ahead: it was stored by a clock that was ahead and %s",
         moment - now,
         what,
         longest,
+        instead,
     )
     return None
 
 
 def restored_moments(stored: Stored, now: float, timing: Timing, room: str) -> Stored:
     """``stored`` with the moments that lie further ahead than they can (``restored_moment``)
-    replaced (C11, issue #169): an override that would end later than ``override_max`` from now
-    ends, and the last start and stop, the start delay's start and a start of the last hour
-    count as just now, as C5 counts a time it does not know, so that ``min_off`` is not cut
-    short and nothing waits longer than C4 and C5 say."""
+    replaced (C11, issues #169 and #188): an override that would end later than ``override_max``
+    from now is cut to end ``override_max`` from now, as the heating's (also when
+    ``override_max`` was lowered since), and the last start and stop, the start delay's start
+    and the starts of the last hour (``max_starts_per_hour``) count as just now, as C5 counts a
+    time it does not know, so that ``min_off`` is not cut short and nothing waits longer than C4
+    and C5 say."""
     result = replace(stored, starts=list(stored.starts))
     name = f"room {room}"
     override_max = timing.override_max.total_seconds()
     if (
         result.override_until is not None
         and restored_moment(
-            result.override_until, now, override_max, f"{name}: the end of the override"
+            result.override_until,
+            now,
+            override_max,
+            f"{name}: the end of the override",
+            instead=f"is cut to {override_max:.0f} s from now",
         )
         is None
     ):
-        result.override_until = None
-        result.override_schedule = None
-        result.override_c1_notified = False
+        result.override_until = now + override_max
 
     def started(moment: float | None, what: str) -> float | None:
-        kept = restored_moment(moment, now, 0.0, f"{name}: {what}")
+        kept = restored_moment(moment, now, 0.0, f"{name}: {what}", instead="counts as now")
         return now if moment is not None and kept is None else kept
 
     result.last_start = started(result.last_start, "the last start")

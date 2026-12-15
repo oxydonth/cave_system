@@ -738,3 +738,52 @@ async def test_stop_reminding_is_kept_across_a_restart(
     assert notes.pushed() == [FIRST]
     stored = home.runtime().diagnostics()["window_reminder"]["openings"]["bathroom"]
     assert stored["stopped"] is True
+
+
+# --- issue #188: moments stored by a clock that was ahead --------------------------------------
+
+
+async def test_an_opening_stored_days_ahead_reminds_at_the_longest_wait_from_the_start(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    notes: Notes,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """W9, issue #188: an opening whose start and next reminder were stored three days ahead.
+    The start counts as now, and the reminder is due at the longest wait that can set it, the
+    30 minutes of ``repeat_every``, not three days later."""
+    ahead = home.now() + timedelta(days=3)
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "window_reminder": {
+                "switch": True,
+                "contacts": {CONTACT: True},
+                "openings": {
+                    "bathroom": {
+                        "start": ahead.isoformat(),
+                        "due": (ahead + 20 * MIN).isoformat(),
+                        "at_start": False,
+                        "sent": 0,
+                        "text": None,
+                        "snoozed": False,
+                        "stopped": False,
+                    }
+                },
+            }
+        },
+    }
+    home.set(CONTACT, "on")
+    await home.thermostat(TRV, target=21.0)
+    await home.start(heating())
+    assert "room bathroom: the start of the open window" in caplog.text
+    assert "room bathroom: the next window-open reminder" in caplog.text
+    await home.advance(freezer, 29 * MIN)
+    assert notes.pushed() == []
+    await home.advance(freezer, 2 * MIN)
+    assert notes.pushed() == [
+        "Bad: a window has been open for 30 minutes, since 07:12. Close it once the room is aired."
+    ]

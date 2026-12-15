@@ -19,9 +19,10 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.cave_heating import window_reminder
-from custom_components.cave_heating.logic import contact_of
+from custom_components.cave_heating.logic import RESTORED_TOLERANCE, contact_of
 from custom_components.cave_heating.window_reminder import (
     AWAY_KEY,
+    SNOOZE,
     TITLE,
     Button,
     Conditions,
@@ -118,12 +119,18 @@ class Home:
         """Move on to ``minutes`` after the start."""
         self.advance(self.start + timedelta(minutes=minutes) - self.now)
 
-    def restart(self, stopped: timedelta, states: dict[str, str | None]) -> None:
-        """Stop, keep the state file, start again after ``stopped``, read every source."""
-        kept = self.reminder.to_dict()
+    def restart(
+        self,
+        stopped: timedelta,
+        states: dict[str, str | None],
+        kept: dict[str, Any] | None = None,
+    ) -> None:
+        """Stop, keep the state file (or start with ``kept`` as it), start again after
+        ``stopped``, read every source."""
+        kept = self.reminder.to_dict() if kept is None else kept
         self.now += stopped
         self.reminder = WindowReminder(self.config, sources(self.config, self.rooms), ZONE)
-        self.reminder.restore(kept)
+        self.reminder.restore(kept, self.now)
         for entity_id, state in states.items():
             self.reminder.observe(entity_id, contact_of(state), self.now, at_start=True)
         self.reminder.started(self.now)
@@ -783,6 +790,109 @@ def test_a_contact_on_at_a_start_without_a_kept_opening_begins_one() -> None:
     assert home.minutes() == [20, 50]
 
 
+# Issue #188: moments stored by a clock that was ahead.
+AHEAD = timedelta(days=3)
+SECOND = timedelta(seconds=1)
+
+
+def _kept_opening(start: datetime, due: datetime) -> dict[str, Any]:
+    """A state file with the bathroom's opening, no reminder sent yet."""
+    return {
+        "openings": {
+            "bathroom": {
+                "start": start.isoformat(),
+                "due": due.isoformat(),
+                "at_start": False,
+                "sent": 0,
+                "text": None,
+                "snoozed": False,
+                "stopped": False,
+            }
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("ahead", "kept"),
+    [
+        (-10 * MIN, True),
+        (RESTORED_TOLERANCE, True),  # the boundary: a clock synchronised by a minute
+        (RESTORED_TOLERANCE + SECOND, False),
+        (AHEAD, False),
+    ],
+)
+def test_a_restored_start_ahead_of_now_counts_as_now(
+    ahead: timedelta, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """W9: an opening's start and a detected opening's start are starts; one more than a minute
+    ahead was stored by a clock that was ahead and counts as now."""
+    home = Home(Room("bathroom", "Bad", windows=(BAD,), window_detection=(DETECTED,)))
+    now = home.now
+    home.reminder.restore(_kept_opening(now + ahead, now + 10 * MIN), now)
+    assert home.reminder.openings["bathroom"].start == (now + ahead if kept else now)
+    assert ("room bathroom: the start of the open window" in caplog.text) is not kept
+    detection = detection_home()
+    detection.reminder.restore(
+        {"detected": {"bathroom": {"start": (now + ahead).isoformat()}}}, now
+    )
+    assert detection.reminder.detected["bathroom"].start == (now + ahead if kept else now)
+
+
+@pytest.mark.parametrize(
+    ("config", "longest"),
+    [
+        (WindowReminderConfig(), 30 * MIN),  # repeat_every
+        (WindowReminderConfig(delay=timedelta(hours=1), repeat_every=10 * MIN), timedelta(hours=1)),
+        (WindowReminderConfig(delay=5 * MIN, repeat_every=10 * MIN), SNOOZE),
+    ],
+    ids=["repeat_every", "delay", "snooze"],
+)
+@pytest.mark.parametrize(
+    ("beyond", "kept"),
+    [
+        (-5 * MIN, True),
+        (RESTORED_TOLERANCE, True),
+        (RESTORED_TOLERANCE + SECOND, False),
+        (AHEAD, False),
+    ],
+)
+def test_a_restored_reminder_due_beyond_the_longest_wait_is_due_at_it(
+    config: WindowReminderConfig,
+    longest: timedelta,
+    beyond: timedelta,
+    kept: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """W9: a reminder is due at most the longest of ``delay``, ``repeat_every`` and the snooze
+    after now; one due later than that is due at that bound, not dropped."""
+    home = Home(config=config)
+    now = home.now
+    due = now + longest + beyond
+    home.reminder.restore(_kept_opening(now - 5 * MIN, due), now)
+    assert home.reminder.openings["bathroom"].due == (due if kept else now + longest)
+    assert ("room bathroom: the next window-open reminder" in caplog.text) is not kept
+
+
+def test_an_opening_stored_days_ahead_reminds_at_the_longest_wait_from_the_start() -> None:
+    """Without the bound, the reminders of a window open now were held back by three days."""
+    home = Home()
+    ahead = home.now + AHEAD
+    home.restart(timedelta(0), {BAD: "on"}, kept=_kept_opening(ahead, ahead + 20 * MIN))
+    home.to(200)
+    assert home.minutes() == [30, 60, 90]
+    assert home.pushed()[0][1].startswith(
+        "Bad: a window has been open for 30 minutes, since 07:12,"
+    )
+
+
+def test_a_detected_opening_stored_days_ahead_reminds_at_the_delay_from_the_start() -> None:
+    home = detection_home()
+    kept = {"detected": {"bathroom": {"start": (home.now + AHEAD).isoformat(), "lowest": None}}}
+    home.restart(timedelta(0), {DETECTED: "on"}, kept=kept)
+    home.to(120)
+    assert home.minutes() == [20]
+
+
 def test_a_detected_opening_due_while_stopped_is_dropped() -> None:
     home = detection_home()
     home.set(DETECTED, "on")
@@ -925,7 +1035,8 @@ def test_a_damaged_state_file_loses_what_cannot_be_read_and_nothing_else() -> No
                 "gone": {"start": START.isoformat(), "due": START.isoformat(), "sent": 0},
             },
             "detected": [],
-        }
+        },
+        home.now,
     )
     assert home.reminder.to_dict() == {
         "switch": True,
@@ -1143,7 +1254,8 @@ def test_a_damaged_snooze_or_stop_in_the_state_file_counts_as_not_pressed() -> N
                     "stopped": 1,
                 }
             }
-        }
+        },
+        home.now,
     )
     opening = home.reminder.to_dict()["openings"]["bathroom"]
     assert (opening["snoozed"], opening["stopped"]) == (False, False)

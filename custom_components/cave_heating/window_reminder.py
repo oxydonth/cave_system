@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Final, Protocol
 
-from .logic import Contact
+from .logic import Contact, restored_end, restored_start
 
 TITLE: Final = "Window open"
 # W8: one notification per room, ``cave_heating_window_<room id>``, and the leaving message's,
@@ -308,11 +308,14 @@ class WindowReminder:
             },
         }
 
-    def restore(self, data: object) -> None:
+    def restore(self, data: object, now: datetime) -> None:
         """Take what the state file kept, for the rooms that still read the same kind of source.
 
         Anything that cannot be read is left out, so a damaged file loses an opening rather than
-        stopping the heating.
+        stopping the heating. A moment stored by a clock that was ahead does not hold a reminder
+        back (issue #188): an opening's or a detected opening's start ahead of ``now`` counts as
+        now (``restored_start``), and the next reminder's time, further ahead than the longest
+        wait that can set it (``longest_wait``), is due at that bound (``restored_end``).
         """
         if not isinstance(data, Mapping):
             return
@@ -341,9 +344,12 @@ class WindowReminder:
             if start is None or due is None or isinstance(sent, bool) or not isinstance(sent, int):
                 continue
             text = raw.get("text")
+            name = f"room {room_id}"
             self.openings[room_id] = Opening(
-                start=start,
-                due=due,
+                start=restored_start(start, now, f"{name}: the start of the open window"),
+                due=restored_end(
+                    due, now, self.longest_wait(), f"{name}: the next window-open reminder"
+                ),
                 at_start=raw.get("at_start") is True,
                 sent=sent,
                 text=text if isinstance(text, str) else None,
@@ -357,7 +363,16 @@ class WindowReminder:
                 continue
             start = _datetime(raw.get("start"))
             if start is not None:
-                self.detected[room_id] = Detected(start, _number(raw.get("lowest")))
+                self.detected[room_id] = Detected(
+                    restored_start(start, now, f"room {room_id}: the detected open window"),
+                    _number(raw.get("lowest")),
+                )
+
+    def longest_wait(self) -> timedelta:
+        """The longest time ahead of now that a reminder from contacts can be due (issue #188):
+        ``delay`` after the opening's start, ``repeat_every`` after a reminder, ``SNOOZE`` after
+        "Remind me in 15 min"."""
+        return max(self.config.delay, self.config.repeat_every, SNOOZE)
 
     def started(self, now: datetime) -> None:
         """Home Assistant has finished starting, and every source has been read (W7, W9).

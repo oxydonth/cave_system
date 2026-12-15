@@ -189,9 +189,10 @@ Concept section 14.3 is the contract; in short, as built:
 - **C5, the compressor.** `min_run`, `min_off`, `max_starts_per_hour`. The last start and stop are
   stored; after a restart they count as just now when nothing was stored, the unit was
   unreachable, or it is found in another state than stored, and when they lie more than a minute
-  ahead (stored by a clock that was ahead; the start delay's start likewise). An override stored
-  to end more than `override_max` and a minute ahead ends at the start. Either is logged as a
-  warning.
+  ahead (stored by a clock that was ahead; the start delay's start and the starts of the last
+  hour that `max_starts_per_hour` counts likewise). An override stored to end more than
+  `override_max` and a minute ahead (a clock that was ahead, or an `override_max` lowered since)
+  is cut to end `override_max` from the start, as the heating's. Either is logged as a warning.
 - **C6, schedule and quiet hours.** Quiet hours set the fan to `silent` and the silent switch on,
   once; when they end, the fan returns to what it was (or `auto`) and the switch goes off, unless a
   person changed the fan meanwhile. A missing schedule counts as on, a missing quiet schedule as

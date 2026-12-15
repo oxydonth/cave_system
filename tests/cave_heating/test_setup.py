@@ -612,16 +612,17 @@ async def test_room_and_home_state_is_restored_after_a_restart(
     assert home.state("climate.cave_kitchen").attributes["reason"] == "away", "boost has ended"
 
 
-async def test_a_restored_moment_further_ahead_than_it_can_last_is_dropped(
+async def test_a_restored_moment_further_ahead_than_it_can_last_is_bounded(
     hass: HomeAssistant,
     home: FakeHome,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Issue #169: moments stored by a clock that was days ahead. The override and the boost
-    that would last days are dropped as ended, "nobody home since" in the future counts from
-    now; an override and a long boost that can be real are kept as they were."""
+    """Issues #169 and #188: moments stored by a clock that was days ahead. The override that
+    would last days is cut to ``override_max`` from now, the boost that began days ahead runs
+    its 30 minutes from now, "nobody home since" in the future counts from now; an override and
+    a long boost that can be real are kept as they were."""
     for trv in ("climate.a", "climate.b", "climate.c", "climate.d"):
         await home.thermostat(trv, target=21.0)
     home.set("device_tracker.phone", "not_home")
@@ -677,15 +678,21 @@ async def test_a_restored_moment_further_ahead_than_it_can_last_is_dropped(
         == (now + timedelta(hours=5)).isoformat()
     )
     assert reason("hall") == "boost", "a boost of three hours set by the service is kept"
-    assert reason("living_room") != "override"
-    assert reason("kitchen") != "boost"
+    assert reason("living_room") == "override", "cut, not dropped (the owner's decision)"
+    assert (
+        home.state("climate.cave_living_room").attributes["override_until"]
+        == (now + timedelta(hours=6)).isoformat()
+    ), "an override ahead by days ends override_max (6 hours) from now"
+    assert reason("kitchen") == "boost", "a boost that began ahead begins now"
     assert "room living_room: the end of the override" in caplog.text
     assert "room kitchen: the end of the boost" in caplog.text
     assert "since when nobody is home" in caplog.text
     assert home.state("binary_sensor.cave_home_occupied").state == "on"
-    await home.advance(freezer, 31 * MIN, step=MIN)
+    await home.advance(freezer, 29 * MIN, step=MIN)
+    assert reason("kitchen") == "boost"
+    await home.advance(freezer, 2 * MIN, step=MIN)
     assert home.state("binary_sensor.cave_home_occupied").state == "off", "the delay began now"
-    assert (reason("living_room"), reason("kitchen")) == ("away", "away")
+    assert reason("kitchen") == "away", "the boost ran its 30 minutes from the start"
 
 
 async def test_state_is_saved_and_survives_unload_and_setup(

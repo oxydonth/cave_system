@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
-from .logic import restored
+from .logic import restored, restored_start
 from .window_reminder import Button, Message
 
 TITLE: Final = "Mould risk"
@@ -348,11 +348,15 @@ class MouldGuard:
             },
         }
 
-    def restore(self, data: object) -> None:
+    def restore(self, data: object, now: datetime) -> None:
         """Take what the state file kept, for the rooms that still take part.
 
         Anything that cannot be read is left out, a value at a time, so a damaged file loses a
-        room's level rather than stopping the heating.
+        room's level rather than stopping the heating. The time of the last reading and since
+        when the level has been high are starts: one ahead of ``now`` was stored by a clock that
+        was ahead and counts as now (``restored_start``, issue #188), so that it neither keeps a
+        level held nor holds the notification and the protection back by as long as it is ahead.
+        The guard stores no end: its deadlines follow from these two starts.
         """
         if not isinstance(data, Mapping):
             return
@@ -372,8 +376,19 @@ class MouldGuard:
                 room.level = Level(raw["level"]) if raw.get("level") is not None else None
             except ValueError:
                 room.level = None
-            room.known_at = _datetime(raw.get("known_at"))
-            room.high_since = _datetime(raw.get("high_since")) if room.level is Level.HIGH else None
+            name = f"room {room_id}"
+            known_at = _datetime(raw.get("known_at"))
+            room.known_at = (
+                None
+                if known_at is None
+                else restored_start(known_at, now, f"{name}: the last humidity reading")
+            )
+            high_since = _datetime(raw.get("high_since")) if room.level is Level.HIGH else None
+            room.high_since = (
+                None
+                if high_since is None
+                else restored_start(high_since, now, f"{name}: since when the mould risk is high")
+            )
             room.alerted = raw.get("alerted") is True
             text = raw.get("text")
             room.text = text if isinstance(text, str) and room.alerted else None

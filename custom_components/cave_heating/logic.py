@@ -27,26 +27,53 @@ _LOGGER = logging.getLogger(__package__)
 RESTORED_TOLERANCE: Final = timedelta(minutes=1)
 
 
-def restored_moment(
-    moment: datetime | None, now: datetime, longest: timedelta, what: str
-) -> datetime | None:
-    """A moment read from the state file, or ``None`` when it lies further ahead of ``now`` than
-    ``longest``, the longest time that could have produced it (a boost's or an override's end:
-    its duration; a start: none), and ``RESTORED_TOLERANCE``. Such a moment was stored by a
-    clock that was ahead (a start before the time was synchronised) and is not used: an end is
-    dropped as if it had ended, a start counts from now. One warning names ``what`` (issue
-    #169)."""
-    if moment is None or moment <= now + longest + RESTORED_TOLERANCE:
-        return moment
+def _beyond(moment: datetime, now: datetime, longest: timedelta, what: str, instead: str) -> bool:
+    """Whether ``moment`` lies further ahead of ``now`` than ``longest`` and
+    ``RESTORED_TOLERANCE``; if so, one warning names ``what`` and what is done ``instead``."""
+    if moment <= now + longest + RESTORED_TOLERANCE:
+        return False
     _LOGGER.warning(
         "The state file holds %s for %s: %s ahead of now, more than the %s it can lie ahead; "
-        "it was stored by a clock that was ahead and is not used",
+        "it was stored by a clock that was ahead and %s",
         moment.isoformat(),
         what,
         moment - now,
         longest,
+        instead,
     )
+    return True
+
+
+def restored_moment(
+    moment: datetime | None, now: datetime, longest: timedelta, what: str
+) -> datetime | None:
+    """A moment read from the state file, or ``None`` when it lies further ahead of ``now`` than
+    ``longest``, the longest time that could have produced it, and ``RESTORED_TOLERANCE``. Such a
+    moment was stored by a clock that was ahead (a start before the time was synchronised) and is
+    not used. One warning names ``what`` (issue #169). For a mark of something done, such as the
+    week last summarised; a start counts as now (``restored_start``), an end is cut
+    (``restored_end``)."""
+    if moment is None or not _beyond(moment, now, longest, what, "is not used"):
+        return moment
     return None
+
+
+def restored_start(moment: datetime, now: datetime, what: str) -> datetime:
+    """A start read from the state file, or ``now`` when it lies ahead of now by more than
+    ``RESTORED_TOLERANCE``: a start that has not happened was stored by a clock that was ahead,
+    and counts from now (issues #169, #188). One warning names ``what``."""
+    return now if _beyond(moment, now, timedelta(0), what, "counts as now") else moment
+
+
+def restored_end(moment: datetime, now: datetime, longest: timedelta, what: str) -> datetime:
+    """An end read from the state file, cut to ``now + longest`` when it lies further ahead than
+    that and ``RESTORED_TOLERANCE``: ``longest`` is the longest time that could have produced it
+    (an override's ``override_max``, a boost's own duration, a reminder's longest wait), so an
+    end beyond it was stored by a clock that was ahead or under a bound since lowered, and ends
+    at the bound (issues #169, #188). One warning names ``what``."""
+    bound = now + longest
+    cut = _beyond(moment, now, longest, what, f"is cut to {bound.isoformat()}")
+    return bound if cut else moment
 
 
 class HomeMode(StrEnum):
@@ -677,10 +704,12 @@ def hand_to_dict(hand: HandAction | None) -> dict[str, Any] | None:
 def hand_from_dict(
     data: object, now: datetime, override_max: timedelta, what: str = "a room"
 ) -> HandAction | None:
-    """Read a stored boost or override; one that has ended or cannot be read is dropped, and so
-    is one that ends further ahead than it can last (``restored_moment``): an override
-    ``override_max``, a boost the time from its start to its end, which only a boost stored
-    before its start was kept lacks (issue #169)."""
+    """Read a stored boost or override; one that has ended or cannot be read is dropped. One that
+    ends further ahead than it can last is cut to the bound (``restored_end``, issues #169 and
+    #188): an override to ``override_max`` from now, the room's bound also when it was lowered
+    since; a boost to its own duration from now, the time from its start to its end, which only
+    a boost stored before its start was kept lacks. A boost that ends further ahead than its
+    duration began ahead of now, so this is its start counted as now (``restored_start``)."""
     if not isinstance(data, dict):
         return None
     try:
@@ -689,19 +718,15 @@ def hand_from_dict(
             return None
         if data["kind"] == "boost":
             since = _aware(data.get("since"))
-            if (
-                since is not None
-                and restored_moment(until, now, until - since, f"{what}: the end of the boost")
-                is None
-            ):
-                return None
+            if since is not None:
+                duration = until - since
+                until = restored_end(until, now, duration, f"{what}: the end of the boost")
+                since = until - duration
+                if until <= now:
+                    return None
             return Boost(temperature=float(data["temperature"]), until=until, since=since)
         if data["kind"] == "override":
-            if (
-                restored_moment(until, now, override_max, f"{what}: the end of the override")
-                is None
-            ):
-                return None
+            until = restored_end(until, now, override_max, f"{what}: the end of the override")
             target = data.get("target")
             preset = data.get("preset")
             return Override(
