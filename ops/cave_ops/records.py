@@ -58,7 +58,8 @@ def write_atomic(path: Path, data: bytes, mode: int = 0o644, writer: str = "") -
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(tmp, mode)
+            # On the open file, not by its name: the mode is that of the file just written.
+            os.fchmod(handle.fileno(), mode)
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)

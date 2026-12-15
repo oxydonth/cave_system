@@ -235,10 +235,13 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     return _alert(ctx, memory, finding, finding.headline, happened, False)
 
 
-def overdue_backup(ctx: Context, memory: alert.Memory, now: float, trusted: bool) -> str | None:
-    """What the alert says when no backup was made for two nights, or ``None`` (see the module):
-    in fixed words, with no path. ``trusted``: the memory can be written, so ``Memory.watching``
-    may keep the watch silent."""
+def overdue_backup(
+    ctx: Context, memory: alert.Memory, now: float, trusted: bool
+) -> tuple[str | None, float | None]:
+    """What the alert says when no backup was made for two nights, or ``None`` (see the module),
+    in fixed words with no path; and when the newest archive was written (``None``: none, or the
+    directory cannot be read). ``trusted``: the memory can be written, so ``Memory.watching`` may
+    keep the watch silent."""
     directory = _archives.backup_dir(ctx.env)
     unreadable = False
     try:
@@ -249,27 +252,28 @@ def overdue_backup(ctx: Context, memory: alert.Memory, now: float, trusted: bool
         newest, unreadable = None, True
     written = newest[1] if newest is not None else None
     if not trusted and written is None:
-        return None  # how long the watch has looked is not known: the archive's age alone decides
+        # How long the watch has looked is not known: the archive's age alone decides.
+        return None, written
     since = written if written is not None else float("-inf")
     if trusted and memory.watching is not None:
         since = max(since, memory.watching)
     if now - since <= BACKUP_MAX_AGE:
-        return None
+        return None, written
     if written is not None:
         hours = int((now - written) // 3600)
         return (
             f"The newest backup archive is {hours} hours old: no backup was made for two nights. "
             "The nightly backup did not run or did not finish, and said nothing that arrived."
-        )
+        ), written
     if unreadable:
         return (
             "cave watch cannot read the backup directory (CAVE_BACKUP_DIR), so it cannot see "
             "whether a backup was made in two nights."
-        )
+        ), written
     return (
         "There is no backup archive, and cave watch has looked for two nights: the nightly backup "
         "did not run or did not finish, and said nothing that arrived."
-    )
+    ), written
 
 
 BACKUP_REPEATS = (
@@ -281,11 +285,18 @@ BACKUP_REPEATS = (
 def _watch_backups(
     ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
 ) -> None:
-    """Alert once that no backup was made for two nights, and once when one is made again; the
-    memory is saved by the run's end, as for an incident."""
-    overdue = overdue_backup(ctx, memory, now, trusted=unwritable is None)
+    """Alert once that no backup was made for two nights, and once when one is made again: only
+    when an archive newer than the alert exists. A break that starts the measure afresh ends the
+    overdue state without an archive; the alert then stays open, silent, until one is written.
+    The memory is saved by the run's end, as for an incident."""
+    overdue, written = overdue_backup(ctx, memory, now, trusted=unwritable is None)
     if overdue is None:
-        if memory.backup_alerted is not None and unwritable is None:
+        made_since = (
+            memory.backup_alerted is not None
+            and written is not None
+            and written > memory.backup_alerted
+        )
+        if made_since and unwritable is None:
             sent = _send(
                 ctx, "a backup was made again", "A new backup archive was written.", health
             )

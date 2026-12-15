@@ -11,15 +11,16 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import stat
 import tarfile
 
 import pytest
 
-from cave_ops import alert
+from cave_ops import alert, records
 from cave_ops.commands import _archives, _server, _update_state, restore
 
-from .test_backup import archives, make_database
+from .test_backup import archives, make_database, new_host
 from .test_watch import START, headlines
 
 FIRST = "v2026.11.14.1"
@@ -693,3 +694,292 @@ def test_a_marker_naming_another_file_as_the_override_copy_is_not_used(server, c
     assert series is not None
     assert "override_backup is not the name of a copy of compose.override.yaml" in series["problem"]
     assert _server.restore_unconfirmed(ctx) is None
+
+
+# ------------------------------------------------------------------ the review's second round
+def test_a_break_after_the_alert_sends_no_all_clear_until_an_archive_is_written(
+    server, backups, receiver, watch
+):
+    """A break longer than six hours measures afresh, which ends the overdue state without any
+    archive: no "a backup was made again" then, only once a newer archive exists."""
+    make_archive(backups, START - 60 * HOUR)
+    every_five_hours(watch, 50)
+    watch(50 * 60 + 5)
+    assert headlines(receiver) == ["no backup for two nights"]
+
+    watch(57 * 60 + 10)  # after a break of seven hours
+    watch(57 * 60 + 15)
+    assert headlines(receiver) == ["no backup for two nights"]
+
+    newer = make_archive(backups, START + 57 * HOUR + 20 * 60)
+    newer.rename(backups / "cave-backup-20270117T110000Z.tar.gz")
+    watch(57 * 60 + 25)
+    assert headlines(receiver) == ["no backup for two nights", "a backup was made again"]
+
+
+def test_after_an_unhealthy_end_the_set_aside_state_is_to_be_kept(
+    server, run_cave, backups, notifications
+):
+    unhealthy_restore(server, run_cave, backups)
+
+    assert "remove it when all is well" not in notifications()[-1]
+    assert (
+        "from where `--undo` puts it back: keep it until the stack is healthy"
+        in (notifications()[-1])
+    )
+
+
+def test_after_a_healthy_end_the_set_aside_state_may_be_removed(
+    server, run_cave, backups, notifications
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+
+    assert run_cave("restore", str(archive)).code == 0
+
+    assert "; remove it when all is well." in notifications()[-1]
+    assert "--undo" not in notifications()[-1]
+
+
+def test_a_rejected_copy_with_no_start_does_not_offer_the_undo(
+    server, run_cave, backups, receiver, notifications
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    server.stack.fail["validate"] = 1
+
+    result = run_cave("restore", str(archive), "--no-start")
+
+    assert result.code == 1
+    assert "--undo" not in result.err + result.out
+    assert "Or restore another archive" in result.err
+    assert "undone" not in receiver.received[0].body
+    assert run_cave("restore", "--undo").code == 1  # and indeed there is none
+
+
+def test_a_rejected_copy_with_a_healthy_end_does_not_offer_the_undo(
+    server, run_cave, backups, notifications
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    server.stack.fail["validate"] = 1
+
+    result = run_cave("restore", str(archive))
+
+    assert result.code == 1
+    assert not marker(server).exists()
+    assert "--undo" not in notifications()[-1]
+
+
+def test_a_rejected_copy_with_an_unhealthy_end_offers_the_undo_that_works(
+    server, run_cave, backups, notifications
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    server.stack.fail["validate"] = 1
+    server.stack.unhealthy.add(FIRST)
+
+    assert run_cave("restore", str(archive), "--timeout", "10").code == 1
+
+    assert "`sudo ./cave restore --undo` puts the state from before" in notifications()[-1]
+    server.stack.unhealthy.discard(FIRST)
+    assert run_cave("restore", "--undo").code == 0
+
+
+def test_the_undo_refuses_when_the_set_aside_state_is_gone(server, run_cave, backups, state_tree):
+    unhealthy_restore(server, run_cave, backups)
+    [aside] = (server.data / ".cave/ops").glob("before-restore-*")
+    shutil.rmtree(aside)
+    before = state_tree(server.data)
+    ops = list(server.stack.ops)
+
+    result = run_cave("restore", "--undo")
+
+    assert result.code == 1
+    assert "is not complete in" in result.err
+    assert "so `--undo` cannot put it back" in result.err
+    assert state_tree(server.data) == before
+    assert server.stack.ops == ops, "nothing was stopped"
+    assert marker(server).exists()
+
+
+def test_the_undo_refuses_when_the_set_aside_state_lacks_an_entry(
+    server, run_cave, backups, state_tree
+):
+    unhealthy_restore(server, run_cave, backups)
+    [aside] = (server.data / ".cave/ops").glob("before-restore-*")
+    shutil.rmtree(aside / "zigbee2mqtt")
+    before = state_tree(server.data)
+
+    result = run_cave("restore", "--undo")
+
+    assert result.code == 1
+    assert "(missing: zigbee2mqtt)" in result.err
+    assert state_tree(server.data) == before
+
+
+def test_a_restore_onto_a_new_server_that_ends_not_healthy_offers_no_undo(
+    server, run_cave, backups, ctx, tmp_path, notifications, state_tree
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _, data = new_host(server, ctx, tmp_path)
+    server.stack.unhealthy.add(FIRST)
+
+    result = run_cave("restore", str(archive), "--data", str(data), "--timeout", "10")
+
+    assert result.code == 1
+    assert not (data / ".cave/ops/restore.json").exists()
+    assert "--undo" not in notifications()[-1]
+    restored = state_tree(data)
+    assert run_cave("restore", "--undo", "--data", str(data)).code == 1
+    assert state_tree(data) == restored
+
+
+def test_the_undo_of_an_owed_start_on_a_new_server_refuses_to_empty_the_state(
+    server, run_cave, backups, ctx, tmp_path, killed, state_tree
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _, data = new_host(server, ctx, tmp_path)
+
+    def cut(release):
+        del server.stack.before["up"]
+        raise killed
+
+    server.stack.before["up"] = cut
+    with pytest.raises(killed):
+        run_cave("restore", str(archive), "--data", str(data))
+    restored = state_tree(data)
+
+    result = run_cave("restore", "--undo", "--data", str(data))
+
+    assert result.code == 1
+    assert "had no state before it" in result.err
+    assert "`--undo` would leave an empty state" in result.err
+    assert state_tree(data) == restored
+
+
+def test_a_failed_new_restore_over_an_owed_start_keeps_that_restore_undoable(
+    server, run_cave, backups, killed, monkeypatch
+):
+    """The new restore changes nothing and starts the stack on the owed state; while that stack
+    is not healthy, the owed restore's marker moves on to "started" instead of going."""
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    after = server.data / "homeassistant/written-after-the-backup"
+    after.write_text("from before the restore\n")
+
+    def cut(release):
+        del server.stack.before["up"]
+        raise killed
+
+    server.stack.before["up"] = cut
+    with pytest.raises(killed):
+        run_cave("restore", str(archive))
+    server.stack.unhealthy.add(FIRST)
+
+    def disk_full(self, target, owners):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(restore._Archive, "extract", disk_full)
+    result = run_cave("restore", str(archive), "--timeout", "10")
+
+    assert result.code == 1
+    assert "started on the state of the restore before this one" in result.err
+    assert "`sudo ./cave restore --undo` puts the state from before that restore back" in (
+        result.err
+    )
+    assert json.loads(marker(server).read_text())["started"] is True
+    monkeypatch.undo()
+    server.stack.unhealthy.discard(FIRST)
+    assert run_cave("restore", "--undo").code == 0
+    assert after.exists()
+
+
+def test_a_repeat_with_an_archive_without_override_names_the_earlier_attempt_s(
+    server, run_cave, backups, killed, monkeypatch
+):
+    here = server.root / OVERRIDE
+    here.write_text("# the owner's\n")
+    assert run_cave("backup").code == 0
+    with_override = archives(backups)[-1]
+    here.unlink()
+    assert run_cave("backup").code == 0
+    without = archives(backups)[-1]
+    here.write_text("# the owner's\n")
+
+    real = restore.load_env
+    calls = []
+
+    def cut_after_the_override(path):
+        calls.append(path)
+        if len(calls) == 2:  # the second read: the restored .env, right after the override
+            raise killed
+        return real(path)
+
+    monkeypatch.setattr(restore, "load_env", cut_after_the_override)
+    with pytest.raises(killed):
+        run_cave("restore", str(with_override))
+    monkeypatch.undo()
+    assert json.loads(marker(server).read_text())["override_backup"]
+
+    result = run_cave("restore", str(without))
+
+    assert result.code == 0, result.err
+    assert "the one an earlier attempt of this restore put in place stays" in result.out
+    assert "the one here was left as it is" not in result.out
+
+
+def test_the_kept_override_copy_is_written_0600_whatever_the_original_s_mode(
+    server, run_cave, backups
+):
+    here = server.root / OVERRIDE
+    here.write_text("# from the backup\n")
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    here.write_text("# written after the backup\n")
+    here.chmod(0o755)
+
+    assert run_cave("restore", str(archive)).code == 0
+
+    [kept] = server.root.glob(f"{OVERRIDE}.before-restore-*")
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    assert kept.read_text() == "# written after the backup\n"
+
+
+def test_write_atomic_sets_the_mode_on_its_open_file(tmp_path, monkeypatch):
+    """The mode is set on the file just written, never by the temporary name: another file put
+    at that name meanwhile keeps its own mode."""
+    other = tmp_path / "other"
+    other.write_text("another file\n")
+    other.chmod(0o644)
+    target = tmp_path / "record.json"
+    real_fsync = os.fsync
+    swapped = []
+
+    def swap_at_the_first_fsync(fd):
+        real_fsync(fd)
+        if not swapped:
+            swapped.append(1)
+            temporary = target.with_name(f".{target.name}.tmp")
+            temporary.unlink()
+            temporary.symlink_to(other)
+
+    monkeypatch.setattr(records.os, "fsync", swap_at_the_first_fsync)
+    records.write_atomic(target, b"{}\n", 0o600)
+
+    assert stat.S_IMODE(other.stat().st_mode) == 0o644
+    assert other.read_text() == "another file\n"
+
+
+def test_write_atomic_gives_the_file_its_mode(tmp_path):
+    target = tmp_path / "record.json"
+    old = os.umask(0o077)
+    try:
+        records.write_atomic(target, b"{}\n", 0o644)
+    finally:
+        os.umask(old)
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    assert target.read_bytes() == b"{}\n"

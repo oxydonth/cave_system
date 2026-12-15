@@ -335,12 +335,20 @@ def restore_unconfirmed(ctx: Context) -> str | None:
 
 
 def mark_restore_started(ctx: Context) -> None:
-    """The stack of a restore whose start was owed has been started, but is not healthy: the
-    marker moves on to ``started``, so that ``--undo`` can still take the restore back. The marker
-    of an ``--undo`` (``undone``) goes instead: there is nothing left to undo."""
+    """The stack of a restore has been started (by the restore, or for its owed start): the marker
+    moves on to ``started``, so that ``--undo`` can still take the restore back until the stack is
+    healthy. The marker of an ``--undo`` (``undone``) goes instead, and so does that of a restore
+    with no state before it: there is nothing to undo."""
     marker = ops_dir(ctx) / RESTORE_MARKER
     series = read_restore_marker(marker)
-    if not series or series.get("undone") or series.get("problem"):
+    if (
+        not series
+        or series.get("undone")
+        or series.get("problem")
+        or not series.get("original_entries")
+    ):
+        # An undo has nothing left to undo; a restore with no state before it (a new server)
+        # neither: its undo would leave an empty state, so none is offered.
         marker.unlink(missing_ok=True)
         return
     series.pop("start_owed", None)

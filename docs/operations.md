@@ -66,7 +66,8 @@ Find the start of the message in the left column.
 | `Not updating to v…: the validator could not run (the validator could not read the file it was given …)` | The validator ran but could not open the staged copy of `heating.yaml` (it judged nothing). | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. If it is not healthy after a restore, `sudo ./cave restore --undo` still puts the state from before back ([Restoring a backup](#restoring-a-backup)). |
 | `Restored … The stack is not healthy: … sudo ./cave restore --undo puts the state from before the restore back` | The restore put the state in place and started the stack, but it was not healthy when the restore stopped waiting (15 minutes, `--timeout`). | Running, not healthy; the restore's marker stays, `cave status` shows `RESTORED`. Nothing refuses because of it. | Fix what the message names (`sudo -u cave ./cave status`), or put the state from before back with `sudo ./cave restore --undo`. Once the stack is healthy, the next `cave update` (the nightly run, or `sudo ./cave update --recover`) forgets the restore. |
-| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml` or `cooling.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or `sudo ./cave restore --undo`. |
+| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml` or `cooling.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
+| `cave restore --undo`: `… is not complete in …/before-restore-… (missing: …), so --undo cannot put it back` / `… had no state before it …: --undo would leave an empty state` | The set-aside state from before the restore was removed (in whole or in part), or there was none (a restore onto a new server or an empty directory). | Nothing was changed. | Restore another archive (`sudo ./cave restore <archive>`), or the same one again. |
 | `cave restore`: `… is neither a file nor a symbolic link, and the archive holds a compose.override.yaml to put in its place` | `/opt/cave/compose.override.yaml` is a directory or something else that cannot be kept as a copy. | Nothing was changed. | Move it away, then restore again. |
 | `cave restore`: `… is neither empty nor a cave state directory` | The chosen target holds something else. | Nothing was changed. | Check `--data` (or `CAVE_DATA` in `.env`); `--force` only if you mean it. |
 | `cave restore`: `refusing archive member …` | The archive breaks a rule (see [What an archive may contain](#restoring-a-backup)). | Nothing was stopped or changed. | Use another archive; a backup written by `cave backup` never breaks these rules. |
@@ -142,7 +143,8 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   minutes apart (the server was off) start the count afresh too, so a power cut is not reported
   for the hours it lasted while the stack is still starting.
 * `cave watch`, also at every run that is not skipped: once, at once, when **no backup was made
-  for two nights**, and once when one is made again. That is: the newest archive in
+  for two nights**, and once when an archive newer than that alert is written. That is: the
+  newest archive in
   `CAVE_BACKUP_DIR` was written more than 50 hours ago (the nightly backup runs at 02:30, up to ten
   minutes late, so two nights are 48 hours, 49 across a change from summer time, plus the
   difference between the two backups' durations), or there is none. A home without an archive
@@ -987,7 +989,7 @@ read them.
 
 | `.env` | Meaning |
 |---|---|
-| `CAVE_BACKUP_DIR` | Where the archives go. Created if missing. |
+| `CAVE_BACKUP_DIR` | Where the archives go: an absolute path (a `~` would be root's home for the backup and the service user's for `cave watch`). Created if missing. |
 | `CAVE_BACKUP_KEEP` | How many archives are kept (default 14); the oldest by the time they were written are deleted, never the one just written. |
 | `CAVE_BACKUP_COPY_TO` | Optional second directory, for example storage on the FRITZ!Box mounted at `/mnt/fritz`. Each archive is copied there, with the same number kept. It must exist and be mounted: it is never created, so that an unmounted share does not fill the local disk. |
 
@@ -1046,10 +1048,13 @@ place, the validator could only run against the state and `.env` from before (on
 are none), and with the release checked out before an interrupted update is put back; and a
 rejected copy leaves the rest of the home working, which a refused restore on a new server would
 not. It says so instead (`This release's validator REJECTS …`, with the validator's messages,
-exit status 1, the alert `restored copy rejected`), still starts the stack, which is then not
-healthy (concept section 4.5, "Healthy"), and keeps its marker, so that `sudo ./cave restore
---undo` puts the state from before back. Or fix the edited file and run `sudo -u cave ./cave
-apply`. A validator that cannot run (Docker) is named and changes nothing.
+exit status 1, the alert `restored copy rejected`) and still starts the stack, which is then not
+healthy (concept section 4.5, "Healthy"): the restore ends "not healthy" and keeps its marker, so
+that `sudo ./cave restore --undo` puts the state from before back, as below. Or fix the edited
+file and run `sudo -u cave ./cave apply`, or restore another archive. With `--no-start`, and in
+the rare case that the stack is healthy all the same, there is no marker and no undo: fix the
+file and apply, or restore another archive. A validator that cannot run (Docker) is named and
+changes nothing.
 
 **Where it restores to** is never taken from the archive: `--data DIR` if given, else `CAVE_DATA`
 of the existing `/opt/cave/.env`, else the default state directory (`/var/lib/cave` on a
@@ -1115,6 +1120,15 @@ fix what is wrong instead. Once the stack is healthy, the next `cave update` (th
 `sudo ./cave update --recover`) removes the marker and says so; from then on the restore is done,
 and `--undo` no longer applies. A new restore in the meantime is a new one; if it cannot unpack
 its archive, the marker of the restore before stays.
+
+`--undo` puts back what the restore moved aside, so the message keeps the `before-restore-*`
+directory while the undo is offered: keep it until the stack is healthy and the next `cave update`
+has forgotten the restore (only after a healthy end does it say to remove it when all is well).
+`--undo` refuses, before it changes anything, when that directory is gone or lacks an entry the
+state had before the restore, and when there was no state before (a restore onto a new server or
+an empty directory): it would leave an empty or a mixed state. Restore another archive, or the
+same one again, instead. A restore with no state before keeps no marker once it has started the
+stack, and offers no undo.
 
 * `--data DIR` restores into another state directory (`.env` is changed to name it).
 * `--timeout SECONDS`: how long the restore waits for the started stack to be healthy (default
