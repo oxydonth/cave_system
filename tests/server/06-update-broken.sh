@@ -29,7 +29,8 @@ DIGEST_ONLY=eclipse-mosquitto@sha256:d12c8f80dfc65b768bb9acecc7ef182b976f71fb681
 MARKER=/var/lib/cave/homeassistant/written-after-the-snapshot
 STORAGE=/var/lib/cave/homeassistant/.storage
 APPLIED=/var/lib/cave/homeassistant/cave/.applied/heating.yaml
-READ_BY_THE_CHECK="core.area_registry core.device_registry core.entity_registry core.config_entries"
+# The stored files that Home Assistant's check_config reads.
+READ_BY_THE_CHECK="${STORAGE}/core.area_registry ${STORAGE}/core.device_registry ${STORAGE}/core.entity_registry ${STORAGE}/core.config_entries"
 
 publish_release_3() {
   local tag
@@ -55,11 +56,6 @@ state_sum() {
   vm 'sudo sha256sum /var/lib/cave/homeassistant/.storage/core.config_entries'
 }
 
-# The checksums of the stored files that Home Assistant's check_config reads.
-read_by_the_check() {
-  vm "cd ${STORAGE} && sudo sha256sum ${READ_BY_THE_CHECK}"
-}
-
 the_refused_update() {
   vm 'cat ~/update-refused.log'
 }
@@ -77,7 +73,8 @@ stored[\"minor_version\"] -= 1
 with open(path, \"w\") as file:
     json.dump(stored, file, indent=2)
 print(\"minor version now\", stored[\"minor_version\"])' ${STORAGE}/core.area_registry"
-read_before=$(read_by_the_check)
+step "note the checksums of the stored files the check reads" \
+  vm "set -o pipefail; sudo sha256sum ${READ_BY_THE_CHECK} | tee ~/read-by-the-check.sha256"
 step "sudo ./cave update with the applied heating.yaml set aside, then put back" \
   vm "sudo mv ${APPLIED} ~/applied-heating.yaml
       (cd /opt/cave && sudo ./cave update > ~/update-refused.log 2>&1; echo \"exit status \$?\" >> ~/update-refused.log)
@@ -89,7 +86,7 @@ check "Home Assistant's check of release 3 ran first, on a copy of the state" \
 check "then the update refused: the applied heating.yaml does not exist" \
   contains "Not updating to $(recall tag3): ${APPLIED} does not exist\." the_refused_update
 check "the stored files the check reads are byte for byte as before (issue #168)" \
-  equals "${read_before}" read_by_the_check
+  vm 'sudo sha256sum --check ~/read-by-the-check.sha256'
 check "the copy the check ran on is gone" vm 'sudo test ! -e /var/lib/cave/.cave/ops/precheck'
 step "copy the helper that reports the point of the switch" vm_put "${SERVER_TESTS}/when.sh" when.sh
 step "pull an image of the broker's repository by its digest only" \
