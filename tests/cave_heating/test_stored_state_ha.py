@@ -140,6 +140,30 @@ async def test_the_probes_state_files_start_the_heating_with_the_part_reported(
     assert await refused(hass, hass_client, DOMAIN) == []
 
 
+async def test_every_part_that_cannot_be_read_is_named_in_the_one_notice(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One notice per integration, naming each part once, in the order they were first read,
+    also when a reload of the entry cannot read it again."""
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = state_file(
+        insights={"day_start": YEAR_1, "at": YEAR_1, "summarised": None, "tracks": {}}
+    )
+    losses = f"{DOMAIN}.link_losses"
+    hass_storage[losses] = {"version": 2, "minor_version": 1, "key": losses, "data": {}}
+    entry = await home.start(every_feature())
+    monkeypatch.setattr(Insights, "restore", raises)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reported(hass) == (
+        f"- {losses} (UnsupportedStorageVersionError)\n"
+        "- cave_heating.state: the insights (OverflowError)"
+    )
+
+
 def raises(*_args: Any, **_kwargs: Any) -> Any:
     raise RuntimeError("a part nothing foresaw")
 
