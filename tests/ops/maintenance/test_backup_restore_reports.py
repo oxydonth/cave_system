@@ -948,29 +948,23 @@ def test_the_kept_override_copy_is_written_0600_whatever_the_original_s_mode(
     assert kept.read_text() == "# written after the backup\n"
 
 
-def test_write_atomic_sets_the_mode_on_its_open_file(tmp_path, monkeypatch):
-    """The mode is set on the file just written, never by the temporary name: another file put
-    at that name meanwhile keeps its own mode."""
-    other = tmp_path / "other"
-    other.write_text("another file\n")
-    other.chmod(0o644)
+@pytest.mark.parametrize("umask", [0o022, 0o077])
+def test_write_atomic_sets_the_mode_on_its_open_file(tmp_path, monkeypatch, umask):
+    """The mode is set on the open file, whatever the umask: setting it by a name fails here."""
+
+    def by_name(*args, **kwargs):
+        raise AssertionError("the mode is set by a name")
+
+    monkeypatch.setattr(os, "chmod", by_name)
     target = tmp_path / "record.json"
-    real_fsync = os.fsync
-    swapped = []
+    old = os.umask(umask)
+    try:
+        records.write_atomic(target, b"{}\n", 0o640)
+    finally:
+        os.umask(old)
 
-    def swap_at_the_first_fsync(fd):
-        real_fsync(fd)
-        if not swapped:
-            swapped.append(1)
-            temporary = target.with_name(f".{target.name}.tmp")
-            temporary.unlink()
-            temporary.symlink_to(other)
-
-    monkeypatch.setattr(records.os, "fsync", swap_at_the_first_fsync)
-    records.write_atomic(target, b"{}\n", 0o600)
-
-    assert stat.S_IMODE(other.stat().st_mode) == 0o644
-    assert other.read_text() == "another file\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert target.read_bytes() == b"{}\n"
 
 
 def test_write_atomic_gives_the_file_its_mode(tmp_path):
