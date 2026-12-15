@@ -9,7 +9,9 @@ environment names, ``device_options`` among them. Zigbee2MQTT then fails to reac
 and stops, which does not matter here: the file is written before it tries.
 
 They need Docker and pull the image, so they run in the pipeline and are skipped where Docker is
-missing, as on the development machine.
+missing. No bind mount: the configuration is copied into the container and back, as
+``wmbus_rig.py`` does, which works with every Docker, also one in a virtual machine that does not
+share pytest's temporary directory (colima on a Mac, whose container would see an empty directory).
 """
 
 from __future__ import annotations
@@ -93,18 +95,35 @@ def _configuration() -> dict[str, Any]:
 
 
 def _start(data: Path) -> None:
-    """Start Zigbee2MQTT once on ``data`` with compose.yaml's image and environment."""
+    """Start Zigbee2MQTT once on a copy of ``data`` with compose.yaml's image and environment, and
+    copy the configuration it leaves back into ``data``."""
     image, environment = _service()
     name = f"cave-z2m-settings-{uuid.uuid4().hex[:8]}"
-    command = ["docker", "run", "--rm", "--name", name, "--network", "none"]
-    command += ["-v", f"{data}:/app/data"]
+    command = ["docker", "create", "--name", name, "--network", "none"]
     for key, value in {**environment, "Z2M_ONBOARD_NO_SERVER": "1"}.items():
         command += ["-e", f"{key}={value}"]
     command.append(image)
+    subprocess.run(command, capture_output=True, timeout=TIMEOUT, check=True)
     try:
-        subprocess.run(command, capture_output=True, timeout=TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        subprocess.run(["docker", "cp", f"{data}/.", f"{name}:/app/data"], check=True, timeout=60)
+        try:
+            subprocess.run(
+                ["docker", "start", "--attach", name],
+                capture_output=True,
+                timeout=TIMEOUT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "stop", name], capture_output=True, check=False)
+        subprocess.run(
+            ["docker", "cp", f"{name}:/app/data/configuration.yaml", str(data)],
+            check=True,
+            timeout=60,
+        )
+    finally:
+        subprocess.run(
+            ["docker", "rm", "--force", "--volumes", name], capture_output=True, check=False
+        )
 
 
 def _read(path: Path) -> dict[str, Any]:
