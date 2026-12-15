@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from custom_components.cave_costs.schema import ConfigError, load_file, parse
 from custom_components.cave_costs.validate import main
@@ -444,3 +445,34 @@ def test_an_outdoor_temperature_entity_is_an_entity_id_of_a_number() -> None:
             + (f'"{wrong}"' if isinstance(wrong, str) else str(wrong))
             + "."
         ]
+
+
+def test_the_applied_copy_takes_each_room_s_follows_away_from_the_applied_heating_yaml(
+    tmp_path: Path,
+) -> None:
+    """The days-away calculator (concept section 15.7) reads ``follows_away`` (section 5.1) of
+    the applied heating.yaml: ``false`` is kept, anything else is the default ``true``, as the
+    heating's own validator allows nothing else."""
+    from custom_components.cave_costs.const import APPLIED_FILE_PARTS, HEATING_APPLIED_PARTS
+    from custom_components.cave_costs.runtime import read_applied
+
+    heating = {
+        "version": 1,
+        "rooms": [
+            {"id": "living_room", "name": "Wohnzimmer"},
+            {"id": "bedroom", "name": "Schlafzimmer", "follows_away": False},
+            {"id": "bathroom", "name": "Bad", "follows_away": True},
+        ],
+    }
+    for parts, data in ((HEATING_APPLIED_PARTS, heating), (APPLIED_FILE_PARTS, config_data())):
+        path = tmp_path.joinpath(*parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    result = read_applied(tmp_path)
+    assert result.errors == ()
+    assert result.config is not None
+    assert {room.id: room.follows_away for room in result.config.rooms} == {
+        "living_room": True,
+        "bedroom": False,
+        "bathroom": True,
+    }

@@ -21,7 +21,14 @@ from tests.tools.parts import (
     rooms_view,
     tabs,
 )
-from tools.render_dashboard import build_dashboard, load_cooling, load_garage, load_home, parse_home
+from tools.render_dashboard import (
+    DashboardError,
+    build_dashboard,
+    load_cooling,
+    load_garage,
+    load_home,
+    parse_home,
+)
 
 GOLDEN = Path(__file__).parent / "golden"
 HOMES = ["no_rooms", "one_room", "all_optional", "demo_home", "costs", "preheat", "insights"]
@@ -216,8 +223,52 @@ def test_the_confirmations_say_what_happens() -> None:
     cards = {card.get("name"): card for card in _actions(_dashboard("demo_home"))}
     leaving = cards["Leaving now"]["tap_action"]["confirmation"]["text"]
     back = cards["Back home"]["tap_action"]["confirmation"]["text"]
-    assert leaving.startswith("Set the home to away?")
+    assert leaving == (
+        "Set the home to away? Every room heats to the away temperature until you choose Back home."
+    )
     assert back.startswith("Set the home to auto?")
+
+
+def _leaving(*follows_away: bool | None) -> str:
+    """What Leaving now asks in a home of rooms named A, B, ... with these ``follows_away``
+    (``None``: the key left out)."""
+    rooms = [
+        {"id": f"room_{index}", "name": chr(ord("A") + index), "trvs": [{"entity": "climate.x"}]}
+        | ({} if value is None else {"follows_away": value})
+        for index, value in enumerate(follows_away)
+    ]
+    cards = {
+        card.get("name"): card
+        for card in _actions(build_dashboard(parse_home({"version": 1, "rooms": rooms})))
+    }
+    text: str = cards["Leaving now"]["tap_action"]["confirmation"]["text"]
+    return text
+
+
+def test_leaving_names_the_rooms_that_keep_their_schedule_while_away() -> None:
+    """A room with ``follows_away: false`` is not set back (concept section 5.3, row 5), so the
+    question does not say that every room is; without such a room it is as before."""
+    every = (
+        "Set the home to away? Every room heats to the away temperature until you choose Back home."
+    )
+    assert _leaving(None, True) == every
+    assert _leaving(None, False) == (
+        "Set the home to away? Every room but B heats to the away temperature until you choose "
+        "Back home; B keeps its schedule."
+    )
+    assert _leaving(False, True, False, False) == (
+        "Set the home to away? Every room but A, C and D heats to the away temperature until you "
+        "choose Back home; A, C and D keep their schedule."
+    )
+    assert _leaving(False, False) == (
+        "Set the home to away? A and B keep their schedule: no room heats to the away temperature."
+    )
+
+
+def test_follows_away_must_be_true_or_false() -> None:
+    room = {"id": "guest", "name": "Guest", "trvs": [{"entity": "climate.x"}], "follows_away": 0}
+    with pytest.raises(DashboardError, match="room guest, follows_away: expected true or false"):
+        parse_home({"version": 1, "rooms": [room]})
 
 
 @pytest.mark.parametrize("home", HOMES)

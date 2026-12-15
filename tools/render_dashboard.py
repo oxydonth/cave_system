@@ -216,6 +216,9 @@ class Room:
     mould_guarded: bool = False
     """Whether the room has ``sensor.cave_<room>_mould_risk``: the mould guard is configured, the
     room is not left out, and it has a temperature and a humidity sensor (M1)."""
+    follows_away: bool = True
+    """The room's ``follows_away`` (concept section 5.1): ``False`` keeps it on its schedule
+    while the home is away."""
 
     @property
     def window_sources(self) -> bool:
@@ -307,6 +310,7 @@ def _parse_room(raw: Any, index: int) -> Room:
         window_detection=_entity_list(raw.get("window_detection"), f"{where}, window_detection"),
         preheat=_optional_bool(raw.get("preheat"), f"{where}, preheat"),
         mould=_optional_bool(raw.get("mould"), f"{where}, mould"),
+        follows_away=_optional_bool(raw.get("follows_away"), f"{where}, follows_away") is not False,
     )
 
 
@@ -1007,14 +1011,40 @@ def _warm_up_row(room: Room) -> Card:
     }
 
 
-def _actions_section() -> dict[str, Any]:
+def _names(names: Sequence[str]) -> str:
+    """``A``, ``A and B``, ``A, B and C``."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def leaving_confirmation(rooms: Sequence[Room]) -> str:
+    """What Leaving now asks: a room with ``follows_away: false`` keeps its schedule while the
+    home is away (concept section 5.3, row 5), and the question names it."""
+    kept = [room.name for room in rooms if not room.follows_away]
+    if not kept:
+        return LEAVING_CONFIRMATION
+    keeps = "keeps its schedule" if len(kept) == 1 else "keep their schedule"
+    if len(kept) == len(rooms):
+        return (
+            f"Set the home to away? {_names(kept)} {keeps}: no room heats to the away temperature."
+        )
+    return (
+        f"Set the home to away? Every room but {_names(kept)} heats to the away temperature until "
+        f"you choose Back home; {_names(kept)} {keeps}."
+    )
+
+
+def _actions_section(home: Home) -> dict[str, Any]:
     """Leaving now and Back home, each with a confirmation. The warm-up buttons are on each
     room's page only (the owner's decision of 9 December 2026: on the rooms view a list of every
     room's buttons was long on a phone)."""
     cards: list[Card] = [
         {"type": "heading", "heading": "Quick actions", "icon": "mdi:gesture-tap"},
         _home_mode_action(
-            "Leaving now", "mdi:home-export-outline", "auto", "away", LEAVING_CONFIRMATION
+            "Leaving now",
+            "mdi:home-export-outline",
+            "auto",
+            "away",
+            leaving_confirmation(home.rooms),
         ),
         _home_mode_action(
             "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
@@ -2470,7 +2500,7 @@ def build_dashboard(
                 "type": "sections",
                 "sections": [
                     _overview_section(home),
-                    _actions_section(),
+                    _actions_section(home),
                     _home_section(home),
                     *_mould_sections(home),
                     *([_garage_section(garage)] if garage is not None else []),

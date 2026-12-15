@@ -373,7 +373,11 @@ def calculate(
     begins = day_start(start, tz)
     ends = day_start(end + timedelta(days=1), tz)
 
-    chosen: list[tuple[Chain, Mapping[int, Hour], list[estimate.Interval], estimate.Fit]] = []
+    chosen: list[tuple[Chain, Mapping[int, Hour], list[estimate.Interval], estimate.Fit, bool]] = []
+    # A room with follows_away: false keeps its schedule while the home is away (concept section
+    # 5.3, row 5): days away change nothing in it.
+    kept = question.change == AWAY_DAYS
+    still_rooms: list[str] = []
     for room in rooms:
         radiators = [chains[r] for r in model.room_radiators(config, room.id) if r in chains]
         if not radiators:
@@ -401,25 +405,33 @@ def calculate(
                 continue
             found_fit = estimate.fit(fitted)
             assert found_fit is not None  # noqa: S101  (fitted is not empty)
-            chosen.append((radiator_chain, records, fitted, found_fit))
+            still = kept and not room.follows_away
+            if still and room.name not in still_rooms:
+                still_rooms.append(room.name)
+            chosen.append((radiator_chain, records, fitted, found_fit, still))
     if not chosen and not answer.missing:
         answer.missing.extend(answer.excluded or ["no radiator in the chosen rooms has readings"])
     if answer.missing:
         return answer
 
-    rated = all(f.rated is not None for _, _, _, f in chosen)
+    rated = all(f.rated is not None for _, _, _, f, _ in chosen)
     answer.basis = "rated" if rated else "raw"
     total = low = high = read = base_all = changed_all = 0.0
     real = seen = 0.0
     parts: list[tuple[float, float, dict[date, float]]] = []
-    for radiator_chain, records, fitted, found_fit in chosen:
+    for radiator_chain, records, fitted, found_fit, still in chosen:
         factor_and_spread = found_fit.factor(rated)
         assert factor_and_spread is not None  # noqa: S101  (rated checked above)
         factor, spread = factor_and_spread
         keys = _hour_keys(fitted)
-        base, changed = _changed(question, records, keys, tz)
+        if still:
+            base = changed = sum(_hour_degree_hours(records[k], {}) for k in keys if k in records)
+            by_day: dict[date, float] = {}
+        else:
+            base, changed = _changed(question, records, keys, tz)
+            by_day = _changes_by_day(question, records, keys, tz)
         difference = changed - base
-        parts.append((factor, spread, _changes_by_day(question, records, keys, tz)))
+        parts.append((factor, spread, by_day))
         units = factor * difference
         bounds = sorted(((factor - spread) * difference, (factor + spread) * difference))
         units_read = sum(float((i.rated if rated else i.raw) or 0) for i in fitted)
@@ -452,9 +464,15 @@ def calculate(
         answer.percent = _round(total / read * 100, 1)
         answer.percent_range = (_round(low / read * 100, 1), _round(high / read * 100, 1))
     _price(config, answer, rated, rough, parts)
+    answer.caveats.extend(
+        f"{name} keeps its schedule while the home is away (follows_away: false in heating.yaml), "
+        "so days away change nothing in it."
+        for name in still_rooms
+    )
     if seen and real < seen:
         answer.caveats.append(CAVEAT_OUTDOOR)
-    answer.caveats.append(CAVEAT_SETBACK if _is_setback(question) else CAVEAT_WALLS)
+    setback = _is_setback(question) and not all(still for *_, still in chosen)
+    answer.caveats.append(CAVEAT_SETBACK if setback else CAVEAT_WALLS)
     answer.caveats.extend(CAVEATS_ALWAYS)
     return answer
 

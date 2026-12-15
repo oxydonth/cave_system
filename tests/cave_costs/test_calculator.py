@@ -3,6 +3,7 @@ model with a known truth (work package 28)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 from functools import cache
@@ -16,6 +17,7 @@ from custom_components.cave_costs import calculator as calc
 from custom_components.cave_costs import counters, estimate, model
 from custom_components.cave_costs.calculator import Question
 from custom_components.cave_costs.ledger import Ledger
+from custom_components.cave_costs.schema import with_follows_away
 
 from .seasons import OFFSET, ROOM, TZ, Run, config, count, monthly, read, table_outdoor, winter
 
@@ -143,6 +145,36 @@ def test_away_for_days_saves_in_proportion_to_the_days() -> None:
     assert two.units is not None
     assert one.units < 0
     assert two.units == pytest.approx(2 * one.units, abs=0.02)
+
+
+def test_days_away_change_nothing_in_a_room_that_keeps_its_schedule_while_away() -> None:
+    """A room with ``follows_away: false`` (concept section 5.3, row 5) is never at the away
+    temperature, so days away change nothing in it, and the answer says why; the other
+    changes are answered as for any room."""
+    run = read(ordinary())
+    heating = {"rooms": [{"id": ROOM, "follows_away": False}]}
+    kept = replace(run, config=with_follows_away(run.config, heating))
+    assert kept.config.rooms[0].follows_away is False
+    answer = ask(kept, calc.AWAY_DAYS, 7)
+    assert answer.answered, answer.missing
+    assert (answer.units, answer.units_range, answer.percent) == (0, (0, 0), 0)
+    assert answer.degree_hours == answer.degree_hours_changed
+    assert answer.caveats[0] == (
+        "Wohnzimmer keeps its schedule while the home is away (follows_away: false in "
+        "heating.yaml), so days away change nothing in it."
+    )
+    assert calc.CAVEAT_SETBACK not in answer.caveats
+    assert (
+        ask(run, calc.AWAY_DAYS, 7).units
+        == ask(
+            replace(run, config=with_follows_away(run.config, {"rooms": [{"id": ROOM}]})),
+            calc.AWAY_DAYS,
+            7,
+        ).units
+    ), "without the key, as before"
+    eco = ask(kept, calc.ECO_TEMPERATURE, -2)
+    assert eco.units == ask(run, calc.ECO_TEMPERATURE, -2).units
+    assert not any("follows_away" in caveat for caveat in eco.caveats)
 
 
 def test_it_answers_with_the_true_saving_of_a_cooler_comfort_within_its_model() -> None:
