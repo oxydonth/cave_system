@@ -47,9 +47,11 @@ snapshot is taken.
 
 ``cave check`` runs Home Assistant's ``check_config`` on such a copy as well, never on the live
 ``/config``: before ``up``, the checked-out release's Home Assistant may be newer than the one that
-wrote the stored files. Its stand-in is ``CAVE_DATA/.cave/check`` (``check_dir``), made while the
-command holds the lock, removed when the check is over, and a record of the commands
-(``_server.NOT_STATE``) like ``.cave/ops``. ``cave check`` may run as the service user, which
+wrote the stored files. Its stand-in (``check_dir``) is root's ``CAVE_DATA/.cave/ops/check`` when
+root runs it, and ``CAVE_DATA/.cave/check``, a record of the commands (``_server.NOT_STATE``) like
+``.cave/ops``, when the service user does; it is made while the command holds the lock and removed
+when the check is over. The service user's copy keeps read, write and search on every directory
+for that user, so that it can always remove it. ``cave check`` may run as the service user, which
 cannot read what root's containers keep to themselves (Home Assistant's ``.storage/auth``, for
 example): it leaves out what it may not open and names it, where the update, which runs as root
 and must copy everything, fails.
@@ -67,6 +69,7 @@ from pathlib import Path
 
 from .. import nofollow
 from ..context import Context
+from ..errors import CaveError
 from . import _server
 
 PRECHECK_DIR = "precheck"
@@ -110,8 +113,25 @@ def precheck_dir(ctx: Context) -> Path:
 
 
 def check_dir(ctx: Context) -> Path:
-    """``CAVE_DATA/.cave/check``: the stand-in state directory of ``cave check``."""
+    """The stand-in state directory of ``cave check``: as root ``CAVE_DATA/.cave/ops/check``, in
+    root's own ``.cave/ops`` as the update's (the caller makes sure of it with
+    ``_server.require_own_ops``), and as any other user ``CAVE_DATA/.cave/check``, in ``.cave``,
+    which is the service user's. So a copy that root left behind never stands in the way of the
+    service user's next check."""
+    if _server.is_root():
+        return _server.ops_dir(ctx) / _server.CHECK_DIR
     return _server.cave_dir(ctx) / _server.CHECK_DIR
+
+
+def removed_by(folder: Path, for_check: bool) -> str:
+    """What removes the stand-in ``folder`` when this run could not, for a message."""
+    if not for_check:
+        return "The next update removes it."
+    if _server.is_root():
+        return "The next `sudo ./cave check` or update removes it."
+    return (
+        f"The next `cave check` as this user removes it; if it cannot, `sudo rm -r {folder}` does."
+    )
 
 
 @contextmanager
@@ -124,12 +144,19 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
     0700. A failure to copy raises ``OSError`` (``nofollow.NotRegularFile`` when
     ``CAVE_DATA/homeassistant`` is a link or not a directory) after the partial copy is removed;
     with ``for_check``, an entry this user may not open is left out instead. The entries left
-    out, but for those ``left_out`` names, are named. A failure to remove the copy afterwards is
-    a warning: the next run of the same command removes it.
+    out, but for those ``left_out`` names, are named. A stand-in left behind that cannot be
+    removed is a ``CaveError`` that names the command which removes it; a failure to remove the
+    copy afterwards is a warning that says what removes it (``removed_by``).
     """
     folder = check_dir(ctx) if for_check else precheck_dir(ctx)
     unreadable: list[str] | None = [] if for_check else None
-    _server.remove(folder)
+    try:
+        _server.remove(folder)
+    except OSError as error:
+        raise CaveError(
+            f"{folder} is left from an earlier configuration check and cannot be removed "
+            f"({error}). {removed_by(folder, for_check)} Nothing was changed."
+        ) from error
     try:
         _server.require_own_directory(folder, create=0o700)
         skipped = copy_config(
@@ -157,7 +184,7 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
         except OSError as error:
             ctx.warn(
                 f"The copy of the state that the configuration check ran on could not be removed: "
-                f"{error}. The next {'`cave check`' if for_check else 'update'} removes it."
+                f"{error}. {removed_by(folder, for_check)}"
             )
 
 
@@ -309,7 +336,14 @@ def _write_all(fd: int, data: bytes) -> None:
 
 
 def _finish(directory: Path, info: os.stat_result) -> None:
+    """The live directory's owner (as root), mode and times for its copy. Another user keeps
+    read, write and search for itself (``0o700`` added), or it could not remove what it copied
+    into a directory without them (``cave check`` as the service user); the check reads the copy
+    as root, so the mode changes nothing it sees."""
+    mode = stat.S_IMODE(info.st_mode)
     if _server.is_root():
         os.chown(directory, info.st_uid, info.st_gid)
-    os.chmod(directory, stat.S_IMODE(info.st_mode))
+    else:
+        mode |= 0o700
+    os.chmod(directory, mode)
     os.utime(directory, ns=(info.st_atime_ns, info.st_mtime_ns))

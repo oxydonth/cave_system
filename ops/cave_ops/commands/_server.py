@@ -383,8 +383,9 @@ def give_to_checkout_owner(ctx: Context, path: Path) -> None:
 
 # ---------------------------------------------------------------------------- files with owners
 CHECK_DIR = "check"
-"""``CAVE_DATA/.cave/check``: the copy of the state that ``cave check`` runs Home Assistant's
-configuration check on (``_update_precheck.check_dir``), there only while the check runs."""
+"""The copy of the state that ``cave check`` runs Home Assistant's configuration check on
+(``_update_precheck.check_dir``), there only while the check runs: ``CAVE_DATA/.cave/check`` for
+the service user, a record of its own here, and ``CAVE_DATA/.cave/ops/check`` for root."""
 NOT_STATE = (
     "lock",
     OPS_DIR,

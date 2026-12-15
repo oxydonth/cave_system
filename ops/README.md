@@ -152,8 +152,10 @@ gets as `CAVE_DATA` instead of the live one, which it might write to; removed wh
 over. `copy_config` reads the state through open directories and copies regular files only, up
 to the size each had when it was opened, as the backup does, without recursion, and names what it
 leaves out, quoted and at most `SHOWN` names; `config_copy(ctx, for_check=True)` is the same for
-`cave check`, in `CAVE_DATA/.cave/check` (`check_dir`, a record of `_server.NOT_STATE`), and leaves
-out what the service user may not read, naming it, where the update fails). Their working files live in `CAVE_DATA/.cave/ops/`,
+`cave check`, in `check_dir(ctx)`: root's own `CAVE_DATA/.cave/ops/check` as root, and as the
+service user `CAVE_DATA/.cave/check`, a record of `_server.NOT_STATE`, whose directories keep
+read, write and search for that user so that it can always remove them; it leaves out what the
+service user may not read, naming it, where the update fails). Their working files live in `CAVE_DATA/.cave/ops/`,
 which neither a snapshot nor a backup contains, and neither contains the lock, `stopped.json`,
 `watch.json`, `dashboard.json`, the button's directories, `CAVE_DATA/.cave/update/`, nor `cave check`'s copy, `CAVE_DATA/.cave/check`. Every other entry of
 `CAVE_DATA`, including the rest of `CAVE_DATA/.cave/`, is in both. docs/operations.md

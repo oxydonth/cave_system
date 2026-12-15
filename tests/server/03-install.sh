@@ -104,6 +104,16 @@ check "apply recorded the dashboard it made, so nothing is owed: release 1, the 
   equals "cave $(head_commit) same" dashboard_record
 check "a second bootstrap changes nothing and leaves the stack healthy" \
   contains '^Stack healthy\.$' cave bootstrap
+# `cave check` as the service user once Home Assistant has run and keeps files in .storage that
+# only root may read: it passes on its copy, names what it left out, and removes the copy.
+check_after_home_assistant_ran() {
+  vm 'cd /opt/cave && out=$(sudo -u cave ./cave check 2>&1); status=$?; printf "%s\n" "$out"
+      echo "exit status ${status}"; sudo ls -A /var/lib/cave/.cave
+      [ "${status}" -eq 0 ] && printf "%s\n" "$out" | grep -q "as this user may not read them" &&
+        ! sudo test -e /var/lib/cave/.cave/check'
+}
+check "cave check as the service user after the first start: passes, names root's files, its copy gone" \
+  check_after_home_assistant_ran
 check "cave status exits 0: healthy, the starter release, heating.yaml applied" exits 0 cave status
 check "cave status: heating.yaml applied, no changes since" \
   contains '^heating\.yaml: +applied, no changes since$' cave status

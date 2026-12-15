@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from cave_ops import lock
+from cave_ops.commands import _server
 
 CHECK = ("docker", "compose", "run")
 
@@ -167,4 +168,133 @@ def test_the_check_refuses_while_another_command_holds_the_lock(
     assert result.code == 1
     assert "`cave apply`" in result.err
     assert not fake_runner.ran(*CHECK)
+    assert not copy_dir(ctx).exists()
+
+
+def test_a_directory_this_user_may_not_open_is_left_out_and_named(
+    initialised, ctx, run_cave, fake_runner
+):
+    if os.geteuid() == 0:
+        pytest.skip("root opens a directory of mode 000")
+    storage = ctx.paths.ha_config / ".storage"
+    storage.mkdir(exist_ok=True)
+    (storage / "core.config_entries").write_text("{}\n")
+    private = ctx.paths.ha_config / "private"
+    private.mkdir()
+    (private / "inside").write_text("root's alone\n")
+    private.chmod(0)
+    copied: list[bool] = []
+    on_check(
+        fake_runner,
+        effect=lambda stand_in: copied.append(
+            os.path.lexists(stand_in / "homeassistant/private")
+            or not (stand_in / "homeassistant/.storage/core.config_entries").is_file()
+        ),
+    )
+    try:
+        result = run_cave("check")
+    finally:
+        private.chmod(0o700)
+
+    assert result.code == 0, result.err
+    assert copied == [False]
+    assert "as this user may not read them (`sudo ./cave check` copies them too): 'private'." in (
+        result.out
+    )
+
+
+def test_a_live_directory_without_write_permission_is_copied_so_that_the_copy_can_be_removed(
+    initialised, ctx, run_cave, fake_runner
+):
+    """As the service user the copy's directories keep read, write and search for it, whatever
+    the live ones allow; the check, as root in its container, reads the same."""
+    if os.geteuid() == 0:
+        pytest.skip("root removes from a directory of mode 0555")
+    read_only = ctx.paths.ha_config / "read-only"
+    read_only.mkdir()
+    (read_only / "file.yaml").write_text("a: 1\n")
+    read_only.chmod(0o555)
+    modes: list[int] = []
+    on_check(
+        fake_runner,
+        effect=lambda stand_in: modes.append(
+            stat.S_IMODE((stand_in / "homeassistant/read-only").stat().st_mode)
+        ),
+    )
+    try:
+        result = run_cave("check")
+    finally:
+        read_only.chmod(0o755)
+
+    assert result.code == 0, result.err
+    assert modes == [0o755]
+    assert "could not be removed" not in result.err
+    assert not copy_dir(ctx).exists()
+
+
+def make_unremovable(top: Path) -> Path:
+    """A tree at ``top`` that this user cannot remove: a file in a directory without write
+    permission, as a copy written by another user leaves it. Returns that directory."""
+    locked = top / "homeassistant/locked"
+    locked.mkdir(parents=True)
+    (locked / "file").write_text("left behind\n")
+    locked.chmod(0o500)
+    return locked
+
+
+def test_a_left_over_copy_this_user_cannot_remove_names_the_command_that_does(
+    initialised, ctx, run_cave, fake_runner
+):
+    if os.geteuid() == 0:
+        pytest.skip("root removes anything")
+    locked = make_unremovable(copy_dir(ctx))
+    try:
+        result = run_cave("check")
+    finally:
+        locked.chmod(0o700)
+
+    assert result.code == 1
+    assert f"{copy_dir(ctx)} is left from an earlier configuration check" in result.err
+    assert f"`sudo rm -r {copy_dir(ctx)}` does" in result.err
+    assert not fake_runner.ran(*CHECK)
+
+
+def test_a_copy_left_by_root_does_not_stand_in_the_way_of_the_service_user(
+    initialised, ctx, run_cave, fake_runner
+):
+    if os.geteuid() == 0:
+        pytest.skip("the test plays the service user")
+    locked = make_unremovable(ctx.paths.data / ".cave/ops/check")
+    on_check(fake_runner)
+    try:
+        result = run_cave("check")
+    finally:
+        locked.chmod(0o700)
+
+    assert result.code == 0, result.err
+    (call,) = fake_runner.matching(*CHECK)
+    assert call.env["CAVE_DATA"] == str(copy_dir(ctx))
+    assert not copy_dir(ctx).exists()
+
+
+def test_root_makes_its_copy_in_its_own_ops_directory(
+    initialised, ctx, run_cave, fake_runner, monkeypatch
+):
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    leftover = ctx.paths.data / ".cave/ops/check/homeassistant/stale.yaml"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("from a check that was killed\n")
+    seen: list[bool] = []
+    on_check(
+        fake_runner,
+        effect=lambda stand_in: seen.append((stand_in / "homeassistant/stale.yaml").exists()),
+    )
+
+    result = run_cave("check")
+
+    assert result.code == 0, result.err
+    (call,) = fake_runner.matching(*CHECK)
+    assert call.env["CAVE_DATA"] == str(ctx.paths.data / ".cave/ops/check")
+    assert seen == [False]
+    assert not (ctx.paths.data / ".cave/ops/check").exists()
     assert not copy_dir(ctx).exists()
