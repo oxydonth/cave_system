@@ -312,13 +312,48 @@ def _restore_marker(ctx: Context) -> dict[str, Any] | None:
 def restore_in_progress(ctx: Context) -> str | None:
     """The archive of a restore (or ``--undo``) whose state is not in place yet, or ``None``.
 
-    A marker in the last phase, ``start_owed`` (the state is in place, only the start of the
-    stack is owed), is not "in progress" for the guards: see ``restore_start_owed``.
+    A marker in one of the last phases, ``start_owed`` (the state is in place, only the start of
+    the stack is owed) or ``started`` (the stack was started and was not healthy at the restore's
+    end), is not "in progress" for the guards: see ``restore_start_owed`` and
+    ``restore_unconfirmed``.
     """
     series = _restore_marker(ctx)
-    if series is None or series.get("start_owed"):
+    if series is None or series.get("start_owed") or series.get("started"):
         return None
     return str(series.get("archive", "an archive"))
+
+
+def restore_unconfirmed(ctx: Context) -> str | None:
+    """The archive of a restore whose state is in place and whose stack was started, but was not
+    healthy when the restore ended, or ``None``. Its marker stays, so that ``--undo`` can still
+    put the state from before back; nothing refuses because of it, and the first ``cave update``
+    that finds the stack healthy removes it."""
+    series = _restore_marker(ctx)
+    if not series or not series.get("started"):
+        return None
+    return str(series.get("archive", "an archive"))
+
+
+def mark_restore_started(ctx: Context) -> None:
+    """The stack of a restore has been started (by the restore, or for its owed start): the marker
+    moves on to ``started``, so that ``--undo`` can still take the restore back until the stack is
+    healthy. The marker of an ``--undo`` (``undone``) goes instead, and so does that of a restore
+    with no state before it: there is nothing to undo."""
+    marker = ops_dir(ctx) / RESTORE_MARKER
+    series = read_restore_marker(marker)
+    if (
+        not series
+        or series.get("undone")
+        or series.get("problem")
+        or not series.get("original_entries")
+    ):
+        # An undo has nothing left to undo; a restore with no state before it (a new server)
+        # neither: its undo would leave an empty state, so none is offered.
+        marker.unlink(missing_ok=True)
+        return
+    series.pop("start_owed", None)
+    series["started"] = True
+    write_atomic(marker, json.dumps(series, indent=2).encode(), 0o644)
 
 
 def restore_start_owed(ctx: Context) -> str | None:

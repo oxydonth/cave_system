@@ -1,5 +1,5 @@
 """``cave watch``: tell the owner through ``CAVE_ALERT_URL`` when the stack is down, also while Home
-Assistant cannot.
+Assistant cannot, and when no backup was made for two nights.
 
 ``cave-watch.timer`` runs it every five minutes as the service user, who may ask Docker. It does
 nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
@@ -32,6 +32,20 @@ removed: the stop did not happen, or the stack was started without ``cave``.
 
 Two runs more than ``GAP`` apart (the server was off, the clock jumped) start the count afresh,
 so that a stack that is still starting after a power cut is not reported for the hours it was off.
+
+Each run that is not skipped also looks at the backups (concept section 4.5, "Alerts without Home
+Assistant"): when the newest archive in ``CAVE_BACKUP_DIR`` was written more than
+``BACKUP_MAX_AGE`` (50 hours) ago, it alerts once, at once, that no backup was made for two
+nights, and once when one is made again. A home that has no archive yet, or a server that was off,
+is measured from when the watch began to look (``Memory.watching``: its first run, or its first
+after a break longer than ``BACKUP_GAP``), so that neither a new home nor a server switched on
+after a holiday hears of it before it has had two nights to make one. A directory the service user
+cannot read counts as one without an archive. While the memory cannot be written, the archive's
+age alone decides (without an archive, how long the watch has looked is not known, and it says
+nothing), and a backup that is overdue is alerted at every run, as an incident is, and no
+all-clear follows. ``cave-watch.timer`` and ``cave-backup.timer`` are
+installed and enabled together by ``scripts/provision-host.sh``, so a server whose watch runs has
+its nightly backup too: one switched off by hand makes no backups, which is what this is for.
 """
 
 from __future__ import annotations
@@ -45,7 +59,7 @@ from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
 from ..records import clear_stopped, stopped
-from . import _server
+from . import _archives, _server
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -68,6 +82,18 @@ more than the tolerance (a skipped or delayed timer, short of ``GAP``) alerts ea
 this much, which the text of the alert does not claim to be exact about (see ``_minutes``)."""
 GAP = 2 * INTERVAL + 60
 """Two runs further apart than this did not watch the time in between."""
+BACKUP_MAX_AGE = 50 * 60 * 60
+"""How old the newest archive may be before the watch alerts that no backup was made.
+
+``cave-backup.timer`` runs at 02:30, up to ten minutes late (``RandomizedDelaySec``), and the
+archive's time is when its backup ended: two nights apart are 48 hours, give or take those ten
+minutes and the difference between the two backups' durations, and 49 across a change from summer
+time. So an archive more than 50 hours old means that two nights in a row made none, and one night
+that failed (which ``backup`` alerts itself) does not count as two."""
+BACKUP_GAP = 6 * 60 * 60
+"""A break between two runs longer than this (the server was off) starts the backups' measure
+afresh at the run after it (``Memory.watching``). Longer than ``GAP``: a reboot of a few minutes
+does not start it afresh, so that a server that reboots every night is still watched."""
 COMMAND = "watch"
 
 
@@ -149,6 +175,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     now = ctx.wall()
     memory = alert.load_memory(ctx.paths)
     watched = memory.last is not None and 0 <= now - memory.last <= GAP
+    if memory.watching is None or memory.last is None or not 0 <= now - memory.last <= BACKUP_GAP:
+        memory.watching = now
     memory.last = now
     # The one rule for a memory that cannot be written: what was loaded from it is not trusted for
     # staying silent. Whether it can be written is found out first, before any decision.
@@ -161,6 +189,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         return _done(ctx, memory, unwritable)
 
     finding = assess(ctx)
+    _watch_backups(ctx, memory, finding.health, now, unwritable)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
         memory.since = None
@@ -206,6 +235,85 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     return _alert(ctx, memory, finding, finding.headline, happened, False)
 
 
+def overdue_backup(
+    ctx: Context, memory: alert.Memory, now: float, trusted: bool
+) -> tuple[str | None, float | None]:
+    """What the alert says when no backup was made for two nights, or ``None`` (see the module),
+    in fixed words with no path; and when the newest archive was written (``None``: none, or the
+    directory cannot be read). ``trusted``: the memory can be written, so ``Memory.watching`` may
+    keep the watch silent."""
+    directory = _archives.backup_dir(ctx.env)
+    unreadable = False
+    try:
+        newest = _archives.newest(directory)
+    except FileNotFoundError:
+        newest = None
+    except OSError:
+        newest, unreadable = None, True
+    written = newest[1] if newest is not None else None
+    if not trusted and written is None:
+        # How long the watch has looked is not known: the archive's age alone decides.
+        return None, written
+    since = written if written is not None else float("-inf")
+    if trusted and memory.watching is not None:
+        since = max(since, memory.watching)
+    if now - since <= BACKUP_MAX_AGE:
+        return None, written
+    if written is not None:
+        hours = int((now - written) // 3600)
+        return (
+            f"The newest backup archive is {hours} hours old: no backup was made for two nights. "
+            "The nightly backup did not run or did not finish, and said nothing that arrived."
+        ), written
+    if unreadable:
+        return (
+            "cave watch cannot read the backup directory (CAVE_BACKUP_DIR), so it cannot see "
+            "whether a backup was made in two nights."
+        ), written
+    return (
+        "There is no backup archive, and cave watch has looked for two nights: the nightly backup "
+        "did not run or did not finish, and said nothing that arrived."
+    ), written
+
+
+BACKUP_REPEATS = (
+    "cave watch cannot write what it has sent, so this repeats every five minutes until a backup "
+    "is made, and no all-clear follows."
+)
+
+
+def _watch_backups(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    """Alert once that no backup was made for two nights, and once when one is made again: only
+    when an archive newer than the alert exists. A break that starts the measure afresh ends the
+    overdue state without an archive; the alert then stays open, silent, until one is written.
+    The memory is saved by the run's end, as for an incident."""
+    overdue, written = overdue_backup(ctx, memory, now, trusted=unwritable is None)
+    if overdue is None:
+        made_since = (
+            memory.backup_alerted is not None
+            and written is not None
+            and written > memory.backup_alerted
+        )
+        if made_since and unwritable is None:
+            sent = _send(
+                ctx, "a backup was made again", "A new backup archive was written.", health
+            )
+            if sent.delivered:
+                memory.backup_alerted = None
+        return
+    if unwritable is not None:
+        _send(ctx, "no backup for two nights", f"{overdue} {BACKUP_REPEATS}", health)
+        return
+    if memory.backup_alerted is not None:
+        ctx.say("No backup for two nights: alerted already.")
+        return
+    sent = _send(ctx, "no backup for two nights", overdue, health)
+    if sent.delivered:
+        memory.backup_alerted = now
+
+
 REPEATS = (
     "cave watch cannot write what it has sent (a full disk, or CAVE_DATA/.cave not writable by "
     "the service user), so this repeats every five minutes while the incident lasts, and no "
@@ -226,7 +334,7 @@ def _alert(
     cannot be written, which ``run`` found out first) the alert says that it repeats."""
     if unwritable is not None:
         happened = f"{happened} {REPEATS}"
-    sent = _send(ctx, headline, happened, finding)
+    sent = _send(ctx, headline, happened, finding.health)
     if sent.delivered:
         memory.alerted, memory.what = (None, None) if closes else (ctx.wall(), headline)
     if unwritable is not None:
@@ -255,8 +363,8 @@ def _drop_a_stale_record(ctx: Context, finding: Finding, now: float) -> None:
         ctx.warn(f"The record of a stack stopped on purpose could not be removed: {error}.")
 
 
-def _send(ctx: Context, headline: str, happened: str, finding: Finding) -> alert.Sent:
-    title, body = alert.compose(f"cave {COMMAND}", headline, happened, finding.health.state())
+def _send(ctx: Context, headline: str, happened: str, health: Health) -> alert.Sent:
+    title, body = alert.compose(f"cave {COMMAND}", headline, happened, health.state())
     sent = alert.send(ctx, title, body)
     if sent.delivered:
         ctx.say(f"Alert sent: {headline}.")

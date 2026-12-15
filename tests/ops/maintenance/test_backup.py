@@ -300,7 +300,7 @@ def test_restore_over_a_running_server_keeps_what_it_replaced(
     result = run_cave("restore", str(archive))
 
     assert result.code == 0, result.err
-    assert server.stack.names() == ["down", "up"]
+    assert server.stack.names() == ["down", "validate", "up"]
     assert state_tree(server.data) == backed_up
     [aside] = (server.data / ".cave/ops").glob("before-restore-*")
     assert _tree(aside) == replaced

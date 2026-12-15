@@ -1,4 +1,5 @@
-"""``cave restore ARCHIVE``: put back the state and ``.env`` from a ``cave backup`` archive.
+"""``cave restore ARCHIVE``: put back the state, ``.env`` and ``compose.override.yaml`` from a
+``cave backup`` archive.
 
 Also the way onto a new server: clone the repository, then ``sudo ./cave restore <archive>``
 instead of ``./cave init``. In this order:
@@ -12,8 +13,14 @@ instead of ``./cave init``. In this order:
    entries aside into ``CAVE_DATA/.cave/ops/before-restore-<time>`` and the restored ones into
    place. Nothing is deleted: remove the set-aside copy once the restored system works.
 4. Write the archived ``.env`` (the current one is kept as ``.env.before-restore-<time>``),
-   with ``CAVE_DATA`` set to the state directory chosen in step 1.
-5. Start the stack and wait for healthy, unless ``--no-start``.
+   with ``CAVE_DATA`` set to the state directory chosen in step 1, and the archived
+   ``compose.override.yaml`` where the archive has one (the current one is kept as
+   ``compose.override.yaml.before-restore-<time>``; with none in the archive the current one stays).
+5. Run the validators that ``apply`` and ``update`` run on the applied copies now in place, and
+   report a copy this release rejects (``_check_applied``).
+6. Start the stack and wait for healthy, unless ``--no-start``. The marker stays until the stack
+   is healthy: after a restore that ends "not healthy", ``--undo`` still puts the state from before
+   back, and the first ``cave update`` that finds the stack healthy removes the marker.
 
 Runs as root, so that every file gets its owner back. An interrupted restore is finished by
 running the same command again.
@@ -32,11 +39,12 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, radio
+from .. import alert, cooling, costs, garage, nofollow, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
 from ..health import check_health, wait_healthy
+from ..heating import validation_result
 from ..notify import notify
 from ..paths import Paths, default_data_dir
 from ..records import Stopped, clear_stopped, note_stopped, stopped
@@ -66,7 +74,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--undo",
         action="store_true",
-        help="put back the state from before a restore that stopped half-way (no archive)",
+        help="put back the state from before a restore that stopped half-way, waits for its "
+        "start, or ended with the stack not healthy (no archive)",
     )
     parser.add_argument(
         "--data",
@@ -104,13 +113,22 @@ class _Archive:
                     raise CaveError(f"{path} is not a cave backup: no manifest.json or env")
                 self.manifest: dict[str, Any] = json.loads(_read(archive, names["manifest.json"]))
                 self.env_text = _read(archive, names["env"])
+                self.override: tarfile.TarInfo | None = names.get(OVERRIDE)
+                self.override_bytes = b""
+                if self.override is not None and self.override.isreg():
+                    self.override_bytes = _read_bytes(archive, self.override)
         except (OSError, tarfile.TarError, EOFError, ValueError) as error:
             raise CaveError(f"{path} cannot be read as a cave backup: {error}") from error
         if self.manifest.get("format") != _archives.FORMAT:
             raise CaveError(f"{path} has backup format {self.manifest.get('format')}, not 1")
+        if self.override is not None:
+            # A file, or a link that can only name a file in the checkout, as `backup` writes it.
+            _server.check_member(self.override)
+            if not (self.override.isreg() or self.override.issym()):
+                raise _server.UnsafeArchive(OVERRIDE, "it must be a file or a symbolic link")
         self.data: list[tarfile.TarInfo] = []
         for member in members:
-            if member.name in ("manifest.json", "env"):
+            if member.name in ("manifest.json", "env", OVERRIDE):
                 continue
             relative = _server.check_member(member, "data")
             if relative == PurePosixPath("."):
@@ -162,12 +180,16 @@ def _renamed(member: tarfile.TarInfo, name: str) -> tarfile.TarInfo:
     return renamed
 
 
-def _read(archive: tarfile.TarFile, member: tarfile.TarInfo) -> str:
+def _read_bytes(archive: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
     handle = archive.extractfile(member)
     if handle is None:
         raise CaveError(f"{member.name} in the archive has no content")
     with handle:
-        return handle.read().decode("utf-8")
+        return handle.read()
+
+
+def _read(archive: tarfile.TarFile, member: tarfile.TarInfo) -> str:
+    return _read_bytes(archive, member).decode("utf-8")
 
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
@@ -196,6 +218,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             "--force to restore into it anyway. Nothing was changed."
         )
     ctx.paths = Paths(root=ctx.paths.root, data=data)
+    _refuse_an_odd_override(ctx, archive)
 
     _server.require_state_access(ctx, "restore")
     if not _server.is_root():
@@ -231,6 +254,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
 
 SERVICE_ENTRIES = ("homeassistant", "mosquitto", "zigbee2mqtt")
+OVERRIDE = _archives.OVERRIDE
 STEERING = (
     "CAVE_BACKUP_DIR",
     "CAVE_BACKUP_COPY_TO",
@@ -263,6 +287,20 @@ def _is_state_dir(path: Path) -> bool:
         return False
     names = set(os.listdir(path))
     return not names or bool(names & {".cave", *SERVICE_ENTRIES})
+
+
+def _refuse_an_odd_override(ctx: Context, archive: _Archive) -> None:
+    """The archive's ``compose.override.yaml`` replaces the one here, which is kept as a copy
+    (``_restore_override``): a copy can be made of a file or a link only. Refused before anything
+    changes."""
+    here = ctx.paths.root / OVERRIDE
+    mode = _server.mode_of(here)
+    if archive.override is not None and mode and not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+        raise CaveError(
+            f"{here} is neither a file nor a symbolic link, and the archive holds a "
+            f"{OVERRIDE} to put in its place. Move it away and run the restore again. Nothing "
+            "was changed."
+        )
 
 
 def _check_release(ctx: Context, manifest: dict[str, Any], force: bool, commit: str) -> None:
@@ -345,7 +383,10 @@ def _restore(
     earlier = _half_way(recorded)  # a restore that stopped half-way: this is a repeat
     # A restore before this one whose state is in place and whose start is still owed. This
     # restore is a new one: it must not inherit "only the start is owed".
-    owed = recorded if earlier is None else None
+    owed = recorded if recorded is not None and recorded.get("start_owed") else None
+    # A restore before this one that started the stack, which was not healthy at its end: this
+    # restore is a new one too. If it changes nothing, that restore can still be undone.
+    unconfirmed = recorded if recorded is not None and recorded.get("started") else None
     try:
         ctx.say(f"Unpacking into {staging} ...")
         staging.mkdir(parents=True, mode=0o700)
@@ -410,7 +451,10 @@ def _restore(
         if earlier is not None:
             return _repeat_failed(ctx, error, ops, earlier)
         if owed is None:
-            marker.unlink(missing_ok=True)
+            if unconfirmed is not None:
+                _write_marker(marker, unconfirmed)
+            else:
+                marker.unlink(missing_ok=True)
             return _unpack_failed(
                 ctx,
                 args,
@@ -508,6 +552,7 @@ def _restore(
     if _server.is_root():
         info = ctx.paths.root.stat()
         os.lchown(env_file, info.st_uid, info.st_gid)
+    override = _restore_override(ctx, archive, series, marker, stamp)
     alert_url = ctx.env.get(alert.VARIABLE, "")
     ctx.env.update(load_env(env_file))
     # This restore's own alerts still go where alerts went when it started (if anywhere); the
@@ -531,6 +576,7 @@ def _restore(
     if not tools.exists():
         tools.mkdir()
         _server.give_to_checkout_owner(ctx, tools)
+    rejected, checked = _check_applied(ctx)
 
     done = (
         f"Restored {archive.path.name} (taken {archive.manifest.get('created')} with "
@@ -553,18 +599,192 @@ def _restore(
             + ("set" if values.get(alert.VARIABLE) else "empty: no alerts")
             + "); check it in .env."
         )
-    if current:
-        done += f" The state before the restore is kept in {aside}; remove it when all is well."
+    done += override
+    done += checked
+    set_aside = aside if current else None
+    if rejected:
+        alert.warn_owner(
+            ctx,
+            "restore",
+            "restored copy rejected",
+            "The state was restored, but this release's validator rejects an applied copy from "
+            "the archive: the heating, the costs, the door or the cooling it describes does not "
+            "run until it is fixed and applied.",
+        )
     if args.no_start:
-        ctx.say(f"{done} Not started (--no-start): run `sudo -u cave ./cave up` when ready.")
+        message = (
+            f"{done}{_kept_sentence(set_aside, undoable=False)} Not started (--no-start): run "
+            "`sudo -u cave ./cave up` when ready."
+        )
+        if rejected:
+            ctx.warn(message)
+            notify(ctx, TITLE, message)
+            return 1
+        ctx.say(message)
         return 0
-    return _start(ctx, args, marker, done)
+    status = _start(ctx, args, marker, done, set_aside)
+    return 1 if rejected else status
 
 
-def _start(ctx: Context, args: argparse.Namespace, marker: Path, done: str) -> int:
-    """Start the stack for a restore or an undo whose state is in place; remove the marker only
-    once the start was issued, so that an interruption before it leaves `start_owed` for the
-    same command or the boot's `cave update --recover` to finish."""
+def _kept_sentence(aside: Path | None, *, undoable: bool) -> str:
+    """What the restore's message says about the set-aside state from before: to be removed once
+    all is well, unless ``--undo`` still needs it (a restore that ended not healthy)."""
+    if aside is None:
+        return ""
+    if undoable:
+        return (
+            f" The state before the restore is kept in {aside}, from where `--undo` puts it "
+            "back: keep it until the stack is healthy and the next `cave update` has forgotten "
+            "the restore."
+        )
+    return f" The state before the restore is kept in {aside}; remove it when all is well."
+
+
+def _to_checkout_owner(ctx: Context, path: Path) -> None:
+    """Give ``path`` (a file or a link, never followed) to the checkout's owner when root."""
+    if _server.is_root():
+        info = ctx.paths.root.stat()
+        os.lchown(path, info.st_uid, info.st_gid)
+
+
+def _restore_override(
+    ctx: Context, archive: _Archive, series: dict[str, Any], marker: Path, stamp: str
+) -> str:
+    """Put the archive's ``compose.override.yaml`` in place by the rules for ``.env``: the one here
+    (a file or a link) is first kept as ``compose.override.yaml.before-restore-<time>``, recorded
+    in the marker for ``--undo``, and then replaced in one step. A repeat keeps the copy the first
+    attempt made. An archive without one leaves the one here as it is. Returns the sentence for
+    the restore's message."""
+    here = ctx.paths.root / OVERRIDE
+    member = archive.override
+    if member is None:
+        if series.get("override_backup") or series.get("override_added"):
+            return (
+                f" The archive holds no {OVERRIDE}: the one an earlier attempt of this restore "
+                "put in place stays; `--undo` puts the one from before back."
+            )
+        if os.path.lexists(here):
+            return (
+                f" The archive holds no {OVERRIDE} (it was taken without one, or by an earlier "
+                "release): the one here was left as it is."
+            )
+        return ""
+    kept = series.get("override_backup")
+    if kept is None and not series.get("override_added"):
+        mode = _server.mode_of(here)
+        if mode:
+            backup = here.with_name(f"{OVERRIDE}.before-restore-{stamp}")
+            counter = 1
+            while os.path.lexists(backup):
+                counter += 1
+                backup = here.with_name(f"{OVERRIDE}.before-restore-{stamp}-{counter}")
+            if stat.S_ISLNK(mode):
+                os.symlink(os.readlink(here), backup)
+            else:
+                # Written 0600, like the copy of .env.
+                content = nofollow.read_bytes(here, ctx.paths.root)
+                _server.write_atomic(backup, content, 0o600)
+            _to_checkout_owner(ctx, backup)
+            series["override_backup"] = kept = backup.name
+        else:
+            series["override_added"] = True
+        _write_marker(marker, series)
+    if member.issym():
+        temporary = here.with_name(f".{OVERRIDE}.restore")
+        temporary.unlink(missing_ok=True)  # left by an attempt that was cut off
+        os.symlink(member.linkname, temporary)
+        _to_checkout_owner(ctx, temporary)
+        os.replace(temporary, here)
+        what = f"a symbolic link to {member.linkname}"
+    else:
+        _server.write_atomic(here, archive.override_bytes, (member.mode & 0o666) | 0o600)
+        _to_checkout_owner(ctx, here)
+        what = "a file"
+    text = f" {OVERRIDE} is the archive's ({what})"
+    if kept:
+        text += f"; the one from before is kept as {kept}"
+    return text + ": check that the devices it names are those of this server."
+
+
+def _undo_override(ctx: Context, series: dict[str, Any]) -> None:
+    """``--undo``: put the ``compose.override.yaml`` from before the restore back, or remove the
+    one the restore added where there was none. Only a file or a link of the name recorded."""
+    here = ctx.paths.root / OVERRIDE
+    kept = series.get("override_backup")
+    if kept:
+        mode = _server.mode_of(here.parent / kept)
+        if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+            os.replace(here.parent / kept, here)
+    elif series.get("override_added"):
+        mode = _server.mode_of(here)
+        if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+            here.unlink()
+
+
+def _check_applied(ctx: Context) -> tuple[bool, str]:
+    """Run the validators that ``apply`` runs before it stores a copy, and ``update`` against a new
+    release, on the applied copies the restore put in place, with the release checked out now.
+
+    Returns whether one rejected its copy, and the sentence for the restore's message. A
+    rejection's own messages (room, radiator, field) are shown here, on the terminal and in the
+    journal; a validator that could not run at all (Docker, a release without it) is said, and
+    counts as no rejection: the start, and "healthy", tell the rest. A state without the applied
+    heating copy is checked for nothing: "healthy" names that itself."""
+    from .update import EDITED_FILES, could_not_run
+
+    paths = ctx.paths
+    if not paths.heating_applied.is_file():
+        return False, ""
+    checks: list[tuple[str, str, Any]] = [
+        ("heating.yaml", "validator", lambda: validation_result(ctx, paths.heating_applied))
+    ]
+    if paths.costs_applied.is_file():
+        checks.append(("costs.yaml", "costs validator", lambda: costs.validation_result(ctx)))
+    if paths.garage_applied.is_file():
+        checks.append(("garage.yaml", "garage validator", lambda: garage.validation_result(ctx)))
+    if paths.cooling_applied.is_file():
+        checks.append(("cooling.yaml", "cooling validator", lambda: cooling.validation_result(ctx)))
+    ctx.say("Checking the applied copies with this release's validators ...")
+    rejected: list[tuple[str, str]] = []
+    unchecked: list[str] = []
+    for name, what, check in checks:
+        result, messages = check()
+        if result.ok:
+            continue
+        why = could_not_run(result, what)
+        if why is not None:
+            unchecked.append(f"{name} ({why})")
+            continue
+        ctx.warn(f"The applied {name} from the archive is not accepted by this release:")
+        for line in messages:
+            ctx.warn(f"  {line}")
+        rejected.append((name, EDITED_FILES[what]))
+    text = ""
+    if rejected:
+        names = ", ".join(f"the applied {name}" for name, _ in rejected)
+        edited = ", ".join(edited for _, edited in rejected)
+        text += (
+            f" This release's validator REJECTS {names} (the messages above): until {edited} is "
+            "fixed and `sudo -u cave ./cave apply` run, what it describes does not run. Or "
+            "restore another archive, for example one taken with this release."
+        )
+    elif not unchecked:
+        text += " The applied copies pass this release's validators."
+    if unchecked:
+        text += f" Not checked, because the validator could not run: {', '.join(unchecked)}."
+    return bool(rejected), text
+
+
+def _start(
+    ctx: Context, args: argparse.Namespace, marker: Path, done: str, kept: Path | None = None
+) -> int:
+    """Start the stack for a restore or an undo whose state is in place.
+
+    The marker changes only once the start was issued, so that an interruption before it leaves
+    `start_owed` for the same command or the boot's `cave update --recover` to finish. An undo's
+    marker then goes: there is nothing left to undo. A restore's moves on to `started` and goes
+    only once the stack is healthy, so that `--undo` can still put the state from before back
+    after a restore that ends "not healthy" (`_server.mark_restore_started`)."""
     ctx.say("Starting the stack ...")
     # The record of a stack stopped on purpose was cleared when this restore or undo first
     # changed the state, earlier in this same run.
@@ -586,9 +806,19 @@ def _start(ctx: Context, args: argparse.Namespace, marker: Path, done: str) -> i
             about_the_stack=True,
         )
         return 1
-    marker.unlink(missing_ok=True)
+    _server.mark_restore_started(ctx)
     health = wait_healthy(ctx, timeout=args.timeout)
-    message = f"{done} The stack is {health.describe()}."
+    undoable = False
+    if health.healthy:
+        marker.unlink(missing_ok=True)
+    else:
+        undoable = _server.restore_unconfirmed(ctx) is not None
+    message = f"{done}{_kept_sentence(kept, undoable=undoable)} The stack is {health.describe()}."
+    if undoable:
+        message += (
+            " `sudo ./cave restore --undo` puts the state from before the restore back; once the "
+            "stack is healthy, the next `cave update` forgets the restore."
+        )
     (ctx.say if health.healthy else ctx.warn)(message)
     notify(ctx, TITLE, message)
     if not health.healthy:
@@ -596,7 +826,12 @@ def _start(ctx: Context, args: argparse.Namespace, marker: Path, done: str) -> i
             ctx,
             "restore",
             "restored stack not healthy",
-            "The state was restored and the stack started, but it is not healthy.",
+            "The state was restored and the stack started, but it is not healthy."
+            + (
+                " `sudo ./cave restore --undo` puts the state from before the restore back."
+                if undoable
+                else ""
+            ),
             health,
             about_the_stack=True,
         )
@@ -676,11 +911,20 @@ def _unpack_failed(
             else f"{head} The stack could NOT be started again: {started.output.strip()[-300:]}"
         )
         if owed_start is not None and started.ok:
-            owed_start.unlink(missing_ok=True)
+            # As at the end of a restore: its marker stays until the stack is healthy, so that
+            # `--undo` can still take that restore back.
+            _server.mark_restore_started(ctx)
+            health = wait_healthy(ctx, timeout=args.timeout)
+            if health.healthy:
+                owed_start.unlink(missing_ok=True)
             message = (
                 f"{head} The stack was started on the state of the restore before this one, "
-                "which had not been started yet."
+                f"which had not been started yet. The stack is {health.describe()}."
             )
+            if _server.restore_unconfirmed(ctx) is not None:
+                message += (
+                    " `sudo ./cave restore --undo` puts the state from before that restore back."
+                )
         elif owed_start is not None:
             message += (
                 ". The next `cave update` (at boot, or `sudo ./cave update --recover`) tries again."
@@ -713,12 +957,15 @@ def _read_marker(marker: Path) -> dict[str, Any] | None:
 def _half_way(series: dict[str, Any] | None) -> dict[str, Any] | None:
     """The record, if it is of a restore that stopped half-way, which the next restore repeats.
 
-    A marker in its last phase, ``start_owed``, is of a restore whose state is complete. A
-    restore after it is a new one with its own state from before; were it to take that marker
+    A marker in one of its last phases, ``start_owed`` or ``started``, is of a restore whose state
+    is complete. A restore after it is a new one with its own state from before; were it to take
+    that marker
     for an earlier attempt of its own, a cut while it moves the state in would leave "only the
     start is owed" over a half-restored state, and the boot would start the stack on it.
     """
-    return None if series is None or series.get("start_owed") else series
+    if series is None or series.get("start_owed") or series.get("started"):
+        return None
+    return series
 
 
 def _write_marker(marker: Path, series: dict[str, Any]) -> None:
@@ -799,8 +1046,39 @@ def _repeat_failed(ctx: Context, error: BaseException, ops: Path, series: dict[s
     return 1
 
 
+def _refuse_an_undo_without_the_state_from_before(
+    ops: Path, series: dict[str, Any], data: Path
+) -> None:
+    """A restore whose state is complete (its start owed, or started) moved every entry from
+    before into its ``before-restore-*`` directory. Refuse, before anything changes, an undo that
+    could not put them back: the directory is gone or lacks some (removed by hand), or there was
+    no state before (a new server), where the undo would leave an empty state."""
+    complete = bool(series.get("start_owed") or series.get("started"))
+    if not complete or series.get("undone") or series.get("was_complete"):
+        return
+    originals = list(series["original_entries"])
+    if not originals:
+        raise CaveError(
+            f"the restore of {series['archive']} had no state before it in {data} (a new "
+            "server, or an empty directory): `--undo` would leave an empty state. To start "
+            "again, run `sudo ./cave restore` with that archive or another one. Nothing was "
+            "changed."
+        )
+    aside = ops / series["aside"]
+    missing = [entry for entry in originals if not os.path.lexists(aside / entry)]
+    if missing:
+        raise CaveError(
+            f"the state from before the restore of {series['archive']} is not complete in "
+            f"{aside} (missing: {', '.join(missing[:5])}{', …' if len(missing) > 5 else ''}), "
+            "so `--undo` cannot put it back. Restore another archive instead (`sudo ./cave "
+            "restore <archive>`). Nothing was changed."
+        )
+
+
 def undo(ctx: Context, args: argparse.Namespace) -> int:
-    """``cave restore --undo``: put back the state from before a restore that stopped half-way.
+    """``cave restore --undo``: put back the state from before a restore that stopped half-way,
+    one whose start is owed, or one that ended with the stack not healthy (its marker says
+    ``started``).
 
     Everything an attempt moved in is discarded; every original entry comes back from the one
     directory all attempts moved them to (or stays, if no attempt reached it); the ``.env`` from
@@ -815,8 +1093,8 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         series = _read_marker(marker)
         if series is None:
             raise CaveError(
-                f"there is no restore to undo in {data} ({why}): no restore stopped half-way. "
-                "Nothing was changed."
+                f"there is no restore to undo in {data} ({why}): no restore stopped half-way, "
+                "waits for its start or ended with the stack not healthy. Nothing was changed."
             )
         unusable = _unusable(ops, series)
         if unusable is not None:
@@ -831,6 +1109,7 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                 "which did not record the state from before; it cannot be undone automatically. "
                 f"See {OPERATIONS}, 'A restore that cannot finish'. Nothing was changed."
             )
+        _refuse_an_undo_without_the_state_from_before(ops, series, data)
         if ctx.paths.env_file.is_file():
             down = ctx.compose("down", timeout=300.0)
             if not down.ok:
@@ -840,9 +1119,15 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                 )
         # A restore whose state is complete and whose start is owed: what the message says it was
         # (also when this is the undo run again after a cut, which finds `was_complete`).
-        complete_state = (bool(series.get("start_owed")) and not series.get("undone")) or bool(
-            series.get("was_complete")
-        )
+        complete = bool(series.get("start_owed") or series.get("started"))
+        complete_state = (complete and not series.get("undone")) or bool(series.get("was_complete"))
+        if series.get("started") and not series.get("undone"):
+            # A restore that started the stack, which was not healthy at its end: from the first
+            # removal on, the marker is the one of a restore that stopped half-way, as below.
+            del series["started"]
+            series["was_complete"] = True
+            series["was_started"] = True
+            _write_marker(marker, series)
         if series.get("start_owed") and not series.get("undone"):
             # `start_owed` says "the state is complete, only the start is owed": the boot would
             # start the stack on whatever a cut leaves while the undo moves entries. From the
@@ -876,6 +1161,7 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                 # by an earlier version is root's).
                 info = ctx.paths.root.stat()
                 os.lchown(env_file, info.st_uid, info.st_gid)
+        _undo_override(ctx, series)
         series["undone"] = True
         series["no_start"] = bool(args.no_start) or not env_file.is_file()
         _write_marker(marker, series)
@@ -885,7 +1171,13 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         complete_undo(ctx)
         _server.remove(aside)
         _server.remove(ops / "restore-staging")
-        if complete_state:
+        if complete_state and series.get("was_started"):
+            message = (
+                f"The restore of {series['archive']} had put the state in place and started the "
+                f"stack, which was not healthy at its end; it was undone: {data} holds the state "
+                "from before."
+            )
+        elif complete_state:
             message = (
                 f"The restore of {series['archive']} had put the state in place but did not start "
                 f"the stack; it was undone: {data} holds the state from before."

@@ -943,6 +943,15 @@ class _Update:
             return self.finish_owed_start(owed)
         if stopped(ctx.paths) is not None and check_health(ctx).healthy:
             clear_stopped(ctx.paths, ctx.wall())  # started since it was stopped on purpose
+        unconfirmed = _server.restore_unconfirmed(ctx)
+        if unconfirmed is not None and check_health(ctx).healthy:
+            # A restore that ended with the stack not healthy, which is healthy now: it is done,
+            # and its marker, which kept `restore --undo` possible, goes.
+            (_server.ops_dir(ctx) / _server.RESTORE_MARKER).unlink(missing_ok=True)
+            ctx.say(
+                f"The restore of {unconfirmed} is healthy now: `cave restore --undo` no longer "
+                "applies to it."
+            )
         restoring = _server.restore_in_progress(ctx)
         if restoring is not None:
             # A refusal changes nothing: an update in flight stays recorded (keep_switch).
@@ -1652,8 +1661,12 @@ class _Update:
         ctx.warn(f"{what[0].upper()}{what[1:]} was cut off before it started the stack.")
         with _shielded():
             started, health = self.start()
-        if started:
+        if started and health.healthy:
             (_server.ops_dir(ctx) / _server.RESTORE_MARKER).unlink(missing_ok=True)
+        elif started:
+            # As at the end of the restore itself: until the stack is healthy, `--undo` can
+            # still take a restore back (an undo's marker goes).
+            _server.mark_restore_started(ctx)
         head = (
             f"{what[0].upper()}{what[1:]} had put the state in place but was cut off before it "
             "started the stack."
@@ -1663,12 +1676,17 @@ class _Update:
                 None, "start-finished", OK, f"{head} The stack was started and is healthy."
             )
         if started:
+            undo = (
+                " `sudo ./cave restore --undo` puts the state from before the restore back."
+                if _server.restore_unconfirmed(ctx) is not None
+                else ""
+            )
             return self.conclude(
                 None,
                 "start-finished",
                 BROKEN,
-                f"{head} The stack was started but is {health.describe()}. See {OPERATIONS}, "
-                "'The rollback is not healthy'.",
+                f"{head} The stack was started but is {health.describe()}.{undo} See "
+                f"{OPERATIONS}, 'The rollback is not healthy'.",
             )
         return self.conclude(
             None,

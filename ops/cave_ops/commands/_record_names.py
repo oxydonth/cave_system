@@ -4,9 +4,9 @@ on as they are.
 These files are in ``CAVE_DATA/.cave/ops/``, and root writes nothing into them but values it made
 itself: commits as ``git rev-parse --verify`` printed them, the name of a snapshot as
 ``_update_state.take_snapshot`` makes it, state entries as ``_server.state_entries`` lists them,
-and the names ``restore`` gives the directory and the copy of ``.env`` that keep the state from
-before. Root later passes a commit to Git and joins a
-name to its directory, to read, rename or remove what it names. So a value of any other form
+and the names ``restore`` gives the directory and the copies of ``.env`` and
+``compose.override.yaml`` that keep the state from before. Root later passes a commit to Git and
+joins a name to its directory, to read, rename or remove what it names. So a value of any other form
 means a damaged file, which is then read as one that could not be read
 (``… could not be read (<place> is not …)``): no such value reaches Git or becomes a path.
 """
@@ -33,6 +33,8 @@ is in a snapshot's manifest (``entries``, ``copied``) and in the restore marker
 (``original_entries``)."""
 ENV_BACKUP = re.compile(r"\.env\.before-restore-\d{8}T\d{6}Z(?:-\d+)?")
 """The copy of ``.env`` from before a restore, next to ``.env``."""
+OVERRIDE_BACKUP = re.compile(r"compose\.override\.yaml\.before-restore-\d{8}T\d{6}Z(?:-\d+)?")
+"""The copy of ``compose.override.yaml`` from before a restore, next to it."""
 
 
 def matches(pattern: re.Pattern[str], value: Any) -> bool:
@@ -78,6 +80,12 @@ def marker_problem(series: dict[str, Any], is_record: Callable[[str], bool]) -> 
     backup = series.get("env_backup")
     if backup is not None and not matches(ENV_BACKUP, backup):
         return "env_backup is not the name of a copy of .env from before a restore"
+    override = series.get("override_backup")
+    if override is not None and not matches(OVERRIDE_BACKUP, override):
+        return (
+            "override_backup is not the name of a copy of compose.override.yaml from before a "
+            "restore"
+        )
     if "original_entries" in series:
         bad = entries_problem(series["original_entries"], "original_entries", is_record)
         if bad is not None:

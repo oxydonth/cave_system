@@ -11,6 +11,8 @@
 #    restore is there again) and starts the stack.
 # 3. A restore killed after it has put the state and .env in place, before it starts the stack;
 #    then `restore --undo`, which puts the .env from before back: it must be the service user's.
+#    Then a restore that ends with the stack not healthy (it waits one second for it): its marker
+#    stays, `cave status` offers the undo, and `restore --undo` puts the state from before back.
 # 4. A restore onto a new state directory (--data): .env then names it, and the stack runs from it.
 #    The rest of the rehearsal runs on that directory.
 
@@ -201,6 +203,36 @@ check "the .env put back is the service user's, mode 600" \
 check "the file written before the first undo is there again" vm "sudo test -e ${BEFORE_THE_RESTORE}"
 check "cave status exits 0" exits 0 cave status
 check "the service user can apply" exits 0 cave apply
+
+alerts_before_unhealthy=$(alert_count)
+step "sudo ./cave restore the archive, waiting one second for healthy (it ends not healthy)" \
+  vm "cd /opt/cave && sudo ./cave restore /var/backups/cave/$(recall archive-2) --timeout 1 > ~/restore-unhealthy.log 2>&1; echo \"exit status \$?\" >> ~/restore-unhealthy.log; cat ~/restore-unhealthy.log"
+check "the restore exits 1" contains '^exit status 1$' log restore-unhealthy.log
+check "it says the stack is not healthy and offers the undo" \
+  contains '^Restored .* The stack is not healthy: .* `sudo \./cave restore --undo` puts the state from before the restore back' \
+  log restore-unhealthy.log
+check "its marker stays, as a restore that started the stack" \
+  vm 'sudo grep -q "\"started\": true" /var/lib/cave/.cave/ops/restore.json'
+check "cave status offers the undo" \
+  contains '^RESTORED: +the restore of .* started the stack, which was not healthy when the restore ended' cave status
+check "the file written before the restore is gone" vm "sudo test ! -e ${BEFORE_THE_RESTORE}"
+step "sudo ./cave restore --undo" \
+  vm 'set -o pipefail; cd /opt/cave && sudo ./cave restore --undo 2>&1 | tee ~/undo-3.log'
+check "the undo puts the state from before back and the stack is healthy" \
+  contains '^The restore of .* had put the state in place and started the stack, which was not healthy at its end; it was undone: /var/lib/cave holds the state from before\. The stack is healthy\.$' \
+  log undo-3.log
+check "the file written before the restore is there again" vm "sudo test -e ${BEFORE_THE_RESTORE}"
+check "no restore marker is left" vm 'sudo test ! -e /var/lib/cave/.cave/ops/restore.json'
+check "cave status exits 0 after the undo" exits 0 cave status
+# The restore's alert was about the stack and went out while it was not healthy, so it is the
+# incident's alert: the watch's next run sends the all-clear (or a run while the stack had become
+# healthy before the undo did).
+step "the watch's next run, started as its timer starts it" vm 'sudo systemctl start cave-watch.service'
+check "the watch sends the all-clear" wait_until 30 2 alert_count_is "$((alerts_before_unhealthy + 2))"
+check "the alerts of the restore that ended not healthy: restored stack not healthy, healthy again" \
+  equals "$(printf '%s\n' "cave-server: restored stack not healthy (token: true)" \
+    "cave-server: healthy again (token: true)")" \
+  alert_titles_after "${alerts_before_unhealthy}"
 
 # --- 4. onto a new state directory
 step "the owners and modes in /var/lib/cave" owners /var/lib/cave owners-old

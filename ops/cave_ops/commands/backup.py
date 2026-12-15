@@ -1,12 +1,17 @@
-"""``cave backup``: archive the state directory and ``.env`` without stopping anything.
+"""``cave backup``: archive the state directory, ``.env`` and ``compose.override.yaml`` without
+stopping anything.
 
 Concept section 11. Runs as root (see ``_server``), holding the lock of section 4.5, so it never
 overlaps ``update`` or ``restore``. Home Assistant's database, and any other SQLite database in
 the state, is copied with SQLite's online backup, so the copy is consistent although Home
 Assistant keeps writing. The archive (``_archives``) goes to ``CAVE_BACKUP_DIR``; the newest
 ``CAVE_BACKUP_KEEP`` are kept there and, if ``CAVE_BACKUP_COPY_TO`` names a directory, a copy
-goes there with the same retention. Every outcome is reported through the notification
-contract. ``cave restore`` reads the archive back, also on a new server. The garage door's
+goes there with the same retention. The checkout's ``compose.override.yaml``, where there is one,
+goes into the archive beside ``.env`` (``_archives.add_override``). Every outcome is reported
+through the notification contract, and one whose message is a warning also through an alert
+(concept section 4.5): also a value in ``.env`` that cannot be used, which is read inside the part
+that turns a failure into both, and a database that was archived as it is because it could not
+be read. ``cave restore`` reads the archive back, also on a new server. The garage door's
 switch for arrival opening (``.storage/cave_garage.arrival_opening``) is left out, so that it is
 off after a restore (concept section 13.4).
 """
@@ -34,13 +39,13 @@ from ._update_state import load as load_update_record
 HELP = "Archive the state and .env without stopping anything (SQLite online backup)"
 
 TITLE = "cave backup"
-DEFAULT_DIR = "/var/backups/cave"
+DEFAULT_DIR = _archives.DEFAULT_DIR
 DEFAULT_KEEP = 14
 
 
 def settings(ctx: Context) -> tuple[Path, int, Path | None]:
     """``CAVE_BACKUP_DIR``, ``CAVE_BACKUP_KEEP`` and ``CAVE_BACKUP_COPY_TO``, checked."""
-    directory = Path(ctx.env.get("CAVE_BACKUP_DIR") or DEFAULT_DIR).expanduser()
+    directory = _archives.backup_dir(ctx.env)
     raw_keep = ctx.env.get("CAVE_BACKUP_KEEP") or str(DEFAULT_KEEP)
     try:
         keep = int(raw_keep)
@@ -54,7 +59,6 @@ def settings(ctx: Context) -> tuple[Path, int, Path | None]:
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
-    directory, keep, copy_to = settings(ctx)
     _server.require_state_access(ctx, "backup")
     try:
         with ctx.lock("backup"):
@@ -81,7 +85,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 notify(ctx, TITLE, message)
                 _alert(ctx, "no backup: a restore is unfinished")
                 return 1
-            return _backup(ctx, directory, keep, copy_to)
+            return _backup(ctx)
     except LockBusy as busy:
         message = f"No backup was made: {busy}."
         ctx.warn(message)
@@ -101,6 +105,10 @@ WARNINGS = {
         "No backup was made: another cave command held the lock. The next night tries again."
     ),
     "backup failed": "The backup failed: no new archive was written; the older ones are kept.",
+    "backup with an unreadable database": (
+        "The backup was written, but a database in the state could not be read (damaged?) and was "
+        "archived as it is."
+    ),
     "backup copy failed": (
         "The backup was written, but the copy to the second location (CAVE_BACKUP_COPY_TO) failed."
     ),
@@ -135,6 +143,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
     ):
         spool = Path(spool_name)
         _archives.add_file(archive, "env", ctx.paths.env_file, env_info)
+        override = _archives.add_override(archive, ctx.paths.root / _archives.OVERRIDE, spool)
         entries = _server.state_entries(data)
         # The switch for arrival opening is left out, so that it is off after a restore
         # (concept section 13.4): `cave_garage` reads a missing file as off.
@@ -160,16 +169,21 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             "unreadable_databases": unreadable,
             "links_left_out": left_out,
             "entries": count,
+            "compose_override": override if override in ("file", "link") else None,
         }
+        if override is not None and override not in ("file", "link"):
+            manifest["compose_override_left_out"] = override.removeprefix("left out: ")
         manifest_file = spool / "manifest.json"
         manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
         _archives.add_file(archive, "manifest.json", manifest_file, manifest_file.stat())
     return manifest
 
 
-def _backup(ctx: Context, directory: Path, keep: int, copy_to: Path | None) -> int:
+def _backup(ctx: Context) -> int:
     partial: Path | None = None
     try:
+        # Inside the guarded part: an unusable value in .env is a failure like any other.
+        directory, keep, copy_to = settings(ctx)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         name = _archives.archive_name(directory)
         partial = directory / f".{name}{_archives.PARTIAL}"
@@ -202,6 +216,8 @@ def _backup(ctx: Context, directory: Path, keep: int, copy_to: Path | None) -> i
             f"; WARNING: {', '.join(manifest['unreadable_databases'])} could not be read as a "
             "SQLite database (damaged?) and was archived as it is"
         )
+    if manifest.get("compose_override_left_out"):
+        message += f"; {_archives.OVERRIDE} was left out ({manifest['compose_override_left_out']})"
     if manifest["links_left_out"]:
         message += (
             f"; {len(manifest['links_left_out'])} symbolic link(s) pointing outside their "
@@ -226,8 +242,11 @@ def _backup(ctx: Context, directory: Path, keep: int, copy_to: Path | None) -> i
                 status = 1
                 message += f". The copy to {copy_to} FAILED: {error}"
     message += "."
-    (ctx.say if status == 0 else ctx.warn)(message)
+    warning = bool(manifest["unreadable_databases"])
+    (ctx.say if status == 0 and not warning else ctx.warn)(message)
     notify(ctx, TITLE, message)
+    if warning:
+        _alert(ctx, "backup with an unreadable database")
     if status != 0:
         _alert(ctx, "backup copy failed")
     return status

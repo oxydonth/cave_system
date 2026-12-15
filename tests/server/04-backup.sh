@@ -36,5 +36,5 @@ check ".cave and its lock are the service user's after root's backup (hardware-a
   equals "cave cave" vm "sudo stat -c '%U' /var/lib/cave/.cave /var/lib/cave/.cave/lock | xargs"
 check "the service user can apply after root has run (it takes the lock)" exits 0 cave apply
 check "cave status names the backup" \
-  contains "^Last backup: +/var/backups/cave/$(recall archive-1), [0-9.]+ MiB; 1 kept\$" cave status
+  contains "^Last backup: +/var/backups/cave/$(recall archive-1), [0-9.]+ MiB, [0-9]+ min old; 1 kept\$" cave status
 check "a successful backup sends no alert" equals 0 alert_count

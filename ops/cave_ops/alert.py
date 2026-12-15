@@ -218,6 +218,12 @@ class Memory:
     """The watch's last run."""
     what: str | None = None
     """What the delivered alert said, in its headline."""
+    watching: float | None = None
+    """When the watch began to look without a break as long as ``watch.BACKUP_GAP``: the backups
+    are measured from here when no archive is newer."""
+    backup_alerted: float | None = None
+    """When the alert that no backup was made for two nights was delivered; ``None`` while none
+    was, or once a backup was made again."""
 
 
 def load_memory(paths: Paths) -> Memory:
@@ -233,7 +239,14 @@ def load_memory(paths: Paths) -> Memory:
         return float(value) if isinstance(value, int | float) else None
 
     what = raw.get("what")
-    return Memory(number("since"), number("alerted"), number("last"), what if what else None)
+    return Memory(
+        number("since"),
+        number("alerted"),
+        number("last"),
+        what if what else None,
+        number("watching"),
+        number("backup_alerted"),
+    )
 
 
 def save_memory(paths: Paths, memory: Memory, keep_marked: bool = False) -> None:

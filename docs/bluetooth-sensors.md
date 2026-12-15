@@ -212,8 +212,9 @@ sudo -u cave ./cave up
 If `compose.override.yaml` exists already (for a USB coordinator, [install.md](install.md#6-fill-in-env)),
 add the `volumes` and `cap_add` lines of `compose.bluetooth.yaml` to its `homeassistant` service
 instead. Because the link points into the checkout, an update brings a changed
-`compose.bluetooth.yaml` with it. A backup does not contain the link: on a new server, after a
-restore, do parts 2 and 3 again.
+`compose.bluetooth.yaml` with it. A backup holds the link, or the override file with those lines,
+and a restore puts it back ([operations.md](operations.md#onto-a-new-server)): on a new server, do
+part 2 before the restore, which then does part 3.
 
 **What this gives the container.** Through the system bus it may talk to every service of the
 server as root, and with `NET_ADMIN` it may change the server's network settings, because it runs on
