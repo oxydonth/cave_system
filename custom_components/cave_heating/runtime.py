@@ -3651,8 +3651,9 @@ class HeatingRuntime:
     def set_home_mode(self, mode: HomeMode) -> None:
         """``select.cave_home_mode`` changed by hand.
 
-        Away and off end every boost and override, and discard hand changes still settling. A
-        change by hand holds against the summer mode until the season changes (S6).
+        Away and off end every boost and override, and discard hand changes still settling;
+        away not in a room with ``follows_away: false``. A change by hand holds against the
+        summer mode until the season changes (S6).
         """
         self.summer.on_hand(mode)
         self._change_home_mode(mode)
@@ -3663,6 +3664,8 @@ class HeatingRuntime:
         (section 5.3; S5)."""
         if mode is not self.home_mode:
             for room in self.rooms.values():
+                if mode is HomeMode.AWAY and not room.config.follows_away:
+                    continue  # away does not reach the room, nor end what was set in it (5.3)
                 room.state.on_home_mode_by_hand(mode)
                 if mode in (HomeMode.AWAY, HomeMode.OFF):
                     self._discard_settle(room)

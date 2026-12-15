@@ -127,6 +127,29 @@ async def test_an_override_in_the_guest_room_ends_at_its_next_schedule_change_wh
     assert shown(home, GUEST) == (24.0, "comfort", "comfort")
 
 
+@pytest.mark.parametrize("hand", ["boost", "override"])
+async def test_the_home_mode_away_by_hand_ends_no_hand_action_in_the_guest_room(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, hand: str
+) -> None:
+    """Leaving now does not reach a room with ``follows_away: false`` (section 5.3): a guest's
+    boost or own temperature is kept, while the living room's ends as before; ``off`` by hand
+    still ends it."""
+    await two_rooms(home, follows_away=False)
+    for climate in (LIVING, GUEST):
+        if hand == "boost":
+            await call(hass, "cave_heating", "boost", entity_id=climate)
+        else:
+            await call(hass, "climate", "set_temperature", entity_id=climate, temperature=20)
+    await call(hass, "select", "select_option", entity_id=MODE, option="away")
+    await home.advance(freezer, 3 * SEC)
+    assert shown(home, LIVING)[2] == "away"
+    assert shown(home, GUEST)[2] == hand
+    await call(hass, "select", "select_option", entity_id=MODE, option="off")
+    await call(hass, "select", "select_option", entity_id=MODE, option="auto")
+    await home.advance(freezer, 3 * SEC)
+    assert shown(home, GUEST) == (8.0, "eco", "eco")
+
+
 async def holiday_home(hass: HomeAssistant, home: FakeHome, follows_away: bool | None) -> list[str]:
     """The living room without a schedule and the guest room (guest switch off), with
     ``holiday: {}`` and no presence, so that the warm-up lasts until its end; a holiday from now

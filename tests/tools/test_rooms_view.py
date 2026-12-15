@@ -265,8 +265,11 @@ def test_leaving_names_the_rooms_that_keep_their_schedule_while_away() -> None:
     )
 
 
-def test_follows_away_must_be_true_or_false() -> None:
-    room = {"id": "guest", "name": "Guest", "trvs": [{"entity": "climate.x"}], "follows_away": 0}
+@pytest.mark.parametrize("value", [0, None, "false"])
+def test_follows_away_must_be_true_or_false(value: object) -> None:
+    """As cave_heating's validator: ``null`` too is refused, not taken as the default."""
+    room = {"id": "guest", "name": "Guest", "trvs": [{"entity": "climate.x"}]}
+    room["follows_away"] = value
     with pytest.raises(DashboardError, match="room guest, follows_away: expected true or false"):
         parse_home({"version": 1, "rooms": [room]})
 

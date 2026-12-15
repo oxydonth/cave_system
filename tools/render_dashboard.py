@@ -310,7 +310,7 @@ def _parse_room(raw: Any, index: int) -> Room:
         window_detection=_entity_list(raw.get("window_detection"), f"{where}, window_detection"),
         preheat=_optional_bool(raw.get("preheat"), f"{where}, preheat"),
         mould=_optional_bool(raw.get("mould"), f"{where}, mould"),
-        follows_away=_optional_bool(raw.get("follows_away"), f"{where}, follows_away") is not False,
+        follows_away=_follows_away(raw, where),
     )
 
 
@@ -334,6 +334,15 @@ def _parse_watched_room(raw: Any, index: int) -> WatchedRoom:
         humidity_sensor=_optional_entity(raw.get("humidity_sensor"), f"{where}, humidity_sensor"),
         mould=_optional_bool(raw.get("mould"), f"{where}, mould"),
     )
+
+
+def _follows_away(raw: Mapping[str, Any], where: str) -> bool:
+    """The room's ``follows_away``: ``true`` when left out; anything but a boolean, ``null``
+    included, is refused, as cave_heating's validator refuses it."""
+    value = raw.get("follows_away", True)
+    if not isinstance(value, bool):
+        raise DashboardError(f"{where}, follows_away: expected true or false")
+    return value
 
 
 def _optional_bool(value: Any, where: str) -> bool | None:

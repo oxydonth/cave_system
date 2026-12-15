@@ -539,7 +539,7 @@ Once for the home:
 | Entity | Purpose |
 |---|---|
 | `select.cave_home_mode` | `auto` (normal), `away` (forced setback, for holidays; holiday mode of section 5.11 adds a warm-up before the return), `off` (summer). |
-| `number.cave_away_temperature` | Setback temperature for the whole home, within what every room's thermostats accept (below). |
+| `number.cave_away_temperature` | Setback temperature of every room that follows away (`follows_away`, section 5.1), within what every room's thermostats accept (below). |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay has been applied. Attribute `presence`: the entities listed under `presence` in `heating.yaml`, empty without any, so that the notification package keeps reporting the phones the heating relies on (section 6); not recorded. |
 | `select.cave_home_mode`, attribute `set_by` | Who set the home mode: `hand` or `summer` (section 5.7, S5). |
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured: the outdoor temperature as the system sees it, in °C, with the device class `temperature`; unavailable while the source is missing, unavailable, not a number or stale (section 5.7). Attributes `source` (the entity it reads) and `daily_means` (the last seven completed days, each `date`, `mean` or none, and `hours` with a value). |
@@ -609,7 +609,7 @@ The room's target and preset always show the outcome of rows 4 to 8, also while 
 
 - `override_max` after it was set;
 - the next change of the room's schedule; for an override set while the home was away, the first schedule change after someone is home again, so the flat can be pre-heated from the phone;
-- home mode being switched to `away` or `off` by hand;
+- home mode being switched to `away` (not in a room with `follows_away: false`, below) or `off` by hand;
 - the room being switched `off`;
 - resuming the schedule: the button, the service, or the preset `none`.
 
@@ -617,7 +617,7 @@ A boost ends on the last three as well. Switching the home mode to `away` or `of
 
 Becoming away through presence does **not** cancel a boost or override, because phones drop off the Wi-Fi when they sleep. The cost is bounded by the rules above.
 
-**A room that does not follow away** (`follows_away: false`, section 5.1) is never away and never on holiday: rows 4b, 4c and 5 never apply to it, so while the home is away, during a holiday and during its warm-up it is at comfort or eco by its schedule, with the reasons `comfort` and `eco` as at any time. It is pre-heated as with someone home (section 5.9, P3), and an override set in it while the home is away ends at its next schedule change, as one set while someone is home. Switching the home mode to `away` by hand is still a hand change of the whole home: it ends a boost or override in such a room too, as above. The away temperature is still within what such a room's thermostats accept (section 5.2), since the preset `away` chosen by hand sets it there.
+**A room that does not follow away** (`follows_away: false`, section 5.1) is never away and never on holiday: rows 4b, 4c and 5 never apply to it, so while the home is away, during a holiday and during its warm-up it is at comfort or eco by its schedule, with the reasons `comfort` and `eco` as at any time. It is pre-heated as with someone home (section 5.9, P3), and an override set in it while the home is away ends at its next schedule change, as one set while someone is home. Switching the home mode to `away` by hand does not reach it either: it ends no boost or override set in it and discards no dial change still being collected there, so that a guest's own temperature is kept; `off` by hand ends them, as above. The away temperature is still within what such a room's thermostats accept (section 5.2), since the preset `away` chosen by hand sets it there.
 
 **Hand actions while the radiators are off.** While home mode is `off` or the room is switched `off`, setting a temperature or preset is refused with a message saying why. During a window pause it is accepted and takes effect when the pause ends.
 
