@@ -10,6 +10,7 @@ message or an archive.
 
 from __future__ import annotations
 
+import errno
 import os
 import tarfile
 import threading
@@ -24,6 +25,8 @@ from cave_ops.ha import read_token, urllib_transport
 OUTSIDE = "outside-the-state-directory\n"
 VALID = "version: 1\nrooms: []\n"
 CONTAINER = ["docker", "compose", "run"]
+LINK_REFUSED = "|".join(rf"\[Errno {n}\]" for n in (errno.ENOTDIR, *nofollow.LINK_ERRORS))
+"""What opening a link in place of a directory without following it raises."""
 
 
 @pytest.fixture
@@ -403,3 +406,70 @@ def test_removing_an_applied_copy_removes_a_regular_one(ctx, home):
     assert garage.store_applied(ctx, None) is True
     assert not home.garage_applied.exists()
     assert garage.store_applied(ctx, None) is False
+
+
+def test_a_tree_is_removed_without_following_a_link_in_it(tmp_path, outside):
+    top = tmp_path / "state"
+    tree = top / "copy"
+    (tree / "inner").mkdir(parents=True)
+    (tree / "inner/file").write_text("of the copy\n")
+    os.symlink(outside, tree / "inner/linked")
+
+    nofollow.remove_tree(tree, top)
+
+    assert not os.path.lexists(tree)
+    assert (outside / "file").read_text() == OUTSIDE
+    nofollow.remove_tree(tree, top)  # nothing there: nothing to do
+
+
+def test_a_tree_below_a_linked_directory_is_not_removed(tmp_path, outside):
+    top = tmp_path / "state"
+    top.mkdir()
+    (top / "parent").symlink_to(outside)
+
+    with pytest.raises(nofollow.NotRegularFile):
+        nofollow.remove_tree(top / "parent/file", top)
+
+    assert (outside / "file").read_text() == OUTSIDE
+
+
+def test_a_tree_that_becomes_a_link_before_its_removal_is_not_followed(
+    tmp_path, outside, monkeypatch
+):
+    top = tmp_path / "state"
+    tree = top / "copy"
+    tree.mkdir(parents=True)
+    real_stat = os.stat
+
+    def stat_(path, *args, **kwargs):
+        info = real_stat(path, *args, **kwargs)
+        if path == "copy" and kwargs.get("dir_fd") is not None and not tree.is_symlink():
+            tree.rename(top / "copy.moved")
+            tree.symlink_to(outside)
+        return info
+
+    monkeypatch.setattr(os, "stat", stat_)
+
+    # Python 3.11 says why; 3.14 names the entry.
+    with pytest.raises(OSError, match=r"symbolic link|'copy'"):
+        nofollow.remove_tree(tree, top)
+
+    monkeypatch.undo()
+    assert (outside / "file").read_text() == OUTSIDE
+
+
+def test_make_directory_opens_a_new_directory_and_refuses_a_link(tmp_path, outside):
+    parent = os.open(tmp_path, nofollow.DIRECTORY)
+    try:
+        made = nofollow.make_directory(parent, "new", 0o700)
+        os.close(made)
+        assert (tmp_path / "new").is_dir()
+        with pytest.raises(FileExistsError):
+            nofollow.make_directory(parent, "new", 0o700)
+        os.close(nofollow.make_directory(parent, "new", 0o700, exist_ok=True))
+        os.symlink(outside, tmp_path / "linked")
+        with pytest.raises(OSError, match=LINK_REFUSED):
+            nofollow.make_directory(parent, "linked", 0o700, exist_ok=True)
+    finally:
+        os.close(parent)
+    assert sorted(os.listdir(outside)) == ["file"]

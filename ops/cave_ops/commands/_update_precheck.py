@@ -33,10 +33,20 @@ refuses the copy), each directory below it is opened from its parent's descripto
 O_NONBLOCK``, and its type is checked on the open descriptor. Anything that is not a regular file
 or a directory (a symbolic link, a pipe, a socket, a device) is left out and named in the output
 (quoted, at most ``SHOWN`` names and the number of the others).
-A file is copied up to the size it had when it was opened. The copy is taken while Home Assistant
-runs; it writes its stored files by writing a temporary file and renaming it over the old one, so
-a file copied is always one it wrote whole. An entry that disappears while the copy is made
-(such a temporary file), or that is a link by the time it is opened, is left out without a word.
+A file is copied up to the size it had when it was opened.
+
+The copy is written through open directories, as it is read: the stand-in itself is made and
+opened from its directory's descriptor, reached from the state directory without following a
+link, and checked to be the commands' own on its descriptor; each directory of the copy is made
+and opened from its parent's descriptor, each file is made there with ``O_EXCL | O_NOFOLLOW``,
+owners, modes and times are set on the open descriptors, and the copy is removed through its
+directories' descriptors as well (``nofollow.remove_tree``), here and by the next update's
+``clean_leftovers``.
+
+The copy is taken while Home Assistant runs; it writes its stored files by writing a temporary
+file and renaming it over the old one, so a file copied is always one it wrote whole. An entry
+that disappears while the copy is made (such a temporary file), or that is a link by the time it
+is opened, is left out without a word.
 
 The copy is removed when the check is over, whatever its outcome, also on an error, Ctrl-C or
 SIGTERM; one left by a kill or a power cut is removed by the next update (``clean_leftovers``).
@@ -140,19 +150,25 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
     """Make the stand-in state directory with a copy of ``/config``, yield it, remove it.
 
     The stand-in is the update's (``precheck_dir``), or with ``for_check`` that of ``cave check``
-    (``check_dir``). It is made anew (one left behind is removed first) as a directory of the
-    commands' own (``_server.require_own_directory``); every directory in it is made with mode
-    0700. A failure to copy raises ``OSError`` (``nofollow.NotRegularFile`` when
+    (``check_dir``). It is made anew (one left behind is removed first) from its directory's
+    descriptor and checked to be a directory of the commands' own on its own descriptor
+    (``_server.require_own_descriptor``); every directory in it is made with mode 0700. A
+    failure to copy raises ``OSError`` (``nofollow.NotRegularFile`` when
     ``CAVE_DATA/homeassistant`` is a link or not a directory) after the partial copy is removed;
     with ``for_check``, an entry this user may not open is left out instead. The entries left
     out, but for those ``left_out`` names, are named. A stand-in left behind that cannot be
-    removed is a ``CaveError`` that names the command which removes it; a failure to remove the
-    copy afterwards is a warning that says what removes it (``removed_by``).
+    removed is a ``CaveError`` that names the command which removes it; a directory of the
+    stand-in's path that is a link or not a directory is ``nofollow.NotRegularFile`` that names
+    it; a failure to remove the copy afterwards is a warning that says what removes it
+    (``removed_by``).
     """
     folder = check_dir(ctx) if for_check else precheck_dir(ctx)
+    data = ctx.paths.data
     unreadable: list[str] | None = [] if for_check else None
     try:
-        _server.remove(folder)
+        remove_stand_in(folder, data)
+    except nofollow.NotRegularFile:
+        raise  # its directory is a link or not a directory: nothing is left there
     except OSError as error:
         way = removed_by(folder, for_check)
         raise CaveError(
@@ -160,29 +176,27 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
             f"({error})" + (f". {way}" if way else "")
         ) from error
     try:
-        _server.require_own_directory(folder, create=0o700)
-        skipped = copy_config(
-            ctx.paths.ha_config, ctx.paths.data, folder / "homeassistant", unreadable
-        )
-        if skipped:
-            ctx.say(
-                "Left out of the copy for the configuration check, as neither regular files nor "
-                f"directories: {named(skipped)}."
-            )
-        if unreadable:
-            ctx.say(
-                "Left out of the copy for the configuration check, as this user may not read them "
-                f"(`sudo ./cave check` copies them too): {named(unreadable)}."
-            )
-        for mount in UPDATE_MOUNTS:
-            path = folder
-            for part in Path(mount).parts:
-                path = path / part
-                path.mkdir(mode=0o700, exist_ok=True)
+        stand_in = _make_stand_in(folder, data)
+        try:
+            skipped = copy_config(ctx.paths.ha_config, data, stand_in, "homeassistant", unreadable)
+            if skipped:
+                ctx.say(
+                    "Left out of the copy for the configuration check, as neither regular files "
+                    f"nor directories: {named(skipped)}."
+                )
+            if unreadable:
+                ctx.say(
+                    "Left out of the copy for the configuration check, as this user may not read "
+                    f"them (`sudo ./cave check` copies them too): {named(unreadable)}."
+                )
+            for mount in UPDATE_MOUNTS:
+                _make_directories(stand_in, Path(mount).parts)
+        finally:
+            os.close(stand_in)
         yield folder
     finally:
         try:
-            _server.remove(folder)
+            remove_stand_in(folder, data)
         except OSError as error:
             ctx.warn(
                 f"The copy of the state that the configuration check ran on could not be removed: "
@@ -190,15 +204,59 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
             )
 
 
+def _make_stand_in(folder: Path, data: Path) -> int:
+    """The stand-in ``folder`` (below ``data``), made with mode 0700 from its directory's
+    descriptor, as the rest of the copy, opened without following a link and checked on its
+    descriptor to be one of the commands' own directories (``_server.require_own_descriptor``).
+    The caller closes it."""
+    parent = nofollow.open_directory(folder.parent, data)
+    try:
+        try:
+            fd = nofollow.make_directory(parent, folder.name, 0o700, exist_ok=True)
+        except OSError as error:
+            if error.errno in (errno.ENOTDIR, *nofollow.LINK_ERRORS):
+                raise nofollow.NotRegularFile(
+                    f"{folder} is a symbolic link or not a directory; a link is not followed"
+                ) from error
+            raise
+    finally:
+        os.close(parent)
+    try:
+        _server.require_own_descriptor(fd, folder)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def remove_stand_in(folder: Path, data: Path) -> None:
+    """Remove the stand-in ``folder`` (below ``data``) with everything in it, if it is there,
+    through its directories' descriptors (``nofollow.remove_tree``)."""
+    nofollow.remove_tree(folder, data)
+
+
+def _make_directories(directory: int, parts: tuple[str, ...]) -> None:
+    """The directories ``parts`` below the opened ``directory``, each made with mode 0700 when it
+    is missing and opened from its parent's descriptor."""
+    fd = os.dup(directory)
+    try:
+        for part in parts:
+            child = nofollow.make_directory(fd, part, 0o700, exist_ok=True)
+            os.close(fd)
+            fd = child
+    finally:
+        os.close(fd)
+
+
 def copy_config(
-    config: Path, data: Path, target: Path, unreadable: list[str] | None = None
+    config: Path, data: Path, into: int, copy: str, unreadable: list[str] | None = None
 ) -> list[str]:
-    """Copy ``config`` (below ``data``) to the new directory ``target`` without the entries that
-    ``left_out`` names, with the owners (as root), modes and times of the live entries; return
-    the paths, relative to ``config``, that were left out as neither regular files nor
-    directories. See the module for how the state is read. An entry below ``config`` that this
-    user may not open (``PermissionError``) fails the copy, or, given the list ``unreadable``, is
-    left out and its path added to it.
+    """Copy ``config`` (below ``data``) to the new directory ``copy`` in the opened directory
+    ``into``, without the entries that ``left_out`` names, with the owners (as root), modes and
+    times of the live entries; return the paths, relative to ``config``, that were left out as
+    neither regular files nor directories. See the module for how the state is read and the copy
+    written. An entry below ``config`` that this user may not open (``PermissionError``) fails
+    the copy, or, given the list ``unreadable``, is left out and its path added to it.
 
     The walk goes depth first, in the order of the names, without recursion: ``below`` holds the
     directories open on the way down, each with the names still to copy, so that a tree of any
@@ -207,7 +265,7 @@ def copy_config(
     skipped: list[str] = []
     below: list[_Open] = []
     try:
-        _enter(below, nofollow.open_directory(config, data), target, "")
+        _enter(below, nofollow.open_directory(config, data), into, copy, "")
         while below:
             here = below[-1]
             name = next(here.names, None)
@@ -216,7 +274,7 @@ def copy_config(
                 try:
                     _finish(here.target, here.info)
                 finally:
-                    os.close(here.fd)
+                    _close(here)
                 continue
             if not here.relative and left_out(name):
                 continue
@@ -233,35 +291,43 @@ def copy_config(
             if stat.S_ISDIR(info.st_mode):
                 child = _open_subdirectory(here.fd, name, where, unreadable)
                 if child is not None:
-                    _enter(below, child, here.target / name, f"{where}/")
+                    _enter(below, child, here.target, name, f"{where}/")
             elif stat.S_ISREG(info.st_mode):
-                _copy_file(here.fd, name, here.target / name, where, skipped, unreadable)
+                _copy_file(here.fd, name, here.target, where, skipped, unreadable)
             else:
                 skipped.append(where)
     finally:
         for left in below:
-            os.close(left.fd)
+            _close(left)
     return skipped
 
 
 @dataclass
 class _Open:
-    """A directory of the live tree open in the walk, and its copy."""
+    """A directory of the live tree open in the walk, and its copy, open as well."""
 
     fd: int
     info: os.stat_result
-    target: Path
+    target: int
     relative: str
     names: Iterator[str]
 
 
-def _enter(below: list[_Open], fd: int, target: Path, relative: str) -> None:
-    """Make ``target`` for the opened directory ``fd`` and put it on top of ``below``, which
-    closes it in the end; ``fd`` is closed here when that fails."""
+def _close(entry: _Open) -> None:
+    try:
+        os.close(entry.target)
+    finally:
+        os.close(entry.fd)
+
+
+def _enter(below: list[_Open], fd: int, into: int, name: str, relative: str) -> None:
+    """Make the directory ``name`` in the opened ``into`` for the opened directory ``fd``, open
+    it, and put both on top of ``below``, which closes them in the end; ``fd`` is closed here
+    when that fails."""
     try:
         info = os.fstat(fd)
         names = sorted(os.listdir(fd))
-        target.mkdir(mode=0o700)
+        target = nofollow.make_directory(into, name, 0o700)
     except BaseException:
         os.close(fd)
         raise
@@ -289,12 +355,13 @@ def _open_subdirectory(
 def _copy_file(
     directory: int,
     name: str,
-    target: Path,
+    target: int,
     where: str,
     skipped: list[str],
     unreadable: list[str] | None,
 ) -> None:
-    """The regular file ``name`` of the opened ``directory``, up to the size it has when opened."""
+    """The regular file ``name`` of the opened ``directory``, up to the size it has when opened,
+    to a new file of the same name in the opened directory ``target``."""
     try:
         source = os.open(name, nofollow.FILE, dir_fd=directory)
     except PermissionError:
@@ -312,7 +379,7 @@ def _copy_file(
             skipped.append(where)
             return
         os.set_blocking(source, True)
-        copy = os.open(target, _NEW, 0o600)
+        copy = os.open(name, _NEW, 0o600, dir_fd=target)
         try:
             left = info.st_size
             while left > 0:
@@ -337,15 +404,15 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view) :]
 
 
-def _finish(directory: Path, info: os.stat_result) -> None:
-    """The live directory's owner (as root), mode and times for its copy. Another user keeps
-    read, write and search for itself (``0o700`` added), or it could not remove what it copied
-    into a directory without them (``cave check`` as the service user); the check reads the copy
-    as root, so the mode changes nothing it sees."""
+def _finish(directory: int, info: os.stat_result) -> None:
+    """The live directory's owner (as root), mode and times for its copy, opened as
+    ``directory``. Another user keeps read, write and search for itself (``0o700`` added), or it
+    could not remove what it copied into a directory without them (``cave check`` as the service
+    user); the check reads the copy as root, so the mode changes nothing it sees."""
     mode = stat.S_IMODE(info.st_mode)
     if _server.is_root():
-        os.chown(directory, info.st_uid, info.st_gid)
+        os.fchown(directory, info.st_uid, info.st_gid)
     else:
         mode |= 0o700
-    os.chmod(directory, mode)
+    os.fchmod(directory, mode)
     os.utime(directory, ns=(info.st_atime_ns, info.st_mtime_ns))
