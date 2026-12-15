@@ -1852,16 +1852,20 @@ The sources are in section 16, under "Lamps and the remote".
 - **B3 All lamps off when nobody is home.** Every lamp with `off_when_away` (true unless the file says otherwise) is switched off once each time the home becomes away. The home becomes away when one of these changes:
   - `binary_sensor.cave_home_occupied` from `on` to `off`, the heating's presence after its away delay (section 5.2, as the cooling reads it in C7);
   - `select.cave_home_mode` to `away` from `auto` or `off`, for instance by "Leaving now" (the occupancy sensor does not follow the home mode);
-  - `sensor.cave_holiday` to `holiday` (section 5.11, H6).
+  - `sensor.cave_holiday` to `holiday` (section 5.11, H6), only while `holiday` is configured, since the sensor exists only then.
 
   The rule acts on these changes only, as the running system sees them. Nothing happens for:
   - a change from or to `unavailable` or `unknown`;
-  - a state restored or first set at a start of Home Assistant;
+  - a state of these three entities restored or first set at a start of Home Assistant;
   - an occupancy sensor that the heating holds at home because a presence entity has been unavailable (section 5.4).
 
   A home without `presence` always counts as occupied, so there only the home mode and the holiday switch the lamps off. Coming home switches nothing on.
 
-  While the home stays away, one more case is acted on. A lamp that was unavailable at that change, or that comes back from `unavailable` later (its plug's power returned and "restore last" turned it on), is switched off as soon as it is available and on. A lamp switched on by a person while the home is away is left on.
+  **The home is away** while `binary_sensor.cave_home_occupied` is `off`, or the home mode is `away`, or `sensor.cave_holiday` is `holiday`. The holiday's warm-up (`warmup`) does not count, and an occupancy sensor that is `unavailable` or `unknown` counts as home, as in C7.
+
+  While the home is away, one more case is acted on: a lamp whose plug comes back from `unavailable` and is on is switched off as soon as it is available. This covers a lamp that was unavailable at the change, and one whose plug's power returned and "restore last" turned it on.
+
+  It also covers a lamp that a person switched on by hand while the home is away, once its plug drops and comes back. That happens on a Wi-Fi drop, and at any restart of Home Assistant, the nightly update's included, when the Shelly entry loads after the automations. The system keeps no state of its own about a lamp (B1), so it cannot tell such a lamp from one that power brought back on. The owner accepted this on 15 December 2026. Otherwise a lamp switched on by hand while the home is away is left on.
 
   A lamp in a room with `follows_away: false` (section 5.1) is left alone, as that room's heating is. The rule depends on the entities of contract section 5.2 and section 5.11; it is part of the lamps' generated automations, and `cave_heating` does not change.
 - **B4 The remote does only what the file maps, from a closed set.** A press does what the configuration maps to that button and kind, and nothing else. For now the one kind of action is toggling a lamp of the file. The configuration may leave out buttons and kinds, and the owner's maps only buttons 1 and 2 (18.4). The validator refuses every other action; later kinds would be added to this rule one by one. Nothing reachable from a button moves the garage door, switches the cooling or the heating, or changes the home mode.
@@ -1890,7 +1894,7 @@ Work packages 64 and 65 decide the names and keys; this is the plan. When they a
 
 | Key | Meaning |
 |---|---|
-| `lamps` | A list. Per lamp: `id` (an ASCII slug), `name`, `entity` (the plug's `switch`, or its `light`), optionally `room` (a room or watched room of `heating.yaml`, on whose page its tile is shown, and whose `follows_away` B3 reads), and `off_when_away` (default `true`, B3). |
+| `lamps` | A list. Per lamp: `id` (an ASCII slug), `name`, `entity` (the plug's `switch`, or its `light`), optionally `room` (a room of `rooms` in `heating.yaml`, on whose page its tile is shown, and whose `follows_away` B3 reads; a watched room has no page and no `follows_away`, so a lamp there names no room and its tile is in the rooms view only), and `off_when_away` (default `true`, B3). |
 | `remote` | Work package 65. A list of mappings. Per mapping: `event` (a button's event entity), `press` (one of `press`, `double_press`, `triple_press`, `long_press`, `long_double_press`, `long_triple_press`, `hold_press`; `hold_release`, which BTHome also lists, is refused because the remote does not send it), and `lamp`, the id of the lamp it toggles (B4). A button and kind appears at most once. |
 
 The owner's file maps button 1 `press` to the living room lamp and button 2 `press` to the winter garden lamp, and nothing else.
@@ -1918,6 +1922,8 @@ The owner decided on 15 December 2026: two plugs, both for lamps; the mapping of
 
 Still open:
 1. **Presses in the recorder.** Do the remote's presses stay in the recorder and the logbook like every other state (B8), or are its event entities excluded from the recorder?
+   - The answer is needed before work package 65 starts.
+   - Excluding them is a recorder `exclude` in `homeassistant/configuration.yaml`. That file is public, so its glob must name no device; `event.*_button_*` would do, and would also exclude other Bluetooth buttons.
 
 For the hardware acceptance checklist:
 - whether the remote's advertisements carry the sleepy flag (18.2);
