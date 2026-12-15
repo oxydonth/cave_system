@@ -53,6 +53,7 @@ import os
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import nofollow
@@ -140,53 +141,79 @@ def copy_config(config: Path, data: Path, target: Path) -> list[str]:
     """Copy ``config`` (below ``data``) to the new directory ``target`` without the entries that
     ``left_out`` names, with the owners (as root), modes and times of the live entries; return
     the paths, relative to ``config``, that were left out as neither regular files nor
-    directories. See the module for how the state is read."""
-    top = nofollow.open_directory(config, data)
+    directories. See the module for how the state is read.
+
+    The walk goes depth first, in the order of the names, without recursion: ``below`` holds the
+    directories open on the way down, each with the names still to copy, so that a tree of any
+    depth is copied, or fails with an ``OSError`` (too many open files), and never ends in
+    Python's ``RecursionError``. Every descriptor is closed, whatever the outcome."""
     skipped: list[str] = []
+    below: list[_Open] = []
     try:
-        info = os.fstat(top)
-        target.mkdir(mode=0o700)
-        _copy_directory(top, target, "", skipped)
-        _finish(target, info)
+        _enter(below, nofollow.open_directory(config, data), target, "")
+        while below:
+            here = below[-1]
+            name = next(here.names, None)
+            if name is None:
+                below.pop()
+                try:
+                    _finish(here.target, here.info)
+                finally:
+                    os.close(here.fd)
+                continue
+            if not here.relative and left_out(name):
+                continue
+            where = f"{here.relative}{name}"
+            try:
+                info = os.stat(name, dir_fd=here.fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                child = _open_subdirectory(here.fd, name)
+                if child is not None:
+                    _enter(below, child, here.target / name, f"{where}/")
+            elif stat.S_ISREG(info.st_mode):
+                _copy_file(here.fd, name, here.target / name, where, skipped)
+            else:
+                skipped.append(where)
     finally:
-        os.close(top)
+        for left in below:
+            os.close(left.fd)
     return skipped
 
 
-def _copy_directory(directory: int, target: Path, relative: str, skipped: list[str]) -> None:
-    """The entries of the opened ``directory`` into ``target``, which exists."""
-    for name in sorted(os.listdir(directory)):
-        if not relative and left_out(name):
-            continue
-        where = f"{relative}{name}"
-        try:
-            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-        except FileNotFoundError:
-            continue
-        if stat.S_ISDIR(info.st_mode):
-            _copy_subdirectory(directory, name, target / name, where, skipped)
-        elif stat.S_ISREG(info.st_mode):
-            _copy_file(directory, name, target / name, where, skipped)
-        else:
-            skipped.append(where)
+@dataclass
+class _Open:
+    """A directory of the live tree open in the walk, and its copy."""
+
+    fd: int
+    info: os.stat_result
+    target: Path
+    relative: str
+    names: Iterator[str]
 
 
-def _copy_subdirectory(
-    directory: int, name: str, target: Path, where: str, skipped: list[str]
-) -> None:
+def _enter(below: list[_Open], fd: int, target: Path, relative: str) -> None:
+    """Make ``target`` for the opened directory ``fd`` and put it on top of ``below``, which
+    closes it in the end; ``fd`` is closed here when that fails."""
     try:
-        child = os.open(name, nofollow.DIRECTORY, dir_fd=directory)
+        info = os.fstat(fd)
+        names = sorted(os.listdir(fd))
+        target.mkdir(mode=0o700)
+    except BaseException:
+        os.close(fd)
+        raise
+    below.append(_Open(fd, info, target, relative, iter(names)))
+
+
+def _open_subdirectory(directory: int, name: str) -> int | None:
+    """The directory ``name`` of the opened ``directory``, opened; ``None`` when it is gone."""
+    try:
+        return os.open(name, nofollow.DIRECTORY, dir_fd=directory)
     except OSError as error:
         if error.errno in _GONE:
-            return
+            return None
         raise
-    try:
-        info = os.fstat(child)
-        target.mkdir(mode=0o700)
-        _copy_directory(child, target, f"{where}/", skipped)
-        _finish(target, info)
-    finally:
-        os.close(child)
 
 
 def _copy_file(directory: int, name: str, target: Path, where: str, skipped: list[str]) -> None:

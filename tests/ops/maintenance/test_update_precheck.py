@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import threading
 from pathlib import Path
 
@@ -292,6 +293,34 @@ def test_a_directory_that_becomes_a_link_while_the_copy_runs_is_not_followed(
     else:
         assert not os.path.lexists(target / "x")
     assert skipped == (["x"] if when == "listed" else [])
+
+
+def stack_depth() -> int:
+    frame, depth = sys._getframe(), 0
+    while frame is not None:
+        frame, depth = frame.f_back, depth + 1
+    return depth
+
+
+def test_a_tree_deeper_than_the_recursion_limit_is_copied(tmp_path):
+    """The walk keeps its own stack: a tree nested deeper than Python's recursion limit is copied
+    whole, with no ``RecursionError``, which neither the update nor ``cave check`` would catch."""
+    config, _outside = live_tree(tmp_path)
+    levels = 300
+    deepest = config.joinpath(*["d"] * levels)
+    deepest.mkdir(parents=True)
+    (deepest / "file").write_text("at the bottom\n")
+    target = tmp_path / "copy"
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(stack_depth() + levels // 3)
+    try:
+        skipped = precheck.copy_config(config, config.parent, target)
+    finally:
+        sys.setrecursionlimit(limit)
+
+    assert skipped == []
+    assert target.joinpath(*["d"] * levels, "file").read_text() == "at the bottom\n"
+    assert (target / ".storage/core.config_entries").read_text() == "entries\n"
 
 
 def test_a_link_as_the_configuration_directory_refuses_the_copy(tmp_path):
