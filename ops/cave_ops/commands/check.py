@@ -1,14 +1,28 @@
 """``cave check``: validate the Compose file, the radio receiver's settings in ``.env`` (when
-there are any) and the Home Assistant configuration."""
+there are any) and the Home Assistant configuration.
+
+Home Assistant's ``check_config`` runs on a copy of ``/config``, never on the live one: it loads
+the stored registries, and a Home Assistant newer than the one that wrote them (the checked-out
+release's, before ``up``) writes a stored file it reads back in its own format. The copy is made
+as the update's is (``_update_precheck.config_copy``), in ``CAVE_DATA/.cave/check``, while the
+command holds the lock, and removed when the check is over. Run as the service user, the command
+cannot read what root's containers keep to themselves (Home Assistant's ``.storage/auth``, for
+example): it leaves those files out and names them; run as root, it copies them too.
+"""
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 
 from .. import radio
 from ..container import run_in_homeassistant
 from ..context import Context
+from ..errors import CaveError
+from ..lock import LockBusy
 from ..paths import CONTAINER_CONFIG
+from . import _server
+from . import _update_precheck as precheck
 from ._common import require_initialised
 
 HELP = (
@@ -40,16 +54,35 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         else:
             ctx.say("  ok")
 
-    # A one-off container of the pinned image with the same mounts as the service. It works
-    # while Home Assistant is down, and does not touch a running one.
-    ctx.say("Home Assistant configuration ...")
-    config = run_in_homeassistant(
-        ctx, ["-m", "homeassistant", "--script", "check_config", "--config", CONTAINER_CONFIG]
-    )
-    if config.ok:
+    ctx.say("Home Assistant configuration, on a copy of the state ...")
+    try:
+        with ctx.lock("check"):
+            rejected = _check_config(ctx)
+    except LockBusy as error:
+        rejected = str(error)
+    if rejected is None:
         ctx.say("  ok")
     else:
         failed = True
-        ctx.warn(config.output.strip())
+        ctx.warn(rejected)
 
     return 1 if failed else 0
+
+
+def _check_config(ctx: Context) -> str | None:
+    """Home Assistant's ``check_config`` on a copy of the state: ``None`` when it passes, else
+    what to show. A one-off container of the pinned image with the service's mounts over the
+    copy: it works while Home Assistant is down, and does not touch a running one."""
+    try:
+        _server.refuse_a_link(_server.cave_dir(ctx))
+        with precheck.config_copy(ctx, for_check=True) as stand_in:
+            copy_ctx = dataclasses.replace(
+                ctx, compose_env={**ctx.compose_env, "CAVE_DATA": str(stand_in)}
+            )
+            result = run_in_homeassistant(
+                copy_ctx,
+                ["-m", "homeassistant", "--script", "check_config", "--config", CONTAINER_CONFIG],
+            )
+    except (CaveError, OSError) as error:
+        return f"The copy of the state for the configuration check could not be made: {error}"
+    return None if result.ok else result.output.strip()

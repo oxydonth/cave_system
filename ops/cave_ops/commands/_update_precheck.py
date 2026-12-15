@@ -44,6 +44,15 @@ It lives in ``.cave/ops``, which no snapshot and no backup holds, and is root's 
 server. It never needs more room than the snapshot that the update has made sure of before
 (``update.check_release``): it is a part of what the snapshot copies, and it is gone before the
 snapshot is taken.
+
+``cave check`` runs Home Assistant's ``check_config`` on such a copy as well, never on the live
+``/config``: before ``up``, the checked-out release's Home Assistant may be newer than the one that
+wrote the stored files. Its stand-in is ``CAVE_DATA/.cave/check`` (``check_dir``), made while the
+command holds the lock, removed when the check is over, and a record of the commands
+(``_server.NOT_STATE``) like ``.cave/ops``. ``cave check`` may run as the service user, which
+cannot read what root's containers keep to themselves (Home Assistant's ``.storage/auth``, for
+example): it leaves out what it may not open and names it, where the update, which runs as root
+and must copy everything, fails.
 """
 
 from __future__ import annotations
@@ -100,26 +109,41 @@ def precheck_dir(ctx: Context) -> Path:
     return _server.ops_dir(ctx) / PRECHECK_DIR
 
 
+def check_dir(ctx: Context) -> Path:
+    """``CAVE_DATA/.cave/check``: the stand-in state directory of ``cave check``."""
+    return _server.cave_dir(ctx) / _server.CHECK_DIR
+
+
 @contextmanager
-def config_copy(ctx: Context) -> Iterator[Path]:
+def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
     """Make the stand-in state directory with a copy of ``/config``, yield it, remove it.
 
-    The stand-in is made anew (one left behind is removed first) as a directory of the commands'
-    own (``_server.require_own_directory``); every directory in it is made with mode 0700. A
-    failure to copy raises ``OSError`` (``nofollow.NotRegularFile`` when
-    ``CAVE_DATA/homeassistant`` is a link or not a directory) after the partial copy is removed.
-    The entries left out because they are neither regular files nor directories are named. A
-    failure to remove the copy afterwards is a warning: the next update removes it.
+    The stand-in is the update's (``precheck_dir``), or with ``for_check`` that of ``cave check``
+    (``check_dir``). It is made anew (one left behind is removed first) as a directory of the
+    commands' own (``_server.require_own_directory``); every directory in it is made with mode
+    0700. A failure to copy raises ``OSError`` (``nofollow.NotRegularFile`` when
+    ``CAVE_DATA/homeassistant`` is a link or not a directory) after the partial copy is removed;
+    with ``for_check``, an entry this user may not open is left out instead. The entries left
+    out, but for those ``left_out`` names, are named. A failure to remove the copy afterwards is
+    a warning: the next run of the same command removes it.
     """
-    folder = precheck_dir(ctx)
+    folder = check_dir(ctx) if for_check else precheck_dir(ctx)
+    unreadable: list[str] | None = [] if for_check else None
     _server.remove(folder)
     try:
         _server.require_own_directory(folder, create=0o700)
-        skipped = copy_config(ctx.paths.ha_config, ctx.paths.data, folder / "homeassistant")
+        skipped = copy_config(
+            ctx.paths.ha_config, ctx.paths.data, folder / "homeassistant", unreadable
+        )
         if skipped:
             ctx.say(
                 "Left out of the copy for the configuration check, as neither regular files nor "
                 f"directories: {named(skipped)}."
+            )
+        if unreadable:
+            ctx.say(
+                "Left out of the copy for the configuration check, as this user may not read them "
+                f"(`sudo ./cave check` copies them too): {named(unreadable)}."
             )
         for mount in UPDATE_MOUNTS:
             path = folder
@@ -133,15 +157,19 @@ def config_copy(ctx: Context) -> Iterator[Path]:
         except OSError as error:
             ctx.warn(
                 f"The copy of the state that the configuration check ran on could not be removed: "
-                f"{error}. The next update removes it."
+                f"{error}. The next {'`cave check`' if for_check else 'update'} removes it."
             )
 
 
-def copy_config(config: Path, data: Path, target: Path) -> list[str]:
+def copy_config(
+    config: Path, data: Path, target: Path, unreadable: list[str] | None = None
+) -> list[str]:
     """Copy ``config`` (below ``data``) to the new directory ``target`` without the entries that
     ``left_out`` names, with the owners (as root), modes and times of the live entries; return
     the paths, relative to ``config``, that were left out as neither regular files nor
-    directories. See the module for how the state is read.
+    directories. See the module for how the state is read. An entry below ``config`` that this
+    user may not open (``PermissionError``) fails the copy, or, given the list ``unreadable``, is
+    left out and its path added to it.
 
     The walk goes depth first, in the order of the names, without recursion: ``below`` holds the
     directories open on the way down, each with the names still to copy, so that a tree of any
@@ -168,12 +196,17 @@ def copy_config(config: Path, data: Path, target: Path) -> list[str]:
                 info = os.stat(name, dir_fd=here.fd, follow_symlinks=False)
             except FileNotFoundError:
                 continue
+            except PermissionError:
+                if unreadable is None:
+                    raise
+                unreadable.append(where)
+                continue
             if stat.S_ISDIR(info.st_mode):
-                child = _open_subdirectory(here.fd, name)
+                child = _open_subdirectory(here.fd, name, where, unreadable)
                 if child is not None:
                     _enter(below, child, here.target / name, f"{where}/")
             elif stat.S_ISREG(info.st_mode):
-                _copy_file(here.fd, name, here.target / name, where, skipped)
+                _copy_file(here.fd, name, here.target / name, where, skipped, unreadable)
             else:
                 skipped.append(where)
     finally:
@@ -206,20 +239,40 @@ def _enter(below: list[_Open], fd: int, target: Path, relative: str) -> None:
     below.append(_Open(fd, info, target, relative, iter(names)))
 
 
-def _open_subdirectory(directory: int, name: str) -> int | None:
-    """The directory ``name`` of the opened ``directory``, opened; ``None`` when it is gone."""
+def _open_subdirectory(
+    directory: int, name: str, where: str, unreadable: list[str] | None
+) -> int | None:
+    """The directory ``name`` of the opened ``directory``, opened; ``None`` when it is gone, or
+    when this user may not open it and ``unreadable`` takes its path."""
     try:
         return os.open(name, nofollow.DIRECTORY, dir_fd=directory)
+    except PermissionError:
+        if unreadable is None:
+            raise
+        unreadable.append(where)
+        return None
     except OSError as error:
         if error.errno in _GONE:
             return None
         raise
 
 
-def _copy_file(directory: int, name: str, target: Path, where: str, skipped: list[str]) -> None:
+def _copy_file(
+    directory: int,
+    name: str,
+    target: Path,
+    where: str,
+    skipped: list[str],
+    unreadable: list[str] | None,
+) -> None:
     """The regular file ``name`` of the opened ``directory``, up to the size it has when opened."""
     try:
         source = os.open(name, nofollow.FILE, dir_fd=directory)
+    except PermissionError:
+        if unreadable is None:
+            raise
+        unreadable.append(where)
+        return
     except OSError as error:
         if error.errno in _GONE:
             return
