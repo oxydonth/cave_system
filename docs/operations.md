@@ -990,7 +990,8 @@ behind blocks nothing.
 `cave-backup.timer` runs `cave backup` at 02:30. It archives `/var/lib/cave` (without the update's
 own snapshots), `.env` and, where there is one, `/opt/cave/compose.override.yaml` (the local Compose
 override, for a USB coordinator or Bluetooth) into `CAVE_BACKUP_DIR` (default `/var/backups/cave`) as
-`cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`, mode 0600, because it holds every password. Nothing is
+`cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`, mode 0600, because it holds every password. `.env` must be
+a regular file; a link is not followed, and the backup fails and says so. Nothing is
 stopped: Home Assistant's database (and any other SQLite database in the state) is copied with
 SQLite's own online backup, which gives a consistent copy while Home Assistant writes, and the
 copy is checked before it goes into the archive. A database that cannot be read that way (a
@@ -1040,7 +1041,8 @@ and names its entity `weather.cave_outdoor` again.
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back
 the state, `.env` and, if the archive holds one, `compose.override.yaml`, checks the applied copies
 with this release's validators, and starts the stack. The `.env` from before is copied to `.env.before-restore-<time>` (`-2`, `-3` … added for a second restore within the same second) and `.env` is then
-replaced in one step, so there is always a `.env` that names the state directory. Values are
+replaced in one step, so there is always a `.env` that names the state directory. `.env` must be a
+regular file; a link is not followed, and the restore refuses before it changes anything. Values are
 written back as `./cave init` and Docker Compose read them: in single quotes where they contain
 `$`, `#` or spaces; a value that cannot be written so that both read it unchanged is left out and
 named.

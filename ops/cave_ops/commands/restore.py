@@ -12,7 +12,8 @@ instead of ``./cave init``. In this order:
 3. Unpack the state into ``CAVE_DATA/.cave/ops/restore-staging``, then move the current state
    entries aside into ``CAVE_DATA/.cave/ops/before-restore-<time>`` and the restored ones into
    place. Nothing is deleted: remove the set-aside copy once the restored system works.
-4. Write the archived ``.env`` (the current one is kept as ``.env.before-restore-<time>``),
+4. Write the archived ``.env`` (the current one, read as a regular file as
+   ``compose.override.yaml`` is, is kept as ``.env.before-restore-<time>``),
    with ``CAVE_DATA`` set to the state directory chosen in step 1, and the archived
    ``compose.override.yaml`` where the archive has one (the current one is kept as
    ``compose.override.yaml.before-restore-<time>``; with none in the archive the current one stays).
@@ -270,13 +271,31 @@ RESERVED = _server.RESERVED
 def _target(ctx: Context, args: argparse.Namespace) -> tuple[Path, str]:
     """Where to restore, and why there. Never from the archive: its ``.env`` could name any
     directory, and root would then move that directory's contents aside and write into it."""
+    named = _env_here(ctx).get("CAVE_DATA")
     if args.data:
         return Path(args.data).expanduser().resolve(), "given with --data"
-    named = load_env(ctx.paths.env_file).get("CAVE_DATA")
     if named:
         return Path(named).expanduser().resolve(), f"CAVE_DATA in {ctx.paths.env_file}"
     default = default_data_dir(ctx.paths.root, os.environ)
     return default, "no .env yet: the default state directory"
+
+
+def _env_here(ctx: Context) -> dict[str, str]:
+    """The variables of the checkout's ``.env``, empty when there is none. It is read as a regular
+    file, as ``compose.override.yaml`` is (``nofollow``); anything else is refused here, before
+    anything changes, also with ``--data``: the restore keeps a copy of the ``.env`` it replaces,
+    and ``--undo`` puts that copy back."""
+    env_file = ctx.paths.env_file
+    try:
+        text = nofollow.read_bytes(env_file, ctx.paths.root).decode("utf-8")
+    except FileNotFoundError:
+        return {}
+    except nofollow.NotRegularFile as error:
+        raise CaveError(
+            f"{error}. .env is read as a regular file, as {OVERRIDE} is: put the file itself in "
+            "its place, then run the command again. Nothing was changed."
+        ) from error
+    return parse_env(text)
 
 
 def _is_state_dir(path: Path) -> bool:
@@ -516,7 +535,17 @@ def _restore(
         )
 
     env_file = ctx.paths.env_file
-    if env_file.exists() and series.get("env_backup") is None:
+    env_kept = ""
+    content: bytes | None = None
+    if _server.mode_of(env_file) and series.get("env_backup") is None:
+        try:
+            content = nofollow.read_bytes(env_file, ctx.paths.root)
+        except nofollow.NotRegularFile as error:
+            # Checked as a regular file before anything changed (`_env_here`); one that is no
+            # longer one now is replaced without a copy, which the message says, rather than
+            # stopping with the state half restored.
+            env_kept = f" No copy of the .env from before was kept ({error})."
+    if content is not None:
         # A copy, and .env itself is then replaced in one step: there is always a .env, which
         # names the state directory for a repeat or --undo after a kill.
         # Named like the `before-restore-*` directories: two restores within one second must
@@ -526,7 +555,7 @@ def _restore(
         while os.path.lexists(backup):
             counter += 1
             backup = env_file.with_name(f".env.before-restore-{stamp}-{counter}")
-        _server.write_atomic(backup, env_file.read_bytes(), 0o600)
+        _server.write_atomic(backup, content, 0o600)
         if _server.is_root():
             # The checkout is the service user's; a file of root's in it is one the service user
             # cannot read (found by the server rehearsal).
@@ -583,6 +612,7 @@ def _restore(
         f"{archive.manifest.get('release')}) into {data}."
     )
     done += abandoned
+    done += env_kept
     if ignored:
         done += (
             " Variables in the archive's .env that cave does not know were left out: "

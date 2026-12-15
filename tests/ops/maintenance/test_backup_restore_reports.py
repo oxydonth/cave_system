@@ -914,7 +914,7 @@ def test_a_repeat_with_an_archive_without_override_names_the_earlier_attempt_s(
 
     def cut_after_the_override(path):
         calls.append(path)
-        if len(calls) == 2:  # the second read: the restored .env, right after the override
+        if len(calls) == 1:  # the restored .env, read right after the override
             raise killed
         return real(path)
 
