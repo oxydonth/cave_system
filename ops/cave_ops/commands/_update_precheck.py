@@ -69,13 +69,13 @@ LOG = "home-assistant.log"
 BACKUPS = "backups"
 """Home Assistant's own backups (its ``backup`` integration)."""
 UPDATE_MOUNTS = (".cave/update/status", ".cave/update/request")
+"""The state directory's paths besides ``homeassistant`` that ``compose.yaml`` mounts into Home
+Assistant's container."""
 CHUNK = 1024 * 1024
 _NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 _GONE = (errno.ENOENT, errno.ENOTDIR, *nofollow.LINK_ERRORS)
 """What opening an entry gives when it disappeared or became a link (or its directory did) since
 it was looked at."""
-"""The state directory's paths besides ``homeassistant`` that ``compose.yaml`` mounts into Home
-Assistant's container."""
 
 
 def left_out(name: str) -> bool:
