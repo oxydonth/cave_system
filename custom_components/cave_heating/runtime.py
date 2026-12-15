@@ -1090,18 +1090,22 @@ class HeatingRuntime:
         self._calendar_due = now if config.holiday.calendar is not None else None
         if self.holiday is not None:
             self.holiday.configure(config.holiday)
-            return
-        wanted, zone = config.holiday, dt_util.get_default_time_zone()
-        stored, self._holiday_stored = self._holiday_stored, None
+        else:
+            wanted, zone = config.holiday, dt_util.get_default_time_zone()
+            stored, self._holiday_stored = self._holiday_stored, None
 
-        def new() -> Holiday:
-            return Holiday(wanted, zone)
+            def new() -> Holiday:
+                return Holiday(wanted, zone)
 
-        self.holiday = (
-            new()
-            if stored is None
-            else self._restored("the holiday mode", new, lambda holiday: holiday.restore(stored))
-        )
+            self.holiday = (
+                new()
+                if stored is None
+                else self._restored(
+                    "the holiday mode", new, lambda holiday: holiday.restore(stored)
+                )
+            )
+        # The rooms the holiday does not reach, which its warm-up's message names (H7).
+        self.holiday.kept = tuple(room.name for room in config.rooms if not room.follows_away)
 
     def _configure_mould(self, config: HeatingConfig, now: datetime) -> None:
         """The mould guard (concept section 5.12, M12), kept across a reload.
@@ -1907,7 +1911,12 @@ class HeatingRuntime:
         return self.away.occupied(dt_util.utcnow())
 
     def _is_away(self, now: datetime) -> bool:
+        """The home's away: row 5's condition for a room that follows it."""
         return is_away(self.home_mode, self.away.occupied(now))
+
+    def _room_away(self, room: RoomRuntime, now: datetime) -> bool:
+        """Row 5's condition for the room: never for one with ``follows_away: false``."""
+        return is_away(self.home_mode, self.away.occupied(now), room.config.follows_away)
 
     @callback
     def _evaluate(self) -> None:
@@ -1941,7 +1950,9 @@ class HeatingRuntime:
 
     def _decide(self, room: RoomRuntime, now: datetime, away: bool) -> Decision:
         schedule = self.hass.states.get(room.config.schedule) if room.config.schedule else None
-        holiday = self._holiday_target(now)
+        # A room with follows_away: false is kept out of the holiday and its warm-up as out of
+        # away (rows 4b, 4c and 5): it follows its own schedule (section 5.3).
+        holiday = self._holiday_target(now) if room.config.follows_away else None
         decision = decide(
             home_mode=self.home_mode,
             room=room.state,
@@ -1987,7 +1998,9 @@ class HeatingRuntime:
             self.preheat.started = self._started
         for room in self.rooms.values():
             try:
-                self._evaluate_room(room, now, away)
+                # A room with follows_away: false is never away (row 5), so neither its decision,
+                # its pre-heat nor its hand actions see the home's away (section 5.3).
+                self._evaluate_room(room, now, away and room.config.follows_away)
             except Exception as err:  # one room must not stop the others
                 _LOGGER.exception("Evaluating room %s failed", room.config.id)
                 room.error = str(err) or type(err).__name__
@@ -3565,7 +3578,7 @@ class HeatingRuntime:
         room.state.set_override(
             now,
             room.config.override_max,
-            away=self._is_away(now),
+            away=self._room_away(room, now),
             target=target,
             schedule=room.schedule.last,
         )
@@ -3585,7 +3598,7 @@ class HeatingRuntime:
             room.state.set_override(
                 now,
                 room.config.override_max,
-                away=self._is_away(now),
+                away=self._room_away(room, now),
                 preset=preset,
                 schedule=room.schedule.last,
             )
@@ -3638,8 +3651,9 @@ class HeatingRuntime:
     def set_home_mode(self, mode: HomeMode) -> None:
         """``select.cave_home_mode`` changed by hand.
 
-        Away and off end every boost and override, and discard hand changes still settling. A
-        change by hand holds against the summer mode until the season changes (S6).
+        Away and off end every boost and override, and discard hand changes still settling;
+        away not in a room with ``follows_away: false``. A change by hand holds against the
+        summer mode until the season changes (S6).
         """
         self.summer.on_hand(mode)
         self._change_home_mode(mode)
@@ -3650,6 +3664,8 @@ class HeatingRuntime:
         (section 5.3; S5)."""
         if mode is not self.home_mode:
             for room in self.rooms.values():
+                if mode is HomeMode.AWAY and not room.config.follows_away:
+                    continue  # away does not reach the room, nor end what was set in it (5.3)
                 room.state.on_home_mode_by_hand(mode)
                 if mode in (HomeMode.AWAY, HomeMode.OFF):
                     self._discard_settle(room)

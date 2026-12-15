@@ -672,9 +672,11 @@ def decide(
     return Decision(target, preset, reason, heating=True)
 
 
-def is_away(home_mode: HomeMode, occupied: bool) -> bool:
-    """Row 5's condition."""
-    return home_mode is HomeMode.AWAY or not occupied
+def is_away(home_mode: HomeMode, occupied: bool, follows_away: bool = True) -> bool:
+    """Row 5's condition: home mode ``away``, or nobody home past the away delay. Never for a
+    room with ``follows_away: false`` (section 5.1), which keeps to rows 6 to 8 then, as if
+    someone were home."""
+    return follows_away and (home_mode is HomeMode.AWAY or not occupied)
 
 
 # --- Persistence ------------------------------------------------------------------------------

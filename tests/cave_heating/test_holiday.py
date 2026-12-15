@@ -311,6 +311,32 @@ def test_the_warmup_is_told_once_and_holds_while_nobody_is_home() -> None:
 
 
 @pytest.mark.parametrize(
+    ("kept", "said"),
+    [
+        (("Gästezimmer",), ", except Gästezimmer, which keeps its schedule"),
+        (
+            ("Gästezimmer", "Keller", "Büro"),
+            ", except Gästezimmer, Keller and Büro, which keep their schedule",
+        ),
+    ],
+)
+def test_the_warmups_notification_names_the_rooms_it_does_not_reach(
+    kept: tuple[str, ...], said: str
+) -> None:
+    """H7 with rooms of ``follows_away: false``, which the holiday and its warm-up do not reach
+    (concept section 5.3): the message says so."""
+    holiday = _armed()
+    holiday.kept = kept
+    holiday.step(START, home=False)
+    (note,) = holiday.step(WARMUP_FROM, home=False)
+    assert note.message == (
+        "The holiday lasts until Sun 20 Jan, 15:00. The warm-up for the return has begun: every "
+        "room that is switched on heats to 26 °C until someone is home, at the latest until "
+        f"Sun 20 Jan, 17:00{said}. Then the rooms follow their schedule again."
+    )
+
+
+@pytest.mark.parametrize(
     ("event", "lasts", "latest"),
     [
         # A timed event: its end as a day and a time, in the home's zone.

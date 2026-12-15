@@ -15,7 +15,8 @@ who is at home, and when the home is or was empty:
 * of each warm-up the pre-heat recorded, whether it began because someone came home, the
   comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5); and of each room the time it has spent in settled comfort today
-  (P4), which counts only while someone is home.
+  (P4), which counts only while someone is home, or in a room with ``follows_away: false``
+  (concept section 5.3) while it follows its schedule.
 
 Each of these is replaced by ``**REDACTED**`` whatever it holds, ``None``, an empty value and
 ``False`` included, so that these parts read the same in every home mode. Of a warm-up's flags,

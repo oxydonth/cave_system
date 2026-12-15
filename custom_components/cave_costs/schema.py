@@ -25,7 +25,7 @@ import math
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -69,6 +69,9 @@ class Room:
     area: Fraction | None = None
     own: bool = False
     """Declared here and not a room of heating.yaml: a radiator without a thermostat."""
+    follows_away: bool = True
+    """The heating room's ``follows_away`` (concept section 5.1): ``False`` keeps it on its
+    schedule while the home is away, so days away change nothing in it (15.7)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,6 +446,28 @@ def heating_rooms(data: object) -> dict[str, str]:
             name = room.get("name")
             rooms[room["id"]] = name.strip() if isinstance(name, str) else room["id"]
     return rooms
+
+
+def rooms_not_following_away(data: object) -> frozenset[str]:
+    """The rooms of a parsed ``heating.yaml`` with ``follows_away: false`` (concept section
+    5.1), which keep their schedule while the home is away."""
+    raw = data.get("rooms") if isinstance(data, dict) else None
+    return frozenset(
+        room["id"]
+        for room in (raw if isinstance(raw, list) else [])
+        if isinstance(room, dict)
+        and isinstance(room.get("id"), str)
+        and room.get("follows_away") is False
+    )
+
+
+def with_follows_away(config: CostsConfig, heating: object) -> CostsConfig:
+    """``config`` with each room's ``follows_away`` from the parsed ``heating.yaml``."""
+    kept = rooms_not_following_away(heating)
+    return replace(
+        config,
+        rooms=tuple(replace(room, follows_away=room.id not in kept) for room in config.rooms),
+    )
 
 
 def cooling_rooms(data: object) -> dict[str, str]:

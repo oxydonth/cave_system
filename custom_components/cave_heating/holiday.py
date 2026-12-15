@@ -236,6 +236,9 @@ class Holiday:
         self.spans: tuple[Span, ...] = ()
         self.done: set[Span] = set()
         self.told: set[Span] = set()
+        # The names of the rooms with follows_away: false, which the holiday and its warm-up do
+        # not reach (concept section 5.3): the warm-up's message names them (H7).
+        self.kept: tuple[str, ...] = ()
 
     def configure(self, config: HolidayConfig) -> None:
         """A reload: another calendar or title makes what was read of the old one void."""
@@ -409,10 +412,20 @@ class Holiday:
             message = (
                 f"The holiday lasts {self.lasts(span)}. "
                 "The warm-up for the return has begun: every room that is switched on heats to "
-                f"{self.warmup_temperature:g} °C {latest}. Then the rooms follow their schedule "
-                "again."
+                f"{self.warmup_temperature:g} °C {latest}{self._kept_note()}. Then the rooms "
+                "follow their schedule again."
             )
         return Notification(KEY, TITLE, message)
+
+    def _kept_note(self) -> str:
+        """``, except Gästezimmer, which keeps its schedule``: the rooms the warm-up does not
+        reach (follows_away: false), or nothing."""
+        names = self.kept
+        if not names:
+            return ""
+        listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        keeps = "keeps its schedule" if len(names) == 1 else "keep their schedule"
+        return f", except {listed}, which {keeps}"
 
     # --- Changes on the dashboard (H1, H9) ------------------------------------------------------
 

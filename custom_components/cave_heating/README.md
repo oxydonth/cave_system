@@ -73,6 +73,12 @@ rooms:
       - entity: climate.arbeitszimmer_heizung   # a FRITZ!Smart Thermo 302
     temperature_sensor: sensor.arbeitszimmer_temperature   # a Bluetooth thermometer
     sensor_correction: true     # optional; see "The room-sensor correction" below
+  - id: guest_room
+    name: Gästezimmer
+    trvs:
+      - entity: climate.gaestezimmer_heizung
+    schedule: input_boolean.guest_mode   # on while guests stay
+    follows_away: false         # optional; keeps its schedule while away and on holiday
 outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
@@ -101,6 +107,7 @@ timing: {}                      # optional; see below
 | `windows` | none | Window contacts (`binary_sensor` or `input_boolean`), one entity or a list. |
 | `window_detection` | none | Needs `insights`, `preheat` or `window_reminder`. Entities (`binary_sensor` or `input_boolean`), one or a list, that are `on` while a window is open and that the insights count as windows open, the pre-heat as a window open in a warm-up, and the window reminder reads with `detection: true` in a room without `windows`, but that pause nothing: a FRITZ! thermostat's "Open window detected" sensor, which must not go under `windows` (`docs/pairing.md`). An entity is under `windows` or here, not both. |
 | `schedule` | none | A `schedule` (or `input_boolean`, `binary_sensor`); on means comfort, off means eco. Without one the room is at comfort. |
+| `follows_away` | `true` | `false` keeps the room on its own schedule while the home is away (by presence or by the home mode `away`) and during a holiday and its warm-up: it is never at the away, holiday or warm-up temperature, is pre-heated as with someone home, and an override set in it while away ends at its next schedule change, and switching the home mode to `away` by hand ends no boost or override in it. For a guest room at eco all the time and at comfort while a guest switch (its `schedule`, an `input_boolean`) is on, also while the owners are away or on holiday. The holiday's warm-up message names such a room. Only `true` or `false`. Summer, the room switched off, the window pause, a boost or an override, the mould guard and the sensor correction still apply; switching the home mode to `off` by hand still ends its boost or override. |
 | `outdoor_temperature` | none | A `weather` entity (its attribute `temperature`) or a `sensor` in °C or °F: the outdoor temperature. At home `weather.cave_outdoor`, which `cave bootstrap` sets up from `CAVE_WEATHER_LOCATION`. It never changes a room's target. |
 | `summer` | none | The automatic summer mode (below); needs `outdoor_temperature`. Its keys: |
 | `summer.summer_from` | 16.0 | Summer begins after `summer_days` valid days in a row whose mean is at or above this, in °C (-30 to 40). |
@@ -219,7 +226,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_<room>_temperature` | The room's temperature: the number `climate.cave_<room>` shows as its current temperature (the room sensor while it is fresh, otherwise the average of the thermostats' own readings), to a tenth, in °C (device class `temperature`, state class `measurement`); unknown while the room has no temperature, unavailable while `climate.cave_<room>` is. It is written after every evaluation, and Home Assistant records a new state only when the number changes. The dashboard's graph "At a glance" draws one line per room from it. A room's `id` may therefore not be `outdoor` (its sensor would be `sensor.cave_outdoor_temperature`) or `home_outdoor` (its unique ID would be that sensor's, `home_outdoor_temperature`). Named "Temperature" ("Temperatur"). |
 | `sensor.cave_<room>_reason` | `summer`, `room_off`, `window`, `boost`, `override`, `mould`, `holiday`, `warmup`, `away`, `preheat`, `comfort` or `eco`. `preheat` (shown "Pre-heat") while the room is warmed before its comfort period; the room's preset is then `comfort`. `mould` (shown "Mould protection") while the mould protection raises the room to its temperature; the preset stays the one of the schedule, away or the holiday. `holiday` and `warmup` (shown "Holiday" and "Warm-up") during a holiday and its warm-up for the return; the preset is then `away` and `boost`. For a room whose `schedule` is a schedule helper (`schedule.…`), the attribute `week`: the helper's periods per weekday, `monday` to `sunday`, each a list of `"HH:MM-HH:MM"` in the order of their start (`24:00` is the end of the day; a day without periods is an empty list), read with `schedule.get_schedule` when the sensor starts, when a reload gives the room another helper, and whenever the helper writes its state (after every edit, also one that leaves its state as it was); none while the helper cannot be read (it does not exist yet, or was deleted). Home Assistant's templates cannot read a helper's week, so the dashboard's week plan reads this attribute. It changes nothing the controller does, and the recorder does not keep it. A room without a schedule, or with an `input_boolean` or binary sensor as its schedule, has no such attribute. |
 | `select.cave_home_mode` | `auto`, `away` (forced setback), `off` (summer). |
-| `number.cave_away_temperature` | The setback temperature of the whole home, within what every room's thermostats accept. |
+| `number.cave_away_temperature` | The setback temperature of every room that follows away (`follows_away`, above), within what every room's thermostats accept. |
 | `binary_sensor.cave_home_occupied` | Presence after the away delay. Attribute `presence`: the entities listed under `presence`, empty without any; the notification package reads it to keep reporting these phones when they go silent, and the recorder leaves it out. |
 | `select.cave_home_mode`, attribute `set_by` | `hand` or `summer`: who set the home mode. |
 | `sensor.cave_outdoor_temperature` | Only while `outdoor_temperature` is configured. The outdoor temperature in °C (device class `temperature`, state class `measurement`), unavailable while the source is missing, unavailable, not a number, in another unit or older than `outdoor_stale`. Attributes `source` and `daily_means` (the last seven completed days: `date`, `mean` or null, `hours` with a value). This is the sensor the costs name as `outdoor_temperatures.entity`. |
@@ -512,7 +519,9 @@ Concept section 5.9 has the rules P1 to P12, the reasons and the owner's decisio
 - **What wins over it** (P3): summer, the home mode `away` or `off`, nobody home past the away
   delay, the room switched off, a boost while it lasts, and an override; one in effect within
   `max_lead` before a comfort start holds the pre-heat off until that comfort start has passed
-  (choosing `eco` by hand stops one pre-heat), one that ended before then holds nothing.
+  (choosing `eco` by hand stops one pre-heat), one that ended before then holds nothing. The
+  home mode `away` and nobody home hold nothing off in a room with `follows_away: false`, nor
+  does a holiday.
   A window pause switches the radiators off as always and ends nothing. A schedule edited so that
   its next start lies more than `max_lead` ahead ends a pre-heat that runs.
 - **What it learns from** (P4, P5): every warm-up of a room that takes part, from the moment the
@@ -727,7 +736,8 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
   fails changes nothing. When both are in effect, the dashboard's wins.
 - **The holiday** (H2). From its start every room is at `number.cave_holiday_temperature`, preset
   `away`, reason `holiday`, whatever presence, the schedule and the pre-heat say, also while
-  someone is home and with the home mode `away`. The home mode `off`, a room switched `off` and a
+  someone is home and with the home mode `away`; not in a room with `follows_away: false`,
+  which follows its schedule throughout the holiday and its warm-up. The home mode `off`, a room switched `off` and a
   window pause still turn the radiators off; a boost or an override wins until it ends. With
   `mould` and its switch on, the mould protection keeps a room at risk at its temperature (16 °C)
   rather than the holiday's ("The mould guard" below).

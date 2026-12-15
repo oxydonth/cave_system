@@ -68,7 +68,14 @@ from .counters import Counters, Observed, hour_key, hour_start
 from .entity import plan
 from .estimate import IntervalCache
 from .ledger import Ledger, Outcome, as_fraction
-from .schema import ConfigError, CostsConfig, heating_rooms, load_file, read_file
+from .schema import (
+    ConfigError,
+    CostsConfig,
+    heating_rooms,
+    load_file,
+    read_file,
+    with_follows_away,
+)
 from .stored import async_load, read_part
 
 _LOGGER = logging.getLogger(__name__)
@@ -125,8 +132,8 @@ def read_applied(config_dir: Path) -> FileResult:
         return FileResult(None)
     try:
         heating = config_dir.joinpath(*HEATING_APPLIED_PARTS)
-        rooms = heating_rooms(read_file(heating)) if heating.is_file() else {}
-        return FileResult(load_file(path, rooms))
+        data = read_file(heating) if heating.is_file() else None
+        return FileResult(with_follows_away(load_file(path, heating_rooms(data)), data))
     except ConfigError as err:
         return FileResult(None, tuple(err.errors))
     except Exception as err:  # reported as a repair notice, never raised
