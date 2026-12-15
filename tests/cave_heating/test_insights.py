@@ -26,11 +26,13 @@ from custom_components.cave_heating.insights import (
     DayFigure,
     Insights,
     InsightsConfig,
+    Track,
     heat_call,
     key_of,
     weekday,
     windows_open,
 )
+from custom_components.cave_heating.preheat import GAP_MAX
 from custom_components.cave_heating.summer import ONE_DAY, DayClock, Notification
 
 ZONE = ZoneInfo("Europe/Berlin")
@@ -327,6 +329,53 @@ def test_a_stop_that_was_not_clean_loses_the_time_since_the_last_checkpoint() ->
     assert (hours(day), round(day.unknown_hours, 6)) == (5.0, 3.0)
 
 
+@pytest.mark.parametrize(
+    ("gap", "known"),
+    [(HOUR, True), (GAP_MAX, True), (GAP_MAX + timedelta(seconds=1), False), (9 * HOUR, False)],
+)
+def test_a_gap_between_two_counts_longer_than_the_preheat_bound_is_not_known(
+    gap: timedelta, known: bool
+) -> None:
+    """F4.2 of the architecture review (issue #169): the controller counts at least hourly, so
+    a longer gap is a host that slept or a clock that jumped. Up to the pre-heat's bound it holds
+    the last value; beyond it, it is not known, in the running day and in today's figure."""
+    home = Home()
+    home.run(2 * HOUR, living=True)
+    later = home.now + gap
+    gap_hours = gap.total_seconds() / 3600
+    expected = (2.0 + gap_hours, 0.0) if known else (2.0, gap_hours)
+    assert home.insights.today(LIVING, later) == pytest.approx(expected)
+    home.now = later
+    home.step()
+    home.run(home.insights.next_boundary() - home.now, living=False)
+    day = home.day(LIVING)
+    assert (hours(day), round(day.unknown_hours, 6)) == pytest.approx(expected)
+
+
+def test_a_jump_of_days_between_two_counts_completes_its_days_as_not_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A clock that jumped weeks ahead while Home Assistant ran is not visited day by day, as
+    an outage (I3)."""
+    home = Home()
+    home.run(10 * HOUR, living=True)
+    completed: list[DayFigure] = []
+    complete = Track.complete
+
+    def counted(track: Track, day: DayFigure) -> None:
+        completed.append(day)
+        complete(track, day)
+
+    monkeypatch.setattr(Track, "complete", counted)
+    home.now += timedelta(days=60)
+    home.step()
+    assert len(completed) == len(home.insights.tracks) * (1 + DAYS_KEPT), "the first day and 21"
+    days = home.insights.days(LIVING)
+    assert len(days) == DAYS_KEPT
+    assert all(day.hours is None for day in days), "nothing of the jump is known"
+    assert home.insights.day_start == home.clock.start_of(home.now)
+
+
 def test_weeks_of_nothing_known_keep_the_last_days_and_do_not_visit_every_day() -> None:
     home = Home()
     home.run(10 * HOUR, living=True)
@@ -359,7 +408,7 @@ def test_an_outage_of_weeks_completes_only_the_days_kept() -> None:
 
 def test_no_more_than_the_kept_days_are_kept_and_the_last_14_are_shown() -> None:
     home = Home()
-    home.run(30 * ONE_DAY, step=6 * HOUR, living=True)
+    home.run(30 * ONE_DAY, living=True)
     days = home.insights.days(LIVING)
     assert len(days) == DAYS_KEPT
     assert days[-1].label == "2026-12-29"
@@ -430,7 +479,7 @@ def test_a_week_with_the_clocks_going_back_has_all_its_seven_days() -> None:
 def test_the_summary_is_sent_once_a_week() -> None:
     home = Home(start=MONDAY - timedelta(days=14))
     two_weeks(home)
-    home.run(ONE_DAY * 7, step=6 * HOUR)
+    home.run(ONE_DAY * 7)
     assert len(home.notes) == 2
     assert home.notes[0].message.startswith("From 2026-11-16 to 2026-11-22.")
     assert home.notes[1].message.startswith("From 2026-11-23 to 2026-11-29.")
@@ -441,7 +490,7 @@ def test_the_summary_is_sent_once_a_week() -> None:
 
 def test_a_summary_due_while_stopped_is_sent_at_the_next_start_in_that_week() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7, step=6 * HOUR, living=True)
+    home.run(ONE_DAY * 7, living=True)
     home.run(7 * HOUR)
     stored = home.stop()
     home.restart(stored, after=timedelta(days=2))  # Wednesday 07:00
@@ -454,7 +503,7 @@ def test_a_summary_sent_late_in_its_week_still_has_the_week_before_whole(weekday
     """Home Assistant stopped on Monday before the summary's time and started again on a later
     day of that week: the two weeks it compares are still kept, every hour of them known."""
     home = Home(start=MONDAY - timedelta(days=14))
-    home.run(14 * ONE_DAY + 7 * HOUR, step=6 * HOUR, living=True)
+    home.run(14 * ONE_DAY + 7 * HOUR, living=True)
     assert len(home.notes) == 1, "the first week's, of which nothing was known before the start"
     stored = home.stop()
     home.restart(stored, after=timedelta(days=weekday, hours=2))
@@ -494,9 +543,32 @@ def test_after_a_start_across_midnight_today_is_not_yesterday() -> None:
     assert insights.today(LIVING, later + HOUR) == (1.0, 2.0)
 
 
+@pytest.mark.parametrize(
+    ("summarised", "sent"),
+    [
+        (MONDAY, False),  # this week's, handled before the stop: not sent again
+        (MONDAY + 7 * ONE_DAY, True),  # stored by a clock a week ahead
+        (MONDAY + 28 * ONE_DAY, True),
+    ],
+    ids=["this week", "a week ahead", "four weeks ahead"],
+)
+def test_a_week_last_summarised_that_has_not_begun_is_forgotten(
+    summarised: datetime, sent: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #169: a week summarised that lies ahead would hold every summary back until then;
+    it is forgotten at the start, with a warning."""
+    home = Home(start=MONDAY - timedelta(days=7))
+    home.run(ONE_DAY * 7 + 7 * HOUR, living=True)
+    stored = home.stop()
+    stored["summarised"] = summarised.astimezone(UTC).isoformat()
+    home.restart(stored, after=2 * HOUR)  # Monday 09:00, the summary is due
+    assert len(home.notes) == (1 if sent else 0)
+    assert ("the week last summarised" in caplog.text) is sent
+
+
 def test_a_summary_missed_for_a_whole_week_is_not_sent_later() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7, step=6 * HOUR, living=True)
+    home.run(ONE_DAY * 7, living=True)
     stored = home.stop()
     home.restart(stored, after=timedelta(days=8, hours=7))  # Tuesday of the week after, 07:00
     assert home.notes == [], "the week it was due in has passed, and its own week is unknown"
@@ -504,7 +576,7 @@ def test_a_summary_missed_for_a_whole_week_is_not_sent_later() -> None:
 
 def test_no_summary_for_a_week_of_which_nothing_is_known() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7, step=6 * HOUR, living=None, window=None, bath=None, off=None)
+    home.run(ONE_DAY * 7, living=None, window=None, bath=None, off=None)
     home.run(9 * HOUR, off=False)
     assert home.notes == []
     assert home.insights.summarised is not None, "the week counts as handled"
@@ -512,7 +584,7 @@ def test_no_summary_for_a_week_of_which_nothing_is_known() -> None:
 
 def test_no_summary_on_the_first_monday_after_a_first_start() -> None:
     home = Home(start=MONDAY - timedelta(days=2))  # Saturday
-    home.run(2 * ONE_DAY + 9 * HOUR, step=6 * HOUR, living=True)
+    home.run(2 * ONE_DAY + 9 * HOUR, living=True)
     assert len(home.notes) == 1, "two days known are a week partly known"
     assert "Wohnzimmer: called for heat 48.0 h, 120.0 h not known;" in home.notes[0].message
     started_monday = Home(start=MONDAY + 7 * HOUR)
@@ -522,15 +594,15 @@ def test_no_summary_on_the_first_monday_after_a_first_start() -> None:
 
 def test_no_summary_for_a_week_spent_in_the_home_mode_off() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7, step=6 * HOUR, living=False, window=True, off=True)
+    home.run(ONE_DAY * 7, living=False, window=True, off=True)
     home.run(9 * HOUR, off=False)
     assert home.notes == []
 
 
 def test_a_week_partly_in_the_home_mode_off_names_its_hours() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 5, step=6 * HOUR, living=True)
-    home.run(ONE_DAY * 2, step=6 * HOUR, living=False, off=True)
+    home.run(ONE_DAY * 5, living=True)
+    home.run(ONE_DAY * 2, living=False, off=True)
     home.run(9 * HOUR, off=False)
     assert len(home.notes) == 1
     assert "The home mode was off for 48.0 h." in home.notes[0].message.splitlines()
@@ -538,14 +610,14 @@ def test_a_week_partly_in_the_home_mode_off_names_its_hours() -> None:
 
 def test_no_summary_with_summary_false_and_the_week_still_handled() -> None:
     home = Home(start=MONDAY - timedelta(days=7), config=InsightsConfig(summary=False))
-    home.run(ONE_DAY * 7 + 9 * HOUR, step=6 * HOUR, living=True)
+    home.run(ONE_DAY * 7 + 9 * HOUR, living=True)
     assert home.notes == []
     assert home.insights.summary_due(home.now, time(8, 0)) is None
 
 
 def test_the_summary_time_is_configured() -> None:
     home = Home(start=MONDAY - timedelta(days=7), config=InsightsConfig(summary_time=time(18, 30)))
-    home.run(ONE_DAY * 7 + 18 * HOUR, step=6 * HOUR, living=True)
+    home.run(ONE_DAY * 7 + 18 * HOUR, living=True)
     assert home.notes == []
     home.run(31 * MINUTE)
     assert len(home.notes) == 1
@@ -553,7 +625,7 @@ def test_the_summary_time_is_configured() -> None:
 
 def test_a_room_without_a_window_source_has_no_window_figure_in_the_summary() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7 + 9 * HOUR, step=6 * HOUR, living=True, window=None)
+    home.run(ONE_DAY * 7 + 9 * HOUR, living=True, window=None)
     lines = home.notes[0].message.splitlines()
     assert lines[1] == "Wohnzimmer: called for heat 168.0 h; windows open not known."
     assert lines[2] == "Bad: called for heat 0.0 h."
@@ -593,7 +665,7 @@ def test_a_restart_continues_the_running_day() -> None:
 
 def test_a_restart_keeps_the_completed_days_and_the_summary_handled() -> None:
     home = Home(start=MONDAY - timedelta(days=7))
-    home.run(ONE_DAY * 7 + 9 * HOUR, step=6 * HOUR, living=True)
+    home.run(ONE_DAY * 7 + 9 * HOUR, living=True)
     assert len(home.notes) == 1
     stored = home.stop()
     home.restart(stored, after=HOUR)

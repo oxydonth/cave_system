@@ -19,9 +19,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.typing import ClientSessionGenerator
 
-from custom_components.cave_cooling.const import DOMAIN
+from custom_components.cave_cooling.const import DOMAIN, STORAGE_KEY
 from tests.cave_cooling.fakes import (
     CLIMATE,
     COOLING,
@@ -439,6 +440,40 @@ async def test_c11_a_restart_in_quiet_hours_with_the_schedules_appearing_late_ke
     await cooling.advance(30)
     assert cooling.unit.calls[-1] == ("set_fan_mode", {"fan_mode": "auto"})
     assert cooling.switch.calls == ["turn_on", "turn_off"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "reason", "calls"),
+    [
+        ({"override_until": 3 * 86400.0}, "cooling", ["set_temperature"]),
+        ({"last_stop": 3 * 86400.0}, "cooling", ["set_temperature"]),
+        ({"override_until": 2 * 3600.0}, "override", []),
+    ],
+    ids=["override three days ahead", "stop three days ahead", "override within override_max"],
+)
+async def test_c11_a_restored_moment_further_ahead_than_it_can_last_is_not_used(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    stored: dict[str, float],
+    reason: str,
+    calls: list[str],
+) -> None:
+    """Issue #169: moments stored by a clock that was days ahead, read at the start. The
+    override ends and the stop counts as just now, so the warm room cools once the waiting time,
+    the start delay and min_off have passed; an override that can be real is kept."""
+    now = dt_util.utcnow().timestamp()
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"rooms": {"bedroom": {key: now + value for key, value in stored.items()}}},
+    }
+    await cool(cooling)
+    assert state(hass, REASON) == reason
+    assert cooling.unit.services() == calls
+    assert ("room bedroom:" in caplog.text) is (reason == "cooling")
 
 
 async def test_a_reload_of_an_unchanged_file_changes_nothing_and_an_invalid_one_is_refused(

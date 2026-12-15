@@ -121,6 +121,7 @@ from .logic import (
     is_away,
     presence_of,
     restored,
+    restored_moment,
     room_temperature,
     schedule_on,
     sensor_fresh,
@@ -235,7 +236,9 @@ NOTIFY_SCRIPT: Final = "cave_notify"
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
 # How long the weather entity may take to answer for its forecast (concept section 5.7, S10).
 FORECAST_TIMEOUT: Final = 10.0
-# How often the insights' figures are stored at the latest (concept section 5.8, I7).
+# How often the insights' figures are stored at the latest (concept section 5.8, I7). Its timer
+# also counts them at least this often: the insights take a longer gap than the pre-heat's
+# ``GAP_MAX`` as not known (I3, issue #169).
 INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
 # After the insights failed, none of their moments is due again before this long.
 INSIGHTS_RETRY: Final = timedelta(minutes=5)
@@ -445,7 +448,14 @@ class HeatingRuntime:
         self.away = AwayTracker(self.config.away_delay)
         # Restored, so that a restart neither restarts the away delay nor, while the trackers
         # are still loading, counts the home as occupied (concept section 5.5, start-up).
-        self.away.nobody_home_since = _datetime(home.get("nobody_home_since"))
+        # One stored by a clock that was ahead starts now (issue #169).
+        nobody_since = _datetime(home.get("nobody_home_since"))
+        self.away.nobody_home_since = (
+            None
+            if nobody_since is None
+            else restored_moment(nobody_since, now, timedelta(0), "since when nobody is home")
+            or now
+        )
         self.presence = PresenceReadings(Timing().presence_unavailable_grace)
         self.presence.restore(home.get("presence"), now)
         self.rooms: dict[str, RoomRuntime] = {}
@@ -597,7 +607,12 @@ class HeatingRuntime:
             state.mode = RoomMode.OFF
         # A boost's temperature is kept as stored; it is fitted to what the room's thermostats
         # accept once they have reported (``_fit_settings``, work package 48).
-        state.hand = hand_from_dict(_plausible_hand(stored.get("hand"), config), dt_util.utcnow())
+        state.hand = hand_from_dict(
+            _plausible_hand(stored.get("hand"), config),
+            dt_util.utcnow(),
+            config.override_max,
+            name,
+        )
         return state
 
     def _log_file_differences(self) -> None:

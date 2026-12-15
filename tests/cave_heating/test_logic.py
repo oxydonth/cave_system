@@ -14,6 +14,7 @@ import pytest
 
 from custom_components.cave_heating import logic
 from custom_components.cave_heating.logic import (
+    RESTORED_TOLERANCE,
     AwayTracker,
     Boost,
     Contact,
@@ -33,6 +34,7 @@ from custom_components.cave_heating.logic import (
     hand_to_dict,
     is_away,
     presence_of,
+    restored_moment,
     room_temperature,
     schedule_on,
     sensor_fresh,
@@ -41,6 +43,8 @@ from custom_components.cave_heating.logic import (
 
 T0 = datetime(2026, 11, 16, 8, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
+HOUR = timedelta(hours=1)
+OVERRIDE_MAX = timedelta(hours=6)
 COMFORT, ECO, AWAY, BOOST_T = 21.0, 17.5, 16.0, 25.0
 
 
@@ -331,15 +335,104 @@ def test_hand_actions_are_stored_and_restored() -> None:
     """Boost and override survive the state file; an ended one is dropped."""
     for hand in (
         Boost(BOOST_T, T0 + MIN),
+        Boost(BOOST_T, T0 + MIN, since=T0 - MIN),
         Override(T0 + MIN, target=22.5),
         Override(T0 + MIN, preset=Preset.ECO, waiting_for_home=True),
     ):
-        assert hand_from_dict(hand_to_dict(hand), T0) == hand
-        assert hand_from_dict(hand_to_dict(hand), T0 + MIN) is None
+        assert hand_from_dict(hand_to_dict(hand), T0, OVERRIDE_MAX) == hand
+        assert hand_from_dict(hand_to_dict(hand), T0 + MIN, OVERRIDE_MAX) is None
     assert hand_to_dict(None) is None
-    assert hand_from_dict({"kind": "boost"}, T0) is None
-    assert hand_from_dict("nonsense", T0) is None
-    assert hand_from_dict({"kind": "other", "until": (T0 + MIN).isoformat()}, T0) is None
+    assert hand_from_dict({"kind": "boost"}, T0, OVERRIDE_MAX) is None
+    assert hand_from_dict("nonsense", T0, OVERRIDE_MAX) is None
+    assert (
+        hand_from_dict({"kind": "other", "until": (T0 + MIN).isoformat()}, T0, OVERRIDE_MAX) is None
+    )
+
+
+def test_a_boost_keeps_when_it_began() -> None:
+    """So that a restart knows its duration, which the service chooses freely (issue #169)."""
+    room = _room()
+    room.start_boost(T0, timedelta(hours=3), BOOST_T)
+    stored = hand_to_dict(room.hand)
+    assert stored is not None
+    assert (stored["since"], stored["until"]) == (T0.isoformat(), (T0 + 3 * HOUR).isoformat())
+
+
+def _ahead(hand: Boost | Override, now: datetime) -> Boost | Override | None:
+    return hand_from_dict(hand_to_dict(hand), now, OVERRIDE_MAX, "room living_room")
+
+
+@pytest.mark.parametrize(
+    ("set_at", "kept"),
+    [
+        (T0, True),  # stored by a right clock
+        (T0 + RESTORED_TOLERANCE, True),  # the boundary: a clock synchronised by a minute
+        (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+        (T0 + timedelta(days=3), False),  # a clock three days ahead when it was stored
+    ],
+)
+def test_a_restored_override_ending_further_ahead_than_override_max_is_dropped(
+    set_at: datetime, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #169: an override set by a clock ahead of the real one would last that much
+    longer; one ending more than ``override_max`` and a minute after now is taken as ended."""
+    room = _room()
+    room.set_override(set_at, OVERRIDE_MAX, away=False, target=23.0)
+    restored = _ahead(room.hand, T0)
+    assert (restored == room.hand) is kept
+    assert (restored is None) is not kept
+    warned = "room living_room: the end of the override" in caplog.text
+    assert warned is not kept, "one warning names what was dropped"
+
+
+@pytest.mark.parametrize(
+    ("set_at", "kept"),
+    [
+        (T0 - 2 * HOUR, True),  # a long boost set by the service before the restart
+        (T0 + RESTORED_TOLERANCE, True),
+        (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+        (T0 + timedelta(days=3), False),
+    ],
+)
+def test_a_restored_boost_ending_further_ahead_than_its_duration_is_dropped(
+    set_at: datetime, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Issue #169: the bound of a boost is its own duration, from when it began to its end; a
+    boost of four hours, as the service may set, is kept with three hours left."""
+    room = _room()
+    room.start_boost(set_at, 4 * HOUR, BOOST_T)
+    restored = _ahead(room.hand, T0)
+    assert (restored == room.hand) is kept
+    warned = "room living_room: the end of the boost" in caplog.text
+    assert warned is not kept
+
+
+def test_a_boost_stored_without_its_start_is_kept_as_before() -> None:
+    """A state file of the release before keeps no start: nothing bounds its boost, and it is
+    taken as it was (issue #169)."""
+    stored = {"kind": "boost", "temperature": BOOST_T, "until": (T0 + 2 * HOUR).isoformat()}
+    assert hand_from_dict(stored, T0, OVERRIDE_MAX) == Boost(BOOST_T, T0 + 2 * HOUR)
+
+
+def test_a_restored_override_counts_override_max_of_the_room() -> None:
+    """The bound is the room's own ``override_max``."""
+    room = _room()
+    room.set_override(T0, 12 * HOUR, away=False, target=23.0)
+    assert hand_from_dict(hand_to_dict(room.hand), T0, 12 * HOUR) == room.hand
+    assert hand_from_dict(hand_to_dict(room.hand), T0, OVERRIDE_MAX) is None
+
+
+@pytest.mark.parametrize(
+    ("moment", "kept"),
+    [
+        (T0 - timedelta(days=30), True),
+        (T0 + RESTORED_TOLERANCE, True),
+        (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+    ],
+)
+def test_a_restored_start_ahead_of_now_is_dropped(moment: datetime, kept: bool) -> None:
+    """A start has no duration: one more than a minute ahead was stored by a clock ahead."""
+    assert (restored_moment(moment, T0, timedelta(0), "a start") == moment) is kept
 
 
 # --- Section 5.3: the window pause --------------------------------------------------------------
@@ -584,7 +677,7 @@ def test_an_override_keeps_the_schedule_state_it_was_set_under() -> None:
     """Stored with the override, so a change during a restart still ends it (P4)."""
     room = _room()
     room.set_override(T0, timedelta(hours=6), away=False, target=22.0, schedule=True)
-    stored = hand_from_dict(hand_to_dict(room.hand), T0)
+    stored = hand_from_dict(hand_to_dict(room.hand), T0, timedelta(hours=6))
     assert isinstance(stored, Override)
     assert stored.schedule is True
     tracker = ScheduleTracker()

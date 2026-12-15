@@ -612,6 +612,82 @@ async def test_room_and_home_state_is_restored_after_a_restart(
     assert home.state("climate.cave_kitchen").attributes["reason"] == "away", "boost has ended"
 
 
+async def test_a_restored_moment_further_ahead_than_it_can_last_is_dropped(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Issue #169: moments stored by a clock that was days ahead. The override and the boost
+    that would last days are dropped as ended, "nobody home since" in the future counts from
+    now; an override and a long boost that can be real are kept as they were."""
+    for trv in ("climate.a", "climate.b", "climate.c", "climate.d"):
+        await home.thermostat(trv, target=21.0)
+    home.set("device_tracker.phone", "not_home")
+    now = dt_util.utcnow()
+    ahead = now + timedelta(days=3)
+
+    def override(until: Any) -> dict[str, Any]:
+        return {"kind": "override", "until": until.isoformat(), "target": 23.5, "preset": None}
+
+    def boost(since: Any, until: Any) -> dict[str, Any]:
+        return {
+            "kind": "boost",
+            "temperature": 25.0,
+            "since": since.isoformat(),
+            "until": until.isoformat(),
+        }
+
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "home": {
+                "mode": "auto",
+                "away_temperature": 16.0,
+                "nobody_home_since": (now + timedelta(days=2)).isoformat(),
+                "presence": {"device_tracker.phone": "not_home"},
+            },
+            "rooms": {
+                "living_room": {"hand": override(ahead)},
+                "bathroom": {"hand": override(now + timedelta(hours=5))},
+                "kitchen": {"hand": boost(ahead, ahead + timedelta(minutes=30))},
+                "hall": {"hand": boost(now - timedelta(hours=1), now + timedelta(hours=2))},
+            },
+        },
+    }
+    await home.start(
+        config(
+            room("living_room", "climate.a"),
+            room("bathroom", "climate.b"),
+            room("kitchen", "climate.c"),
+            room("hall", "climate.d"),
+            presence="device_tracker.phone",
+        )
+    )
+
+    def reason(room_id: str) -> Any:
+        return home.state(f"climate.cave_{room_id}").attributes["reason"]
+
+    assert reason("bathroom") == "override", "an override within override_max is kept"
+    assert (
+        home.state("climate.cave_bathroom").attributes["override_until"]
+        == (now + timedelta(hours=5)).isoformat()
+    )
+    assert reason("hall") == "boost", "a boost of three hours set by the service is kept"
+    assert reason("living_room") != "override"
+    assert reason("kitchen") != "boost"
+    assert "room living_room: the end of the override" in caplog.text
+    assert "room kitchen: the end of the boost" in caplog.text
+    assert "since when nobody is home" in caplog.text
+    assert home.state("binary_sensor.cave_home_occupied").state == "on"
+    await home.advance(freezer, 31 * MIN, step=MIN)
+    assert home.state("binary_sensor.cave_home_occupied").state == "off", "the delay began now"
+    assert (reason("living_room"), reason("kitchen")) == ("away", "away")
+
+
 async def test_state_is_saved_and_survives_unload_and_setup(
     hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
 ) -> None:

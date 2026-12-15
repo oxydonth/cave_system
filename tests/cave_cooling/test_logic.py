@@ -9,10 +9,12 @@ from __future__ import annotations
 import itertools
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
 from custom_components.cave_cooling.logic import (
+    RESTORED_TOLERANCE,
     Heating,
     Reason,
     RoomLogic,
@@ -21,11 +23,13 @@ from custom_components.cave_cooling.logic import (
     UnitReport,
     UnitStatus,
     radiators_off,
+    restored_moments,
     thermostat_status,
     unit_target,
 )
 from custom_components.cave_cooling.schema import Timing
 from tests.cave_cooling.rig import (
+    START,
     SWITCH,
     TRV,
     UNIT,
@@ -927,6 +931,120 @@ def test_c11_the_start_delay_outlasts_a_restart() -> None:
     restarted.start()
     restarted.advance(minutes(2) + 10)
     assert restarted.kinds() == ["start"]
+
+
+# Issue #169: a moment stored by a clock that was ahead. The rig starts at START.
+AHEAD = START + 3 * 86400.0
+TOLERANCE = RESTORED_TOLERANCE
+
+
+@pytest.mark.parametrize(
+    ("until", "kept"),
+    [
+        (START + 2 * 3600.0, True),
+        (START + 6 * 3600.0 + TOLERANCE, True),  # the boundary: override_max and a minute
+        (START + 6 * 3600.0 + TOLERANCE + 1, False),
+        (AHEAD, False),
+    ],
+)
+def test_c11_a_restored_override_ending_beyond_override_max_ends(
+    until: float, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    stored = Stored(override_until=until, override_schedule=True, override_c1_notified=True)
+    bounded = restored_moments(stored, START, Timing(), "bedroom")
+    assert bounded.override_until == (until if kept else None)
+    assert (bounded.override_schedule, bounded.override_c1_notified) == (
+        (True, True) if kept else (None, False)
+    )
+    assert ("room bedroom: the end of the override" in caplog.text) is not kept
+    rig = Rig(stored=bounded)
+    rig.unit.current = 28.0
+    rig.start()
+    rig.advance(minutes(6))
+    assert rig.reason == (Reason.OVERRIDE if kept else Reason.COOLING)
+    assert rig.kinds() == ([] if kept else ["start"])
+
+
+@pytest.mark.parametrize(
+    ("moment", "kept"),
+    [
+        (START - 3600.0, True),
+        (START + TOLERANCE, True),
+        (START + TOLERANCE + 1, False),
+        (AHEAD, False),
+    ],
+)
+@pytest.mark.parametrize("name", ["last_start", "last_stop", "above_since"])
+def test_c11_a_restored_start_or_stop_ahead_of_now_counts_as_just_now(
+    name: str, moment: float, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """As C5 counts a time it does not know."""
+    bounded = restored_moments(Stored(**{name: moment}), START, Timing(), "bedroom")
+    assert getattr(bounded, name) == (moment if kept else START)
+    assert ("The state file holds a moment" in caplog.text) is not kept
+
+
+def test_c11_a_restored_start_of_the_hour_ahead_of_now_counts_as_just_now() -> None:
+    stored = Stored(starts=[START - 600.0, START + TOLERANCE, AHEAD, AHEAD + 60.0])
+    bounded = restored_moments(stored, START, Timing(), "bedroom")
+    assert bounded.starts == [START - 600.0, START + TOLERANCE, START, START]
+    assert stored.starts == [START - 600.0, START + TOLERANCE, AHEAD, AHEAD + 60.0]
+
+
+def _restored(**values: Any) -> Stored:
+    """What a restart reads from a state file holding ``values``."""
+    stored = Stored.from_dict(Stored(**values).to_dict())
+    return restored_moments(stored, START, Timing(), "bedroom")
+
+
+def test_c5_a_stop_stored_ahead_of_now_holds_the_start_for_min_off_only() -> None:
+    """Without the bound, min_off from a stop three days ahead held the start for three days."""
+    rig = Rig(stored=_restored(last_stop=AHEAD, demand=True, above_since=START - 600.0))
+    rig.unit.current = 28.0
+    rig.start()
+    rig.advance(minutes(4) + 50)
+    assert rig.commands == []
+    assert rig.reason == Reason.PROTECTION
+    assert rig.logic.protection_until == START + minutes(5)
+    rig.advance(20)
+    assert rig.kinds() == ["start"]
+
+
+def test_c5_a_start_stored_ahead_of_now_holds_the_stop_for_min_run_only() -> None:
+    """Without the bound, min_run from a start three days ahead kept the unit cooling."""
+    rig = Rig(stored=_restored(unit_cooling=True, running=True, last_start=AHEAD))
+    rig.unit.mode = "cool"
+    rig.unit.target = 24.0
+    rig.unit.current = 24.0  # cool enough: off once min_run from now has passed
+    rig.start()
+    rig.advance(minutes(9) + 50)
+    assert rig.commands == []
+    assert rig.reason == Reason.PROTECTION
+    rig.advance(20)
+    assert rig.kinds() == ["stop"]
+
+
+def test_c4_a_start_delay_stored_ahead_of_now_begins_now() -> None:
+    rig = Rig(stored=_restored(above_since=AHEAD, demand=False))
+    rig.unit.current = 28.0
+    rig.start()
+    rig.advance(minutes(4) + 50)
+    assert rig.commands == []
+    assert rig.reason == Reason.START_DELAY
+    rig.advance(20)
+    assert rig.kinds() == ["start"]
+
+
+def test_c5_starts_stored_ahead_of_now_fill_the_hour_from_now() -> None:
+    timing = Timing()
+    rig = Rig(stored=_restored(starts=[AHEAD + i for i in range(timing.max_starts_per_hour)]))
+    rig.unit.current = 28.0
+    rig.start()
+    rig.advance(minutes(59))
+    assert rig.commands == []
+    assert rig.reason == Reason.PROTECTION
+    rig.advance(minutes(2))
+    assert rig.kinds() == ["start"]
 
 
 def test_c11_a_restore_of_an_old_state_ends_its_override_and_protects_the_compressor() -> None:
