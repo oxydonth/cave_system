@@ -21,6 +21,33 @@ PLAUSIBLE_MAXIMUM: Final = 100.0
 
 _LOGGER = logging.getLogger(__package__)
 
+# How far a restored moment may lie beyond the longest time that could have produced it (issue
+# #169): a clock synchronised between the store and the restart steps by seconds, and nothing the
+# heating times lasts less than a minute that a minute more could prolong noticeably.
+RESTORED_TOLERANCE: Final = timedelta(minutes=1)
+
+
+def restored_moment(
+    moment: datetime | None, now: datetime, longest: timedelta, what: str
+) -> datetime | None:
+    """A moment read from the state file, or ``None`` when it lies further ahead of ``now`` than
+    ``longest``, the longest time that could have produced it (a boost's or an override's end:
+    its duration; a start: none), and ``RESTORED_TOLERANCE``. Such a moment was stored by a
+    clock that was ahead (a start before the time was synchronised) and is not used: an end is
+    dropped as if it had ended, a start counts from now. One warning names ``what`` (issue
+    #169)."""
+    if moment is None or moment <= now + longest + RESTORED_TOLERANCE:
+        return moment
+    _LOGGER.warning(
+        "The state file holds %s for %s: %s ahead of now, more than the %s it can lie ahead; "
+        "it was stored by a clock that was ahead and is not used",
+        moment.isoformat(),
+        what,
+        moment - now,
+        longest,
+    )
+    return None
+
 
 class HomeMode(StrEnum):
     """``select.cave_home_mode``."""
@@ -421,6 +448,9 @@ class Boost:
 
     temperature: float
     until: datetime
+    # When it began, so that a restart knows its duration, which a call of the service chooses
+    # freely (issue #169). None: stored before it was kept.
+    since: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -477,7 +507,7 @@ class RoomState:
 
     def start_boost(self, now: datetime, duration: timedelta, temperature: float) -> None:
         """Start a boost; it replaces any earlier boost or override."""
-        self.hand = Boost(temperature=temperature, until=now + duration)
+        self.hand = Boost(temperature=temperature, until=now + duration, since=now)
 
     def resume(self) -> None:
         """Resume the schedule: the button, the service, or the preset ``none``."""
@@ -626,7 +656,12 @@ def is_away(home_mode: HomeMode, occupied: bool) -> bool:
 def hand_to_dict(hand: HandAction | None) -> dict[str, Any] | None:
     """Serialise a boost or override for the state file."""
     if isinstance(hand, Boost):
-        return {"kind": "boost", "temperature": hand.temperature, "until": hand.until.isoformat()}
+        return {
+            "kind": "boost",
+            "temperature": hand.temperature,
+            "until": hand.until.isoformat(),
+            "since": hand.since.isoformat() if hand.since else None,
+        }
     if isinstance(hand, Override):
         return {
             "kind": "override",
@@ -639,8 +674,13 @@ def hand_to_dict(hand: HandAction | None) -> dict[str, Any] | None:
     return None
 
 
-def hand_from_dict(data: object, now: datetime) -> HandAction | None:
-    """Read a stored boost or override; one that has ended or cannot be read is dropped."""
+def hand_from_dict(
+    data: object, now: datetime, override_max: timedelta, what: str = "a room"
+) -> HandAction | None:
+    """Read a stored boost or override; one that has ended or cannot be read is dropped, and so
+    is one that ends further ahead than it can last (``restored_moment``): an override
+    ``override_max``, a boost the time from its start to its end, which only a boost stored
+    before its start was kept lacks (issue #169)."""
     if not isinstance(data, dict):
         return None
     try:
@@ -648,8 +688,20 @@ def hand_from_dict(data: object, now: datetime) -> HandAction | None:
         if until.tzinfo is None or until <= now:
             return None
         if data["kind"] == "boost":
-            return Boost(temperature=float(data["temperature"]), until=until)
+            since = _aware(data.get("since"))
+            if (
+                since is not None
+                and restored_moment(until, now, until - since, f"{what}: the end of the boost")
+                is None
+            ):
+                return None
+            return Boost(temperature=float(data["temperature"]), until=until, since=since)
         if data["kind"] == "override":
+            if (
+                restored_moment(until, now, override_max, f"{what}: the end of the override")
+                is None
+            ):
+                return None
             target = data.get("target")
             preset = data.get("preset")
             return Override(
@@ -662,6 +714,17 @@ def hand_from_dict(data: object, now: datetime) -> HandAction | None:
     except KeyError, TypeError, ValueError:
         return None
     return None
+
+
+def _aware(value: object) -> datetime | None:
+    """A stored moment with its time zone; ``None`` for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
 
 
 def plausible(value: object) -> float | None:

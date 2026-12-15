@@ -19,9 +19,11 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
 
+from .logic import restored_moment
+from .preheat import GAP_MAX
 from .summer import EPOCH, ONE_DAY, DayClock, Notification
 
 # The figures of a room (concept section 5.2): the key part of the entity's ID before ``_time``.
@@ -262,35 +264,40 @@ class Insights:
         """When the running day ends."""
         return self.clock.next_start(self.day_start)
 
-    def _count(self, until: datetime) -> None:
+    def _count(self, until: datetime, *, known: bool = True) -> None:
         seconds = (until - self.counted).total_seconds()
         if seconds > 0:
-            for track in self.tracks.values():
-                track.count(seconds)
+            if known:
+                for track in self.tracks.values():
+                    track.count(seconds)
             self.counted = until
 
     def advance(self, now: datetime) -> list[datetime]:
         """Count up to ``now``; the starts of the days completed on the way, oldest first.
 
         A run of whole days of which nothing is known (Home Assistant stopped for weeks) is not
-        visited day by day: only its last ``DAYS_KEPT`` days are completed, as unknown.
+        visited day by day: only its last ``DAYS_KEPT`` days are completed, as unknown. A gap of
+        more than the pre-heat's ``GAP_MAX`` since the last count is not known either (I3): the
+        controller counts at least hourly (``INSIGHTS_CHECKPOINT`` in ``runtime.py``), so it is a
+        host that slept or a clock that jumped forward (issue #169).
         """
         completed: list[datetime] = []
         now = max(now, self.counted)  # the clock never runs backwards here
+        known = now - self.counted <= GAP_MAX
         while (end := self.next_boundary()) <= now:
-            self._count(end)
+            self._count(end, known=known)
             length = (end - self.day_start).total_seconds()
             label = self.clock.label(self.day_start)
             for track in self.tracks.values():
                 track.complete(DayFigure(self.day_start, label, track.on, track.known, length))
             completed.append(self.day_start)
             self.day_start = end
-            if all(track.value is None for track in self.tracks.values()):
+            if not known or all(track.value is None for track in self.tracks.values()):
                 whole = whole_days(self.clock, self.day_start, self.clock.start_of(now))
                 if whole > DAYS_KEPT:
                     self.day_start = shift(self.clock, self.day_start, whole - DAYS_KEPT)
                     self.counted = self.day_start
-        self._count(now)
+        self._count(now, known=known)
         return completed
 
     def observe(self, now: datetime, values: Mapping[str, bool | None]) -> list[datetime]:
@@ -332,10 +339,11 @@ class Insights:
         if track is None:
             return None, elapsed / 3600
         held = max((end - max(self.counted, start)).total_seconds(), 0.0)
+        value = track.value if end - self.counted <= GAP_MAX else None  # as ``advance`` counts
         before_on, before_known = (0.0, 0.0) if ended else (track.on, track.known)
-        known = before_known + (held if track.value is not None else 0.0)
-        on = before_on + (held if track.value else 0.0)
-        shown = known > 0 or track.value is not None  # known from now on: zero so far
+        known = before_known + (held if value is not None else 0.0)
+        on = before_on + (held if value else 0.0)
+        shown = known > 0 or value is not None  # known from now on: zero so far
         return (on / 3600 if shown else None), max(elapsed - known, 0.0) / 3600
 
     def days(self, key: str) -> list[DayFigure]:
@@ -426,13 +434,18 @@ class Insights:
 
         A stored day that does not begin where this clock begins one (``insights_day`` or the
         time zone changed) is not continued: every figure starts anew. A running day stored from
-        the future (the clock was moved back) is dropped, its completed days kept.
+        the future (the clock was moved back) is dropped, its completed days kept, and so is a
+        week last summarised that has not begun yet.
         """
         if not isinstance(data, Mapping):
             return
         summarised = _moment(data.get("summarised"))
         if summarised is not None and self.clock.is_start(summarised):
-            self.summarised = summarised
+            # A week after this one, stored by a clock that was ahead, would hold back every
+            # summary until then: it is forgotten (issue #169).
+            self.summarised = restored_moment(
+                summarised, self.counted, timedelta(0), "the week last summarised"
+            )
         start = _moment(data.get("day_start"))
         at = _moment(data.get("at"))
         stored = data.get("tracks")

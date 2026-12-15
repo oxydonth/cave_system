@@ -64,6 +64,7 @@ from .logic import (
     Stored,
     Thermostat,
     UnitReport,
+    restored_moments,
 )
 from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heating_rooms
 
@@ -170,6 +171,8 @@ class CoolingRuntime:
         for room in config.rooms:
             data = rooms_stored.get(room.id) if isinstance(rooms_stored, dict) else None
             restored = Stored.from_dict(data) if data is not None else None
+            if restored is not None:
+                restored = restored_moments(restored, self._now(), room.timing, room.id)
             target = data.get("target") if isinstance(data, dict) else None
             if restored is not None and target is not None and restored.target is None:
                 _LOGGER.warning(

@@ -457,7 +457,9 @@ Concept section 5.8 has the rules I1 to I7 and the reasons; in short:
 - **Windows open** (I2): while any entity of `windows` or `window_detection` is `on`; closed while
   all are `off`; not known otherwise. A room with neither has no window figure at all.
 - **Days** (I3): local calendar days, 23 or 25 hours when the clocks change. The time Home
-  Assistant is stopped or starting is not known, and is shown as such: the hours not known
+  Assistant is stopped or starting is not known, and neither is a gap of more than 2 hours between
+  two counts (the controller counts at least hourly, so such a gap is a host that slept or a clock
+  that jumped forward). Both are shown as such: the hours not known
   (`unknown_hours`) stand beside every figure, and a day of which nothing is known has no figure
   (`hours: null`), never zero (I4).
 - **They change nothing** (I5): no command is sent for them, and `window_detection` pauses
@@ -1019,6 +1021,11 @@ reading falls inside the time stepped back, so a quiet room may count less, and 
 more sparsely than the step can still give a sample that is too fast; closing that needs a
 monotonic clock. The heating
 starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule (the
-log names it). Holds of thermostats are not kept.
+log names it). Holds of thermostats are not kept. A kept moment that lies further ahead than the
+longest time that could have produced it, and a minute, was stored by a clock that was ahead and
+is not used, with a warning in the log: an override that ends more than the room's `override_max`
+ahead and a boost that ends further ahead than its own duration (a boost keeps when it began; one
+kept by an earlier release, without it, stays as it was) end at the start, "nobody home since" in
+the future counts from the start, and a week last summarised that has not begun is forgotten.
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.

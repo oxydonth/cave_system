@@ -17,6 +17,7 @@ are therefore written here for the unit, and the heating's code is not touched.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -34,6 +35,10 @@ _TOLERANCE: Final = 0.005
 # A stored target outside this window is damage, not a setting (issue #133).
 PLAUSIBLE_MINIMUM: Final = -50.0
 PLAUSIBLE_MAXIMUM: Final = 100.0
+# Seconds a restored moment may lie beyond the longest time that could have produced it (issue
+# #169): a clock synchronised between the store and the restart steps by seconds, and none of
+# C5's and C9's times is so short that a minute more matters.
+RESTORED_TOLERANCE: Final = 60.0
 # C10: a target the unit reports within this of the one sent is its own rounding or clamping.
 CONFIRM_WINDOW: Final = 1.0
 FAN_SILENT: Final = "silent"
@@ -43,6 +48,8 @@ PRESET_NONE: Final = "none"
 HEATING_OFF_REASONS: Final = ("summer", "room_off")
 # C12: a thermostat in one of these states is named in a notification with what to check.
 ATTENTION_STATUSES: Final = ("blocked", "unavailable", "missing")
+
+_LOGGER = logging.getLogger(__package__)
 
 
 def plausible_target(value: object) -> float | None:
@@ -462,6 +469,59 @@ class Stored:
             ),
             exists=True,
         )
+
+
+def restored_moment(moment: float | None, now: float, longest: float, what: str) -> float | None:
+    """A moment read from the state file, or ``None`` when it lies further ahead of ``now`` than
+    ``longest`` seconds, the longest time that could have produced it (an override's end:
+    ``override_max``; a start or a stop: none), and ``RESTORED_TOLERANCE``. Such a moment was
+    stored by a clock that was ahead (a start before the time was synchronised) and is not used;
+    one warning names ``what`` (issue #169)."""
+    if moment is None or moment <= now + longest + RESTORED_TOLERANCE:
+        return moment
+    _LOGGER.warning(
+        "The state file holds a moment %.0f s ahead of now for %s, more than the %.0f s it can "
+        "lie ahead: it was stored by a clock that was ahead and is not used",
+        moment - now,
+        what,
+        longest,
+    )
+    return None
+
+
+def restored_moments(stored: Stored, now: float, timing: Timing, room: str) -> Stored:
+    """``stored`` with the moments that lie further ahead than they can (``restored_moment``)
+    replaced (C11, issue #169): an override that would end later than ``override_max`` from now
+    ends, and the last start and stop, the start delay's start and a start of the last hour
+    count as just now, as C5 counts a time it does not know, so that ``min_off`` is not cut
+    short and nothing waits longer than C4 and C5 say."""
+    result = replace(stored, starts=list(stored.starts))
+    name = f"room {room}"
+    override_max = timing.override_max.total_seconds()
+    if (
+        result.override_until is not None
+        and restored_moment(
+            result.override_until, now, override_max, f"{name}: the end of the override"
+        )
+        is None
+    ):
+        result.override_until = None
+        result.override_schedule = None
+        result.override_c1_notified = False
+
+    def started(moment: float | None, what: str) -> float | None:
+        kept = restored_moment(moment, now, 0.0, f"{name}: {what}")
+        return now if moment is not None and kept is None else kept
+
+    result.last_start = started(result.last_start, "the last start")
+    result.last_stop = started(result.last_stop, "the last stop")
+    result.above_since = started(result.above_since, "the start delay")
+    result.starts = [
+        moment
+        for start in result.starts
+        if (moment := started(start, "a start of the last hour")) is not None
+    ]
+    return result
 
 
 # --- The room ---------------------------------------------------------------------------------
