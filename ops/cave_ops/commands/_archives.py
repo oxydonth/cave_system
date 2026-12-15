@@ -7,7 +7,7 @@ An archive ``cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`` (mode 0600: it holds every se
     newest release it contains, or ``null``), ``data`` (``CAVE_DATA`` it was taken from) and
     ``databases`` (the SQLite files copied with the online backup).
 ``env``
-    The checkout's ``.env``.
+    The checkout's ``.env``, read as a regular file (``add_env``).
 ``compose.override.yaml``
     The checkout's local Compose override (``OVERRIDE``), where there is one: a regular file, or a
     symbolic link whose target is relative and has no ``..`` (the Bluetooth guide's link to
@@ -349,6 +349,23 @@ def _add_entry(
     else:
         return False
     return True
+
+
+def add_env(archive: tarfile.TarFile, path: Path, top: Path, spool: Path) -> None:
+    """Add the checkout's ``.env`` (``path``, in the checkout ``top``) as ``env``, with its mode.
+
+    It is read as a regular file, as ``compose.override.yaml`` is: through a descriptor opened
+    without following a link. Anything else raises ``nofollow.NotRegularFile`` and nothing of it is
+    added; an archive without ``env`` is not one ``restore`` takes."""
+    fd = nofollow.open_file(path, top)
+    copy = spool / "env"
+    try:
+        info = os.fstat(fd)
+        _copy_from(fd, copy)
+    finally:
+        os.close(fd)
+    add_file(archive, "env", copy, info)
+    copy.unlink()
 
 
 def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | None:

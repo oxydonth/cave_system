@@ -35,6 +35,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import nofollow
 from .paths import Paths
 
 LEGACY_NOT_STARTED = Path("ops") / "not-started.json"
@@ -166,8 +167,9 @@ def restore_stopped(paths: Paths, before: bytes | None) -> None:
 
 
 def read_stopped(paths: Paths) -> bytes | None:
-    """The record as it is, to be put back with ``restore_stopped``."""
+    """The record as it is, to be put back with ``restore_stopped``. It is read as a regular file,
+    as ``.env`` is (``nofollow``); anything else counts as no record."""
     try:
-        return paths.stopped_record.read_bytes()
-    except FileNotFoundError:
+        return nofollow.read_bytes(paths.stopped_record, paths.data)
+    except (FileNotFoundError, nofollow.NotRegularFile):
         return None

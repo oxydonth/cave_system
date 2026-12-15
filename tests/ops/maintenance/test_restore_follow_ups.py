@@ -187,7 +187,7 @@ def test_undo_after_repeats_cut_after_the_env_brings_back_the_owners_env(
 
     def cut_after_the_env(path):
         reads.append(path)
-        if len(reads) == 2:  # the first chooses the target; the second reloads the new .env
+        if len(reads) == 1:  # the reload of the new .env (`_env_here` chose the target)
             raise killed
         return real_load_env(path)
 

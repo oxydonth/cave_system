@@ -7,7 +7,9 @@ the state, is copied with SQLite's online backup, so the copy is consistent alth
 Assistant keeps writing. The archive (``_archives``) goes to ``CAVE_BACKUP_DIR``; the newest
 ``CAVE_BACKUP_KEEP`` are kept there and, if ``CAVE_BACKUP_COPY_TO`` names a directory, a copy
 goes there with the same retention. The checkout's ``compose.override.yaml``, where there is one,
-goes into the archive beside ``.env`` (``_archives.add_override``). Every outcome is reported
+goes into the archive beside ``.env`` (``_archives.add_override``). ``.env`` is read as a regular
+file, as the override is (``_archives.add_env``): anything else fails the backup, since an archive
+without it could not be restored. Every outcome is reported
 through the notification contract, and one whose message is a warning also through an alert
 (concept section 4.5): also a value in ``.env`` that cannot be used, which is read inside the part
 that turns a failure into both, and a database that was archived as it is because it could not
@@ -27,7 +29,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-from .. import alert
+from .. import alert, nofollow
 from ..context import Context
 from ..errors import CaveError
 from ..lock import LockBusy
@@ -135,14 +137,21 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
     databases: list[str] = []
     unreadable: list[str] = []
     left_out: list[str] = []
-    env_info = ctx.paths.env_file.stat()
     owner = ctx.paths.root.stat()
     with (
         _archives.spool_dir(target.parent) as spool_name,
         tarfile.open(target, "w:gz", format=tarfile.PAX_FORMAT) as archive,
     ):
         spool = Path(spool_name)
-        _archives.add_file(archive, "env", ctx.paths.env_file, env_info)
+        try:
+            _archives.add_env(archive, ctx.paths.env_file, ctx.paths.root, spool)
+        except nofollow.NotRegularFile as error:
+            # Without `env` the archive could not be restored: no archive rather than one that
+            # would push a restorable one out through the retention.
+            raise CaveError(
+                f"{error}. .env is read as a regular file, as {_archives.OVERRIDE} is: put the "
+                "file itself in its place, then run `sudo ./cave backup`"
+            ) from error
         override = _archives.add_override(archive, ctx.paths.root / _archives.OVERRIDE, spool)
         entries = _server.state_entries(data)
         # The switch for arrival opening is left out, so that it is off after a restore

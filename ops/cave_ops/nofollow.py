@@ -1,4 +1,5 @@
-"""Files in the state directory, read and written without following a symbolic link.
+"""Files in the state directory and the checkout, read and written without following a symbolic
+link.
 
 The state directory (``CAVE_DATA``) holds the services' own directories, Home Assistant's
 ``/config`` among them (``CAVE_DATA/homeassistant``), and ``cave`` reads and writes some files
@@ -10,6 +11,9 @@ O_DIRECTORY``, the file itself with ``O_NOFOLLOW``, and its type is checked on t
 descriptor. A symbolic link anywhere below the state directory, or a file that is not a regular
 file (a pipe, a device), is refused with ``NotRegularFile``, and nothing behind it is read or
 written. The state directory itself may be reached through a link: it is the owner's choice.
+
+The checkout's own files are read the same way, with the checkout as ``top``: ``.env`` (by
+``backup`` and ``restore``) and ``compose.override.yaml`` (by ``restore``).
 """
 
 from __future__ import annotations
