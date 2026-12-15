@@ -6,7 +6,7 @@ of being imported here. The container has the same mounts as the service: the st
 ``/config``, the integration at ``/config/custom_components/cave_heating`` and ``tools/`` at
 ``/cave/tools``, all from ``compose.yaml``. It does not start the broker and works while Home
 Assistant itself is down. The state directory is the ``CAVE_DATA`` that Compose gets: the update
-runs the new release's ``check_config`` with a copy of it instead (``commands/_update_precheck``),
+and ``cave check`` run ``check_config`` with a copy of it instead (``commands/_update_precheck``),
 because that check writes back what a newer Home Assistant migrates.
 """
 
