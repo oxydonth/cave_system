@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import threading
 from pathlib import Path
 
@@ -203,6 +204,45 @@ def test_a_copy_left_by_a_kill_is_removed_by_the_next_update(server, run_cave):
     assert not precheck_dir(server).exists()
 
 
+def test_a_copy_of_roots_cave_check_left_by_a_kill_is_removed_by_the_next_update(server, run_cave):
+    leftover = server.data / ".cave/ops/check/homeassistant/.storage/core.config_entries"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("a copy of the state\n")
+    server.stack.fail["pull"] = 1
+    server.release(NEW)
+
+    assert run_cave("update").code == update.NOT_UPDATED
+
+    assert not (server.data / ".cave/ops/check").exists()
+
+
+def test_a_stand_in_the_update_cannot_remove_refuses_it_in_one_message(
+    server, run_cave, monkeypatch
+):
+    """The update says once that nothing was changed, and promises no removal that has just
+    failed as root."""
+    real_remove = precheck._server.remove
+    tries: list[Path] = []
+
+    def remove(path):
+        if path == precheck_dir(server):
+            tries.append(path)
+            if len(tries) == 2:  # after clean_leftovers, when the copy is to be made
+                raise PermissionError(13, "Permission denied", str(path))
+        return real_remove(path)
+
+    monkeypatch.setattr(precheck._server, "remove", remove)
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    output = result.err + result.out
+    assert result.code == update.NOT_UPDATED
+    assert f"{precheck_dir(server)} is left from an earlier configuration check" in output
+    assert output.count("Nothing was changed") == 1
+    assert "The next update removes it" not in output
+
+
 def test_a_copy_that_cannot_be_made_refuses_the_update_and_is_not_remembered(
     server, run_cave, state_tree
 ):
@@ -292,6 +332,34 @@ def test_a_directory_that_becomes_a_link_while_the_copy_runs_is_not_followed(
     else:
         assert not os.path.lexists(target / "x")
     assert skipped == (["x"] if when == "listed" else [])
+
+
+def stack_depth() -> int:
+    frame, depth = sys._getframe(), 0
+    while frame is not None:
+        frame, depth = frame.f_back, depth + 1
+    return depth
+
+
+def test_a_tree_deeper_than_the_recursion_limit_is_copied(tmp_path):
+    """The walk keeps its own stack: a tree nested deeper than Python's recursion limit is copied
+    whole, with no ``RecursionError``, which neither the update nor ``cave check`` would catch."""
+    config, _outside = live_tree(tmp_path)
+    levels = 300
+    deepest = config.joinpath(*["d"] * levels)
+    deepest.mkdir(parents=True)
+    (deepest / "file").write_text("at the bottom\n")
+    target = tmp_path / "copy"
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(stack_depth() + levels // 3)
+    try:
+        skipped = precheck.copy_config(config, config.parent, target)
+    finally:
+        sys.setrecursionlimit(limit)
+
+    assert skipped == []
+    assert target.joinpath(*["d"] * levels, "file").read_text() == "at the bottom\n"
+    assert (target / ".storage/core.config_entries").read_text() == "entries\n"
 
 
 def test_a_link_as_the_configuration_directory_refuses_the_copy(tmp_path):
@@ -404,8 +472,30 @@ def test_a_link_in_config_is_left_out_and_named(server, run_cave):
     assert copied == [False]
     assert (
         "Left out of the copy for the configuration check, as neither regular files nor "
-        "directories: linked.yaml." in result.out
+        "directories: 'linked.yaml'." in result.out
     )
+
+
+def test_the_names_left_out_are_quoted_and_at_most_twenty(server, run_cave):
+    """A name in ``/config`` may hold a line break or a terminal's control sequence: the output
+    shows each quoted, and of many only the first ones and how many more there are."""
+    config = server.data / "homeassistant"
+    odd = "evil\n\x1b[2Jname"
+    os.symlink("configuration.yaml", config / odd)
+    for number in range(24):
+        os.symlink("configuration.yaml", config / f"link-{number:02}.yaml")
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    [line] = [line for line in result.out.splitlines() if line.startswith("Left out of the copy")]
+    shown = ", ".join([repr(odd), *(repr(f"link-{number:02}.yaml") for number in range(19))])
+    assert line == (
+        "Left out of the copy for the configuration check, as neither regular files nor "
+        f"directories: {shown} and 5 more."
+    )
+    assert "\x1b" not in result.out
 
 
 def test_a_stand_in_that_is_not_a_directory_of_its_own_refuses_the_update(

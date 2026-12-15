@@ -133,7 +133,7 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   when the stack is **healthy again**. An incident is the stack
   not healthy or stopped, an update that was interrupted (its way back has not finished), or a
   restore that stopped half-way. While another command holds the lock (an update, a backup, a
-  restore, `apply`, `bootstrap`, the release check), it says nothing and skips the run;
+  restore, `apply`, `bootstrap`, `check`, the release check), it says nothing and skips the run;
   the count of an incident it saw before goes on, so an alert due at a skipped run comes at the
   next run after the lock is free (the release check, which holds it for seconds, delays it by
   five minutes, not by another fifteen; its timer runs it between the watch's runs, so only a
@@ -306,7 +306,7 @@ share (concept section 4.5):
    the room it needs is part of the room for the snapshot. It reads the state through open
    directories and copies regular files only, as the backup does: a symbolic link, a pipe or
    anything else in `/config` is left out and named in the output ("Left out of the copy for the
-   configuration check …"), and if `/var/lib/cave/homeassistant` itself is a link, the update
+   configuration check …", each name quoted, at most 20 of them and how many more), and if `/var/lib/cave/homeassistant` itself is a link, the update
    stops before anything is touched. One left by a power cut is removed by the next update.
    Last, it asks
    Home Assistant whether `cave device-check` holds a thermostat, and waits for the next run if
@@ -544,6 +544,7 @@ reported.
 | Command | Does |
 |---|---|
 | `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, and the Install button in Home Assistant: the release it offers, whether it is set up, the last request. Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
+| `sudo -u cave ./cave check` | Validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
 | `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)). Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
@@ -568,8 +569,8 @@ mount it at `/var/lib/cave` itself.
 
 ### Which user
 
-`update`, `backup` and `restore` run as **root**; the systemd units do. `apply` and `bootstrap` run
-as the service user. All five take the one lock of concept section 4.5 (`/var/lib/cave/.cave/lock`),
+`update`, `backup` and `restore` run as **root**; the systemd units do. `apply`, `bootstrap` and
+`check` run as the service user. All six take the one lock of concept section 4.5 (`/var/lib/cave/.cave/lock`),
 in any order: taking it needs no write access to the file, and a root command gives `.cave` and
 the lock file to the owner of `/var/lib/cave` (the service user), so whichever ran first, the
 other can take it next. A command that finds the lock taken tries for two seconds before it says

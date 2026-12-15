@@ -106,6 +106,7 @@ NOT_STATE_ENTRIES = [
     ".cave/watch.json",
     ".cave/dashboard.json",
     ".cave/update",
+    ".cave/check",
     ".cave/.stopped.json.tmp",
     None,
     1,

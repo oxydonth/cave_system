@@ -1898,7 +1898,7 @@ class _Update:
     # ---------------------------------------------------------------------------------- helpers
     def clean_leftovers(self) -> None:
         state.remove_partial_snapshots(self.ctx)
-        for name in ("tmp", "discard", precheck.PRECHECK_DIR):
+        for name in ("tmp", "discard", precheck.PRECHECK_DIR, _server.CHECK_DIR):
             _server.remove(_server.ops_dir(self.ctx) / name)
 
     def git_lines(self, *args: str) -> list[str]:

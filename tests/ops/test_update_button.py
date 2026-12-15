@@ -924,6 +924,7 @@ def test_the_release_check_itself_waits_for_nothing(tmp_path):
         ("`cave apply` (pid 1, since 2026-12-03 02:30:00)", "apply"),
         ("`cave bootstrap` (pid 1, since 2026-12-03 02:30:00)", "bootstrap"),
         ("`cave update` (pid 1, since 2026-12-03 02:30:00)", "another update"),
+        ("`cave check` (pid 1, since 2026-12-03 02:30:00)", "a configuration check"),
         ("release check (pid 1, since 2026-12-03 02:30:00)", "the release check"),
         ("another cave command", "another command"),
     ],

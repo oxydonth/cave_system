@@ -71,6 +71,7 @@ HOLDER_WORDS = (
     ("`cave apply`", "apply"),
     ("`cave bootstrap`", "bootstrap"),
     ("`cave update`", "another update"),
+    ("`cave check`", "a configuration check"),
 )
 
 
