@@ -40,6 +40,7 @@ from tests.cave_cooling.fakes import (
     Cooling,
 )
 from tests.refusals import refused
+from tests.stored_copies import copies, store_file, without_copies
 
 ENTITIES = sorted([CLIMATE, REASON, PROBLEM, RESUME])
 
@@ -604,7 +605,9 @@ async def test_c1_holds_when_the_summer_mode_sets_the_home_mode_off_and_back(
 def reported_parts(hass: HomeAssistant) -> str | None:
     """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
-    return None if issue is None else (issue.translation_placeholders or {})["parts"]
+    return (
+        None if issue is None else without_copies((issue.translation_placeholders or {})["parts"])
+    )
 
 
 def stored_target(target: float, **room: Any) -> dict[str, Any]:
@@ -649,11 +652,13 @@ async def test_a_rooms_part_that_cannot_be_read_starts_that_room_anew(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     broken_rooms(monkeypatch)
-    hass_storage[STORAGE_KEY] = stored_target(22.0, broken=True)
+    original = store_file(hass.config.config_dir, hass_storage, stored_target(22.0, broken=True))
     await cooling.async_start()
     assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
     assert hass.states.get(CLIMATE).attributes["temperature"] == 25.0  # type: ignore[union-attr]
     assert reported_parts(hass) == f"- {STORAGE_KEY}: room bedroom (RuntimeError)"
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.read_bytes() == original
 
 
 async def test_the_other_rooms_keep_their_parts(

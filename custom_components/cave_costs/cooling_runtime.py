@@ -206,6 +206,7 @@ class CoolingCosts:
             hass,
             DOMAIN,
             COOLING_STORAGE_KEY,
+            "the cooling's figures",
             lambda: cls(hass, owner, stored),
             lambda: cls(hass, owner, {}),
         )

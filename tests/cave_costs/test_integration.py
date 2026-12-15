@@ -19,6 +19,7 @@ from custom_components.cave_costs.cooling_runtime import COOLING_STORAGE_KEY
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import BILL_2025, at, config_data, with_factors
 from tests.refusals import refused
+from tests.stored_copies import copies, store_file, without_copies
 
 START = at(2026, 1, 20, 12)
 
@@ -280,7 +281,9 @@ STORED_STATE_ISSUE = "stored_state_unreadable"
 def reported_parts(hass: HomeAssistant) -> str | None:
     """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
     issue = ir.async_get(hass).async_get_issue(DOMAIN, STORED_STATE_ISSUE)
-    return None if issue is None else (issue.translation_placeholders or {})["parts"]
+    return (
+        None if issue is None else without_copies((issue.translation_placeholders or {})["parts"])
+    )
 
 
 @pytest.mark.parametrize("key", [STORAGE_KEY, WEIGHTS_STORAGE_KEY, COOLING_STORAGE_KEY])
@@ -302,7 +305,7 @@ async def test_a_store_of_another_version_starts_anew_and_is_reported(
 
 async def readings_then_restart(
     hass: HomeAssistant, hass_storage: dict[str, Any], change: dict[str, Any]
-) -> None:
+) -> bytes:
     """A reading recorded, Home Assistant stopped, ``change`` made to the readings' file, and
     started again."""
     await start_costs(hass, config_data())
@@ -310,19 +313,24 @@ async def readings_then_restart(
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_unload(entry.entry_id)
     hass_storage[STORAGE_KEY]["data"].update(change)
+    original = store_file(hass.config.config_dir, hass_storage, hass_storage[STORAGE_KEY])
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
+    return original
 
 
 async def test_reminders_that_cannot_be_read_start_anew_and_keep_the_readings(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
-    await readings_then_restart(hass, hass_storage, {"memory": ["not", "a", "mapping"]})
+    original = await readings_then_restart(hass, hass_storage, {"memory": ["not", "a", "mapping"]})
     state = hass.states.get("sensor.cave_costs_living_window_reading")
     assert state is not None
     assert float(state.state) == 1380
     assert reported_parts(hass) == f"- {STORAGE_KEY}: the reminders (AttributeError)"
+    # The file with the typed-in readings is kept as it was before anything wrote it again.
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.read_bytes() == original
 
 
 async def test_readings_that_cannot_be_read_start_anew_and_are_reported(

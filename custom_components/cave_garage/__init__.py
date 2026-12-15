@@ -35,7 +35,7 @@ from .runtime import (
     storage_path,
 )
 from .services import async_setup_services
-from .stored import report
+from .stored import release, report
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -79,6 +79,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -
     hider = await async_get_hider(hass, DOMAIN)
     hider.sync(() if config is None else (config.relay,))
     entry.async_on_unload(hider.listen())
+    # The records of hidden entities are read (``stored.py``); the door's files are read directly.
+    release(hass, DOMAIN)
     switch_path = storage_path(hass, SWITCH_STORAGE_KEY)
     if config is None or config.arrival is None:
         # No arrival rule (any more): a rule configured later starts off, as after the install
@@ -98,12 +100,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -
         load_stored, storage_path(hass, STATE_STORAGE_KEY)
     )
     if damaged:
-        report(hass, DOMAIN, f"{STATE_STORAGE_KEY}, kept as the door's problem", UNREADABLE)
+        part = f"{STATE_STORAGE_KEY}, which stands as the door's problem"
+        if (job := report(hass, DOMAIN, part, UNREADABLE, key=STATE_STORAGE_KEY)) is not None:
+            await job
     arrival_opening = False
     if config.arrival is not None:
         arrival_opening, damaged = await hass.async_add_executor_job(load_switch, switch_path)
-        if damaged:
-            report(hass, DOMAIN, SWITCH_STORAGE_KEY, UNREADABLE)
+        if damaged and (
+            job := report(hass, DOMAIN, SWITCH_STORAGE_KEY, UNREADABLE, key=SWITCH_STORAGE_KEY)
+        ):
+            await job
     runtime = GarageRuntime(hass, config, stored, arrival_opening)
     entry.runtime_data = runtime
     keep = {DEVICE_ID, "problem", "clear_problem"}

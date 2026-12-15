@@ -23,7 +23,7 @@ from .hiding import async_get_hider, async_unhide_all
 from .link_watch import async_get_link_watch
 from .runtime import CaveHeatingConfigEntry, HeatingRuntime, applied_file_path, read_applied_file
 from .services import async_setup_services
-from .stored import async_load
+from .stored import async_load, release
 
 # Nothing is configured in configuration.yaml: rooms come from the applied heating.yaml. Content
 # under the key is logged as an error and otherwise ignored, so it cannot stop Home Assistant.
@@ -66,6 +66,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     runtime.set_file_problem(result)
     if result.config is not None:
         runtime.apply_config(result.config)
+    # Every stored part is read: a part found unreadable later is copied from the file as it is.
+    release(hass, DOMAIN)
     # From here on, a thermostat that appears in the registry, or is renamed to one the file
     # names, is hidden at once (``hiding.py``).
     entry.async_on_unload(hider.listen())

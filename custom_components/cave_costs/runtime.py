@@ -207,7 +207,12 @@ async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> 
     runtime = CostsRuntime(hass, entry, store, stored, result.config)
     runtime.weights_store = weights
     runtime.counters = read_part(
-        hass, DOMAIN, WEIGHTS_STORAGE_KEY, lambda: Counters.from_json(counted), Counters
+        hass,
+        DOMAIN,
+        WEIGHTS_STORAGE_KEY,
+        "the counters",
+        lambda: Counters.from_json(counted),
+        Counters,
     )
     runtime.cooling = await CoolingCosts.async_load(hass, runtime)
     runtime.cooling.compute()
@@ -234,14 +239,16 @@ class CostsRuntime:
         self.ledger = read_part(
             hass,
             DOMAIN,
-            f"{STORAGE_KEY}: the readings",
+            STORAGE_KEY,
+            "the readings",
             lambda: Ledger.from_json(stored.get("ledger")),
             lambda: Ledger.from_json(None),
         )
         self.memory = read_part(
             hass,
             DOMAIN,
-            f"{STORAGE_KEY}: the reminders",
+            STORAGE_KEY,
+            "the reminders",
             lambda: _memory(stored.get("memory") or {}),
             Memory,
         )

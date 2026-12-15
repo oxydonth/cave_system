@@ -11,6 +11,8 @@ leaves the timer armed and the other parts written.
 from __future__ import annotations
 
 import logging
+import os
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -20,6 +22,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_heating import runtime
@@ -34,6 +37,7 @@ from custom_components.cave_heating.summer import DayMeans, SummerMode
 from custom_components.cave_heating.window_reminder import WindowReminder
 from tests.cave_heating.fakes import FakeHome, config, room
 from tests.refusals import refused
+from tests.stored_copies import copies, storage, store_file, without_copies
 
 ISSUE: Final = "stored_state_unreadable"
 LIVING: Final = "climate.living_trv"
@@ -89,7 +93,16 @@ def reported(hass: HomeAssistant) -> str | None:
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
     if issue is None or not issue.active:
         return None
-    return (issue.translation_placeholders or {})["parts"]
+    return without_copies((issue.translation_placeholders or {})["parts"])
+
+
+def named_copy(hass: HomeAssistant) -> str:
+    """The one copy the repair notice names."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+    assert issue is not None
+    names = re.findall(r", kept as ([^)\s]+)\)", (issue.translation_placeholders or {})["parts"])
+    assert len(set(names)) == 1, names
+    return str(names[0])
 
 
 def comfort(home: FakeHome, room_id: str) -> float:
@@ -114,20 +127,29 @@ async def test_the_probes_state_files_start_the_heating_with_the_part_reported(
     home: FakeHome,
     hass_storage: dict[str, Any],
     hass_client: ClientSessionGenerator,
+    caplog: pytest.LogCaptureFixture,
     stored: dict[str, Any],
     part: str,
 ) -> None:
     """The two cases of the review's appendix A ended the set-up with no room; now the entry
-    loads with its rooms, and only the part that cannot be read starts anew."""
+    loads with its rooms, only the part that cannot be read starts anew, and the file is kept
+    beside it as it was, with its mode, named in the notice and the log."""
     await thermostats(home)
-    hass_storage[STORAGE_KEY] = stored
+    original = store_file(hass.config.config_dir, hass_storage, stored, mode=0o640)
     entry = await home.start(every_feature())
     assert entry.state is ConfigEntryState.LOADED
     assert home.state("climate.cave_living_room").state == "heat"
     assert home.state("climate.cave_bedroom").state == "heat"
     assert reported(hass) == f"- {part}"
+    kept = copies(hass.config.config_dir, STORAGE_KEY)
+    assert [path.name for path in kept] == [named_copy(hass)]
+    assert kept[0].read_bytes() == original
+    assert kept[0].stat().st_mode & 0o777 == 0o640
+    assert f"a copy of the file goes to {kept[0].name}" in caplog.text
     name, kind = part.removesuffix(")").split(" (")
-    assert home.runtime().diagnostics()["stored_state_unreadable"] == {name: kind}
+    assert home.runtime().diagnostics()["stored_state_unreadable"] == {
+        name: f"{kind}, kept as {kept[0].name}"
+    }
     if stored["version"] == 2:
         # The whole file is a first start: the home mode and the rooms' temperatures too.
         assert home.state("select.cave_home_mode").state == "auto"
@@ -162,6 +184,97 @@ async def test_every_part_that_cannot_be_read_is_named_in_the_one_notice(
         f"- {losses} (UnsupportedStorageVersionError)\n"
         "- cave_heating.state: the insights (OverflowError)"
     )
+
+
+VERSION_2: Final = state_file(version=2)
+
+
+async def test_the_copy_is_made_once_per_start_and_only_three_are_kept(
+    hass: HomeAssistant, home: FakeHome, hass_storage: dict[str, Any]
+) -> None:
+    """Three copies from earlier starts: the oldest goes, the newest three stay; a reload of the
+    entry that again cannot read the file makes no second copy."""
+    await thermostats(home)
+    original = store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    folder = Path(hass.config.config_dir, ".storage")
+    older = [f"{STORAGE_KEY}.unreadable-2026010{day}T000000.000000Z" for day in (1, 2, 3)]
+    for name in older:
+        (folder / name).write_bytes(b"older")
+    entry = await home.start(every_feature())
+    kept = [path.name for path in copies(hass.config.config_dir, STORAGE_KEY)]
+    assert kept == [*older[1:], named_copy(hass)]
+    store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [path.name for path in copies(hass.config.config_dir, STORAGE_KEY)] == kept
+    assert (folder / kept[-1]).read_bytes() == original
+
+
+async def test_a_part_is_copied_as_read_at_the_start_though_a_write_overtakes_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await thermostats(home)
+    stored = state_file(insights={"tracks": {}})
+    original = store_file(hass.config.config_dir, hass_storage, stored)
+    path = Path(hass.config.config_dir, ".storage", STORAGE_KEY)
+
+    def overtaken(*_args: Any) -> None:
+        path.write_bytes(b"written meanwhile")
+        raise RuntimeError("a part nothing foresaw")
+
+    monkeypatch.setattr(Insights, "restore", overtaken)
+    await home.start(every_feature())
+    assert reported(hass) == "- cave_heating.state: the insights (RuntimeError)"
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.read_bytes() == original
+
+
+async def test_no_link_is_followed(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """A state file that is a link is not copied through it, and a copy's name that is taken by
+    a link is not written through: the heating starts all the same."""
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = VERSION_2
+    elsewhere = tmp_path_factory.mktemp("elsewhere") / "target"
+    elsewhere.write_bytes(b"not ours")
+    os.symlink(elsewhere, storage(hass.config.config_dir) / STORAGE_KEY)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert copies(hass.config.config_dir, STORAGE_KEY) == []
+    assert elsewhere.read_bytes() == b"not ours"
+    # The notice names no copy that does not exist.
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+    assert issue is not None
+    assert (issue.translation_placeholders or {})["parts"] == (
+        f"- {STORAGE_KEY} (UnsupportedStorageVersionError, no copy kept (see the log))"
+    )
+
+
+async def test_a_copys_name_taken_by_a_link_is_not_written_through(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    tmp_path_factory: pytest.TempPathFactory,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await thermostats(home)
+    store_file(hass.config.config_dir, hass_storage, VERSION_2)
+    elsewhere = tmp_path_factory.mktemp("elsewhere") / "target"
+    elsewhere.write_bytes(b"not ours")
+    stamp = dt_util.utcnow().strftime("%Y%m%dT%H%M%S.%fZ")
+    taken = storage(hass.config.config_dir) / f"{STORAGE_KEY}.unreadable-{stamp}"
+    os.symlink(elsewhere, taken)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert elsewhere.read_bytes() == b"not ours"
+    assert taken.is_symlink()
 
 
 def raises(*_args: Any, **_kwargs: Any) -> Any:

@@ -178,7 +178,8 @@ class CoolingRuntime:
             self.rooms[room.id] = read_part(
                 hass,
                 DOMAIN,
-                f"{STORAGE_KEY}: room {room.id}",
+                STORAGE_KEY,
+                f"room {room.id}",
                 partial(_restored_room, room, data, now),
                 partial(_restored_room, room, None, now),
             )

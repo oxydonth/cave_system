@@ -592,7 +592,7 @@ class HeatingRuntime:
     def _read[T](self, part: str, read: Callable[[], T], first: Callable[[], T]) -> T:
         """A part of the state file as ``read()`` reads it; when it cannot be read, its
         first-start value ``first()``, logged and reported (``stored.py``)."""
-        return read_part(self.hass, DOMAIN, f"{STORAGE_KEY}: {part}", read, first)
+        return read_part(self.hass, DOMAIN, STORAGE_KEY, part, read, first)
 
     def _restored[T](self, part: str, new: Callable[[], T], fill: Callable[[T], object]) -> T:
         """A feature as at the first start, ``new()``, filled by ``fill`` from its part of the

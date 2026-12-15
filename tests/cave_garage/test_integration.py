@@ -39,6 +39,7 @@ from tests.cave_garage.fakes import (
     Garage,
 )
 from tests.refusals import refused
+from tests.stored_copies import copies, without_copies
 
 COVER = "cover.cave_garage_door"
 SWITCH = "switch.cave_garage_arrival_opening"
@@ -627,7 +628,9 @@ async def test_a_damaged_state_file_is_a_standing_problem(
 def reported_parts(hass: HomeAssistant) -> str | None:
     """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
-    return None if issue is None else (issue.translation_placeholders or {})["parts"]
+    return (
+        None if issue is None else without_copies((issue.translation_placeholders or {})["parts"])
+    )
 
 
 def of_version(garage: Garage, key: str, version: int, data: Any) -> None:
@@ -641,14 +644,17 @@ async def test_a_state_file_of_another_version_is_a_standing_problem_and_reporte
     """Issue #166: what another release meant by its file is not known, so the door does what
     it does for a damaged file (G2), and the file is reported like every other part."""
     of_version(garage, "cave_garage.state", 2, {"problem": []})
+    original = garage.storage_file("cave_garage.state").read_bytes()
     await garage.async_start(BASE)
     assert state(hass, PROBLEM) == "on"
     with pytest.raises(ServiceValidationError):
         await garage.open()
     assert garage.relay.on_commands == 0
     assert reported_parts(hass) == (
-        "- cave_garage.state, kept as the door's problem (damaged, or of another version)"
+        "- cave_garage.state, which stands as the door's problem (damaged, or of another version)"
     )
+    [kept] = copies(hass.config.config_dir, "cave_garage.state")
+    assert kept.read_bytes() == original
 
 
 async def test_a_switch_file_of_another_version_is_off_and_reported(

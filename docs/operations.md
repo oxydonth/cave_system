@@ -830,6 +830,38 @@ every check.
 
 ## What to do
 
+### A part of the stored state could not be read
+
+Home Assistant shows the repair notice "A part of the stored state could not be read" of Cave
+Heating, Cave Costs, Cave Cooling or Cave Garage (`stored_state_unreadable`, concept section 11,
+"Stored state the code cannot read"). The integration runs; the part it names started anew, as at
+its first start (the garage door's state stands as the door's problem instead). Causes: a way back to
+an older release that meets a file a newer one wrote, a damaged file, a date stored while the clock
+was far off. The stack stays healthy, and the notice goes away at the next start that reads
+everything.
+
+The file that held the part is kept, its bytes unchanged, beside it in
+`/var/lib/cave/homeassistant/.storage/` as `<file>.unreadable-<UTC time>`, for example
+`cave_costs.readings.unreadable-20261215T131500.123456Z`: once per file and start of Home
+Assistant, written before the integration writes the file again, with the file's own mode, and the
+newest three per file kept. The notice and the log name it after the part (or say that no copy
+could be kept, and the log why). The backups of the nights before hold the file as well.
+
+A copy is worth bringing back only to a release that can read it, for example after the newer
+release that wrote it is installed again; on the release that could not read it, the same part
+starts anew again. Stop the stack, copy it over the file as root, keeping its owner and mode, and
+start the stack:
+
+```sh
+sudo -u cave ./cave down
+sudo cp -p /var/lib/cave/homeassistant/.storage/cave_costs.readings.unreadable-20261215T131500.123456Z \
+  /var/lib/cave/homeassistant/.storage/cave_costs.readings
+sudo -u cave ./cave up
+```
+
+Stopped, Home Assistant writes its files one last time; the copy goes over them after that, so
+nothing overwrites it before the start reads it.
+
 ### The running stack is not healthy
 
 The update did nothing, because a rollback could only return to this unhealthy state. Find out
