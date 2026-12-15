@@ -20,6 +20,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -56,6 +57,7 @@ from .const import (
     HOME_DEVICE_ID,
     ROOM_DEVICE_PREFIX,
     SLOW_PLATFORMS,
+    STORAGE_KEY,
     STORAGE_SAVE_DELAY_SECONDS,
     WATCHED_DEVICE_PREFIX,
 )
@@ -139,6 +141,7 @@ from .schema import (
     load_file,
 )
 from .source_retry import SourceRetry
+from .stored import read_part, unreadable
 from .summer import (
     DayClock,
     DayMeans,
@@ -247,11 +250,12 @@ INSIGHTS_RETRY: Final = timedelta(minutes=5)
 # every room at least this often in a quiet home: ``preheat.GAP_MAX`` relies on it, and counts no
 # longer gap between two readings of a room (P11).
 PREHEAT_CHECKPOINT: Final = timedelta(hours=1)
-# After the pre-heat failed to say when it is due next, it is asked again this much later.
-PREHEAT_RETRY: Final = timedelta(minutes=5)
 # After the holiday failed, none of its moments, the calendar's read among them, is due again
 # before this long (concept section 5.11).
 HOLIDAY_RETRY: Final = timedelta(minutes=5)
+# After a part failed to say when it is due next, it is asked again this much later; the timer is
+# armed for everything else all the same (issue #166).
+MOMENT_RETRY: Final = timedelta(minutes=5)
 # Thermostat states in which a warm-up is no sample (concept section 5.9, P5, ``thermostat``).
 _PREHEAT_SPOILING: Final = frozenset(
     {Status.UNRESPONSIVE, Status.BLOCKED, Status.HELD, Status.UNAVAILABLE, Status.MISSING}
@@ -428,6 +432,9 @@ class HeatingRuntime:
         self._store = store
         # Hides the rooms' thermostats in Home Assistant's own dashboards (``hiding.py``).
         self._hider = hider
+        # What failed at its last try, by name, with the kind of error: logged once until it works
+        # again, and shown in the diagnostics (``_guarded``, issue #166).
+        self._failing: dict[str, str] = {}
         now = dt_util.utcnow()
         stored = stored if isinstance(stored, Mapping) else {}
         raw_home = stored.get("home")
@@ -456,8 +463,12 @@ class HeatingRuntime:
             else restored_moment(nobody_since, now, timedelta(0), "since when nobody is home")
             or now
         )
-        self.presence = PresenceReadings(Timing().presence_unavailable_grace)
-        self.presence.restore(home.get("presence"), now)
+        grace = Timing().presence_unavailable_grace
+        self.presence = self._restored(
+            "the presence",
+            lambda: PresenceReadings(grace),
+            lambda presence: presence.restore(home.get("presence"), now),
+        )
         self.rooms: dict[str, RoomRuntime] = {}
         # The rooms without a thermostat (``watched_rooms``): never heated, only watched by
         # the mould guard; the notification package reads their humidity sensors itself.
@@ -491,9 +502,17 @@ class HeatingRuntime:
         self._outdoor_retry = SourceRetry(hass, entry, self._outdoor_to_ask)
         self.days: DayMeans | None = None
         self._stored_day = stored.get("summer_day")
-        self.summer = SummerMode()
-        self.summer.restore(stored.get("summer"))
-        self.summer.restore_owner(self.home_mode, home)
+
+        def first_summer() -> SummerMode:
+            mode = SummerMode()
+            mode.restore_owner(self.home_mode, {})
+            return mode
+
+        def summer(mode: SummerMode) -> None:
+            mode.restore(stored.get("summer"))
+            mode.restore_owner(self.home_mode, home)
+
+        self.summer = self._restored("the summer mode", first_summer, summer)
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
         # Concept section 5.8: the heating insights. What the state file holds of them is taken
@@ -552,7 +571,9 @@ class HeatingRuntime:
         # Work package 48: the range each thermostat reported last, kept across restarts, and
         # what the home's settings may be set to: the away and holiday temperatures over every
         # room, the mould protection's over the rooms the guard covers.
-        self._ranges: dict[str, Limits] = ranges_from_dict(stored.get(THERMOSTAT_RANGES))
+        self._ranges: dict[str, Limits] = self._read(
+            "the thermostats' ranges", lambda: ranges_from_dict(stored.get(THERMOSTAT_RANGES)), dict
+        )
         self.home_limits: Limits = DEFAULT_LIMITS
         self.mould_limits: Limits = DEFAULT_LIMITS
         # Whether every thermostat the away and holiday temperatures, or the mould protection
@@ -565,6 +586,38 @@ class HeatingRuntime:
         self.fit_waits_for: dict[str, tuple[str, ...]] = {"home": (), "mould": ()}
         # Work package 49: the thermostats' link losses, set by ``async_setup_entry``.
         self.links: LinkWatch | None = None
+
+    # --- Stored state and the parts' errors (issue #166) ---------------------------------------
+
+    def _read[T](self, part: str, read: Callable[[], T], first: Callable[[], T]) -> T:
+        """A part of the state file as ``read()`` reads it; when it cannot be read, its
+        first-start value ``first()``, logged and reported (``stored.py``)."""
+        return read_part(self.hass, DOMAIN, f"{STORAGE_KEY}: {part}", read, first)
+
+    def _restored[T](self, part: str, new: Callable[[], T], fill: Callable[[T], object]) -> T:
+        """A feature as at the first start, ``new()``, filled by ``fill`` from its part of the
+        state file; when that fails, a fresh ``new()``, logged and reported (``stored.py``)."""
+
+        def read() -> T:
+            value = new()
+            fill(value)
+            return value
+
+        return self._read(part, read, new)
+
+    def _guarded[T](self, name: str, call: Callable[[], T], fallback: Callable[[], T]) -> T:
+        """``call()`` of one part of the controller's shared paths (the next timer, the state
+        file); when it fails, ``fallback()``, so that one part's error leaves the others as they
+        are. Logged once until it works again, and shown in the diagnostics."""
+        try:
+            result = call()
+        except Exception as err:  # one part must not stop the timer or the state file
+            if name not in self._failing:
+                _LOGGER.exception("%s failed; it is tried again, the rest goes on", name)
+            self._failing[name] = type(err).__name__
+            return fallback()
+        self._failing.pop(name, None)
+        return result
 
     # --- Configuration -------------------------------------------------------------------------
 
@@ -657,7 +710,15 @@ class HeatingRuntime:
         )
         room = RoomRuntime(
             config=room_config,
-            state=previous.state if previous else self._initial_room_state(room_config),
+            state=previous.state
+            if previous
+            else self._read(
+                f"room {room_config.id}",
+                lambda: self._initial_room_state(room_config),
+                lambda: RoomState(
+                    comfort=room_config.comfort_temperature, eco=room_config.eco_temperature
+                ),
+            ),
             windows=windows,
             drivers=drivers,
         )
@@ -716,11 +777,19 @@ class HeatingRuntime:
             kept.offset = max(-kept.max_offset, min(kept.max_offset, kept.offset))
             kept.interval = timing.sensor_correction_interval
             return kept
-        correction = Correction(config.sensor_correction_max, timing.sensor_correction_interval)
+
+        def new() -> Correction:
+            return Correction(config.sensor_correction_max, timing.sensor_correction_interval)
+
         stored = self._stored_rooms.get(config.id)
         if previous is None and isinstance(stored, Mapping):
-            correction.restore(stored.get(SENSOR_CORRECTION), dt_util.utcnow(), timing.sensor_stale)
-        return correction
+            now, data = dt_util.utcnow(), stored.get(SENSOR_CORRECTION)
+            return self._restored(
+                f"room {config.id}: the sensor correction",
+                new,
+                lambda correction: correction.restore(data, now, timing.sensor_stale),
+            )
+        return new()
 
     @callback
     def apply_config(self, config: HeatingConfig) -> None:
@@ -824,10 +893,17 @@ class HeatingRuntime:
         coverage = (config.summer or SummerConfig()).min_coverage
         old = self.days
         if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
-            self.days = DayMeans(clock, coverage, now)
-            if self._stored_day is not None:
-                self.days.restore(self._stored_day)
-                self._stored_day = None
+            stored = self._stored_day
+            self._stored_day = None
+
+            def new() -> DayMeans:
+                return DayMeans(clock, coverage, now)
+
+            self.days = (
+                new()
+                if stored is None
+                else self._restored("the outdoor day", new, lambda days: days.restore(stored))
+            )
         else:
             old.min_coverage = coverage
 
@@ -852,11 +928,19 @@ class HeatingRuntime:
         clock = DayClock(config.timing.insights_day, dt_util.get_default_time_zone())
         old = self.insights
         if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
-            self.insights = Insights(clock, now)
-            self.insights.configure(keys)
-            if self._insights_restore is not None:
-                self.insights.restore(self._insights_restore)
-                self._insights_restore = None
+            stored = self._insights_restore
+            self._insights_restore = None
+
+            def new() -> Insights:
+                insights = Insights(clock, now)
+                insights.configure(keys)
+                return insights
+
+            self.insights = (
+                new()
+                if stored is None
+                else self._restored("the insights", new, lambda insights: insights.restore(stored))
+            )
         else:
             old.configure(keys)
         self._checkpoint_insights(now)
@@ -889,16 +973,22 @@ class HeatingRuntime:
         zone = dt_util.get_default_time_zone()
         check = config.timing.preheat_check
         if self.preheat is None:
-            self.preheat = Preheat(config.preheat, zone, check)
-            self.preheat.configure(config.preheat, setups)
-            if self._preheat_restore is not None:
-                try:
-                    self.preheat.restore(self._preheat_restore, now)
-                except Exception:  # the heating starts; the rooms learn again
-                    _LOGGER.exception("The stored pre-heat could not be read; it learns again")
-                    self.preheat = Preheat(config.preheat, zone, check)
-                    self.preheat.configure(config.preheat, setups)
-                self._preheat_restore = None
+            wanted, stored = config.preheat, self._preheat_restore
+            self._preheat_restore = None
+
+            def new() -> Preheat:
+                preheat = Preheat(wanted, zone, check)
+                preheat.configure(wanted, setups)
+                return preheat
+
+            # A part that cannot be read: the heating starts, and the rooms learn again.
+            self.preheat = (
+                new()
+                if stored is None
+                else self._restored(
+                    "the pre-heat", new, lambda preheat: preheat.restore(stored, now)
+                )
+            )
         else:
             self.preheat.zone = zone
             self.preheat.configure(config.preheat, setups, check)
@@ -957,11 +1047,17 @@ class HeatingRuntime:
         if reminder is not None:
             reminder.configure(config.window_reminder, rooms)
             return
-        reminder = WindowReminder(config.window_reminder, rooms, dt_util.get_default_time_zone())
-        if self._reminder_stored is not None:
-            reminder.restore(self._reminder_stored)
-            self._reminder_stored = None
-        self.window_reminder = reminder
+        wanted, zone = config.window_reminder, dt_util.get_default_time_zone()
+        stored, self._reminder_stored = self._reminder_stored, None
+
+        def new() -> WindowReminder:
+            return WindowReminder(wanted, rooms, zone)
+
+        self.window_reminder = (
+            new()
+            if stored is None
+            else self._restored("the window-open reminder", new, lambda kept: kept.restore(stored))
+        )
 
     def _configure_holiday(self, config: HeatingConfig, now: datetime) -> None:
         """Holiday mode (concept section 5.11, H8), kept across a reload.
@@ -980,10 +1076,17 @@ class HeatingRuntime:
         if self.holiday is not None:
             self.holiday.configure(config.holiday)
             return
-        self.holiday = Holiday(config.holiday, dt_util.get_default_time_zone())
-        if self._holiday_stored is not None:
-            self.holiday.restore(self._holiday_stored)
-            self._holiday_stored = None
+        wanted, zone = config.holiday, dt_util.get_default_time_zone()
+        stored, self._holiday_stored = self._holiday_stored, None
+
+        def new() -> Holiday:
+            return Holiday(wanted, zone)
+
+        self.holiday = (
+            new()
+            if stored is None
+            else self._restored("the holiday mode", new, lambda holiday: holiday.restore(stored))
+        )
 
     def _configure_mould(self, config: HeatingConfig) -> None:
         """The mould guard (concept section 5.12, M12), kept across a reload.
@@ -1007,11 +1110,17 @@ class HeatingRuntime:
         if guard is not None:
             guard.configure(config.mould, rooms, hold, unheated)
             return
-        guard = MouldGuard(config.mould, rooms, hold, unheated)
-        if self._mould_stored is not None:
-            guard.restore(self._mould_stored)
-            self._mould_stored = None
-        self.mould = guard
+        wanted = config.mould
+        stored, self._mould_stored = self._mould_stored, None
+
+        def new() -> MouldGuard:
+            return MouldGuard(wanted, rooms, hold, unheated)
+
+        self.mould = (
+            new()
+            if stored is None
+            else self._restored("the mould guard", new, lambda mould: mould.restore(stored))
+        )
 
     def wanted_mould_sensors(self) -> set[str]:
         """The rooms whose ``sensor.cave_<room>_mould_risk`` the configuration asks for (M6)."""
@@ -1029,9 +1138,14 @@ class HeatingRuntime:
         self._mould_adders.append(adder)
 
     def _checkpoint_insights(self, now: datetime) -> None:
-        """Take the insights' figures for the state file (I7)."""
-        if self.insights is not None:
-            self._insights_saved = self.insights.to_dict()
+        """Take the insights' figures for the state file (I7). When that fails, the state file
+        keeps what it had and the next try is at the next checkpoint."""
+        if (insights := self.insights) is not None:
+            self._insights_saved = self._guarded(
+                "the insights: its part of the state file",
+                insights.to_dict,
+                lambda: self._insights_saved,
+            )
             self._insights_checkpoint = now
 
     def wanted_insight_entities(self) -> set[tuple[str, str]]:
@@ -2172,11 +2286,8 @@ class HeatingRuntime:
         if self.holiday is None:
             return []
         moments: list[datetime] = []
-        try:
-            if (moment := self.holiday.next_deadline(now)) is not None:
-                moments.append(moment)
-        except Exception:  # the timer must still be armed for everything else
-            _LOGGER.exception("The holiday's next moment failed")
+        if (moment := self.holiday.next_deadline(now)) is not None:
+            moments.append(moment)
         holiday = self.config.holiday
         if (
             self._started
@@ -3067,63 +3178,91 @@ class HeatingRuntime:
     # --- Timer, storage, issues, entities --------------------------------------------------------
 
     def _deadlines(self, now: datetime) -> list[datetime]:
+        """Every part's next moments after ``now``. Each part is asked on its own: one that fails
+        is asked again ``MOMENT_RETRY`` later, and the timer is armed for everything else
+        (``_guarded``, issue #166)."""
+
+        def upcoming(moments: Callable[[], Iterable[datetime | None]]) -> list[datetime]:
+            return [moment for moment in moments() if moment is not None and moment > now]
+
+        def retry() -> list[datetime]:
+            return [now + MOMENT_RETRY]
+
+        parts: list[tuple[str, Callable[[], Iterable[datetime | None]]]] = [
+            ("the presence", partial(self._presence_deadlines, now)),
+            ("the insights", partial(self._insights_deadlines, now)),
+            ("the pre-heat", partial(self._preheat_deadlines, now)),
+            ("the window-open reminder", partial(self._reminder_deadlines, now)),
+            ("the holiday mode", partial(self._holiday_deadlines, now)),
+            ("the mould guard", partial(self._mould_deadlines, now)),
+            ("the outdoor temperature", self._outdoor_deadlines),
+        ]
+        parts.extend(
+            (f"room {room_id}", partial(self._room_deadlines, room, now))
+            for room_id, room in self.rooms.items()
+        )
         deadlines: list[datetime] = []
-        for deadline in (self.away.next_deadline(now), self.presence.next_deadline(now)):
-            if deadline is not None:
-                deadlines.append(deadline)
-        if self.insights is not None and self.config.insights is not None and self._started:
-            moments = [self.insights.next_boundary()]
-            if self._insights_checkpoint is not None:
-                moments.append(self._insights_checkpoint + INSIGHTS_CHECKPOINT)
-            due = self.insights.summary_due(now, self.config.insights.summary_time)
-            if due is not None:
-                moments.append(due)
-            retry = self._insights_retry
-            deadlines.extend(moments if retry is None else (max(m, retry) for m in moments))
-        if self.preheat is not None and self._started:
-            try:
-                moment = self.preheat.next_deadline(now)
-            except Exception:  # the timer must still be armed for everything else
-                _LOGGER.exception("The pre-heat's next moment failed")
-                moment = now + PREHEAT_RETRY
-            if moment is not None:
-                deadlines.append(moment)
-            if self._preheat_checkpoint is not None:
-                deadlines.append(self._preheat_checkpoint + PREHEAT_CHECKPOINT)
+        for name, moments in parts:
+            deadlines.extend(
+                self._guarded(f"{name}: the next moment", partial(upcoming, moments), retry)
+            )
+        return deadlines
+
+    def _presence_deadlines(self, now: datetime) -> list[datetime | None]:
+        return [self.away.next_deadline(now), self.presence.next_deadline(now)]
+
+    def _insights_deadlines(self, now: datetime) -> list[datetime]:
+        if self.insights is None or self.config.insights is None or not self._started:
+            return []
+        moments = [self.insights.next_boundary()]
+        if self._insights_checkpoint is not None:
+            moments.append(self._insights_checkpoint + INSIGHTS_CHECKPOINT)
+        due = self.insights.summary_due(now, self.config.insights.summary_time)
+        if due is not None:
+            moments.append(due)
+        retry = self._insights_retry
+        return moments if retry is None else [max(m, retry) for m in moments]
+
+    def _preheat_deadlines(self, now: datetime) -> list[datetime | None]:
+        if self.preheat is None or not self._started:
+            return []
+        moments = [self.preheat.next_deadline(now)]
+        if self._preheat_checkpoint is not None:
+            moments.append(self._preheat_checkpoint + PREHEAT_CHECKPOINT)
+        return moments
+
+    def _reminder_deadlines(self, now: datetime) -> list[datetime | None]:
         reminder = self.window_reminder if self._started else None
-        if reminder is not None and (reminder_due := reminder.next_deadline(now)) is not None:
-            deadlines.append(reminder_due)
-        deadlines.extend(self._holiday_deadlines(now))
-        deadlines.extend(self._mould_deadlines(now))
-        if self.days is not None and self._started:
-            deadlines.append(self.days.next_boundary())
-            if self.outdoor is not None and self.config.outdoor_temperature is not None:
-                last = self._sensor_last_report(self.config.outdoor_temperature)
-                if last is not None:
-                    deadlines.append(last + self.config.timing.outdoor_stale)
-        stale = self.config.timing.sensor_stale
-        for room in self.rooms.values():
-            if room.state.hand is not None:
-                deadlines.append(room.state.hand.until)
-            if room.settle is not None:
-                deadlines.append(room.settle.due)
-            if room.correction is not None and (moment := room.correction.next_deadline()):
-                deadlines.append(moment)
-            if (window := room.windows.next_deadline(now)) is not None:
-                deadlines.append(window)
-            deadlines.extend(room.settings_due.values())
-            for driver in room.drivers:
-                if (deadline := driver.next_deadline(now)) is not None:
-                    deadlines.append(deadline)
-            sensor = self._sensor_value(room, now)
-            for feed in room.feeds.values():
-                if (deadline := feed.next_deadline(now, sensor)) is not None:
-                    deadlines.append(deadline)
-            if sensor is not None and room.config.temperature_sensor:
-                last = self._sensor_last_report(room.config.temperature_sensor)
-                if last is not None:
-                    deadlines.append(last + stale)
-        return [deadline for deadline in deadlines if deadline > now]
+        return [] if reminder is None else [reminder.next_deadline(now)]
+
+    def _outdoor_deadlines(self) -> list[datetime]:
+        if self.days is None or not self._started:
+            return []
+        moments = [self.days.next_boundary()]
+        if self.outdoor is not None and self.config.outdoor_temperature is not None:
+            last = self._sensor_last_report(self.config.outdoor_temperature)
+            if last is not None:
+                moments.append(last + self.config.timing.outdoor_stale)
+        return moments
+
+    def _room_deadlines(self, room: RoomRuntime, now: datetime) -> list[datetime | None]:
+        moments: list[datetime | None] = []
+        if room.state.hand is not None:
+            moments.append(room.state.hand.until)
+        if room.settle is not None:
+            moments.append(room.settle.due)
+        if room.correction is not None:
+            moments.append(room.correction.next_deadline())
+        moments.append(room.windows.next_deadline(now))
+        moments.extend(room.settings_due.values())
+        moments.extend(driver.next_deadline(now) for driver in room.drivers)
+        sensor = self._sensor_value(room, now)
+        moments.extend(feed.next_deadline(now, sensor) for feed in room.feeds.values())
+        if sensor is not None and room.config.temperature_sensor:
+            last = self._sensor_last_report(room.config.temperature_sensor)
+            if last is not None:
+                moments.append(last + self.config.timing.sensor_stale)
+        return moments
 
     def _mould_deadlines(self, now: datetime) -> list[datetime]:
         """When a notification of the guard falls due, a level held lapses, and a humidity
@@ -3170,6 +3309,19 @@ class HeatingRuntime:
         self._timer_at = None
         self._evaluate()
 
+    def _part(self, name: str, to_dict: Callable[[], Any], *where: str) -> Any:
+        """A feature's part of the state file, as ``to_dict()`` gives it. When that fails, the
+        part as written last (at ``where`` in the last data written), so that the state file
+        keeps it and the others are written as usual (``_guarded``, issue #166)."""
+
+        def last() -> Any:
+            value: Any = self._saved
+            for key in where:
+                value = value.get(key) if isinstance(value, Mapping) else None
+            return value
+
+        return self._guarded(f"{name}: its part of the state file", to_dict, last)
+
     def _serialize(self) -> dict[str, Any]:
         rooms = dict(self._stored_rooms)
         for room_id, room in self.rooms.items():
@@ -3180,8 +3332,14 @@ class HeatingRuntime:
                 "hand": hand_to_dict(room.state.hand),
                 "window_paused": room.windows.paused,
             }
-            if room.correction is not None:
-                entry[SENSOR_CORRECTION] = room.correction.to_dict()
+            if (correction := room.correction) is not None:
+                entry[SENSOR_CORRECTION] = self._part(
+                    f"room {room_id}: the sensor correction",
+                    correction.to_dict,
+                    "rooms",
+                    room_id,
+                    SENSOR_CORRECTION,
+                )
             rooms[room_id] = entry
         since = self.away.nobody_home_since
         data: dict[str, Any] = {
@@ -3189,31 +3347,37 @@ class HeatingRuntime:
                 "mode": self.home_mode.value,
                 "away_temperature": self.away_temperature,
                 "nobody_home_since": since.isoformat() if since else None,
-                "presence": self.presence.to_dict(),
+                "presence": self._part("the presence", self.presence.to_dict, "home", "presence"),
                 **self.summer.owner_to_dict(),
             },
             "rooms": rooms,
-            "summer": self.summer.to_dict(),
-            THERMOSTAT_RANGES: ranges_to_dict(self._ranges),
+            "summer": self._part("the summer mode", self.summer.to_dict, "summer"),
+            THERMOSTAT_RANGES: self._part(
+                "the thermostats' ranges",
+                lambda: ranges_to_dict(self._ranges),
+                THERMOSTAT_RANGES,
+            ),
         }
-        if self.days is not None:
-            data["summer_day"] = self.days.to_dict()
+        if (days := self.days) is not None:
+            data["summer_day"] = self._part("the outdoor day", days.to_dict, "summer_day")
         elif self._stored_day is not None:
             data["summer_day"] = self._stored_day
         if self._insights_saved is not None:
             data["insights"] = self._insights_saved
         if self._preheat_saved is not None:
             data["preheat"] = self._preheat_saved
-        if self.window_reminder is not None:
-            data[WINDOW_REMINDER] = self.window_reminder.to_dict()
+        if (reminder := self.window_reminder) is not None:
+            data[WINDOW_REMINDER] = self._part(
+                "the window-open reminder", reminder.to_dict, WINDOW_REMINDER
+            )
         elif self._reminder_stored is not None:
             data[WINDOW_REMINDER] = self._reminder_stored
-        if self.holiday is not None:
-            data[HOLIDAY] = self.holiday.to_dict()
+        if (holiday := self.holiday) is not None:
+            data[HOLIDAY] = self._part("the holiday mode", holiday.to_dict, HOLIDAY)
         elif self._holiday_stored is not None:
             data[HOLIDAY] = self._holiday_stored
-        if self.mould is not None:
-            data[MOULD] = self.mould.to_dict()
+        if (mould := self.mould) is not None:
+            data[MOULD] = self._part("the mould guard", mould.to_dict, MOULD)
         elif self._mould_stored is not None:
             data[MOULD] = self._mould_stored
         return data
@@ -3509,6 +3673,10 @@ class HeatingRuntime:
             "loaded": self.loaded,
             "started": self._started,
             "version": self.config.version,
+            # The stored parts that could not be read since Home Assistant started, and what fails
+            # now on the shared paths, each with the kind of error only (issue #166).
+            "stored_state_unreadable": unreadable(self.hass, DOMAIN),
+            "failing": dict(self._failing),
             "home": stored["home"],
             "occupied": self.away.occupied(now),
             "outdoor_temperature": self.outdoor,

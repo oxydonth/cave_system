@@ -130,6 +130,10 @@
     "entity_id_taken": {
       "title": "Eine Entität von Cave Cooling hat ihre ID nicht bekommen",
       "description": "{expected} ist von einer anderen Entität belegt, daher heißt diese {actual}. Dashboard und Benachrichtigungen verwenden {expected}: die andere Entität entfernen oder umbenennen, dann Home Assistant neu starten."
+    },
+    "stored_state_unreadable": {
+      "title": "Ein Teil des gespeicherten Zustands war nicht lesbar",
+      "description": "Cave Cooling konnte diese Teile dessen, was es über einen Neustart hinweg im Verzeichnis .storage von Home Assistant aufbewahrt, nicht lesen und hat jeden davon neu begonnen, wie beim ersten Start; alles andere läuft wie gewohnt:\n\n{parts}\n\nDas Protokoll enthält die Einzelheiten. Was die Datei enthielt, steht noch in den Sicherungen der Nächte davor (./cave restore). Diese Meldung verschwindet beim nächsten Start von Home Assistant, der alles lesen kann."
     }
   },
   "services": {

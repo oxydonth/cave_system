@@ -31,8 +31,8 @@ The rules:
 * An entity the registry does not know (one without a unique ID, or one not added yet) is left
   alone, with a line in the debug log. One added later, or renamed to a wanted entity ID, while
   it is wanted, is hidden then.
-* A file of records that cannot be read is logged and taken as no records: it never keeps the
-  integration from setting up.
+* A file of records that cannot be read is logged, reported (``stored.py``) and taken as no
+  records: it never keeps the integration from setting up.
 
 The same file is in ``cave_heating``, ``cave_cooling`` and ``cave_garage``; a test holds the
 copies identical. Each copy keeps its own records, under its own domain.
@@ -48,6 +48,8 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
+
+from .stored import async_load
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,16 +70,8 @@ async def async_get_hider(hass: HomeAssistant, domain: str) -> Hider:
     hider = hass.data.get(key)
     if hider is None:
         store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{domain}.hidden")
-        try:
-            stored = await store.async_load()
-        except Exception:  # Whatever the file holds, the integration must start.
-            _LOGGER.warning(
-                "%s cannot read %s and starts without its records of hidden entities",
-                domain,
-                store.path,
-                exc_info=True,
-            )
-            stored = None
+        # A file that cannot be read means no records, reported (``stored.py``).
+        stored = await async_load(hass, domain, store)
         # Another caller may have loaded it while this one waited.
         hider = hass.data.setdefault(key, Hider(hass, domain, store, stored))
     return hider

@@ -117,23 +117,28 @@ def storage_path(hass: HomeAssistant, key: str) -> Path:
     return Path(hass.config.path(".storage", key))
 
 
-def load_stored(path: Path) -> Stored:
-    """What outlasts a restart (blocking). A damaged file is a standing problem: what it held
-    cannot be known, so a person looks at the door before it moves again (G2)."""
+def load_stored(path: Path) -> tuple[Stored, bool]:
+    """What outlasts a restart (blocking), and whether the file could not be read. A damaged
+    file, or one of another version, is a standing problem: what it held cannot be known, so a
+    person looks at the door before it moves again (G2)."""
     loaded = storage.read(path)
-    if loaded.damaged:
-        _LOGGER.error("The garage door's stored state %s cannot be read", path)
-        return Stored(problem=("The garage door's stored state could not be read.",))
-    return Stored.from_dict(loaded.data)
+    if not loaded.damaged:
+        try:
+            return Stored.from_dict(loaded.data), False
+        except Exception:  # read as a damaged file
+            _LOGGER.exception("The garage door's stored state %s cannot be used", path)
+    _LOGGER.error("The garage door's stored state %s cannot be read", path)
+    return Stored(problem=("The garage door's stored state could not be read.",)), True
 
 
-def load_switch(path: Path) -> bool:
-    """The stored value of arrival opening (blocking): off unless the file says on (13.4)."""
+def load_switch(path: Path) -> tuple[bool, bool]:
+    """The stored value of arrival opening (blocking): off unless the file says on (13.4); and
+    whether the file could not be read."""
     loaded = storage.read(path)
     if loaded.damaged:
         _LOGGER.warning("The stored switch for arrival opening cannot be read; it is off")
-        return False
-    return isinstance(loaded.data, dict) and loaded.data.get("on") is True
+        return False, True
+    return isinstance(loaded.data, dict) and loaded.data.get("on") is True, False
 
 
 class ImpulseDroppedError(Exception):

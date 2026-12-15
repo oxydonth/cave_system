@@ -21,6 +21,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 
 import custom_components.cave_heating as integration
@@ -482,8 +483,11 @@ async def test_an_unreadable_file_of_records_never_stops_the_heating(
     assert entry.state is ConfigEntryState.LOADED
     assert home.state("climate.cave_living_room").state == "heat"
     assert hidden_by(hass, "climate.living_trv") is BY_INTEGRATION
-    assert "cave_heating cannot read" in caplog.text
-    assert "starts without its records of hidden entities" in caplog.text
+    assert "cave_heating cannot read cave_heating.hidden of its stored state" in caplog.text
+    # Reported once, by the repair notice of every stored part that cannot be read (issue #166).
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
+    assert issue is not None
+    assert "- cave_heating.hidden (" in (issue.translation_placeholders or {})["parts"]
 
 
 def test_the_three_copies_of_the_helper_are_the_same() -> None:

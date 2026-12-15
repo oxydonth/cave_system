@@ -1,0 +1,278 @@
+"""Stored state the code cannot read, and the controller's shared paths (issue #166, the
+architecture review's findings F3.1 and F5.2; concept section 11, "Stored state the code cannot
+read").
+
+A part of the state file that cannot be read is logged, reported once by the repair notice
+``stored_state_unreadable`` and replaced by its first-start value; the rest of the file is kept and
+the heating starts. While it runs, a feature whose next moment or part of the state file fails
+leaves the timer armed and the other parts written.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant.typing import ClientSessionGenerator
+
+from custom_components.cave_heating import runtime
+from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_heating.correction import Correction
+from custom_components.cave_heating.holiday import Holiday
+from custom_components.cave_heating.insights import Insights
+from custom_components.cave_heating.logic import PresenceReadings
+from custom_components.cave_heating.mould import MouldGuard
+from custom_components.cave_heating.preheat import Preheat
+from custom_components.cave_heating.summer import DayMeans, SummerMode
+from custom_components.cave_heating.window_reminder import WindowReminder
+from tests.cave_heating.fakes import FakeHome, config, room
+from tests.refusals import refused
+
+ISSUE: Final = "stored_state_unreadable"
+LIVING: Final = "climate.living_trv"
+BED: Final = "climate.bed_trv"
+YEAR_1: Final = "0001-01-01T00:00:00+00:00"
+COMPONENTS: Final = Path(__file__).resolve().parents[2] / "custom_components"
+
+
+def every_feature() -> dict[str, Any]:
+    """Two rooms and every feature that keeps a part of the state file."""
+    living = room(
+        "living_room",
+        LIVING,
+        temperature_sensor="sensor.living_temperature",
+        humidity_sensor="sensor.living_humidity",
+        sensor_correction=True,
+        windows=["binary_sensor.living_window"],
+        schedule="schedule.living",
+    )
+    return config(
+        living,
+        room("bedroom", BED),
+        timing={"debounce": 0},
+        outdoor_temperature="sensor.outdoor",
+        insights={},
+        preheat={},
+        window_reminder={},
+        holiday={},
+        mould={},
+    )
+
+
+def state_file(version: int = 1, **parts: Any) -> dict[str, Any]:
+    """A state file: the home away, the rooms' temperatures set in the UI, and ``parts``."""
+    data = {
+        "home": {"mode": "away", "presence": {}},
+        "rooms": {
+            "living_room": {"mode": "heat", "comfort_temperature": 22.5, "eco_temperature": 18.0},
+            "bedroom": {"mode": "heat", "comfort_temperature": 23.0, "eco_temperature": 17.0},
+        },
+        **parts,
+    }
+    return {"version": version, "minor_version": 1, "key": STORAGE_KEY, "data": data}
+
+
+async def thermostats(home: FakeHome) -> None:
+    await home.thermostat(LIVING, target=21.0)
+    await home.thermostat(BED, target=21.0)
+
+
+def reported(hass: HomeAssistant) -> str | None:
+    """The parts the repair notice names, or ``None`` without the notice."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+    if issue is None or not issue.active:
+        return None
+    return (issue.translation_placeholders or {})["parts"]
+
+
+def comfort(home: FakeHome, room_id: str) -> float:
+    return float(home.state(f"number.cave_{room_id}_comfort_temperature").state)
+
+
+@pytest.mark.parametrize(
+    ("stored", "part"),
+    [
+        (state_file(version=2), "cave_heating.state (UnsupportedStorageVersionError)"),
+        (
+            state_file(
+                insights={"day_start": YEAR_1, "at": YEAR_1, "summarised": None, "tracks": {}}
+            ),
+            "cave_heating.state: the insights (OverflowError)",
+        ),
+    ],
+    ids=["a state file of version 2", "a stored day of year 1"],
+)
+async def test_the_probes_state_files_start_the_heating_with_the_part_reported(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    hass_client: ClientSessionGenerator,
+    stored: dict[str, Any],
+    part: str,
+) -> None:
+    """The two cases of the review's appendix A ended the set-up with no room; now the entry
+    loads with its rooms, and only the part that cannot be read starts anew."""
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = stored
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert home.state("climate.cave_living_room").state == "heat"
+    assert home.state("climate.cave_bedroom").state == "heat"
+    assert reported(hass) == f"- {part}"
+    name, kind = part.removesuffix(")").split(" (")
+    assert home.runtime().diagnostics()["stored_state_unreadable"] == {name: kind}
+    if stored["version"] == 2:
+        # The whole file is a first start: the home mode and the rooms' temperatures too.
+        assert home.state("select.cave_home_mode").state == "auto"
+        assert comfort(home, "bedroom") == 21.0
+    else:
+        # Only the insights start anew; the rest of the file is kept.
+        assert home.state("select.cave_home_mode").state == "away"
+        assert comfort(home, "bedroom") == 23.0
+    # No refusal of the applied copy: the stack stays healthy (concept section 4.5).
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+def raises(*_args: Any, **_kwargs: Any) -> Any:
+    raise RuntimeError("a part nothing foresaw")
+
+
+FEATURES: Final[list[tuple[str, Any, str]]] = [
+    ("the presence", PresenceReadings, "restore"),
+    ("the summer mode", SummerMode, "restore"),
+    ("the thermostats' ranges", runtime, "ranges_from_dict"),
+    ("the outdoor day", DayMeans, "restore"),
+    ("the insights", Insights, "restore"),
+    ("the pre-heat", Preheat, "restore"),
+    ("the window-open reminder", WindowReminder, "restore"),
+    ("the holiday mode", Holiday, "restore"),
+    ("the mould guard", MouldGuard, "restore"),
+    ("room living_room: the sensor correction", Correction, "restore"),
+]
+
+
+@pytest.mark.parametrize(("part", "owner", "name"), FEATURES, ids=[f[0] for f in FEATURES])
+async def test_a_feature_whose_part_cannot_be_read_starts_alone_from_its_first_start(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    part: str,
+    owner: Any,
+    name: str,
+) -> None:
+    """Each feature's restore is guarded by the one helper: its error ends neither the set-up
+    nor the restore of the other parts."""
+    await thermostats(home)
+    stored = state_file(
+        summer_day={},
+        insights={},
+        preheat={},
+        window_reminder={},
+        holiday={},
+        mould={},
+    )
+    stored["data"]["rooms"]["living_room"]["sensor_correction"] = {}
+    hass_storage[STORAGE_KEY] = stored
+    monkeypatch.setattr(owner, name, raises)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert reported(hass) == f"- cave_heating.state: {part} (RuntimeError)"
+    assert home.state("select.cave_home_mode").state == "away"
+    assert (comfort(home, "living_room"), comfort(home, "bedroom")) == (22.5, 23.0)
+
+
+async def test_a_room_whose_part_cannot_be_read_starts_alone_from_the_file(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await thermostats(home)
+    hass_storage[STORAGE_KEY] = state_file()
+    original = runtime.HeatingRuntime._initial_room_state
+
+    def living_fails(self: Any, room_config: Any) -> Any:
+        if room_config.id == "living_room":
+            raise RuntimeError("a part nothing foresaw")
+        return original(self, room_config)
+
+    monkeypatch.setattr(runtime.HeatingRuntime, "_initial_room_state", living_fails)
+    entry = await home.start(every_feature())
+    assert entry.state is ConfigEntryState.LOADED
+    assert reported(hass) == "- cave_heating.state: room living_room (RuntimeError)"
+    # The living room's first-start value is heating.yaml's; the bedroom keeps the UI's.
+    assert (comfort(home, "living_room"), comfort(home, "bedroom")) == (21.0, 23.0)
+
+
+async def test_a_feature_whose_next_moment_fails_leaves_the_timer_and_the_rooms_running(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The evaluation's ``finally`` arms the next timer from every part's next moment: the
+    reminder's error is logged once, it is asked again five minutes later, and a boost in
+    another room still ends on time."""
+    await thermostats(home)
+    monkeypatch.setattr(WindowReminder, "next_deadline", raises)
+    with caplog.at_level(logging.ERROR):
+        await home.start(every_feature())
+        await hass.services.async_call(
+            "climate",
+            "set_preset_mode",
+            {"entity_id": "climate.cave_bedroom", "preset_mode": "boost"},
+            blocking=True,
+        )
+        assert home.state("climate.cave_bedroom").attributes["reason"] == "boost"
+        await home.advance(freezer, timedelta(minutes=29))
+        assert home.state("climate.cave_bedroom").attributes["reason"] == "boost"
+        await home.advance(freezer, timedelta(minutes=2))
+    assert home.state("climate.cave_bedroom").attributes["reason"] != "boost"
+    failed = [r for r in caplog.records if "the window-open reminder: the next moment" in r.message]
+    assert len(failed) == 1, "logged once, though asked at every evaluation"
+    failing = home.runtime().diagnostics()["failing"]
+    assert failing == {"the window-open reminder: the next moment": "RuntimeError"}
+
+
+async def test_a_feature_whose_part_of_the_state_file_fails_keeps_it_as_written_last(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The state file is still written with every other part; the failing one keeps what was
+    written last."""
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    before = home.runtime().diagnostics()["mould"]
+    assert before is not None
+    monkeypatch.setattr(MouldGuard, "to_dict", raises)
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_bedroom_eco_temperature", "value": 16.5},
+        blocking=True,
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["rooms"]["bedroom"]["eco_temperature"] == 16.5
+    assert saved["mould"] == before
+    assert reported(hass) is None, "nothing stored was unreadable"
+
+
+def test_the_four_copies_of_the_helper_are_the_same() -> None:
+    """cave_heating, cave_costs, cave_cooling and cave_garage share one file."""
+    copies: dict[str, bytes] = {
+        name: (COMPONENTS / name / "stored.py").read_bytes()
+        for name in ("cave_heating", "cave_costs", "cave_cooling", "cave_garage")
+    }
+    assert len(set(copies.values())) == 1, sorted(copies)

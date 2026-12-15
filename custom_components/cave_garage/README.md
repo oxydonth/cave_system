@@ -237,7 +237,11 @@ switch. Both are written at every change, directly and not through Home Assistan
 helper, which logs a failed write and carries on, and moves a damaged file aside as if it were
 missing. The state is written one save at a time, each with the state as it is when it writes, so a
 slow write cannot put back an older state. A state that cannot be stored, and a damaged state
-file, are standing problems. Each write syncs the file and its directory to the disk.
+file or one of another version, are standing problems. Each write syncs the file and its directory to the disk.
+A file of either that cannot be read is also logged and reported once by the repair notice
+`stored_state_unreadable`, which names it (concept section 11, "Stored state the code cannot read");
+the notice goes away at the next start of Home Assistant that reads both, and leaves the stack
+healthy.
 
 **An entity ID that is taken.** A heating room whose id is `garage` makes
 `binary_sensor.cave_garage_problem` too (and one whose id is `costs` makes

@@ -23,6 +23,7 @@ from .hiding import async_get_hider, async_unhide_all
 from .link_watch import async_get_link_watch
 from .runtime import CaveHeatingConfigEntry, HeatingRuntime, applied_file_path, read_applied_file
 from .services import async_setup_services
+from .stored import async_load
 
 # Nothing is configured in configuration.yaml: rooms come from the applied heating.yaml. Content
 # under the key is logged as an error and otherwise ignored, so it cannot stop Home Assistant.
@@ -54,7 +55,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) -> bool:
     """Load the applied file and start the controller."""
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    stored = await store.async_load()
+    # A state file that cannot be read is a first start, reported (``stored.py``, issue #166).
+    stored = await async_load(hass, DOMAIN, store)
     result = await hass.async_add_executor_job(read_applied_file, applied_file_path(hass))
     hider = await async_get_hider(hass, DOMAIN)
     runtime = HeatingRuntime(hass, entry, store, stored, hider)

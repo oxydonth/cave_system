@@ -10,10 +10,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
-from custom_components.cave_costs.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_costs.const import DOMAIN, STORAGE_KEY, WEIGHTS_STORAGE_KEY
+from custom_components.cave_costs.cooling_runtime import COOLING_STORAGE_KEY
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import BILL_2025, at, config_data, with_factors
 from tests.refusals import refused
@@ -268,3 +270,66 @@ async def test_a_configuration_without_scale_factor_or_price_is_applied_and_show
         for name in ("Wohnzimmer Fenster", "Schlafzimmer", "Bad")
         for first, last in (("2026-01-01", "2026-01-05"), ("2026-01-05", "2026-01-20"))
     ]
+
+
+# --- Stored state that cannot be read (issue #166) ---------------------------------------------
+
+STORED_STATE_ISSUE = "stored_state_unreadable"
+
+
+def reported_parts(hass: HomeAssistant) -> str | None:
+    """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, STORED_STATE_ISSUE)
+    return None if issue is None else (issue.translation_placeholders or {})["parts"]
+
+
+@pytest.mark.parametrize("key", [STORAGE_KEY, WEIGHTS_STORAGE_KEY, COOLING_STORAGE_KEY])
+async def test_a_store_of_another_version_starts_anew_and_is_reported(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    hass_client: ClientSessionGenerator,
+    key: str,
+) -> None:
+    """Concept section 11: the integration starts, the file as at the first start, reported
+    once, and the stack stays healthy."""
+    hass_storage[key] = {"version": 99, "minor_version": 1, "key": key, "data": {}}
+    await start_costs(hass, config_data())
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert hass.states.get("sensor.cave_costs_living_window_reading") is not None
+    assert reported_parts(hass) == f"- {key} (UnsupportedStorageVersionError)"
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+async def readings_then_restart(
+    hass: HomeAssistant, hass_storage: dict[str, Any], change: dict[str, Any]
+) -> None:
+    """A reading recorded, Home Assistant stopped, ``change`` made to the readings' file, and
+    started again."""
+    await start_costs(hass, config_data())
+    await call(hass, "record_reading", radiator="living_window", value=1380, check_value="57")
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[STORAGE_KEY]["data"].update(change)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reminders_that_cannot_be_read_start_anew_and_keep_the_readings(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    await readings_then_restart(hass, hass_storage, {"memory": ["not", "a", "mapping"]})
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert float(state.state) == 1380
+    assert reported_parts(hass) == f"- {STORAGE_KEY}: the reminders (AttributeError)"
+
+
+async def test_readings_that_cannot_be_read_start_anew_and_are_reported(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    await readings_then_restart(hass, hass_storage, {"ledger": {"readings": [{"id": 1}]}})
+    state = hass.states.get("sensor.cave_costs_living_window_reading")
+    assert state is not None
+    assert state.state == "unknown"
+    assert reported_parts(hass) == f"- {STORAGE_KEY}: the readings (KeyError)"

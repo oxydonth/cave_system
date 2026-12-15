@@ -1227,6 +1227,8 @@ flowchart LR
 
 **Backup:** `cave backup` runs nightly. It archives `CAVE_DATA` and `.env` without stopping anything, using the database's own online backup so the copy is consistent, keeps a set number of archives, and can copy them to a second location such as storage attached to the FRITZ!Box. `cave restore` is the documented way back, including onto a new server.
 
+**Stored state the code cannot read** (issue #166). What an integration keeps across a restart in Home Assistant's `.storage` follows one rule in all of them: a stored part that its code cannot read (a file of another version, a damaged file, a value it cannot use, such as a date outside the years it can count with) is logged, reported once by the integration's repair notice `stored_state_unreadable`, which names the part, and replaced by the first-start value of that part only; the integration starts, and everything else in the file is kept. The notice is no refusal of an applied copy and leaves the stack healthy (4.5): the integration runs, and what the part held is still in the backups. The garage door's state file is stricter, as G2 asks: one it cannot read is also the door's standing problem. While `cave_heating` runs, each feature's next moment and its part of the state file are taken on their own: one that fails is logged once, asked again five minutes later or kept as written last, and the timer is armed for everything else.
+
 **Later additions, none of which changes the architecture:**
 
 | Addition | How |

@@ -35,10 +35,13 @@ from .runtime import (
     storage_path,
 )
 from .services import async_setup_services
+from .stored import report
 
 _LOGGER = logging.getLogger(__package__)
 
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
+# Why a file of the door's own storage could not be read (``storage.read``).
+UNREADABLE = "damaged, or of another version"
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.COVER, Platform.SWITCH]
 
@@ -89,10 +92,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveGarageConfigEntry) -
         _remove_entities(hass, entry, keep=set())
         return True
 
-    stored = await hass.async_add_executor_job(load_stored, storage_path(hass, STATE_STORAGE_KEY))
-    arrival_opening = config.arrival is not None and await hass.async_add_executor_job(
-        load_switch, switch_path
+    # A file that cannot be read is reported (``stored.py``): the switch starts off, as after
+    # the install; the door's state is a standing problem (G2), stricter than a first start.
+    stored, damaged = await hass.async_add_executor_job(
+        load_stored, storage_path(hass, STATE_STORAGE_KEY)
     )
+    if damaged:
+        report(hass, DOMAIN, f"{STATE_STORAGE_KEY}, kept as the door's problem", UNREADABLE)
+    arrival_opening = False
+    if config.arrival is not None:
+        arrival_opening, damaged = await hass.async_add_executor_job(load_switch, switch_path)
+        if damaged:
+            report(hass, DOMAIN, SWITCH_STORAGE_KEY, UNREADABLE)
     runtime = GarageRuntime(hass, config, stored, arrival_opening)
     entry.runtime_data = runtime
     keep = {DEVICE_ID, "problem", "clear_problem"}

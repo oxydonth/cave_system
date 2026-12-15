@@ -152,6 +152,10 @@
     "refused_kind": {
       "title": "{entity} cannot say that a phone is at home",
       "description": "{reason}. Without a light barrier, a phone at home and the arrival are taken only from a device tracker whose source is the router (the FRITZ!Box's tracker of the phone) or from the helper for the phone app's Wi-Fi connection. Until this is corrected in cave/garage.yaml, {entity} counts as not at home."
+    },
+    "stored_state_unreadable": {
+      "title": "A part of the stored state could not be read",
+      "description": "Cave Garage could not read these parts of what it keeps across a restart in Home Assistant's .storage directory, and started each of them anew, as at its first start, except the door's state (cave_garage.state): that stands as the door's problem until a person has looked at the door and cleared it; everything else runs as usual:\n\n{parts}\n\nThe log has the details. What the file held is still in the backups of the nights before (./cave restore). This message goes away at the next start of Home Assistant that reads everything."
     }
   },
   "services": {

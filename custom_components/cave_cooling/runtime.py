@@ -20,6 +20,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -67,6 +68,7 @@ from .logic import (
     restored_moments,
 )
 from .schema import ConfigError, CoolingConfig, RoomConfig, load_file, load_heating_rooms
+from .stored import async_load, read_part
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -168,23 +170,17 @@ class CoolingRuntime:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         rooms_stored = stored.get("rooms", {}) if isinstance(stored, dict) else {}
         self.rooms: dict[str, RoomLogic] = {}
+        now = self._now()
         for room in config.rooms:
             data = rooms_stored.get(room.id) if isinstance(rooms_stored, dict) else None
-            restored = Stored.from_dict(data) if data is not None else None
-            if restored is not None:
-                restored = restored_moments(restored, self._now(), room.timing, room.id)
-            target = data.get("target") if isinstance(data, dict) else None
-            if restored is not None and target is not None and restored.target is None:
-                _LOGGER.warning(
-                    "The state file holds %r for room %s: the cooling target, which is not a "
-                    "temperature from %g to %g °C; the default is used",
-                    target,
-                    room.id,
-                    PLAUSIBLE_MINIMUM,
-                    PLAUSIBLE_MAXIMUM,
-                )
-            self.rooms[room.id] = RoomLogic(
-                room, restored, day_key=_local_day, format_time=_local_time
+            # A room's part that cannot be read starts that room from its first-start values,
+            # reported (``stored.py``); the other rooms keep theirs.
+            self.rooms[room.id] = read_part(
+                hass,
+                DOMAIN,
+                f"{STORAGE_KEY}: room {room.id}",
+                partial(_restored_room, room, data, now),
+                partial(_restored_room, room, None, now),
             )
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -596,11 +592,27 @@ class CoolingRuntime:
         )
 
 
+def _restored_room(room: RoomConfig, data: Any, now: float) -> RoomLogic:
+    """A room's rules from its part of the state file (C11), or from its first-start values."""
+    restored = Stored.from_dict(data) if data is not None else None
+    if restored is not None:
+        restored = restored_moments(restored, now, room.timing, room.id)
+    target = data.get("target") if isinstance(data, dict) else None
+    if restored is not None and target is not None and restored.target is None:
+        _LOGGER.warning(
+            "The state file holds %r for room %s: the cooling target, which is not a "
+            "temperature from %g to %g °C; the default is used",
+            target,
+            room.id,
+            PLAUSIBLE_MINIMUM,
+            PLAUSIBLE_MAXIMUM,
+        )
+    return RoomLogic(room, restored, day_key=_local_day, format_time=_local_time)
+
+
 async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
-    """What was stored for the rooms (C11)."""
+    """What was stored for the rooms (C11). A file that cannot be read starts every room from
+    its first-start values, reported (``stored.py``)."""
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    try:
-        return await store.async_load()
-    except Exception:  # a damaged file starts the rooms from their first-start values
-        _LOGGER.exception("The stored cooling state cannot be read")
-        return None
+    stored: dict[str, Any] | None = await async_load(hass, DOMAIN, store)
+    return stored

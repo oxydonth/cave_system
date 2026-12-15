@@ -332,7 +332,15 @@ Setting a temperature or preset, or boosting, is refused with a message while th
 `unresponsive_<entity>` for a thermostat that does not confirm its commands, or that kept differing
 from what is wanted for `budget_exhausted_hours`, and `missing_calendar_<entity>` for a holiday
 calendar (`holiday.calendar`) that Home Assistant does not have: holidays already read from it stay
-in effect, and the dashboard's holiday works as before.
+in effect, and the dashboard's holiday works as before. `stored_state_unreadable` names every part
+of what the integration keeps in `.storage` that it could not read at a start (the state file
+`cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
+the records of hidden thermostats, the link losses): each starts from its first-start value, the
+rest as stored (concept section 11, "Stored state the code cannot read"). It goes away at the next
+start of Home Assistant that reads everything, is no contract, and leaves the stack healthy. The
+diagnostics show the same parts under `stored_state_unreadable`, and under `failing` a feature
+whose next moment or part of the state file fails while the controller runs: it is logged once,
+asked again five minutes later or kept as written last, and the timer runs for everything else.
 
 `applied_file_missing`, `applied_file_invalid` and `reload_invalid` are a contract (concept
 section 4.5, "Healthy"): `cave` reads them over the REST API, and while one of them is open the
