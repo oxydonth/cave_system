@@ -10,6 +10,14 @@
 # written into the state once the switch has begun (the snapshot is complete): the way back must
 # take it away with the rest of what the switch left.
 #
+# First, the same release is refused before the switch, after the new release's Home Assistant
+# has checked the configuration (issue #168): the applied heating.yaml is set aside for that run.
+# The check loads the registries, and a Home Assistant newer than the one that wrote a registry
+# writes it back in its own format; the live area registry is made one minor version older, so
+# that a check on the live state would change it. The files the check reads must be byte for byte
+# as before, and the copy it ran on gone. (Home Assistant migrates the older registry itself at
+# its next start: the step from 1.8 to 1.9 only sorts the areas.)
+#
 # Before it, an image of the broker's repository is pulled by its digest only, as other software
 # might: Docker lists it with the tag <none> (hardware-acceptance 6.8), and the clean-up at the
 # end of the update must read that line and remove it, since no release here names it.
@@ -19,6 +27,10 @@ part update-broken
 
 DIGEST_ONLY=eclipse-mosquitto@sha256:d12c8f80dfc65b768bb9acecc7ef182b976f71fb681640b66358e5e0cf94e9e9
 MARKER=/var/lib/cave/homeassistant/written-after-the-snapshot
+STORAGE=/var/lib/cave/homeassistant/.storage
+APPLIED=/var/lib/cave/homeassistant/cave/.applied/heating.yaml
+# The stored files that Home Assistant's check_config reads.
+READ_BY_THE_CHECK="${STORAGE}/core.area_registry ${STORAGE}/core.device_registry ${STORAGE}/core.entity_registry ${STORAGE}/core.config_entries"
 
 publish_release_3() {
   local tag
@@ -44,9 +56,41 @@ state_sum() {
   vm 'sudo sha256sum /var/lib/cave/homeassistant/.storage/core.config_entries'
 }
 
+the_refused_update() {
+  vm 'cat ~/update-refused.log'
+}
+
 alerts_before=$(alert_count)
 before=$(state_sum)
 step "publish release 3" publish_release_3
+step "the live area registry one minor version older, as a newer Home Assistant would migrate it" \
+  vm "sudo python3 -c 'import json, sys
+path = sys.argv[1]
+with open(path) as file:
+    stored = json.load(file)
+assert stored[\"minor_version\"] > 1, stored[\"minor_version\"]
+stored[\"minor_version\"] -= 1
+with open(path, \"w\") as file:
+    json.dump(stored, file, indent=2)
+print(\"minor version now\", stored[\"minor_version\"])' ${STORAGE}/core.area_registry"
+step "note the checksums of the stored files the check reads" \
+  vm "set -o pipefail; sudo sha256sum ${READ_BY_THE_CHECK} | tee ~/read-by-the-check.sha256"
+step "sudo ./cave update with the applied heating.yaml set aside, then put back" \
+  vm "sudo mv ${APPLIED} ~/applied-heating.yaml
+      (cd /opt/cave && sudo ./cave update > ~/update-refused.log 2>&1; echo \"exit status \$?\" >> ~/update-refused.log)
+      sudo mv ~/applied-heating.yaml ${APPLIED} && cat ~/update-refused.log"
+check "the refused update exits 1: not updated" contains '^exit status 1$' the_refused_update
+check "Home Assistant's check of release 3 ran first, on a copy of the state" \
+  contains "^Checking the Home Assistant configuration with $(recall tag3), on a copy of the state \.\.\.\$" \
+  the_refused_update
+check "then the update refused: the applied heating.yaml does not exist" \
+  contains "Not updating to $(recall tag3): ${APPLIED} does not exist\." the_refused_update
+# This check can fail only while the release's Home Assistant migrates the area registry from the
+# minor version below its own (2026.12.2: from 1.8 to 1.9, sorting the areas). If a later one no
+# longer does, it passes either way: make an older stored file of that release the one changed.
+check "the stored files the check reads are byte for byte as before (issue #168)" \
+  vm 'sudo sha256sum --check ~/read-by-the-check.sha256'
+check "the copy the check ran on is gone" vm 'sudo test ! -e /var/lib/cave/.cave/ops/precheck'
 step "copy the helper that reports the point of the switch" vm_put "${SERVER_TESTS}/when.sh" when.sh
 step "pull an image of the broker's repository by its digest only" \
   vm "sudo docker pull --quiet ${DIGEST_ONLY}"

@@ -9,7 +9,8 @@ Concept section 9, in this order, holding the lock of section 4.5:
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door or
    cooling, the applied ``costs.yaml``, ``garage.yaml`` and ``cooling.yaml`` are validated by
-   that release in its image.
+   that release in its image; Home Assistant's own check on a copy of the state, never on the
+   live ``/config`` (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
    services run anything the release changes.
 3. **The switch:** stop what has to restart, snapshot the state it writes, check out the
@@ -94,6 +95,7 @@ from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
 from . import _update_plan as planning
+from . import _update_precheck as precheck
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -1249,7 +1251,9 @@ class _Update:
             )
 
         # Measured after the pull, which usually fills the same disk. The snapshot needs a copy
-        # of the state; putting it back is done by renaming and needs nothing more.
+        # of the state; putting it back is done by renaming and needs nothing more. The copy that
+        # the configuration check runs on (_update_precheck) is a part of what the snapshot
+        # copies and is removed before it is taken, so this room is enough for it too.
         entries = _server.state_entries(ctx.paths.data)
         needed = int(sum(_server.tree_size(ctx.paths.data / e) for e in entries) * 1.1)
         needed += DISK_MARGIN
@@ -1262,11 +1266,16 @@ class _Update:
                 f"only {free // 2**20} MiB are free on {ctx.paths.data}. Nothing was changed.",
             )
 
-        ctx.say(f"Checking the Home Assistant configuration with {tag} ...")
-        checked = run_in_homeassistant(
-            release_ctx,
-            ["-m", "homeassistant", "--script", "check_config", "--config", CONTAINER_CONFIG],
-        )
+        ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
+        try:
+            checked = self.check_config(release_ctx)
+        except (CaveError, OSError) as error:
+            return self.not_updated(
+                tag,
+                "check-could-not-run",
+                f"Not updating to {tag}: the copy of the state for the configuration check could "
+                f"not be made: {error}. Nothing was changed; the next run tries again.",
+            )
         if not checked.ok:
             return self.check_failed(
                 tag, checked, "its Home Assistant rejects the configuration", "check_config"
@@ -1325,6 +1334,19 @@ class _Update:
         self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
         ctx.say(f"What the switch to {tag} restarts: {self.plan.describe()}")
         return None
+
+    def check_config(self, release_ctx: Context) -> Result:
+        """The release's ``check_config`` in a one-off container whose ``/config`` is a copy of
+        the state (``_update_precheck``): the check may write what it reads, and the live state
+        directory is not mounted in it at all. ``OSError`` when the copy cannot be made."""
+        with precheck.config_copy(self.ctx) as stand_in:
+            copy_ctx = dataclasses.replace(
+                release_ctx, compose_env={**release_ctx.compose_env, "CAVE_DATA": str(stand_in)}
+            )
+            return run_in_homeassistant(
+                copy_ctx,
+                ["-m", "homeassistant", "--script", "check_config", "--config", CONTAINER_CONFIG],
+            )
 
     def check_failed(
         self,
@@ -1876,7 +1898,7 @@ class _Update:
     # ---------------------------------------------------------------------------------- helpers
     def clean_leftovers(self) -> None:
         state.remove_partial_snapshots(self.ctx)
-        for name in ("tmp", "discard"):
+        for name in ("tmp", "discard", precheck.PRECHECK_DIR):
             _server.remove(_server.ops_dir(self.ctx) / name)
 
     def git_lines(self, *args: str) -> list[str]:

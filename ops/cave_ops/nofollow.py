@@ -31,6 +31,13 @@ _NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 # directory part that is a file gives ENOTDIR.
 _LINK = (errno.ELOOP, errno.EMLINK)
 _LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+DIRECTORY = _DIRECTORY
+"""The flags that open a directory without following a link (with ``dir_fd``: its parent's)."""
+FILE = _FILE
+"""The flags that open a file for reading without following a link or waiting on a pipe; check
+its type on the descriptor, then ``os.set_blocking(fd, True)``."""
+LINK_ERRORS = _LINK
+"""The ``errno`` values of opening a link with ``O_NOFOLLOW``."""
 
 
 class NotRegularFile(OSError):
