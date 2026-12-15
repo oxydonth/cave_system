@@ -31,7 +31,8 @@ does (``nofollow``): ``CAVE_DATA/homeassistant`` is opened without following a l
 refuses the copy), each directory below it is opened from its parent's descriptor with
 ``O_NOFOLLOW | O_DIRECTORY``, each file from its directory's descriptor with ``O_NOFOLLOW |
 O_NONBLOCK``, and its type is checked on the open descriptor. Anything that is not a regular file
-or a directory (a symbolic link, a pipe, a socket, a device) is left out and named in the output.
+or a directory (a symbolic link, a pipe, a socket, a device) is left out and named in the output
+(quoted, at most ``SHOWN`` names and the number of the others).
 A file is copied up to the size it had when it was opened. The copy is taken while Home Assistant
 runs; it writes its stored files by writing a temporary file and renaming it over the old one, so
 a file copied is always one it wrote whole. An entry that disappears while the copy is made
@@ -71,6 +72,8 @@ BACKUPS = "backups"
 UPDATE_MOUNTS = (".cave/update/status", ".cave/update/request")
 """The state directory's paths besides ``homeassistant`` that ``compose.yaml`` mounts into Home
 Assistant's container."""
+SHOWN = 20
+"""How many names of entries left out of the copy the output shows; the rest are counted."""
 CHUNK = 1024 * 1024
 _NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 _GONE = (errno.ENOENT, errno.ENOTDIR, *nofollow.LINK_ERRORS)
@@ -81,6 +84,15 @@ it was looked at."""
 def left_out(name: str) -> bool:
     """Whether the entry ``name`` at the top of ``/config`` stays out of the copy."""
     return name.startswith((DATABASE, LOG)) or name == BACKUPS
+
+
+def named(paths: list[str]) -> str:
+    """``paths`` for the output: each quoted by ``repr``, which escapes whatever a name in
+    ``/config`` may hold (a line break, a control character), the first ``SHOWN`` of them and the
+    number of the others."""
+    shown = ", ".join(repr(path) for path in paths[:SHOWN])
+    rest = len(paths) - SHOWN
+    return f"{shown} and {rest} more" if rest > 0 else shown
 
 
 def precheck_dir(ctx: Context) -> Path:
@@ -106,7 +118,7 @@ def config_copy(ctx: Context) -> Iterator[Path]:
         if skipped:
             ctx.say(
                 "Left out of the copy for the configuration check, as neither regular files nor "
-                f"directories: {', '.join(skipped)}."
+                f"directories: {named(skipped)}."
             )
         for mount in UPDATE_MOUNTS:
             path = folder

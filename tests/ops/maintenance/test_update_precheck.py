@@ -404,8 +404,30 @@ def test_a_link_in_config_is_left_out_and_named(server, run_cave):
     assert copied == [False]
     assert (
         "Left out of the copy for the configuration check, as neither regular files nor "
-        "directories: linked.yaml." in result.out
+        "directories: 'linked.yaml'." in result.out
     )
+
+
+def test_the_names_left_out_are_quoted_and_at_most_twenty(server, run_cave):
+    """A name in ``/config`` may hold a line break or a terminal's control sequence: the output
+    shows each quoted, and of many only the first ones and how many more there are."""
+    config = server.data / "homeassistant"
+    odd = "evil\n\x1b[2Jname"
+    os.symlink("configuration.yaml", config / odd)
+    for number in range(24):
+        os.symlink("configuration.yaml", config / f"link-{number:02}.yaml")
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    [line] = [line for line in result.out.splitlines() if line.startswith("Left out of the copy")]
+    shown = ", ".join([repr(odd), *(repr(f"link-{number:02}.yaml") for number in range(19))])
+    assert line == (
+        "Left out of the copy for the configuration check, as neither regular files nor "
+        f"directories: {shown} and 5 more."
+    )
+    assert "\x1b" not in result.out
 
 
 def test_a_stand_in_that_is_not_a_directory_of_its_own_refuses_the_update(
