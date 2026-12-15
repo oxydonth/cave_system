@@ -1269,7 +1269,7 @@ class _Update:
         ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
         try:
             checked = self.check_config(release_ctx)
-        except OSError as error:
+        except (CaveError, OSError) as error:
             return self.not_updated(
                 tag,
                 "check-could-not-run",

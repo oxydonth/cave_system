@@ -9,14 +9,16 @@ whatever the outcome (``ops/cave_ops/commands/_update_precheck.py``).
 from __future__ import annotations
 
 import os
-import shutil
 import stat
+import threading
 from pathlib import Path
 
 import pytest
 
+from cave_ops import nofollow
 from cave_ops.commands import _update_precheck as precheck
 from cave_ops.commands import update
+from cave_ops.errors import CaveError
 
 NEW = "v2026.11.15.1"
 MIGRATED = '{"version": 1, "minor_version": 9, "key": "core.area_registry"}\n'
@@ -97,6 +99,10 @@ def test_the_check_gets_a_copy_of_config_with_its_modes_without_the_database(ser
         seen["live"] = files_with_modes(live)
         seen["mode"] = stat.S_IMODE(copy.stat().st_mode)
         seen["mounts"] = [(stand_in(server) / mount).is_dir() for mount in precheck.UPDATE_MOUNTS]
+        seen["mount modes"] = [
+            stat.S_IMODE((stand_in(server) / path).stat().st_mode)
+            for path in (".cave", ".cave/update", *precheck.UPDATE_MOUNTS)
+        ]
 
     server.stack.before["check_config"] = look
     server.release(NEW)
@@ -112,6 +118,7 @@ def test_the_check_gets_a_copy_of_config_with_its_modes_without_the_database(ser
     assert ".cave/token" in expected
     assert seen["mode"] == stat.S_IMODE(live.stat().st_mode)
     assert seen["mounts"] == [True, True]
+    assert seen["mount modes"] == [0o700] * 4
     # The live files left out are still there, untouched.
     for name in LEFT_OUT:
         assert (live / name).is_file()
@@ -222,23 +229,202 @@ def test_a_copy_that_cannot_be_made_refuses_the_update_and_is_not_remembered(
     assert server.stack.running == "v2026.11.14.1"
 
 
-# ------------------------------------------------------------------- Home Assistant writing
-def test_a_file_that_disappears_while_it_is_copied_is_skipped(monkeypatch, ctx):
-    live = ctx.paths.ha_config
-    precheck.precheck_dir(ctx).parent.mkdir(parents=True, exist_ok=True)
-    (live / ".storage/core.restore_state.tmp").write_text("being written\n")
-    real = shutil.copy2
+# ------------------------------------------------------- how the live state is read
+def live_tree(tmp_path: Path) -> tuple[Path, Path]:
+    """A state directory with ``homeassistant/`` (``/config``), and a directory outside it."""
+    data = tmp_path / "data"
+    config = data / "homeassistant"
+    (config / ".storage").mkdir(parents=True)
+    (config / ".storage/core.config_entries").write_text("entries\n")
+    (config / "x").mkdir()
+    (config / "x/secret").write_text("decoy\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("not of the state\n")
+    return config, outside
 
-    def renamed_away(source, target, **kwargs):
-        if Path(source).name == "core.restore_state.tmp":
-            Path(source).unlink()  # Home Assistant renamed it into place meanwhile
-        return real(source, target, **kwargs)
 
-    monkeypatch.setattr(precheck.shutil, "copy2", renamed_away)
+def copied_text(target: Path) -> str:
+    return "".join(p.read_text() for p in sorted(target.rglob("*")) if p.is_file())
 
-    with precheck.config_copy(ctx) as folder:
-        copied = folder / "homeassistant/.storage"
-        assert (copied / "core.config_entries").is_file()
-        assert not (copied / "core.restore_state.tmp").exists()
 
-    assert not folder.exists()
+def make_link(config: Path, outside: Path) -> None:
+    """``x`` becomes a link to the outside directory; the directory itself moves aside."""
+    os.rename(config / "x", config / "x.moved")
+    os.symlink(outside, config / "x")
+
+
+@pytest.mark.parametrize("when", ["listed", "looked-at", "opened"])
+def test_a_directory_that_becomes_a_link_while_the_copy_runs_is_not_followed(
+    tmp_path, monkeypatch, when
+):
+    config, outside = live_tree(tmp_path)
+    real_listdir, real_stat = os.listdir, os.stat
+    done: list[bool] = []
+
+    def listdir(path=".", *args, **kwargs):
+        names = real_listdir(path, *args, **kwargs)
+        wanted = (when == "listed" and "x" in names) or (when == "opened" and names == ["secret"])
+        if not done and isinstance(path, int) and wanted:
+            make_link(config, outside)
+            done.append(True)
+        return names
+
+    def stat_(path, *args, **kwargs):
+        info = real_stat(path, *args, **kwargs)
+        if not done and when == "looked-at" and path == "x" and kwargs.get("dir_fd") is not None:
+            make_link(config, outside)
+            done.append(True)
+        return info
+
+    monkeypatch.setattr(os, "listdir", listdir)
+    monkeypatch.setattr(os, "stat", stat_)
+    target = tmp_path / "copy"
+
+    skipped = precheck.copy_config(config, config.parent, target)
+
+    monkeypatch.undo()
+    assert done == [True]
+    assert "not of the state" not in copied_text(target)
+    assert (target / ".storage/core.config_entries").read_text() == "entries\n"
+    if when == "opened":  # the directory that was opened is the one copied
+        assert (target / "x/secret").read_text() == "decoy\n"
+    else:
+        assert not os.path.lexists(target / "x")
+    assert skipped == (["x"] if when == "listed" else [])
+
+
+def test_a_link_as_the_configuration_directory_refuses_the_copy(tmp_path):
+    config, outside = live_tree(tmp_path)
+    config.rename(tmp_path / "moved")
+    os.symlink(outside, config)
+
+    with pytest.raises(nofollow.NotRegularFile):
+        precheck.copy_config(config, config.parent, tmp_path / "copy")
+
+    assert not (tmp_path / "copy").exists()
+
+
+def in_a_thread(function):
+    """Run ``function`` in a thread; its result, or ``None`` when it is still running after 10
+    seconds."""
+    result: list[object] = []
+    thread = threading.Thread(target=lambda: result.append(function()), daemon=True)
+    thread.start()
+    thread.join(10)
+    return result[0] if result else None
+
+
+@pytest.mark.parametrize("when", ["there", "replaced"])
+def test_a_pipe_is_left_out_without_waiting_for_a_writer(tmp_path, monkeypatch, when):
+    config, _outside = live_tree(tmp_path)
+    pipe = config / ".storage/pipe"
+    real_stat = os.stat
+    if when == "there":
+        os.mkfifo(pipe)
+    else:
+        pipe.write_text("a regular file when it is looked at\n")
+
+        def stat_(path, *args, **kwargs):
+            info = real_stat(path, *args, **kwargs)
+            if path == "pipe" and kwargs.get("dir_fd") is not None and pipe.is_file():
+                pipe.unlink()
+                os.mkfifo(pipe)
+            return info
+
+        monkeypatch.setattr(os, "stat", stat_)
+    target = tmp_path / "copy"
+
+    skipped = in_a_thread(lambda: precheck.copy_config(config, config.parent, target))
+
+    monkeypatch.undo()
+    if skipped is None:  # let the waiting copy go on before failing
+        os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+    assert skipped == [".storage/pipe"]
+    assert not os.path.lexists(target / ".storage/pipe")
+
+
+def test_a_file_is_copied_up_to_the_size_it_had_when_it_was_opened(tmp_path, monkeypatch):
+    config, _outside = live_tree(tmp_path)
+    growing = config / ".storage/core.restore_state"
+    growing.write_text("as opened\n")
+    real = os.set_blocking
+
+    def set_blocking(fd, blocking):
+        if os.fstat(fd).st_ino == growing.stat().st_ino:
+            with growing.open("a") as more:
+                more.write("written after it was opened\n")
+        return real(fd, blocking)
+
+    monkeypatch.setattr(os, "set_blocking", set_blocking)
+    target = tmp_path / "copy"
+
+    precheck.copy_config(config, config.parent, target)
+
+    monkeypatch.undo()
+    assert (target / ".storage/core.restore_state").read_text() == "as opened\n"
+    assert growing.read_text().endswith("written after it was opened\n")
+
+
+def test_a_file_that_disappears_while_the_copy_runs_is_left_out_without_a_word(
+    tmp_path, monkeypatch
+):
+    config, _outside = live_tree(tmp_path)
+    (config / ".storage/core.restore_state.tmp").write_text("being written\n")
+    real_stat = os.stat
+
+    def stat_(path, *args, **kwargs):
+        info = real_stat(path, *args, **kwargs)
+        if path == "core.restore_state.tmp" and kwargs.get("dir_fd") is not None:
+            os.unlink(path, dir_fd=kwargs["dir_fd"])  # renamed into place meanwhile
+        return info
+
+    monkeypatch.setattr(os, "stat", stat_)
+    target = tmp_path / "copy"
+
+    skipped = precheck.copy_config(config, config.parent, target)
+
+    monkeypatch.undo()
+    assert skipped == []
+    assert (target / ".storage/core.config_entries").is_file()
+    assert not (target / ".storage/core.restore_state.tmp").exists()
+
+
+def test_a_link_in_config_is_left_out_and_named(server, run_cave):
+    os.symlink("configuration.yaml", server.data / "homeassistant/linked.yaml")
+    copied: list[bool] = []
+    server.stack.before["check_config"] = lambda release: copied.append(
+        os.path.lexists(stand_in(server) / "homeassistant/linked.yaml")
+    )
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    assert copied == [False]
+    assert (
+        "Left out of the copy for the configuration check, as neither regular files nor "
+        "directories: linked.yaml." in result.out
+    )
+
+
+def test_a_stand_in_that_is_not_a_directory_of_its_own_refuses_the_update(
+    server, run_cave, monkeypatch
+):
+    real = precheck._server.require_own_directory
+
+    def require(path, create=None):
+        if path.name == precheck.PRECHECK_DIR:
+            raise CaveError(f"{path} belongs to uid 4711, not to uid 0, who runs this command")
+        return real(path, create)
+
+    monkeypatch.setattr(precheck._server, "require_own_directory", require)
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == update.NOT_UPDATED
+    assert "the copy of the state for the configuration check could not be made" in (
+        result.err + result.out
+    )
+    assert NEW not in server.record()["failed"]

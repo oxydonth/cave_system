@@ -299,10 +299,16 @@ share (concept section 4.5):
    `/var/lib/cave/.cave/ops/precheck` and removed when the check is over, whatever its outcome:
    the check reads the stored registries, and a newer Home Assistant writes a stored file it reads
    back in its own format, which the running one may not read. The live directory is not mounted
-   in its container at all. The copy leaves out the recorder's database (with its `-wal` and
+   in its container at all (`compose.yaml` names the state through `CAVE_DATA`; a
+   `compose.override.yaml` of your own that mounts a path of the state by its absolute path would
+   still reach the check). The copy leaves out the recorder's database (with its `-wal` and
    `-shm` files), Home Assistant's log files and its own backups, which the check does not read;
-   the room it needs is part of the room for the snapshot. One left by a power cut is removed by
-   the next update. Last, it asks
+   the room it needs is part of the room for the snapshot. It reads the state through open
+   directories and copies regular files only, as the backup does: a symbolic link, a pipe or
+   anything else in `/config` is left out and named in the output ("Left out of the copy for the
+   configuration check …"), and if `/var/lib/cave/homeassistant` itself is a link, the update
+   stops before anything is touched. One left by a power cut is removed by the next update.
+   Last, it asks
    Home Assistant whether `cave device-check` holds a thermostat, and waits for the next run if
    so; if Home Assistant cannot answer that one question, it goes ahead (it answered the health
    check with the same token a moment before, and refusing would stop updates for good). Last,

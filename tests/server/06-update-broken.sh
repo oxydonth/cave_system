@@ -85,6 +85,9 @@ check "Home Assistant's check of release 3 ran first, on a copy of the state" \
   the_refused_update
 check "then the update refused: the applied heating.yaml does not exist" \
   contains "Not updating to $(recall tag3): ${APPLIED} does not exist\." the_refused_update
+# This check can fail only while the release's Home Assistant migrates the area registry from the
+# minor version below its own (2026.12.2: from 1.8 to 1.9, sorting the areas). If a later one no
+# longer does, it passes either way: make an older stored file of that release the one changed.
 check "the stored files the check reads are byte for byte as before (issue #168)" \
   vm 'sudo sha256sum --check ~/read-by-the-check.sha256'
 check "the copy the check ran on is gone" vm 'sudo test ! -e /var/lib/cave/.cave/ops/precheck'
