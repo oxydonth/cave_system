@@ -654,6 +654,11 @@ Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
   without one begins an opening at the start, whose text says "since at least". The last reminder
   of each opening is shown again in the UI, without a push. A reminder that fell due while Home
   Assistant was stopped goes out once at the start, if the window is open and W5 lets it through.
+  A kept start of an opening more than a minute ahead (stored by a clock that was ahead) counts
+  as the start, as an opening begun then ("since at least", its first reminder `delay` after it
+  if none was sent), and a next reminder due further ahead than the longest of `delay`,
+  `repeat_every` and the 15 minutes of "Remind me in 15 min", and a minute, is due at that bound;
+  either is logged as a warning.
 - **It changes nothing** (W11): no command to a thermostat, no change of a room, mode or
   schedule.
 - **Buttons on the phone** (W12): when `input_text.cave_notify_service` names the Home Assistant
@@ -819,6 +824,12 @@ Concept section 5.12 has the rules M1 to M12, the physics and its sources; in sh
   `number.cave_mould_protection_temperature`; its reason is `mould`, its preset theirs. A shower's
   spike raises nothing. A boost, a hand change, the window pause, a room switched off and the home
   mode `off` win; the holiday's warm-up is warmer.
+- **Restarts** (M8, M12): each room's level, the time of its last reading, since when it has
+  been `high`, whether it was notified and whether it needs protection are kept in the state
+  file; a notification shown is shown again in the UI, without a push. A kept time of the last
+  reading or of since when it is `high` more than a minute ahead (stored by a clock that was
+  ahead) counts as the start, with a warning in the log, so it neither keeps a level for days nor
+  holds the notification and the protection back.
 - **"High humidity"** (M11): the notification package leaves out the rooms of the switch's
   attribute `rooms` while the switch is on or off; every other room, and every room while the
   switch is unavailable or missing, is told as before.
@@ -1033,10 +1044,14 @@ more sparsely than the step can still give a sample that is too fast; closing th
 monotonic clock. The heating
 starts either way, and a part of the pre-heat that fails leaves the room on its plain schedule (the
 log names it). Holds of thermostats are not kept. A kept moment that lies further ahead than the
-longest time that could have produced it, and a minute, was stored by a clock that was ahead and
-is not used, with a warning in the log: an override that ends more than the room's `override_max`
-ahead and a boost that ends further ahead than its own duration (a boost keeps when it began; one
-kept by an earlier release, without it, stays as it was) end at the start, "nobody home since" in
-the future counts from the start, and a week last summarised that has not begun is forgotten.
+longest time that could have produced it, and a minute, was stored by a clock that was ahead
+(or under an `override_max` lowered since), with a warning in the log: an override that ends more
+than the room's `override_max` ahead is cut to end `override_max` from the start (a sensor
+correction that gave way to it keeps giving way until then); a boost that
+ends further ahead than its own duration began ahead, so it runs its duration from the start (a
+boost keeps when it began; one kept by an earlier release, without it, stays as it was); "nobody
+home since" in the future counts from the start; and a week last summarised that has not begun is
+forgotten. The window-open reminder and the mould guard bound their kept moments the same way
+(below).
 Nothing is sent to the thermostats until Home Assistant has finished starting, so a restart sends
 nothing to a thermostat that is where it should be.

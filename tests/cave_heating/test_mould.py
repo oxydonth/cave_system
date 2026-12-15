@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from custom_components.cave_heating.logic import (
+    RESTORED_TOLERANCE,
     Boost,
     HolidayTarget,
     HomeMode,
@@ -476,7 +477,7 @@ def test_the_state_file_keeps_the_switch_the_temperature_and_each_rooms_level() 
     mould.protection_temperature = 17.0
     data = mould.to_dict()
     again = guard()
-    again.restore(data)
+    again.restore(data, T0 + 2 * HOUR + MIN)
     assert again.to_dict() == data
     assert again.switch_on
     assert again.protection_temperature == 17.0
@@ -506,6 +507,76 @@ def test_readings_change_the_state_file_at_most_every_quarter_hour() -> None:
     assert mould.to_dict()["rooms"]["bedroom"]["level"] == "elevated"
 
 
+# Issue #188: a moment stored by a clock that was ahead. Both of the guard's stored moments are
+# starts; it stores no end.
+AHEAD = T0 + timedelta(days=3)
+
+
+def _high(known_at: datetime, high_since: datetime, *, protected: bool) -> dict[str, Any]:
+    """A state file whose bedroom is high, as a restart reads it."""
+    return {
+        "switch": True,
+        "temperature": 16.0,
+        "rooms": {
+            "bedroom": {
+                "level": "high",
+                "known_at": known_at.isoformat(),
+                "high_since": high_since.isoformat(),
+                "alerted": False,
+                "text": None,
+                "needs_protection": protected,
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("moment", "kept"),
+    [
+        (T0 - 15 * MIN, True),
+        (T0 + RESTORED_TOLERANCE, True),  # the boundary: a clock synchronised by a minute
+        (T0 + RESTORED_TOLERANCE + timedelta(seconds=1), False),
+        (AHEAD, False),
+    ],
+)
+@pytest.mark.parametrize("name", ["known_at", "high_since"])
+def test_a_restored_moment_ahead_of_now_counts_as_now(
+    name: str, moment: datetime, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """M12, issue #188: the time of the last reading and since when the level has been high are
+    starts; one more than a minute ahead was stored by a clock that was ahead and counts as now."""
+    moments = {"known_at": T0 - 15 * MIN, "high_since": T0 - HOUR} | {name: moment}
+    mould = guard()
+    mould.restore(_high(moments["known_at"], moments["high_since"], protected=False), T0)
+    assert getattr(mould.rooms["bedroom"], name) == (moment if kept else T0)
+    assert ("room bedroom:" in caplog.text) is not kept, "one warning names it"
+
+
+def test_a_last_reading_stored_ahead_holds_the_level_for_hold_from_now_only() -> None:
+    """Without the bound, a last reading three days ahead kept the protection on for three days
+    without a reading."""
+    mould = guard()
+    mould.restore(_high(AHEAD, T0 - 3 * HOUR, protected=True), T0)
+    mould.started(T0)
+    assert mould.next_deadline(T0) == T0 + HOLD
+    assert mould.floor("bedroom", T0 + HOLD - MIN) == 16.0
+    assert mould.floor("bedroom", T0 + HOLD) is None
+
+
+def test_a_high_level_stored_as_beginning_ahead_protects_after_high_for_from_now() -> None:
+    """Without the bound, a level high since three days ahead held the notification and the
+    protection back for three days and two hours."""
+    mould = guard()
+    mould.restore(_high(T0 - 15 * MIN, AHEAD, protected=False), T0)
+    mould.started(T0)
+    sent = feed(mould, [risk(86.3)] * 12, 10 * MIN)
+    assert sent == []
+    assert mould.floor("bedroom", T0 + 110 * MIN) is None
+    sent = feed(mould, [risk(86.3)], 10 * MIN, start=T0 + 2 * HOUR)
+    assert [message.key for message in sent] == [KEY]
+    assert mould.floor("bedroom", T0 + 2 * HOUR) == 16.0
+
+
 @pytest.mark.parametrize(
     "data",
     [
@@ -523,7 +594,7 @@ def test_readings_change_the_state_file_at_most_every_quarter_hour() -> None:
 )
 def test_a_state_file_that_cannot_be_read_loses_values_and_nothing_else(data: object) -> None:
     mould = guard()
-    mould.restore(data)
+    mould.restore(data, T0)
     assert not mould.switch_on
     assert mould.protection_temperature == 16.0
     room = mould.rooms["bedroom"]
@@ -538,7 +609,7 @@ def test_a_stored_temperature_is_kept_as_it_was(temperature: float) -> None:
     """Work package 48: what the thermostats accept limits it once they have reported, not the
     restore; 4 and 31 °C are offered in a home of 4 to 35 °C thermostats."""
     mould = guard()
-    mould.restore({"temperature": temperature})
+    mould.restore({"temperature": temperature}, T0)
     assert mould.protection_temperature == temperature
 
 
@@ -546,7 +617,7 @@ def test_a_start_shows_the_notification_again_in_the_ui_only() -> None:
     mould = guard()
     feed(mould, [risk(86.3)] * 13, 10 * MIN)
     again = guard()
-    again.restore(mould.to_dict())
+    again.restore(mould.to_dict(), T0 + 2 * HOUR + 5 * MIN)
     again.started(T0 + 2 * HOUR + 5 * MIN)
     assert again.step(T0 + 2 * HOUR + 5 * MIN) == [Message(KEY, TITLE, HIGH_TEXT, copy=False)]
 
@@ -556,7 +627,7 @@ def test_a_start_after_the_hold_forgets_the_level_but_not_the_notification() -> 
     mould.switch_on = True
     feed(mould, [risk(86.3)] * 13, 10 * MIN)
     again = guard()
-    again.restore(mould.to_dict())
+    again.restore(mould.to_dict(), T0 + 2 * HOUR + HOLD)
     again.started(T0 + 2 * HOUR + HOLD)
     room = again.rooms["bedroom"]
     assert (room.level, room.needs_protection, room.alerted) == (None, False, True)

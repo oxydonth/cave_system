@@ -333,6 +333,14 @@ class Correction:
         if self.hand_until is None:
             self._show(Hold.STARTING)
 
+    def follow_cut(self, stored: datetime | None, until: datetime) -> None:
+        """The override the correction gives way to, stored to end at ``stored``, was cut to
+        ``until`` at the restore (``logic.restored_end``, issue #188): the correction gives way
+        to it until its new end, as it would have until the stored one (concept section 5.13).
+        Nothing changes when it gave way to another override, or to none."""
+        if self.hand_until is not None and self.hand_until == stored:
+            self.hand_until = until
+
     def diagnostics(self) -> dict[str, Any]:
         """Everything about the correction, for the diagnostics download."""
         return {

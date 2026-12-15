@@ -269,6 +269,48 @@ def test_the_file_keeps_a_hand_change_and_a_size_within_the_bound() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("given_way_to", "follows"),
+    [("the cut override", True), ("another override", False), ("none", False)],
+)
+def test_a_hand_change_follows_its_override_cut_at_the_restore(
+    given_way_to: str, follows: bool
+) -> None:
+    """Issue #188 and the review of #190: an override stored by a clock three days ahead is cut
+    to end six hours from now; the correction that gave way to it gives way until its new end
+    (concept section 5.13), and only to that override."""
+    stored = START + timedelta(days=3)
+    cut = START + timedelta(hours=6)
+    hand_until = {
+        "the cut override": stored,
+        "another override": stored + timedelta(hours=1),
+        "none": None,
+    }[given_way_to]
+    restored = _correction()
+    restored.restore(
+        {
+            "offset": 0.0,
+            "hand_until": hand_until.isoformat() if hand_until else None,
+            "checked": START.isoformat(),
+        },
+        START,
+        timedelta(hours=3),
+    )
+    restored.follow_cut(stored, cut)
+    assert restored.hand_until == (cut if follows else hand_until)
+    offset = restored.update(
+        START + timedelta(hours=5),
+        temperature=19.0,
+        target=23.0,
+        override_until=cut,
+        hold=None,
+        limits=FRITZ,
+    )
+    assert offset == 0.0
+    assert (restored.state is CorrectionState.HAND) is follows
+    assert (restored.hand_until == cut) is follows
+
+
 def test_the_file_is_not_rewritten_at_every_step() -> None:
     """At rest, ``checked`` is renewed once an hour; a move renews it at once."""
     correction = _correction()

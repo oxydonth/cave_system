@@ -642,3 +642,74 @@ async def test_an_applied_file_that_cannot_be_read_at_a_start_forgets_nothing(
     await hass.async_block_till_done()
     await home.advance(freezer, 6 * timedelta(seconds=1))  # the state file's delayed write
     assert hass_storage[STORAGE_KEY]["data"]["mould"] == kept
+
+
+# --- issue #188: moments stored by a clock that was ahead --------------------------------------
+
+
+def stored_high(
+    hass_storage: dict[str, Any], known_at: datetime, high_since: datetime, *, protected: bool
+) -> None:
+    """A state file whose bedroom has been high, with the protection switched on."""
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {
+            "mould": {
+                "switch": True,
+                "temperature": 16.0,
+                "rooms": {
+                    "bedroom": {
+                        "level": "high",
+                        "known_at": known_at.isoformat(),
+                        "high_since": high_since.isoformat(),
+                        "alerted": False,
+                        "text": None,
+                        "needs_protection": protected,
+                    }
+                },
+            }
+        },
+    }
+
+
+async def test_a_last_reading_stored_days_ahead_holds_the_protection_for_three_hours_only(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """M12, issue #188: a last reading three days ahead counts as now, so without readings the
+    protection ends three hours (``sensor_stale``) after the start, not three days later."""
+    now = home.now()
+    stored_high(hass_storage, now + timedelta(days=3), now - 3 * HOUR, protected=True)
+    await started(home, humidity=None)
+    assert "room bedroom: the last humidity reading" in caplog.text
+    assert home.state(REASON).state == "mould"
+    await home.advance(freezer, 3 * HOUR - MIN)
+    assert home.state(REASON).state == "mould"
+    await home.advance(freezer, 2 * MIN)
+    assert home.state(REASON).state == "eco"
+
+
+async def test_a_level_stored_as_high_since_days_ahead_protects_after_two_hours(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    notes: Notes,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """M12, issue #188: since when the level has been high, stored three days ahead, counts as
+    now: the notification and the protection come ``high_for`` (2 hours) after the start, not
+    three days later."""
+    now = home.now()
+    stored_high(hass_storage, now - 15 * MIN, now + timedelta(days=3), protected=False)
+    await started(home)
+    assert "room bedroom: since when the mould risk is high" in caplog.text
+    await keep(home, freezer, 2 * HOUR - 10 * MIN)
+    assert notes.pushed() == []
+    assert home.state(REASON).state == "eco"
+    await keep(home, freezer, 20 * MIN)
+    assert notes.pushed() == [PROTECTED]
+    assert home.state(REASON).state == "mould"

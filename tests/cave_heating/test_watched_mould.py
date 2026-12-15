@@ -101,7 +101,7 @@ def test_a_stored_need_of_protection_is_not_taken_for_a_watched_room() -> None:
     stored = mould.to_dict()
     stored["rooms"]["bathroom"]["needs_protection"] = True
     again = guard()
-    again.restore(stored)
+    again.restore(stored, T0 + 2 * HOUR + MIN)
     assert again.rooms["bathroom"].needs_protection is False
     assert again.rooms["bedroom"].needs_protection is True
 

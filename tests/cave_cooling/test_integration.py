@@ -447,15 +447,15 @@ async def test_c11_a_restart_in_quiet_hours_with_the_schedules_appearing_late_ke
 
 
 @pytest.mark.parametrize(
-    ("stored", "reason", "calls"),
+    ("stored", "reason", "calls", "until", "warned"),
     [
-        ({"override_until": 3 * 86400.0}, "cooling", ["set_temperature"]),
-        ({"last_stop": 3 * 86400.0}, "cooling", ["set_temperature"]),
-        ({"override_until": 2 * 3600.0}, "override", []),
+        ({"override_until": 3 * 86400.0}, "override", [], 6 * 3600.0, True),
+        ({"last_stop": 3 * 86400.0}, "cooling", ["set_temperature"], None, True),
+        ({"override_until": 2 * 3600.0}, "override", [], 2 * 3600.0, False),
     ],
     ids=["override three days ahead", "stop three days ahead", "override within override_max"],
 )
-async def test_c11_a_restored_moment_further_ahead_than_it_can_last_is_not_used(
+async def test_c11_a_restored_moment_further_ahead_than_it_can_last_is_bounded(
     hass: HomeAssistant,
     cooling: Cooling,
     hass_storage: dict[str, Any],
@@ -463,10 +463,13 @@ async def test_c11_a_restored_moment_further_ahead_than_it_can_last_is_not_used(
     stored: dict[str, float],
     reason: str,
     calls: list[str],
+    until: float | None,
+    warned: bool,
 ) -> None:
-    """Issue #169: moments stored by a clock that was days ahead, read at the start. The
-    override ends and the stop counts as just now, so the warm room cools once the waiting time,
-    the start delay and min_off have passed; an override that can be real is kept."""
+    """Issues #169 and #188: moments stored by a clock that was days ahead, read at the start.
+    The override is cut to end ``override_max`` (6 hours) from now, and the stop counts as just
+    now, so the warm room cools once the waiting time, the start delay and min_off have passed;
+    an override that can be real is kept as it was."""
     now = dt_util.utcnow().timestamp()
     hass_storage[STORAGE_KEY] = {
         "version": 1,
@@ -477,7 +480,13 @@ async def test_c11_a_restored_moment_further_ahead_than_it_can_last_is_not_used(
     await cool(cooling)
     assert state(hass, REASON) == reason
     assert cooling.unit.services() == calls
-    assert ("room bedroom:" in caplog.text) is (reason == "cooling")
+    assert ("room bedroom:" in caplog.text) is warned
+    if until is not None:
+        shown = hass.states.get(CLIMATE)
+        assert shown is not None
+        ends = dt_util.parse_datetime(shown.attributes["override_until"])
+        assert ends is not None
+        assert now + until <= ends.timestamp() <= now + until + 60
 
 
 async def test_a_reload_of_an_unchanged_file_changes_nothing_and_an_invalid_one_is_refused(

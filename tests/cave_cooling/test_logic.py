@@ -947,22 +947,28 @@ TOLERANCE = RESTORED_TOLERANCE
         (AHEAD, False),
     ],
 )
-def test_c11_a_restored_override_ending_beyond_override_max_ends(
+def test_c11_a_restored_override_ending_beyond_override_max_is_cut_to_it(
     until: float, kept: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Issue #188, the owner's decision: an override that would end later than ``override_max``
+    from now is cut to end ``override_max`` from now, and keeps its schedule state; it holds
+    the warm room until then, and no longer."""
     stored = Stored(override_until=until, override_schedule=True, override_c1_notified=True)
     bounded = restored_moments(stored, START, Timing(), "bedroom")
-    assert bounded.override_until == (until if kept else None)
-    assert (bounded.override_schedule, bounded.override_c1_notified) == (
-        (True, True) if kept else (None, False)
-    )
+    end = until if kept else START + 6 * 3600.0
+    assert bounded.override_until == end
+    assert (bounded.override_schedule, bounded.override_c1_notified) == (True, True)
     assert ("room bedroom: the end of the override" in caplog.text) is not kept
+    assert ("is cut to 21600 s from now" in caplog.text) is not kept
     rig = Rig(stored=bounded)
     rig.unit.current = 28.0
     rig.start()
-    rig.advance(minutes(6))
-    assert rig.reason == (Reason.OVERRIDE if kept else Reason.COOLING)
-    assert rig.kinds() == ([] if kept else ["start"])
+    rig.advance(end - START - 60)
+    assert rig.reason == Reason.OVERRIDE
+    assert rig.kinds() == []
+    rig.advance(minutes(10))
+    assert rig.reason == Reason.COOLING
+    assert rig.kinds() == ["start"]
 
 
 @pytest.mark.parametrize(
