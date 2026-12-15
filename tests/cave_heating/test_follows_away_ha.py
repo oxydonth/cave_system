@@ -150,6 +150,22 @@ async def test_the_home_mode_away_by_hand_ends_no_hand_action_in_the_guest_room(
     assert shown(home, GUEST) == (8.0, "eco", "eco")
 
 
+async def test_the_home_mode_away_by_hand_discards_no_dial_change_settling_in_the_guest_room(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """A dial turned in the guest room shortly before Leaving now is still adopted as its
+    override (section 5.3), while one turned in the living room is discarded, as before."""
+    living, guest = await two_rooms(home, follows_away=False)
+    await home.advance(freezer, 6 * MIN)  # past the start's exemption window (section 5.5)
+    living.turn_dial(23.0)
+    guest.turn_dial(20.0)
+    await home.advance(freezer, 10 * SEC)
+    await call(hass, "select", "select_option", entity_id=MODE, option="away")
+    await home.advance(freezer, 2 * MIN)  # past manual_settle (45 seconds)
+    assert shown(home, GUEST) == (20.0, "none", "override")
+    assert shown(home, LIVING) == (16.0, "away", "away")
+
+
 async def holiday_home(hass: HomeAssistant, home: FakeHome, follows_away: bool | None) -> list[str]:
     """The living room without a schedule and the guest room (guest switch off), with
     ``holiday: {}`` and no presence, so that the warm-up lasts until its end; a holiday from now

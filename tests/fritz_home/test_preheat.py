@@ -361,6 +361,40 @@ async def test_away_holds_back_no_pre_heat_of_a_room_that_does_not_follow_it(
     assert home.sent(LIVING) == [("target", COMFORT)]
 
 
+async def test_a_holiday_holds_back_no_pre_heat_of_a_room_that_does_not_follow_away(
+    home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path
+) -> None:
+    """A holiday holds the pre-heat back as away does (section 5.11), but not in a room with
+    ``follows_away: false``, which the holiday does not reach (section 5.3): pre-heated at
+    06:59 while the bedroom is held at the holiday temperature."""
+    config = with_preheat(living_room={"preheat": True, "follows_away": False})
+    config["holiday"] = {}
+    await home.start_home(
+        home=still_home(tmp_path),
+        config=config,
+        before_heating=seeded(hass_storage, {LIVING: learnt(LIVING)}),
+        at=(6, 0),
+    )
+    await home.settle()
+    now = dt_util.utcnow()
+    await home.call("datetime", "set_value", entity_id="datetime.cave_holiday_start", datetime=now)
+    await home.call(
+        "datetime",
+        "set_value",
+        entity_id="datetime.cave_holiday_end",
+        datetime=now + timedelta(days=3),
+    )
+    await home.call("switch", "turn_on", entity_id="switch.cave_holiday")
+    home.mark_sent()
+    await until(home, local(6, 58))
+    assert home.at(LIVING) == (ECO, "eco", "eco")
+    assert home.at(BEDROOM)[2] == "holiday"
+    await until(home, local(7, 5))
+    assert home.at(LIVING) == (COMFORT, "comfort", "preheat")
+    assert home.state(sensor(LIVING)).state == "preheating"
+    assert home.sent(LIVING) == [("target", COMFORT)]
+
+
 @pytest.mark.parametrize("condition", list(CONDITIONS))
 async def test_a_condition_of_p3_ends_a_pre_heat(
     home: FritzHome, hass_storage: dict[str, Any], tmp_path: Path, condition: str

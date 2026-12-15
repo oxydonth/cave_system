@@ -613,7 +613,7 @@ The room's target and preset always show the outcome of rows 4 to 8, also while 
 - the room being switched `off`;
 - resuming the schedule: the button, the service, or the preset `none`.
 
-A boost ends on the last three as well. Switching the home mode to `away` or `off` by hand, or the room `off`, also discards dial changes that are still being collected (section 5.5).
+A boost ends on the last three as well. Switching the home mode to `away` (not in a room with `follows_away: false`, below) or `off` by hand, or the room `off`, also discards dial changes that are still being collected (section 5.5).
 
 Becoming away through presence does **not** cancel a boost or override, because phones drop off the Wi-Fi when they sleep. The cost is bounded by the rules above.
 
