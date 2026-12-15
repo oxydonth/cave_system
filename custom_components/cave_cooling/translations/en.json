@@ -130,6 +130,10 @@
     "entity_id_taken": {
       "title": "An entity of Cave Cooling did not get its ID",
       "description": "{expected} is taken by another entity, so this one is {actual}. The dashboard and the notifications use {expected}: remove or rename the other entity, then restart Home Assistant."
+    },
+    "stored_state_unreadable": {
+      "title": "A part of the stored state could not be read",
+      "description": "Cave Cooling could not read these parts of what it keeps across a restart in Home Assistant's .storage directory, and started each of them anew, as at its first start; everything else runs as usual:\n\n{parts}\n\nThe log has the details. Each file is kept as it was, beside it under the name given after its part, and in the backups of the nights before; the operations guide (docs/operations.md, \"A part of the stored state could not be read\") says how to bring a copy back. This message goes away at the next start of Home Assistant that reads everything."
     }
   },
   "services": {

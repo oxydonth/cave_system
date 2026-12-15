@@ -48,7 +48,18 @@ def test_a_failed_write_raises_and_leaves_the_old_file(
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cave_garage.state"]
 
 
-@pytest.mark.parametrize("text", ["{ not json", "[]", '{"version": 1}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{ not json",
+        "[]",
+        '{"version": 1}',
+        # Of another version, or of none: what it means is not known (issue #166).
+        '{"version": 2, "data": {"on": false}}',
+        '{"version": true, "data": {"on": false}}',
+        '{"data": {"on": false}}',
+    ],
+)
 def test_a_damaged_file_is_told_from_a_missing_one(tmp_path: Path, text: str) -> None:
     path = tmp_path / "cave_garage.state"
     assert storage.read(path) == storage.Loaded(exists=False)

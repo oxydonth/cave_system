@@ -33,6 +33,7 @@ from .runtime import (
     read_applied_file,
 )
 from .services import async_setup_services
+from .stored import release
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -77,10 +78,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveCoolingConfigEntry) 
     hider.sync(() if config is None else (room.unit for room in config.rooms))
     entry.async_on_unload(hider.listen())
     if config is None:
+        release(hass, DOMAIN)
         entry.runtime_data = None
         return True
     stored = await async_load_stored(hass)
     runtime = CoolingRuntime(hass, config, stored)
+    # Every stored part is read: a part found unreadable later is copied from the file as it is.
+    release(hass, DOMAIN)
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     runtime.async_start()

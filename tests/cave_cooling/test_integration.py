@@ -23,6 +23,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_cooling.const import DOMAIN, STORAGE_KEY
+from custom_components.cave_cooling.logic import Stored
+from custom_components.cave_cooling.runtime import CoolingRuntime
+from custom_components.cave_cooling.schema import DEFAULT_TARGET, CoolingConfig, RoomConfig
 from tests.cave_cooling.fakes import (
     CLIMATE,
     COOLING,
@@ -37,6 +40,7 @@ from tests.cave_cooling.fakes import (
     Cooling,
 )
 from tests.refusals import refused
+from tests.stored_copies import copies, store_file, without_copies
 
 ENTITIES = sorted([CLIMATE, REASON, PROBLEM, RESUME])
 
@@ -593,3 +597,81 @@ async def test_c1_holds_when_the_summer_mode_sets_the_home_mode_off_and_back(
     await hass.async_block_till_done()
     assert cooling.unit.calls[1:] == [("set_hvac_mode", {"hvac_mode": "off"})]
     assert state(hass, REASON) == "heating"
+
+
+# --- Stored state that cannot be read (issue #166) ---------------------------------------------
+
+
+def reported_parts(hass: HomeAssistant) -> str | None:
+    """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
+    return (
+        None if issue is None else without_copies((issue.translation_placeholders or {})["parts"])
+    )
+
+
+def stored_target(target: float, **room: Any) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"rooms": {"bedroom": {"target": target, **room}}},
+    }
+
+
+async def test_a_state_file_of_another_version_starts_the_rooms_anew_and_is_reported(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_storage: dict[str, Any],
+    hass_client: ClientSessionGenerator,
+) -> None:
+    hass_storage[STORAGE_KEY] = {**stored_target(22.0), "version": 2}
+    await cooling.async_start()
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert hass.states.get(CLIMATE).attributes["temperature"] == 25.0  # type: ignore[union-attr]
+    assert reported_parts(hass) == f"- {STORAGE_KEY} (UnsupportedStorageVersionError)"
+    assert await refused(hass, hass_client, DOMAIN) == []
+
+
+def broken_rooms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A room's part marked ``broken`` cannot be read."""
+    original = Stored.from_dict.__func__  # type: ignore[attr-defined]
+
+    def from_dict(cls: type[Stored], data: object) -> Stored:
+        if isinstance(data, dict) and data.get("broken"):
+            raise RuntimeError("a part nothing foresaw")
+        return original(cls, data)  # type: ignore[no-any-return]
+
+    monkeypatch.setattr(Stored, "from_dict", classmethod(from_dict))
+
+
+async def test_a_rooms_part_that_cannot_be_read_starts_that_room_anew(
+    hass: HomeAssistant,
+    cooling: Cooling,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken_rooms(monkeypatch)
+    original = store_file(hass.config.config_dir, hass_storage, stored_target(22.0, broken=True))
+    await cooling.async_start()
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert hass.states.get(CLIMATE).attributes["temperature"] == 25.0  # type: ignore[union-attr]
+    assert reported_parts(hass) == f"- {STORAGE_KEY}: room bedroom (RuntimeError)"
+    [kept] = copies(hass.config.config_dir, STORAGE_KEY)
+    assert kept.read_bytes() == original
+
+
+async def test_the_other_rooms_keep_their_parts(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the room whose part cannot be read starts from its first-start values."""
+    broken_rooms(monkeypatch)
+    rooms = tuple(
+        RoomConfig(id=room_id, name=room_id.title(), unit=f"climate.{room_id}_unit")
+        for room_id in ("bedroom", "office")
+    )
+    stored = {"rooms": {"bedroom": {"target": 22.0, "broken": True}, "office": {"target": 22.0}}}
+    controller = CoolingRuntime(hass, CoolingConfig(rooms=rooms), stored)
+    targets = {room_id: logic.target for room_id, logic in controller.rooms.items()}
+    assert targets == {"bedroom": DEFAULT_TARGET, "office": 22.0}
+    assert reported_parts(hass) == f"- {STORAGE_KEY}: room bedroom (RuntimeError)"

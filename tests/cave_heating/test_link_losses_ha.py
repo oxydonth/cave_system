@@ -24,6 +24,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import (
     MockConfigEntry,
     async_capture_events,
@@ -623,7 +624,10 @@ async def test_a_damaged_storage_file_starts_the_count_anew(
     hass_storage[LINKS_STORAGE_KEY] = {"key": LINKS_STORAGE_KEY, **stored}
     bed, _living = await started(home, BED, LIVING)
     assert shown(home)[0] == "0"
-    assert "starts counting link losses anew" in caplog.text
+    assert "cannot read cave_heating.link_losses of its stored state" in caplog.text
+    issue = ir.async_get(home.hass).async_get_issue(DOMAIN, "stored_state_unreadable")
+    assert issue is not None
+    assert "- cave_heating.link_losses (" in (issue.translation_placeholders or {})["parts"]
     await lose(home, freezer, bed, length=3 * MIN)
     assert shown(home)[0] == "1"
 

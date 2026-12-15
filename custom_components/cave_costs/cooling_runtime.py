@@ -67,6 +67,7 @@ from .cooling import (
 )
 from .counters import hour_key, hour_start
 from .schema import ConfigError, CoolingRoom, CostsConfig, cooling_rooms, read_file
+from .stored import async_load, read_part
 
 if TYPE_CHECKING:
     from .runtime import CostsRuntime
@@ -198,7 +199,17 @@ class CoolingCosts:
     @classmethod
     async def async_load(cls, hass: HomeAssistant, owner: CostsRuntime) -> CoolingCosts:
         store = _CoolingStore(hass, _energy_of(owner.config))
-        found = cls(hass, owner, await store.async_load() or {})
+        # A file or a part of one that cannot be read starts from its first-start value,
+        # reported (``stored.py``).
+        stored = await async_load(hass, DOMAIN, store) or {}
+        found = read_part(
+            hass,
+            DOMAIN,
+            COOLING_STORAGE_KEY,
+            "the cooling's figures",
+            lambda: cls(hass, owner, stored),
+            lambda: cls(hass, owner, {}),
+        )
         found.cooled_rooms = await hass.async_add_executor_job(
             read_cooled_rooms, Path(hass.config.config_dir)
         )

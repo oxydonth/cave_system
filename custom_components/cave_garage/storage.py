@@ -5,7 +5,9 @@ parse aside and reads it as missing. Neither is right here: a switch turned off 
 across a power cut, and a standing problem must not disappear with a damaged file. So these files
 are written and read directly, in the same document format as ``Store`` (``version``,
 ``minor_version``, ``key``, ``data``): a write either replaces the file in one step or raises,
-and a read tells a missing file from a damaged one. Both are blocking; run them in the executor.
+and a read tells a missing file from a damaged one. A file of another ``version`` than this code
+writes counts as damaged: what another release meant by it is not known (issue #166). Both are
+blocking; run them in the executor.
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ def read(path: Path) -> Loaded:
     except ValueError:
         return Loaded(exists=True, damaged=True)
     if not isinstance(document, dict) or "data" not in document:
+        return Loaded(exists=True, damaged=True)
+    version = document.get("version")
+    if isinstance(version, bool) or version != FORMAT_VERSION:
         return Loaded(exists=True, damaged=True)
     return Loaded(exists=True, data=document["data"])
 

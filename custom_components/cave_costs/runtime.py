@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 from fractions import Fraction
@@ -69,6 +69,7 @@ from .entity import plan
 from .estimate import IntervalCache
 from .ledger import Ledger, Outcome, as_fraction
 from .schema import ConfigError, CostsConfig, heating_rooms, load_file, read_file
+from .stored import async_load, read_part
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -163,6 +164,19 @@ class Memory:
     weeks: list[str | None] = field(default_factory=lambda: [None, None])
 
 
+def _memory(memory: Mapping[str, Any]) -> Memory:
+    """What the reminders remember, as stored with the ledger."""
+    return Memory(
+        sent=dict(memory.get("sent", {})),
+        postponed=dict(memory.get("postponed", {})),
+        refused=dict(memory.get("refused", {})),
+        shown=list(memory.get("shown", [])),
+        shown_month=memory.get("shown_month"),
+        references=list(memory.get("references", [])),
+        weeks=list(memory.get("weeks", [None, None])),
+    )
+
+
 async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> CostsRuntime:
     """Read the applied file and the storage, raise or clear the repair notice."""
     result = await hass.async_add_executor_job(read_applied, Path(hass.config.config_dir))
@@ -180,17 +194,26 @@ async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> 
                 "errors": "\n".join(f"- {error}" for error in result.errors),
             },
         )
+    # A file or a part of one that cannot be read starts from its first-start value, reported
+    # (``stored.py``).
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    stored = await store.async_load() or {}
+    stored = await async_load(hass, DOMAIN, store) or {}
     # The counters hand Home Assistant a snapshot of plain strings (``Counters.to_json``), so it
     # is encoded and written away from the event loop.
     weights: Store[dict[str, Any]] = Store(
         hass, WEIGHTS_STORAGE_VERSION, WEIGHTS_STORAGE_KEY, serialize_in_event_loop=False
     )
-    counted = await weights.async_load()
+    counted = await async_load(hass, DOMAIN, weights)
     runtime = CostsRuntime(hass, entry, store, stored, result.config)
     runtime.weights_store = weights
-    runtime.counters = Counters.from_json(counted)
+    runtime.counters = read_part(
+        hass,
+        DOMAIN,
+        WEIGHTS_STORAGE_KEY,
+        "the counters",
+        lambda: Counters.from_json(counted),
+        Counters,
+    )
     runtime.cooling = await CoolingCosts.async_load(hass, runtime)
     runtime.cooling.compute()
     runtime.remove_stale_entities()
@@ -213,16 +236,21 @@ class CostsRuntime:
         self.entry = entry
         self.store = store
         self.config = config
-        self.ledger = Ledger.from_json(stored.get("ledger"))
-        memory = stored.get("memory") or {}
-        self.memory = Memory(
-            sent=dict(memory.get("sent", {})),
-            postponed=dict(memory.get("postponed", {})),
-            refused=dict(memory.get("refused", {})),
-            shown=list(memory.get("shown", [])),
-            shown_month=memory.get("shown_month"),
-            references=list(memory.get("references", [])),
-            weeks=list(memory.get("weeks", [None, None])),
+        self.ledger = read_part(
+            hass,
+            DOMAIN,
+            STORAGE_KEY,
+            "the readings",
+            lambda: Ledger.from_json(stored.get("ledger")),
+            lambda: Ledger.from_json(None),
+        )
+        self.memory = read_part(
+            hass,
+            DOMAIN,
+            STORAGE_KEY,
+            "the reminders",
+            lambda: _memory(stored.get("memory") or {}),
+            Memory,
         )
         self.report: report.Report | None = None
         self.form_radiator: str | None = config.radiators[0].id if config else None

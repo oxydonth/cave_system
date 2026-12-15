@@ -22,6 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN
 from .runtime import CostsConfigEntry, async_create_runtime
 from .services import async_setup_services
+from .stored import release
 
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
@@ -49,6 +50,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: CostsConfigEntry) -> bool:
     """Load the applied file and the stored readings."""
     runtime = await async_create_runtime(hass, entry)
+    # Every stored part is read: a part found unreadable later is copied from the file as it is.
+    release(hass, DOMAIN)
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     runtime.async_start()

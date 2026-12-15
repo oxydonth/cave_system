@@ -152,6 +152,10 @@
     "refused_kind": {
       "title": "{entity} kann nicht sagen, dass ein Telefon zu Hause ist",
       "description": "{reason}. Ohne Lichtschranke gelten als Telefon zu Hause und als Ankunft nur ein Device Tracker, dessen Quelle der Router ist (der Tracker der FRITZ!Box für das Telefon), oder der Helfer für die WLAN-Verbindung der Telefon-App. Bis das in cave/garage.yaml korrigiert ist, gilt {entity} als nicht zu Hause."
+    },
+    "stored_state_unreadable": {
+      "title": "Ein Teil des gespeicherten Zustands war nicht lesbar",
+      "description": "Cave Garage konnte diese Teile dessen, was es über einen Neustart hinweg im Verzeichnis .storage von Home Assistant aufbewahrt, nicht lesen und hat jeden davon neu begonnen, wie beim ersten Start, außer dem Zustand des Tors (cave_garage.state): der steht als Problem des Tors, bis jemand nach dem Tor gesehen und es gelöscht hat; alles andere läuft wie gewohnt:\n\n{parts}\n\nDas Protokoll enthält die Einzelheiten. Jede Datei bleibt unverändert erhalten, daneben unter dem Namen hinter ihrem Teil, und in den Sicherungen der Nächte davor; die Betriebsanleitung (docs/operations.md, \"A part of the stored state could not be read\") beschreibt, wie man eine Kopie zurückholt. Diese Meldung verschwindet beim nächsten Start von Home Assistant, der alles lesen kann."
     }
   },
   "services": {

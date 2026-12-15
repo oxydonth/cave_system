@@ -53,6 +53,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, STORAGE_SAVE_DELAY_SECONDS
 from .links import Figures, LinkLog, combined
+from .stored import async_load
 
 if TYPE_CHECKING:
     from .runtime import HeatingRuntime, RoomRuntime
@@ -78,17 +79,8 @@ def _available(state: State | None) -> bool:
 async def async_get_link_watch(hass: HomeAssistant) -> LinkWatch:
     """A watch with the losses kept from before; a file it cannot read is taken as none."""
     store: Store[dict[str, Any]] = Store(hass, LINKS_STORAGE_VERSION, LINKS_STORAGE_KEY)
-    try:
-        stored = await store.async_load()
-    except Exception:  # Whatever the file holds, the integration must start.
-        _LOGGER.warning(
-            "%s cannot read %s and starts counting link losses anew",
-            DOMAIN,
-            store.path,
-            exc_info=True,
-        )
-        stored = None
-    return LinkWatch(hass, store, stored)
+    # A file that cannot be read means no losses, reported (``stored.py``).
+    return LinkWatch(hass, store, await async_load(hass, DOMAIN, store))
 
 
 class LinkWatch:

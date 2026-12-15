@@ -27,6 +27,14 @@ the applied copy `cave/.applied/costs.yaml` in Home Assistant's configuration di
   naming every problem. Its ID, `applied_file_invalid`, is a contract (concept section 4.5,
   "Healthy"): while it is open, `cave` counts the stack as not healthy.
 
+A stored file it cannot read (`.storage/cave_costs.readings`, `.storage/cave_costs.weights`,
+`.storage/cave_costs.cooling`), or a part of one (the readings, the reminders), starts from its
+first-start value: no readings, nothing remembered, nothing counted. It is logged and reported once
+by the repair notice `stored_state_unreadable`, which names it and leaves the stack healthy. The
+file, with its typed-in readings, is kept unchanged beside it as `<file>.unreadable-<UTC time>` (at most
+three per file), named in the notice, and is in the backups (concept section 11, "Stored
+state the code cannot read"; how to bring a copy back: [docs/operations.md](../../docs/operations.md#a-part-of-the-stored-state-could-not-be-read)).
+
 The edited file is `cave/costs.yaml`, next to `cave/heating.yaml`. `./cave apply` validates it
 completely against the `heating.yaml` and the `cooling.yaml` it applies at the same time (or no
 cooling, without `cave/cooling.yaml`), and stores the applied copies only when all are valid; without `cave/costs.yaml` it removes the applied copy, so the

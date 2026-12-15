@@ -27,6 +27,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.cave_garage import storage
+from custom_components.cave_garage import stored as garage_stored
 from custom_components.cave_garage.const import DOMAIN
 from tests.cave_garage.fakes import (
     BASE,
@@ -39,6 +40,7 @@ from tests.cave_garage.fakes import (
     Garage,
 )
 from tests.refusals import refused
+from tests.stored_copies import copies, without_copies
 
 COVER = "cover.cave_garage_door"
 SWITCH = "switch.cave_garage_arrival_opening"
@@ -622,6 +624,72 @@ async def test_a_damaged_state_file_is_a_standing_problem(
         await garage.open()
     assert caught.value.translation_key == "refused_problem"
     assert garage.relay.on_commands == 0
+
+
+def reported_parts(hass: HomeAssistant) -> str | None:
+    """The parts the repair notice ``stored_state_unreadable`` names, or ``None``."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
+    return (
+        None if issue is None else without_copies((issue.translation_placeholders or {})["parts"])
+    )
+
+
+def of_version(garage: Garage, key: str, version: int, data: Any) -> None:
+    document = {"version": version, "minor_version": 1, "key": key, "data": data}
+    garage.storage_file(key).write_text(json.dumps(document), encoding="utf-8")
+
+
+async def test_a_state_file_of_another_version_is_a_standing_problem_and_reported(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    """Issue #166: what another release meant by its file is not known, so the door does what
+    it does for a damaged file (G2), and the file is reported like every other part."""
+    of_version(garage, "cave_garage.state", 2, {"problem": []})
+    original = garage.storage_file("cave_garage.state").read_bytes()
+    await garage.async_start(BASE)
+    assert state(hass, PROBLEM) == "on"
+    with pytest.raises(ServiceValidationError):
+        await garage.open()
+    assert garage.relay.on_commands == 0
+    assert reported_parts(hass) == (
+        "- cave_garage.state, which stands as the door's problem (damaged, or of another version)"
+    )
+    [kept] = copies(hass.config.config_dir, "cave_garage.state")
+    assert kept.read_bytes() == original
+
+
+async def test_the_doors_copy_is_written_before_the_door_starts(
+    hass: HomeAssistant, garage: Garage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The set-up waits for the copy: the door, whose writes go to the same file, starts only
+    after it (the copy is taken from the disk, there are no bytes read before)."""
+    of_version(garage, "cave_garage.state", 2, {"problem": []})
+    original = garage.storage_file("cave_garage.state").read_bytes()
+    seen: list[Any] = []
+    keep = garage_stored._keep
+
+    def slow_keep(*args: Any) -> None:
+        time.sleep(0.3)
+        entries = hass.config_entries.async_entries(DOMAIN)
+        seen.append(getattr(entries[0], "runtime_data", None) if entries else None)
+        keep(*args)
+
+    monkeypatch.setattr(garage_stored, "_keep", slow_keep)
+    await garage.async_start(BASE)
+    assert seen == [None], "the door had not started when the copy was written"
+    [kept] = copies(hass.config.config_dir, "cave_garage.state")
+    assert kept.read_bytes() == original
+
+
+async def test_a_switch_file_of_another_version_is_off_and_reported(
+    hass: HomeAssistant, garage: Garage
+) -> None:
+    garage.store("cave_garage.state", {"problem": []})
+    of_version(garage, "cave_garage.arrival_opening", 2, {"on": True})
+    await garage.async_start(WITH_ARRIVAL)
+    assert state(hass, SWITCH) == "off"
+    assert state(hass, PROBLEM) == "off"
+    assert reported_parts(hass) == "- cave_garage.arrival_opening (damaged, or of another version)"
 
 
 async def test_a_problem_is_stored_before_it_is_notified_and_a_failing_script_is_survived(

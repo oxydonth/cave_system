@@ -511,6 +511,10 @@
     "missing_calendar": {
       "title": "Holiday calendar {entity} does not exist",
       "description": "heating.yaml names {entity} as the holiday calendar, but Home Assistant has no such entity. Holidays already read from it stay in effect, and the holiday set on the dashboard works as before; new or changed events are not seen. Add the calendar, or correct cave/heating.yaml and run ./cave apply."
+    },
+    "stored_state_unreadable": {
+      "title": "A part of the stored state could not be read",
+      "description": "Cave Heating could not read these parts of what it keeps across a restart in Home Assistant's .storage directory, and started each of them anew, as at its first start; everything else runs as usual:\n\n{parts}\n\nThe log has the details. Each file is kept as it was, beside it under the name given after its part, and in the backups of the nights before; the operations guide (docs/operations.md, \"A part of the stored state could not be read\") says how to bring a copy back. This message goes away at the next start of Home Assistant that reads everything."
     }
   },
   "services": {
