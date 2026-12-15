@@ -460,6 +460,42 @@ async def test_a_restart_during_a_dial_override_keeps_it_at_zero(
     assert attributes(home)["sensor_correction_state"] == "hand"
 
 
+async def test_a_dial_override_cut_at_a_restart_keeps_it_at_zero_until_its_new_end(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Issue #188 and the review of #190: an override turned at the dial, stored by a clock
+    three days ahead, is cut to end ``override_max`` (6 hours) from the restart; the correction
+    stays at zero and gives way to it until that end (concept section 5.13)."""
+    trv = await begin(home, freezer)
+    await steps(home, freezer, 3)
+    trv.turn_dial(22.0)
+    await home.advance(freezer, MIN)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    room = hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]
+    ahead = (home.now() + timedelta(days=3)).isoformat()
+    assert room["hand"]["until"] == room["sensor_correction"]["hand_until"]
+    room["hand"]["until"] = room["sensor_correction"]["hand_until"] = ahead
+    sent = len(trv.commands)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    end = home.now() + timedelta(hours=6)
+    await home.advance(freezer, MIN)
+    living_room = home.runtime().rooms["living_room"]
+    assert living_room.state.hand is not None
+    assert living_room.state.hand.until == end, "the override is cut, not dropped"
+    assert living_room.correction is not None
+    assert living_room.correction.hand_until == end
+    assert attributes(home)["sensor_correction_state"] == "hand"
+    await steps(home, freezer, 2)
+    assert len(trv.commands) == sent, "nothing sent: the dial's target stays"
+    assert trv.target_temperature == 22.0
+    assert attributes(home)["sensor_correction"] == 0.0
+    assert attributes(home)["sensor_correction_state"] == "hand"
+
+
 async def test_a_temperature_set_in_the_app_after_a_turned_dial_starts_it_again(
     hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
 ) -> None:

@@ -655,7 +655,8 @@ Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
   of each opening is shown again in the UI, without a push. A reminder that fell due while Home
   Assistant was stopped goes out once at the start, if the window is open and W5 lets it through.
   A kept start of an opening more than a minute ahead (stored by a clock that was ahead) counts
-  as the start, and a next reminder due further ahead than the longest of `delay`,
+  as the start, as an opening begun then ("since at least", its first reminder `delay` after it
+  if none was sent), and a next reminder due further ahead than the longest of `delay`,
   `repeat_every` and the 15 minutes of "Remind me in 15 min", and a minute, is due at that bound;
   either is logged as a warning.
 - **It changes nothing** (W11): no command to a thermostat, no change of a room, mode or
@@ -1045,7 +1046,8 @@ starts either way, and a part of the pre-heat that fails leaves the room on its 
 log names it). Holds of thermostats are not kept. A kept moment that lies further ahead than the
 longest time that could have produced it, and a minute, was stored by a clock that was ahead
 (or under an `override_max` lowered since), with a warning in the log: an override that ends more
-than the room's `override_max` ahead is cut to end `override_max` from the start; a boost that
+than the room's `override_max` ahead is cut to end `override_max` from the start (a sensor
+correction that gave way to it keeps giving way until then); a boost that
 ends further ahead than its own duration began ahead, so it runs its duration from the start (a
 boost keeps when it began; one kept by an earlier release, without it, stays as it was); "nobody
 home since" in the future counts from the start; and a week last summarised that has not begun is

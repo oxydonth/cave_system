@@ -754,6 +754,14 @@ class HeatingRuntime:
                 room.schedule.last = room.state.hand.schedule
         if room_config.sensor_correction:
             room.correction = self._correction(room_config, previous)
+            hand = room.state.hand
+            if previous is None and isinstance(hand, Override):
+                # An override cut at the restore keeps the correction giving way until its new
+                # end (issue #188, concept section 5.13).
+                stored = self._stored_rooms.get(room_config.id)
+                kept = stored.get("hand") if isinstance(stored, Mapping) else None
+                until = kept.get("until") if isinstance(kept, Mapping) else None
+                room.correction.follow_cut(_datetime(until), hand.until)
         for trv in room_config.trvs:
             if trv.external_temperature:
                 old_feed = previous.feeds.get(trv.entity) if previous else None

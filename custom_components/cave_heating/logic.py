@@ -736,7 +736,7 @@ def hand_from_dict(
                 waiting_for_home=bool(data.get("waiting_for_home", False)),
                 schedule=schedule if isinstance(schedule := data.get("schedule"), bool) else None,
             )
-    except KeyError, TypeError, ValueError:
+    except KeyError, TypeError, ValueError, OverflowError:
         return None
     return None
 

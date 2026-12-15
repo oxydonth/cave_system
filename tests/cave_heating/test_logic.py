@@ -10,6 +10,7 @@ import itertools
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -426,6 +427,23 @@ def test_a_restored_boost_that_ends_before_it_began_is_dropped() -> None:
         "until": (T0 + 2 * HOUR).isoformat(),
     }
     assert hand_from_dict(stored, T0, OVERRIDE_MAX) is None
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"since": "0001-01-01T00:00:00+00:00", "until": "9999-12-31T00:00:00+00:00"},
+        {"since": None, "until": "9999-12-31T00:00:00+00:00", "temperature": 10**400},
+    ],
+    ids=["a duration beyond the calendar", "a temperature beyond a float"],
+)
+def test_a_boost_from_a_damaged_file_that_overflows_is_dropped_alone(
+    stored: dict[str, Any],
+) -> None:
+    """Review of #190: arithmetic on absurd stored values raises ``OverflowError``, which is
+    caught with the other errors of a damaged file: the boost is dropped, not the room."""
+    data = {"kind": "boost", "temperature": BOOST_T} | stored
+    assert hand_from_dict(data, T0, OVERRIDE_MAX) is None
 
 
 def test_a_boost_stored_without_its_start_is_kept_as_before() -> None:

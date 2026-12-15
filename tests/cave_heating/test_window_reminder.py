@@ -829,7 +829,10 @@ def test_a_restored_start_ahead_of_now_counts_as_now(
     home = Home(Room("bathroom", "Bad", windows=(BAD,), window_detection=(DETECTED,)))
     now = home.now
     home.reminder.restore(_kept_opening(now + ahead, now + 10 * MIN), now)
-    assert home.reminder.openings["bathroom"].start == (now + ahead if kept else now)
+    opening = home.reminder.openings["bathroom"]
+    assert opening.start == (now + ahead if kept else now)
+    assert opening.at_start is not kept, "a start counted as now: its real start is not known"
+    assert opening.due == now + 10 * MIN
     assert ("room bathroom: the start of the open window" in caplog.text) is not kept
     detection = detection_home()
     detection.reminder.restore(
@@ -873,16 +876,33 @@ def test_a_restored_reminder_due_beyond_the_longest_wait_is_due_at_it(
     assert ("room bathroom: the next window-open reminder" in caplog.text) is not kept
 
 
-def test_an_opening_stored_days_ahead_reminds_at_the_longest_wait_from_the_start() -> None:
-    """Without the bound, the reminders of a window open now were held back by three days."""
+def test_an_opening_stored_days_ahead_reminds_at_the_delay_from_the_start() -> None:
+    """Without the bound, the reminders of a window open now were held back by three days. Its
+    start counts as the start of Home Assistant, which its real start lies before: the first
+    reminder comes ``delay`` after it (W2) and says "since at least" (W9)."""
     home = Home()
     ahead = home.now + AHEAD
     home.restart(timedelta(0), {BAD: "on"}, kept=_kept_opening(ahead, ahead + 20 * MIN))
+    assert home.reminder.openings["bathroom"].at_start
     home.to(200)
-    assert home.minutes() == [30, 60, 90]
-    assert home.pushed()[0][1].startswith(
-        "Bad: a window has been open for 30 minutes, since 07:12,"
+    assert home.minutes() == [20, 50, 80]
+    assert home.pushed()[0][1] == (
+        "Bad: a window has been open since at least 07:12, when Home Assistant started, and it "
+        "is 3 °C outside. Close it once the room is aired."
     )
+
+
+@pytest.mark.parametrize("sent", [1, 2])
+def test_an_opening_stored_days_ahead_after_a_reminder_keeps_its_count(sent: int) -> None:
+    """Once a reminder was sent, the next is due ``repeat_every`` after one, so it is due at the
+    longest wait from the start (30 minutes), and the count goes on."""
+    home = Home()
+    ahead = home.now + AHEAD
+    kept = _kept_opening(ahead, ahead + 30 * MIN)
+    kept["openings"]["bathroom"]["sent"] = sent
+    home.restart(timedelta(0), {BAD: "on"}, kept=kept)
+    home.to(200)
+    assert home.minutes() == [30, 60][: 3 - sent]
 
 
 def test_a_detected_opening_stored_days_ahead_reminds_at_the_delay_from_the_start() -> None:

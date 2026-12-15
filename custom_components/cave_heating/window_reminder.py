@@ -315,7 +315,9 @@ class WindowReminder:
         stopping the heating. A moment stored by a clock that was ahead does not hold a reminder
         back (issue #188): an opening's or a detected opening's start ahead of ``now`` counts as
         now (``restored_start``), and the next reminder's time, further ahead than the longest
-        wait that can set it (``longest_wait``), is due at that bound (``restored_end``).
+        wait that can set it (``longest_wait``), is due at that bound (``restored_end``). An
+        opening whose start counts as now is one begun at a start (``at_start``), and without a
+        reminder sent yet it has its first ``delay`` after now.
         """
         if not isinstance(data, Mapping):
             return
@@ -345,12 +347,19 @@ class WindowReminder:
                 continue
             text = raw.get("text")
             name = f"room {room_id}"
+            begun = restored_start(start, now, f"{name}: the start of the open window")
+            # A start counted as now: the real start is not known and lies before the start of
+            # Home Assistant (W9's "since at least"), and an opening without a reminder yet has
+            # its first one ``delay`` after it (W2, issue #188).
+            counted = begun != start
+            if counted and sent == 0:
+                due = min(due, now + self.config.delay)
             self.openings[room_id] = Opening(
-                start=restored_start(start, now, f"{name}: the start of the open window"),
+                start=begun,
                 due=restored_end(
                     due, now, self.longest_wait(), f"{name}: the next window-open reminder"
                 ),
-                at_start=raw.get("at_start") is True,
+                at_start=counted or raw.get("at_start") is True,
                 sent=sent,
                 text=text if isinstance(text, str) else None,
                 snoozed=raw.get("snoozed") is True,
