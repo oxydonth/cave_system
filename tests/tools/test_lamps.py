@@ -238,7 +238,7 @@ def test_the_validator_says_valid_with_exit_status_0(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == (
         f"{HOME / 'lamps.yaml'} is valid: version 1, 4 lamps (living_room_lamp, "
-        "winter_garden_lamp, guest_room_lamp, night_light), 2 switched off when the home is "
+        "winter_garden_lamp, bedroom_lamp, night_light), 3 switched off when the home is "
         "away.\n"
     )
 
@@ -590,7 +590,7 @@ def test_every_lamp_has_a_tile_after_the_flat_at_a_glance() -> None:
     assert lamp_tiles(overview) == [
         "switch.living_room_lamp",
         "light.winter_garden_lamp",
-        "switch.guest_room_lamp",
+        "switch.bedroom_lamp",
         "switch.night_light",
     ]
     tile = next(card for card in overview if card.get("entity") == "switch.living_room_lamp")
@@ -609,7 +609,7 @@ def test_a_lamp_is_on_the_page_of_the_room_it_names_and_on_no_other() -> None:
         ]
 
     assert on("room-living_room") == ["switch.living_room_lamp", "switch.night_light"]
-    assert on("room-guest_room") == ["switch.guest_room_lamp"]
+    assert on("room-bedroom") == ["switch.bedroom_lamp"]
 
 
 def test_without_lamps_the_dashboard_has_no_lamp() -> None:

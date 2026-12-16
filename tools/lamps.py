@@ -63,6 +63,9 @@ HOLIDAY_BEFORE: Final = ("off", "planned", "warmup")
 of them to ``holiday`` is the holiday taking effect. A change from ``unavailable`` or ``unknown``,
 or the sensor's first state, is none of them."""
 
+MADE: Final = "Made from cave/lamps.yaml."
+"""How each automation says where it comes from (concept section 18.3, rule B3): read-only in
+Home Assistant, it is changed in that file and ``./cave apply``."""
 OFF_WHEN_AWAY_ID: Final = "cave_lamps_off_when_away"
 BACK_WHILE_AWAY_ID: Final = "cave_lamps_off_when_back_while_away"
 AUTOMATIONS_FILE: Final = "lamps.yaml"
@@ -480,12 +483,7 @@ def automations(lamps: Lamps) -> list[dict[str, Any]]:
     off_when_away: dict[str, Any] = {
         "id": OFF_WHEN_AWAY_ID,
         "alias": "Cave: lamps off when the home becomes away",
-        "description": (
-            "Rule B3 of concept section 18.3, generated from the applied cave/lamps.yaml. Each "
-            "time the home becomes away, every lamp that is on is switched off once; a lamp whose "
-            "plug is unavailable is not switched. Read-only: edit cave/lamps.yaml and run "
-            "./cave apply."
-        ),
+        "description": f"B3: every lamp that is on goes off when the home becomes away. {MADE}",
         # A second change to away while the first is switching the lamps off adds nothing.
         "mode": "single",
         "max_exceeded": "silent",
@@ -502,13 +500,7 @@ def automations(lamps: Lamps) -> list[dict[str, Any]]:
     back: dict[str, Any] = {
         "id": BACK_WHILE_AWAY_ID,
         "alias": "Cave: a lamp that comes back on while the home is away goes off",
-        "description": (
-            "Rule B3 of concept section 18.3, generated from the applied cave/lamps.yaml. A lamp "
-            "whose plug comes back from unavailable and is on while the home is away (its power "
-            "returned with restore last, it was unavailable when the home became away, or its "
-            "plug dropped and came back) is switched off. Read-only: edit cave/lamps.yaml and run "
-            "./cave apply."
-        ),
+        "description": f"B3: a lamp back from unavailable and on while away goes off. {MADE}",
         "mode": "queued",
         "triggers": [
             {

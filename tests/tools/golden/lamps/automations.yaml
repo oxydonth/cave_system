@@ -2,7 +2,7 @@
 # by `./cave apply` and `cave update`. Do not edit: the next regeneration overwrites it.
 - id: cave_lamps_off_when_away
   alias: 'Cave: lamps off when the home becomes away'
-  description: 'Rule B3 of concept section 18.3, generated from the applied cave/lamps.yaml. Each time the home becomes away, every lamp that is on is switched off once; a lamp whose plug is unavailable is not switched. Read-only: edit cave/lamps.yaml and run ./cave apply.'
+  description: 'B3: every lamp that is on goes off when the home becomes away. Made from cave/lamps.yaml.'
   mode: single
   max_exceeded: silent
   triggers:
@@ -18,14 +18,6 @@
     - auto
     - 'off'
     to: away
-  - trigger: state
-    id: holiday
-    entity_id: sensor.cave_holiday
-    from:
-    - 'off'
-    - planned
-    - warmup
-    to: holiday
   actions:
   - alias: 'Living room lamp: off if it is on, not while its plug is unavailable'
     if:
@@ -47,9 +39,19 @@
       target:
         entity_id: light.winter_garden_lamp
       continue_on_error: true
+  - alias: 'Bedroom lamp: off if it is on, not while its plug is unavailable'
+    if:
+    - condition: state
+      entity_id: switch.bedroom_lamp
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.bedroom_lamp
+      continue_on_error: true
 - id: cave_lamps_off_when_back_while_away
   alias: 'Cave: a lamp that comes back on while the home is away goes off'
-  description: 'Rule B3 of concept section 18.3, generated from the applied cave/lamps.yaml. A lamp whose plug comes back from unavailable and is on while the home is away (its power returned with restore last, it was unavailable when the home became away, or its plug dropped and came back) is switched off. Read-only: edit cave/lamps.yaml and run ./cave apply.'
+  description: 'B3: a lamp back from unavailable and on while away goes off. Made from cave/lamps.yaml.'
   mode: queued
   triggers:
   - trigger: state
@@ -62,6 +64,11 @@
     entity_id: light.winter_garden_lamp
     from: unavailable
     to: 'on'
+  - trigger: state
+    id: bedroom_lamp
+    entity_id: switch.bedroom_lamp
+    from: unavailable
+    to: 'on'
   conditions:
   - condition: or
     conditions:
@@ -71,9 +78,6 @@
     - condition: state
       entity_id: select.cave_home_mode
       state: away
-    - condition: state
-      entity_id: sensor.cave_holiday
-      state: holiday
   actions:
   - choose:
     - alias: Living room lamp
@@ -93,4 +97,13 @@
       - action: light.turn_off
         target:
           entity_id: light.winter_garden_lamp
+        continue_on_error: true
+    - alias: Bedroom lamp
+      conditions:
+      - condition: trigger
+        id: bedroom_lamp
+      sequence:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.bedroom_lamp
         continue_on_error: true

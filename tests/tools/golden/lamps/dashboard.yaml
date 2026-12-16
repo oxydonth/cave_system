@@ -13,7 +13,7 @@ views:
       content: |
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Living room"],
-          ["binary_sensor.cave_guest_room_problem", "Guest room"],
+          ["binary_sensor.cave_bedroom_problem", "Bedroom"],
         ] -%}
         {% set ns = namespace(lines=[]) -%}
         {% for entity, name in rooms -%}
@@ -53,7 +53,7 @@ views:
         {%- endif %}
       entity_id:
       - binary_sensor.cave_living_room_problem
-      - binary_sensor.cave_guest_room_problem
+      - binary_sensor.cave_bedroom_problem
       - sensor.cave_attention_battery
       - sensor.cave_attention_unavailable
       - automation.cave_notify_about_what_needs_attention
@@ -68,7 +68,7 @@ views:
           entity: binary_sensor.cave_living_room_problem
           state_not: 'off'
         - condition: state
-          entity: binary_sensor.cave_guest_room_problem
+          entity: binary_sensor.cave_bedroom_problem
           state_not: 'off'
         - condition: numeric_state
           entity: sensor.cave_attention_battery
@@ -85,15 +85,15 @@ views:
       entities:
       - entity: sensor.cave_living_room_temperature
         name: Living room
-      - entity: sensor.cave_guest_room_temperature
-        name: Guest room
+      - entity: sensor.cave_bedroom_temperature
+        name: Bedroom
       - entity: sensor.cellar_temperature
         name: Cellar
     - type: history-graph
       hours_to_show: 24
       entities:
       - sensor.cave_living_room_temperature
-      - sensor.cave_guest_room_temperature
+      - sensor.cave_bedroom_temperature
       - sensor.cellar_temperature
     - type: heading
       heading: Lamps
@@ -123,8 +123,8 @@ views:
       double_tap_action:
         action: none
     - type: tile
-      entity: switch.guest_room_lamp
-      name: Guest room lamp
+      entity: switch.bedroom_lamp
+      name: Bedroom lamp
       icon: mdi:lamp
       tap_action:
         action: toggle
@@ -166,15 +166,15 @@ views:
       grid_options:
         columns: full
     - type: tile
-      entity: climate.cave_guest_room
-      name: Guest room
+      entity: climate.cave_bedroom
+      name: Bedroom
       state_content:
       - current_temperature
       - reason
       - temperature
       tap_action:
         action: navigate
-        navigation_path: /cave-heating/room-guest_room
+        navigation_path: /cave-heating/room-bedroom
       icon_tap_action:
         action: more-info
       hold_action:
@@ -204,7 +204,7 @@ views:
         data:
           option: away
         confirmation:
-          text: Set the home to away? Every room but Guest room heats to the away temperature until you choose Back home; Guest room keeps its schedule.
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
       icon_tap_action:
         action: perform-action
         perform_action: select.select_option
@@ -213,7 +213,7 @@ views:
         data:
           option: away
         confirmation:
-          text: Set the home to away? Every room but Guest room heats to the away temperature until you choose Back home; Guest room keeps its schedule.
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
       hold_action:
         action: none
       visibility:
@@ -277,78 +277,6 @@ views:
       show_header_toggle: false
       entities:
       - person.someone
-    - type: heading
-      heading: Holiday
-      icon: mdi:bag-suitcase
-    - type: tile
-      entity: sensor.cave_holiday
-      name:
-        type: entity
-    - type: markdown
-      content: |
-        {% set s = 'sensor.cave_holiday' -%}
-        {% set phase = states(s) -%}
-        {% macro at(name) -%}
-        {% set t = as_datetime(state_attr(s, name), none) -%}
-        {% if t %}{% set t = t | as_local %}{{ t.strftime('%H:%M') }} on {{ t.day }} {{ t.strftime('%B')
-        }}{% else %}an unknown time{% endif -%}
-        {% endmacro -%}
-        {% set ns = namespace(lines=[]) -%}
-        {% if phase == 'off' -%}
-        {% set ns.lines = ['No holiday is set or planned.'] -%}
-        {% elif phase in ['planned', 'holiday', 'warmup'] -%}
-        {% if phase == 'planned' -%}
-        {% set ns.lines = ['**Planned** from ' ~ at('start') ~ ' to ' ~ at('end') ~ '.'] -%}
-        {% elif phase == 'holiday' -%}
-        {% set ns.lines = ['**On holiday** until ' ~ at('end') ~ '.'] -%}
-        {% else -%}
-        {% set ns.lines = ['**Warming up for the return** until someone is home, at the latest until ' ~ at('warmup_until') ~ '.'] -%}
-        {% endif -%}
-        {% if phase != 'warmup' -%}
-        {% if state_attr(s, 'warmup_from') -%}
-        {% set ns.lines = ns.lines + ['The warm-up for the return begins at ' ~ at('warmup_from') ~ '.'] -%}
-        {% else -%}
-        {% set ns.lines = ns.lines + ['No warm-up: the holiday temperature holds until the end.'] -%}
-        {% endif -%}
-        {% endif -%}
-        {% if state_attr(s, 'source') == 'calendar' -%}
-        {% set ns.lines = ns.lines + ['From the calendar.'] -%}
-        {% else -%}
-        {% set ns.lines = ns.lines + ['Set on this dashboard.'] -%}
-        {% endif -%}
-        {% else -%}
-        {% set ns.lines = ['The holiday is not available.'] -%}
-        {% endif -%}
-        {{ ns.lines | join('\n\n') }}
-      entity_id:
-      - sensor.cave_holiday
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: switch.cave_holiday
-        name:
-          type: entity
-      - entity: datetime.cave_holiday_start
-        name:
-          type: entity
-      - entity: datetime.cave_holiday_end
-        name:
-          type: entity
-      - entity: number.cave_holiday_temperature
-        name:
-          type: entity
-      - entity: switch.cave_holiday_warmup
-        name:
-          type: entity
-      - entity: number.cave_holiday_warmup_lead
-        name:
-          type: entity
-      - entity: number.cave_holiday_warmup_temperature
-        name:
-          type: entity
-      - entity: button.cave_end_holiday
-        name:
-          type: entity
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
@@ -420,7 +348,7 @@ views:
       content: |
         {% set rooms = [
           ["binary_sensor.cave_living_room_problem", "Living room"],
-          ["binary_sensor.cave_guest_room_problem", "Guest room"],
+          ["binary_sensor.cave_bedroom_problem", "Bedroom"],
         ] -%}
         {% set ns = namespace(shown=0) -%}
         {% for entity, name in rooms -%}
@@ -445,7 +373,7 @@ views:
         {% endif -%}
       entity_id:
       - binary_sensor.cave_living_room_problem
-      - binary_sensor.cave_guest_room_problem
+      - binary_sensor.cave_bedroom_problem
   - type: grid
     cards:
     - type: heading
@@ -455,8 +383,8 @@ views:
       entities:
       - entity: sensor.cave_living_room_link_losses
         name: Living room
-      - entity: sensor.cave_guest_room_link_losses
-        name: Guest room
+      - entity: sensor.cave_bedroom_link_losses
+        name: Bedroom
 - title: Living room
   path: room-living_room
   subview: true
@@ -585,8 +513,8 @@ views:
             action: none
           double_tap_action:
             action: none
-- title: Guest room
-  path: room-guest_room
+- title: Bedroom
+  path: room-bedroom
   subview: true
   back_path: /cave-heating/rooms
   type: sections
@@ -594,14 +522,14 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Guest room
+      heading: Bedroom
       icon: mdi:radiator
       badges:
       - type: entity
-        entity: binary_sensor.cave_guest_room_problem
+        entity: binary_sensor.cave_bedroom_problem
         show_state: true
     - type: thermostat
-      entity: climate.cave_guest_room
+      entity: climate.cave_bedroom
       features:
       - type: climate-hvac-modes
         style: icons
@@ -610,30 +538,30 @@ views:
     - type: entities
       show_header_toggle: false
       entities:
-      - entity: sensor.cave_guest_room_reason
+      - entity: sensor.cave_bedroom_reason
         name:
           type: entity
-      - entity: number.cave_guest_room_comfort_temperature
+      - entity: number.cave_bedroom_comfort_temperature
         name:
           type: entity
-      - entity: number.cave_guest_room_eco_temperature
+      - entity: number.cave_bedroom_eco_temperature
         name:
           type: entity
-      - entity: button.cave_guest_room_resume_schedule
+      - entity: button.cave_bedroom_resume_schedule
         name:
           type: entity
     - type: history-graph
       hours_to_show: 24
       entities:
-      - climate.cave_guest_room
+      - climate.cave_bedroom
   - type: grid
     cards:
     - type: heading
       heading: Lamps
       icon: mdi:lamp
     - type: tile
-      entity: switch.guest_room_lamp
-      name: Guest room lamp
+      entity: switch.bedroom_lamp
+      name: Bedroom lamp
       icon: mdi:lamp
       tap_action:
         action: toggle
@@ -653,7 +581,7 @@ views:
       entities:
       - type: buttons
         entities:
-        - entity: climate.cave_guest_room
+        - entity: climate.cave_bedroom
           name: 30 min
           icon: mdi:fire
           show_name: true
@@ -662,14 +590,14 @@ views:
             action: perform-action
             perform_action: cave_heating.boost
             target:
-              entity_id: climate.cave_guest_room
+              entity_id: climate.cave_bedroom
             data:
               duration: 00:30:00
           hold_action:
             action: none
           double_tap_action:
             action: none
-        - entity: climate.cave_guest_room
+        - entity: climate.cave_bedroom
           name: 1 h
           icon: mdi:fire
           show_name: true
@@ -678,14 +606,14 @@ views:
             action: perform-action
             perform_action: cave_heating.boost
             target:
-              entity_id: climate.cave_guest_room
+              entity_id: climate.cave_bedroom
             data:
               duration: 01:00:00
           hold_action:
             action: none
           double_tap_action:
             action: none
-        - entity: climate.cave_guest_room
+        - entity: climate.cave_bedroom
           name: 2 h
           icon: mdi:fire
           show_name: true
@@ -694,7 +622,7 @@ views:
             action: perform-action
             perform_action: cave_heating.boost
             target:
-              entity_id: climate.cave_guest_room
+              entity_id: climate.cave_bedroom
             data:
               duration: 02:00:00
           hold_action:

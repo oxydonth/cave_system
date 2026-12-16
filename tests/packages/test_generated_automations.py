@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant import config as conf_util
 from homeassistant.components.automation.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from homeassistant import config as conf_util
 from tools import render_dashboard
 
 REPO = Path(__file__).resolve().parents[2]
@@ -51,7 +51,8 @@ def loaded_ids(hass: HomeAssistant) -> list[str]:
 async def test_a_home_without_lamps_has_no_directory_and_no_automation_from_it(
     hass: HomeAssistant,
 ) -> None:
-    assert not Path(hass.config.path("cave", ".automations")).exists()
+    directory = Path(hass.config.path("cave", ".automations"))
+    assert not await hass.async_add_executor_job(directory.exists)
     config = await configuration(hass)
 
     assert "automation cave" in config
@@ -63,7 +64,8 @@ async def test_a_home_without_lamps_has_no_directory_and_no_automation_from_it(
 
 async def test_an_empty_directory_gives_no_automation_either(hass: HomeAssistant) -> None:
     """What stays when the lamps are taken out."""
-    Path(hass.config.path("cave", ".automations")).mkdir(parents=True)
+    directory = Path(hass.config.path("cave", ".automations"))
+    await hass.async_add_executor_job(lambda: directory.mkdir(parents=True))
     config = await configuration(hass)
 
     assert await async_setup_component(hass, "automation", config)

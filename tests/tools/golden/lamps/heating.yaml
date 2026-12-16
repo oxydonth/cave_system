@@ -1,19 +1,17 @@
-# Lamps (concept section 18.4): presence and holiday configured, so that rule B3 has all three of
-# its triggers; a room that keeps its schedule while the home is away (follows_away: false), and
-# a room without a thermostat.
+# Lamps (concept section 18.4): with presence, so that rule B3 has its trigger by presence and
+# the home mode's (the holiday's is shown by tests/tools/test_lamps.py), and a room without a
+# thermostat, which a lamp may not name.
 version: 1
 presence: person.someone
-holiday: {}
 rooms:
   - id: living_room
     name: Living room
     trvs:
       - entity: climate.living_room_thermostat
-  - id: guest_room
-    name: Guest room
-    follows_away: false
+  - id: bedroom
+    name: Bedroom
     trvs:
-      - entity: climate.guest_room_thermostat
+      - entity: climate.bedroom_thermostat
 watched_rooms:
   - id: cellar
     name: Cellar
