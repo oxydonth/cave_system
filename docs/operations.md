@@ -157,6 +157,15 @@ proxy from the environment is used, and a redirect is not followed (it counts as
   `cave-watch.timer` and `cave-backup.timer` are installed and enabled together by the
   provisioning, so a server that runs the watch runs the nightly backup too: one switched off by
   hand makes no backups, and that is what this alert is for.
+* `cave watch`, also at every run that is not skipped, on Debian or Raspberry Pi OS run by systemd:
+  once, at once, when the server's **own operating-system updates are stuck**: a reboot that an
+  installed update asked for has been pending for more than three days, or `unattended-upgrades`
+  is not switched on, or has not finished a run for more than three days; and once each when that
+  is over. Both are counted from no earlier than the watch's first run with this release, or its
+  first after a break of more than six hours; [The server's own
+  updates](#the-servers-own-updates) says what is read and what to do. While the memory cannot be
+  written, the files' times alone decide, and an alert that is due goes out at every run, saying
+  so, with no all-clear.
 * `cave update`, `cave backup` and `cave restore`, at once, for each outcome whose message is a
   warning, in addition to the notification: an update rolled back (exit status 2) or left not
   healthy or not running (3); a backup that failed (also for a value in `.env` that cannot be
@@ -206,6 +215,10 @@ The title is `<server>: <what happened>`:
 | `healthy again` | `cave watch` | Nothing. |
 | `no backup for two nights` | `cave watch`, at once | `sudo -u cave ./cave status` shows the newest archive and its age (`Last backup`); `journalctl -u cave-backup.service` shows the nightly runs. Is the timer on (`systemctl status cave-backup.timer`; `sudo /opt/cave/scripts/provision-host.sh` enables it again)? Is the disk full? Can the service user read `CAVE_BACKUP_DIR`? Then `sudo ./cave backup` by hand. |
 | `a backup was made again` | `cave watch` | Nothing. |
+| `a reboot is pending for 3 days` | `cave watch`, at once | `sudo -u cave ./cave status` names the packages in its line `OS updates`; `sudo reboot` when it suits. See [The server's own updates](#the-servers-own-updates). |
+| `OS updates are not switched on` | `cave watch`, at once | `sudo /opt/cave/scripts/provision-host.sh` switches them on. |
+| `no OS updates for 3 days` | `cave watch`, at once | `journalctl -u apt-daily-upgrade.service` and `/var/log/unattended-upgrades/` say why; see [The server's own updates](#the-servers-own-updates). |
+| `the pending reboot was made`, `OS updates run again` | `cave watch` | Nothing. |
 | `update rolled back` | `cave update` | As for its notification: nothing urgent. |
 | `update failed, act now` | `cave update` | Read its notification (or `journalctl -t cave`): the rows "NOT healthy", "NOTHING IS RUNNING" and "the way back was not clean" above. |
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
@@ -232,6 +245,8 @@ What `cave watch` prints (its journal is `journalctl -u cave-watch.service`), an
 | `cave watch cannot remember what it has alerted (…): until the memory can be written it alerts an incident at once and at every run, and sends no all-clear.` (exit status 1) | `/var/lib/cave/.cave/watch.json` could not be written (a full disk, `.cave` not the service user's). | An incident is alerted at once and again every five minutes while it lasts, each alert saying so; no all-clear. Free space on the disk that holds `/var/lib/cave`, or give `.cave` back to the service user. |
 | `The stack is healthy (no all-clear while the memory cannot be written).` (exit status 1) | The stack is healthy, and the memory cannot be written. | No all-clear; the repeated incident alerts have stopped. |
 | `Alert sent: no backup for two nights.` / `No backup for two nights: alerted already.` | The newest archive is more than 50 hours old, or there is none while the watch has looked for 50 hours: the alert went out now / earlier. | That alert open, until a backup is made; then `Alert sent: a backup was made again.` |
+| `OS updates: switched on; last run … (… ago); no reboot pending.` | On Debian or Raspberry Pi OS run by systemd only: the state of the operating system's own updates, as `cave status` shows it ([The server's own updates](#the-servers-own-updates)). A reboot pending, or no run recorded yet, is said here and alerted only after three days. | Nothing. |
+| `Alert sent: a reboot is pending for 3 days.`, `… OS updates are not switched on.`, `… no OS updates for 3 days.` / `…: alerted already.` | The operating system's updates are stuck: the alert went out now / earlier. | That alert open, until the machine has booted (`Alert sent: the pending reboot was made.`) or a run has finished (`Alert sent: OS updates run again.`). |
 
 ## Stopped on purpose
 
@@ -558,9 +573,9 @@ reported.
 
 | Command | Does |
 |---|---|
-| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, and the Install button in Home Assistant: the release it offers, whether it is set up, the last request. Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
+| `sudo -u cave ./cave status` | Shows what is installed, health, the last update, failed releases, the last backup, unapplied `heating.yaml` changes, why the stack does not run if it was stopped on purpose, the Install button in Home Assistant: the release it offers, whether it is set up, the last request, and the server's own operating-system updates ([The server's own updates](#the-servers-own-updates)). Changes nothing. Exit status 1 if unhealthy or an update was interrupted. |
 | `sudo -u cave ./cave check` | Validates `compose.yaml`, the radio receiver's settings in `.env` where the radio is used, and Home Assistant's configuration with the checked-out release's Home Assistant. That check runs on a copy of `/var/lib/cave/homeassistant`, made as the update makes its own ([How an update works](#how-an-update-works), step 2), never on the live directory, and removed when the check is over. It holds the lock meanwhile, so it refuses while an update, a backup or `apply` runs. As the service user it makes the copy in `/var/lib/cave/.cave/check`, giving itself read, write and search on every directory of it, and cannot read the files that only root may read (Home Assistant's `.storage/auth`, for example): it leaves them out and names them ("Left out of the copy for the configuration check, as this user may not read them …"), so Home Assistant checks without such stored files, its core settings (`.storage/core.config`: location, units, time zone) among them. `sudo ./cave check` copies them too and checks with them, into root's own `/var/lib/cave/.cave/ops/check`. A copy left by a kill is removed by the next `cave check` of the same user; root's also by the next update. If the service user's copy cannot be removed (a file the check wrote there as root, in a directory of its own), the check says so and `sudo rm -r /var/lib/cave/.cave/check` removes it. Changes nothing else. Exit status 1 if anything is invalid. |
-| `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)). Does nothing while it is unset. |
+| `sudo -u cave ./cave watch` | What `cave-watch.timer` runs every five minutes: alerts through `CAVE_ALERT_URL` ([Alerts](#alerts-without-home-assistant)), also when the server's own operating-system updates are stuck. Does nothing while it is unset. |
 | `sudo ./cave update` | Installs the newest release now, as described above. |
 | `sudo ./cave update --force` | The same, also for a release that failed before. |
 | `sudo ./cave update --recover` | Only finishes an interrupted update, or a way back that could not finish, after putting the Install button's directories right and ending a request from Home Assistant that a kill or a power cut cut off (`interrupted`). Runs at every boot and after every nightly update and every request from Home Assistant; waits for a backup that holds the lock, but ends at once when there is nothing to finish. |
@@ -1559,6 +1574,94 @@ whether Home Assistant's container is given Bluetooth (`compose.override.yaml` l
 carries `compose.bluetooth.yaml` like every file of the release; the link to it, which is
 `compose.override.yaml`, stays, and `cave update` starts the new release with it.
 
+## The server's own updates
+
+`cave update` keeps the system's own code and images up to date; the operating system and Docker
+are Debian's to update. `scripts/provision-host.sh` switches that on (its step 4, on every run,
+also the first one of the script copied on its own), and `cave watch` alerts when it is stuck.
+
+**What the provisioning sets up.** It installs Debian's `unattended-upgrades` if it is missing,
+enables Debian's two daily timers that run it (`apt-daily.timer` fetches the package lists,
+`apt-daily-upgrade.timer` installs, every morning from 06:00 within an hour), and writes its own
+drop-in, `/etc/apt/apt.conf.d/52cave-unattended-upgrades` (root's, mode 644):
+
+```text
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+        "origin=Docker,label=Docker CE";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "05:00";
+```
+
+Debian's own `50unattended-upgrades` is never edited: its patterns already take Debian's stable
+release and its security updates (`trixie` and `trixie-security`), and the drop-in adds Debian's
+stable updates (`trixie-updates`) and Docker's own repository, which the provisioning added for
+Docker Engine and which Debian's patterns leave alone. Its two `APT::Periodic` switches win over
+Debian's `20auto-upgrades`, which apt reads before it. A run of the script puts the drop-in back as
+the release has it whenever it differs, in text, owner or mode.
+
+**When it reboots.** Only when an installed update asks for it (`/var/run/reboot-required`, as a
+new kernel does), and then at the next 05:00, also while someone is logged in: after the nightly
+backup (02:30, up to ten minutes late) and `cave update` (03:30, up to fifteen minutes late, plus
+its own few minutes), and before the morning's install. A reboot that meets an update all the same
+is finished at boot by `cave-recover.service`
+([Interrupted updates](#interrupted-updates)).
+
+**What it means for the home.** An update of Docker restarts Docker's daemon, which stops the
+containers; they come back by themselves (`restart: unless-stopped` in `compose.yaml`) within a
+minute or two. A reboot takes the stack away for a few minutes; it comes back by itself, as the
+rehearsal's part `reboot` shows. Meanwhile Home Assistant is away: the thermostats keep their last
+setpoint and their frost protection, and nothing is switched. `cave watch` alerts only an outage
+that lasts 15 minutes, so neither is reported when it goes as it should.
+
+**What the watch says.** On Debian or Raspberry Pi OS run by systemd (anywhere else it looks at
+none of this), every run of `cave watch` says one line, `OS updates: …`, and `./cave status` the
+same in its line `OS updates`: switched on or not, when unattended-upgrades last finished a run,
+and whether a reboot is pending, since when and for which packages. It alerts once, at once:
+
+* `a reboot is pending for 3 days`: `/var/run/reboot-required` was written more than three days
+  ago (its time is when the last update that asks for a reboot was installed). The automatic
+  reboot did not happen: was `Automatic-Reboot` switched off? `sudo reboot` when it suits. Once the
+  machine has booted, `the pending reboot was made` follows.
+* `OS updates are not switched on`: `unattended-upgrades` is not installed, or
+  `APT::Periodic::Update-Package-Lists` or `APT::Periodic::Unattended-Upgrade` is unset or `0`. A
+  server provisioned before this release, or one whose owner installed Debian without it, gets this
+  alert at the watch's first run with this release: run the provisioning again,
+  `sudo /opt/cave/scripts/provision-host.sh`.
+* `no OS updates for 3 days`: unattended-upgrades has not finished a run without an error for more
+  than three days. Its sign is `/var/lib/apt/periodic/upgrade-stamp`, which Debian's
+  `apt.systemd.daily` touches only when `unattended-upgrade` succeeded. `apt-daily-upgrade.service`
+  is no sign: it ends successfully also when unattended-upgrade failed or did not run at all.
+  `journalctl -u apt-daily-upgrade.service` and `/var/log/unattended-upgrades/` say why; a timer
+  switched off by hand (`systemctl is-enabled apt-daily-upgrade.timer`) shows as this alert too,
+  and the provisioning enables it again.
+
+When it is over, once: `OS updates run again` after a finished run. Both three days are counted
+from no earlier than the watch's first run with this release, or its first after a break of more
+than six hours (the server was off), so neither a new server nor one switched on after a long
+break, whose timers catch up within the hour, hears of it early. A file the service user cannot
+read, or `apt-config` failing, is said in the line and alerts nothing.
+
+**Checking it by hand:**
+
+```sh
+apt-config dump APT::Periodic Unattended-Upgrade   # the switches, the origins, the reboot
+systemctl list-timers 'apt-daily*'                 # the next runs
+sudo unattended-upgrade --dry-run --debug          # what it would install, with its "Allowed origins"
+ls -l /var/run/reboot-required /var/lib/apt/periodic/upgrade-stamp
+```
+
+**Changing it.** Leave `52cave-unattended-upgrades` as it is: the next run of the provisioning
+puts it back. A file of your own that apt reads after it wins for a single value, for example
+`/etc/apt/apt.conf.d/60local-reboot` with `Unattended-Upgrade::Automatic-Reboot-Time "04:30";`. A
+pattern cannot be taken out that way, only added. Without automatic reboots
+(`Unattended-Upgrade::Automatic-Reboot "false";` in such a file) a pending reboot is alerted after
+three days, which is what that alert is for.
+
 ## The server rehearsal
 
 The tests in `tests/ops/` run every command above with real files and real Git, but with Docker
@@ -1576,13 +1679,13 @@ long it took:
 |---|---|---|
 | `runner` | The runner's CPUs, memory, disk and KVM. | KVM is there; without it the run stops. |
 | `machine` | The image is downloaded, verified and booted; the time zone in which it is midday ("The time of day", below); the owner's `apt-get full-upgrade` of [install.md](install.md#1-put-the-operating-system-on-the-machine). | Debian 13, Python 3.11 or newer, the zone set and 12 or 13 o'clock on the machine. |
-| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the nightly backup and update further away than the longest rehearsal (else the run stops there), the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
-| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed; a home without `lamps.yaml` has no directory of generated automations and nothing recorded for them. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows; and whether the machine installs its own security updates, reported ("The security scan", below). |
+| `provision` | [install.md](install.md#3-provision-the-host), steps 3 and 4: `provision-host.sh` copied on its own (dry run, then for real, its check of the operating system included, while a process holds apt's locks for 30 seconds as Debian's daily apt run can), the clone, the second run from the checkout. | The first run met the locks held, said it waits and tries again, and succeeded once they were free; the service user, its directories and their modes, Docker's key, the three timers with a next run, the nightly backup and update further away than the longest rehearsal (else the run stops there), the recovery enabled, which unit runs as whom, the backup ordered after the recovery at boot, a third run changes nothing, Debian's own `50unattended-upgrades` unchanged by the three runs; the host's two scripts root's, Docker's drop-in loaded with its wait before dockerd and no start timeout, the battery guard's timer within a minute, the guard finding no battery on the machine and its run leaving no line in the journal; no BlueZ without `--bluetooth`, and with it (on a machine without an adapter) BlueZ whose `bluetoothd` takes `--experimental`, the drop-in loaded with it, root's, the service enabled and not failed, `cave-bluetooth`'s report, and a later run without the option keeping it. |
+| `install` | Steps 5 to 8: `init`, `.env`, the pull, `check`, `up`, `bootstrap`, `apply` with a room. | Owners and modes of `.env`, the token and the mount points, `status`, the watch as the service user with Docker; Home Assistant's container from `compose.yaml` without D-Bus, NET_ADMIN or MKNOD, and with `compose.bluetooth.yaml` on the host's system bus, BlueZ there, with NET_ADMIN and NET_RAW and still without MKNOD; `apply`'s record of the dashboard it made (the service user's, the release's commit, the file's checksum), so that nothing is owed; a home without `lamps.yaml` has no directory of generated automations and nothing recorded for them. The server's configuration, read only (work package 53): the sockets that listen equal `tests/server/listening.txt`; every path the provisioning and the commands create has the owner and mode of `tests/server/modes.txt`; no unit of cave is more exposed by `systemd-analyze security` than `tests/server/unit-exposure.txt` allows. The operating system's own updates ([The server's own updates](#the-servers-own-updates)): `unattended-upgrades` installed and both daily apt timers enabled, the drop-in root's with mode 644, both switches on as apt reads them, Debian's stable updates and Docker's repository among the origins a dry run of `unattended-upgrade` allows, the reboot at 05:00 also with users logged in; the watch's line says they are switched on, and nothing about them was alerted; `status` has the line. |
 | `backup` | `cave-backup.service`, as its timer starts it. | The archive is root's, mode 600, holds neither `.cave/ops` nor the lock; `.cave` and the lock are the service user's afterwards; `apply` works; no alert. |
 | `update` | Three newer releases, each installed by `cave-update.service`: one that changes a document only, one that changes Home Assistant's configuration only, one that changes the broker's image and the dashboard generator. | What the release file says each restarts (`[]`, `["homeassistant"]`, both); for the first, `Nothing was restarted`, Home Assistant and the broker in the same containers, no snapshot; for the second, `Only homeassistant restarted`, a new Home Assistant container beside the same broker, a snapshot of Home Assistant's state alone; `restarted` in the record each time; how long Home Assistant was away, from the journal. For the third, `Installed …`, the recovery after it found nothing, the new image runs and the previous one is kept, the snapshot, a clean checkout without root's files, the dashboard made by the new release's generator (its own first line, the journal line, the record naming the release and still the service user's), still no directory of generated automations and no reload of them (a home without `lamps.yaml`), `apply` works, no alert. |
 | `update-broken` | First the release below refused before the switch, its applied `heating.yaml` set aside for the run, with the live area registry one minor version older, which Home Assistant's check would migrate on the live state (issue #168). An image of the broker pulled by its digest only; a release whose broker never becomes healthy; `sudo ./cave update`, and a file written into the state once the switch has begun. | For the refusal: exit status 1 after Home Assistant's check ran on a copy of the state, the stored files that check reads byte for byte as before, the copy gone. The digest-only image listed with the tag `<none>`; exit status 2, `Rolled back`, the file written during the switch gone (the snapshot was put back), its image and the digest-only one removed and the others kept, `Failed` in `status`, the alert `update rolled back` with only its fixed words, the next run skips it. |
 | `restore` | A backup by hand, a file and a line of `.env` written after it, and the backup restored onto the same directory; a restore that stops half-way (an entry made immutable), then `--undo`; a restore killed after it put the state and `.env` in place, then `--undo`; a restore onto a new directory with `--data`. | What was written after the backup is gone, the `.env` from before kept; no owner or mode changed and no path lost (the commands' own working files, `.cave/ops`, and the Install button's directories, `.cave/update`, which no backup holds, left aside); `status`, `update`, `apply` and `backup` refuse while half-way, with their exit status; the undo brings back what was there before, the `.env` it puts back is the service user's; the alerts `restore stopped half-way`, `no backup: …` and the watch's `healthy again`; the new directory's owners equal the old one's, and the stack runs from it. |
-| `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no alert. |
+| `reboot` | `sudo reboot`. | The stack is back by itself, the recovery ran after Docker and exited 0, the previous boot's journal is kept, the timers' next runs (02:30 and 03:30 plus their delays), Docker waited for a nameserver before it started, the battery guard ran and exited 0, no reboot pending any more and the watch's line on the operating system's updates saying so, the drop-in of unattended-upgrades still there, no alert. |
 | `power-cut` | The machine killed hard twice during the nightly update: while it stops the stack, and while it starts the new release, after a file was written into the state and flushed to the disk. | For each phase what [Interrupted updates](#interrupted-updates) says: the previous release again and not marked failed, or the full rollback (the file written during the switch gone, the new release's file removed, the release marked failed); a clean checkout; `Running now` in `status` during the update; one alert, none for the power cut itself. |
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
@@ -1818,7 +1921,7 @@ unrelated pull request.
 | `.github/workflows/security-scan.yml`, job `dependencies` (`make scan`) | pip-audit over every package `uv.lock` locks, on every platform, Home Assistant's own dependencies included, in the Python Packaging Authority's advisory database; each digest pin still its tag's, and a multi-platform index with x86-64 and ARM64 | Yes |
 | the same, job `images` | Grype over the images of `compose.yaml` and the simulator image built from `sim/Dockerfile`, from "high" upwards | Yes |
 | the same, job `codeql` | GitHub's CodeQL over the Python code and the workflows | Yes |
-| the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own security updates ("The server rehearsal", above) | No |
+| the server rehearsal, part `install` | The sockets that listen, the owners and modes, each unit's exposure, the machine's own updates set up as [The server's own updates](#the-servers-own-updates) says ("The server rehearsal", above) | No |
 
 The workflow runs on Mondays, on demand (`gh workflow run security-scan.yml`), and on a pull
 request that changes `uv.lock`, `pyproject.toml`, a Compose file, `sim/Dockerfile`, Python code,
@@ -1906,12 +2009,8 @@ The commits that GitHub keeps for old pull requests are not part of a clone and 
 removing them is GitHub Support's to do, on the owner's request. GitHub's own secret scanning
 and push protection, and the owner's push hook, go on as before.
 
-**The server's own security updates.** The provisioning neither installs nor checks Debian's
-`unattended-upgrades`, which installs the operating system's security updates by itself. Debian's
-cloud image, on which the rehearsal installs, has it installed and on (its part `install`
-reports it); Debian's installer adds it only when it is chosen. It is proposed, not switched on:
-an owner checks it with `systemctl is-enabled apt-daily-upgrade.timer` and
-`apt-config dump APT::Periodic::Unattended-Upgrade` (`"1"` means on), and if it is missing
-installs it (`sudo apt-get install unattended-upgrades`), whose default takes security updates
-only. A kernel update still needs a reboot, and Docker's packages come from Docker's
-repository, which it leaves alone.
+**The server's own security updates.** The scan looks at the images and the Python packages, not
+at the server's operating system. That one installs its own updates, Debian's and Docker's, by
+itself: the provisioning switches Debian's `unattended-upgrades` on, and `cave watch` alerts when
+it is stuck ([The server's own updates](#the-servers-own-updates)). The rehearsal's part `install`
+checks that it is set up as described there.

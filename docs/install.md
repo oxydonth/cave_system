@@ -182,6 +182,12 @@ its home is `/var/lib/cave-home`) and the directories `/opt/cave` (the checkout)
 (the state, where everything the system keeps lives) and `/var/backups/cave`. It stops on a system
 other than Debian 13 or Raspberry Pi OS 64-bit.
 
+It also switches on the operating system's own updates: Debian's `unattended-upgrades` installs
+the updates of Debian and of Docker's repository every morning, and reboots the server at 05:00
+when one of them needs it. Its settings are in `/etc/apt/apt.conf.d/52cave-unattended-upgrades`;
+[operations.md](operations.md#the-servers-own-updates) says why, what that means for the home, and
+how to change it.
+
 At its end it lists what follows. The nightly update and backup are not installed yet, and that is
 expected: their units come with the repository, which you clone next, and **you run the script a
 second time after that**. Run again, it only does what is still missing. The commands below use the user
@@ -231,7 +237,7 @@ machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing. 
 line `battery guard: …` says what the guard sees: on a mini PC or a Pi it should not say `On
 battery`; if it does, read [operations.md](operations.md#a-server-with-a-battery) before you go on.
 
-Bluetooth it leaves alone. Its last part, `[7/7] Bluetooth`, says `adapter hci0 (USB 8087:0a2a): left alone` on a
+Bluetooth it leaves alone. Its last part, `[8/8] Bluetooth`, says `adapter hci0 (USB 8087:0a2a): left alone` on a
 machine with a Bluetooth adapter and `no adapter: nothing to do` on one without, and installs
 nothing for it: Bluetooth is set up only for [Bluetooth room
 sensors](bluetooth-sensors.md#2-bluetooth-on-the-server), when you run the script with

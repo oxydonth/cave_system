@@ -94,4 +94,10 @@ check "Docker waited for a nameserver before it started (the drop-in, at boot)" 
   vm 'sudo journalctl -b -u docker.service --no-pager -o cat'
 check "the battery guard ran after the boot, exited 0, and the machine is up" \
   wait_until 120 5 guard_ran_since_the_boot
+check "no reboot is pending any more" vm '! test -e /run/reboot-required'
+check "the watch's line on the operating system's updates: on, no reboot pending" \
+  contains '^OS updates: switched on; .*no reboot pending\.$' \
+  vm 'sudo journalctl -b -u cave-watch.service --no-pager -o cat | grep "^OS updates:" | tail -n 1'
+check "the drop-in of unattended-upgrades is still there" \
+  vm 'test -f /etc/apt/apt.conf.d/52cave-unattended-upgrades'
 check "the reboot sent no alert" equals "${alerts_before}" alert_count

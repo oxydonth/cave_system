@@ -94,6 +94,10 @@ class Context:
     monotonic: Callable[[], float] = time.monotonic
     wall: Callable[[], float] = time.time
     """Seconds since the epoch: for what has to be compared across runs (``cave watch``)."""
+    host: Path = Path("/")
+    """The root of the host's own files, where ``cave watch`` and ``status`` read the state of the
+    operating system's updates (``commands/_os_updates.py``); tests give a directory of their
+    own."""
     compose_files: tuple[str, ...] = ()
     """Overlay files given to Compose after ``compose.yaml`` (the demo adds ``compose.sim.yaml``).
 

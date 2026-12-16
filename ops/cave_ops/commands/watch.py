@@ -1,5 +1,6 @@
 """``cave watch``: tell the owner through ``CAVE_ALERT_URL`` when the stack is down, also while Home
-Assistant cannot, and when no backup was made for two nights.
+Assistant cannot, when no backup was made for two nights, and when the server's own operating-system
+updates are stuck.
 
 ``cave-watch.timer`` runs it every five minutes as the service user, who may ask Docker. It does
 nothing at all while ``CAVE_ALERT_URL`` is unset. Otherwise, each run:
@@ -46,12 +47,23 @@ nothing), and a backup that is overdue is alerted at every run, as an incident i
 all-clear follows. ``cave-watch.timer`` and ``cave-backup.timer`` are
 installed and enabled together by ``scripts/provision-host.sh``, so a server whose watch runs has
 its nightly backup too: one switched off by hand makes no backups, which is what this is for.
+
+Each run that is not skipped also looks at the operating system's own updates
+(``_os_updates.py``), on Debian or Raspberry Pi OS run by systemd only: it alerts once, at once,
+when a reboot that an installed update asked for has been pending for more than three days, and
+once when unattended-upgrades is not switched on, or has not finished a run for more than three
+days; and once each when that is over (the reboot was made; a run finished again). Both are
+measured from no earlier than ``Memory.os_watching``, which starts as ``Memory.watching`` does,
+from the first run of a release that watches them, and afresh after a break longer than
+``BACKUP_GAP``. While the memory cannot be written, the files' times alone decide, an alert that is
+due goes out at every run, saying so, and no all-clear follows, as for the backups.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import alert
@@ -60,6 +72,7 @@ from ..health import Health, check_health
 from ..lock import held_by
 from ..records import clear_stopped, stopped
 from . import _archives, _server
+from . import _os_updates as os_updates
 from . import _update_state as state
 from ._common import require_initialised
 
@@ -175,8 +188,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     now = ctx.wall()
     memory = alert.load_memory(ctx.paths)
     watched = memory.last is not None and 0 <= now - memory.last <= GAP
-    if memory.watching is None or memory.last is None or not 0 <= now - memory.last <= BACKUP_GAP:
+    afresh = memory.last is None or not 0 <= now - memory.last <= BACKUP_GAP
+    if memory.watching is None or afresh:
         memory.watching = now
+    if memory.os_watching is None or afresh:
+        memory.os_watching = now
     memory.last = now
     # The one rule for a memory that cannot be written: what was loaded from it is not trusted for
     # staying silent. Whether it can be written is found out first, before any decision.
@@ -190,6 +206,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
 
     finding = assess(ctx)
     _watch_backups(ctx, memory, finding.health, now, unwritable)
+    _watch_os_updates(ctx, memory, finding.health, now, unwritable)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
         memory.since = None
@@ -312,6 +329,89 @@ def _watch_backups(
     sent = _send(ctx, "no backup for two nights", overdue, health)
     if sent.delivered:
         memory.backup_alerted = now
+
+
+OS_REPEATS = (
+    "cave watch cannot write what it has sent, so this repeats every five minutes while it lasts, "
+    "and no all-clear follows."
+)
+
+
+def _watch_os_updates(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    """Alert once that a reboot has been pending for three days, and once that the operating
+    system's updates are off or have not run for three days; and once each when that is over (see
+    the module). Says one line about them where they are watched, nothing elsewhere. Whatever goes
+    wrong in looking is said and alerts nothing: the watch's other work goes on."""
+    try:
+        found = os_updates.look(ctx)
+    except Exception as error:  # never at the expense of the stack's and the backups' watch
+        ctx.warn(f"The operating system's updates could not be looked at: {error!r}.")
+        return
+    if not found.applies:
+        return
+    ctx.say(f"OS updates: {os_updates.describe(found, now)}.")
+    due = os_updates.stuck(found, now, memory.os_watching if unwritable is None else None)
+    _condition(
+        ctx,
+        memory,
+        "reboot_alerted",
+        due.reboot,
+        lambda alerted: os_updates.reboot_made(found, alerted),
+        ("the pending reboot was made", "No reboot is pending any more."),
+        health,
+        now,
+        unwritable,
+    )
+    _condition(
+        ctx,
+        memory,
+        "os_updates_alerted",
+        due.updates,
+        lambda alerted: os_updates.updates_run_again(found, alerted),
+        ("OS updates run again", "unattended-upgrades has finished a run again."),
+        health,
+        now,
+        unwritable,
+    )
+
+
+def _condition(
+    ctx: Context,
+    memory: alert.Memory,
+    field: str,
+    due: tuple[str, str] | None,
+    over: Callable[[float], bool],
+    all_clear: tuple[str, str],
+    health: Health,
+    now: float,
+    unwritable: str | None,
+) -> None:
+    """One condition that is alerted once and cleared once: ``due`` is its alert (headline and
+    text) or ``None``, ``over`` says whether what was alerted at a time is over, and
+    ``memory.<field>`` is when its alert was delivered. An alert that is over gets its all-clear
+    first, so that the same condition met anew is alerted anew."""
+    alerted: float | None = getattr(memory, field)
+    if (
+        alerted is not None
+        and unwritable is None
+        and over(alerted)
+        and _send(ctx, *all_clear, health).delivered
+    ):
+        setattr(memory, field, None)
+        alerted = None
+    if due is None:
+        return
+    headline, happened = due
+    if unwritable is not None:
+        _send(ctx, headline, f"{happened} {OS_REPEATS}", health)
+        return
+    if alerted is not None:
+        ctx.say(f"{headline[:1].upper()}{headline[1:]}: alerted already.")
+        return
+    if _send(ctx, headline, happened, health).delivered:
+        setattr(memory, field, now)
 
 
 REPEATS = (

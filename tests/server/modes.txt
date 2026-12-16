@@ -21,6 +21,7 @@
 /usr/local/sbin/cave-wait-for-dns root 755
 /usr/local/sbin/cave-power-guard root 755
 /etc/systemd/system/docker.service.d/cave-wait-for-dns.conf root 644
+/etc/apt/apt.conf.d/52cave-unattended-upgrades root 644
 /etc/systemd/system/cave-backup.service root 644
 /etc/systemd/system/cave-backup.timer root 644
 /etc/systemd/system/cave-power-guard.service root 644
