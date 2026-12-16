@@ -17,12 +17,14 @@ received. Each test is a row of the device matrix (``tests/devices/capabilities.
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from habluetooth import get_manager
 from homeassistant.components.trace.const import DATA_TRACE
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from tests.devices.capabilities import devices
 from tests.devices.lamp_rig import GARDEN, GUEST, LIVING, NIGHT
@@ -161,6 +163,33 @@ async def test_remote_never_acts_later(remote: RemoteRig, device: str, variant: 
     await rig.settle(lambda: rig.toggled(LIVING) == [toggled + 1], "the next press")
     await rig.advance(60)
     assert rig.toggled(LIVING) == [toggled + 1]
+
+
+# ------------------------------------------------------------- the clock set back
+@pytest.mark.parametrize("device", devices("remote_clock_set_back"))
+async def test_remote_clock_set_back(remote: RemoteRig, freezer: Any, device: str) -> None:
+    """Home Assistant makes an event entity's state rise with every event, so after the clock is
+    set back each press's state is the last one's plus a millisecond; the condition compares when
+    the states were written, which follows the clock, and lets the press act."""
+    radio = await remote.start_remote()
+    rig = remote
+    await radio.push(1)
+    await rig.settle(lambda: rig.lamp(LIVING) == "on", "the living room lamp on")
+    before = rig.hass.states.get(button(1))
+    assert before is not None
+
+    freezer.move_to(dt_util.utcnow() - timedelta(hours=1))  # the time server corrects the clock
+    await radio.push(1)
+    await rig.settle(lambda: rig.lamp(LIVING) == "off", "the living room lamp off")
+
+    after = rig.hass.states.get(button(1))
+    assert after is not None
+    # The state rose by a millisecond only; the press acted all the same.
+    assert dt_util.parse_datetime(after.state) - dt_util.parse_datetime(before.state) == timedelta(
+        milliseconds=1
+    )
+    assert rig.toggled(LIVING) == [2]
+    assert runs(rig, BUTTON_1)[-2:] == ["finished", "finished"]
 
 
 # ----------------------------------------------------------------- a plug that is unavailable

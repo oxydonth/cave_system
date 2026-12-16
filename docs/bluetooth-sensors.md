@@ -515,8 +515,9 @@ B8 in [18.3](concept.md#183-rules).
 **What the remote does, and what it does not.**
 
 - **A press does only what the file maps** (B4): toggle one lamp of `cave/lamps.yaml`. A button
-  can do nothing else: no garage door, no cooling, no heating, no home mode. Buttons and kinds of
-  press that the file leaves out do nothing.
+  can do nothing else: no garage door, no home mode, and no cooling or heating as long as each
+  lamp's `entity` is a lamp's plug. Buttons and kinds of press that the file leaves out do
+  nothing.
 - **One press, one toggle, when it is made** (B5). The remote repeats each press for 1.5 seconds
   [SHELLY-RC4]; Home Assistant takes it once [BTHOME-RC]. Nothing acts later: not a restart of
   Home Assistant, not a reload, not a press heard before the restart. Two presses one after the

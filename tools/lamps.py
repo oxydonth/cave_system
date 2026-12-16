@@ -108,9 +108,12 @@ CREATED_SECONDS: Final = 0.1
 """The first press of a button creates its event entity with that press as its first state, and
 Home Assistant's BTHome integration (2026.12.2, ``__init__.py`` and ``event.py``) then writes the
 same press to it once more, within the same call: a change of the entity's state a millisecond
-after its first, which ``event.received`` takes for a new event. A press heard less than this
-long after the button's last event is that second write, not a press: no button reports two
-presses of one kind so close together."""
+after its first, which ``event.received`` takes for a new event. A change written less than this
+long after the button's last one, of any kind, is that second write, not a press: no button
+reports two presses so close together. The two writes are compared by when Home Assistant wrote
+them (``last_changed``), as an absolute difference, and not by the entity's state: Home Assistant
+makes an event entity's state rise by at least a millisecond with every event, also when the
+server's clock is set back, while ``last_changed`` follows the clock."""
 AUTOMATIONS_FILE: Final = "lamps.yaml"
 """The file in the directory of generated automations that holds the lamps' automations."""
 AUTOMATIONS_HEADER: Final = (
@@ -265,7 +268,7 @@ def garage_of(data: object) -> Mapping[str, str]:
     return {
         data[key]: key
         for key in GARAGE_KEYS
-        if isinstance(data.get(key), str) and ENTITY_ID.match(data[key])
+        if isinstance(data.get(key), str) and ENTITY_ID.fullmatch(data[key])
     }
 
 
@@ -357,7 +360,9 @@ class Lamps:
 
 
 def _describe(value: object) -> str:
-    return f'"{value}"' if isinstance(value, str) else repr(value)
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    return f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value)
 
 
 class _Problems:
@@ -398,12 +403,12 @@ def _lamp(
     lamp_id = raw.get("id")
     where = (
         f'lamp "{lamp_id}" (lamps[{index}])'
-        if isinstance(lamp_id, str) and LAMP_ID.match(lamp_id)
+        if isinstance(lamp_id, str) and LAMP_ID.fullmatch(lamp_id)
         else f"lamps[{index}]"
     )
     count = len(problems.errors)
     _unknown_keys(problems, where, raw, LAMP_KEYS)
-    if not isinstance(lamp_id, str) or not LAMP_ID.match(lamp_id):
+    if not isinstance(lamp_id, str) or not LAMP_ID.fullmatch(lamp_id):
         problems.add(
             where,
             "id",
@@ -422,7 +427,7 @@ def _lamp(
             "switches its entity at a tap, which for the relay is a push on the opener's button "
             "past every rule of the garage door (concept section 13)",
         )
-    elif not isinstance(entity, str) or not ENTITY_ID.match(entity):
+    elif not isinstance(entity, str) or not ENTITY_ID.fullmatch(entity):
         problems.add(
             where,
             "entity",
@@ -497,7 +502,7 @@ def _mapping(
                 f'"lamp" (rule B4); the known fields are: {", ".join(sorted(MAPPING_KEYS))}',
             )
     event = raw.get("event")
-    if not isinstance(event, str) or not ENTITY_ID.match(event):
+    if not isinstance(event, str) or not ENTITY_ID.fullmatch(event):
         problems.add(
             where,
             "event",
@@ -800,8 +805,9 @@ def remote_automation(mapping: ButtonMapping) -> dict[str, Any]:
                 "alias": "Not the press that created the button's entity",
                 "condition": "template",
                 "value_template": (
-                    "{{ as_timestamp(trigger.to_state.state, 0) - "
-                    f"as_timestamp(trigger.from_state.state, 0) >= {CREATED_SECONDS} }}}}"
+                    "{% set gap = as_timestamp(trigger.to_state.last_changed)"
+                    " - as_timestamp(trigger.from_state.last_changed) %}\n"
+                    f"{{{{ gap | abs >= {CREATED_SECONDS} }}}}\n"
                 ),
             },
             {
@@ -830,10 +836,18 @@ def remote_automations(lamps: Lamps) -> list[dict[str, Any]]:
 
 
 class _Dumper(yaml.SafeDumper):
-    """Block style, no aliases."""
+    """Block style, no aliases, a text of several lines as a literal block."""
 
     def ignore_aliases(self, data: Any) -> bool:
         return True
+
+
+def _represent_str(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
+    style = "|" if "\n" in data else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_Dumper.add_representer(str, _represent_str)
 
 
 def render_automations(items: Sequence[Mapping[str, Any]]) -> str:

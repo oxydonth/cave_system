@@ -285,7 +285,7 @@ class Home:
 
 
 def _entity_id(value: Any, where: str) -> str:
-    if not isinstance(value, str) or not ENTITY_ID.match(value):
+    if not isinstance(value, str) or not ENTITY_ID.fullmatch(value):
         raise DashboardError(f"{where}: {value!r} is not an entity ID such as sensor.living_room")
     return value
 
@@ -309,7 +309,7 @@ def _parse_room(raw: Any, index: int) -> Room:
     if not isinstance(raw, Mapping):
         raise DashboardError(f"{where}: expected a mapping with id and name")
     room_id = raw.get("id")
-    if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+    if not isinstance(room_id, str) or not ROOM_ID.fullmatch(room_id):
         raise DashboardError(f"{where}: id {room_id!r} must be a lower-case ASCII slug")
     where = f"room {room_id}"
     name = raw.get("name")
@@ -336,7 +336,7 @@ def _parse_watched_room(raw: Any, index: int) -> WatchedRoom:
     if not isinstance(raw, Mapping):
         raise DashboardError(f"{where}: expected a mapping with id, name and temperature_sensor")
     room_id = raw.get("id")
-    if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+    if not isinstance(room_id, str) or not ROOM_ID.fullmatch(room_id):
         raise DashboardError(f"{where}: id {room_id!r} must be a lower-case ASCII slug")
     where = f"watched room {room_id}"
     name = raw.get("name")
@@ -1525,7 +1525,7 @@ def _parse_cooled_room(raw: Any, index: int) -> CooledRoom:
     if not isinstance(raw, Mapping):
         raise DashboardError(f"{where}: expected a mapping with id, name and unit")
     room_id = raw.get("id")
-    if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+    if not isinstance(room_id, str) or not ROOM_ID.fullmatch(room_id):
         raise DashboardError(f"{where}: id {room_id!r} must be a lower-case ASCII slug")
     where = f"cooled room {room_id}"
     name = raw.get("name")
@@ -1841,9 +1841,9 @@ def parse_costs(data: Any, home: Home) -> Costs:
         if not isinstance(item, Mapping):
             raise DashboardError(f"radiators[{index}]: expected a mapping with id and room")
         radiator_id, room = item.get("id"), item.get("room")
-        if not isinstance(radiator_id, str) or not COST_ID.match(radiator_id):
+        if not isinstance(radiator_id, str) or not COST_ID.fullmatch(radiator_id):
             raise DashboardError(f"radiators[{index}]: id {radiator_id!r} must be a slug")
-        if not isinstance(room, str) or not COST_ID.match(room):
+        if not isinstance(room, str) or not COST_ID.fullmatch(room):
             raise DashboardError(f"radiator {radiator_id}: room {room!r} must be a slug")
         exchanges = tuple(
             (_text(exchange.get("date")), _text(exchange.get("serial")))
@@ -1877,7 +1877,7 @@ def _costed_rooms(data: Mapping[str, Any]) -> tuple[str, ...]:
     found: list[str] = []
     for index, item in enumerate(cooling["rooms"]):
         room = item.get("room") if isinstance(item, Mapping) else None
-        if not isinstance(room, str) or not COST_ID.match(room):
+        if not isinstance(room, str) or not COST_ID.fullmatch(room):
             raise DashboardError(f"cooling.rooms[{index}]: room {room!r} must be a slug")
         found.append(room)
     return tuple(dict.fromkeys(found))

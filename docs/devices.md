@@ -306,6 +306,9 @@ The rules' rows, with the automations the generator writes:
   advertisement; each time the next press acts, once. The press that makes the entity is written
   to it twice, a millisecond apart, by Home Assistant's BTHome integration, and the automation's
   first condition stops the second write; its trace says so.
+- **B5, the clock set back.** A press after the server's clock was set back by an hour acts: the
+  first condition compares when the states were written, not the entity's state, which Home
+  Assistant only raises by a millisecond then.
 - **B1.** A lamp whose plug is unavailable is not switched, and the trace names the condition that
   stopped it; the press after the plug is back acts.
 - **B5, two presses.** A second press while the first's toggle is on its way to the plug acts

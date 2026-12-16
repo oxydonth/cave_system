@@ -97,7 +97,9 @@
   conditions:
   - alias: Not the press that created the button's entity
     condition: template
-    value_template: '{{ as_timestamp(trigger.to_state.state, 0) - as_timestamp(trigger.from_state.state, 0) >= 0.1 }}'
+    value_template: |
+      {% set gap = as_timestamp(trigger.to_state.last_changed) - as_timestamp(trigger.from_state.last_changed) %}
+      {{ gap | abs >= 0.1 }}
   - alias: 'Living room lamp: its plug is available'
     condition: state
     entity_id: switch.living_room_lamp
@@ -129,7 +131,9 @@
   conditions:
   - alias: Not the press that created the button's entity
     condition: template
-    value_template: '{{ as_timestamp(trigger.to_state.state, 0) - as_timestamp(trigger.from_state.state, 0) >= 0.1 }}'
+    value_template: |
+      {% set gap = as_timestamp(trigger.to_state.last_changed) - as_timestamp(trigger.from_state.last_changed) %}
+      {{ gap | abs >= 0.1 }}
   - alias: 'Winter garden lamp: its plug is available'
     condition: state
     entity_id: light.winter_garden_lamp
@@ -161,7 +165,9 @@
   conditions:
   - alias: Not the press that created the button's entity
     condition: template
-    value_template: '{{ as_timestamp(trigger.to_state.state, 0) - as_timestamp(trigger.from_state.state, 0) >= 0.1 }}'
+    value_template: |
+      {% set gap = as_timestamp(trigger.to_state.last_changed) - as_timestamp(trigger.from_state.last_changed) %}
+      {{ gap | abs >= 0.1 }}
   - alias: 'Living room lamp: its plug is available'
     condition: state
     entity_id: switch.living_room_lamp

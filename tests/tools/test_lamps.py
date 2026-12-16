@@ -100,6 +100,18 @@ def test_an_empty_list_of_lamps_is_valid() -> None:
             id="entity that is no entity ID",
         ),
         pytest.param(
+            one(entity="switch.desk_lamp\n"),
+            'Lamp "desk" (lamps[0]), field "entity": must be an entity ID such as '
+            "switch.living_room_lamp, but is 'switch.desk_lamp\\n'.",
+            id="entity ID with a trailing newline",
+        ),
+        pytest.param(
+            one(id="desk\n"),
+            'Lamps[0], field "id": must be a lower-case ASCII slug (letters a-z, digits and _, '
+            "not starting with _), such as living_room_lamp, but is 'desk\\n'.",
+            id="id with a trailing newline",
+        ),
+        pytest.param(
             one(entity="switch.cave_preheat"),
             'Lamp "desk" (lamps[0]), field "entity": "switch.cave_preheat" is an entity of the '
             "system itself, not a plug.",

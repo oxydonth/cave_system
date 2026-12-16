@@ -626,7 +626,7 @@ _GITHUB = re.compile(
 
 def release_url(origin: str, tag: str | None) -> str:
     """GitHub's page of release ``tag`` for an ``origin`` on GitHub; ``""`` for any other."""
-    found = _GITHUB.match(origin.strip())
+    found = _GITHUB.fullmatch(origin.strip())
     if found is None or not tag:
         return ""
     return f"https://github.com/{found['owner']}/{found['repo']}/releases/tag/{tag}"

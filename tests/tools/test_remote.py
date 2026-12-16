@@ -196,6 +196,12 @@ def test_a_file_without_remote_has_no_mapping_and_an_empty_list_is_valid() -> No
             id="no entity ID",
         ),
         pytest.param(
+            remote(mapping(event=f"{BUTTON_1}\n")),
+            'Remote[0], field "event": must be a button\'s event entity such as '
+            "event.sbbt_104cus_53b4_button_1, but is 'event.sbbt_104cus_53b4_button_1\\n'.",
+            id="an entity ID with a trailing newline",
+        ),
+        pytest.param(
             remote({"press": "press", "lamp": "desk"}),
             'Remote[0], field "event": must be a button\'s event entity such as '
             "event.sbbt_104cus_53b4_button_1, but is None.",
@@ -344,8 +350,9 @@ def test_a_lamp_whose_plug_is_unavailable_is_not_switched() -> None:
     created, condition = automation["conditions"]
     assert created["alias"] == "Not the press that created the button's entity"
     assert created["value_template"] == (
-        "{{ as_timestamp(trigger.to_state.state, 0) - "
-        "as_timestamp(trigger.from_state.state, 0) >= 0.1 }}"
+        "{% set gap = as_timestamp(trigger.to_state.last_changed)"
+        " - as_timestamp(trigger.from_state.last_changed) %}\n"
+        "{{ gap | abs >= 0.1 }}\n"
     )
     assert condition["condition"] == "state"
     assert condition["entity_id"] == "switch.desk_lamp"

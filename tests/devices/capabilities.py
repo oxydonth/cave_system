@@ -1038,6 +1038,10 @@ CAPABILITIES.update(
                 REMOTE: ("restart", "entry-reload", "automation-reload", "first-press", "plain")
             },
         ),
+        "remote_clock_set_back": _remote(
+            "B5: a press after the server's clock was set back acts: only the second write of the"
+            " press that made the entity is stopped"
+        ),
         "remote_lamp_unavailable": _remote(
             "B1: a lamp whose plug is unavailable is not switched, and the press after it is back"
             " is"
