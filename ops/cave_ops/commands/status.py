@@ -11,6 +11,11 @@ Three lines are about the update in Home Assistant (concept section 4.6): ``Avai
 release file offers and when it was checked), ``Install button`` (whether the server can take a
 request, asked of systemd itself) and ``Last request`` (or a request that waits). None of them
 changes the exit status: a button that is not set up leaves the home as healthy as before.
+
+The line ``OS updates`` says whether the server's own operating-system updates are switched on,
+when unattended-upgrades last finished a run, and whether a reboot is pending, for which packages
+(``_os_updates.py``). It does not change the exit status either: ``cave watch`` alerts when they
+are stuck.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from ..health import check_health
 from ..lock import held_by
 from ..records import stopped
 from . import _archives, _releases, _server
+from . import _os_updates as os_updates
 from . import _update_button as button
 from . import _update_state as state
 from ._common import require_initialised
@@ -148,7 +154,17 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if lamps is not None:
         _line(ctx, "lamps.yaml", lamps)
     _line(ctx, "Last backup", _last_backup(ctx))
+    _line(ctx, "OS updates", _os_updates(ctx))
     return 0 if healthy else 1
+
+
+def _os_updates(ctx: Context) -> str:
+    """The line about the operating system's own updates; whatever goes wrong in looking is said
+    there and changes nothing else."""
+    try:
+        return os_updates.describe(os_updates.look(ctx), ctx.wall())
+    except Exception as error:  # a line of the status, never the status itself
+        return f"could not be looked at: {error!r}"
 
 
 def _button_lines(ctx: Context) -> None:

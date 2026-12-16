@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import grp
 import os
+import pwd
 import select
 import stat
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -119,7 +122,7 @@ def _prelude(repo_root):
     cleanup = next(line for line in text.splitlines() if line.startswith("cleanup() {"))
     return (
         "set -euo pipefail\n"
-        'APT_CAPTURE=""\nkey_tmp=""\n'
+        'APT_CAPTURE=""\nkey_tmp=""\nunattended_tmp=""\n'
         f"{cleanup}\ntrap cleanup EXIT\n"
         "say() { printf '%s\\n' \"$*\"; }\n"
         # macOS's mktemp ignores TMPDIR when it gets no template; GNU's follows it.
@@ -353,3 +356,206 @@ def test_apt_get_keeps_its_own_status_when_its_output_cannot_be_captured(
     assert calls == 1
     assert "the output of apt-get could not be captured" in done.stderr
     assert "the package lock is held" not in done.stdout
+
+
+# --- the operating system's own updates (docs/operations.md, "The server's own updates")
+DROP_IN = "52cave-unattended-upgrades"
+# The owner's decision of 16 December 2026, as the file must read (below its two comment lines).
+DROP_IN_SETTINGS = """APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+        "origin=Docker,label=Docker CE";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "05:00";
+"""
+
+
+def _step(output: str, first: str) -> list[str]:
+    lines = output.splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith(first))
+    end = next(n for n, line in enumerate(lines) if n > start and line.startswith("["))
+    return lines[start + 1 : end]
+
+
+def test_dry_run_shows_the_os_updates_step_and_runs_nothing(repo_root, stubs):
+    bin_dir, record = stubs
+
+    done = run_script(repo_root, ["--dry-run"], bin_dir)
+
+    assert done.returncode == 0, done.stderr
+    step = _step(done.stdout, "[4/8] The operating system's own updates")
+    assert step[0] in (
+        "  unattended-upgrades: installed",  # a machine that has it (Ubuntu's runner)
+        "  would run: apt-get update",
+    )
+    start = step.index(f"  would write /etc/apt/apt.conf.d/{DROP_IN}:")
+    written = [line.removeprefix("    ") for line in step[start + 1 : start + 12]]
+    assert written[2:] == DROP_IN_SETTINGS.splitlines()
+    assert step[-2:] == [
+        "  would run: systemctl enable --now apt-daily.timer",
+        "  would run: systemctl enable --now apt-daily-upgrade.timer",
+    ]
+    assert not record.exists(), f"the dry run called: {record.read_text()}"
+
+
+class Updates:
+    """``unattended_upgrades_step`` of provision-host.sh, run by bash on its own, not as a dry run,
+    with ``/etc/apt/apt.conf.d`` a directory of the test. apt-get, dpkg, install and systemctl are
+    stubs that record their calls and keep their state in files."""
+
+    def __init__(self, root: Path, repo_root: Path) -> None:
+        self.repo_root = repo_root
+        self.conf = root / "apt.conf.d"
+        self.conf.mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.state = root / "state"
+        self.state.mkdir()
+        self.record = root / "calls"
+        state, record = self.state, self.record
+        stubs = {
+            "apt-get": f'echo "apt-get $*" >> "{record}"\n'
+            f'[ "$1" = install ] && echo "install ok installed" > "{state}/status"\nexit 0\n',
+            # dpkg-query -W -f='${Status}' PACKAGE, as dpkg's: the status, or failure when dpkg
+            # has never heard of the package.
+            "dpkg-query": f'[ -e "{state}/status" ] || exit 1\n'
+            f'printf %s "$(cat "{state}/status")"\n',
+            # install -o OWNER -g GROUP -m MODE SOURCE TARGET, without the owner (not root here).
+            "install": f'echo "install $*" >> "{record}"\ncp "$7" "$8" && chmod "$6" "$8"\n',
+            "systemctl": 'case "$1" in\n'
+            f'  is-enabled) [ -e "{state}/enabled-$3" ] ;;\n'
+            f'  enable) echo "systemctl $*" >> "{record}"; : > "{state}/enabled-$3" ;;\n'
+            "  *) exit 1 ;;\n"
+            "esac\n",
+        }
+        for name, body in stubs.items():
+            stub = self.bin / name
+            stub.write_text("#!/bin/sh\n" + body)
+            stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    @property
+    def drop_in(self) -> Path:
+        return self.conf / DROP_IN
+
+    def run(self) -> tuple[list[str], list[str]]:
+        script = (self.repo_root / "scripts/provision-host.sh").read_text()
+        constants = script[script.index("UNATTENDED_DROP_IN=") : script.index("DRY_RUN=0")]
+        function = script[script.index("unattended_upgrades_step() {") :]
+        function = function[: function.index("\n}\n") + 3]
+        mine = f"{pwd.getpwuid(os.getuid()).pw_name}:{grp.getgrgid(os.getgid()).gr_name}"
+        prelude = (
+            'set -euo pipefail\nDRY_RUN=0\nunattended_tmp=""\n'
+            f"HOST_OWNER={mine}\nAPT_CONF_DIR={self.conf}\n{constants}"
+            "say() { printf '%s\\n' \"$*\"; }\n"
+            'run() { "$@"; }\n'
+            # macOS's stat has no -c: GNU's format (the server's) translated to BSD's.
+            "if ! command stat -c %a / >/dev/null 2>&1; then\n"
+            "  stat() {\n"
+            "    local format=${2//%U/%Su}; format=${format//%G/%Sg}; format=${format//%a/%Lp}\n"
+            '    command stat -f "$format" "$3"\n'
+            "  }\n"
+            "fi\n"
+        )
+        if self.record.exists():
+            self.record.unlink()
+        done = subprocess.run(
+            ["bash", "-c", prelude + function + "unattended_upgrades_step\n"],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"},
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        calls = self.record.read_text().splitlines() if self.record.exists() else []
+        return done.stdout.splitlines(), calls
+
+
+@pytest.fixture
+def updates(tmp_path, repo_root):
+    return Updates(tmp_path, repo_root)
+
+
+def test_a_package_removed_but_not_purged_is_installed_again(updates):
+    """`apt remove` leaves dpkg's record ("deinstall ok config-files"), which `dpkg -s` takes for
+    installed: the watch's alert says to run the provisioning, and that run has to install it."""
+    updates.run()
+    (updates.state / "status").write_text("deinstall ok config-files")
+
+    output, calls = updates.run()
+
+    assert calls == ["apt-get update", "apt-get install -y unattended-upgrades"]
+    assert "  unattended-upgrades: installed" not in output
+    assert (updates.state / "status").read_text().strip() == "install ok installed"
+
+
+def test_it_installs_unattended_upgrades_writes_its_drop_in_and_enables_the_timers(updates):
+    debian = updates.conf / "50unattended-upgrades"
+    debian.write_text('Unattended-Upgrade::Origins-Pattern { "origin=Debian"; };\n')
+
+    output, calls = updates.run()
+
+    assert calls[:2] == ["apt-get update", "apt-get install -y unattended-upgrades"]
+    assert calls[2].startswith("install -o ")
+    assert " -m 0644 " in calls[2]
+    assert calls[2].endswith(f" {updates.drop_in}")
+    assert not Path(calls[2].split()[-2]).exists(), "the temporary file was left"
+    assert calls[3:] == [
+        "systemctl enable --now apt-daily.timer",
+        "systemctl enable --now apt-daily-upgrade.timer",
+    ]
+    text = updates.drop_in.read_text()
+    assert text.splitlines()[0].startswith("// cave_system: written by scripts/provision-host.sh")
+    assert text.split("\n", 2)[2] == DROP_IN_SETTINGS
+    assert stat.S_IMODE(updates.drop_in.stat().st_mode) == 0o644
+    assert debian.read_text() == 'Unattended-Upgrade::Origins-Pattern { "origin=Debian"; };\n'
+    assert sorted(path.name for path in updates.conf.iterdir()) == [
+        "50unattended-upgrades",
+        DROP_IN,
+    ]
+    assert f"  {updates.drop_in}: written" in output
+
+
+def test_a_second_run_has_nothing_to_do(updates):
+    updates.run()
+
+    output, calls = updates.run()
+
+    assert calls == []
+    assert output == [
+        "  unattended-upgrades: installed",
+        f"  {updates.drop_in}: up to date",
+        "  apt-daily.timer: enabled",
+        "  apt-daily-upgrade.timer: enabled",
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda path: path.write_text(path.read_text().replace('"05:00"', '"12:00"')),
+        lambda path: path.chmod(0o666),
+    ],
+    ids=["text", "mode"],
+)
+def test_a_changed_drop_in_is_put_back(updates, change):
+    updates.run()
+    change(updates.drop_in)
+
+    _output, calls = updates.run()
+
+    assert len(calls) == 1
+    assert calls[0].startswith("install -o ")
+    assert updates.drop_in.read_text().split("\n", 2)[2] == DROP_IN_SETTINGS
+    assert stat.S_IMODE(updates.drop_in.stat().st_mode) == 0o644
+
+
+def test_a_timer_switched_off_is_enabled_again(updates):
+    updates.run()
+    (updates.state / "enabled-apt-daily-upgrade.timer").unlink()
+
+    _output, calls = updates.run()
+
+    assert calls == ["systemctl enable --now apt-daily-upgrade.timer"]

@@ -52,6 +52,8 @@ third_run_does_nothing() {
     "  openssh-client: installed" "  python3: installed"
     "  signing key: present" "  /etc/apt/sources.list.d/docker.sources: up to date"
     "  installed" "  docker service: enabled"
+    "  unattended-upgrades: installed" "  /etc/apt/apt.conf.d/52cave-unattended-upgrades: up to date"
+    "  apt-daily.timer: enabled" "  apt-daily-upgrade.timer: enabled"
     "  exists" "  is in the docker group"
     "  /opt/cave: ready" "  /var/lib/cave: ready" "  /var/backups/cave: ready"
     "  no adapter: nothing to do"
@@ -110,7 +112,16 @@ apt_locks_released_before_the_run_ended() {
          END { if (r && e) print (r < e ? \"before\" : \"after\") }' ${APT_LOCK_RECORD} provision-1.end"
 }
 
+# Debian's own configuration of unattended-upgrades, which the provisioning never edits: its
+# checksum before the first run, compared after the third.
+debian_unattended_upgrades() {
+  vm 'md5sum /etc/apt/apt.conf.d/50unattended-upgrades | cut -d " " -f 1'
+}
+
 step "copy the provisioning script to the server on its own (install.md, step 3)" copy_the_script
+step "Debian's own 50unattended-upgrades before the provisioning (the cloud image has it)" \
+  debian_unattended_upgrades
+remember debian-unattended-upgrades "$(debian_unattended_upgrades)"
 check "the dry run says what it would do and changes nothing" \
   contains '^Dry run finished: nothing was changed\.$' vm 'sudo ./provision-host.sh --dry-run'
 check "after the dry run there is no Docker and no service user" \
@@ -169,6 +180,8 @@ check "the watch runs as the service user, update, backup and recovery as root" 
 check "a backup at boot waits for the recovery (systemd loaded the order)" \
   contains '(^| )cave-recover\.service( |$)' vm 'systemctl show -p After --value cave-backup.service'
 check "a third run finds everything done, and says so for every step" third_run_does_nothing
+check "Debian's own 50unattended-upgrades is unchanged by the three runs" \
+  equals "$(recall debian-unattended-upgrades)" debian_unattended_upgrades
 # Work package 35: Docker waits for a nameserver at boot, and the battery guard runs every minute.
 # Docker is not restarted by the provisioning; the drop-in counts from its next start, which the
 # part reboot shows.
@@ -220,4 +233,4 @@ check "cave-bluetooth says that Home Assistant's container is not given Bluetoot
   contains "^Home Assistant's container: +not given Bluetooth" vm /usr/local/sbin/cave-bluetooth
 check "a run without --bluetooth keeps Bluetooth set up and has nothing to do for it" \
   contains '^  /etc/systemd/system/bluetooth\.service\.d/cave-passive-scanning\.conf: up to date$' \
-  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh 2>&1 | sed -n "/\[7\/7\]/,\$p"'
+  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh 2>&1 | sed -n "/\[8\/8\]/,\$p"'

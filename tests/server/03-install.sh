@@ -195,15 +195,25 @@ exposures_above_their_bounds() {
     }' <(list_of unit-exposure.txt) <(printf '%s\n' "${report}")
 }
 
-# Whether the machine installs its operating system's security updates by itself. Reported only:
-# the provisioning does not switch it on (docs/operations.md, "The security scan").
-security_updates() {
-  vm 'if dpkg-query -W -f "\${Status}" unattended-upgrades 2> /dev/null | grep -q "ok installed"; then
-        echo "unattended-upgrades: installed; apt-daily-upgrade.timer: $(systemctl is-enabled apt-daily-upgrade.timer)"
-        apt-config dump APT::Periodic::Unattended-Upgrade
-      else
-        echo "unattended-upgrades: not installed: the machine installs no security update by itself"
-      fi'
+# The operating system's own updates, as the provisioning set them up (docs/operations.md, "The
+# server's own updates"): the two switches as apt reads them, "<lists> <upgrade>".
+periodic_switches() {
+  vm 'eval "$(apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade)"; echo "${L:-unset} ${U:-unset}"'
+}
+
+# origins_include PATTERN: unattended-upgrade, in a dry run (which installs nothing), names the
+# pattern among the origins it allows. Its line goes to the log; tried again by the caller, since
+# Debian's daily apt run may hold apt's lock for a while.
+origins_include() {
+  local said
+  said=$(vm 'sudo unattended-upgrade --dry-run --debug 2>&1 | grep "^Allowed origins are:"') || return 1
+  echo "${said}"
+  grep -qF -- "$1" <<< "${said}"
+}
+
+# The reboot's three settings as apt reads them: "<reboot> <with users> <time>".
+reboot_settings() {
+  vm 'eval "$(apt-config shell R Unattended-Upgrade::Automatic-Reboot W Unattended-Upgrade::Automatic-Reboot-WithUsers T Unattended-Upgrade::Automatic-Reboot-Time)"; echo "${R:-unset} ${W:-unset} ${T:-unset}"'
 }
 
 check "the sockets that listen after cave up are those of tests/server/listening.txt" \
@@ -212,5 +222,22 @@ check "every path the provisioning and the commands create has the owner and mod
   equals "$(list_of modes.txt)" modes_of_the_listed_paths
 check "no unit of cave is more exposed than tests/server/unit-exposure.txt allows (systemd-analyze security)" \
   equals "" exposures_above_their_bounds
-step "the machine's own security updates, reported and not switched on" security_updates
+check "unattended-upgrades is installed and both daily apt timers are enabled" \
+  equals "enabled enabled" \
+  vm 'dpkg -s unattended-upgrades > /dev/null && systemctl is-enabled apt-daily.timer apt-daily-upgrade.timer | xargs'
+check "the provisioning's drop-in of unattended-upgrades is there, root's, mode 644" \
+  equals "root:root 644" vm "stat -c '%U:%G %a' /etc/apt/apt.conf.d/52cave-unattended-upgrades"
+check "apt reads both switches as on" equals "1 1" periodic_switches
+check "unattended-upgrade allows Debian's stable updates (a dry run says so)" \
+  wait_until 600 10 origins_include 'origin=Debian,codename=trixie-updates,label=Debian'
+check "unattended-upgrade allows Docker's repository" \
+  wait_until 600 10 origins_include 'origin=Docker,label=Docker CE'
+check "it reboots when an update needs it, at 05:00, also with someone logged in" \
+  equals "true true 05:00" reboot_settings
+check "the watch says the operating system's updates are switched on" \
+  contains '^OS updates: switched on; ' \
+  vm 'sudo systemctl start cave-watch.service; sudo journalctl -u cave-watch.service -n 8 --no-pager -o cat'
+check "and alerted nothing about them" \
+  lacks 'Alert sent: .*(reboot|OS updates)' vm 'sudo journalctl -u cave-watch.service --no-pager -o cat'
+check "cave status has the line about them" contains '^OS updates: +switched on; ' cave status
 step "memory, containers and images, for the size budget" memory_and_containers

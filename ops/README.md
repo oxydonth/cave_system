@@ -18,7 +18,7 @@ each part (`tests/ops/conftest.py`).
 | Module | Provides |
 |---|---|
 | `cli.py` | Command discovery (`discover()`), the argument parser and `main(argv, root=, ctx=)`. A `CaveError` becomes `cave: <message>` and exit status 1. |
-| `context.py` | `Context`: `paths`, `env` (`.env` overlaid by the process environment), `runner`, `out`/`err`, `ha()`, `lock(name)`, `docker(...)`, `compose(...)`, `git(...)`, `say()`/`warn()`, `journal`, `sleep`/`monotonic`, `wall` (seconds since the epoch, for what is compared across runs), `compose_files`, `compose_env`. `Context.create(root)` builds the real one. See "Compose with overlays and environment" below. |
+| `context.py` | `Context`: `paths`, `env` (`.env` overlaid by the process environment), `runner`, `out`/`err`, `ha()`, `lock(name)`, `docker(...)`, `compose(...)`, `git(...)`, `say()`/`warn()`, `journal`, `sleep`/`monotonic`, `wall` (seconds since the epoch, for what is compared across runs), `host` (the root of the host's own files, `/`; tests give a directory), `compose_files`, `compose_env`. `Context.create(root)` builds the real one. See "Compose with overlays and environment" below. |
 | `paths.py` | `Paths(root, data)`: every path of concept sections 4.2 and 4.5 (`heating`, `heating_applied`, `dashboard`, `token`, `lock_file`, `stopped_record`, `watch_record`, ...), and `container_path(host_path)` for the path inside the Home Assistant container. Also the container's paths of the dashboard generator and its files (`GENERATOR`, `APPLIED_IN_CONTAINER`, `DASHBOARD_IN_CONTAINER`), which `apply` and `demo` both use. |
 | `envfile.py` | The variable table of concept section 4.2 (`VARIABLES`), `.env` parsing (`parse_env`: quotes, inline comments; no `$` interpolation, so use single quotes for values with `$`), `missing_names()` / `apply_updates()` to complete a `.env` in place, and rendering. `.env.example` is rendered from the table: `PYTHONPATH=ops python3 -m cave_ops.envfile > .env.example`. |
 | `runner.py` | `Runner` protocol and `SubprocessRunner`: `run(args, cwd=, env=, capture=, check=, input_text=, timeout=) -> Result(returncode, stdout, stderr)`. A missing program is status 127 and a timeout is status 124, not exceptions; `check=True` raises `CommandError`. `tail(result)`: the last lines of a result's output on one line, for a message. Nothing in `cave` runs unbounded by accident: `ctx.git()` defaults to 120 s, the health check asks Docker with 60 s, `run_in_homeassistant` defaults to 600 s, which also has to cover the first pull of the image (about 2 GB): pull first with `pull.pull()` where a slow link is likely. |
@@ -135,6 +135,10 @@ or a snapshot's `data` is a link, not the running user's or writable by group or
 `commands/_archives.py` (backup archives, SQLite's online
 backup, the checkout's `compose.override.yaml` in them, and the newest archive and its age, which
 `status` shows and `cave watch` alerts on after two nights) and
+`commands/_os_updates.py` (the server's own operating-system updates: `look(ctx)` reads below
+`ctx.host` whether unattended-upgrades is switched on, its last finished run and a pending reboot,
+on Debian or Raspberry Pi OS run by systemd only; `describe` is the line of `status` and `watch`,
+`stuck` the watch's alerts after three days) and
 `commands/_releases.py` (release tags; also run by the pipeline's release job) and
 `commands/_images.py` (removing the images of releases no longer needed, at the end of an update
 run) and `commands/_update_button.py` (the Install button in Home Assistant, concept section 4.6:

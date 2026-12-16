@@ -224,6 +224,16 @@ class Memory:
     backup_alerted: float | None = None
     """When the alert that no backup was made for two nights was delivered; ``None`` while none
     was, or once a backup was made again."""
+    os_watching: float | None = None
+    """When the watch began to look at the operating system's updates without a break as long as
+    ``watch.BACKUP_GAP``: neither of their alerts is measured from before it. Its own key, so that
+    the first release that watches them starts it afresh on a server whose watch ran before."""
+    reboot_alerted: float | None = None
+    """When the alert that a reboot has been pending for three days was delivered; ``None`` while
+    none was, or once the reboot was made."""
+    os_updates_alerted: float | None = None
+    """When the alert that the operating system's updates are off or have not run for three days
+    was delivered; ``None`` while none was, or once they ran again."""
 
 
 def load_memory(paths: Paths) -> Memory:
@@ -246,6 +256,9 @@ def load_memory(paths: Paths) -> Memory:
         what if what else None,
         number("watching"),
         number("backup_alerted"),
+        number("os_watching"),
+        number("reboot_alerted"),
+        number("os_updates_alerted"),
     )
 
 

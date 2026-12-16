@@ -817,7 +817,7 @@ def dashboard_made_by(data: Path, commit: str) -> None:
 
 
 @pytest.fixture
-def ctx(server: Server, fake_ha: Any, clock: Any, journal: list[str]) -> Context:
+def ctx(server: Server, fake_ha: Any, clock: Any, journal: list[str], host_root: Path) -> Context:
     return Context(
         paths=Paths(root=server.root, data=server.data),
         env=load_env(server.root / ".env"),
@@ -828,6 +828,7 @@ def ctx(server: Server, fake_ha: Any, clock: Any, journal: list[str]) -> Context
         journal=journal.append,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
+        host=host_root,
     )
 
 

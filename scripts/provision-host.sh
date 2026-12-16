@@ -2,6 +2,10 @@
 # Prepare a Debian 13 or Raspberry Pi OS 64-bit host for cave_system (concept section 11):
 #
 #   * Docker Engine and the Compose plugin, from Docker's own package repository
+#   * the operating system's own updates (docs/operations.md, "The server's own updates"):
+#     unattended-upgrades, switched on, with a drop-in of its own that adds Debian's stable updates
+#     and Docker's repository to what it installs and reboots at 05:00 when an update needs it;
+#     Debian's own 50unattended-upgrades is never edited
 #   * Git, an SSH client and Python 3 (the `cave` command needs Python 3.11 or newer)
 #   * the service user (home /var/lib/cave-home), /opt/cave (the checkout) and /var/lib/cave (the state)
 #   * the systemd units of scripts/systemd: the nightly update and backup, which run as root, the
@@ -57,20 +61,42 @@ DOCKER_DROP_IN=docker.service.d/cave-wait-for-dns.conf
 # experimental interfaces, for Home Assistant's passive scanning (docs/bluetooth-sensors.md).
 BLUETOOTH_DROP_IN=bluetooth.service.d/cave-passive-scanning.conf
 SYSTEM_UNITS=/etc/systemd/system
-# The owner the host's files must have: root runs them, the guard every minute.
+# The owner the host's files must have: root runs them, the guard every minute; apt reads the
+# drop-in of unattended-upgrades as root.
 HOST_OWNER=root:root
 # The name of the drop-in made by hand on the owner's server before work package 35.
 HAND_DROP_IN=/etc/systemd/system/docker.service.d/wait-for-dns.conf
 # The Install button's directories below the state directory, with their modes (concept 4.6).
 UPDATE_DIRS=".cave/update:755 .cave/update/status:755 .cave/update/request:700"
 DOCKER_PACKAGES="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
+# The operating system's own updates (docs/operations.md, "The server's own updates"): the drop-in
+# of this script beside Debian's 50unattended-upgrades, which it never edits. Read after Debian's
+# 20auto-upgrades, so its two switches win; its origins are added to Debian's own (stable and
+# stable-security). ${distro_codename} is unattended-upgrades' own variable, written as it is.
+APT_CONF_DIR=/etc/apt/apt.conf.d
+UNATTENDED_DROP_IN=52cave-unattended-upgrades
+UNATTENDED_TIMERS="apt-daily.timer apt-daily-upgrade.timer"
+# shellcheck disable=SC2016 # ${distro_codename} is for unattended-upgrades, not for the shell
+UNATTENDED_TEXT='// cave_system: written by scripts/provision-host.sh, whose every run puts it back as it is.
+// Why, and how to change it: docs/operations.md of cave_system, on unattended-upgrades.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+        "origin=Docker,label=Docker CE";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "05:00";'
 DRY_RUN=0
 BLUETOOTH=0
 APT_CAPTURE=""
 key_tmp=""
-# The temporary files (apt-get's captured output, the downloaded key): removed however the script
+unattended_tmp=""
+# The temporary files (apt-get's captured output, the downloaded key, the drop-in of
+# unattended-upgrades): removed however the script
 # ends, also when `set -e` or a signal ends it in the middle of a step.
-cleanup() { rm -f "$APT_CAPTURE" "$key_tmp"; }
+cleanup() { rm -f "$APT_CAPTURE" "$key_tmp" "$unattended_tmp"; }
 trap cleanup EXIT
 
 usage() {
@@ -206,7 +232,7 @@ DOCKER_DEB_URL=https://download.docker.com/linux/debian
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo arm64)
 
 # --- packages
-say "[1/7] Base packages"
+say "[1/8] Base packages"
 missing=""
 for pkg in ca-certificates curl git gnupg openssh-client python3; do
   if dpkg -s "$pkg" >/dev/null 2>&1; then
@@ -227,7 +253,7 @@ key_fingerprint() {
   gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '/^fpr:/ { print $10; exit }'
 }
 
-say "[2/7] Docker's package repository"
+say "[2/8] Docker's package repository"
 SOURCES_TEXT="Types: deb
 URIs: $DOCKER_DEB_URL
 Suites: $OS_CODENAME
@@ -264,7 +290,7 @@ else
   fi
 fi
 
-say "[3/7] Docker Engine and the Compose plugin"
+say "[3/8] Docker Engine and the Compose plugin"
 if dpkg -s docker-ce docker-compose-plugin >/dev/null 2>&1; then
   say "  installed"
 else
@@ -282,7 +308,48 @@ if command -v systemctl >/dev/null 2>&1; then
   fi
 fi
 
-say "[4/7] Service user '$SERVICE_USER'"
+# The operating system's own updates: unattended-upgrades installed, its drop-in in place, and
+# Debian's two daily apt timers enabled, which run it.
+unattended_upgrades_step() {
+  local target=$APT_CONF_DIR/$UNATTENDED_DROP_IN timer
+  # dpkg-query's status, not `dpkg -s`: a package removed but not purged ("deinstall ok
+  # config-files") counts as missing, so that the run the watch's alert asks for installs it again.
+  if dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+    say "  unattended-upgrades: installed"
+  else
+    run apt-get update
+    run apt-get install -y unattended-upgrades
+  fi
+  if [ -f "$target" ] && [ "$(cat "$target")" = "$UNATTENDED_TEXT" ] &&
+    [ "$(stat -c '%U:%G %a' "$target" 2>/dev/null)" = "$HOST_OWNER 644" ]; then
+    say "  $target: up to date"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    say "  would write $target:"
+    printf '%s\n' "$UNATTENDED_TEXT" | sed 's/^/    /'
+  else
+    unattended_tmp=$(mktemp)
+    printf '%s\n' "$UNATTENDED_TEXT" >"$unattended_tmp"
+    install -o "${HOST_OWNER%%:*}" -g "${HOST_OWNER##*:}" -m 0644 "$unattended_tmp" "$target"
+    rm -f "$unattended_tmp"
+    say "  $target: written"
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    say "  skipped the timers: this system has no systemd"
+  else
+    for timer in $UNATTENDED_TIMERS; do
+      if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$timer" 2>/dev/null; then
+        say "  $timer: enabled"
+      else
+        run systemctl enable --now "$timer"
+      fi
+    done
+  fi
+}
+
+say "[4/8] The operating system's own updates (unattended-upgrades)"
+unattended_upgrades_step
+
+say "[5/8] Service user '$SERVICE_USER'"
 if id -u "$SERVICE_USER" >/dev/null 2>&1; then
   say "  exists"
 else
@@ -294,7 +361,7 @@ else
   run usermod -aG docker "$SERVICE_USER"
 fi
 
-say "[5/7] Directories"
+say "[6/8] Directories"
 # The checkout is readable by everyone; the state and the backups hold secrets and are not.
 for entry in "$APP_DIR:0755" "$DATA_DIR:0750" "$BACKUP_DIR:0750"; do
   dir=${entry%%:*}
@@ -448,7 +515,7 @@ bluetooth_step() {
   say "  (docs/bluetooth-sensors.md, \"Bluetooth for Home Assistant\")"
 }
 
-say "[6/7] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
+say "[7/8] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
   say "  skipped: $UNITS_DIR does not exist (the script was copied on its own)."
@@ -525,7 +592,7 @@ else
   UNITS_INSTALLED=1
 fi
 
-say "[7/7] Bluetooth, only for Bluetooth room sensors"
+say "[8/8] Bluetooth, only for Bluetooth room sensors"
 if [ ! -d "$UNITS_DIR" ] || [ ! -d "$HOST_DIR" ]; then
   say "  skipped: the script was copied on its own; the run from the checkout looks at Bluetooth"
   if [ "$BLUETOOTH" -eq 1 ]; then

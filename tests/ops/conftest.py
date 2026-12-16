@@ -366,12 +366,23 @@ def journal() -> list[str]:
 
 
 @pytest.fixture
+def host_root(tmp_path: Path) -> Path:
+    """The host's own files as ``ctx`` sees them (``Context.host``): an empty directory, so that no
+    test reads the machine's own ``/etc`` or ``/var``. A test of the operating system's updates
+    fills it in."""
+    root = tmp_path / "host"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
 def ctx(
     checkout: Path,
     fake_runner: FakeRunner,
     fake_ha: FakeHomeAssistant,
     clock: FakeClock,
     journal: list[str],
+    host_root: Path,
 ) -> Context:
     return Context(
         paths=Paths(root=checkout, data=checkout / "data"),
@@ -383,6 +394,7 @@ def ctx(
         journal=journal.append,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
+        host=host_root,
     )
 
 

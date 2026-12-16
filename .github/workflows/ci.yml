@@ -130,6 +130,9 @@ jobs:
           ./scripts/provision-host.sh --dry-run | tee "${RUNNER_TEMP}/plan.txt"
           grep -q 'Dry run finished: nothing was changed.' "${RUNNER_TEMP}/plan.txt"
           grep -q 'docker-ce' "${RUNNER_TEMP}/plan.txt"
+          # The operating system's own updates: the drop-in it would write, with Docker's origin.
+          grep -qF 'origin=Docker,label=Docker CE' "${RUNNER_TEMP}/plan.txt"
+          test ! -e /etc/apt/apt.conf.d/52cave-unattended-upgrades
           # Bluetooth only when asked (work package 36): without --bluetooth nothing of it.
           if grep -q 'cave-passive-scanning' "${RUNNER_TEMP}/plan.txt"; then
             echo "::error::the plan sets up Bluetooth without --bluetooth"
