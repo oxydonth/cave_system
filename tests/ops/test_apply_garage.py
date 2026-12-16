@@ -65,12 +65,14 @@ def test_a_valid_garage_door_is_applied_with_the_heating_and_cave_garage_is_relo
     assert "custom_components.cave_heating.validate" in seen[0]
     assert "custom_components.cave_garage.validate" in seen[1]
     assert seen[2] == (GARAGE,)
-    assert seen[3][-5:] == (
+    assert seen[3][-7:] == (
         "/cave/tools/render_dashboard.py",
         "/config/cave/.applied/heating.yaml",
         "/config/dashboards/heating.yaml",
         "--garage",
         "/config/cave/.applied/garage.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert home.heating_applied.read_text() == HEATING
     assert home.garage_applied.read_text() == GARAGE
@@ -228,11 +230,13 @@ def test_heating_costs_and_garage_applied_together(
 
     assert result.code == 0, result.err
     generator = next(args for args in seen if "/cave/tools/render_dashboard.py" in args)
-    assert generator[-4:] == (
+    assert generator[-6:] == (
         "--costs",
         "/config/cave/.applied/costs.yaml",
         "--garage",
         "/config/cave/.applied/garage.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert home.costs_applied.read_text() == COSTS
     assert home.garage_applied.read_text() == GARAGE

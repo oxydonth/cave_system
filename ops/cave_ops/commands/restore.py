@@ -40,7 +40,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, cooling, costs, garage, nofollow, radio
+from .. import alert, cooling, costs, garage, lamps, nofollow, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
@@ -638,8 +638,8 @@ def _restore(
             "restore",
             "restored copy rejected",
             "The state was restored, but this release's validator rejects an applied copy from "
-            "the archive: the heating, the costs, the door or the cooling it describes does not "
-            "run until it is fixed and applied.",
+            "the archive: the heating, the costs, the door, the cooling or the lamps it describes "
+            "does not run until it is fixed and applied.",
         )
     if args.no_start:
         message = (
@@ -774,6 +774,8 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
         checks.append(("garage.yaml", "garage validator", lambda: garage.validation_result(ctx)))
     if paths.cooling_applied.is_file():
         checks.append(("cooling.yaml", "cooling validator", lambda: cooling.validation_result(ctx)))
+    if paths.lamps_applied.is_file():
+        checks.append(("lamps.yaml", "lamps validator", lambda: lamps.validation_result(ctx)))
     ctx.say("Checking the applied copies with this release's validators ...")
     rejected: list[tuple[str, str]] = []
     unchecked: list[str] = []

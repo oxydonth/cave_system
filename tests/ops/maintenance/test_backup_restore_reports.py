@@ -499,7 +499,7 @@ def test_every_applied_copy_is_checked(server, run_cave, backups, fake_ha):
     for domain in ("cave_costs", "cave_garage", "cave_cooling"):
         fake_ha.entries[domain] = ["loaded"]
     applied = server.data / "homeassistant/cave/.applied"
-    for name in ("costs.yaml", "garage.yaml", "cooling.yaml"):
+    for name in ("costs.yaml", "garage.yaml", "cooling.yaml", "lamps.yaml"):
         (applied / name).write_text("version: 1\n")
     assert run_cave("backup").code == 0
     [archive] = archives(backups)
@@ -513,6 +513,7 @@ def test_every_applied_copy_is_checked(server, run_cave, backups, fake_ha):
         "validate_costs",
         "validate_garage",
         "validate_cooling",
+        "validate_lamps",
         "up",
     ]
     assert "The applied copies pass this release's validators." in result.out

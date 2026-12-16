@@ -1,0 +1,348 @@
+"""``cave update`` and the lamps' generated automations (concept section 18.4,
+``commands/_update_dashboard.py``).
+
+The package chose "reload after healthy": the generator that makes the dashboard after an install
+also writes rule B3's automations, and Home Assistant is told to reload its automations when what
+was written differs from what it was last told to load. These tests show, with the fake stack and
+the fake generator of ``conftest.py`` (which writes ``cave/.automations/lamps.yaml`` naming the
+generator that made it):
+
+* a home without ``lamps.yaml``, as every home was before work package 64, gets nothing: no
+  directory, no reload, a record that is the same as before, also one written before the key;
+* after an install whose generator changed, the new automations are written and loaded;
+* ``update --recover`` and the next run finish a regeneration or a reload that was cut off or
+  refused;
+* a rollback leaves the automations the release it returns to made;
+* a restore leaves them owed, and the next run makes and loads them;
+* the update's check of a new release validates the applied ``lamps.yaml`` with it.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from cave_ops import lamps
+from cave_ops.commands import _update_dashboard, update
+from cave_ops.paths import Paths
+
+from .conftest import FIRST, FIRST_GENERATOR, GENERATOR_FILE, fake_automations
+from .test_backup import archives, backups  # noqa: F401  (fixture)
+
+NEW = "v2026.11.15.1"
+NEWER = "v2026.11.16.1"
+LAMPS = "version: 1\nlamps:\n  - {id: desk, name: Desk lamp, entity: switch.desk_lamp}\n"
+OTHER_LAMPS = "version: 1\nlamps:\n  - {id: hall, name: Hall lamp, entity: switch.hall_lamp}\n"
+RELOAD = ("automation", "reload", {})
+
+
+def automations_dir(server):
+    return server.data / "homeassistant/cave/.automations"
+
+
+def automations(server):
+    return (automations_dir(server) / "lamps.yaml").read_text()
+
+
+def stamp(server):
+    path = server.data / ".cave/dashboard.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def with_lamps(server, fake_ha, text=LAMPS):
+    """Lamps applied, their automations made by the first release's generator and loaded: a server
+    that has run with lamps for a while."""
+    (server.data / "homeassistant/cave/.applied/lamps.yaml").write_text(text)
+    directory = automations_dir(server)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "lamps.yaml").write_text(fake_automations(FIRST_GENERATOR, text))
+    record = stamp(server)
+    record["automations"] = lamps.automations_digest(paths(server))
+    (server.data / ".cave/dashboard.json").write_text(json.dumps(record) + "\n")
+    fake_ha.services["automation"] = ["reload"]
+
+
+def paths(server):
+    return Paths(root=server.root, data=server.data)
+
+
+def with_new_generator(server, tag=NEW, generator="the generator of release 2"):
+    server.release(tag, {GENERATOR_FILE: generator + "\n"})
+    return generator
+
+
+def reloads(fake_ha):
+    return [call for call in fake_ha.service_calls if call[:2] == RELOAD[:2]]
+
+
+# ------------------------------------------------------------------ a home without lamps.yaml
+def test_a_home_without_lamps_gets_no_directory_and_no_reload_from_an_install(
+    server, run_cave, fake_ha
+):
+    generator = with_new_generator(server)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.generated == [NEW]  # the dashboard was made with the new generator
+    assert not automations_dir(server).exists()
+    assert reloads(fake_ha) == []
+    assert "automations" not in result.out
+    assert stamp(server)["automations"] is None
+    assert generator in (server.data / "homeassistant/dashboards/heating.yaml").read_text()
+    # Nothing is owed afterwards: the recovery after the unit's run does nothing.
+    assert run_cave("update", "--recover").code == 0
+    assert server.stack.generated == [NEW]
+
+
+def test_a_record_written_before_the_lamps_owes_nothing_in_a_home_without_them(
+    server, run_cave, fake_ha
+):
+    """The owner's server the night the release with the lamps comes: the record the earlier
+    release wrote has no key `automations`, which reads as nothing loaded, and nothing is."""
+    assert "automations" not in stamp(server)  # as `dashboard_made_by` writes it
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == 0
+    assert result.out == "No interrupted update: nothing to recover.\n"
+    assert server.stack.generated == []
+    assert reloads(fake_ha) == []
+    assert not automations_dir(server).exists()
+
+
+def test_an_empty_directory_left_behind_owes_nothing(server, run_cave, fake_ha):
+    """A home whose lamps were taken out keeps an empty directory: no file, nothing to load."""
+    automations_dir(server).mkdir(parents=True)
+
+    assert run_cave("update", "--recover").code == 0
+
+    assert server.stack.generated == []
+    assert reloads(fake_ha) == []
+
+
+# -------------------------------------------------------------------------- an install
+def test_an_install_writes_the_new_automations_and_has_them_reloaded_after_its_health_check(
+    server, run_cave, fake_ha, journal
+):
+    with_lamps(server, fake_ha)
+    generator = with_new_generator(server)
+    seen = []
+    fake_ha.on_service(
+        "automation",
+        "reload",
+        lambda data: seen.append(
+            (server.stack.running, server.record()["switch"], automations(server))
+        ),
+    )
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert automations(server) == fake_automations(generator, LAMPS)
+    # Once, after the new release ran healthy and its install was recorded, with its files there.
+    assert seen == [(NEW, None, fake_automations(generator, LAMPS))]
+    said = f"Home Assistant reloaded its automations, so the lamps' rules of {NEW} run."
+    assert said in result.out
+    assert f"cave update: {said}" in journal
+    assert stamp(server)["automations"] == lamps.automations_digest(paths(server))
+    assert run_cave("update", "--recover").code == 0
+    assert len(reloads(fake_ha)) == 1, "nothing is owed after it"
+
+
+def test_an_install_whose_generator_makes_the_same_automations_reloads_nothing(
+    server, run_cave, fake_ha
+):
+    with_lamps(server, fake_ha)
+    server.release(NEW)  # the first release's generator again
+
+    assert run_cave("update").code == 0
+
+    assert server.stack.generated == [NEW]
+    assert automations(server) == fake_automations(FIRST_GENERATOR, LAMPS)
+    assert reloads(fake_ha) == []
+
+
+def test_the_check_of_a_new_release_validates_the_applied_lamps_with_it(server, run_cave, fake_ha):
+    with_lamps(server, fake_ha)
+    server.release(NEW)
+
+    assert run_cave("update").code == 0
+
+    assert ("validate_lamps", NEW) in server.stack.ops
+    assert server.stack.ops.index(("validate_lamps", NEW)) < server.stack.ops.index(("up", NEW))
+    staged = next(
+        call.args for call in server.runner.fake.calls if "/cave/tools/lamps.py" in call.args
+    )
+    assert staged[-3].startswith("/config/cave/.validating-")
+    assert staged[-2] == "--heating"
+    assert not list((server.data / "homeassistant/cave").glob(".validating-*"))
+
+
+def test_a_release_that_refuses_the_applied_lamps_is_not_installed(
+    server, run_cave, fake_ha, notifications, state_tree
+):
+    with_lamps(server, fake_ha)
+    before = state_tree(server.data)
+    server.release(NEW)
+    server.stack.fail["validate_lamps"] = 1
+
+    result = run_cave("update")
+
+    assert result.code == 1
+    assert server.checked_out() == FIRST
+    assert state_tree(server.data) == before
+    message = notifications()[0]
+    assert f"Not updating to {NEW}: it does not accept the applied lamps.yaml" in message
+    assert "Adapt cave/lamps.yaml as the messages say" in message
+
+
+def test_a_home_without_lamps_has_nothing_of_them_checked(server, run_cave):
+    server.release(NEW)
+
+    assert run_cave("update").code == 0
+    assert "validate_lamps" not in server.stack.names()
+
+
+# ------------------------------------------------------- a regeneration or reload cut off
+def test_killed_before_the_automations_were_written_the_recovery_writes_and_loads_them(
+    server, run_cave, ctx, fake_ha, killed
+):
+    with_lamps(server, fake_ha)
+    generator = with_new_generator(server)
+
+    def power_cut(release):
+        raise killed
+
+    server.stack.before["automations"] = power_cut
+    with pytest.raises(killed):
+        run_cave("update")
+    server.stack.before.clear()
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert automations(server) == fake_automations(FIRST_GENERATOR, LAMPS)
+    assert reloads(fake_ha) == []
+
+    result = run_cave("update", "--recover")
+
+    assert result.code == 0, result.err
+    assert automations(server) == fake_automations(generator, LAMPS)
+    assert reloads(fake_ha) == [RELOAD]
+    assert server.stack.ops[-1] != ("down", NEW), "the recovery stopped nothing"
+    assert _update_dashboard.owed(ctx) is None
+
+
+def test_killed_after_the_automations_were_written_before_the_reload(
+    server, run_cave, fake_ha, killed
+):
+    """Written, never loaded: the record still names what Home Assistant was told before, so the
+    recovery finds them owed and has them reloaded, without writing them again."""
+    with_lamps(server, fake_ha)
+    generator = with_new_generator(server)
+
+    def power_cut(data):
+        raise killed
+
+    fake_ha.on_service("automation", "reload", power_cut)
+    with pytest.raises(killed):
+        run_cave("update")
+    fake_ha.on_service("automation", "reload", lambda data: None)
+    assert automations(server) == fake_automations(generator, LAMPS)
+    written = (automations_dir(server) / "lamps.yaml").stat().st_mtime_ns
+    fake_ha.service_calls.clear()
+
+    assert run_cave("update", "--recover").code == 0
+
+    assert reloads(fake_ha) == [RELOAD]
+    assert (automations_dir(server) / "lamps.yaml").stat().st_mtime_ns == written
+    assert stamp(server)["automations"] == lamps.automations_digest(paths(server))
+
+
+def test_a_reload_home_assistant_does_not_take_is_tried_again_by_the_next_run(
+    server, run_cave, ctx, fake_ha, journal, notifications
+):
+    """Home Assistant refuses (here: no such service, as while it is still starting): the
+    install stands, the run says so, and the next run that finds nothing to install tells it."""
+    with_lamps(server, fake_ha)
+    generator = with_new_generator(server)
+    del fake_ha.services["automation"]
+
+    result = run_cave("update")
+
+    assert result.code == 0
+    assert server.record()["last_result"]["outcome"] == "installed"
+    assert automations(server) == fake_automations(generator, LAMPS)
+    assert "could not be told to reload them" in result.err
+    assert any("could not be told to reload them" in line for line in journal)
+    assert not [m for m in notifications() if "reload" in m]
+    fake_ha.services["automation"] = ["reload"]
+
+    assert run_cave("update").code == 0  # up to date: it makes what is owed
+
+    assert reloads(fake_ha) == [RELOAD]
+    assert _update_dashboard.owed(ctx) is None
+
+
+# ---------------------------------------------------------------------------- a rollback
+def test_a_rollback_leaves_the_automations_the_release_it_returns_to_made(
+    server, run_cave, fake_ha
+):
+    with_lamps(server, fake_ha)
+    with_new_generator(server)
+    server.stack.unhealthy.add(NEW)
+
+    assert run_cave("update").code == update.ROLLED_BACK
+
+    assert server.checked_out() == FIRST
+    assert automations(server) == fake_automations(FIRST_GENERATOR, LAMPS)
+    assert reloads(fake_ha) == []
+    assert run_cave("update", "--recover").code == 0
+    assert server.stack.generated == []
+
+
+def test_a_rollback_puts_back_the_automations_of_the_snapshot(server, run_cave, fake_ha):
+    """Whatever happened to the directory during the failed switch, the snapshot's comes back,
+    and the stack that is started again loads it."""
+    with_lamps(server, fake_ha)
+    with_new_generator(server)
+
+    def touch_and_fail(release):
+        if release == NEW:
+            (automations_dir(server) / "lamps.yaml").write_text("half\n")
+            server.stack.unhealthy.add(NEW)
+
+    server.stack.after["up"] = touch_and_fail
+
+    assert run_cave("update").code == update.ROLLED_BACK
+
+    assert automations(server) == fake_automations(FIRST_GENERATOR, LAMPS)
+    assert server.stack.generated == []
+
+
+# ---------------------------------------------------------------------------- a restore
+def test_after_a_restore_the_automations_are_owed_and_made(
+    server,
+    run_cave,
+    ctx,
+    fake_ha,
+    backups,  # noqa: F811  (fixture)
+):
+    """The archive holds other lamps, and the automations its release made of them: the record
+    (in no backup) names what was loaded before, so the next run makes them with the release
+    that is checked out and has them loaded."""
+    with_lamps(server, fake_ha, OTHER_LAMPS)
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    with_lamps(server, fake_ha, LAMPS)
+    fake_ha.service_calls.clear()
+
+    assert run_cave("restore", str(archive)).code == 0
+    assert (server.data / "homeassistant/cave/.applied/lamps.yaml").read_text() == OTHER_LAMPS
+    assert ("validate_lamps", FIRST) in server.stack.ops
+    assert _update_dashboard.owed(ctx) == server.commit_of(FIRST)
+
+    assert run_cave("update", "--recover").code == 0
+
+    assert automations(server) == fake_automations(FIRST_GENERATOR, OTHER_LAMPS)
+    assert reloads(fake_ha) == [RELOAD]
+    assert _update_dashboard.owed(ctx) is None

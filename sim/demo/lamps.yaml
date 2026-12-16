@@ -1,0 +1,17 @@
+# The lamps of the demo home (concept section 18.4): the two simulated Shelly Plug M Gen3 of
+# sim/demo/home.yaml, by the entity IDs Home Assistant gives their switches. `./cave demo`
+# validates it against sim/demo/heating.yaml and stores it as the demo's applied copy; the
+# dashboard shows a tile per lamp, and rule B3 switches both off when the home becomes away
+# (the presence switch off for away_delay, "Leaving now", or a holiday).
+version: 1
+lamps:
+  # In the living room: its tile is also on the room's page.
+  - id: wohnzimmer_lampe
+    name: Wohnzimmer Lampe
+    entity: switch.wohnzimmer_lampe
+    room: living_room
+  # The demo home has no winter garden among its heated rooms: the lamp names no room, and its
+  # tile is in the rooms view only.
+  - id: wintergarten_lampe
+    name: Wintergarten Lampe
+    entity: switch.wintergarten_lampe

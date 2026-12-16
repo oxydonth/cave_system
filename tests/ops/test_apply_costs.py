@@ -67,12 +67,14 @@ def test_valid_costs_are_applied_with_the_heating_and_cave_costs_is_reloaded(
     assert seen[1][-3] == "--heating"
     assert seen[1][-1] == "--no-cooling"  # there is no cave/cooling.yaml
     assert seen[2] == (COSTS, HEATING)  # the costs validated against the heating being applied
-    assert seen[3][-5:] == (
+    assert seen[3][-7:] == (
         "/cave/tools/render_dashboard.py",
         "/config/cave/.applied/heating.yaml",
         "/config/dashboards/heating.yaml",
         "--costs",
         "/config/cave/.applied/costs.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert home.heating_applied.read_text() == HEATING
     assert home.costs_applied.read_text() == COSTS

@@ -1,7 +1,15 @@
-"""The update's part in the heating dashboard: after a release is installed, its generator makes
-the dashboard from the applied copies (``dashboard.regenerate``, as ``apply`` does; never from
-edits that were not applied), so that a release that changes the dashboard shows it without a
-``./cave apply``.
+"""The update's part in the heating dashboard and the generated automations: after a release is
+installed, its generator makes the dashboard from the applied copies (``dashboard.regenerate``, as
+``apply`` does; never from edits that were not applied), so that a release that changes the
+dashboard shows it without a ``./cave apply``. The same run makes rule B3's automations from the
+applied ``lamps.yaml`` (concept section 18.4), and Home Assistant is told to reload its
+automations once it is healthy, so that the ones running are the release's.
+
+Why reload after the start, rather than generate before it: the dashboard is made after the
+install is recorded, with the release that runs, and the automations come from the same run of
+the same generator, so that one record and one recovery cover both. Made before the start, they
+would need a one-off container of the new release inside the switch, a second generator run on
+the way back, and a reload all the same when the switch restarts nothing.
 
 What was last made is recorded in ``CAVE_DATA/.cave/dashboard.json`` (``save``), by the update
 and by ``apply`` (``made_by_apply``), which neither a snapshot nor a backup contains
@@ -17,20 +25,36 @@ service user, who cannot write in ``.cave/ops``; written by root, it is given to
     The commit for which a regeneration that failed was notified in Home Assistant, so that the
     owner is told once per release however often the next runs try again. A notification that only
     reached the journal (Home Assistant down) is not recorded, so the next failure tries again.
+``automations``
+    The SHA-256 of the applied ``lamps.yaml`` and the generated automations together
+    (``lamps.automations_digest``) that Home Assistant was last told to load, by a reload of its
+    automations that it accepted; ``null`` for a home without either, as every home was before
+    work package 64, so that a record written before it, which lacks the key, reads the same.
 
-The dashboard is **owed** while an applied ``heating.yaml`` exists and the checked-out commit or
-the dashboard file is not the recorded one. Nothing else decides it, so every way a regeneration
-can be missed ends the same: an install whose regeneration was cut off (a kill, a power cut,
-``systemctl stop``) or failed; a release installed by an update of a version without this step;
-a restore, which puts back a dashboard made by the release of its backup; a file edited by hand
-or gone. After ``apply``, whose generator is the checked-out one, nothing is owed: it records what
-it made, so no later run starts the generator for it.
+The dashboard is **owed** while an applied ``heating.yaml`` exists and the checked-out commit, the
+dashboard file, or the applied ``lamps.yaml`` with the generated automations is not the recorded
+one. Nothing else decides it, so every way a regeneration can be missed ends the same: an install
+whose regeneration or reload was cut off (a kill, a power cut, ``systemctl stop``) or failed; a
+release installed by an update of a version without this step; a restore, which puts back a
+dashboard and automations made by the release of its backup, from its own ``lamps.yaml``; a file
+edited by hand or gone. After ``apply``, whose generator is the checked-out one, nothing is owed:
+it records what it made, so no later run starts the generator for it; only a reload it could not
+do is left owed, for the next run to do.
 
 The update regenerates right after an install, once it is recorded; ``--recover`` (after every run
 of the update units, and at boot) and a run that finds nothing to install regenerate an owed
 dashboard. A rollback puts the snapshot back, which holds the dashboard from before the update,
 made for the release it returns to; since the regeneration only runs once an install is recorded,
-no rollback follows it.
+no rollback follows it. The generated automations are in the same state directory: the snapshot
+holds them as the release it returns to made them, and the stack it starts again loads them; a
+switch that took no snapshot had not touched them.
+
+The automations are loaded by Home Assistant only when it starts or reloads them. So after a
+regeneration whose files differ from what Home Assistant was last told to load, ``refresh`` calls
+``automation.reload`` (which replaces only the automations whose configuration changed); one that
+Home Assistant does not take (down, starting, no token) leaves them owed, and the next run tries
+again; meanwhile a start of Home Assistant loads them anyway. In a home without lamps there is
+nothing to load and nothing is reloaded.
 
 The dashboard is read by Home Assistant only: a regeneration never touches the heating, and none
 of this changes an update's outcome or exit status.
@@ -43,8 +67,9 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .. import dashboard, nofollow, records
+from .. import dashboard, lamps, nofollow, records
 from ..context import Context
+from ..errors import CaveError
 from ..notify import notify
 from . import _server
 
@@ -61,6 +86,7 @@ class Stamp:
     commit: str | None = None
     dashboard: str | None = None
     notified: str | None = None
+    automations: str | None = None
 
 
 def stamp_file(ctx: Context) -> Path:
@@ -76,7 +102,7 @@ def load(ctx: Context) -> Stamp:
         return Stamp()
     if not isinstance(raw, dict):
         return Stamp()
-    values = [raw.get(key) for key in ("commit", "dashboard", "notified")]
+    values = [raw.get(key) for key in ("commit", "dashboard", "notified", "automations")]
     return Stamp(*(value if isinstance(value, str) else None for value in values))
 
 
@@ -98,6 +124,19 @@ def digest(ctx: Context) -> str | None:
         return None
 
 
+UNREADABLE = "unreadable"
+"""What ``automations_now`` gives for an applied ``lamps.yaml`` or generated automations that
+cannot be read: never a recorded value, so they are owed, and the regeneration says why."""
+
+
+def automations_now(ctx: Context) -> str | None:
+    """``lamps.automations_digest`` of the state, or ``UNREADABLE``."""
+    try:
+        return lamps.automations_digest(ctx.paths)
+    except OSError:
+        return UNREADABLE
+
+
 def owed(ctx: Context) -> str | None:
     """The checked-out commit while the dashboard is owed (above), else ``None``: also when there
     is no applied ``heating.yaml`` to make it from, or the checkout cannot be read. Never raises:
@@ -111,25 +150,44 @@ def owed(ctx: Context) -> str | None:
             return None
         stamp = load(ctx)
         made = stamp.dashboard is not None and stamp.dashboard == digest(ctx)
-        return None if stamp.commit == commit and made else commit
+        loaded = stamp.automations == automations_now(ctx)
+        return None if stamp.commit == commit and made and loaded else commit
     except Exception:  # whatever goes wrong, the recovery goes on
         return None
 
 
-def made_by_apply(ctx: Context) -> None:
+def made_by_apply(ctx: Context, automations: str | None) -> None:
     """Record that the dashboard, which ``apply`` has just regenerated with the checked-out
-    release's generator, is what that release makes; so that nothing is owed after an apply and
-    no later run (the boot's recovery, beside a backup) starts the generator for it. ``apply``
-    holds the lock meanwhile. Never raises and says nothing: a record that cannot be written
-    leaves the dashboard owed, and the next run of ``cave update`` finds it right and leaves it."""
+    release's generator, is what that release makes, and that ``automations``
+    (``lamps.automations_digest``) is what Home Assistant was last told to load: what ``apply``
+    has just had it reload, or the record's value when it could not; so that nothing but such a
+    reload is owed after an apply, and no later run (the boot's recovery, beside a backup) starts
+    the generator for it. ``apply`` holds the lock meanwhile. Never raises and says nothing: a
+    record that cannot be written leaves the dashboard owed, and the next run of ``cave update``
+    finds it right and leaves it."""
     try:
         head = _server.git(ctx, "rev-parse", "--verify", "HEAD", timeout=GIT_TIMEOUT)
         commit = head.stdout.strip() if head.ok else ""
         made = digest(ctx)
         if commit and made is not None:
-            save(ctx, Stamp(commit=commit, dashboard=made))
+            save(ctx, Stamp(commit=commit, dashboard=made, automations=automations))
     except Exception:  # whatever goes wrong here, apply's outcome stands
         return
+
+
+def reload_automations(ctx: Context) -> str | None:
+    """Tell Home Assistant to reload its automations; ``None`` when it did, else why not, in
+    words for a sentence. Never raises."""
+    try:
+        client = ctx.ha()
+        if client is None:
+            return "there is no script token yet (`./cave bootstrap` creates it)"
+        client.call_service("automation", "reload")
+    except CaveError as error:
+        return str(error)
+    except Exception as error:  # whatever goes wrong here, the update's outcome stands
+        return f"{type(error).__name__}: {error}"
+    return None
 
 
 def _label(ctx: Context, commit: str) -> str:
@@ -146,10 +204,11 @@ def _tail(output: str, lines: int = 5) -> str:
 def refresh(ctx: Context, title: str, release: str | None = None) -> str | None:
     """Regenerate the dashboard when it is owed, with the checked-out release's generator.
 
-    Returns the sentence that the run's message gains when the dashboard could not be made, else
-    ``None``. Never raises and never changes the run's outcome: a failure leaves the old file,
-    says so in the output and the journal, and is notified once per release; an interruption
-    (Ctrl-C, ``systemctl stop``) ends this step only, and the next run makes it.
+    Returns the sentence that the run's message gains when the dashboard could not be made, or
+    the lamps' automations could not be read, else ``None``. Never raises and never changes the
+    run's outcome: a failure leaves the old file, says so in the output and the journal, and is
+    notified once per release; an interruption (Ctrl-C, ``systemctl stop``) ends this step only,
+    and the next run makes it.
     """
     try:
         return _refresh(ctx, title, release)
@@ -187,11 +246,39 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
     )
     ctx.say(said)
     ctx.journal(f"{title}: {said}")
+    before = load(ctx).automations
+    now = automations_now(ctx)
+    note = None
+    loaded = before
+    if now == UNREADABLE:
+        note = (
+            f"The lamps' automations are not known to be loaded: {ctx.paths.lamps_applied} or "
+            f"a file in {ctx.paths.automations} cannot be read without following a link, or is "
+            "not a regular file. Only the generator writes there; remove what else is there and "
+            f"run `{APPLY}`."
+        )
+        ctx.warn(note)
+        ctx.journal(f"{title}: {note}")
+    elif now != before:
+        why = reload_automations(ctx)
+        if why is None:
+            loaded = now
+            said = f"Home Assistant reloaded its automations, so the lamps' rules of {label} run."
+            ctx.say(said)
+            ctx.journal(f"{title}: {said}")
+        else:
+            said = (
+                f"The lamps' automations of {label} were written, but Home Assistant could not "
+                f"be told to reload them: {why}. It loads them when it starts; otherwise the next "
+                "run of `cave update` tells it again."
+            )
+            ctx.warn(said)
+            ctx.journal(f"{title}: {said}")
     try:
-        save(ctx, Stamp(commit=commit, dashboard=digest(ctx)))
+        save(ctx, Stamp(commit=commit, dashboard=digest(ctx), automations=loaded))
     except OSError as error:
         ctx.warn(f"That could not be recorded ({error}); the next run makes it again.")
-    return None
+    return note
 
 
 def _failed(ctx: Context, title: str, commit: str, label: str, reason: str) -> str:

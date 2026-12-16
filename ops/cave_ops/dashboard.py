@@ -3,12 +3,17 @@
 ``apply`` regenerates it after storing new applied copies, and ``update`` after installing a
 release, with that release's generator (``tools/render_dashboard.py`` of the checkout, mounted at
 ``/cave/tools``), in a one-off Home Assistant container. Both pass the same files: the applied
-``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml`` and ``cooling.yaml`` where they
-exist. ``demo`` passes its own state's.
+``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml`` and
+``lamps.yaml`` where they exist. ``demo`` passes its own state's.
 
 The generator replaces the file in one step or not at all, and leaves a file alone that already
 holds exactly what it would write. Home Assistant reads a dashboard in YAML mode again when its
 file is newer than what it read, so nothing has to be reloaded after a regeneration.
+
+The same run writes rule B3's automations from the applied ``lamps.yaml`` into
+``cave/.automations`` (concept section 18.4), and removes them there when there are no lamps;
+Home Assistant loads those only at its start or when told to reload its automations, which
+``apply`` and ``update`` do (``_update_dashboard``).
 """
 
 from __future__ import annotations
@@ -20,11 +25,13 @@ from . import nofollow
 from .container import DEFAULT_TIMEOUT, run_in_homeassistant
 from .paths import (
     APPLIED_IN_CONTAINER,
+    AUTOMATIONS_IN_CONTAINER,
     COOLING_APPLIED_IN_CONTAINER,
     COSTS_APPLIED_IN_CONTAINER,
     DASHBOARD_IN_CONTAINER,
     GARAGE_APPLIED_IN_CONTAINER,
     GENERATOR,
+    LAMPS_APPLIED_IN_CONTAINER,
     Paths,
 )
 from .runner import Result
@@ -56,7 +63,10 @@ def generator_arguments(paths: Paths) -> list[str]:
         arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
     if paths.cooling_applied.is_file():
         arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
-    return arguments
+    if paths.lamps_applied.is_file():
+        arguments += ["--lamps", LAMPS_APPLIED_IN_CONTAINER]
+    # Always: without lamps the generator removes what it made for them, and makes no directory.
+    return [*arguments, "--automations", AUTOMATIONS_IN_CONTAINER]
 
 
 def _content(ctx: Context) -> tuple[bytes, int] | None:
