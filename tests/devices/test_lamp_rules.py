@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from homeassistant.components.automation.const import DATA_COMPONENT
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from tests.devices.capabilities import devices
 from tests.devices.lamp_rig import (
@@ -255,7 +255,9 @@ async def test_lamps_no_change_to_away(lamps: LampRig, device: str, variant: str
     await holiday_in_effect(rig)
     await rig.press(LIVING)
     seen: dict[str, list[tuple[str | None, str | None]]] = {}
+    expected: dict[str, list[tuple[str | None, str | None]]]
 
+    @callback  # in the event loop, in order: a plain function would run in the executor
     def record(event: Any) -> None:
         if event.data["entity_id"] in (OCCUPIED, HOME_MODE, HOLIDAY):
             old, new = event.data["old_state"], event.data["new_state"]

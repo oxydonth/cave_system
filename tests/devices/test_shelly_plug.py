@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from cave_sim.home import HomeSpec, PlugSpec
@@ -189,10 +189,14 @@ async def test_plug_switched_from_home_assistant(
     seen: list[str] = []
     hass.bus.async_listen(
         "state_changed",
-        lambda event: (
-            seen.append(event.data["new_state"].state)
-            if event.data["entity_id"] == SWITCH
-            else None
+        # A callback runs in the event loop, in the order of the changes; a plain function would
+        # run in the executor, later and in any order.
+        callback(
+            lambda event: (
+                seen.append(event.data["new_state"].state)
+                if event.data["entity_id"] == SWITCH
+                else None
+            )
         ),
     )
 

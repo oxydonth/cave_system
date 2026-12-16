@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -185,8 +185,14 @@ async def test_shelly_impulse_on_then_off(
     seen: list[str] = []
     hass.bus.async_listen(
         "state_changed",
-        lambda event: (
-            seen.append(event.data["new_state"].state) if event.data["entity_id"] == RELAY else None
+        # A callback runs in the event loop, in the order of the changes; a plain function would
+        # run in the executor, later and in any order.
+        callback(
+            lambda event: (
+                seen.append(event.data["new_state"].state)
+                if event.data["entity_id"] == RELAY
+                else None
+            )
         ),
     )
 

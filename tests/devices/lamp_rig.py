@@ -32,7 +32,7 @@ from typing import Any, Final
 import yaml
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -184,6 +184,9 @@ class LampRig:
         for name in ("automations.yaml", "scripts.yaml", "scenes.yaml"):
             (config / name).write_text("[]\n" if name == "automations.yaml" else "{}\n")
 
+    # Callbacks: they run in the event loop as the event fires, in order. A plain method would run
+    # in the executor, later, and a count read right after a change could miss it.
+    @callback
     def _count(self, event: Event[Any]) -> None:
         data = event.data
         if data.get("domain") != "switch":
@@ -197,6 +200,7 @@ class LampRig:
             elif data.get("service") == "turn_on":
                 self.ons[entity] += 1
 
+    @callback
     def _dropped(self, event: Event[Any]) -> None:
         entity, new = event.data["entity_id"], event.data["new_state"]
         if entity.startswith("switch.") and new is not None and new.state == "unavailable":
