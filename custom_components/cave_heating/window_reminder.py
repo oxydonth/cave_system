@@ -74,6 +74,11 @@ class WindowReminderConfig:
     detection: bool = False
     on_leaving: bool = True
     other_rooms: tuple[OtherRoom, ...] = ()
+    # W13 to W20: the guess from the room sensor (``window_guess.py``), off unless ``guess``.
+    guess: bool = False
+    guess_fall: float = 1.1
+    guess_within: timedelta = timedelta(minutes=90)
+    guess_recover: float = 0.3
 
 
 class RoomLike(Protocol):
@@ -89,6 +94,10 @@ class RoomLike(Protocol):
     def window_detection(self) -> tuple[str, ...]: ...
     @property
     def window_reminder(self) -> bool: ...
+    @property
+    def temperature_sensor(self) -> str | None: ...
+    @property
+    def humidity_sensor(self) -> str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,17 +111,30 @@ class Source:
     heating: bool = True
 
 
+def guessable(config: WindowReminderConfig, room: RoomLike) -> bool:
+    """W13: whether the room of ``heating.yaml`` is guessed for: ``guess: true``, the room not
+    left out, no contact, and both a ``temperature_sensor`` and a ``humidity_sensor``."""
+    return (
+        config.guess
+        and room.window_reminder
+        and not room.windows
+        and bool(room.temperature_sensor)
+        and bool(room.humidity_sensor)
+    )
+
+
 def sources(config: WindowReminderConfig, rooms: Iterable[RoomLike]) -> tuple[Source, ...]:
-    """W1: each room's sources. Its contacts when it has any; only without contacts, and only
-    with ``detection: true``, its ``window_detection``; nothing with neither, or with
-    ``window_reminder: false``. Every entry of ``other_rooms`` reads its contacts."""
+    """W1 and W13: each room's sources. Its contacts when it has any; without contacts, with
+    ``guess: true``, its room sensor's guess (``window_guess.py``, not a source of this module);
+    else, only with ``detection: true``, its ``window_detection``; nothing with none of them, or
+    with ``window_reminder: false``. Every entry of ``other_rooms`` reads its contacts."""
     result: list[Source] = []
     for room in rooms:
         if not room.window_reminder:
             continue
         if room.windows:
             result.append(Source(room.id, room.name, contacts=tuple(room.windows)))
-        elif config.detection and room.window_detection:
+        elif config.detection and room.window_detection and not guessable(config, room):
             result.append(Source(room.id, room.name, detection=tuple(room.window_detection)))
     result.extend(
         Source(other.id, other.name, contacts=other.windows, heating=False)
@@ -203,6 +225,26 @@ def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value)
+
+
+def held_back(
+    config: WindowReminderConfig,
+    conditions: Conditions,
+    *,
+    switch_on: bool,
+    room_id: str,
+    heating: bool,
+) -> bool:
+    """W5: whether a reminder of the room may not go out now: the switch off, the home mode
+    ``off``, the room of ``heating.yaml`` switched ``off``, or the outdoor temperature at
+    ``colder_than`` or above. The guess's notification is held back alike (W16)."""
+    outdoor = conditions.outdoor
+    return (
+        not switch_on
+        or conditions.summer_off
+        or (heating and room_id in conditions.rooms_off)
+        or (outdoor is not None and outdoor >= config.colder_than)
+    )
 
 
 def _celsius(value: float) -> str:
@@ -457,12 +499,8 @@ class WindowReminder:
 
     def held(self, room: Source, conditions: Conditions) -> bool:
         """W5: whether a reminder of the room may not go out now."""
-        outdoor = conditions.outdoor
-        return (
-            not self.switch_on
-            or conditions.summer_off
-            or (room.heating and room.id in conditions.rooms_off)
-            or (outdoor is not None and outdoor >= self.config.colder_than)
+        return held_back(
+            self.config, conditions, switch_on=self.switch_on, room_id=room.id, heating=room.heating
         )
 
     def _open(self, room: Source) -> bool:

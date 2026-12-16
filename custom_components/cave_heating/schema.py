@@ -165,6 +165,8 @@ class WatchedRoomConfig:
     humidity_sensor: str | None = None
     # Concept section 5.12, M1: false leaves the room out of the mould guard.
     mould: bool = True
+    # Concept section 5.10, W13: false leaves the room out of the window guess.
+    window_reminder: bool = True
 
     @property
     def mould_guarded(self) -> bool:
@@ -1002,6 +1004,11 @@ def _preheat(err: _Collector, value: object) -> PreheatConfig | None:
 _REMINDER_TIMES: Final = (timedelta(seconds=10), timedelta(hours=4))
 _REMINDER_REPEATS: Final = (0, 5)
 _REMINDER_KEYS: Final = {f.name for f in fields(WindowReminderConfig)}
+# W14a and W15: the guess's keys, each only with ``guess: true``, and their ranges.
+_GUESS_FALLS: Final = (0.3, 5.0)
+_GUESS_WITHIN: Final = (timedelta(minutes=10), timedelta(hours=4))
+_GUESS_RECOVERS: Final = (0.1, 3.0)
+_GUESS_KEYS: Final = ("guess_fall", "guess_within", "guess_recover")
 _OTHER_ROOM_KEYS: Final = {"id", "name", "windows"}
 
 
@@ -1052,6 +1059,44 @@ def _other_room(err: _Collector, index: int, value: object) -> _OtherRoomAt | No
     return _OtherRoomAt(index, OtherRoom(id=room_id, name=name, windows=windows))
 
 
+def _guess(err: _Collector, data: Mapping[str, Any], values: dict[str, Any]) -> None:
+    """The guess's keys of the ``window_reminder:`` block (concept section 5.10, W13 to W15):
+    each only with ``guess: true``, each within its range."""
+    for name in _GUESS_KEYS:
+        if name in data and data.get("guess") is not True:
+            err.add(
+                f"window_reminder.{name}",
+                "is a setting of the guess from the room sensor, which is off: add "
+                f'"guess: true" or remove {name}',
+            )
+    if data.get("guess") is not True:
+        return
+    for name, (low, high) in (("guess_fall", _GUESS_FALLS), ("guess_recover", _GUESS_RECOVERS)):
+        if name not in data:
+            continue
+        raw = data[name]
+        if not _finite(raw) or not low <= raw <= high:
+            err.add(
+                f"window_reminder.{name}",
+                f"must be a change of the dew point in K from {low:g} to {high:g}, but is "
+                f"{_describe(raw)}",
+            )
+        else:
+            values[name] = float(raw)
+    if "guess_within" in data:
+        path = "window_reminder.guess_within"
+        duration = _duration(err, path, data["guess_within"], positive=True)
+        shortest, longest = _GUESS_WITHIN
+        if duration is not None and not shortest <= duration <= longest:
+            err.add(
+                path,
+                'must be from 10 minutes to 4 hours ("00:10:00" to "04:00:00"), but is '
+                f"{_describe(data['guess_within'])}",
+            )
+        elif duration is not None:
+            values["guess_within"] = duration
+
+
 def _window_reminder(
     err: _Collector, value: object
 ) -> tuple[WindowReminderConfig | None, list[_OtherRoomAt]]:
@@ -1098,13 +1143,14 @@ def _window_reminder(
             )
         else:
             values["colder_than"] = float(raw)
-    for name in ("detection", "on_leaving"):
+    for name in ("detection", "on_leaving", "guess"):
         if name in data and not isinstance(data[name], bool):
             err.add(
                 f"window_reminder.{name}", f"must be true or false, but is {_describe(data[name])}"
             )
         elif name in data:
             values[name] = data[name]
+    _guess(err, data, values)
     others: list[_OtherRoomAt] = []
     raw_others = data.get("other_rooms")
     if raw_others is not None and not isinstance(raw_others, list):
@@ -1249,11 +1295,12 @@ _WATCHED_ROOM_KEYS: Final = {f.name for f in fields(WatchedRoomConfig)}
 
 
 def _watched_room(
-    err: _Collector, index: int, value: object, mould: bool
+    err: _Collector, index: int, value: object, mould: bool, reminder: bool
 ) -> WatchedRoomConfig | None:
     """An entry of ``watched_rooms``: a room with a temperature sensor and no thermostat.
     ``mould`` says whether the mould guard is configured; without it the room's ``mould`` is
-    refused, as a heated room's is."""
+    refused, as a heated room's is. ``reminder`` says whether the window reminder is; without it
+    the room's ``window_reminder`` is refused (concept section 5.10, W13)."""
     path = f"watched_rooms[{index}]"
     raw_id = value.get("id") if isinstance(value, dict) else None
     label = (
@@ -1324,6 +1371,20 @@ def _watched_room(
                 )
             else:
                 optional["mould"] = data["mould"]
+        if "window_reminder" in data:
+            if not reminder:
+                err.add(
+                    "window_reminder",
+                    "is a setting of the window reminder, which is not configured: add "
+                    '"window_reminder: {}" or remove the room\'s window_reminder',
+                )
+            elif not isinstance(data["window_reminder"], bool):
+                err.add(
+                    "window_reminder",
+                    f"must be true or false, but is {_describe(data['window_reminder'])}",
+                )
+            else:
+                optional["window_reminder"] = data["window_reminder"]
         if room_id is None or name is None or temperature is None or humidity_refused:
             return None
         return WatchedRoomConfig(
@@ -1340,6 +1401,7 @@ def _watched_rooms(
     value: object,
     mould: bool,
     rooms: list[tuple[int, RoomConfig]],
+    reminder: bool,
 ) -> tuple[WatchedRoomConfig, ...]:
     """The ``watched_rooms:`` list. Each id is distinct from every heated room's and every other
     watched room's: an id names one room of the home. It may be the id of an entry of the window
@@ -1356,7 +1418,7 @@ def _watched_rooms(
     humidity_sensors: dict[str, str] = {}
     watched: list[WatchedRoomConfig] = []
     for index, raw in enumerate(value):
-        room = _watched_room(err, index, raw, mould)
+        room = _watched_room(err, index, raw, mould, reminder)
         if room is None:
             continue
         path = f"watched_rooms[{index}]"
@@ -1540,7 +1602,9 @@ def parse(data: object) -> HeatingConfig:
     _check_other_rooms(err, other_rooms, rooms, dict.fromkeys(presence, "presence"))
     watched: tuple[WatchedRoomConfig, ...] = ()
     if data.get("watched_rooms") is not None:
-        watched = _watched_rooms(err, data["watched_rooms"], mould is not None, rooms)
+        watched = _watched_rooms(
+            err, data["watched_rooms"], mould is not None, rooms, window_reminder is not None
+        )
 
     if err.errors:
         raise ConfigError(err.errors)
