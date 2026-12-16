@@ -1,0 +1,21 @@
+# Four lamps: two that rule B3 switches off when the home becomes away (one in a room, one
+# without, which is a light), one in a room that keeps its schedule while the home is away, and
+# one that the file keeps out of B3.
+version: 1
+lamps:
+  - id: living_room_lamp
+    name: Living room lamp
+    entity: switch.living_room_lamp
+    room: living_room
+  - id: winter_garden_lamp
+    name: Winter garden lamp
+    entity: light.winter_garden_lamp
+  - id: guest_room_lamp
+    name: Guest room lamp
+    entity: switch.guest_room_lamp
+    room: guest_room
+  - id: night_light
+    name: Night light
+    entity: switch.night_light
+    room: living_room
+    off_when_away: false

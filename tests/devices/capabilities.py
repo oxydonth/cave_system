@@ -913,3 +913,50 @@ CAPABILITIES.update(
         ),
     }
 )
+
+
+# Rule B3 of concept section 18.3 through Home Assistant: the lamps' automations as the generator
+# writes them, loaded through the include of configuration.yaml, with the real cave_heating, on
+# the simulated plugs (tests/devices/test_lamp_rules.py, work package 64).
+CAPABILITIES.update(
+    {
+        "lamps_off_when_the_home_becomes_away": _lamp(
+            "B3: each lamp that is on is switched off once when the home becomes away: by"
+            " presence after the away delay, by the home mode away, by a holiday in effect",
+            variants={PLUG: ("presence", "home-mode", "holiday")},
+        ),
+        "lamps_kept_on_when_away": _lamp(
+            "B3: a lamp with off_when_away false, or in a room with follows_away false, is never"
+            " switched",
+            variants={PLUG: ("off-when-away-false", "follows-away-false")},
+        ),
+        "lamps_switched_on_while_away": _lamp(
+            "B3: a lamp switched on by hand while away stays on until its plug drops and comes"
+            " back: after a Wi-Fi loss, and after a restart that loads the plug late",
+            variants={PLUG: ("stays-on", "wifi-loss", "restart")},
+        ),
+        "lamps_back_on_while_away": _lamp(
+            "B3: a lamp unavailable at the change, or whose power returns with restore last while"
+            " away, is switched off when it is available",
+            variants={PLUG: ("unavailable-at-the-change", "power-returns")},
+        ),
+        "lamps_back_while_home": _lamp(
+            "B3: the warm-up is not away, and an occupancy sensor that is unavailable is home: a"
+            " plug coming back on then is not switched",
+            variants={PLUG: ("warm-up", "occupancy-unavailable")},
+        ),
+        "lamps_nothing_on_when_coming_home": _lamp(
+            "B3: coming home, by presence or Back home, switches nothing on"
+        ),
+        "lamps_no_change_to_away": _lamp(
+            "B3: nothing for a change from unavailable (a reload of cave_heating), for the home's"
+            " states at a start, or for a presence entity held as home (section 5.4)",
+            variants={PLUG: ("reload", "start", "presence-held")},
+        ),
+        "lamps_without_presence_or_holiday": _lamp(
+            "B3: a home without presence acts on the home mode and the holiday only; a home"
+            " without holiday has no holiday trigger",
+            variants={PLUG: ("no-presence", "no-holiday")},
+        ),
+    }
+)

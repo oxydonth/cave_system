@@ -39,6 +39,7 @@ from tools.render_dashboard import (
     load_cooling,
     load_costs,
     load_home,
+    load_lamps,
     main,
     parse_home,
     render,
@@ -58,6 +59,7 @@ HOMES = [
     "preheat",
     "mould",
     "watched",
+    "lamps",
 ]
 REPO = Path(__file__).parents[2]
 
@@ -98,22 +100,25 @@ def _optional(home: str, name: str) -> Path | None:
 
 
 def rendered(home: str) -> str:
-    """The golden home's dashboard, with its costs view where it has a costs.yaml and its
-    cooling where it has a cooling.yaml."""
+    """The golden home's dashboard, with its costs view where it has a costs.yaml, its cooling
+    where it has a cooling.yaml and its lamps where it has a lamps.yaml."""
     return render_file(
         GOLDEN / home / "heating.yaml",
         _optional(home, "costs.yaml"),
         cooling=_optional(home, "cooling.yaml"),
+        lamps=_optional(home, "lamps.yaml"),
     )
 
 
 def built(home: str) -> dict[str, Any]:
     costs, cooling = _optional(home, "costs.yaml"), _optional(home, "cooling.yaml")
+    lamps = _optional(home, "lamps.yaml")
     data = load_home(GOLDEN / home / "heating.yaml")
     return build_dashboard(
         data,
         load_costs(costs, data) if costs else None,
         cooling=load_cooling(cooling) if cooling else None,
+        lamps=load_lamps(lamps, GOLDEN / home / "heating.yaml") if lamps else None,
     )
 
 
