@@ -166,6 +166,43 @@ accepted:
     date: 2026-12-15
     review: 2027-03-15
   - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - GO-2026-7037
+      - GO-2026-7038
+      - GO-2026-7051
+      - GO-2026-7052
+    reason: >-
+      Go's standard library 1.27.4 and golang.org/x/net 0.63.0, both only in /bin/go2rtc, the
+      go2rtc 1.10.0 server of the image (fixed in Go 1.27.5 and x/net 0.64.0): excessive CPU or
+      memory on long hostnames, many RFC 2231 header parameters, many trailers in a reverse proxy
+      and JSON decoding errors. Only Home Assistant's go2rtc integration starts that binary, and
+      the configuration leaves it out (homeassistant/configuration.yaml, without default_config,
+      the one integration that depends on it; tests/ops/test_tracked_files.py); in Home Assistant
+      2026.12.2 no integration this system loads depends on go2rtc or starts it (searched in the
+      image on 16 December 2026), and the system's own code runs no Go. Removed once Home
+      Assistant's image brings a go2rtc built with the fixed Go.
+    date: 2026-12-16
+    review: 2027-03-16
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-111423
+      - CVE-2026-137717
+      - CVE-2026-144713
+      - CVE-2026-144714
+    reason: >-
+      MIT Kerberos, Alpine's krb5-libs 1.22.2-r1 (fixed in 1.22.3-r0 and 1.22.4-r0). Two crash or
+      exhaust a KDC, one concerns a service that verifies the PACs of tickets it accepts, one the
+      auth_to_local mapping of principals from a trusted foreign realm: each is the side of a
+      Kerberos server or of a service that accepts Kerberos tickets. The image has no KDC and
+      nothing in it accepts Kerberos; the library is there for BIND's bind-libs and bind-tools,
+      which link it for GSS-TSIG (nsupdate), and no Python package nor any code of Home
+      Assistant 2026.12.2 links or runs them (searched in the image on 16 December 2026). Removed
+      once Home Assistant's image brings a fixed krb5.
+    date: 2026-12-16
+    review: 2027-03-16
+  - scanner: grype
     where: eclipse-mosquitto
     ids:
       - CVE-2026-107493
@@ -292,6 +329,32 @@ accepted:
       image, which Dependabot proposes.
     date: 2026-12-11
     review: 2027-03-11
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-119586
+    reason: >-
+      SQLite through 3.54.1, matched on Debian's libsqlite3-0 3.46.1-7+deb13u2 of the simulator's
+      base image; Debian does not fix it ("wont-fix"). The flaw is in the command-line shell's
+      .recover command, which the image does not have (no sqlite3 package); the library that
+      Python's sqlite3 module loads does not contain it. The simulator never runs in a home.
+      Accepted for Home Assistant's image as well (above).
+    date: 2026-12-16
+    review: 2027-03-16
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-150246
+    reason: >-
+      Debian's shadow 1:4.17.4-2 (passwd, login.defs) of the simulator's base image: a privileged
+      process that passes an argument chosen by someone else to an account tool such as usermod
+      can be made to write the password file elsewhere. Fixed in 1:4.17.5-0+deb13u1 of
+      15 December 2026, which no python:3.14 slim image has yet (16 December 2026). The image runs
+      an account tool once, as it is built (useradd with fixed arguments in sim/Dockerfile); the
+      simulator runs as an unprivileged user that calls none, and never in a home. Removed with
+      the newer base image, which Dependabot proposes.
+    date: 2026-12-16
+    review: 2027-03-16
   - scanner: codeql
     where: ops/cave_ops/commands/init.py
     ids:
