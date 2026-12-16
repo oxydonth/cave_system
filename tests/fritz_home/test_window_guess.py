@@ -201,6 +201,18 @@ async def test_nothing_at_20_degrees_outside_or_with_the_switch_off(home: FritzH
     assert home.sent_everywhere() == NOTHING
 
 
+async def test_nothing_while_the_home_mode_is_off_and_nothing_later(home: FritzHome) -> None:
+    notified = await start(home, config())
+    await steady(home, 30)
+    await home.home_mode("off")
+    air(home, "bathroom", 44.0)
+    air(home, "main_bathroom", 44.0)
+    await steady(home, 20, bathroom=44.0, main_bathroom=44.0)
+    await home.home_mode("auto")
+    await steady(home, 30, bathroom=44.0, main_bathroom=44.0)
+    assert notified.calls == []
+
+
 @pytest.mark.parametrize("reminder", [{}, {"guess": False}], ids=["no key", "guess false"])
 async def test_without_guess_the_same_air_says_nothing(
     home: FritzHome, reminder: dict[str, Any]

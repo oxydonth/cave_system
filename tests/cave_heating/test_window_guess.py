@@ -703,6 +703,19 @@ def test_a_gap_of_ten_minutes_is_a_break_and_history_and_reference_begin_anew() 
     assert home.messages == []
 
 
+def test_a_break_is_a_break_also_when_nothing_was_evaluated_during_it() -> None:
+    """A reading back after 12 minutes with no evaluation between (the controller's timer held
+    up): the history begins at its return, and the level from before does not count."""
+    home = Home(dew=12.0)
+    home.to(30)
+    home.guess.observe(H, "unavailable", home.now)
+    home.now += 12 * MIN
+    home.dew(10.0)
+    assert home.guess.tracks[BAD.id].begun == home.now
+    home.advance(10 * MIN)
+    assert home.opening() is None
+
+
 def test_during_a_break_no_opening_begins_and_one_goes_on_through_it() -> None:
     home = Home(dew=12.0)
     home.to(30)

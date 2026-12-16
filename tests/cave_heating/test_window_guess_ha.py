@@ -18,7 +18,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 
 from custom_components.cave_heating.const import DOMAIN, STORAGE_KEY
 from tests.cave_heating.fakes import FakeHome, FakeThermostat, config, room
@@ -176,6 +177,27 @@ async def test_a_restart_keeps_nothing_and_begins_nothing_in_its_first_five_minu
     assert len(notes.sent()) == 2, "then the fall from the start's level counts"
 
 
+async def test_the_readings_begin_when_home_assistant_has_finished_starting(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The real start: nothing is read while Home Assistant starts; once it has started, the
+    sensors' states are the first readings, and a fall from them counts after 5 minutes."""
+    hass.set_state(CoreState.not_running)
+    await started(home, heating())
+    air(home, 44.0)  # while starting: not read
+    await home.advance(freezer, 10 * MIN)
+    air(home, 50.0)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    await home.advance(freezer, MIN)
+    air(home, 44.0)
+    await home.advance(freezer, 3 * MIN)
+    assert notes.calls == []
+    await home.advance(freezer, 2 * MIN)
+    assert len(notes.sent()) == 1, "the start's 50 % is the level"
+
+
 async def test_a_reload_keeps_the_room_and_one_without_the_guess_removes_its_notification(
     home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
@@ -193,6 +215,8 @@ async def test_a_reload_keeps_the_room_and_one_without_the_guess_removes_its_not
     air(home, 40.0)
     await home.advance(freezer, 4 * MIN)
     assert len(notes.sent()) == 1, "guessed for anew: nothing for 5 minutes"
+    await home.advance(freezer, 2 * MIN)
+    assert len(notes.sent()) == 2, "the readings at the reload (44 %) are the level"
 
 
 async def test_leaving_names_no_guessed_room(
