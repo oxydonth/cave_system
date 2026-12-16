@@ -346,3 +346,53 @@ def test_after_a_restore_the_automations_are_owed_and_made(
     assert automations(server) == fake_automations(FIRST_GENERATOR, OTHER_LAMPS)
     assert reloads(fake_ha) == [RELOAD]
     assert _update_dashboard.owed(ctx) is None
+
+
+# ------------------------------------------------------------------------------- cave status
+def status_line(output: str) -> str | None:
+    found = [line for line in output.splitlines() if line.startswith("lamps.yaml:")]
+    return found[0].split(":", 1)[1].strip() if found else None
+
+
+def test_status_names_the_lamps_file_only_in_a_home_with_lamps(server, run_cave, fake_ha):
+    assert status_line(run_cave("status").out) is None  # a home without lamps, as before
+    cave = server.data / "homeassistant/cave"
+    (cave / "lamps.yaml").write_text(LAMPS)
+    assert status_line(run_cave("status").out) == "never applied: run `./cave apply`"
+
+    with_lamps(server, fake_ha)
+    assert status_line(run_cave("status").out) == "applied, no changes since"
+    (cave / "lamps.yaml").write_text(OTHER_LAMPS)
+    assert status_line(run_cave("status").out).startswith("CHANGED since the last `./cave apply`")
+    (cave / "lamps.yaml").unlink()
+    assert status_line(run_cave("status").out).endswith(
+        "was removed, but the lamps stay in effect until `./cave apply` takes them out"
+    )
+
+
+def test_a_restored_lamps_file_whose_automations_read_the_same_is_still_made_again(
+    server,
+    run_cave,
+    ctx,
+    fake_ha,
+    backups,  # noqa: F811  (fixture)
+):
+    """The archive's release made, from other lamps, automations that read exactly as this
+    release's do from the lamps of now (an older generator): the files alone would say nothing is
+    owed. The record covers the applied copy too, so the restored lamps are made and loaded."""
+    with_lamps(server, fake_ha, LAMPS)
+    written = automations(server)
+    (server.data / "homeassistant/cave/.applied/lamps.yaml").write_text(OTHER_LAMPS)
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    with_lamps(server, fake_ha, LAMPS)
+    fake_ha.service_calls.clear()
+
+    assert run_cave("restore", str(archive)).code == 0
+    assert automations(server) == written  # the same bytes as before the restore
+    assert _update_dashboard.owed(ctx) == server.commit_of(FIRST)
+
+    assert run_cave("update", "--recover").code == 0
+
+    assert automations(server) == fake_automations(FIRST_GENERATOR, OTHER_LAMPS)
+    assert reloads(fake_ha) == [RELOAD]
