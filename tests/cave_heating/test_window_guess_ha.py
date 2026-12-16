@@ -208,16 +208,21 @@ async def test_leaving_names_no_guessed_room(
 
 
 async def test_a_stale_sensor_removes_the_notification_without_a_message(
-    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:
     cfg = heating()
     cfg["timing"] = {**TIMING, "sensor_stale": "00:30:00"}
     await started(home, cfg)
     await guessed_open(home, freezer)
     assert len(notes.sent()) == 1
-    # The same readings reported again for an hour: the state does not change, the device is
-    # heard from (section 5.4), and the sensor is not stale.
-    await steady(home, freezer, 60, 44.0)
+    # The same readings reported again for an hour: the states do not change (Home Assistant
+    # only marks them reported), the device is heard from (section 5.4), and it is not stale.
+    for _ in range(6):
+        for entity_id, value in ((TEMPERATURE, "20.0"), (HUMIDITY, "44.0")):
+            state = hass.states.get(entity_id)
+            assert state is not None
+            hass.states.async_set(entity_id, value, state.attributes)
+        await home.advance(freezer, 10 * MIN)
     assert notes.dismissed() == []
     await home.advance(freezer, 15 * MIN)  # 25 minutes after the last report
     assert notes.dismissed() == []
