@@ -309,7 +309,9 @@ class _Collector:
 
 
 def _describe(value: object) -> str:
-    return repr(value) if not isinstance(value, str) else f'"{value}"'
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    return f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value)
 
 
 def _finite(value: object) -> bool:
@@ -325,7 +327,7 @@ def _seconds(value: object) -> float | None:
     """A duration in seconds: "HH:MM:SS" or "HH:MM" as a string, or a number of seconds."""
     if _finite(value) and value >= 0:  # type: ignore[operator]
         return float(value)  # type: ignore[arg-type]
-    if isinstance(value, str) and (match := _DURATION.match(value.strip())):
+    if isinstance(value, str) and (match := _DURATION.fullmatch(value.strip())):
         hours, minutes, seconds = match.groups()
         return int(hours) * 3600 + int(minutes) * 60 + int(seconds or 0)
     return None
@@ -386,7 +388,7 @@ def _timing(err: _Collector, path: str, value: object, base: Timing) -> Timing:
 
 
 def _entity(err: _Collector, path: str, value: object, domains: tuple[str, ...]) -> str | None:
-    if not isinstance(value, str) or not _ENTITY_ID.match(value):
+    if not isinstance(value, str) or not _ENTITY_ID.fullmatch(value):
         err.add(
             path,
             f"must be an entity ID such as {domains[0]}.bedroom, but is {_describe(value)}",
@@ -446,7 +448,7 @@ def _room(
         room_id: str | None = None
         if "id" not in value:
             err.add("id", "is required")
-        elif not isinstance(value["id"], str) or not _ROOM_ID.match(value["id"]):
+        elif not isinstance(value["id"], str) or not _ROOM_ID.fullmatch(value["id"]):
             err.add(
                 "id",
                 "must be lower-case ASCII letters, digits and single underscores, starting and "

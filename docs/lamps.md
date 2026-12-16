@@ -207,8 +207,9 @@ sudo -u cave ./cave apply
 
 `apply` validates the file with `tools/lamps.py` against the `heating.yaml` it applies, and in a
 home with a garage door against the `garage.yaml` it applies too, names every error by its lamp and
-field, and changes nothing while it is invalid. The update's check of a new release and
-`cave restore` run the same validator on the applied copies. Two of its messages, for a
+field, and changes nothing while it is invalid. A `relay` or `contact` of that `garage.yaml` that
+is not a whole entity ID is an error as well, named by its field there. The update's check of a new
+release and `cave restore` run the same validator on the applied copies. Two of its messages, for a
 lamp that names the plug's power sensor and a room with a typing error:
 
 ```text

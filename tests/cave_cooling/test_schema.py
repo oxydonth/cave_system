@@ -243,3 +243,13 @@ def test_the_validator_command(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert 'field "heating_room"' in err
     assert validate.main([]) == validate.EXIT_USAGE
     assert validate.main([str(cooling), "--heating"]) == validate.EXIT_USAGE
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("id", "bedroom"), ("unit", "climate.air_conditioner")]
+)
+def test_an_id_with_a_trailing_newline_is_refused(field: str, value: str) -> None:
+    """IDs are matched as a whole: a value with a trailing newline is refused."""
+    parse({"version": 1, "rooms": [{**ROOM, field: value}]}, HEATING)
+    found = errors({"version": 1, "rooms": [{**ROOM, field: f"{value}\n"}]})
+    assert any(repr(f"{value}\n") in error for error in found)

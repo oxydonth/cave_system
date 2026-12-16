@@ -261,20 +261,31 @@ GARAGE_KEYS: Final = ("relay", "contact")
 
 def garage_of(data: object) -> Mapping[str, str]:
     """The garage door's entities that no lamp may name, from a parsed ``garage.yaml``: each
-    entity ID by the key that names it. ``cave_garage``'s own validator judges that file; what is
-    not an entity ID here is skipped."""
+    entity ID by the key that names it. ``cave_garage``'s own validator judges that file; a key
+    it names that is not a whole entity ID here is a problem, never left out. Raises
+    ``LampsError``. A file that is not a mapping, or one without ``relay`` or ``contact``, gives
+    no entity here: it relies on ``cave_garage``'s validator, which ``cave apply`` runs on that
+    file before this one and which refuses it."""
     if not isinstance(data, Mapping):
         return {}
-    return {
-        data[key]: key
+    errors = [
+        f'Field "{key}" of garage.yaml: must be an entity ID (domain.object_id), but is '
+        f"{_describe(data[key])}"
         for key in GARAGE_KEYS
-        if isinstance(data.get(key), str) and ENTITY_ID.fullmatch(data[key])
-    }
+        if key in data and not (isinstance(data[key], str) and ENTITY_ID.fullmatch(data[key]))
+    ]
+    if errors:
+        raise LampsError(errors)
+    return {data[key]: key for key in GARAGE_KEYS if key in data}
 
 
 def load_garage(path: Path) -> Mapping[str, str]:
     """The entities of the ``garage.yaml`` at ``path`` that no lamp may name."""
-    return garage_of(read_file(path))
+    data = read_file(path)
+    try:
+        return garage_of(data)
+    except LampsError as err:
+        raise LampsError([f"{path}: {error}" for error in err.errors]) from None
 
 
 # ---------------------------------------------------------------------------------------------

@@ -47,7 +47,7 @@ ATTR_FROM = "from"
 ATTR_TO = "to"
 
 _VALUE = vol.All(vol.Coerce(float), vol.Range(min=0))
-_MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])\Z")
 
 RECORD_SCHEMA = vol.Schema(
     {

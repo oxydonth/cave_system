@@ -289,3 +289,19 @@ def test_the_open_check_default_is_held_to_a_short_travel_time() -> None:
     assert parse(with_(travel_time=5)).open_check == timedelta(seconds=5)
     assert parse(with_(travel_time=20)).open_check == timedelta(seconds=10)
     assert parse(with_(travel_time=20, open_check=3)).open_check == timedelta(seconds=3)
+
+
+@pytest.mark.parametrize("field", ["relay", "contact", "phones"])
+def test_an_id_with_a_trailing_newline_is_refused(field: str) -> None:
+    """IDs are matched as a whole: a value with a trailing newline is refused."""
+    value = MINIMAL[field]
+    parse(with_(**{field: value}))
+    found = errors(with_(**{field: f"{value}\n"}))
+    assert any(f'Field "{field}' in e and repr(f"{value}\n") in e for e in found)
+
+
+def test_an_arrival_entity_with_a_trailing_newline_is_refused() -> None:
+    value = FULL["arrival"]["entity"]
+    parse({**FULL, "arrival": arrival(entity=value)})
+    found = errors({**FULL, "arrival": arrival(entity=f"{value}\n")})
+    assert any('Field "arrival.entity"' in e and repr(f"{value}\n") in e for e in found)
