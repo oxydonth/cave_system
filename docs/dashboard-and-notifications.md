@@ -72,6 +72,15 @@ whoever switched it: the dashboard, the phone app, the plug's own button or rule
 switches the lamps off when nobody is home. While the plug cannot be reached the tile shows it
 unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
 
+**The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
+`remote`, concept section 18.4, rule B7,
+[bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb)): under
+the lamps' tiles in the rooms view, a card **Remote** with a line per mapping in the order of the
+file, "Button 1: Living room lamp", and the kind of press where it is not a single press,
+"Button 2, long press: Winter garden lamp". A button whose event entity is not named
+`…_button_<n>` is shown by its entity ID. It only tells; nothing on it can be tapped. A room's page
+shows no mapping.
+
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is
 unavailable");
@@ -345,7 +354,8 @@ It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humi
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
 an applied `lamps.yaml`, it adds the lamps' tiles. With `--automations /config/cave/.automations`,
-which they always add, it writes rule B3's automations from that `lamps.yaml` into the directory,
+which they always add, it writes the automations of rule B3 and of the remote's mappings from that
+`lamps.yaml` into the directory,
 which only it writes, and without `--lamps` it removes what it wrote there (concept section 18.4).
 It checks the lamps' file with the rules of `tools/lamps.py`, the validator `apply` runs, and for
 B3 it also reads the rooms' `follows_away`, `watched_rooms` and whether `holiday` is configured.
@@ -783,7 +793,10 @@ switches and buttons, and linked to the router or with a tracker of its own. Eve
 watched as before: the thermostats, sensors and contacts, the FRITZ!Box itself, the Zigbee
 coordinator, the Shelly, the air conditioner, the lamps' plugs, and the devices of any other
 integration. A lamp's plug without power or Wi-Fi is unavailable in Home Assistant, and
-**Device unavailable** names it after the helper's time (concept section 18.4).
+**Device unavailable** names it after the helper's time (concept section 18.4). The lamps' remote
+is watched too, but **Device unavailable** never names it: its buttons' event entities never become
+unavailable, and the message needs every entity of a device to be. Only its battery tells of a
+remote that is gone (**Low battery** at 20 %).
 
 A network client is still watched while one of its device trackers is one the home relies on:
 

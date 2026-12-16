@@ -68,7 +68,7 @@ def archive_name(directory: Path, when: datetime.datetime | None = None) -> str:
     counters = [
         int(match.group(2) or 1)
         for name in archives(directory)
-        if (match := _NAME.match(name)) and match.group(1) == stamp
+        if (match := _NAME.fullmatch(name)) and match.group(1) == stamp
     ]
     if not counters:
         return f"{PREFIX}{stamp}{SUFFIX}"
@@ -88,7 +88,7 @@ def archives(directory: Path) -> list[str]:
         return []
     found = []
     for name in names:
-        match = _NAME.match(name)
+        match = _NAME.fullmatch(name)
         if match is None:
             continue
         try:
@@ -105,7 +105,7 @@ def newest(directory: Path) -> tuple[str, float] | None:
     ``None`` when there is none. Raises ``OSError`` when the directory cannot be read."""
     found: tuple[str, float] | None = None
     for name in os.listdir(directory):
-        if _NAME.match(name) is None:
+        if _NAME.fullmatch(name) is None:
             continue
         try:
             written = (directory / name).stat().st_mtime

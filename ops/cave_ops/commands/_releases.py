@@ -42,7 +42,7 @@ class Version:
 
 def parse_tag(name: str) -> Version | None:
     """The version of a release tag, or ``None`` for any other tag."""
-    match = _TAG.match(name.strip())
+    match = _TAG.fullmatch(name.strip())
     if match is None:
         return None
     year, month, day, number = (int(part) for part in match.groups())

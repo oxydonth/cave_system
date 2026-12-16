@@ -190,6 +190,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 |---|---|---|
 | `version` | yes | `1`; another number is refused |
 | `lamps` | yes | The list of lamps, which may be empty: `lamps: []` has no tile and no automation |
+| `remote` | no | What the buttons of a Shelly BLU RC Button 4 ZB do: each toggles a lamp of this file. Its guide is [the remote's part of bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb) |
 | `id` | yes, per lamp | A lower-case ASCII slug (letters a to z, digits and `_`, not starting with `_`), unique in the file. It names the lamp in the messages |
 | `name` | yes, per lamp | A non-empty text, shown on the lamp's tile |
 | `entity` | yes, per lamp | The plug's `switch`, or its `light`. Not an entity of the system itself (`switch.cave_…`), not one that another lamp names, and in a home with a garage door not its `relay` or `contact` from `cave/garage.yaml`: a tap on a lamp's tile switches its entity, which for the relay would be a push on the opener's button past every rule of the door ([garage-door.md](garage-door.md)) |

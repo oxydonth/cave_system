@@ -31,6 +31,7 @@ HEATING_DEVICES: Final[dict[str, str]] = {
 }
 SHELLY: Final = "SHELLY-1G4"
 PLUG: Final = "SHELLY-PLUG-M-G3"
+REMOTE: Final = "SBBT-104CUS"
 PORTASPLIT: Final = "PORTASPLIT"
 PORTASPLIT_COOL: Final = "PORTASPLIT-COOL"
 COOLING_DEVICES: Final[dict[str, str]] = {
@@ -42,6 +43,7 @@ DEVICES: Final[dict[str, str]] = {
     **HEATING_DEVICES,
     SHELLY: "Shelly 1 Gen4 (garage door)",
     PLUG: "Shelly Plug M Gen3 (lamp)",
+    REMOTE: "Shelly BLU RC Button 4 ZB (remote)",
     **COOLING_DEVICES,
     ALLOCATOR: "QUNDIS Q caloric 5.5 (allocator by radio)",
 }
@@ -957,6 +959,97 @@ CAPABILITIES.update(
             "B3: a home without presence acts on the home mode and the holiday only; a home"
             " without holiday has no holiday trigger",
             variants={PLUG: ("no-presence", "no-holiday")},
+        ),
+    }
+)
+
+
+# The Shelly BLU RC Button 4 ZB, the remote of the lamps, through Home Assistant's real Bluetooth
+# and BTHome integrations, with the simulated remote of cave_sim.bthome handed to them in-process
+# (work package 65, concept section 18). Every row above is explained away for it, and it for
+# every other device in its own rows. The rows of the remote's rules run with the lamps' plugs
+# (tests/devices/test_remote_rules.py); they are the remote's, as the rows of B3 are the plug's.
+NOT_THE_REMOTE: Final = "the lamps' remote; the Shelly BLU RC Button 4 ZB has rows of its own"
+NOT_A_REMOTE: Final = "not the lamps' remote; the Shelly BLU RC Button 4 ZB's rows are its own"
+CAPABILITIES.update(
+    {
+        name: replace(entry, not_applicable={**entry.not_applicable, REMOTE: NOT_THE_REMOTE})
+        for name, entry in CAPABILITIES.items()
+        if REMOTE not in entry.applies and REMOTE not in entry.not_applicable
+    }
+)
+
+
+def _remote(title: str, **extra: Any) -> Capability:
+    return Capability(
+        title,
+        "Remote",
+        (REMOTE,),
+        {device: NOT_A_REMOTE for device in DEVICES if device != REMOTE},
+        **extra,
+    )
+
+
+CAPABILITIES.update(
+    {
+        "remote_entities": _remote(
+            "An event entity per button, made at its first press with that press, and the battery;"
+            " the entity IDs work package 65 relies on"
+        ),
+        "remote_kinds_of_press": _remote(
+            "Each button and each kind of press it sends reaches its own event entity, and only"
+            " that one"
+        ),
+        "remote_battery_and_firmware": _remote(
+            "The beacon's battery as a sensor; its firmware is not kept: the device shows the"
+            " BTHome version"
+        ),
+        "remote_repeated_packet": _remote(
+            "One advertisement heard again, within 4 s and later, is one event",
+            variants={REMOTE: ("within-4-s", "later")},
+        ),
+        "remote_encryption": _remote(
+            "Encrypted with its key: a plain advertisement from it is refused with BTHome's repair,"
+            " one with another key is not decoded, and an older counter is refused",
+            variants={REMOTE: ("plain", "another-key", "older-counter")},
+        ),
+        "remote_sleepy_flag": _remote(
+            "With and without the sleepy flag: Home Assistant records which, and the presses"
+            " arrive",
+            variants={REMOTE: ("sleepy", "not-sleepy")},
+        ),
+    }
+)
+
+
+# Rules B4 and B5 of concept section 18.3 through Home Assistant: the remote's automations as the
+# generator writes them, on the lamps' simulated plugs (tests/devices/test_remote_rules.py).
+CAPABILITIES.update(
+    {
+        "remote_toggles_its_lamp": _remote(
+            "B4: each mapped button and kind toggles its lamp once; an unmapped button, or another"
+            " kind of a mapped one, does nothing"
+        ),
+        "remote_never_acts_later": _remote(
+            "B5: nothing acts for a restart (a restored entity, a packet replayed at the start), a"
+            " reload of the remote or of the automations, the first press of a button, or a plain"
+            " advertisement",
+            variants={
+                REMOTE: ("restart", "entry-reload", "automation-reload", "first-press", "plain")
+            },
+        ),
+        "remote_clock_set_back": _remote(
+            "B5: a press after the server's clock was set back acts: only the second write of the"
+            " press that made the entity is stopped"
+        ),
+        "remote_lamp_unavailable": _remote(
+            "B1: a lamp whose plug is unavailable is not switched, and the press after it is back"
+            " is"
+        ),
+        "remote_presses_in_quick_succession": _remote(
+            "B5: two presses in quick succession both act, the second from the state of the first,"
+            " also when the plug reports it after answering the command",
+            variants={REMOTE: ("reported-before-answer", "reported-after-answer")},
         ),
     }
 )

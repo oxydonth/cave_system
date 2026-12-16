@@ -60,6 +60,7 @@ HOMES = [
     "mould",
     "watched",
     "lamps",
+    "remote",
 ]
 REPO = Path(__file__).parents[2]
 
@@ -733,6 +734,8 @@ def test_umlauts_are_written_as_they_are(tmp_path: Path) -> None:
         ("rooms:\n  - {id: a, name: A, windows: [1]}\n", "room a, windows: 1 is not an entity ID"),
         ("rooms:\n  - {id: a, name: A, windows: {x: 1}}\n", "expected an entity ID or a list"),
         ("presence: [Person.Max]\n", "presence: 'Person.Max' is not an entity ID"),
+        ('presence: ["person.a\\n"]\n', r"presence: 'person.a\\n' is not an entity ID"),
+        ('rooms:\n  - {id: "a\\n", name: A}\n', r"id 'a\\n' must be"),
         ("insights: []\n", "insights: expected a mapping"),
         (
             "rooms:\n  - {id: a, name: A, window_detection: [1]}\n",

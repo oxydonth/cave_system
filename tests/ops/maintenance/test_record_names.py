@@ -11,6 +11,7 @@ directory and copy of ``.env``.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -888,3 +889,23 @@ def test_a_restore_refuses_a_marker_it_cannot_continue_before_it_stops_anything(
     assert "Neither a repeat nor --undo can continue it" in result.err
     assert server.stack.ops == []
     assert server.stack.running == OLD
+
+
+def test_a_name_with_a_trailing_newline_is_no_archive(tmp_path: Path) -> None:
+    """An archive is a file whose whole name has the archives' form: one that only begins with
+    it, a line break after it included, is not listed, not taken for the newest, and does not
+    count for the next name."""
+    good = f"{_archives.PREFIX}20261201T010000Z{_archives.SUFFIX}"
+    (tmp_path / good).write_bytes(b"")
+    (tmp_path / f"{_archives.PREFIX}20261201T020000Z{_archives.SUFFIX}\n").write_bytes(b"")
+    (tmp_path / f"{_archives.PREFIX}20261201T010000Z-5{_archives.SUFFIX}\n").write_bytes(b"")
+    os.utime(tmp_path / good, (1, 1))
+
+    assert _archives.archives(tmp_path) == [good]
+    newest = _archives.newest(tmp_path)
+    assert newest is not None
+    assert newest[0] == good
+    when = datetime.datetime(2026, 12, 1, 1, 0, tzinfo=datetime.UTC)
+    assert _archives.archive_name(tmp_path, when) == (
+        f"{_archives.PREFIX}20261201T010000Z-2{_archives.SUFFIX}"
+    )

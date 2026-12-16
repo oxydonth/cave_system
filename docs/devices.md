@@ -259,6 +259,65 @@ the simulated plug takes from Shelly's documentation and what it assumes is list
 "restore last" on the real plugs are checked on the table, by the owner's checklist of work
 package 64.
 
+### Shelly BLU RC Button 4 ZB (remote)
+
+The lamps' remote (concept section 18, rules B4 to B6) runs through Home Assistant's real
+Bluetooth and BTHome integrations and BTHome's client `bthome-ble` 3.25.0. No runner has
+Bluetooth, so a simulated remote (`sim/cave_sim/bthome/remote.py`) builds each advertisement byte
+for byte as BTHome v2 and Shelly's page for the model describe it: the packet id, one button object
+per button, the beacon with the battery, the device type and the firmware, the sleepy flag or not,
+and AES-CCM with a key made for each test, or plain from the same address. The tests hand them to
+Home Assistant's Bluetooth manager in-process, from a source of their own, through the test
+library's helper; the BTHome entry is the one the guide's setup makes, with the remote's address
+and its key. Every address is in the range kept for documentation (RFC 7042). The device's rows
+are `tests/devices/test_bthome_remote.py`, its rules' rows `tests/devices/test_remote_rules.py`
+with the lamps' simulated plugs; every other device's rows are `n/a` for the remote, and its own
+`n/a` for every other device:
+
+- **Entities.** Nothing of a button before its first press; then `event.sbbt_104cus_53b4_button_1`
+  to `_4` (the device's name, the model it advertises and four characters of its address, then the
+  button), of the device class `button`, each made at its button's first press with that press as
+  its first state, and `sensor.sbbt_104cus_53b4_battery` (%) with the packet id and the signal
+  strength. The full list is pinned. Home Assistant's list of kinds includes `hold_release`, which
+  the remote does not send.
+- **Each button and kind** (`press`, `double_press`, `triple_press`, `long_press`,
+  `long_double_press`, `long_triple_press`, `hold_press`) reaches its own button's entity as its
+  `event_type`, and no other.
+- **The battery** from the beacon. The firmware is not kept: Home Assistant writes the device's
+  version only at a press, from that packet, so the device shows "BTHome BLE v2 (encrypted)"; the
+  owner's checklist reads the firmware in Shelly's app.
+- **A repeated packet** is one event: the copies of a press within its 1.5 s, and the same packet
+  heard again two seconds later and a minute later.
+- **Encryption.** A plain advertisement from the remote's address is refused and raises BTHome's
+  repair "encryption removed", which goes with the next encrypted press; advertisements with
+  another key are not decoded, and the second starts BTHome's re-authentication; a packet with a
+  lower counter is refused, except one below 100, which is taken, as after a battery change
+  (concept 18.3, B6).
+- **The sleepy flag**, with and without: Home Assistant records it in the entry, and the presses
+  arrive either way.
+
+The rules' rows, with the automations the generator writes:
+
+- **B4.** Each mapped button and kind toggles its lamp once (one `toggle` call, one command at the
+  plug); another kind of a mapped button and the unmapped buttons do nothing.
+- **B5, nothing later.** No toggle for a reload of the automations, a reload of the remote's
+  entry, a start of Home Assistant (its entities restored, its last packet replayed from the
+  Bluetooth history stored before the start), the press that makes a button's entity, or a plain
+  advertisement; each time the next press acts, once. The press that makes the entity is written
+  to it twice, a millisecond apart, by Home Assistant's BTHome integration, and the automation's
+  first condition stops the second write; its trace says so.
+- **B5, the clock set back.** A press after the server's clock was set back by an hour acts: the
+  first condition compares when the states were written, not the entity's state, which Home
+  Assistant only raises by a millisecond then.
+- **B1.** A lamp whose plug is unavailable is not switched, and the trace names the condition that
+  stopped it; the press after the plug is back acts.
+- **B5, two presses.** A second press while the first's toggle is on its way to the plug acts
+  after it, from the state it left: the lamp goes on and off again, by two commands.
+
+What the real remote does where the simulated one assumes (its local name, that the press packet
+carries a packet id, the sleepy flag, Shelly's app) is on the owner's
+[checklist](hardware-acceptance.md#12-the-lamps-remote).
+
 ### Midea PortaSplit and PortaSplit Cool (air conditioner)
 
 The air conditioner (concept section 14) runs through Home Assistant's real Midea integration and

@@ -25,16 +25,25 @@ The file, version 1::
         entity: switch.living_room_lamp  # the plug's switch, or its light
         room: living_room              # optional: a room of `rooms` in heating.yaml
         off_when_away: true            # optional, default true (rule B3)
+    remote:                            # optional (rule B4): what the remote's buttons do
+      - event: event.sbbt_104cus_53b4_button_1  # a button's event entity
+        press: press                   # the kind of press
+        lamp: living_room_lamp         # the id of the lamp it toggles
 
-Rule B3 (concept section 18.3) becomes two automations, ``automations()``: one switches off every
-lamp that is on once each time the home becomes away (``binary_sensor.cave_home_occupied`` from
-``on`` to ``off`` while ``presence`` is configured, ``select.cave_home_mode`` to ``away`` from
+Rule B3 (concept section 18.3) becomes two automations, ``away_automations()``: one switches off
+every lamp that is on once each time the home becomes away (``binary_sensor.cave_home_occupied``
+from ``on`` to ``off`` while ``presence`` is configured, ``select.cave_home_mode`` to ``away`` from
 ``auto`` or ``off``, and ``sensor.cave_holiday`` to ``holiday`` from one of its other states while
 ``holiday`` is configured); the other switches off a lamp whose plug comes back from
 ``unavailable`` and is on while the home is away. A lamp with ``off_when_away: false``, and one
 whose room has ``follows_away: false``, is in neither. The entity IDs of the home are the
-contracts of concept sections 5.2 and 5.11. Nothing here imports Home Assistant or
-``cave_heating``, which never reads this file.
+contracts of concept sections 5.2 and 5.11.
+
+Rules B4 and B5 (work package 65) become one automation per mapping of ``remote``, after B3's:
+triggered by Home Assistant's ``event.received`` for that button's event entity and kind of
+press, it toggles the lamp, in the mode ``queued``, with a stable ``id`` made from the kind and
+the button (``remote_automations()``). The validator refuses every other action. Nothing here
+imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
 import argparse
@@ -55,8 +64,25 @@ EXIT_USAGE: Final = 2
 LAMP_ID: Final = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 ENTITY_ID: Final = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 LAMP_DOMAINS: Final = ("switch", "light")
-TOP_KEYS: Final = frozenset({"version", "lamps"})
+TOP_KEYS: Final = frozenset({"version", "lamps", "remote"})
 LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away"})
+MAPPING_KEYS: Final = frozenset({"event", "press", "lamp"})
+PRESSES: Final = (
+    "press",
+    "double_press",
+    "triple_press",
+    "long_press",
+    "long_double_press",
+    "long_triple_press",
+    "hold_press",
+)
+"""The kinds of press the remote sends (concept section 18.4), as Home Assistant's BTHome
+integration names them in its event entities' ``event_type``."""
+NOT_SENT: Final = {
+    "hold_release": "BTHome lists it, but the Shelly BLU RC Button 4 does not send it",
+}
+"""Kinds of press that BTHome knows and the remote never sends: a mapping of one would never act."""
+BUTTON_ENTITY: Final = re.compile(r"_button_(\d+)$")
 
 # The home's entities that B3 reads (concept sections 5.2 and 5.11), and their states.
 OCCUPIED: Final = "binary_sensor.cave_home_occupied"
@@ -72,8 +98,24 @@ MADE: Final = "Made from cave/lamps.yaml."
 Home Assistant, it is changed in that file and ``./cave apply``."""
 OFF_WHEN_AWAY_ID: Final = "cave_lamps_off_when_away"
 BACK_WHILE_AWAY_ID: Final = "cave_lamps_off_when_back_while_away"
+REMOTE_ID_PREFIX: Final = "cave_remote_"
+"""A mapping's automation has the id ``cave_remote_<press>_<object id of the event entity>``: no
+kind of press followed by ``_`` begins another, so two mappings never share an id."""
+REPORT_SECONDS: Final = 5
+"""How long a toggle waits for the plug to report its new state, so that a press queued behind
+it toggles from that state and not from the one before."""
+CREATED_SECONDS: Final = 0.1
+"""The first press of a button creates its event entity with that press as its first state, and
+Home Assistant's BTHome integration (2026.12.2, ``__init__.py`` and ``event.py``) then writes the
+same press to it once more, within the same call: a change of the entity's state a millisecond
+after its first, which ``event.received`` takes for a new event. A change written less than this
+long after the button's last one, of any kind, is that second write, not a press: no button
+reports two presses so close together. The two writes are compared by when Home Assistant wrote
+them (``last_changed``), as an absolute difference, and not by the entity's state: Home Assistant
+makes an event entity's state rise by at least a millisecond with every event, also when the
+server's clock is set back, while ``last_changed`` follows the clock."""
 AUTOMATIONS_FILE: Final = "lamps.yaml"
-"""The file in the directory of generated automations that holds B3's automations."""
+"""The file in the directory of generated automations that holds the lamps' automations."""
 AUTOMATIONS_HEADER: Final = (
     "# Generated by tools/render_dashboard.py from the applied lamps.yaml (concept section 18.4)\n"
     "# by `./cave apply` and `cave update`. Do not edit: the next regeneration overwrites it.\n"
@@ -226,7 +268,7 @@ def garage_of(data: object) -> Mapping[str, str]:
     return {
         data[key]: key
         for key in GARAGE_KEYS
-        if isinstance(data.get(key), str) and ENTITY_ID.match(data[key])
+        if isinstance(data.get(key), str) and ENTITY_ID.fullmatch(data[key])
     }
 
 
@@ -255,6 +297,43 @@ class Lamp:
         return self.entity.split(".", 1)[0]
 
 
+def button_label(event: str) -> str:
+    """How the dashboard and the automation's name call a button: "Button 1" for an event entity
+    whose ID ends in ``_button_1``, as Home Assistant's BTHome integration names them, and the
+    entity ID itself for one the owner renamed."""
+    match = BUTTON_ENTITY.search(event)
+    return f"Button {int(match.group(1))}" if match else event
+
+
+def press_words(press: str) -> str:
+    """A kind of press in words: ``long_double_press`` is "long double press"."""
+    return press.replace("_", " ")
+
+
+@dataclass(frozen=True)
+class ButtonMapping:
+    """One mapping of ``remote`` (rule B4): a kind of press of a button toggles a lamp."""
+
+    event: str
+    press: str
+    lamp: Lamp
+
+    @property
+    def button(self) -> str:
+        return button_label(self.event)
+
+    @property
+    def automation_id(self) -> str:
+        return f"{REMOTE_ID_PREFIX}{self.press}_{self.event.split('.', 1)[1]}"
+
+    @property
+    def words(self) -> str:
+        """The mapping as the dashboard says it (rule B7): "Button 1: Living room lamp" for a
+        press, "Button 2, long press: Winter garden lamp" for another kind."""
+        kind = "" if self.press == "press" else f", {press_words(self.press)}"
+        return f"{self.button}{kind}: {self.lamp.name}"
+
+
 @dataclass(frozen=True)
 class Lamps:
     """The whole file, with the heating it was validated against."""
@@ -262,6 +341,8 @@ class Lamps:
     version: int
     lamps: tuple[Lamp, ...]
     heating: Heating
+    remote: tuple[ButtonMapping, ...] = ()
+    """The mappings of ``remote`` in the order of the file; none without the key."""
 
     def in_room(self, room_id: str) -> tuple[Lamp, ...]:
         """The lamps that name ``room_id``, in the order of the file."""
@@ -279,7 +360,9 @@ class Lamps:
 
 
 def _describe(value: object) -> str:
-    return f'"{value}"' if isinstance(value, str) else repr(value)
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    return f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value)
 
 
 class _Problems:
@@ -320,12 +403,12 @@ def _lamp(
     lamp_id = raw.get("id")
     where = (
         f'lamp "{lamp_id}" (lamps[{index}])'
-        if isinstance(lamp_id, str) and LAMP_ID.match(lamp_id)
+        if isinstance(lamp_id, str) and LAMP_ID.fullmatch(lamp_id)
         else f"lamps[{index}]"
     )
     count = len(problems.errors)
     _unknown_keys(problems, where, raw, LAMP_KEYS)
-    if not isinstance(lamp_id, str) or not LAMP_ID.match(lamp_id):
+    if not isinstance(lamp_id, str) or not LAMP_ID.fullmatch(lamp_id):
         problems.add(
             where,
             "id",
@@ -344,7 +427,7 @@ def _lamp(
             "switches its entity at a tap, which for the relay is a push on the opener's button "
             "past every rule of the garage door (concept section 13)",
         )
-    elif not isinstance(entity, str) or not ENTITY_ID.match(entity):
+    elif not isinstance(entity, str) or not ENTITY_ID.fullmatch(entity):
         problems.add(
             where,
             "entity",
@@ -394,6 +477,116 @@ def _lamp(
     )
 
 
+def _mapping(
+    problems: _Problems,
+    index: int,
+    raw: object,
+    lamps: Mapping[str, Lamp],
+    named: frozenset[str],
+) -> ButtonMapping | None:
+    """One mapping of ``remote``. ``lamps`` are the valid lamps by id; ``named`` every id the
+    file's lamps give, so that a mapping of a lamp with problems of its own adds none."""
+    where = f"remote[{index}]"
+    if not isinstance(raw, Mapping):
+        problems.errors.append(
+            f"{where}: must be a mapping with event, press and lamp, but is {_describe(raw)}"
+        )
+        return None
+    count = len(problems.errors)
+    for key in raw:
+        if key not in MAPPING_KEYS:
+            problems.add(
+                where,
+                str(key),
+                "is not a known field: a button only toggles a lamp of this file, named by "
+                f'"lamp" (rule B4); the known fields are: {", ".join(sorted(MAPPING_KEYS))}',
+            )
+    event = raw.get("event")
+    if not isinstance(event, str) or not ENTITY_ID.fullmatch(event):
+        problems.add(
+            where,
+            "event",
+            "must be a button's event entity such as event.sbbt_104cus_53b4_button_1, but is "
+            f"{_describe(event)}",
+        )
+    elif not event.startswith("event."):
+        problems.add(
+            where,
+            "event",
+            f'must be a button\'s event entity (domain event), but is "{event}"',
+        )
+    press = raw.get("press")
+    kinds = ", ".join(PRESSES)
+    if isinstance(press, str) and press in NOT_SENT:
+        problems.add(
+            where, "press", f'"{press}" is never sent: {NOT_SENT[press]}; use one of: {kinds}'
+        )
+    elif not isinstance(press, str) or press not in PRESSES:
+        problems.add(
+            where,
+            "press",
+            f"must be a kind of press the remote sends, one of: {kinds}; but is {_describe(press)}",
+        )
+    lamp_id = raw.get("lamp")
+    if not isinstance(lamp_id, str):
+        problems.add(
+            where,
+            "lamp",
+            "must be the id of a lamp of this file: a button only toggles a lamp (rule B4); but "
+            f"is {_describe(lamp_id)}",
+        )
+    elif lamp_id not in named:
+        known = ", ".join(f'"{name}"' for name in sorted(named)) or "none"
+        problems.add(
+            where, "lamp", f'"{lamp_id}" is not a lamp of this file; its lamps are: {known}'
+        )
+    if len(problems.errors) > count or not isinstance(lamp_id, str) or lamp_id not in lamps:
+        return None
+    return ButtonMapping(event=str(event), press=str(press), lamp=lamps[lamp_id])
+
+
+def _remote(
+    problems: _Problems, raw_remote: object, lamps: Sequence[Lamp], raw_lamps: object
+) -> tuple[ButtonMapping, ...]:
+    """The key ``remote``: a list of mappings, each button and kind at most once."""
+    if raw_remote is None:
+        return ()
+    if not isinstance(raw_remote, list):
+        problems.add(
+            "",
+            "remote",
+            "must be a list of mappings with event, press and lamp, but is "
+            f"{_describe(raw_remote)}",
+        )
+        return ()
+    valid: dict[str, Lamp] = {}
+    for lamp in lamps:
+        valid.setdefault(lamp.id, lamp)
+    named = frozenset(
+        raw["id"]
+        for raw in (raw_lamps if isinstance(raw_lamps, list) else [])
+        if isinstance(raw, Mapping) and isinstance(raw.get("id"), str)
+    )
+    mappings: list[ButtonMapping] = []
+    seen: dict[tuple[str, str], int] = {}
+    for index, raw in enumerate(raw_remote):
+        mapping = _mapping(problems, index, raw, valid, named)
+        if mapping is None:
+            continue
+        key = (mapping.event, mapping.press)
+        if key in seen:
+            problems.add(
+                f"remote[{index}]",
+                "press",
+                f'"{mapping.press}" of {mapping.event} is already mapped by remote[{seen[key]}]: '
+                "a button and kind does one thing",
+            )
+            continue
+        seen[key] = index
+        mappings.append(mapping)
+    return tuple(mappings)
+
+
 def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
     """Validate a parsed ``lamps.yaml`` against the heating's rooms and, in a home with a garage
     door, its entities (``garage_of``). Raises ``LampsError`` with every problem found."""
@@ -435,9 +628,15 @@ def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = Non
             owner = entities[lamp.entity]
             problems.add(where, "entity", f'"{lamp.entity}" is already lamp "{owner}"\'s entity')
         entities.setdefault(lamp.entity, lamp.id)
+    remote = _remote(problems, data.get("remote"), [lamp for _, lamp in lamps], raw_lamps)
     if problems.errors:
         raise LampsError(problems.errors)
-    return Lamps(version=version, lamps=tuple(lamp for _, lamp in lamps), heating=heating)
+    return Lamps(
+        version=version,
+        lamps=tuple(lamp for _, lamp in lamps),
+        heating=heating,
+        remote=remote,
+    )
 
 
 def load(path: Path, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
@@ -514,8 +713,13 @@ def _off(lamp: Lamp) -> dict[str, Any]:
 
 
 def automations(lamps: Lamps) -> list[dict[str, Any]]:
-    """B3 as Home Assistant automations, in a fixed order with stable ids; none for a file without
-    a lamp that B3 switches."""
+    """B3's automations, then one per mapping of the remote (B4, B5), in a fixed order with stable
+    ids; none for a file without a lamp that B3 switches and without a mapping."""
+    return away_automations(lamps) + remote_automations(lamps)
+
+
+def away_automations(lamps: Lamps) -> list[dict[str, Any]]:
+    """B3 as Home Assistant automations; none for a file without a lamp that B3 switches."""
     switched = lamps.off_when_away
     if not switched:
         return []
@@ -570,11 +774,80 @@ def automations(lamps: Lamps) -> list[dict[str, Any]]:
     return [off_when_away, back]
 
 
+def remote_automation(mapping: ButtonMapping) -> dict[str, Any]:
+    """One mapping of the remote as an automation (rules B4 and B5).
+
+    The trigger ``event.received`` fires when the button's event entity gets a new event of that
+    kind. It never fires on the entity's first state (the state restored at a start), nor on a
+    change from ``unavailable``, so a start, a reload or a replayed packet does not act; the
+    second write of the press that creates the entity is told by its time (``CREATED_SECONDS``).
+    A lamp whose plug is unavailable is not switched. The trace says which condition stopped a
+    run. The mode ``queued`` carries out a second press after the first; the first waits until
+    the plug reports its new state (at most ``REPORT_SECONDS``), so that the second toggles from
+    it.
+    """
+    lamp = mapping.lamp
+    entity = lamp.entity
+    return {
+        "id": mapping.automation_id,
+        "alias": f"Cave: remote {mapping.button}, {press_words(mapping.press)}: toggle {lamp.name}",
+        "description": f"B4: this button and kind of press toggles one lamp. {MADE}",
+        "mode": "queued",
+        "triggers": [
+            {
+                "trigger": "event.received",
+                "target": {"entity_id": mapping.event},
+                "options": {"event_type": [mapping.press]},
+            }
+        ],
+        "conditions": [
+            {
+                "alias": "Not the press that created the button's entity",
+                "condition": "template",
+                "value_template": (
+                    "{% set gap = as_timestamp(trigger.to_state.last_changed)"
+                    " - as_timestamp(trigger.from_state.last_changed) %}\n"
+                    f"{{{{ gap | abs >= {CREATED_SECONDS} }}}}\n"
+                ),
+            },
+            {
+                "alias": f"{lamp.name}: its plug is available",
+                "condition": "state",
+                "entity_id": entity,
+                "state": ["on", "off"],
+            },
+        ],
+        "actions": [
+            {"variables": {"before": f"{{{{ states('{entity}') }}}}"}},
+            {"action": f"{lamp.domain}.toggle", "target": {"entity_id": entity}},
+            {
+                "alias": "Until the plug reports its new state",
+                "wait_template": f"{{{{ not is_state('{entity}', before) }}}}",
+                "timeout": {"seconds": REPORT_SECONDS},
+                "continue_on_timeout": True,
+            },
+        ],
+    }
+
+
+def remote_automations(lamps: Lamps) -> list[dict[str, Any]]:
+    """An automation per mapping of the remote, in the order of the file."""
+    return [remote_automation(mapping) for mapping in lamps.remote]
+
+
 class _Dumper(yaml.SafeDumper):
-    """Block style, no aliases."""
+    """Block style, no aliases, a text of several lines as a literal block."""
 
     def ignore_aliases(self, data: Any) -> bool:
         return True
+
+
+def _represent_str(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
+    style = "|" if "\n" in data else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_Dumper.add_representer(str, _represent_str)
 
 
 def render_automations(items: Sequence[Mapping[str, Any]]) -> str:
@@ -630,9 +903,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     count = len(lamps.lamps)
     names = ", ".join(lamp.id for lamp in lamps.lamps) or "none"
     switched = len(lamps.off_when_away)
+    mapped = len(lamps.remote)
+    remote = (
+        f" The remote: {mapped} button{'s' if mapped != 1 else ''} and kind"
+        f"{'s' if mapped != 1 else ''} of press mapped."
+        if mapped
+        else ""
+    )
     sys.stdout.write(
         f"{path} is valid: version {lamps.version}, {count} lamp{'s' if count != 1 else ''} "
-        f"({names}), {switched} switched off when the home is away.\n"
+        f"({names}), {switched} switched off when the home is away.{remote}\n"
     )
     return EXIT_VALID
 

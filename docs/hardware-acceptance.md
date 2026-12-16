@@ -1197,6 +1197,52 @@ repository, with what you wrote down but no time or date of a lamp or of the hom
 your plug's page names or places differently from the guide's table is a correction of that table,
 in a pull request, so that the next owner does not have to find it again.
 
+## 12. The lamps' remote
+
+For a home whose `cave/lamps.yaml` maps a Shelly BLU RC Button 4 ZB, from
+[the remote's guide](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb) on, with
+the lamps of section 11 working and the server's Bluetooth of section 8. The tests prove rules B4
+and B5 with a simulated remote through Home Assistant's real BTHome integration
+([devices.md](devices.md#shelly-blu-rc-button-4-zb-remote)); this is what only the real remote
+shows. The names below are those of a remote that Home Assistant names `SBBT-104CUS 53B4`
+(`event.sbbt_104cus_53b4_button_1`); use yours.
+
+What you write down here stays with you: when a button was pressed tells when someone was home
+(concept section 18.3, B8). Write no time of a press, no key and no address of the remote into an
+issue.
+
+- [ ] **Shelly's app and the key**: whether the app asks for a Shelly account before it lets you
+  set the encryption key, and where the key is set. The key is in your password manager.
+- [ ] **The firmware** the app shows (Home Assistant shows "BTHome BLE v2 (encrypted)" instead).
+- [ ] **The name in Home Assistant**: what the discovered BTHome device is called before you
+  rename anything (the tests assume `SBBT-104CUS` followed by four characters of the address).
+- [ ] **The sleepy flag**: after the remote is added, the BTHome entry's data says whether the
+  remote marks its advertisements as sent only on a press. Download the entry's diagnostics
+  (**Settings**, **Devices & services**, **BTHome**, the remote's entry, the three dots,
+  **Download diagnostics**) and read `sleepy_device` in it; keep the file to yourself. Or watch
+  whether its battery sensor turns unavailable when the remote is out of range for more than 15
+  minutes.
+- [ ] **Each mapped button**, from where the remote will be used, pressed once: its lamp toggles,
+  once, and the trace of its automation (for example "Cave: remote Button 1, press: toggle Living
+  room lamp") shows one run that toggled it. Pressed again: the lamp goes back.
+- [ ] **The other buttons and kinds**: buttons 3 and 4, and a double and a long press of buttons 1
+  and 2, toggle nothing; the event entities show the press.
+- [ ] **Two presses quickly**: button 1 twice, about a second apart. The lamp goes on and off
+  again; the trace shows two runs.
+- [ ] **The battery**: `sensor.sbbt_104cus_53b4_battery` shows a percentage, and is in the
+  maintenance view.
+- [ ] **A plain advertisement**, only if you want to try it: switch the encryption off in Shelly's
+  app and press button 1. Nothing toggles, and the repair "Encryption disabled on …" appears. Do
+  not press **Submit** in it: switch the encryption on again with the same key and press button
+  1; the lamp toggles and the repair goes.
+- Result: account asked for yes / no; firmware ______ ; device name ______ ; sleepy flag yes / no /
+  not found; each mapped button acted once yes / no; the others did nothing yes / no; repair seen
+  yes / not tried.
+
+**Do with it.** A point that went other than the guide or the concept says is an issue in the
+repository, with what you wrote down but no time of a press, no key and no address. A name or
+label that differs from the guide is a correction of the guide, in a pull request.
+
 ## The dashboard on your own screens
 
 The browser check of the pipeline looks at the dashboard at one desktop and one phone width,
