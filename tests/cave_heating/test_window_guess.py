@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.cave_heating import window_guess
 from custom_components.cave_heating.mould import MAGNUS_B, MAGNUS_C, assess, dew_point
 from custom_components.cave_heating.window_guess import (
     ASK,
@@ -778,3 +779,157 @@ def test_the_guess_evaluates_once_a_minute_and_not_without_a_room() -> None:
     home = Home()
     assert home.guess.next_deadline(home.now) == home.now + MIN
     assert WindowGuess(GUESS, (), STALE).next_deadline(home.now) is None
+
+
+# --- the exact boundaries -------------------------------------------------------------------------
+#
+# The dew point is a float of the Magnus formula, so a fall is never exactly a key. Here it is the
+# humidity's value itself, and the values are chosen so that the differences are exact in binary
+# (12.0 - 10.75 is 1.25 exactly), so that each comparison is met with equality.
+
+EXACT = replace(GUESS, guess_fall=1.25, guess_recover=0.25)
+
+
+@pytest.fixture
+def plain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The room's dew point is its humidity reading."""
+    monkeypatch.setattr(window_guess, "dew_point", lambda _temperature, value: value)
+
+
+def exact_home(config: WindowReminderConfig = EXACT, *, outdoor: float | None = 3.0) -> Home:
+    home = Home(config=config, dew=None, outdoor=outdoor)
+    home.set(T, AIR, evaluate=False)
+    home.set(H, 12.0)
+    return home
+
+
+def at_minute(home: Home, minutes: float) -> None:
+    """Move to ``minutes`` after the start without evaluating on the way, then evaluate."""
+    home.now = home.start + timedelta(minutes=minutes)
+    home.evaluate()
+
+
+def test_a_fall_of_exactly_guess_fall_begins_an_opening(plain: None) -> None:
+    home = exact_home()
+    at_minute(home, 10)
+    home.set(H, 10.75)  # 1.25 below 12, from 10:00; the median is 10.75 from 12:30
+    at_minute(home, 12.4)
+    assert home.opening() is None
+    at_minute(home, 12.5)
+    assert home.opening() is not None
+
+
+def test_a_fall_of_the_default_guess_fall_written_in_decimals_begins_an_opening(
+    plain: None,
+) -> None:
+    """12.0 - 10.9 is 1.0999999999999996 in binary: still the 1.1 K of the default."""
+    home = exact_home(GUESS)
+    at_minute(home, 10)
+    home.set(H, 10.9)
+    at_minute(home, 12.5)
+    assert home.opening() is not None
+
+
+def test_a_rise_of_exactly_guess_recover_closes_it(plain: None) -> None:
+    home = exact_home()
+    at_minute(home, 10)
+    home.set(H, 10.75)
+    at_minute(home, 12.5)
+    assert home.opening() is not None
+    home.set(H, 11.0)  # 0.25 above the lowest, from 12:30; the median after 15:00
+    at_minute(home, 15)
+    assert home.opening() is not None, "at 15:00 each holds half, the lower counts"
+    at_minute(home, 15.5)
+    assert home.opening() is None
+
+
+def test_the_level_held_exactly_guess_within_ago_still_counts(plain: None) -> None:
+    """W14a's span is closed: [t - guess_within, t]. The level 12 was last held at 10:00; at 20:00,
+    10 minutes later, the median is 10.75 for the first time."""
+    home = exact_home(replace(EXACT, guess_within=timedelta(minutes=10)))
+    at_minute(home, 10)
+    home.set(H, 11.5)  # from 10:00: the median is 12 at 10:00 and 11.5 at 17:30
+    at_minute(home, 17.5)
+    assert home.opening() is None, "0.5 K below 12"
+    home.set(H, 10.75)  # from 17:30: 11.5 and 10.75 each 2.5 minutes at 20:00, the lower counts
+    at_minute(home, 20)
+    assert home.opening() is not None
+    assert home.opening().level == 12.0
+
+
+def notified_twice(spacing_minutes: float) -> Home:
+    """A guess notified at 12:30, closed at 16:00, and a second one ``spacing_minutes`` after
+    the first notification."""
+    home = exact_home()
+    at_minute(home, 10)
+    home.set(H, 10.75)
+    at_minute(home, 12.5)
+    home.set(H, 11.0)
+    at_minute(home, 16)
+    assert home.opening() is None
+    second = 12.5 + spacing_minutes
+    home.now = home.start + timedelta(minutes=second - 2.5)
+    home.set(H, 9.75)  # 1.25 below 11.0; the median from 2.5 minutes later
+    at_minute(home, second)
+    assert home.opening() is not None
+    return home
+
+
+def test_a_second_notification_exactly_30_minutes_after_the_first_is_sent(plain: None) -> None:
+    assert notified_twice(30).minutes() == [12.5, 42.5]
+    assert notified_twice(29.5).minutes() == [12.5]
+
+
+def test_the_30_minutes_count_from_the_last_notification_sent(plain: None) -> None:
+    """An opening held back at 16 °C outside sends nothing and does not start the 30 minutes: a
+    second opening 20 minutes later, at 14 °C, is notified."""
+    home = exact_home(outdoor=16.0)
+    at_minute(home, 10)
+    home.set(H, 10.75)
+    at_minute(home, 12.5)
+    assert home.opening() is not None
+    assert home.messages == []
+    home.set(H, 11.0)
+    at_minute(home, 16)
+    assert home.opening() is None
+    home.change(outdoor=14.0)
+    home.now = home.start + timedelta(minutes=30)
+    home.set(H, 9.75)
+    at_minute(home, 32.5)
+    assert home.minutes() == [32.5]
+
+
+def test_a_reading_back_after_exactly_10_minutes_ends_a_break(plain: None) -> None:
+    """Not known from 30:00 to 40:00, nothing evaluated between: a break, so the history begins at
+    40:00."""
+    home = exact_home()
+    at_minute(home, 30)
+    home.guess.observe(H, "unavailable", home.now)
+    home.now = home.start + timedelta(minutes=40)
+    home.set(H, 12.0)
+    assert home.guess.tracks[BAD.id].begun == home.now
+
+
+def test_from_the_tenth_minute_of_a_gap_no_new_median_is_held(plain: None) -> None:
+    home = exact_home()
+    at_minute(home, 30)
+    home.set(T, "unknown")
+    at_minute(home, 39)
+    medians = home.guess.tracks[BAD.id].medians
+    assert medians[-1][0] == home.now, "a short gap: the dew point held before goes on"
+    at_minute(home, 40)
+    assert medians[-1][0] == home.now - MIN, "a break from its tenth minute"
+
+
+def test_the_minutes_ago_are_rounded_down(plain: None) -> None:
+    """The level last held at 10:00, the opening beginning at 62:40: 52 minutes and 40 seconds,
+    "52 minutes"."""
+    home = exact_home()
+    at_minute(home, 10)
+    home.set(H, 11.5)
+    at_minute(home, 20)
+    home.now = home.start + timedelta(minutes=60, seconds=10)
+    home.set(H, 10.75)
+    at_minute(home, 62 + 40 / 60)
+    ((_, text),) = home.pushed()
+    assert "lower than 52 minutes ago" in text

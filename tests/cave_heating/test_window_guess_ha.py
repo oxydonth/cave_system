@@ -253,3 +253,27 @@ async def test_a_stale_sensor_removes_the_notification_without_a_message(
     await home.advance(freezer, 10 * MIN)
     assert notes.dismissed() == [KEY]
     assert len(notes.sent()) == 1, "without a message"
+
+
+async def test_a_room_switched_off_gets_no_notification_then_or_later(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W5 and W16: the room switched ``off`` for a long airing; the guess begins and sends
+    nothing, also not once the room is switched on again while the opening goes on."""
+    await started(home, heating())
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {"entity_id": "climate.cave_bathroom", "hvac_mode": "off"},
+        blocking=True,
+    )
+    await guessed_open(home, freezer)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is not None
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {"entity_id": "climate.cave_bathroom", "hvac_mode": "heat"},
+        blocking=True,
+    )
+    await steady(home, freezer, 30, 44.0)
+    assert notes.sent() == []
