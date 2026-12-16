@@ -19,7 +19,7 @@ from custom_components.cave_costs.cooling_runtime import COOLING_STORAGE_KEY
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import BILL_2025, at, config_data, with_factors
 from tests.refusals import refused
-from tests.stored_copies import copies, store_file, without_copies
+from tests.stored_copies import copies, copies_written, store_file, without_copies
 
 START = at(2026, 1, 20, 12)
 
@@ -324,6 +324,7 @@ async def test_reminders_that_cannot_be_read_start_anew_and_keep_the_readings(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
     original = await readings_then_restart(hass, hass_storage, {"memory": ["not", "a", "mapping"]})
+    await copies_written(hass)
     state = hass.states.get("sensor.cave_costs_living_window_reading")
     assert state is not None
     assert float(state.state) == 1380
