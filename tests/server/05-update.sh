@@ -186,6 +186,10 @@ check "the journal says the dashboard was regenerated with release 2" \
   contains "^The heating dashboard was regenerated with $(recall tag2)\.\$" update_journal
 check "the record names release 2 as the dashboard's maker, root left it the service user's" \
   equals "cave $(commit_of "$(recall tag2)") same" dashboard_record
+check "a home without lamps.yaml, updated: still no directory of generated automations (18.4)" \
+  equals "absent null" lamps_state
+check "the update had Home Assistant reload no automation" \
+  lacks 'reloaded its automations|could not be told to reload them' update_journal
 check "the recovery after the run (ExecStopPost) found nothing to recover" \
   contains '^No interrupted update: nothing to recover\.$' update_journal
 check "the fetch as the service user, started by root, left no message about /root (6.1)" \

@@ -41,6 +41,8 @@ SECONDS: Final[dict[str, float]] = {
     "test_a_zigbee_thermostat_that_goes_offline_is_brought_in_line_when_it_returns": 4,
     "test_a_fritz_thermostat_that_goes_offline_is_brought_in_line_when_it_returns": 13,
     "test_the_demos_garage_door_opens_through_home_assistant": 20,
+    # Not measured yet: the lamps' scenario switches two plugs on and off and waits for both.
+    "test_leaving_now_switches_both_lamps_off_and_back_home_switches_none_on": 5,
     "test_the_demos_portasplit_cools_the_bedroom_through_home_assistant": 17,
     "test_the_arrival_rule_opens_once_and_not_twice": 153,
     "test_a_restart_of_home_assistant_sends_no_impulse[closed]": 31,

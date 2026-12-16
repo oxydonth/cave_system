@@ -20,7 +20,14 @@ class Loader(yaml.SafeLoader):
     """SafeLoader that accepts Home Assistant's custom tags."""
 
 
-for tag in ("!include", "!include_dir_named", "!include_dir_merge_named", "!secret", "!env_var"):
+for tag in (
+    "!include",
+    "!include_dir_named",
+    "!include_dir_merge_named",
+    "!include_dir_merge_list",
+    "!secret",
+    "!env_var",
+):
     Loader.add_constructor(tag, lambda loader, node: loader.construct_scalar(node))
 
 
@@ -168,6 +175,8 @@ def test_home_assistant_configuration_has_the_hooks_of_the_work_packages(repo_ro
     assert config["recorder"]["purge_keep_days"] > 0
     assert "default_config" not in config
     assert {"automation", "script", "scene"} <= set(config)
+    # The lamps' generated automations (concept section 18.4): a directory that may be missing.
+    assert config["automation cave"] == "cave/.automations"
     # What the system needs on top of Home Assistant's core set, and nothing that phones home.
     assert {"history", "logbook", "sun", "mobile_app", "zeroconf", "ssdp"} <= set(config)
     assert not {"cloud", "homeassistant_alerts", "go2rtc", "bluetooth", "usb"} & set(config)

@@ -341,6 +341,21 @@ dashboard_record() {
   fi
 }
 
+# lamps_state: "<directory> <record>" of the lamps' generated automations in the state directory
+# in use (concept section 18.4): whether the directory cave/.automations exists ("absent", or
+# the *.yaml files in it), and what the heating dashboard's record says Home Assistant was told
+# to load ("null" for nothing, as a home without lamps.yaml has, or "unset" for a record written
+# before the key). A home without lamps.yaml, as the rehearsal's is, has "absent null".
+lamps_state() {
+  local data directory record
+  data=$(state_dir)
+  directory=$(vm "sudo sh -c 'cd ${data}/homeassistant/cave/.automations 2> /dev/null && ls -A | xargs || echo absent'") ||
+    return 1
+  record=$(vm "sudo python3 -c 'import json; r = json.load(open(\"${data}/.cave/dashboard.json\")); print(json.dumps(r[\"automations\"]) if \"automations\" in r else \"unset\")'") ||
+    return 1
+  echo "${directory:-empty} ${record}"
+}
+
 # head_commit: the commit checked out in /opt/cave.
 head_commit() {
   vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'

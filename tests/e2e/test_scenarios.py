@@ -497,7 +497,12 @@ def test_the_demos_garage_door_opens_through_home_assistant(home: Home) -> None:
     """The first run set up the simulated Shelly; cave_garage opens the door through it with one
     impulse, and the contact follows. The entity IDs are the ones the device tests record."""
     entries = home.api.request("GET", "/api/config/config_entries/entry?domain=shelly")
-    assert [(entry["title"], entry["state"]) for entry in entries] == [("Garage", "loaded")]
+    # The garage door's Shelly, and the two plugs of the demo's lamps (work package 64).
+    assert sorted((entry["title"], entry["state"]) for entry in entries) == [
+        ("Garage", "loaded"),
+        ("Wintergarten Lampe", "loaded"),
+        ("Wohnzimmer Lampe", "loaded"),
+    ]
     door_is(home, "closed")
     assert home.state(CONTACT)["state"] == "on"
     impulses, commands = sent(home)
@@ -516,6 +521,58 @@ def test_the_demos_garage_door_opens_through_home_assistant(home: Home) -> None:
     # The remote closes it again, which the Shelly does not see; only the contact tells.
     door_is(home, "closed")
     assert sent(home) == (impulses + 1, commands + 2)
+
+
+# --- the lamps (work package 64) -----------------------------------------------------------------
+
+LAMPS = ("wohnzimmer_lampe", "wintergarten_lampe")  # sim/demo/lamps.yaml and home.yaml
+
+
+def plugs(home: Home) -> dict[str, dict[str, Any]]:
+    """The simulated plugs, by their slug, as the control API shows them."""
+    found: dict[str, dict[str, Any]] = home.stack.control("GET", "/api/plugs")
+    return found
+
+
+def test_leaving_now_switches_both_lamps_off_and_back_home_switches_none_on(home: Home) -> None:
+    """Rule B3 on the demo: the lamps' automations that `./cave demo` generated, loaded by Home
+    Assistant through the include of configuration.yaml, switch every lamp that is on off when
+    the home becomes away, at the plug itself, and coming home switches nothing on."""
+    automations = {
+        state["entity_id"]: state["state"]
+        for state in home.api.states()
+        if state["entity_id"].startswith("automation.cave_")
+    }
+    assert automations["automation.cave_lamps_off_when_the_home_becomes_away"] == "on"
+    for lamp in LAMPS:
+        home.call("switch", "turn_on", entity_id=f"switch.{lamp}")
+    home.wait_until(
+        lambda: all(plugs(home)[lamp]["output"] for lamp in LAMPS), "both lamps on, at the plug", 15
+    )
+    before = {lamp: plugs(home)[lamp]["set_commands"] for lamp in LAMPS}
+
+    home.call("select", "select_option", entity_id="select.cave_home_mode", option="away")
+    try:
+        home.wait_until(
+            lambda: not any(plugs(home)[lamp]["output"] for lamp in LAMPS),
+            "both lamps off, at the plug",
+            15,
+        )
+        home.wait_until(
+            lambda: all(home.state(f"switch.{lamp}")["state"] == "off" for lamp in LAMPS),
+            "both lamps off in Home Assistant",
+            15,
+        )
+        assert {lamp: plugs(home)[lamp]["set_commands"] for lamp in LAMPS} == {
+            lamp: count + 1 for lamp, count in before.items()
+        }
+    finally:
+        home.call("select", "select_option", entity_id="select.cave_home_mode", option="auto")
+    home.wait_until(
+        lambda: home.state("select.cave_home_mode")["state"] == "auto", "the home mode auto", 10
+    )
+    time.sleep(3)  # long enough for an automation that would switch a lamp on: none does
+    assert not any(plugs(home)[lamp]["output"] for lamp in LAMPS)
 
 
 # --- the air conditioner (work package 24) ------------------------------------------------------
