@@ -102,6 +102,7 @@ def test_a_key_in_lower_case_is_kept_in_upper_case():
     [
         "0011",
         KEY + "00",
+        KEY + "\n",
         "00112233445566778899AABBCCDDEEFG",
         11223344556677881122334455667788,
     ],

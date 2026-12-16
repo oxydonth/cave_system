@@ -223,7 +223,9 @@ class _Collector:
 
 
 def _describe(value: object) -> str:
-    return repr(value) if not isinstance(value, str) else f'"{value}"'
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    return f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value)
 
 
 def _finite(value: object) -> bool:
@@ -248,7 +250,7 @@ def _duration(
     try:
         if _finite(value) and value >= 0:  # type: ignore[operator]
             result = timedelta(seconds=value)  # type: ignore[arg-type]
-        elif isinstance(value, str) and (match := _DURATION.match(value.strip())):
+        elif isinstance(value, str) and (match := _DURATION.fullmatch(value.strip())):
             hours, minutes, seconds = match.groups()
             result = timedelta(hours=int(hours), minutes=int(minutes), seconds=int(seconds or 0))
     except OverflowError:
@@ -276,7 +278,7 @@ def _duration(
 
 
 def _entity(err: _Collector, path: str, value: object, domains: tuple[str, ...]) -> str | None:
-    if not isinstance(value, str) or not _ENTITY_ID.match(value):
+    if not isinstance(value, str) or not _ENTITY_ID.fullmatch(value):
         err.add(
             path, f"must be an entity ID such as {domains[0]}.garage, but is {_describe(value)}"
         )
@@ -296,7 +298,7 @@ def _presence(err: _Collector, path: str, value: object, light_barrier: bool) ->
     """A phone at home or the arrival entity: of the kinds rule G9 allows."""
     if light_barrier:
         return _entity(err, path, value, BARRIER_PRESENCE_DOMAINS)
-    if isinstance(value, str) and _ENTITY_ID.match(value):
+    if isinstance(value, str) and _ENTITY_ID.fullmatch(value):
         domain = value.split(".", 1)[0]
         if domain not in NO_BARRIER_PRESENCE_DOMAINS:
             why = (

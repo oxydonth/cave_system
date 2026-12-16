@@ -476,3 +476,70 @@ def test_the_applied_copy_takes_each_room_s_follows_away_from_the_applied_heatin
         "bedroom": False,
         "bathroom": True,
     }
+
+
+def _radiator(**fields: Any) -> dict[str, Any]:
+    data = config_data()
+    data["radiators"][0].update(fields)
+    return data
+
+
+def _keyed(key: str) -> dict[str, Any]:
+    data = config_data(radio={"driver": "qcaloric"})
+    data["radiators"][0]["allocator"]["key"] = key
+    return data
+
+
+def _cooled(**fields: Any) -> dict[str, Any]:
+    room = {"room": "bedroom", "energy": "sensor.unit_energy", "rated_input": "1.5"}
+    return config_data(cooling={"rooms": [{**room, **fields}]})
+
+
+def _priced(entity: str) -> dict[str, Any]:
+    data = _cooled()
+    data["cooling"]["price_entity"] = entity
+    return data
+
+
+@pytest.mark.parametrize(
+    ("build", "value"),
+    [
+        (lambda v: _radiator(id=v), "living_window"),
+        (lambda v: _radiator(room=v), "living_room"),
+        (lambda v: config_data(rooms=[{"id": v, "name": "Flur", "area": 5}]), "hall"),
+        (lambda v: config_data(outdoor_temperatures={"entity": v}), "sensor.outdoor"),
+        (lambda v: config_data(outdoor_temperatures={"months": {v: {"mean": 3.5}}}), "2025-01"),
+        (_keyed, "00112233445566778899AABBCCDDEEFF"),
+        (lambda v: _cooled(room=v), "bedroom"),
+        (lambda v: _cooled(energy=v), "sensor.unit_energy"),
+        (lambda v: _cooled(outdoor_temperature=v), "sensor.unit_outdoor"),
+        (_priced, "sensor.price"),
+    ],
+    ids=[
+        "radiator_id",
+        "radiator_room",
+        "room_id",
+        "outdoor_entity",
+        "month",
+        "radio_key",
+        "cooled_room",
+        "energy",
+        "unit_outdoor",
+        "price_entity",
+    ],
+)
+def test_an_id_with_a_trailing_newline_is_refused(build: Any, value: str) -> None:
+    """IDs, keys and months are matched as a whole: a value with a trailing newline is
+    refused."""
+    parse(build(value), HEATING_ROOMS)
+    assert errors(build(f"{value}\n"))
+
+
+def test_the_monthly_service_refuses_a_month_with_a_trailing_newline() -> None:
+    import voluptuous as vol
+
+    from custom_components.cave_costs.services import MONTHLY_SCHEMA
+
+    assert MONTHLY_SCHEMA({"month": "2025-12", "units": 410})["month"] == "2025-12"
+    with pytest.raises(vol.Invalid):
+        MONTHLY_SCHEMA({"month": "2025-12\n", "units": 410})

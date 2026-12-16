@@ -580,3 +580,39 @@ def test_values_the_loader_cannot_digest_are_validation_errors(
     with pytest.raises(ConfigError) as caught:
         load_file(path)
     assert caught.value.errors[0].startswith(message)
+
+
+_WATCHED = {
+    "name": "Bad",
+    "temperature_sensor": "sensor.bathroom_temperature",
+    "humidity_sensor": "sensor.bathroom_humidity",
+}
+
+
+@pytest.mark.parametrize(
+    ("build", "value"),
+    [
+        (lambda v: {"version": 1, "rooms": [_room(id=v)]}, "living_room"),
+        (lambda v: {"version": 1, "rooms": [_room(trvs=[{"entity": v}])]}, "climate.a"),
+        (
+            lambda v: {"version": 1, "rooms": [_room()], "watched_rooms": [{"id": v, **_WATCHED}]},
+            "bathroom",
+        ),
+        (
+            lambda v: {
+                "version": 1,
+                "rooms": [_room()],
+                "window_reminder": {
+                    "other_rooms": [{"id": v, "name": "Bad", "windows": "binary_sensor.w"}]
+                },
+            },
+            "bathroom",
+        ),
+    ],
+    ids=["room_id", "entity_id", "watched_room_id", "other_room_id"],
+)
+def test_an_id_with_a_trailing_newline_is_refused(build: Any, value: str) -> None:
+    """IDs are matched as a whole: a value with a trailing newline is refused, and the message
+    shows the newline as ``\\n``."""
+    parse(build(value))
+    assert any(repr(f"{value}\n") in error for error in _errors(build(f"{value}\n")))

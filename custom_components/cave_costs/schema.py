@@ -523,7 +523,9 @@ class _Collector:
 
 
 def _describe(value: object) -> str:
-    if isinstance(value, str):
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    if isinstance(value, str) and value.isprintable():
         return f'"{value}"'
     if isinstance(value, Decimal):
         return str(value)
@@ -604,7 +606,7 @@ def _text(
 
 
 def _id(err: _Collector, path: str, value: object) -> str | None:
-    if not isinstance(value, str) or not _ID.match(value):
+    if not isinstance(value, str) or not _ID.fullmatch(value):
         err.add(
             path,
             "must be lower-case ASCII letters, digits and single underscores, starting and "
@@ -657,7 +659,7 @@ def _required(err: _Collector, data: Mapping[str, Any], prefix: str, key: str) -
 
 
 def _reference_date(err: _Collector, value: object) -> tuple[int, int] | None:
-    match = _MONTH_DAY.match(value.strip()) if isinstance(value, str) else None
+    match = _MONTH_DAY.fullmatch(value.strip()) if isinstance(value, str) else None
     if match is None:
         err.add(
             "reference_date",
@@ -685,7 +687,7 @@ _EXCHANGE_KEYS: Final = {"date", "final_value", "serial", "start_value", "key"}
 
 def _key(err: _Collector, path: str, value: object) -> str | None:
     """A radio key. The message never repeats the value: a key is a secret (work package 30)."""
-    if isinstance(value, str) and _RADIO_KEY.match(value):
+    if isinstance(value, str) and _RADIO_KEY.fullmatch(value):
         return value.upper()
     err.add(
         path,
@@ -1225,7 +1227,7 @@ def _radio(err: _Collector, value: object, radiators: list[Radiator]) -> Radio |
     for radiator in radiators:
         with err.where(f'radiator "{radiator.id}"'):
             for device in radiator.devices:
-                if not _RADIO_SERIAL.match(device.serial):
+                if not _RADIO_SERIAL.fullmatch(device.serial):
                     err.add(
                         "allocator.serial"
                         if device.index == 0
@@ -1304,7 +1306,7 @@ def _outdoor(err: _Collector, value: object) -> Outdoor:
         checked = _mapping(err, "outdoor_temperatures.months", raw_months)
         for key, raw in (checked or {}).items():
             path = f"outdoor_temperatures.months.{key}"
-            match = _YEAR_MONTH.match(key) if isinstance(key, str) else None
+            match = _YEAR_MONTH.fullmatch(key) if isinstance(key, str) else None
             if match is None or not 1 <= int(match.group(2)) <= 12:
                 err.add(
                     path, f'the month must be written "YYYY-MM" in quotes, but is {_describe(key)}'
@@ -1336,7 +1338,7 @@ def _outdoor(err: _Collector, value: object) -> Outdoor:
                         degree_days=degree_days
                     )
     entity = data.get("entity")
-    if entity is not None and (not isinstance(entity, str) or not _ENTITY_ID.match(entity)):
+    if entity is not None and (not isinstance(entity, str) or not _ENTITY_ID.fullmatch(entity)):
         err.add(
             "outdoor_temperatures.entity",
             "must be the entity ID of a sensor, number or input_number entity, such as "
@@ -1360,7 +1362,7 @@ def _reminder(err: _Collector, value: object) -> Reminder:
     at = time(9, 0)
     if data.get("time") is not None:
         raw = data["time"]
-        match = _TIME.match(raw.strip()) if isinstance(raw, str) else None
+        match = _TIME.fullmatch(raw.strip()) if isinstance(raw, str) else None
         if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
             err.add(
                 "reminder.time",
@@ -1374,7 +1376,7 @@ def _reminder(err: _Collector, value: object) -> Reminder:
 def _entity(
     err: _Collector, path: str, value: object, pattern: re.Pattern[str], what: str
 ) -> str | None:
-    if not isinstance(value, str) or not pattern.match(value):
+    if not isinstance(value, str) or not pattern.fullmatch(value):
         err.add(path, f"must be the entity ID of {what}, but is {_describe(value)}")
         return None
     return value

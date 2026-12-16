@@ -357,7 +357,9 @@ class _Collector:
 
 
 def _describe(value: object) -> str:
-    return repr(value) if not isinstance(value, str) else f'"{value}"'
+    """A value as a message shows it: a text in double quotes, and one with a line break or
+    another character that does not print as Python writes it, so that ``\\n`` is seen."""
+    return f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value)
 
 
 def _finite(value: object) -> bool:
@@ -376,7 +378,7 @@ def _duration(err: _Collector, path: str, value: object, *, positive: bool) -> t
     try:
         if _finite(value) and value >= 0:  # type: ignore[operator]
             result = timedelta(seconds=value)  # type: ignore[arg-type]
-        elif isinstance(value, str) and (match := _DURATION.match(value.strip())):
+        elif isinstance(value, str) and (match := _DURATION.fullmatch(value.strip())):
             hours, minutes, seconds = match.groups()
             result = timedelta(hours=int(hours), minutes=int(minutes), seconds=int(seconds or 0))
     except OverflowError:
@@ -415,7 +417,7 @@ def _temperature(err: _Collector, path: str, value: object) -> float | None:
 def _entity(
     err: _Collector, path: str, value: object, domains: tuple[str, ...] | None
 ) -> str | None:
-    if not isinstance(value, str) or not _ENTITY_ID.match(value):
+    if not isinstance(value, str) or not _ENTITY_ID.fullmatch(value):
         err.add(
             path, f"must be an entity ID such as climate.living_room, but is {_describe(value)}"
         )
@@ -680,7 +682,7 @@ def _room(
         room_id: str | None = None
         if "id" not in data:
             err.add("id", "is required")
-        elif not isinstance(data["id"], str) or not _ROOM_ID.match(data["id"]):
+        elif not isinstance(data["id"], str) or not _ROOM_ID.fullmatch(data["id"]):
             err.add(
                 "id",
                 "must be lower-case ASCII letters, digits and single underscores, starting and "
@@ -918,7 +920,7 @@ def _insights(err: _Collector, value: object) -> InsightsConfig | None:
             values["summary"] = data["summary"]
     if "summary_time" in data:
         raw = data["summary_time"]
-        match = _TIME_OF_DAY.match(raw.strip()) if isinstance(raw, str) else None
+        match = _TIME_OF_DAY.fullmatch(raw.strip()) if isinstance(raw, str) else None
         if match is None:
             err.add(
                 "insights.summary_time",
@@ -1020,7 +1022,7 @@ def _other_room(err: _Collector, index: int, value: object) -> _OtherRoomAt | No
     room_id: str | None = None
     if "id" not in data:
         err.add(f"{path}.id", "is required")
-    elif not isinstance(data["id"], str) or not _ROOM_ID.match(data["id"]):
+    elif not isinstance(data["id"], str) or not _ROOM_ID.fullmatch(data["id"]):
         err.add(
             f"{path}.id",
             "must be lower-case ASCII letters, digits and single underscores, starting and ending "
@@ -1267,7 +1269,7 @@ def _watched_room(
         room_id: str | None = None
         if "id" not in data:
             err.add("id", "is required")
-        elif not isinstance(data["id"], str) or not _ROOM_ID.match(data["id"]):
+        elif not isinstance(data["id"], str) or not _ROOM_ID.fullmatch(data["id"]):
             err.add(
                 "id",
                 "must be lower-case ASCII letters, digits and single underscores, starting and "

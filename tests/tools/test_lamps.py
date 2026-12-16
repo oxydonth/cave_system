@@ -272,6 +272,41 @@ def test_the_validator_refuses_the_relay_of_the_garage_yaml_it_is_given(tmp_path
     assert "is the garage door's relay in garage.yaml" in refused.stderr
 
 
+@pytest.mark.parametrize("key", ["relay", "contact"])
+@pytest.mark.parametrize("value", [f"{GARAGE['relay']}\n", "garage", 5, None])
+def test_a_garage_yaml_whose_entity_is_not_an_entity_id_is_a_problem(key: str, value: Any) -> None:
+    """The garage door's relay and contact are matched as a whole entity ID: a value that is
+    not one makes the lamps' validation fail instead of being left out."""
+    with pytest.raises(lamps.LampsError) as caught:
+        lamps.garage_of({**GARAGE, key: value})
+
+    assert caught.value.errors == [
+        f'Field "{key}" of garage.yaml: must be an entity ID (domain.object_id), but is '
+        + (f'"{value}"' if isinstance(value, str) and value.isprintable() else repr(value))
+        + "."
+    ]
+
+
+def test_the_validator_fails_for_a_garage_yaml_whose_relay_is_not_an_entity_id(
+    tmp_path: Path,
+) -> None:
+    source = written(tmp_path, yaml.safe_dump(one()))
+    garage = written(
+        tmp_path, yaml.safe_dump({**GARAGE, "relay": "switch.garage\n"}), "garage.yaml"
+    )
+
+    result = run_validator(
+        str(source), "--heating", str(HOME / "heating.yaml"), "--garage", str(garage), cwd=tmp_path
+    )
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"{source} is not valid (1 problem):",
+        f'{garage}: Field "relay" of garage.yaml: must be an entity ID (domain.object_id), but is '
+        "'switch.garage\\n'.",
+    ]
+
+
 def test_a_key_given_twice_is_refused_as_heating_yaml_refuses_it(tmp_path: Path) -> None:
     path = written(tmp_path, "version: 1\nlamps: []\nlamps: []\n")
 
