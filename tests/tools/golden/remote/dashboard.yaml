@@ -123,7 +123,12 @@ views:
       double_tap_action:
         action: none
     - type: markdown
-      content: "**Remote**  \n{{ \"Button 1: Living room lamp\" }}  \n{{ \"Button 2: Winter garden lamp\" }}  \n{{ \"Button 2, long press: Living room lamp\" }}\n"
+      content: |
+        **Remote**
+
+        - {{ "Button 1: Living room lamp" }}
+        - {{ "Button 2: Winter garden lamp" }}
+        - {{ "Button 2, long press: Living room lamp" }}
     - type: heading
       heading: Rooms
       icon: mdi:radiator

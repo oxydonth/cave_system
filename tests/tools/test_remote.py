@@ -437,10 +437,11 @@ def test_the_mapping_is_in_words_under_the_lamps_tiles() -> None:
     assert overview[position - 1]["entity"] == "light.winter_garden_lamp"  # the last tile
     assert overview[position + 1].get("heading") == "Rooms"
     assert card["content"] == (
-        "**Remote**  \n"
-        '{{ "Button 1: Living room lamp" }}  \n'
-        '{{ "Button 2: Winter garden lamp" }}  \n'
-        '{{ "Button 2, long press: Living room lamp" }}\n'
+        "**Remote**\n"
+        "\n"
+        '- {{ "Button 1: Living room lamp" }}\n'
+        '- {{ "Button 2: Winter garden lamp" }}\n'
+        '- {{ "Button 2, long press: Living room lamp" }}\n'
     )
 
 
@@ -473,9 +474,9 @@ def test_a_lamps_name_is_never_read_as_a_template_nor_as_markdown(tmp_path: Path
     source.write_text(yaml.safe_dump(remote(mapping(), lamps_=[{**DESK, "name": name}])))
     dashboard = yaml.safe_load(render_file(HOME / "heating.yaml", lamps=source))
     [card] = remote_cards(rooms_view(dashboard)["sections"][0]["cards"])
-    [line] = [line for line in card["content"].splitlines() if line.startswith("{{")]
+    [line] = [line for line in card["content"].splitlines() if line.startswith("- {{")]
 
-    literal = line.removeprefix("{{ ").removesuffix(" }}  ").removesuffix(" }}")
+    literal = line.removeprefix("- {{ ").removesuffix(" }}")
     assert json.loads(literal) == 'Button 1: Lamp {{ states("lock.door") }} \\*bold\\* "quoted"'
 
 

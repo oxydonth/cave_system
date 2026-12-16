@@ -1023,10 +1023,10 @@ def remote_template(mappings: Sequence[lamp_file.ButtonMapping]) -> str:
     literal of the text escaped for Markdown, as the problem list does with room names, and
     nothing a lamp's name holds is read as a template."""
     lines = [
-        "{{ " + json.dumps(markdown_text(mapping.words), ensure_ascii=False) + " }}"
+        "- {{ " + json.dumps(markdown_text(mapping.words), ensure_ascii=False) + " }}"
         for mapping in mappings
     ]
-    return "**Remote**  \n" + "  \n".join(lines) + "\n"
+    return "**Remote**\n\n" + "\n".join(lines) + "\n"
 
 
 def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
