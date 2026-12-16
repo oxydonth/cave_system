@@ -929,6 +929,25 @@ def test_the_documents_quote_the_window_reminders_texts_as_it_sends_them(path: s
     assert not missing, f"{path} does not quote: {missing}"
 
 
+def window_guess_texts() -> list[str]:
+    """What the guess from the room sensor says (work package 56), built from the module's
+    constants; tests/cave_heating/test_window_guess.py asserts that it sends exactly this text."""
+    from custom_components.cave_heating.window_guess import ASK, TITLE
+
+    return [
+        TITLE,
+        "Bad: the air in the room has become drier, its dew point 1.2 K lower than 52 minutes "
+        f"ago, as when a window is open, and it is 3 °C outside. {ASK}",
+    ]
+
+
+@pytest.mark.parametrize("path", WINDOW_REMINDER_DOCUMENTS)
+def test_the_documents_quote_the_window_guess_as_it_is_sent(path: str) -> None:
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    missing = [quote for quote in window_guess_texts() if quote not in text]
+    assert not missing, f"{path} does not quote: {missing}"
+
+
 def test_the_pairing_guides_window_reminder_examples_are_valid() -> None:
     """The guide's two blocks for the window reminder, put into the FRITZ! home it shows, pass the
     validator that `./cave apply` runs, and cover the bathroom and a room without a thermostat."""

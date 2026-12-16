@@ -144,8 +144,8 @@ dashboard it had before.
 **The window reminder's switch.** With `window_reminder` in `heating.yaml` (also
 `window_reminder: {}`; concept section 5.10) the home's section has, after the outdoor temperature
 and the season and before "Who is home", a tile of `switch.cave_window_reminder`, named by the
-entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder and no leaving
-message (below). Without the key there is no tile.
+entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder, no leaving
+message and no guess's notification (below). Without the key there is no tile.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section ends with a heading "Holiday" and:
@@ -645,6 +645,24 @@ covered through `other_rooms`.
 Each repeat replaces the room's notification in the bell and goes to the phone again. After a
 restart the last reminder of a window still open is shown in the bell again, without a push.
 
+**The window guessed from the room sensor** (only with `guess: true` in the `window_reminder:`
+block; concept section 5.10, W13 to W20; `custom_components/cave_heating/README.md`, "The window
+guessed from the room sensor") comes through the same script, titled "Window may be open", under
+the same id as the room's reminders, for a room with a temperature and a humidity sensor and no
+window contact, a heated room or a watched one. It is sent once, at once, when the room's dew
+point has fallen 1.1 K below its highest of the last 90 minutes, as when a window is open, and it
+is removed from the bell, without a push, when the dew point turns up again (the window closed),
+when the sensor stops reporting, or when the room is no longer guessed for. It asks rather than
+states: a door to a cold room, or a shower's moisture leaving through an open door, can be
+guessed as a window. The same checks as the reminders' hold it back (15 °C or warmer outside, the
+home mode `off`, the room switched `off`, the switch off), and a guess held back sends nothing
+later; no room gets a second within 30 minutes of its last. It has no buttons, no repeats and no
+line in the leaving message, and it is not kept across a restart.
+
+| Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
+|---|---|---|
+| `cave_heating_window_<room id>` | With `guess: true`: the room's air has become drier, as when a window is open; the minutes are from the last moment its dew point was at the level it fell from | `Bad: the air in the room has become drier, its dew point 1.2 K lower than 52 minutes ago, as when a window is open, and it is 3 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.` |
+
 **Its buttons**, on the phone app only (concept section 5.10, W12): each reminder from a window
 contact offers **Remind me in 15 min** and **Stop reminding**, the last one of an opening only
 **Remind me in 15 min**. **Remind me in 15 min** brings the room's next reminder 15 minutes after
@@ -722,7 +740,9 @@ for every room with a contact: a Shelly BLU Door/Window over Bluetooth
 ([the Bluetooth sensors](bluetooth-sensors.md)) or a 350 under the room's `windows:`, and through
 `other_rooms` for a room without a thermostat. The thermostat's own window detection notifies
 nothing, unless `window_reminder` has `detection: true`, which gives a room without a contact one
-reminder that asks whether its window is still open. A restart of
+reminder that asks whether its window is still open. With `guess: true` a room with a FRITZ!Smart
+Control 440 as its room sensor (or a Bluetooth one) and no contact gets the guess's notification
+(above) instead of the detection's reminder. A restart of
 the FRITZ!Box makes every thermostat unavailable for its length, and longer: if the box refuses
 connections while it restarts, or does not accept them in time, Home Assistant connects again by
 itself within up to ten minutes after it is back; if it accepts them and answers with errors, or
