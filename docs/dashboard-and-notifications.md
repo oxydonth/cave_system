@@ -12,14 +12,14 @@ The dashboard has two views, **Rooms** and **Maintenance**; with a cost configur
 **Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below). Each
 room also has a page of its own, which is not a tab: its line on the rooms view opens it.
 
-**Rooms** is made for a phone: what needs attention first, then the flat at a glance, then
-every room on one line, the quick actions, the home's controls, the garage door and the cooled rooms where there are any,
-and the week plan. On a wider screen the sections stand side by side. The rooms are in the order
+**Rooms** is made for a phone: what needs attention first, then the flat at a glance, the lamps
+where there are any, then every room on one line, the quick actions, the home's controls, the
+garage door and the cooled rooms where there are any, and the week plan. On a wider screen the sections stand side by side. The rooms are in the order
 of `cave/heating.yaml`.
 
 | Section | Cards |
 |---|---|
-| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats |
+| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then, only with lamps, the heading "Lamps" and **a tile per lamp** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats |
 | Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed, the first naming the rooms with `follows_away: false` in `heating.yaml`, which keep their schedule while the home is away; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). The warm-up buttons are on each room's page (below) |
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
@@ -36,9 +36,10 @@ graph shows the last 24 hours; the entity's dialog and Home Assistant's History 
 days, as long as Home Assistant keeps the states (`purge_keep_days` in
 `homeassistant/configuration.yaml`), and its hourly long-term statistics longer. A
 room without window contacts has neither the window pause row nor its badge (below). Beside it,
-**Warm up now**: three buttons, **30 min**, **1 h** and **2 h**, each a boost of the room for that
-long (below), which act at once, without a question, and only when tapped; and the room's week
-plan. Its address is `/cave-heating/room-<room id>`.
+only for a room that a lamp of `cave/lamps.yaml` names, the heading "Lamps" with that room's lamp
+tiles (below); then **Warm up now**: three buttons, **30 min**, **1 h** and **2 h**, each a boost
+of the room for that long (below), which act at once, without a question, and only when tapped;
+and the room's week plan. Its address is `/cave-heating/room-<room id>`.
 
 The comfort, eco and away temperatures are changed on the room's page and the home's section,
 and not in `heating.yaml` (concept section 5.1). Each offers only what the thermostats it reaches
@@ -59,6 +60,17 @@ tap on a row opens the sensor's dialog, with its own history. The room sensors a
 part, so after the update that brings it the graph starts empty and fills over the first 24 hours;
 the outdoor line and a watched room's sensor have their history already. A home without rooms
 and without watched rooms has no such part, and there is nothing to switch on or off.
+
+**The lamps' tiles.** Only with `cave/lamps.yaml` (concept section 18, [lamps.md](lamps.md)): in
+the rooms view, after the flat at a glance and before the rooms' lines, the heading "Lamps" and a
+tile per lamp, in the order of the file, each named as the file names the lamp and showing whether
+it is on; and on the page of the room a lamp names (its `room`), the same tiles of that room's
+lamps. A lamp without `room` is in the rooms view only. A tap on the tile, or on its icon, switches
+the lamp on or off at once, without a question; holding the tile opens the lamp's dialog. A double
+tap does nothing. The tile shows the plug's `switch` (or its `light`), so it follows the plug
+whoever switched it: the dashboard, the phone app, the plug's own button or rule B3, which
+switches the lamps off when nobody is home. While the plug cannot be reached the tile shows it
+unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
 
 **The banner.** It lists, in this order: each room whose problem sensor is not `off`, with the
 sensor's messages, each entity in them by its name ("**Wohnzimmer**: Heizung Tür is
@@ -285,6 +297,11 @@ Dashboard:       regenerated (dashboards/heating.yaml, shown at /cave-heating)
 Home Assistant:  cave_heating reloaded
 ```
 
+With `cave/lamps.yaml` it validates that file too, before anything is stored, adds the line
+`Applied lamps:` and has Home Assistant reload its automations as well
+(`Home Assistant:  cave_heating reloaded; automation reloaded`): the same run of the generator
+writes rule B3's automations ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
+
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
 
@@ -326,6 +343,12 @@ exits with status 1.
 
 It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humidity_sensor`,
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
+With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
+an applied `lamps.yaml`, it adds the lamps' tiles. With `--automations /config/cave/.automations`,
+which they always add, it writes rule B3's automations from that `lamps.yaml` into the directory,
+which only it writes, and without `--lamps` it removes what it wrote there (concept section 18.4).
+It checks the lamps' file with the rules of `tools/lamps.py`, the validator `apply` runs, and for
+B3 it also reads the rooms' `follows_away`, `watched_rooms` and whether `holiday` is configured.
 Entity IDs of the cave entities (`climate.cave_<room>` and the others of concept section 5.2)
 come from the room `id`. Do not edit `dashboards/heating.yaml`; the next `apply` overwrites it,
 and so does the next update run.
@@ -758,7 +781,9 @@ news. The package recognises such a device by what Home Assistant knows of it, w
 integration added it: no identifiers of an integration, a MAC address, nothing but device trackers,
 switches and buttons, and linked to the router or with a tracker of its own. Everything else is
 watched as before: the thermostats, sensors and contacts, the FRITZ!Box itself, the Zigbee
-coordinator, the Shelly, the air conditioner, and the devices of any other integration.
+coordinator, the Shelly, the air conditioner, the lamps' plugs, and the devices of any other
+integration. A lamp's plug without power or Wi-Fi is unavailable in Home Assistant, and
+**Device unavailable** names it after the helper's time (concept section 18.4).
 
 A network client is still watched while one of its device trackers is one the home relies on:
 
@@ -779,7 +804,7 @@ list.
 
 | Label | Effect |
 |---|---|
-| `Cave ignore` | The device never raises **Device unavailable** or **Low battery**: a device you unplugged for the summer, a guest's phone you once added to a person |
+| `Cave ignore` | The device never raises **Device unavailable** or **Low battery**: a device you unplugged for the summer, a guest's phone you once added to a person, a lamp's plug added to Home Assistant before it is in use ([lamps.md](lamps.md#3-add-the-plug-to-home-assistant); take the label off once it is) |
 | `Cave watch` | The device is always watched, also a network client (your PC, which should be on) or a phone with the Home Assistant app whose battery you want to hear of (a tablet on the wall). It wins over `Cave ignore` |
 
 The name is matched in any case and spacing (`cave watch`, `Cave Watch`); `cave: ignore` works too,
