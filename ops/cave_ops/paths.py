@@ -24,7 +24,11 @@ APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/heating.yaml"
 COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
 GARAGE_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/garage.yaml"
 COOLING_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/cooling.yaml"
+LAMPS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/lamps.yaml"
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
+AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
+# The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
+LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
 
 
 def default_data_dir(root: Path, environ: Mapping[str, str]) -> Path:
@@ -122,9 +126,27 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "cooling.yaml"
 
     @property
+    def lamps(self) -> Path:
+        """``cave/lamps.yaml``: the lamps, as edited; optional (concept 18.4)."""
+        return self.ha_config / "cave" / "lamps.yaml"
+
+    @property
+    def lamps_applied(self) -> Path:
+        """``cave/.applied/lamps.yaml``: the last version that passed validation; only in a home
+        with lamps."""
+        return self.ha_config / "cave" / ".applied" / "lamps.yaml"
+
+    @property
     def dashboard(self) -> Path:
         """``dashboards/heating.yaml``: generated from the applied copy."""
         return self.ha_config / "dashboards" / "heating.yaml"
+
+    @property
+    def automations(self) -> Path:
+        """``cave/.automations``: the automations generated from the applied ``lamps.yaml``,
+        which only the generator writes and ``configuration.yaml`` includes; missing or empty in
+        a home without lamps (concept 18.4)."""
+        return self.ha_config / "cave" / ".automations"
 
     @property
     def token(self) -> Path:

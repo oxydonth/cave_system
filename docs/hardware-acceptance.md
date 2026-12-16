@@ -1117,6 +1117,86 @@ repository or an issue.
   time of the first telegram after midnight; after the reference date, its reference-date value
   is the one the display shows after **M**.
 
+## 11. The lamps
+
+For a home with lamps on Shelly Plug M Gen3 plugs, from part 8 of
+[the lamps' guide](lamps.md#8-the-checklist) on. The tests prove rules B1 to B3 on simulated plugs
+through Home Assistant's real Shelly integration ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
+this is what only the real plugs show: their settings, which Home Assistant cannot see, "restore
+last", the Wi-Fi where each plug sits, and the rule once in your home. The names below are those of
+a plug named "Wohnzimmer Lampe" (`switch.wohnzimmer_lampe`); use yours. A lamp's history is the
+**History** of its switch and of its power sensor, and the **Logbook**; what rule B3 did is in its
+automations' traces (guide, part 6). Do every point for each plug.
+
+What you write down here stays with you: when a lamp was switched tells when someone was home
+(concept section 18.3, B8). Write no time of day or date of a lamp or of the home being away into
+an issue.
+
+### 11.1 On the table
+
+With the lamp in the plug, before the plug is added to Home Assistant (guide, part 2).
+
+- [ ] **The settings of part 2.1**, line by line, on the plug's page, and **where each one is**:
+  the guide's menu names are those of Shelly's guide for the Plug S Gen3, as Shelly publishes none
+  for the Plug M Gen3. Note every item that is named or placed differently, and every one that is
+  missing.
+- [ ] **The device name**: where the page lets you set it (Shelly's guide describes only what the
+  item **Device name** shows).
+- [ ] **"Restore last known state"** under the action on power on: that the page offers it, and
+  what the plug came with (Shelly does not document it).
+- [ ] **A power-restore delay**: whether the page offers one, and that it is off.
+- [ ] **Matter**: whether it was on when the plug came, and where it is switched off.
+- [ ] **"Restore last" tried** (guide, part 2.2): the lamp on, the plug pulled and put back, and
+  the lamp on again within a few seconds; the same with the lamp off, and it stays off.
+- [ ] **The button** switches the lamp; **the cloud is off** (the 3-second press shows yellow
+  flashing slowly, not constant green); **the page asks for the password** in a private window;
+  **the access point is gone**.
+- [ ] **The firmware**, after the update of part 2.1: its version (**Settings**, **Device
+  settings**, **Firmware**).
+- Result: the device name set under ______ ; "Restore last" found under ______ , the plug came
+  with ______ ; a power-restore delay offered yes / no; Matter on when it came yes / no, switched
+  off under ______ ; firmware ______ ; items named or placed differently ______ .
+
+### 11.2 In its place
+
+With the plug in Home Assistant (guide, part 3) and `cave/lamps.yaml` applied (guide, part 4).
+
+- [ ] **The Wi-Fi signal where the plug sits**: its RSSI on its page (**Settings**, **Device
+  settings**, **Device name**), or `sensor.wohnzimmer_lampe_signal_strength` once you enable it.
+  No Shelly source says which value is enough. While the plug is unreachable the system does not
+  switch it, and rule B3 switches it off when it comes back on while the home is away. So a weak
+  signal costs switching, and each drop while nobody is home switches off a lamp that someone
+  switched on by hand (guide, part 5).
+- [ ] **How soon Home Assistant sees a plug without power, and sees it back**: with the lamp on,
+  pull the plug and note when `switch.wohnzimmer_lampe` turns `unavailable` in the History; put it
+  back and note when the switch is `on` again. The simulated plug closes its connection at once,
+  and Home Assistant tries again every 60 seconds ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
+  a real plug without power cannot close its connection, so how soon Home Assistant notices is
+  not known.
+- [ ] **From the dashboard**: tap the lamp's tile in the rooms view, and on its room's page if the
+  file names a room. The lamp follows, and `sensor.wohnzimmer_lampe_power` shows the lamp's watts
+  while it is on and about nothing while it is off.
+- [ ] **From the phone**: the same in the Home Assistant app, at home and over the VPN.
+- [ ] **At the plug**: its button switches the lamp, and the tile follows at once.
+- Result: RSSI ______ dBm; unavailable after ______ s, back after ______ s; the app over the VPN
+  switched it yes / no.
+
+### 11.3 The home away
+
+With both lamps in the file, neither with `off_when_away: false` nor in a room with
+`follows_away: false`.
+
+- [ ] **"Leaving now" with both lamps on**: switch both on, press **Leaving now** on the dashboard
+  and confirm. Both lamps go off. The trace of "Cave: lamps off when the home becomes away" shows
+  the run, started by the home mode, with both lamps switched off.
+- [ ] **"Back home"**: press it and confirm. Nothing goes on, also not in the minutes after.
+- Result: both off after ______ s; anything that went other than the guide says ______ .
+
+**Do with it.** A point that went other than the guide or the concept says is an issue in the
+repository, with what you wrote down but no time or date of a lamp or of the home. A setting that
+your plug's page names or places differently from the guide's table is a correction of that table,
+in a pull request, so that the next owner does not have to find it again.
+
 ## The dashboard on your own screens
 
 The browser check of the pipeline looks at the dashboard at one desktop and one phone width,

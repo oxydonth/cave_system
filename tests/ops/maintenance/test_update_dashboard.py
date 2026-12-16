@@ -532,7 +532,12 @@ def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
     _update_dashboard.save(ctx, _update_dashboard.Stamp(commit="abc", dashboard="def"))
 
     assert given == [server.data / ".cave/dashboard.json"]
-    assert stamp(server) == {"commit": "abc", "dashboard": "def", "notified": None}
+    assert stamp(server) == {
+        "commit": "abc",
+        "dashboard": "def",
+        "notified": None,
+        "automations": None,
+    }
 
 
 # ---------------------------------------------------------------------------------- apply

@@ -17,7 +17,14 @@ class Loader(yaml.SafeLoader):
     """SafeLoader that accepts Home Assistant's own tags."""
 
 
-for tag in ("!include", "!include_dir_named", "!include_dir_merge_named", "!secret", "!env_var"):
+for tag in (
+    "!include",
+    "!include_dir_named",
+    "!include_dir_merge_named",
+    "!include_dir_merge_list",
+    "!secret",
+    "!env_var",
+):
     Loader.add_constructor(tag, lambda loader, node: loader.construct_scalar(node))
 
 

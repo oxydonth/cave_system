@@ -33,6 +33,7 @@ HOMES = sorted(
     if (path / "heating.yaml").is_file()
     and not (path / "garage.yaml").is_file()
     and not (path / "cooling.yaml").is_file()
+    and not (path / "lamps.yaml").is_file()
 )
 TILE = {"type": "tile", "entity": WINDOW_REMINDER, "name": {"type": "entity"}}
 

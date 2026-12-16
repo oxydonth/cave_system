@@ -2,9 +2,9 @@
 
 The whole system with simulated devices: Home Assistant with `cave_heating`, the broker, and the
 simulators of `sim/` standing in for the Zigbee thermostats, room sensors and window contacts, for
-a FRITZ!Box with a FRITZ!Smart Thermo 302, and for a Shelly 1 Gen4 on a garage door. Nothing has to
-be bought or paired, and timings are in seconds, so what takes minutes or hours at home happens
-while you watch.
+a FRITZ!Box with a FRITZ!Smart Thermo 302, for a Shelly 1 Gen4 on a garage door, and for two
+Shelly Plug M Gen3 with a lamp each. Nothing has to be bought or paired, and timings are in
+seconds, so what takes minutes or hours at home happens while you watch.
 
 ## Start and stop
 
@@ -43,13 +43,16 @@ What `./cave demo` does, in this order:
 2. builds the simulator image;
 3. validates [`sim/demo/heating.yaml`](../sim/demo/heating.yaml) and stores it as the demo's
    applied copy, with the same validation the home's description gets: an invalid file stops here,
-   before Home Assistant starts. Then it generates the heating dashboard for the demo home from it;
+   before Home Assistant starts. The demo's lamps, [`sim/demo/lamps.yaml`](../sim/demo/lamps.yaml),
+   are validated against it and stored the same way. Then it generates the heating dashboard for
+   the demo home from them, and the lamps' automations;
 4. starts the stack and runs the first-run setup of `./cave bootstrap` against the simulators: the
    owner account, MQTT, FRITZ!SmartHome connected to the simulated FRITZ!Box at
    `http://127.0.0.1:8480`, a schedule for each room, the switch that stands in for presence
    (below), the Shelly integration for the simulated Shelly of the garage door at
-   `127.0.0.1:8482` (below; at home you add a Shelly in Home Assistant's UI), and the script
-   token;
+   `127.0.0.1:8482` and for the two simulated plugs of the lamps at `127.0.0.1:8483` and
+   `127.0.0.1:8484`, one entry each (below; at home you add a Shelly in Home Assistant's UI), and
+   the script token;
 5. waits until the stack is healthy and says where to log in.
 
 Run again, it starts the demo afresh (the containers are recreated) with the state it has.
@@ -141,6 +144,44 @@ curl -X POST localhost:8481/api/portasplit/network -d '{"network": "online"}'
 # the unit, its settings and every command it received
 curl localhost:8481/api/portasplit
 ```
+
+**The lamps.** The demo home has two lamps, each on a simulated Shelly Plug M Gen3 set to "restore
+last" (concept section 18): **Wohnzimmer Lampe** (`switch.wohnzimmer_lampe`, a lamp of 7.5 W) and
+**Wintergarten Lampe** (`switch.wintergarten_lampe`, 9 W), both off at the start. The first run
+sets up Home Assistant's Shelly integration for each plug, at `127.0.0.1:8483` and
+`127.0.0.1:8484`, as you would add a real plug ([lamps.md](lamps.md)). The demo's
+`sim/demo/lamps.yaml` names both: the living room's lamp has its tile in the rooms view, under
+"Lamps", and on the room's page, the other in the rooms view only, because the demo home has no
+winter garden among its rooms. A tap on a tile switches the lamp, and its power sensor
+(`sensor.wohnzimmer_lampe_power`) shows its watts. Rule B3 runs as at home, with the demo's
+timings: switch both lamps on and press **Leaving now**, or turn the presence switch
+`input_boolean.demo_someone_home` off and wait the demo's away delay of five seconds, and both
+lamps go off; **Back home** switches neither on again. The two automations are under Settings,
+Automations & scenes, with their traces
+([lamps.md](lamps.md#6-when-a-lamp-did-something-unexpected)). The control API acts like a person
+at the plug and like the plug's faults (every endpoint is in
+[sim/README.md](../sim/README.md#control-api-port-8481)):
+
+```sh
+# a person presses the plug's own button: the lamp toggles at the plug, Home Assistant follows
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/button -d '{}'
+# the plug loses its Wi-Fi, and comes back (Home Assistant tries every 60 s)
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/wifi -d '{"connected": false}'
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/wifi -d '{"connected": true}'
+# a power cut, and the power back: "restore last" puts the lamp as it was
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/power -d '{"on": false}'
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/power -d '{"on": true}'
+# the plug's action on power-on, as on its web page: off, on or restore_last
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/settings -d '{"initial_state": "off"}'
+curl -X POST localhost:8481/api/plugs/wohnzimmer_lampe/settings -d '{"initial_state": "restore_last"}'
+# both plugs: relay, power, energy and every command they received
+curl localhost:8481/api/plugs
+```
+
+With the home away, switch a lamp on at its button: it stays on. Then cut its Wi-Fi and bring it
+back: at Home Assistant's next try the lamp is back, on, while nobody is home, and rule B3
+switches it off, as it would a lamp that a power cut and "restore last" turned on again
+([lamps.md](lamps.md#5-what-rule-b3-does-and-what-it-does-not)).
 
 **Things to try.** The simulators' control API on `http://127.0.0.1:8481` acts like the devices and
 the rooms (every endpoint is in [sim/README.md](../sim/README.md#control-api-port-8481)):
@@ -245,9 +286,10 @@ The defaults, in hours and minutes, suit real devices; never copy the demo's tim
 The pipeline's `e2e` job starts the demo the same way and runs `tests/e2e/test_scenarios.py`
 against it: schedule, window pause, away, boost, the room-sensor feed, a slow FRITZ! thermostat, a
 dial, a thermostat of each family going offline, the pre-heat's switch turned on and off by a
-service call while every room is still learning, and the garage door: the first run has set up the
+service call while every room is still learning, the garage door: the first run has set up the
 Shelly, and an impulse sent through Home Assistant moves the simulated door while the contact
-follows. Each scenario acts through Home Assistant's
+follows, and the lamps: with both on, "Leaving now" switches both off at the plugs, and "Back
+home" switches neither on. Each scenario acts through Home Assistant's
 API or the control API, waits for the outcome with a time limit, never for a fixed time, and checks
 what the simulated device received. To run them yourself against a running demo:
 

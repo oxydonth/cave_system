@@ -102,6 +102,8 @@ check "the script token is the service user's, mode 600" \
 step "describe a room and apply it" apply_a_room
 check "apply recorded the dashboard it made, so nothing is owed: release 1, the file's checksum" \
   equals "cave $(head_commit) same" dashboard_record
+check "a home without lamps.yaml: no directory of generated automations, nothing to load (18.4)" \
+  equals "absent null" lamps_state
 check "a second bootstrap changes nothing and leaves the stack healthy" \
   contains '^Stack healthy\.$' cave bootstrap
 # `cave check` as the service user once Home Assistant has run and keeps files in .storage that

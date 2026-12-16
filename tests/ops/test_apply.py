@@ -44,15 +44,20 @@ def containers(
     """
 
     def generate(call):
-        if call.args[-3] != GENERATOR_PATH:
+        if GENERATOR_PATH not in call.args:
             if log is not None:
                 log.append("validate")
             return
         if log is not None:
             log.append("generate")
         source = home.heating_applied  # /config/cave/.applied/heating.yaml
-        assert call.args[-2] == "/config/cave/.applied/heating.yaml"
-        assert call.args[-1] == "/config/dashboards/heating.yaml"
+        where = call.args.index(GENERATOR_PATH)
+        assert call.args[where + 1 : where + 3] == (
+            "/config/cave/.applied/heating.yaml",
+            "/config/dashboards/heating.yaml",
+        )
+        # Every run names the directory of the lamps' automations (concept section 18.4).
+        assert call.args[-2:] == ("--automations", "/config/cave/.automations")
         if generator[0] != 0:
             return
         if real_generator is not None:
@@ -129,11 +134,13 @@ def test_the_steps_run_in_order_validate_then_generate_then_reload(
     validator, generator = fake_runner.matching(*CONTAINER)
     assert validator.args[-2] == "custom_components.cave_heating.validate"
     assert validator.args[-1].startswith("/config/cave/")  # the bytes of the edited file
-    assert generator.args[-4:] == (
+    assert generator.args[-6:] == (
         "homeassistant",
         GENERATOR_PATH,
         "/config/cave/.applied/heating.yaml",
         "/config/dashboards/heating.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert generator.args[:6] == ("docker", "compose", "run", "--rm", "--no-deps", "-T")
 
@@ -256,7 +263,8 @@ def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_ow
 
     record = json.loads((ctx.paths.data / DASHBOARD_RECORD).read_text())
     made = hashlib.sha256(home.dashboard.read_bytes()).hexdigest()
-    assert record == {"commit": HEAD, "dashboard": made, "notified": None}
+    # No lamps: nothing for Home Assistant to load (concept section 18.4).
+    assert record == {"commit": HEAD, "dashboard": made, "notified": None, "automations": None}
 
 
 @pytest.mark.parametrize("failed", ["generator", "git"])

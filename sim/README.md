@@ -10,6 +10,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
 | Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors and FRITZ!Smart Control 350 window contacts | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
+| Simulated plugs of the lamps | Shelly Plug M Gen3 plugs (the same RPC, with their meters, their own button and LEDs), each with a lamp behind it (concept section 18) | `cave_sim.shelly.plug` |
 | Simulated PortaSplit | A Midea PortaSplit air conditioner, or the PortaSplit Cool without heat, on the local network: discovery, the encrypted version 3 connection and its air-conditioner messages, the unit's own regulation and its faults (concept section 14) | `cave_sim.midea` |
 | Allocators by radio | QUNDIS Q caloric 5.5 heat cost allocators in C mode and neighbours in range: their wireless M-Bus telegrams as `rtl_wmbus` prints them, which the real wmbusmeters reads (concept section 15.3, work package 30) | `cave_sim.wmbus` |
 | Outdoor temperature sensor | Met.no's weather entity, in the demo and the end-to-end tests: an MQTT-discovery sensor with the home's outdoor temperature (concept section 5.7) | `cave_sim.outdoor` |
@@ -44,6 +45,7 @@ CAVE_FRITZ_PASSWORD=some-password CAVE_SIM_MQTT_HOST=127.0.0.1 PYTHONPATH=sim uv
 | `CAVE_SIM_FRITZ_PORT` | Fake FRITZ!Box port | `8480` |
 | `CAVE_SIM_CONTROL_PORT` | Control API port | `8481` |
 | `CAVE_SIM_SHELLY_PORT` | The simulated Shelly's port, served only when the home has a garage door | `8482` |
+| `CAVE_SIM_PLUG_PORT` | The first plug's port; the plugs are served in the order of the home description, each on the port after the one before (the demo's two on `8483` and `8484`) | `8483` |
 | `CAVE_SIM_MIDEA_PORT` | The simulated PortaSplit's TCP port, served only when the home has one | `6444` |
 | `CAVE_SIM_LOG_LEVEL` | Log level | `INFO` |
 
@@ -60,7 +62,9 @@ Home Assistant connects the FRITZ!SmartHome integration to `http://127.0.0.1:848
 `CAVE_FRITZ_USER` and `CAVE_FRITZ_PASSWORD`. The simulator publishes into the broker as
 Zigbee2MQTT would, so Home Assistant's MQTT integration needs nothing special. Home Assistant's
 Shelly integration is set up with the host `127.0.0.1` and the port `8482`, as a person enters a
-device's address in its config flow; `cave demo` does that through `bootstrap`. Home Assistant's
+device's address in its config flow, and once more for each plug, with its own port (`8483` and
+`8484` in the demo), each an entry of its own; `cave demo` does that through `bootstrap`, whose
+setting `shelly` takes one device or a list of them. Home Assistant's
 Midea integration is set up with its manual config flow: the appliance ID, the address
 `127.0.0.1`, the port `6444`, protocol 3, the model and subtype, and the unit's token and key,
 which `cave demo` passes to `bootstrap` (setting `midea`); the flow first discovers the unit on
@@ -113,6 +117,13 @@ garage_door:                      # optional: a Shelly 1 Gen4 on a Hörmann Supr
     initial_state: "off"          # off, on, restore_last or match_input (quote off and on)
     auto_off: true
     auto_off_delay: 1             # seconds
+plugs:                            # optional: Shelly Plug M Gen3 plugs, each with a lamp, see below
+  - name: Wohnzimmer Lampe        # the plug's device name; Home Assistant's entity IDs follow it
+    mac: "02CA0E0000A1"           # optional, 12 hex digits; derived from the name otherwise
+    password: null                # optional: the device password (authentication on)
+    power: 7.5                    # optional: the lamp's watts while on, 0 to 3000; default 7.5
+    "on": false                   # optional: the relay at the start (quote the key); default false
+    initial_state: restore_last   # optional: off, on or restore_last (the default; quote off, on)
 outdoor_sensor:                   # optional: an outdoor temperature sensor, see below
   name: Balkon                    # its device's name, default Outdoor; the entity ID follows it
 portasplit:                       # optional: a Midea PortaSplit (cave_sim.midea)
@@ -172,6 +183,16 @@ month's value with the month's last day, as concept section 15.2 describes; a va
 reached yet is sent as zero with the date `FFFF`. A neighbour of the same make must not have the
 serial number of one of ours; one of another make may, as a real one can.
 
+`plugs` left out means none, and `GET /api/plugs` answers `{}`. A plug's slug, its ID in the
+control API, is its name as Home Assistant makes the start of an entity ID from it: lower case,
+accents dropped, every other run of characters an underscore (`Wohnzimmer Lampe`:
+`wohnzimmer_lampe`, so `switch.wohnzimmer_lampe`). Slugs and the MAC addresses of all Shellies of
+the home, the garage door's included, must be unique; a MAC derived from the name starts with
+`02` (locally administered). An unquoted `on` is a boolean to YAML, also as a key, and is read as
+`on`; the same for `initial_state: off` and `on`. `initial_state` defaults to `restore_last`, the
+setting rule B2 asks for: Shelly's documentation does not give the plug's factory value. The
+plug's other settings keep what its fixture has (see "The simulated plugs" below).
+
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
 comes: `in_mode: follow`, `initial_state: match_input`, `auto_off: false` (assumed, see "The
 simulated Shelly" below). With those the relay follows the contact and the door moves by itself,
@@ -221,6 +242,32 @@ Home Assistant's Shelly integration (2026.12.2) creates these entities for it, r
 
 None of the Shelly's settings of rule G7 (the input's type and inversion, detached, the state at
 power-on, the automatic switch-off) has an entity. `cave_garage` does not read the input lock.
+
+The demo home also has two lamps, each on a Shelly Plug M Gen3 (`plugs` in `sim/demo/home.yaml`):
+`Wohnzimmer Lampe` (ID `shellyplugmg3-02ca0e0000a1`, a lamp of 7.5 W) and `Wintergarten Lampe`
+(`shellyplugmg3-02ca0e0000a2`, 9 W), with invented, locally administered MAC addresses, both off
+at the start and set to `restore_last`. The simulator serves them on `8483` and `8484`. Home
+Assistant's Shelly integration (2026.12.2, `aioshelly` 14.8.0) gives each an entry of its own,
+titled with the plug's name, with the unique ID its MAC address and the data `host`, `port`,
+`sleep_period` 0, `model` `S3PL-30110EU`, `gen` 3, and creates these entities, recorded by
+`tests/devices/test_shelly_plug.py` (`test_plug_entities`), which work package 64 relies on
+(`<name>` is `wohnzimmer_lampe` or `wintergarten_lampe`, `<MAC>` the plug's in upper case):
+
+| What | Entity ID | Notes |
+|---|---|---|
+| The relay, the lamp | `switch.<name>` | unique ID `<MAC>-switch:0`; a `switch`, since the plug's consumption type is not set to lights (`sys.ui_data`) |
+| The lamp's power | `sensor.<name>_power` | unique ID `<MAC>-switch:0-power`, W, device class `power` |
+| The energy counter | `sensor.<name>_energy` | unique ID `<MAC>-switch:0-energy`, shown in kWh (the plug counts Wh), device class `energy`, total increasing |
+| Voltage, current, the plug's temperature | `sensor.<name>_voltage`, `sensor.<name>_current`, `sensor.<name>_temperature` | unique IDs `<MAC>-switch:0-voltage` and so on; disabled by default |
+| The meter's problems | `binary_sensor.<name>_overcurrent`, `_overheating`, `_overpowering`, `_overvoltage` | from the switch's `errors`, which the simulated plug never reports |
+| LEDs | `select.<name>_led_mode` | `power`, `switch` or `off` (`PLUGS_UI`) |
+| Diagnostics | `binary_sensor.<name>_cloud`, `binary_sensor.<name>_restart_required`, `sensor.<name>_last_command_source`, `sensor.<name>_signal_strength`, `sensor.<name>_uptime` | most disabled by default |
+| Device | `button.<name>_restart`, `update.<name>_firmware`, `update.<name>_beta_firmware` | |
+
+So the demo's lamps are `switch.wohnzimmer_lampe` and `switch.wintergarten_lampe`, with
+`sensor.wohnzimmer_lampe_power`, `sensor.wohnzimmer_lampe_energy`,
+`sensor.wintergarten_lampe_power` and `sensor.wintergarten_lampe_energy`. None of the plug's
+settings of rule B2 (the state at power-on, the access point, the password) has an entity.
 
 The demo home also has a PortaSplit in the bedroom (`portasplit` in `sim/demo/home.yaml`), off at
 the start, with an invented appliance ID (`150673205697265`), MAC address, token and key that
@@ -375,6 +422,31 @@ it, or with a wrong one, the answer is error 401 with the challenge (`auth_type`
 While the device is not reachable (no power, no Wi-Fi) both paths close the connection without an
 answer, and an open WebSocket is closed at once.
 
+### Simulated Shelly Plug M Gen3 (port 8483 and on, with plugs)
+
+Each plug on its own port (`CAVE_SIM_PLUG_PORT` for the first), with the same two paths as the
+Shelly 1 Gen4 above, the same authentication and the same behaviour while it is not reachable.
+`GET /shelly` gives `model` `S3PL-30110EU`, `gen` 3, `app` `PlugMG3` and the ID
+`shellyplugmg3-<mac>`. Notifications: `NotifyStatus` with the whole status of `switch:0` at every
+change of the relay, and with its `aenergy` at the start of every minute; `NotifyEvent` with
+`config_changed` for `switch:0` and `plugs_ui`.
+
+Methods: `Shelly.GetDeviceInfo`, `Shelly.GetConfig`, `Shelly.GetStatus`, `Shelly.GetComponents`,
+`Shelly.ListMethods`, `Shelly.Reboot`, `Sys.GetConfig`, `Sys.GetStatus`, `Switch.Set` (with
+`toggle_after`), `Switch.Toggle`, `Switch.GetConfig`, `Switch.GetStatus`, `Switch.SetConfig`
+(`initial_state` only: `off`, `on` or `restore_last`), `PLUGS_UI.GetConfig`,
+`PLUGS_UI.GetStatus` (`{}`), `PLUGS_UI.SetConfig` (merged into the configuration; `leds.mode`
+`power`, `switch` or `off`, `controls.switch:0.in_mode` `momentary` or `detached`; a key the
+configuration does not have is refused with -103), `Script.List` (always empty). There is no
+`Input`: `Input.GetStatus` is answered with 404.
+
+`switch:0`'s status: `id`, `source`, `output`, `apower` (W: the lamp's `power` while the relay is
+on, 0 while off), `voltage` (230.0 V), `current` (A: `apower` / `voltage`, three decimals),
+`aenergy` (`total` in Wh; `by_minute`, mWh in each of the last three whole minutes, the first the
+minute before `minute_ts`; `minute_ts`, the start of the current minute), `temperature`
+(`tC` 28.5, `tF` 83.3). The energy is counted on the simulator's clock while the relay is on and
+the plug has power.
+
 ### Simulated PortaSplit (TCP port 6444, UDP port 6445, with a PortaSplit)
 
 What the unit speaks is what `midea-local` 15.2.1, the client of Home Assistant's Midea
@@ -472,7 +544,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | Method and path | Body | Does |
 |---|---|---|
 | `GET /api/health` | | `{"status":"ok"}` once the devices are published and while the broker connection stands; otherwise 503 with `{"status":"unavailable","reason":...}`. The container's health check uses it. |
-| `GET /api/state` | | Time, outdoor temperature, FRITZ!Box and Zigbee2MQTT settings, rooms, every device's state, the garage door and the outdoor sensor (see below) |
+| `GET /api/state` | | Time, outdoor temperature, FRITZ!Box and Zigbee2MQTT settings, rooms, every device's state, the garage door, the plugs and the outdoor sensor (see below) |
 | `GET /api/devices/{id}` | | One device (see below) |
 | `POST /api/devices/{id}/window` | `{"open": true}` | Open or close the window a contact sensor sits on |
 | `POST /api/devices/{id}/silent` | `{"silent": true}` | A Zigbee device stops answering (dead battery, out of range): it stays available until `passive_timeout_minutes` after its last message, commands to it fail without a trace, and what changes on it meanwhile is reported when it answers again (`"silent": false`) |
@@ -509,6 +581,11 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/portasplit/network` | `{"network": "silent"}` or `{"refuse_for": 300}` | The unit's Wi-Fi: `online`, `silent` (gone without a word) or `refused` (connections closed and refused); or refuse for that many seconds and then take connections again |
 | `POST /api/portasplit/counter` | `{"action": "reset", "kwh": 0}`, `{"action": "glitch", "kwh": -5, "seconds": 120}` or `{"action": "silent", "seconds": 600}` | The unit's energy counter (above): reset to a value, off by `kwh` for `seconds`, or the power query unanswered for `seconds`. A reset below zero, a glitch without `kwh` and `seconds`, a time that is not positive and an unknown field are refused with 400 |
 | `POST /api/garage/shelly/password` | `{"password": "..."}` | Set the device password, or remove it with `null`; Home Assistant's next call is refused and it asks for the password again |
+| `GET /api/plugs` | | Every plug by its slug (see below); `{}` in a home without plugs. A path with an unknown slug answers 404 |
+| `POST /api/plugs/{slug}/button` | `{}` | A person presses the plug's own button: the relay toggles at the device (unless the button is detached), and the plug pushes the change to Home Assistant. Without power it does nothing |
+| `POST /api/plugs/{slug}/wifi` | `{"connected": false}` | The plug loses the Wi-Fi: its connections close and none is accepted; it goes on switching, by its button, and counting energy |
+| `POST /api/plugs/{slug}/power` | `{"on": false}` | The plug loses its power (pulled, or the mains fail): the relay drops and the lamp goes out; when it returns, `initial_state` sets the relay, `restore_last` as it was before the cut |
+| `POST /api/plugs/{slug}/settings` | `{"initial_state": "restore_last"}` | The plug's setting, as the owner changes it on its web page: `off`, `on` or `restore_last`; the plug announces it with `config_changed`, on which Home Assistant reloads the entry (after 60 s) |
 
 ### What the control API returns
 
@@ -527,6 +604,7 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
                         "devices": ["schlafzimmer_heizung", "schlafzimmer", "schlafzimmer_fenster"]}},
   "devices": {"<device id>": "<as GET /api/devices/{id}>"},
   "garage_door": "<as GET /api/garage, or null>",
+  "plugs": "<as GET /api/plugs>",
   "outdoor_sensor": {"name": "Balkon", "entity_id": "sensor.balkon_temperature", "online": true}
 }
 ```
@@ -578,6 +656,21 @@ a `POST /api/garage/...`:
 | `shelly.relay_on_count` | How often its relay closed, whatever closed it |
 | `shelly.drop_next_command` | What is armed, or `null` |
 | `shelly_powered_by_opener` | As in the home description |
+
+`GET /api/plugs` (and `"plugs"` in `GET /api/state`) is an object of every plug by its slug; every
+answer of a `POST /api/plugs/{slug}/...` is the one plug:
+
+```json
+{"id": "shellyplugmg3-02ca0e0000a1", "mac": "02CA0E0000A1", "name": "Wohnzimmer Lampe",
+ "powered": true, "wifi": true, "reachable": true, "connections": 1, "auth": false,
+ "output": true, "power": 7.5, "energy": 7.5, "load": 7.5, "initial_state": "restore_last",
+ "button": "momentary", "button_presses": 1, "set_commands": 2, "relay_on_count": 2}
+```
+
+`power` is what the lamp draws now (W), `energy` the counter's total (Wh), `load` the lamp's watts
+while on; `button` is `momentary` or `detached`; `set_commands` counts the `Switch.Set` and
+`Switch.Toggle` requests that reached it, `button_presses` the presses of its button, and
+`relay_on_count` how often its relay went on, whatever switched it.
 
 `GET /api/portasplit`, and `portasplit` in `/api/state`:
 
@@ -655,11 +748,12 @@ async def test_window_pause(hass, simulated_home, freezer):
 
 | Name | What it is |
 |---|---|
-| `simulated_home` (fixture) | `await simulated_home(home=DEMO_HOME, *, setup_fritzbox=True, setup_shelly=True)` returns a `SimulatedHomeHandle`; everything is stopped after the test. One per test. With a garage door whose Shelly is set up it also uses the test library's `mock_bluetooth` and `mock_async_zeroconf`. |
+| `simulated_home` (fixture) | `await simulated_home(home=DEMO_HOME, *, setup_fritzbox=True, setup_shelly=True, setup_plugs=True, setup_midea=False)` returns a `SimulatedHomeHandle`; everything is stopped after the test. One per test. With a garage door whose Shelly is set up, or with plugs, it also uses the test library's `mock_bluetooth` and `mock_async_zeroconf`. |
 | `SimulatedHomeHandle.midea_server`, `.midea_entry`, `async_setup_midea(**changes)`, `midea_input()`, `async_midea_flow(**changes)` | The simulated PortaSplit's server on 127.0.0.1 (its TCP port in `midea_server.port`), Home Assistant's config entry for it, and its set-up through the Midea integration's manual flow with what `midea_input()` gives (appliance ID, address, port, protocol 3, model, subtype, token, key), `changes` replacing any of them; `async_midea_flow` returns the flow's result whatever it is. `simulated_home(..., setup_midea=True)` sets it up at the start; by default it is not |
 | `midea_discovery(server, run_blocking)` | Let the unit answer discovery on UDP port 6445 while the `async with` body runs; the test processes take turns through a file lock, since every client sends to that one port |
 | `MIDEA_BROADCAST` | Where `midea-local`'s search of the whole network goes in these tests: `127.0.0.1` only (`midealocal.discover.enum_all_broadcast` is patched for a home with a PortaSplit) |
 | `SimulatedHomeHandle.shelly_port`, `.shelly_entry`, `async_setup_shelly(password=None)` | The simulated Shelly's port on 127.0.0.1, Home Assistant's config entry for it, and its set-up through the Shelly config flow (host and port, then the password if the device asks) |
+| `SimulatedHomeHandle.plug_ports`, `.plug_entries`, `async_setup_plug(slug, password=None)`, `async_setup_plugs()` | Each plug's port on 127.0.0.1 and its `shelly` config entry, by slug in the order of the home description; one plug's set-up through the same config flow, and every plug's that has no entry yet. `simulated_home(..., setup_plugs=False)` starts the plugs without entries, for a test in which the Shelly entries load after something else |
 | `SimulatedHomeHandle.home` | The `SimulatedHome`: the control functions and the state, below |
 | `SimulatedHomeHandle.broker` | The in-process broker; `broker.messages("zigbee2mqtt/#")` lists what was published, `broker.retained` what is retained |
 | `SimulatedHomeHandle.fritz_url`, `.fritz_entry` | The fake box's URL on 127.0.0.1 and Home Assistant's config entry for it |
@@ -669,6 +763,12 @@ async def test_window_pause(hass, simulated_home, freezer):
 | `async_advance(hass, freezer, seconds, step=60)` | Move Home Assistant's and the simulators' time forward, firing timers each step |
 | `HassClock`, `connect_hass_to_broker` | The building blocks: Home Assistant's clock, and the bridge between the mocked paho client and the broker |
 | `DEMO_HOME` | The path of `sim/demo/home.yaml` |
+
+A restart in which a plug's entry loads late, as the lamps' rule B3 has to handle it, needs
+nothing more than Home Assistant's own `await hass.config_entries.async_unload(entry.entry_id)`:
+the plug's entities stay in the registry and turn `unavailable` (with `restored: true`); and
+`await hass.config_entries.async_setup(entry.entry_id)` (or `async_reload`), after which they
+come back with what the plug has (`tests/sim/test_plugs_in_home_assistant.py`).
 
 How it works: the Zigbee2MQTT stand-in and Home Assistant's real MQTT integration share an
 in-process broker with retained messages; the test library's mocked paho client is routed through
@@ -698,13 +798,15 @@ Control functions of `SimulatedHome` (the control API calls the same ones):
 `set_returns_on_feed(device_id, returns)`, and for the garage door `garage_remote()`,
 `configure_garage_door(locked=, contact=, travel_time=, opens_after_power_cut=)`,
 `set_opener_power(on)`, `configure_shelly(ShellySettings(...))`, `set_shelly_wifi(connected)`,
-`set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`, and
-for the PortaSplit `portasplit_remote(power=, mode=, target=, fan=, swing=, preset=, out_silent=)`,
+`set_shelly_power(on)`, `drop_next_shelly_command(mode)`, `set_shelly_password(password)`, for
+the plugs `press_plug_button(slug)`, `set_plug_wifi(slug, connected)`, `set_plug_power(slug, on)`,
+`configure_plug(slug, PlugSettings(initial_state=...))`, and for the PortaSplit `portasplit_remote(power=, mode=, target=, fan=, swing=, preset=, out_silent=)`,
 `configure_portasplit(settings)`, `set_portasplit_tank(full)`, `set_portasplit_power(on)`,
 `set_portasplit_network(network)`, `portasplit_refuse_for(seconds)`;
-state: `device_state(device_id)`, `state()`, `garage_state()`, `outdoor_sensor_state()`,
-`portasplit_state()`, and the objects in `home.rooms`, `home.devices`, `home.zigbee.devices`,
-`home.fritzbox`, `home.shelly`, `home.garage_door`, `home.outdoor_sensor`, `home.portasplit`. `republish_states()` publishes every state again, as
+state: `device_state(device_id)`, `state()`, `garage_state()`, `plugs_state()`,
+`outdoor_sensor_state()`, `portasplit_state()`, and the objects in `home.rooms`, `home.devices`,
+`home.zigbee.devices`, `home.fritzbox`, `home.shelly`, `home.garage_door`, `home.plugs` (by slug;
+`home.plug(slug)` raises for an unknown one), `home.outdoor_sensor`, `home.portasplit`. `republish_states()` publishes every state again, as
 after Home Assistant's birth message.
 
 ## Models, fixtures and recordings
@@ -784,6 +886,8 @@ device on the result.
 | The automatic offset from a 440 | AVM knowledge base article 3422, "Am Smart-Home-Gerät gemessene Temperatur anpassen", section 3, read on 5 December 2026 |
 | What Home Assistant asks of the box | Home Assistant 2026.11.3 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
 | The Shelly 1 Gen4 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 2 December 2026: `Devices/Gen4/Shelly1G4` (the components: `input:0`, `switch:0`, Sys, WiFi, BLE, Cloud, MQTT, Ws, Script and others), `ComponentsAndServices/Shelly` (`Shelly.GetDeviceInfo` and `/shelly`, `GetConfig`, `GetStatus`, `ListMethods`, `GetComponents`, `SetAuth`), `ComponentsAndServices/Switch` (`in_mode`, `initial_state`, `auto_off`, `auto_off_delay`, `Switch.Set` with `toggle_after`, the status fields), `ComponentsAndServices/Input` (`type`, `invert`, `state` `null` for a button, the push events) |
+| The Shelly Plug M Gen3 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 16 December 2026: `Devices/Gen3/ShellyPlugMG3` (the components: System, WiFi, Bluetooth Low Energy, Cloud, MQTT, Outbound Websocket, `switch:0`, PLUGS_UI, virtual and BTHome components, Matter, up to 10 scripts; the PLUGS_UI component with its methods, its configuration, `leds.mode` `power`, `switch`, `off`, `controls.switch:0.in_mode` `momentary` (the button switches the relay) or `detached`, no status, and its `GetConfig` example, which the fixture has as it stands), `ComponentsAndServices/Switch` (the configuration's `initial_state` `off`, `on`, `restore_last`, `match_input`, `auto_on`, `auto_off`, the limits; the status of a switch with power metering: `apower`, `voltage`, `current`, `aenergy` with `total`, `by_minute` and `minute_ts`, `temperature` with `tC` and `tF`), `ComponentsAndServices/Shelly`, `Sys`, `WiFi`, `Cloud`, `BLE`, `Mqtt`, `Ws` (their fields, as for the Shelly 1 Gen4) |
+| What Home Assistant creates for the plug | `aioshelly` 14.8.0 `const.py` (`MODEL_PLUG_M_G3` = `S3PL-30110EU`, "Shelly Plug M Gen3", generation 3, supported, `GEN3_MIN_FIRMWARE_DATE` 2023-11-02), `rpc_device/device.py` (`plugs_ui_setconfig`, `update_component_config` with `PLUGS_UI` for `plugs_ui`); Home Assistant 2026.12.2 `homeassistant/components/shelly`: `switch.py` (`is_rpc_exclude_from_relay`: a light instead of the switch when `sys.ui_data.consumption_types` names lights; the input lock only where the switch's configuration has `in_locked`), `sensor.py` (`power`, `energy` from `aenergy.total` in Wh shown in kWh, `voltage`, `current` and `temperature` disabled by default, a sensor only for a field the status has), `binary_sensor.py` (the four problem sensors of a switch with `apower`), `select.py` (the LED mode of `plugs_ui`), `coordinator.py` (`RPC_CONFIG_STATE_KEYS`: a `config_changed` of `plugs_ui` refreshes its configuration, one of `switch:0` beyond `in_locked` reloads the entry), `entity.py` (`async_setup_rpc_attribute_entities`) |
 | RPC frames, authentication, notifications | The same documentation, `General/Authentication` (digest with SHA-256, user `admin`, realm the device ID, `ha2` of `dummy_method:dummy_uri`, the 401 challenge, what needs no authentication) and `General/Notifications` (`NotifyStatus`, `NotifyEvent` with `config_changed`, notifications only to a client that has sent a request with `src`) |
 | What the client sends and expects | `aioshelly` 14.0.1: `common.py` (`get_info`), `rpc_device/wsrpc.py` (frames, `AuthData`, the 401 handling), `rpc_device/device.py` (`initialize` and `_init_calls`, `switch_set`, `supports_scripts`, `poll`), `const.py` (`MODEL_1_G4`, firmware dates, timeouts, `WS_HEARTBEAT`) |
 | The outdoor sensor's discovery | Home Assistant 2026.11.3 `homeassistant/components/mqtt`: `schemas.py` (`default_entity_id`; `object_id` is no longer read, and discovery drops it), `entity.py` (`_init_entity_registry`: the entity ID from `default_entity_id`; `_message_callback` and `_attrs_have_changed`: a message is written to the state only when it changed something, or with `force_update`; `_set_entity_name`: no `name` and a device class give the name `Temperature`), `sensor.py` (`force_update`, default off) |
@@ -958,6 +1062,41 @@ The simulated Shelly 1 Gen4 (no real one has been seen; concept section 12):
   No HTTP form of RPC (`GET /rpc/<method>`), no outbound WebSocket, no cloud, MQTT, Bluetooth,
   scripts, schedules or webhooks; `Shelly.Reboot` is a power cycle after its delay. A recording of
   the real device (above) replaces the fixture; the hardware acceptance checklist has the point.
+
+The simulated plugs, Shelly Plug M Gen3 (`cave_sim.shelly.plug`; none has been seen; what they
+share with the Shelly 1 Gen4, the RPC, the authentication, the notifications, the Wi-Fi and the
+power, is in `cave_sim.shelly.rpc` and as described above):
+
+- **From the documentation:** the components as listed under "Sources"; the PLUGS_UI component's
+  configuration as its `GetConfig` example has it (LED mode `power`, night mode off, the button
+  `momentary`), that its button switches the relay while `momentary` and not while `detached`,
+  and that it has no status; the fields of a metering switch's status; the values of
+  `initial_state`; and from `aioshelly` 14.8.0, the model's name, generation and support.
+- **Assumed:** the firmware (as for the Gen4, after `aioshelly`'s minimum for Gen3, 2023-11-02),
+  the application name `PlugMG3`, the ID's prefix `shellyplugmg3-`, the memory figures, the
+  Wi-Fi's signal and address; the switch's configuration beyond the documented example's fields
+  that a plug cannot have (no `in_mode`, `in_locked` or `input_id`, since its button belongs to
+  PLUGS_UI; no `power_restore_delay`, `counts` or `reverse`), its limits (`power_limit` 3000 W,
+  `current_limit` 13 A, after the rating in concept section 18.1; `voltage_limit` 280 V and
+  `undervoltage_limit` 0 as in the documentation's example) and its factory `initial_state`
+  `restore_last`, which Shelly's pages do not give. `match_input` is refused, as the plug has no
+  input. The status has `apower`, `voltage`, `current`, `aenergy` and `temperature` and nothing
+  else: not `freq`, `pf`, `ret_aenergy`, `counts` or `errors`, which the documentation shows "if
+  applicable" without saying for which devices; a recording would show them, and Home Assistant
+  would then add a sensor for each. The readings: 230.0 V, a constant 28.5 °C, the current as the
+  power over the voltage, the lamp's power exact and constant. The energy counter survives a
+  power cut. The status's `source` after the button is `button` (`WS_in` for a command and `init`
+  at power-on are documented examples). The energy is sent at the start of each minute, and the
+  whole `switch:0` status at each change of the relay.
+- **Differences:** as for the Gen4: the plug answers at once, and without Wi-Fi or power its
+  connections close at once instead of the client noticing by its heartbeat. A lamp draws its
+  power at once and exactly; a real one's reading takes a moment and varies. No overpower,
+  overvoltage or overtemperature protection, no LEDs, no night mode, no schedules, timers beyond
+  `auto_off` and `toggle_after`, scripts, webhooks, Matter, Bluetooth or BTHome. The button press
+  is one action: no long press (the factory reset) and no push events, which the documentation does
+  not list for this device. There is no recording tool for the plug yet: `cave_sim.shelly.record`
+  is for the Shelly 1 Gen4; a recording of the plug would have to take the night mode's times out
+  of `plugs_ui` as well, which tell when someone sleeps.
 
 The door (`cave_sim.shelly.door`; Hörmann's manual as under "Sources"):
 

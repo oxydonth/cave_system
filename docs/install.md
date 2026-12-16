@@ -605,6 +605,7 @@ applied.
 | Optional: what the heating costs, from the allocators' readings and the bill; note the readings from the first month on | [costs.md](costs.md) |
 | Optional: the garage door, opened from the dashboard and on arrival. Without `cave/garage.yaml` nothing of it exists; do not add a Shelly in Home Assistant before its guide says so | [garage-door.md](garage-door.md) |
 | Optional: cooling with a Midea PortaSplit, by the room's temperature and a schedule, quiet at night, off while nobody is home. Without `cave/cooling.yaml` nothing of it exists; add the unit in Home Assistant only as its guide says, because the one cloud login has a fallback that is easy to get wrong | [cooling.md](cooling.md) |
+| Optional: lamps on Shelly Plug M Gen3 plugs, switched from the dashboard and the phone, and off when nobody is home. Without `cave/lamps.yaml` nothing of it exists; set each plug up on its own page, as its guide says, before you add it in Home Assistant | [lamps.md](lamps.md) |
 
 ## The other commands
 

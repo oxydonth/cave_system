@@ -14,6 +14,7 @@ from aiohttp import web
 
 from cave_sim.home import HomeError, parse_shelly_settings
 from cave_sim.runtime import ControlError, SimulatedHome, UnknownTarget
+from cave_sim.shelly.plug import PLUG_INITIAL_STATES, PlugSettings
 
 HOME_KEY: Final = web.AppKey("home", SimulatedHome)
 HEX: Final = frozenset("0123456789abcdefABCDEF")
@@ -314,6 +315,53 @@ def create_app(home: SimulatedHome) -> web.Application:
             raise BadRequest("field 'password' has the wrong type")
         home.set_shelly_password(password)
         return garage_response()
+
+    # --- the lamps' plugs (work package 64) -------------------------------------------------
+
+    def plug_response(slug: str) -> web.Response:
+        return _json(home.plug(slug).snapshot())
+
+    @routes.get("/api/plugs")
+    async def plugs(_request: web.Request) -> web.Response:
+        return _json(home.plugs_state())
+
+    @routes.post("/api/plugs/{slug}/button")
+    async def plug_button(request: web.Request) -> web.Response:
+        slug = request.match_info["slug"]
+        home.plug(slug)
+        data = await _body(request) if request.can_read_body else {}
+        if data:
+            raise BadRequest("the button takes no fields")
+        home.press_plug_button(slug)
+        return plug_response(slug)
+
+    @routes.post("/api/plugs/{slug}/wifi")
+    async def plug_wifi(request: web.Request) -> web.Response:
+        slug = request.match_info["slug"]
+        home.plug(slug)
+        home.set_plug_wifi(slug, _flag(await _body(request), "connected"))
+        return plug_response(slug)
+
+    @routes.post("/api/plugs/{slug}/power")
+    async def plug_power(request: web.Request) -> web.Response:
+        slug = request.match_info["slug"]
+        home.plug(slug)
+        home.set_plug_power(slug, _flag(await _body(request), "on"))
+        return plug_response(slug)
+
+    @routes.post("/api/plugs/{slug}/settings")
+    async def plug_settings(request: web.Request) -> web.Response:
+        slug = request.match_info["slug"]
+        home.plug(slug)
+        data = await _body(request)
+        unknown = set(data) - {"initial_state"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        initial = _field(data, "initial_state", str, required=False)
+        if initial is not None and initial not in PLUG_INITIAL_STATES:
+            raise BadRequest(f"initial_state must be one of {', '.join(PLUG_INITIAL_STATES)}")
+        home.configure_plug(slug, PlugSettings(initial_state=initial))
+        return plug_response(slug)
 
     def portasplit_response() -> web.Response:
         return _json(home.portasplit_state())

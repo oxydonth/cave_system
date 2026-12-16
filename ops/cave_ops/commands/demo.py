@@ -17,17 +17,19 @@ home's stack use the same ports and cannot run at the same time.
    ``validate_and_store``, before Home Assistant starts, then ``sim/demo/costs.yaml`` against it
    (concept section 15.9), writing wmbusmeters' meter files for its allocator received by
    radio from the simulator (work package 30), the garage door's ``sim/demo/garage.yaml``
-   (section 13.5) and the cooling's ``sim/demo/cooling.yaml`` against the heating (section
-   14.5), and generates the heating dashboard, with its costs view, the door's card and the
-   cooling card, from them with
-   ``tools/render_dashboard.py``;
+   (section 13.5), the cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5)
+   and the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4), and generates the
+   heating dashboard, with its costs view, the door's card, the cooling card and the lamps'
+   tiles, and rule B3's automations from them with ``tools/render_dashboard.py``, as ``apply``
+   does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switches that stand in for presence, for the phone's arrival and car
    connection and for the cooled room's schedule and quiet hours, the Shelly integration for
-   the simulated Shelly of the garage door, through its config flow with the device's address
-   and port, and the Midea integration for the simulated PortaSplit, through its manual config
-   flow with the unit's appliance ID, address, port, token and key.
+   the simulated Shelly of the garage door and the two simulated plugs of the lamps, each
+   through its config flow with the device's address and port, and the Midea integration for
+   the simulated PortaSplit, through its manual config flow with the unit's appliance ID,
+   address, port, token and key.
 
 Run again, it starts the demo afresh with the same state. ``cave demo down`` stops the demo's
 containers and keeps the state.
@@ -42,22 +44,14 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, garage, radio
+from .. import cooling, costs, dashboard, garage, lamps, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
 from ..errors import CaveError
 from ..heating import validate_and_store
 from ..mosquitto import password_line
-from ..paths import (
-    APPLIED_IN_CONTAINER,
-    COOLING_APPLIED_IN_CONTAINER,
-    COSTS_APPLIED_IN_CONTAINER,
-    DASHBOARD_IN_CONTAINER,
-    GARAGE_APPLIED_IN_CONTAINER,
-    GENERATOR,
-    Paths,
-)
+from ..paths import Paths
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
 from ._update_button import create_directories
 from .bootstrap import set_up_home_assistant, settings_from_env
@@ -71,12 +65,15 @@ HEATING = Path("sim") / "demo" / "heating.yaml"
 COSTS = Path("sim") / "demo" / "costs.yaml"
 GARAGE = Path("sim") / "demo" / "garage.yaml"
 COOLING = Path("sim") / "demo" / "cooling.yaml"
+LAMPS = Path("sim") / "demo" / "lamps.yaml"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
 CONTROL_API = "http://127.0.0.1:8481"
-# The simulated Shelly 1 Gen4 of the demo's garage door (concept section 4.1). It has no password.
+# The simulated Shelly 1 Gen4 of the demo's garage door and the two Shelly Plug M Gen3 of its
+# lamps (concept section 4.1, sim/demo/home.yaml). None has a password.
 SHELLY = {"host": "127.0.0.1", "port": 8482}
+PLUGS = ({"host": "127.0.0.1", "port": 8483}, {"host": "127.0.0.1", "port": 8484})
 # The simulated PortaSplit (sim/demo/home.yaml, portasplit; concept section 4.1): what a person
 # types into the Midea integration's manual step. Invented values: the token and key are the
 # simulator's own and open nothing else.
@@ -242,6 +239,10 @@ def prepare_state(ctx: Context) -> None:
         rooms = (paths.root / COOLING).read_bytes()
         if not paths.cooling.is_file() or paths.cooling.read_bytes() != rooms:
             paths.cooling.write_bytes(rooms)
+    if (paths.root / LAMPS).is_file():
+        lit = (paths.root / LAMPS).read_bytes()
+        if not paths.lamps.is_file() or paths.lamps.read_bytes() != lit:
+            paths.lamps.write_bytes(lit)
 
 
 def home_stack_running(ctx: Context) -> bool:
@@ -258,7 +259,8 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
         {"entity_id": entity, "name": name}
         for entity, name in (PRESENCE_SWITCH, *ARRIVAL_SWITCHES, *COOLING_SWITCHES)
     ]
-    settings["shelly"] = dict(SHELLY)  # only the demo: a real home adds its Shelly in the UI
+    # Only the demo: a real home adds its Shellies in the UI.
+    settings["shelly"] = [dict(SHELLY), *(dict(plug) for plug in PLUGS)]
     settings["midea"] = dict(MIDEA)  # only the demo: a real home adds its unit in the UI
     return settings
 
@@ -319,6 +321,31 @@ def _apply_cooling(demo: Context) -> bool:
     return True
 
 
+def _apply_lamps(demo: Context) -> bool:
+    """Validate ``sim/demo/lamps.yaml`` against the demo's heating and store it as the demo's
+    applied copy; a checkout without it gives a demo without lamps."""
+    source = demo.paths.root / LAMPS
+    if not source.is_file():
+        lamps.store_applied(demo, None)
+        return True
+    demo.say(f"Validating {LAMPS} and storing it as the demo's applied copy ...")
+    content = source.read_bytes()
+    door = demo.paths.root / GARAGE
+    result, messages = lamps.validate(
+        demo,
+        content,
+        (demo.paths.root / HEATING).read_bytes(),
+        str(LAMPS),
+        door.read_bytes() if door.is_file() else None,
+    )
+    for line in messages:
+        (demo.say if result.ok else demo.warn)(line)
+    if not result.ok:
+        return False
+    lamps.store_applied(demo, content)
+    return True
+
+
 def up(ctx: Context, args: argparse.Namespace) -> int:
     data = demo_data(args)
     check_data(ctx, data)
@@ -347,7 +374,6 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
 
     # The garage door, validated and stored the same way before Home Assistant starts.
     door_file = demo.paths.root / GARAGE
-    door_stored = False
     if door_file.is_file():
         demo.say(f"Validating {GARAGE} and storing it as the demo's applied copy ...")
         door = door_file.read_bytes()
@@ -357,29 +383,24 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
         if not checked.ok:
             return 1
         garage.store_applied(demo, door)
-        door_stored = True
     else:
         garage.store_applied(demo, None)
     if not _apply_cooling(demo):
         return 1
+    if not _apply_lamps(demo):
+        return 1
 
-    # The heating dashboard for the demo home, generated from the applied copies as `apply` does
-    # for the home; `apply` itself works on the home's state only.
-    demo.say("Generating the heating dashboard for the demo home ...")
-    arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
-    if demo.paths.costs_applied.is_file():
-        arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
-    if door_stored:
-        arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
-    if demo.paths.cooling_applied.is_file():
-        arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
-    dashboard = run_in_homeassistant(demo, arguments)
-    if not dashboard.ok:
-        for line in dashboard.output.splitlines():
+    # The heating dashboard and the lamps' automations for the demo home, generated from the
+    # applied copies with the arguments `apply` gives for the home (which works on the home's
+    # state only), before Home Assistant starts and loads them.
+    demo.say("Generating the heating dashboard and the lamps' automations for the demo home ...")
+    generated = run_in_homeassistant(demo, dashboard.generator_arguments(demo.paths))
+    if not generated.ok:
+        for line in generated.output.splitlines():
             if line.strip():
                 demo.warn(line.rstrip())
         raise CaveError(
-            f"generating the demo's dashboard failed (exit status {dashboard.returncode}); "
+            f"generating the demo's dashboard failed (exit status {generated.returncode}); "
             "its messages are above"
         )
 

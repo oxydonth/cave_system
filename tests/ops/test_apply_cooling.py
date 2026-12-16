@@ -74,12 +74,14 @@ def test_a_valid_cooling_is_applied_against_the_new_heating_and_cave_cooling_is_
     assert validator[-2] == "--heating"
     # Validated against the heating file being applied, not the old applied copy.
     assert seen[2] == (COOLING, HEATING)
-    assert seen[3][-5:] == (
+    assert seen[3][-7:] == (
         "/cave/tools/render_dashboard.py",
         "/config/cave/.applied/heating.yaml",
         "/config/dashboards/heating.yaml",
         "--cooling",
         "/config/cave/.applied/cooling.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert home.heating_applied.read_text() == HEATING
     assert home.cooling_applied.read_text() == COOLING
@@ -236,11 +238,13 @@ def test_heating_garage_and_cooling_applied_together(
 
     assert result.code == 0, result.err
     generator = next(args for args in seen if "/cave/tools/render_dashboard.py" in args)
-    assert generator[-4:] == (
+    assert generator[-6:] == (
         "--garage",
         "/config/cave/.applied/garage.yaml",
         "--cooling",
         "/config/cave/.applied/cooling.yaml",
+        "--automations",
+        "/config/cave/.automations",
     )
     assert fake_ha.service_calls == [
         ("cave_heating", "reload", {}),

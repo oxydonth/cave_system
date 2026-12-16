@@ -5,7 +5,8 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
     python /cave/tools/render_dashboard.py /config/cave/.applied/heating.yaml \\
         /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml] \\
         [--garage /config/cave/.applied/garage.yaml] \\
-        [--cooling /config/cave/.applied/cooling.yaml]
+        [--cooling /config/cave/.applied/cooling.yaml] \\
+        [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view made for a
 phone (a banner that appears only while something needs attention, the flat at a glance: every
@@ -29,7 +30,11 @@ it. The same input always gives the same bytes, with the rooms in the order of t
 and day the hours it called for heat and its windows were open, as statistics graphs, and a table
 of the last days with what is not known. While ``preheat`` is configured the home's section has
 ``switch.cave_preheat``, and each room that takes part in the pre-heat a line with
-``sensor.cave_<room>_preheat`` under its reason (concept section 5.9).
+``sensor.cave_<room>_preheat`` under its reason (concept section 5.9). With ``--lamps`` the
+rooms view has a tile per lamp after the flat at a glance, and the page of the room a lamp names
+has its tile too (concept section 18.4); with ``--automations`` the generator also writes rule
+B3's automations from it into that directory, which only it writes (``write_automations``): the
+file ``lamps.yaml`` while a lamp is switched off when the home is away, and no file otherwise.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -55,6 +60,16 @@ from pathlib import Path
 from typing import Any, cast
 
 import yaml
+
+# The lamps' file is read, validated and turned into rule B3's automations by tools/lamps.py, its
+# validator. Imported from the repository's root (the tests, the type check) it is tools.lamps; run
+# as /cave/tools/render_dashboard.py, also with `python -I`, which puts no directory on the path,
+# it is the file beside this one.
+if __package__:
+    from tools import lamps as lamp_file
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
 
 SUPPORTED_VERSION = 1
 
@@ -971,10 +986,40 @@ def watched_tiles(room: WatchedRoom) -> list[Card]:
     return [temperature, {"type": "tile", "entity": room.humidity_sensor, "name": "Humidity"}]
 
 
-def _overview_section(home: Home) -> dict[str, Any]:
-    """The top of the rooms view: the banner, the flat at a glance, then every room on one
-    line, the rooms without a thermostat after the heated ones."""
+LAMPS_HEADING = "Lamps"
+
+
+def lamp_tile(lamp: lamp_file.Lamp) -> Card:
+    """A lamp's tile (concept section 18.4): its plug's switch, or light, named as the file names
+    the lamp. A tap, on the tile or its icon, switches it; holding it opens its dialog, with the
+    plug's power. Half the width of a section, so that two lamps share a line."""
+    return {
+        "type": "tile",
+        "entity": lamp.entity,
+        "name": lamp.name,
+        "icon": "mdi:lamp",
+        "tap_action": {"action": "toggle"},
+        "icon_tap_action": {"action": "toggle"},
+        "hold_action": {"action": "more-info"},
+        "double_tap_action": dict(NO_ACTION),
+    }
+
+
+def lamp_cards(lamps: Sequence[lamp_file.Lamp]) -> list[Card]:
+    """A heading and a tile per lamp; nothing for no lamp."""
+    if not lamps:
+        return []
+    return [
+        {"type": "heading", "heading": LAMPS_HEADING, "icon": "mdi:lamp"},
+        *(lamp_tile(lamp) for lamp in lamps),
+    ]
+
+
+def _overview_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str, Any]:
+    """The top of the rooms view: the banner, the flat at a glance, every lamp with ``--lamps``,
+    then every room on one line, the rooms without a thermostat after the heated ones."""
     cards: list[Card] = [_banner(home.rooms), *_glance_cards(home)]
+    cards.extend(lamp_cards(lamps.lamps if lamps is not None else ()))
     if home.rooms or home.watched_rooms:
         cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
         cards.extend(_room_tile(room) for room in home.rooms)
@@ -1189,20 +1234,22 @@ def _mould_room_sections(room: Room) -> list[dict[str, Any]]:
     ]
 
 
-def _room_view(room: Room, preheat: bool) -> dict[str, Any]:
-    """The room's own page: its full card, its warm-up buttons and its week."""
+def _room_view(room: Room, preheat: bool, lamps: Sequence[lamp_file.Lamp] = ()) -> dict[str, Any]:
+    """The room's own page: its full card, its warm-up buttons and its week, and the tiles of the
+    lamps that name the room."""
     more: list[Card] = [
         {"type": "heading", "heading": "Warm up now", "icon": "mdi:fire"},
         {"type": "entities", "show_header_toggle": False, "entities": [_warm_up_row(room)]},
         *_week_cards([room], preheat),
     ]
+    lit = [_section(lamp_cards(lamps))] if lamps else []
     return {
         "title": room.name,
         "path": room_path(room),
         "subview": True,
         "back_path": f"{DASHBOARD_URL}/{ROOMS_PATH}",
         "type": "sections",
-        "sections": [_room_section(room), _section(more), *_mould_room_sections(room)],
+        "sections": [_room_section(room), *lit, _section(more), *_mould_room_sections(room)],
     }
 
 
@@ -2490,9 +2537,11 @@ def build_dashboard(
     costs: Costs | None = None,
     garage: Garage | None = None,
     cooling: Cooling | None = None,
+    lamps: lamp_file.Lamps | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
-    ``garage`` the garage door's card, with ``cooling`` a card per cooled room.
+    ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
+    tile per lamp in the rooms view and on the page of the room it names.
 
     The rooms view is made for a phone: what needs attention, every room on one line, the quick
     actions, the home's controls, the garage door and the cooled rooms, and the week plan. Each
@@ -2508,7 +2557,7 @@ def build_dashboard(
                 "icon": "mdi:radiator",
                 "type": "sections",
                 "sections": [
-                    _overview_section(home),
+                    _overview_section(home, lamps),
                     _actions_section(home),
                     _home_section(home),
                     *_mould_sections(home),
@@ -2524,7 +2573,10 @@ def build_dashboard(
         dashboard["views"].append(_costs_view(costs, cooling))
     if home.insights:
         dashboard["views"].append(_insights_view(home))
-    dashboard["views"].extend(_room_view(room, home.preheat) for room in home.rooms)
+    dashboard["views"].extend(
+        _room_view(room, home.preheat, lamps.in_room(room.id) if lamps is not None else ())
+        for room in home.rooms
+    )
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -2695,19 +2747,71 @@ def render(dashboard: Mapping[str, Any]) -> str:
     return HEADER + body
 
 
+def load_lamps(path: Path, source: Path, garage: Path | None = None) -> lamp_file.Lamps:
+    """Read and validate a ``lamps.yaml`` against the ``heating.yaml`` at ``source`` and the
+    ``garage.yaml`` at ``garage``, if any, with the validator's own rules (``tools/lamps.py``):
+    the garage door's relay is never a lamp's tile. A problem is one line."""
+    try:
+        door = lamp_file.load_garage(garage) if garage is not None else None
+        return lamp_file.load(path, lamp_file.load_heating(source), door)
+    except lamp_file.LampsError as err:
+        raise DashboardError(" ".join(err.errors)) from None
+
+
 def render_file(
     source: Path,
     costs: Path | None = None,
     garage: Path | None = None,
     cooling: Path | None = None,
+    lamps: Path | None = None,
 ) -> str:
-    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``)
-    and return the dashboard text."""
+    """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
+    ``lamps.yaml``) and return the dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
-    return render(build_dashboard(home, cost_view, door, cooled))
+    lit = load_lamps(lamps, source, garage) if lamps is not None else None
+    return render(build_dashboard(home, cost_view, door, cooled, lit))
+
+
+def automation_files(
+    source: Path, lamps: Path | None, garage: Path | None = None
+) -> dict[str, str]:
+    """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
+    the applied ``lamps.yaml``, if there is one: B3's automations in ``lamps.yaml`` while a lamp is
+    switched off when the home is away; nothing without such a lamp."""
+    if lamps is None:
+        return {}
+    found = lamp_file.automations(load_lamps(lamps, source, garage))
+    return {lamp_file.AUTOMATIONS_FILE: lamp_file.render_automations(found)} if found else {}
+
+
+def write_automations(directory: Path, files: Mapping[str, str]) -> None:
+    """Make ``directory``, which only the generator writes, hold exactly ``files``.
+
+    Each file is written in one step with mode 0644 unless it already holds exactly these bytes,
+    so that Home Assistant never reads half a file. Every other ``*.yaml`` in it is removed, and so
+    is a temporary file a cut-off write left (``.<name>.*``): Home Assistant's
+    ``!include_dir_merge_list`` reads every ``*.yaml`` there, also one an earlier release named
+    differently. A missing directory is made only when there is something to write: a home
+    without lamps has none, which Home Assistant reads as no automation. A subdirectory is left
+    as it is: the include reads the ``*.yaml`` in it too, so ``cave`` refuses to count the
+    directory as what the generator made and says so (``ops/cave_ops/lamps.py``,
+    ``generated_files``).
+    """
+    if files:
+        directory.mkdir(parents=True, exist_ok=True)
+    elif not directory.is_dir():
+        return
+    for name, text in files.items():
+        _write_atomically(directory / name, text)
+    for entry in sorted(directory.iterdir()):
+        stale = (entry.suffix == ".yaml" and entry.name not in files) or any(
+            entry.name.startswith(f".{name}.") for name in (*files, lamp_file.AUTOMATIONS_FILE)
+        )
+        if stale and (entry.is_symlink() or entry.is_file()):
+            entry.unlink()
 
 
 def _write_atomically(target: Path, text: str) -> None:
@@ -2759,13 +2863,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         help="the applied cooling.yaml: adds a card per cooled room (concept section 14)",
     )
+    parser.add_argument(
+        "--lamps",
+        type=Path,
+        help="the applied lamps.yaml: adds a tile per lamp, and with --automations rule B3's "
+        "automations (concept section 18)",
+    )
+    parser.add_argument(
+        "--automations",
+        type=Path,
+        help="the directory of generated automations, which only the generator writes: it "
+        "holds B3's automations with --lamps, and none of the generator's files without",
+    )
     args = parser.parse_args(argv)
+    source = cast(Path, args.source)
+    lamps = cast(Path | None, args.lamps)
     try:
+        # Everything is made before anything is written: a lamps.yaml the generator refuses
+        # leaves both the dashboard and the automations as they were.
         text = render_file(
-            cast(Path, args.source),
+            source,
             cast(Path | None, args.costs),
             cast(Path | None, args.garage),
             cast(Path | None, args.cooling),
+            lamps,
+        )
+        files = (
+            automation_files(source, lamps, cast(Path | None, args.garage))
+            if args.automations is not None
+            else None
         )
         if str(args.output) == "-":
             sys.stdout.write(text)
@@ -2777,6 +2903,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OSError as err:
         sys.stderr.write(f"render_dashboard: cannot write {args.output}: {err}\n")
         return 1
+    if files is not None:
+        try:
+            write_automations(cast(Path, args.automations), files)
+        except OSError as err:
+            sys.stderr.write(f"render_dashboard: cannot write {args.automations}: {err}\n")
+            return 1
     return 0
 
 

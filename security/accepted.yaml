@@ -330,11 +330,13 @@ accepted:
     date: 2026-12-11
     review: 2027-03-11
   - scanner: codeql
-    where: sim/cave_sim/shelly/device.py
+    where: sim/cave_sim/shelly/rpc.py
     ids:
       - py/weak-sensitive-data-hashing
     reason: >-
-      SHA-256 over the password is the Shelly device's own digest authentication (Shelly.SetAuth),
-      which the simulated Shelly answers. The simulator never runs in a home.
-    date: 2026-12-11
-    review: 2027-03-11
+      SHA-256 over the password is the Shelly devices' own digest authentication (Shelly.SetAuth),
+      which the simulated Shelly 1 Gen4 and Plug M Gen3 answer; the code moved here from
+      device.py when the plug became the second model (work package 64). The simulator never runs
+      in a home.
+    date: 2026-12-16
+    review: 2027-03-16

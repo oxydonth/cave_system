@@ -152,7 +152,10 @@ def test_the_dashboard_is_generated_for_the_demo_home_in_the_demos_context(
     order = [call.args for call in fake_runner.calls]
     validate = next(i for i, args in enumerate(order) if args[: len(VALIDATE)] == VALIDATE)
     up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
-    assert validate < order.index(GENERATE) < up  # from the stored copy, before the start
+    generated = order.index(generate.args)
+    assert validate < generated < up  # from the stored copy, before the start
+    # With the directory of the lamps' automations, as `apply` gives it for the home.
+    assert generate.args[-2:] == ("--automations", "/config/cave/.automations")
     # Nothing tells the visitor to run ./cave apply, which works on the home only.
     assert "cave apply" not in result.out + result.err
 
@@ -200,8 +203,13 @@ def test_the_bootstrap_points_at_the_simulators(run_cave, fake_runner, docker_wo
         {"entity_id": "input_boolean.demo_cooling_schedule", "name": "Demo: cooling schedule"},
         {"entity_id": "input_boolean.demo_quiet_hours", "name": "Demo: quiet hours"},
     ]
-    # The simulated Shelly of the garage door, at the port compose.sim.yaml publishes.
-    assert settings["shelly"] == {"host": "127.0.0.1", "port": 8482}
+    # The simulated Shelly of the garage door and the two plugs of the lamps, at the ports
+    # compose.sim.yaml publishes.
+    assert settings["shelly"] == [
+        {"host": "127.0.0.1", "port": 8482},
+        {"host": "127.0.0.1", "port": 8483},
+        {"host": "127.0.0.1", "port": 8484},
+    ]
     # The simulated PortaSplit, at the port compose.sim.yaml publishes, with its invented token
     # and key (sim/demo/home.yaml; tests/demo checks that the two agree).
     midea = settings["midea"]
@@ -363,7 +371,7 @@ def test_the_demo_costs_are_validated_against_its_heating_and_stored(
     applied = demo_data / "homeassistant" / "cave" / ".applied" / "costs.yaml"
     assert applied.read_bytes() == demo_costs
     (generate,) = fake_runner.matching(*GENERATE_WITH_COSTS)
-    assert generate.args[-2:] == ("--costs", "/config/cave/.applied/costs.yaml")
+    assert generate.args[-4:-2] == ("--costs", "/config/cave/.applied/costs.yaml")
     order = [call.args for call in fake_runner.calls]
     up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
     assert order.index(validations[1].args) < order.index(generate.args) < up
@@ -408,7 +416,7 @@ def test_the_demos_garage_door_is_validated_stored_and_on_the_dashboard(
         for call in validations
     ] == ["custom_components.cave_heating.validate", "custom_components.cave_garage.validate"]
     (generate,) = fake_runner.matching(*GENERATE)
-    assert generate.args[-2:] == ("--garage", "/config/cave/.applied/garage.yaml")
+    assert generate.args[-4:-2] == ("--garage", "/config/cave/.applied/garage.yaml")
 
 
 def test_an_invalid_demo_garage_door_stops_before_anything_starts(
@@ -482,7 +490,7 @@ def test_the_demos_cooling_is_validated_against_its_heating_stored_and_on_the_da
     ] == ["custom_components.cave_heating.validate", "custom_components.cave_cooling.validate"]
     assert validations[1].args[-2] == "--heating"
     (generate,) = fake_runner.matching(*GENERATE)
-    assert generate.args[-2:] == ("--cooling", "/config/cave/.applied/cooling.yaml")
+    assert generate.args[-4:-2] == ("--cooling", "/config/cave/.applied/cooling.yaml")
     order = [call.args for call in fake_runner.calls]
     up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
     assert order.index(validations[1].args) < order.index(generate.args) < up
@@ -502,3 +510,90 @@ def test_an_invalid_demo_cooling_stops_before_anything_starts(
     assert 'field "unit": bad.' in result.err
     assert not fake_runner.ran(*COMPOSE, "up")
     assert not (demo_data / "homeassistant" / "cave" / ".applied" / "cooling.yaml").exists()
+
+
+# --- The demo's lamps (concept section 18.4) --------------------------------------------------
+
+
+@pytest.fixture
+def checkout_with_lamps(checkout_with_demo, repo_root):
+    target = checkout_with_demo / "sim" / "demo" / "lamps.yaml"
+    shutil.copyfile(repo_root / "sim" / "demo" / "lamps.yaml", target)
+    return checkout_with_demo
+
+
+def test_the_demos_lamps_are_validated_against_its_heating_stored_and_generated(
+    run_cave, fake_runner, demo_data, docker_works, checkout_with_lamps
+):
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    demo_lamps = (checkout_with_lamps / "sim" / "demo" / "lamps.yaml").read_bytes()
+    applied = demo_data / "homeassistant" / "cave" / ".applied" / "lamps.yaml"
+    assert applied.read_bytes() == demo_lamps
+    assert (demo_data / "homeassistant" / "cave" / "lamps.yaml").read_bytes() == demo_lamps
+    validations = fake_runner.matching(*VALIDATE)
+    lamps = next(call for call in validations if "/cave/tools/lamps.py" in call.args)
+    assert lamps.args[-2] == "--heating"
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert generate.args[-4:] == (
+        "--lamps",
+        "/config/cave/.applied/lamps.yaml",
+        "--automations",
+        "/config/cave/.automations",
+    )
+    order = [call.args for call in fake_runner.calls]
+    up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
+    assert order.index(lamps.args) < order.index(generate.args) < up
+
+
+def test_invalid_demo_lamps_stop_before_anything_starts(
+    run_cave, fake_runner, docker_works, demo_data, checkout_with_lamps
+):
+    fake_runner.on(
+        list(VALIDATE),
+        sequence=[(0, "valid\n", ""), (1, "", 'Lamp "x" (lamps[0]), field "room": bad.\n')],
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert 'Lamp "x" (lamps[0]), field "room": bad.' in result.err
+    assert not fake_runner.ran(*COMPOSE, "up")
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "lamps.yaml").exists()
+
+
+def test_a_checkout_without_demo_lamps_gives_a_demo_without_them(
+    run_cave, fake_runner, demo_data, docker_works
+):
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "lamps.yaml").exists()
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert "--lamps" not in generate.args
+
+
+def test_the_demos_lamps_are_validated_against_its_garage_door(
+    run_cave, fake_runner, fake_ha, demo_data, docker_works, checkout_with_lamps, repo_root
+):
+    shutil.copyfile(
+        repo_root / "sim" / "demo" / "garage.yaml",
+        checkout_with_lamps / "sim" / "demo" / "garage.yaml",
+    )
+    fake_ha.components.append("cave_garage")
+    staged: list[str] = []
+
+    def read_garage(call):
+        if "/cave/tools/lamps.py" in call.args:
+            name = call.args[call.args.index("--garage") + 1]
+            staged.append(
+                (demo_data / "homeassistant" / Path(name).relative_to("/config")).read_text()
+            )
+
+    fake_runner.on(list(VALIDATE), out="cave/.validating.yaml is valid\n", side_effect=read_garage)
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert staged == [(checkout_with_lamps / "sim" / "demo" / "garage.yaml").read_text()]

@@ -20,8 +20,11 @@ leaves traces in the state, as a migration would: ``homeassistant/schema`` moves
 release, and ``homeassistant/started-<release>`` appears. The dashboard generator of a release is
 its file ``tools/render_dashboard.py`` (``GENERATOR_FILE``); a release without one has the first
 release's (``FIRST_GENERATOR``). ``server.release(tag, {GENERATOR_FILE: "..."})`` publishes one
-whose dashboard differs. The server starts with the update's record that its dashboard is the one
-the checked-out release makes (``dashboard_made_by``), as a server has once this release ran.
+whose dashboard differs. With ``--lamps`` the same generator writes the lamps' automations into
+``homeassistant/cave/.automations/lamps.yaml`` (``fake_automations``), and without it removes the
+``*.yaml`` files there, as the real one does with ``--automations``. The server starts with the
+update's record that its dashboard is the one the checked-out release makes
+(``dashboard_made_by``), as a server has once this release ran.
 """
 
 from __future__ import annotations
@@ -64,9 +67,18 @@ GENERATOR_IN_CONTAINER = "/cave/tools/render_dashboard.py"
 
 def fake_dashboard(generator: str, applied: str, options: Sequence[str] = ()) -> str:
     """What the fake generator writes: which generator made it, from which applied copy, and the
-    options it was given."""
+    options it was given (but ``--automations``, which every run of this release has)."""
     lines = [f"# made by {generator}", f"# from {applied!r}", *(f"# {o}" for o in options)]
     return "\n".join(lines) + "\n"
+
+
+AUTOMATIONS_IN_CONTAINER = "/config/cave/.automations"
+
+
+def fake_automations(generator: str, lamps: str) -> str:
+    """What the fake generator writes as the lamps' automations: which generator made them from
+    which applied ``lamps.yaml``."""
+    return f"# automations made by {generator}\n# from {lamps!r}\n"
 
 
 GIT_ENV = {
@@ -130,7 +142,8 @@ class FakeStack:
     ``unhealthy`` (releases that start but never become healthy), ``fail`` (operation to exit
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
     cost configuration's validator), ``validate_garage`` (the garage door's), ``validate_cooling``
-    (the cooling's), ``dashboard`` (the dashboard generator, in the home's project) and ``config``
+    (the cooling's), ``validate_lamps`` (the lamps', ``tools/lamps.py``), ``dashboard`` (the
+    dashboard generator, in the home's project) and ``config``
     for the check of a release's Compose files), ``fail_times``
     (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
     fails), ``starting`` (releases that report "starting" for a number of polls), and run code
@@ -443,6 +456,8 @@ class FakeStack:
                 op = "validate_garage"
             elif "custom_components.cave_cooling.validate" in rest:
                 op = "validate_cooling"
+            elif "/cave/tools/lamps.py" in rest:
+                op = "validate_lamps"
             else:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
@@ -460,6 +475,7 @@ class FakeStack:
                 "validate_costs",
                 "validate_garage",
                 "validate_cooling",
+                "validate_lamps",
             ), op
         else:
             assert op in ("down", "up", "stop"), op
@@ -510,6 +526,12 @@ class FakeStack:
         _, applied, output, *options = command
         assert applied == "/config/cave/.applied/heating.yaml", command
         assert output == "/config/dashboards/heating.yaml", command
+        automations = None
+        if "--automations" in options:
+            where = options.index("--automations")
+            automations = options[where + 1]
+            del options[where : where + 2]
+            assert automations == AUTOMATIONS_IN_CONTAINER, command
         if "dashboard" in self.before:
             self.before["dashboard"](release)
         self.generated.append(release)
@@ -530,9 +552,32 @@ class FakeStack:
             temporary.write_text(text)
             temporary.chmod(0o644)
             temporary.replace(target)
+        if automations is not None:
+            if "automations" in self.before:
+                self.before["automations"](release)
+            self._write_automations(ha, generator, "--lamps" in options)
         if "dashboard" in self.after:
             self.after["dashboard"](release)
         return Result(args, 0, "")
+
+    def _write_automations(self, ha: Path, generator: str, lamps: bool) -> None:
+        """The lamps' automations, as the real generator writes them: the file only with lamps,
+        each in one step and left alone when it holds the same, and no directory made for
+        nothing."""
+        directory = ha / "cave/.automations"
+        if not lamps:
+            for stale in directory.glob("*.yaml") if directory.is_dir() else ():
+                stale.unlink()
+            return
+        text = fake_automations(generator, (ha / "cave/.applied/lamps.yaml").read_text())
+        target = directory / "lamps.yaml"
+        if target.is_file() and target.read_text() == text:
+            return
+        directory.mkdir(parents=True, exist_ok=True)
+        temporary = directory / ".lamps.yaml.fake"
+        temporary.write_text(text)
+        temporary.chmod(0o644)
+        temporary.replace(target)
 
 
 @dataclass

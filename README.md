@@ -55,6 +55,9 @@ and on arrival, with its own checklist; a home without a garage door configurati
 Optional, after step 6: [cooling](docs/cooling.md) with a Midea PortaSplit, by the room's
 temperature and a schedule, quiet at night and off while nobody is home, with one cloud login to
 add the unit and its own checklist; a home without a cooling configuration has none of it.
+Optional, after step 6: [lamps](docs/lamps.md) on Shelly plugs, switched from the dashboard and
+the phone and off when nobody is home, with its own checklist; a home without a lamps
+configuration has none of it.
 Optional, after step 4: [Bluetooth room sensors](docs/bluetooth-sensors.md), cheap thermometers
 with custom firmware, read through the server's own Bluetooth or an ESP32, which show a room's real
 temperature and humidity, and with `sensor_correction: true` in the room's entry bring a FRITZ!
