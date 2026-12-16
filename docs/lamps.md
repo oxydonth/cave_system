@@ -192,7 +192,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `lamps` | yes | The list of lamps, which may be empty: `lamps: []` has no tile and no automation |
 | `id` | yes, per lamp | A lower-case ASCII slug (letters a to z, digits and `_`, not starting with `_`), unique in the file. It names the lamp in the messages |
 | `name` | yes, per lamp | A non-empty text, shown on the lamp's tile |
-| `entity` | yes, per lamp | The plug's `switch`, or its `light`. Not an entity of the system itself (`switch.cave_…`), and not one that another lamp names |
+| `entity` | yes, per lamp | The plug's `switch`, or its `light`. Not an entity of the system itself (`switch.cave_…`), not one that another lamp names, and in a home with a garage door not its `relay` or `contact` from `cave/garage.yaml`: a tap on a lamp's tile switches its entity, which for the relay would be a push on the opener's button past every rule of the door ([garage-door.md](garage-door.md)) |
 | `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the lamp's tile is also on that room's page, and B3 reads that room's `follows_away`. A room of `watched_rooms` is refused, because it has no page and no `follows_away`: leave `room` out for a lamp there, and its tile is in the rooms view only |
 | `off_when_away` | no | `true`, the default, or `false`: whether B3 switches the lamp off when the home becomes away |
 
@@ -204,8 +204,10 @@ cd /opt/cave
 sudo -u cave ./cave apply
 ```
 
-`apply` validates the file with `tools/lamps.py` against the `heating.yaml` it applies, names every
-error by its lamp and field, and changes nothing while it is invalid. Two of its messages, for a
+`apply` validates the file with `tools/lamps.py` against the `heating.yaml` it applies, and in a
+home with a garage door against the `garage.yaml` it applies too, names every error by its lamp and
+field, and changes nothing while it is invalid. The update's check of a new release and
+`cave restore` run the same validator on the applied copies. Two of its messages, for a
 lamp that names the plug's power sensor and a room with a typing error:
 
 ```text

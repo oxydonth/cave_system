@@ -4,10 +4,14 @@ of rule B3 that the dashboard generator makes from its applied copy.
 Usage as the validator, inside the Home Assistant container (where PyYAML is installed), as
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
 
-    python /cave/tools/lamps.py /config/cave/lamps.yaml --heating /config/cave/heating.yaml
+    python /cave/tools/lamps.py /config/cave/lamps.yaml --heating /config/cave/heating.yaml \
+        [--garage /config/cave/garage.yaml]
 
 The rooms a lamp may name are those of the ``heating.yaml`` given with ``--heating``, the one it is
-applied with. Exit status 0 means the file is valid; one line on standard output says so. Exit
+applied with. In a home with a garage door, ``--garage`` names the ``garage.yaml`` applied with it:
+its ``relay`` and ``contact`` (concept section 13.5) are refused as a lamp, because a lamp's tile
+toggles its entity at a tap, and the relay is a push on the door opener's button past every rule
+of section 13. Exit status 0 means the file is valid; one line on standard output says so. Exit
 status 1 means it is not valid or cannot be read: standard error gets one line saying so, followed
 by every problem found, one complete sentence per line, each naming the lamp and the field. Exit
 status 2 means the command was called wrongly.
@@ -209,6 +213,28 @@ def load_heating(path: Path) -> Heating:
     return heating_of(read_file(path))
 
 
+GARAGE_KEYS: Final = ("relay", "contact")
+"""The keys of ``garage.yaml`` (concept section 13.5) whose entities may never be a lamp."""
+
+
+def garage_of(data: object) -> Mapping[str, str]:
+    """The garage door's entities that no lamp may name, from a parsed ``garage.yaml``: each
+    entity ID by the key that names it. ``cave_garage``'s own validator judges that file; what is
+    not an entity ID here is skipped."""
+    if not isinstance(data, Mapping):
+        return {}
+    return {
+        data[key]: key
+        for key in GARAGE_KEYS
+        if isinstance(data.get(key), str) and ENTITY_ID.match(data[key])
+    }
+
+
+def load_garage(path: Path) -> Mapping[str, str]:
+    """The entities of the ``garage.yaml`` at ``path`` that no lamp may name."""
+    return garage_of(read_file(path))
+
+
 # ---------------------------------------------------------------------------------------------
 # Validating the lamps' file
 # ---------------------------------------------------------------------------------------------
@@ -279,7 +305,13 @@ def _unknown_keys(
             )
 
 
-def _lamp(problems: _Problems, index: int, raw: object, heating: Heating) -> Lamp | None:
+def _lamp(
+    problems: _Problems,
+    index: int,
+    raw: object,
+    heating: Heating,
+    garage: Mapping[str, str],
+) -> Lamp | None:
     if not isinstance(raw, Mapping):
         problems.errors.append(
             f"lamps[{index}]: must be a mapping with id, name and entity, but is {_describe(raw)}"
@@ -304,7 +336,15 @@ def _lamp(problems: _Problems, index: int, raw: object, heating: Heating) -> Lam
     if not isinstance(name, str) or not name.strip():
         problems.add(where, "name", f"must be a non-empty text, but is {_describe(name)}")
     entity = raw.get("entity")
-    if not isinstance(entity, str) or not ENTITY_ID.match(entity):
+    if isinstance(entity, str) and entity in garage:
+        problems.add(
+            where,
+            "entity",
+            f"\"{entity}\" is the garage door's {garage[entity]} in garage.yaml: a lamp's tile "
+            "switches its entity at a tap, which for the relay is a push on the opener's button "
+            "past every rule of the garage door (concept section 13)",
+        )
+    elif not isinstance(entity, str) or not ENTITY_ID.match(entity):
         problems.add(
             where,
             "entity",
@@ -354,9 +394,9 @@ def _lamp(problems: _Problems, index: int, raw: object, heating: Heating) -> Lam
     )
 
 
-def parse(data: object, heating: Heating) -> Lamps:
-    """Validate a parsed ``lamps.yaml`` against the heating's rooms. Raises ``LampsError`` with
-    every problem found."""
+def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
+    """Validate a parsed ``lamps.yaml`` against the heating's rooms and, in a home with a garage
+    door, its entities (``garage_of``). Raises ``LampsError`` with every problem found."""
     if data is None:
         raise LampsError(['the file is empty; it needs at least "version: 1" and "lamps"'])
     if not isinstance(data, Mapping):
@@ -381,7 +421,7 @@ def parse(data: object, heating: Heating) -> Lamps:
         problems.add("", "lamps", f"must be a list of lamps, but is {_describe(raw_lamps)}")
     else:
         for index, raw in enumerate(raw_lamps):
-            lamp = _lamp(problems, index, raw, heating)
+            lamp = _lamp(problems, index, raw, heating, garage or {})
             if lamp is not None:
                 lamps.append((index, lamp))
     ids: dict[str, int] = {}
@@ -400,11 +440,12 @@ def parse(data: object, heating: Heating) -> Lamps:
     return Lamps(version=version, lamps=tuple(lamp for _, lamp in lamps), heating=heating)
 
 
-def load(path: Path, heating: Heating) -> Lamps:
-    """Read and validate a ``lamps.yaml`` against the heating's rooms."""
+def load(path: Path, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
+    """Read and validate a ``lamps.yaml`` against the heating's rooms and the garage door's
+    entities."""
     data = read_file(path)
     try:
-        return parse(data, heating)
+        return parse(data, heating, garage)
     except LampsError as err:
         raise LampsError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -566,13 +607,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--heating", type=Path, required=True, help="the heating.yaml it is applied with"
     )
+    parser.add_argument(
+        "--garage",
+        type=Path,
+        help="the garage.yaml it is applied with, in a home with a garage door: its relay and "
+        "contact are no lamp",
+    )
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_VALID
     path: Path = args.file
     try:
-        lamps = parse(read_file(path), load_heating(args.heating))
+        garage = load_garage(args.garage) if args.garage is not None else None
+        lamps = parse(read_file(path), load_heating(args.heating), garage)
     except LampsError as err:
         count = len(err.errors)
         sys.stderr.write(f"{path} is not valid ({count} problem{'s' if count != 1 else ''}):\n")

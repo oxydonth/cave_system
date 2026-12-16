@@ -572,3 +572,28 @@ def test_a_checkout_without_demo_lamps_gives_a_demo_without_them(
     assert not (demo_data / "homeassistant" / "cave" / ".applied" / "lamps.yaml").exists()
     (generate,) = fake_runner.matching(*GENERATE)
     assert "--lamps" not in generate.args
+
+
+def test_the_demos_lamps_are_validated_against_its_garage_door(
+    run_cave, fake_runner, fake_ha, demo_data, docker_works, checkout_with_lamps, repo_root
+):
+    shutil.copyfile(
+        repo_root / "sim" / "demo" / "garage.yaml",
+        checkout_with_lamps / "sim" / "demo" / "garage.yaml",
+    )
+    fake_ha.components.append("cave_garage")
+    staged: list[str] = []
+
+    def read_garage(call):
+        if "/cave/tools/lamps.py" in call.args:
+            name = call.args[call.args.index("--garage") + 1]
+            staged.append(
+                (demo_data / "homeassistant" / Path(name).relative_to("/config")).read_text()
+            )
+
+    fake_runner.on(list(VALIDATE), out="cave/.validating.yaml is valid\n", side_effect=read_garage)
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert staged == [(checkout_with_lamps / "sim" / "demo" / "garage.yaml").read_text()]

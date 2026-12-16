@@ -396,3 +396,53 @@ def test_a_restored_lamps_file_whose_automations_read_the_same_is_still_made_aga
 
     assert automations(server) == fake_automations(FIRST_GENERATOR, OTHER_LAMPS)
     assert reloads(fake_ha) == [RELOAD]
+
+
+def test_automations_that_cannot_be_read_stay_owed_and_are_said_each_run(
+    server, run_cave, ctx, fake_ha, journal
+):
+    """A directory in cave/.automations: the update never records the directory as loaded, says
+    so at every run, and reloads nothing it cannot account for."""
+    with_lamps(server, fake_ha)
+    before = stamp(server)["automations"]
+    (automations_dir(server) / "left").mkdir()
+
+    for _ in range(2):
+        result = run_cave("update", "--recover")
+        assert result.code == 0
+        assert "The lamps' automations are not known to be loaded" in result.err
+
+    assert reloads(fake_ha) == []
+    assert stamp(server)["automations"] == before
+    assert _update_dashboard.owed(ctx) == server.commit_of(FIRST)
+
+
+def test_the_update_and_restore_check_the_lamps_against_the_applied_garage_door(
+    server,
+    run_cave,
+    fake_ha,
+    backups,  # noqa: F811  (fixture)
+):
+    """Its relay is no lamp: the lamps' validator gets the applied garage.yaml, in the update's
+    check of a new release and after a restore."""
+    with_lamps(server, fake_ha)
+    garage = "version: 1\nrelay: switch.garage\ncontact: binary_sensor.garage_input_0\n"
+    (server.data / "homeassistant/cave/.applied/garage.yaml").write_text(garage)
+    fake_ha.components.append("cave_garage")
+    staged: list[str] = []
+
+    def lamps_validator_calls():
+        return [c.args for c in server.runner.fake.calls if "/cave/tools/lamps.py" in c.args]
+
+    server.release(NEW)
+    assert run_cave("update").code == 0
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    assert run_cave("restore", str(archive)).code == 0
+
+    calls = lamps_validator_calls()
+    assert len(calls) == 2  # the update's check, then the restore's
+    for args in calls:
+        assert args[-2] == "--garage"
+        staged.append(args[-1])
+    assert all(name.startswith("/config/cave/.validating-") for name in staged)

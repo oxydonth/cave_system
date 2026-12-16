@@ -330,8 +330,13 @@ def _apply_lamps(demo: Context) -> bool:
         return True
     demo.say(f"Validating {LAMPS} and storing it as the demo's applied copy ...")
     content = source.read_bytes()
+    door = demo.paths.root / GARAGE
     result, messages = lamps.validate(
-        demo, content, (demo.paths.root / HEATING).read_bytes(), str(LAMPS)
+        demo,
+        content,
+        (demo.paths.root / HEATING).read_bytes(),
+        str(LAMPS),
+        door.read_bytes() if door.is_file() else None,
     )
     for line in messages:
         (demo.say if result.ok else demo.warn)(line)

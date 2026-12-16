@@ -129,6 +129,16 @@ UNREADABLE = "unreadable"
 cannot be read: never a recorded value, so they are owed, and the regeneration says why."""
 
 
+def unreadable_note(ctx: Context) -> str:
+    """What ``refresh`` and ``apply`` say when ``automations_now`` is ``UNREADABLE``."""
+    return (
+        f"The lamps' automations are not known to be loaded: {ctx.paths.lamps_applied} or an "
+        f"entry of {ctx.paths.automations} cannot be read without following a link, or is not a "
+        "regular file (a directory there is read by Home Assistant's include too). Only the "
+        f"generator writes there; remove what else is there and run `{APPLY}`."
+    )
+
+
 def automations_now(ctx: Context) -> str | None:
     """``lamps.automations_digest`` of the state, or ``UNREADABLE``."""
     try:
@@ -251,12 +261,7 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
     note = None
     loaded = before
     if now == UNREADABLE:
-        note = (
-            f"The lamps' automations are not known to be loaded: {ctx.paths.lamps_applied} or "
-            f"a file in {ctx.paths.automations} cannot be read without following a link, or is "
-            "not a regular file. Only the generator writes there; remove what else is there and "
-            f"run `{APPLY}`."
-        )
+        note = unreadable_note(ctx)
         ctx.warn(note)
         ctx.journal(f"{title}: {note}")
     elif now != before:

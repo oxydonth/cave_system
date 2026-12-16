@@ -36,43 +36,57 @@ STAGED_PREFIX = ".validating-"
 
 
 def validate(
-    ctx: Context, lamps: bytes, heating: bytes, label: str
+    ctx: Context, lamps: bytes, heating: bytes, label: str, garage: bytes | None = None
 ) -> tuple[Result, tuple[str, ...]]:
-    """Validate exactly these bytes of ``lamps.yaml`` against these bytes of ``heating.yaml``.
+    """Validate exactly these bytes of ``lamps.yaml`` against these bytes of ``heating.yaml`` and,
+    in a home with a garage door, of ``garage.yaml``, whose relay and contact are no lamp.
 
-    Both are staged in ``cave/`` under names of their own for this run and removed afterwards,
+    They are staged in ``cave/`` under names of their own for this run and removed afterwards,
     so that the file a person saves meanwhile is not the one judged. Returns the validator's
-    result and its messages, with the staged names replaced by ``label`` and ``heating.yaml``.
+    result and its messages, with the staged names replaced by ``label``, ``heating.yaml`` and
+    ``garage.yaml``.
     """
     try:
         staging = nofollow.Staging(ctx.paths.ha_config / "cave", ctx.paths.data)
     except NotRegularFile as error:
         return refused(error)
+    garage_file = None
     with staging:
         lamps_name = staging.add(lamps, STAGED_PREFIX, ".yaml", 0o644)
         heating_name = staging.add(heating, STAGED_PREFIX, ".yaml", 0o644)
         lamps_file = f"{CONTAINER_CONFIG}/cave/{lamps_name}"
         heating_file = f"{CONTAINER_CONFIG}/cave/{heating_name}"
-        result = run_in_homeassistant(
-            ctx, [LAMPS_VALIDATOR, lamps_file, "--heating", heating_file], workdir=CONTAINER_CONFIG
-        )
+        command = [LAMPS_VALIDATOR, lamps_file, "--heating", heating_file]
+        if garage is not None:
+            garage_name = staging.add(garage, STAGED_PREFIX, ".yaml", 0o644)
+            garage_file = f"{CONTAINER_CONFIG}/cave/{garage_name}"
+            command += ["--garage", garage_file]
+        result = run_in_homeassistant(ctx, command, workdir=CONTAINER_CONFIG)
     lines = (
         line.rstrip().replace(lamps_file, label).replace(heating_file, "heating.yaml")
         for line in result.output.splitlines()
     )
+    if garage_file is not None:
+        lines = (line.replace(garage_file, "garage.yaml") for line in lines)
     return result, tuple(line for line in lines if line.strip())
 
 
 def validation_result(ctx: Context) -> tuple[Result, tuple[str, ...]]:
-    """The applied ``lamps.yaml`` against the applied ``heating.yaml``, for ``update``'s check of
-    a new release and ``restore``'s check of what it put in place."""
+    """The applied ``lamps.yaml`` against the applied ``heating.yaml`` and the applied
+    ``garage.yaml`` where there is one, for ``update``'s check of a new release and ``restore``'s
+    check of what it put in place."""
     paths = ctx.paths
     try:
         lamps = nofollow.read_bytes(paths.lamps_applied, paths.data)
         heating = nofollow.read_bytes(paths.heating_applied, paths.data)
+        garage = (
+            nofollow.read_bytes(paths.garage_applied, paths.data)
+            if paths.garage_applied.is_file()
+            else None
+        )
     except NotRegularFile as error:
         return refused(error)
-    return validate(ctx, lamps, heating, str(paths.lamps_applied))
+    return validate(ctx, lamps, heating, str(paths.lamps_applied), garage)
 
 
 def store_applied(ctx: Context, content: bytes | None) -> bool:
@@ -90,8 +104,12 @@ def store_applied(ctx: Context, content: bytes | None) -> bool:
 def generated_files(paths: Paths) -> dict[str, bytes]:
     """The files Home Assistant loads from the directory of generated automations: every
     ``*.yaml`` in it that is not hidden, by name, as its ``!include_dir_merge_list`` reads them.
-    Empty when the directory is missing. Read without following a link (``nofollow``): a link,
-    or an entry that is not a regular file, is ``NotRegularFile``."""
+    Empty when the directory is missing. Read without following a link (``nofollow``).
+
+    The include also reads every ``*.yaml`` in a subdirectory that is not hidden, at any depth,
+    and the generator writes none: such a subdirectory, a link, or a ``*.yaml`` that is not a
+    regular file, is ``NotRegularFile``, so that nothing there is taken for what the generator
+    made (``_update_dashboard.automations_now``)."""
     try:
         directory = nofollow.open_directory(paths.automations, paths.data)
     except FileNotFoundError:
@@ -100,10 +118,17 @@ def generated_files(paths: Paths) -> dict[str, bytes]:
         names = sorted(os.listdir(directory))
         found: dict[str, bytes] = {}
         for name in names:
-            if name.startswith(".") or not name.endswith(".yaml"):
+            if name.startswith("."):
+                continue  # Home Assistant's include skips what is hidden, files and directories
+            mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+                raise NotRegularFile(
+                    f"{paths.automations / name} is a directory or a link; Home Assistant's "
+                    "include reads the *.yaml in it, and the generator writes none"
+                )
+            if not name.endswith(".yaml"):
                 continue
-            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-            if not stat.S_ISREG(info.st_mode):
+            if not stat.S_ISREG(mode):
                 raise NotRegularFile(
                     f"{paths.automations / name} is not a regular file; the generator writes "
                     "only regular files there"

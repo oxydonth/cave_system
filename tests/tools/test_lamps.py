@@ -215,6 +215,51 @@ def test_a_room_without_rooms_in_heating_yaml_names_none() -> None:
     ]
 
 
+GARAGE = {"version": 1, "relay": "switch.garage", "contact": "binary_sensor.garage_input_0"}
+
+
+@pytest.mark.parametrize(
+    ("entity", "key"),
+    [("switch.garage", "relay"), ("binary_sensor.garage_input_0", "contact")],
+)
+def test_the_garage_doors_relay_and_contact_are_no_lamp(entity: str, key: str) -> None:
+    """A lamp's tile switches its entity at a tap: the garage door's relay would push the opener's
+    button past every rule of concept section 13."""
+    try:
+        lamps.parse(one(entity=entity), heating(), lamps.garage_of(GARAGE))
+    except lamps.LampsError as err:
+        found = err.errors
+    else:
+        found = []
+
+    assert found == [
+        f'Lamp "desk" (lamps[0]), field "entity": "{entity}" is the garage door\'s {key} in '
+        "garage.yaml: a lamp's tile switches its entity at a tap, which for the relay is a push "
+        "on the opener's button past every rule of the garage door (concept section 13)."
+    ]
+
+
+def test_a_home_without_a_garage_door_takes_any_switch_as_a_lamp() -> None:
+    """Without garage.yaml nothing is the garage door's: the same file is valid."""
+    assert problems(one(entity="switch.garage")) == []
+    assert lamps.garage_of(None) == {}
+
+
+def test_the_validator_refuses_the_relay_of_the_garage_yaml_it_is_given(tmp_path: Path) -> None:
+    source = written(tmp_path, yaml.safe_dump(one(entity="switch.garage")))
+    garage = written(tmp_path, yaml.safe_dump(GARAGE), "garage.yaml")
+    heating_file = str(HOME / "heating.yaml")
+
+    without = run_validator(str(source), "--heating", heating_file, cwd=tmp_path)
+    refused = run_validator(
+        str(source), "--heating", heating_file, "--garage", str(garage), cwd=tmp_path
+    )
+
+    assert without.returncode == 0, without.stderr
+    assert refused.returncode == 1
+    assert "is the garage door's relay in garage.yaml" in refused.stderr
+
+
 def test_a_key_given_twice_is_refused_as_heating_yaml_refuses_it(tmp_path: Path) -> None:
     path = written(tmp_path, "version: 1\nlamps: []\nlamps: []\n")
 
@@ -538,6 +583,25 @@ def test_a_lamps_file_the_generator_refuses_writes_nothing(
     assert 'field "entity": must be the plug\'s switch or its light' in capsys.readouterr().err
     assert (tmp_path / "dashboard.yaml").read_bytes() == dashboard_before
     assert (directory / "lamps.yaml").read_bytes() == automations_before
+
+
+def test_the_generator_refuses_a_lamp_that_is_the_garage_doors_relay(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With --garage, as apply gives it in a home with a garage door, the relay is never a tile:
+    nothing is written, neither the dashboard nor the automations."""
+    relay = written(tmp_path, yaml.safe_dump(one(entity="switch.garage")), "relay.yaml")
+    garage = written(tmp_path, yaml.safe_dump(GARAGE), "garage.yaml")
+    directory = tmp_path / "automations"
+
+    status = generate(
+        tmp_path, "--garage", str(garage), "--automations", str(directory), lamps_file=relay
+    )
+
+    assert status == 1
+    assert "is the garage door's relay in garage.yaml" in capsys.readouterr().err
+    assert not (tmp_path / "dashboard.yaml").exists()
+    assert not directory.exists()
 
 
 def test_without_the_directory_option_no_automation_is_written(tmp_path: Path) -> None:

@@ -2747,11 +2747,13 @@ def render(dashboard: Mapping[str, Any]) -> str:
     return HEADER + body
 
 
-def load_lamps(path: Path, source: Path) -> lamp_file.Lamps:
-    """Read and validate a ``lamps.yaml`` against the ``heating.yaml`` at ``source``, with the
-    validator's own rules (``tools/lamps.py``); a problem is one line."""
+def load_lamps(path: Path, source: Path, garage: Path | None = None) -> lamp_file.Lamps:
+    """Read and validate a ``lamps.yaml`` against the ``heating.yaml`` at ``source`` and the
+    ``garage.yaml`` at ``garage``, if any, with the validator's own rules (``tools/lamps.py``):
+    the garage door's relay is never a lamp's tile. A problem is one line."""
     try:
-        return lamp_file.load(path, lamp_file.load_heating(source))
+        door = lamp_file.load_garage(garage) if garage is not None else None
+        return lamp_file.load(path, lamp_file.load_heating(source), door)
     except lamp_file.LampsError as err:
         raise DashboardError(" ".join(err.errors)) from None
 
@@ -2769,17 +2771,19 @@ def render_file(
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
-    lit = load_lamps(lamps, source) if lamps is not None else None
+    lit = load_lamps(lamps, source, garage) if lamps is not None else None
     return render(build_dashboard(home, cost_view, door, cooled, lit))
 
 
-def automation_files(source: Path, lamps: Path | None) -> dict[str, str]:
+def automation_files(
+    source: Path, lamps: Path | None, garage: Path | None = None
+) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
     the applied ``lamps.yaml``, if there is one: B3's automations in ``lamps.yaml`` while a lamp is
     switched off when the home is away; nothing without such a lamp."""
     if lamps is None:
         return {}
-    found = lamp_file.automations(load_lamps(lamps, source))
+    found = lamp_file.automations(load_lamps(lamps, source, garage))
     return {lamp_file.AUTOMATIONS_FILE: lamp_file.render_automations(found)} if found else {}
 
 
@@ -2791,7 +2795,10 @@ def write_automations(directory: Path, files: Mapping[str, str]) -> None:
     is a temporary file a cut-off write left (``.<name>.*``): Home Assistant's
     ``!include_dir_merge_list`` reads every ``*.yaml`` there, also one an earlier release named
     differently. A missing directory is made only when there is something to write: a home
-    without lamps has none, which Home Assistant reads as no automation.
+    without lamps has none, which Home Assistant reads as no automation. A subdirectory is left
+    as it is: the include reads the ``*.yaml`` in it too, so ``cave`` refuses to count the
+    directory as what the generator made and says so (``ops/cave_ops/lamps.py``,
+    ``generated_files``).
     """
     if files:
         directory.mkdir(parents=True, exist_ok=True)
@@ -2881,7 +2888,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.cooling),
             lamps,
         )
-        files = automation_files(source, lamps) if args.automations is not None else None
+        files = (
+            automation_files(source, lamps, cast(Path | None, args.garage))
+            if args.automations is not None
+            else None
+        )
         if str(args.output) == "-":
             sys.stdout.write(text)
         else:

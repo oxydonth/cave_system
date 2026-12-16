@@ -74,7 +74,7 @@ from ..ha import HAError, HAUnreachable
 from ..heating import store_applied, validate_bytes
 from ..lock import LockBusy
 from ._common import require_initialised
-from ._update_dashboard import automations_now, load, made_by_apply
+from ._update_dashboard import UNREADABLE, automations_now, load, made_by_apply, unreadable_note
 from ._update_state import refused_while_pending
 
 HELP = (
@@ -260,7 +260,10 @@ def _apply(ctx: Context) -> int:
             return 1
     lamp_messages: tuple[str, ...] = ()
     if lamp_bytes is not None:
-        lamps_checked, lamp_messages = lamps.validate(ctx, lamp_bytes, heating, str(paths.lamps))
+        # Against the garage door being applied with it: its relay is no lamp.
+        lamps_checked, lamp_messages = lamps.validate(
+            ctx, lamp_bytes, heating, str(paths.lamps), garage_bytes
+        )
         if not lamps_checked.ok:
             ctx.warn(f"{paths.lamps} is not valid:")
             for line in lamp_messages:
@@ -352,8 +355,12 @@ def _apply(ctx: Context) -> int:
         else:
             said = _reload(ctx, outcome, "automation")
             outcome.home_assistant += "; " + said
-            if said == reloaded("automation"):
+            if said == reloaded("automation") and written != UNREADABLE:
                 loaded = written
+    if made and written == UNREADABLE:
+        # Never recorded as loaded: the next run of `cave update` says it again.
+        ctx.warn(unreadable_note(ctx))
+        outcome.needs_attention = True
     if made:
         made_by_apply(ctx, loaded)
 

@@ -240,3 +240,103 @@ def test_a_generator_that_fails_reloads_no_automation(
     assert fake_ha.service_calls == [("cave_heating", "reload", {})]
     assert "automations not reloaded: the generator did not run through" in result.out
     assert not (home.data / ".cave/dashboard.json").exists()
+
+
+GARAGE = (
+    "version: 1\nrelay: switch.garage\ncontact: binary_sensor.garage_input_0\n"
+    "phones: device_tracker.max_phone\n"
+)
+
+
+def test_in_a_home_with_a_garage_door_the_lamps_are_validated_against_it(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    """The garage door's relay is no lamp: the validator gets the garage.yaml being applied with
+    the lamps, and names it so in its messages."""
+    write_token()
+    fake_ha.services["cave_garage"] = ["reload"]
+    home.garage.write_text(GARAGE)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert validator[-4] == "--heating"
+    assert validator[-2] == "--garage"
+    staged = seen[seen.index(validator) + 1]
+    assert staged == (LAMPS, HEATING, GARAGE)
+
+
+def test_a_lamp_that_is_the_garage_doors_relay_changes_nothing(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    fake_ha.services["cave_garage"] = ["reload"]
+    home.garage.write_text(GARAGE)
+    message = (
+        'Lamp "desk" (lamps[0]), field "entity": "switch.garage" is the garage door\'s relay in '
+        "garage.yaml: …"
+    )
+    fake_runner.on(CONTAINER, sequence=[(0, "", ""), (0, "", ""), (1, "", message + "\n")])
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert message in result.err
+    assert not home.garage_applied.exists()
+    assert not home.lamps_applied.exists()
+    assert fake_ha.service_calls == []
+
+
+def test_without_a_garage_door_the_validator_gets_no_garage(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0], seen)
+
+    assert run_cave("apply").code == 0
+
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert "--garage" not in validator
+    assert validator[-2] == "--heating"
+
+
+# --------------------------------------------------- what Home Assistant's include would read
+def test_a_subdirectory_is_never_taken_for_what_the_generator_made(ctx):
+    """Home Assistant's include reads every *.yaml below the directory, at any depth, but what is
+    hidden; the generator writes no subdirectory. One there makes the digest unknown, and a
+    hidden one does not."""
+    paths = ctx.paths
+    paths.automations.mkdir(parents=True)
+    (paths.automations / "lamps.yaml").write_text("[]\n")
+    (paths.automations / ".hidden").mkdir()
+    (paths.automations / ".hidden" / "x.yaml").write_text("- id: skipped\n")
+    assert lamps.automations_digest(paths) is not None
+
+    for name in ("sub", "x.yaml"):
+        (paths.automations / name).mkdir()
+        with pytest.raises(lamps.NotRegularFile, match="include reads"):
+            lamps.automations_digest(paths)
+        (paths.automations / name).rmdir()
+
+
+def test_apply_never_records_automations_it_cannot_read_as_loaded(
+    home, run_cave, fake_runner, fake_ha, write_token, ctx
+):
+    """A directory in cave/.automations, which the include reads and the generator leaves: the
+    reload is asked for, but the record keeps what was loaded before, apply says why and ends
+    with status 1, and the next run of `cave update` finds them owed."""
+    write_token()
+    (home.automations / "left").mkdir(parents=True)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert "The lamps' automations are not known to be loaded" in result.err
+    assert record(home)["automations"] is None
+    assert _update_dashboard.owed(ctx) == HEAD
