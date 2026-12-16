@@ -215,7 +215,11 @@ async def test_a_stale_sensor_removes_the_notification_without_a_message(
     await started(home, cfg)
     await guessed_open(home, freezer)
     assert len(notes.sent()) == 1
-    await home.advance(freezer, 20 * MIN)
+    # The same readings reported again for an hour: the state does not change, the device is
+    # heard from (section 5.4), and the sensor is not stale.
+    await steady(home, freezer, 60, 44.0)
+    assert notes.dismissed() == []
+    await home.advance(freezer, 15 * MIN)  # 25 minutes after the last report
     assert notes.dismissed() == []
     await home.advance(freezer, 10 * MIN)
     assert notes.dismissed() == [KEY]
