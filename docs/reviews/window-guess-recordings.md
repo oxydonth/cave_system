@@ -178,8 +178,8 @@ The owner decided on 16 December 2026 to accept these misses, and a door to a co
   room and the radiator heated against the window, in e13 the winter garden's outer door was open at the same time
   and the bedroom's sensor barely moved. Any `guess_fall` that low begins a guess in n03 (0.46 K, an eco change),
   n04 (0.84 K) and e08 (0.57 K, a draught from another room). They are accepted as misses: the guess is for windows
-  left open, and both were closed within 8 minutes. The owner reported one more airing of the same pattern on
-  16 December 2026, after these recordings: about 5 minutes through two doors and a window, in which the living
+  left open, and both were closed within 8 minutes. The owner reported one more airing of the same pattern, after
+  these recordings: about 5 minutes through two doors and a window, in which the living
   room's dew point barely fell and the rule begins no guess. It is not in the recordings handed over and adds no
   numbers here.
 - **The 25-minute tilt e01** fell by 0.81 K, below n04's 0.84 K. It was closed after 25 minutes, 5 minutes after a
@@ -214,7 +214,9 @@ fall below the shower's peak after 5, 10, 20 and 30 minutes, and when a guess be
 | n04, a burst of a minute | 3.3 K | 0.09 K | 0.15 K | 0.51 K | 0.66 K | none | shut |
 
 - The one labelled shower with the window shut, e07 before its tilting, held its peak: 0.08 K in 10 minutes. The
-  door is not recorded; with the door shut the moisture has nowhere to go. That shower alone would begin no guess.
+  door is not recorded; with the door shut the moisture has nowhere to go. That rests on 868 s only, until
+  the window was tilted: over that span the shower alone began no guess, and what it would have done later is not
+  recorded.
 - A shower with the window shut and the door open is not labelled in the recordings. The unlabelled falls after e02
   and e01 may be such showers, or a window opened after them; their first 10 minutes (0.44 and 0.67 K) are not told
   apart from e09's (0.41 K), whose window was tilted at some point.
@@ -222,7 +224,7 @@ fall below the shower's peak after 5, 10, 20 and 30 minutes, and when a guess be
   below 22 minutes: their guesses came 1320 and 1420 s after the peak. With X 20 minutes it would hold back the
   unlabelled guesses after e02 (840 s) and e01 (1140 s), and a shower's decay that reaches 1.1 K only after 20
   minutes would still be guessed. The recordings cannot say how many showers with the window shut such a rule would
-  catch, and e07 and e09 would keep less than 2 minutes to spare.
+  catch, and with X 20 minutes e07 would keep exactly 2 minutes to spare and e09 under 4.
 
 The owner decided on 16 December 2026 (concept section 5.10, decision 6): no rule of its own for a shower. A notification after a shower with the window shut and the door open is accepted for the first stage, a window opened after a shower is still notified, and the owner labels his showers from now on, so that a hold-off rule can be judged later on real numbers.
 
