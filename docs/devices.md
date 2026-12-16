@@ -15,7 +15,8 @@ paired (requirement R3).
 Zigbee2MQTT stand-in, and its real FRITZ!SmartHome integration, talking HTTP to the fake
 FRITZ!Box; `cave_heating` is set up from an applied `heating.yaml` exactly as on the server. The
 garage door's Shelly runs through the real Shelly integration in the same way
-([below](#shelly-1-gen4-garage-door)), and the PortaSplit through the real Midea integration
+([below](#shelly-1-gen4-garage-door)), as do the lamps' plugs
+([below](#shelly-plug-m-gen3-lamp)), and the PortaSplit through the real Midea integration
 ([below](#midea-portasplit-and-portasplit-cool-air-conditioner)). There
 are no stand-in entities: what a device receives is read where it arrives, as MQTT messages on
 `zigbee2mqtt/<name>/set...` and as `sethkrtsoll` requests at the FRITZ!Box, and every test counts
@@ -217,6 +218,46 @@ the simulated Shelly takes from Shelly's documentation and what it assumes is li
 [sim/README.md](../sim/README.md#known-differences-from-the-real-devices); a recording of the real
 device replaces its answers ([hardware-acceptance.md](hardware-acceptance.md#recording-the-shelly-1-gen4-of-the-garage-door)).
 `cave device-check` is for thermostats; a real Shelly is checked by the guide of work package 23.
+
+### Shelly Plug M Gen3 (lamp)
+
+The lamps' plugs (concept section 18) run through Home Assistant's real Shelly integration and
+its client `aioshelly` 14.8.0 in the same way, each plug with a config entry of its own and a lamp
+behind it that draws a set power while the relay is on. The tests are
+`tests/devices/test_shelly_plug.py`, on a home with the demo's two lamps (`Wohnzimmer Lampe` and
+`Wintergarten Lampe`, with MAC addresses of their own); every other device's rows are `n/a` for
+the plug, and its own rows `n/a` for every other device:
+
+- **Entities.** `switch.wohnzimmer_lampe` for the relay (a switch, not a light: the plug's
+  consumption type is not set to lights), `sensor.wohnzimmer_lampe_power` (W) and
+  `sensor.wohnzimmer_lampe_energy` (kWh), and `sensor.wohnzimmer_lampe_voltage`, `_current` and
+  `_temperature`, which are disabled by default and read the meter once enabled; named after the
+  device's name, with their unique IDs (`<MAC>-switch:0`, `<MAC>-switch:0-power` and so on). The
+  full list of what the integration creates is pinned too, the LED mode's select and the meter's
+  four problem sensors among it. Work package 64's lamps file and automations rely on these IDs.
+- **Switched from Home Assistant.** `switch.turn_on` and `turn_off` reach the plug's relay, one
+  command each, and the state follows; the other plug is not touched.
+- **Switched at the plug.** A press of the plug's own button switches the lamp, and Home
+  Assistant's state follows when it happens: the plug pushes it, without any simulated time
+  passing.
+- **Power and energy.** The lamp's power while on, nothing while off; the energy grows by the
+  lamp's power for the time it is on (7.5 Wh in an hour shows as 0.0075 kWh) and not while it is
+  off.
+- **Wi-Fi lost and back.** The plug's entities go unavailable at once (the other plug's stay), a
+  command meanwhile is not sent, and at the integration's next try (every 60 s) they come back
+  with what the plug has then: here a lamp switched on at the plug meanwhile.
+- **Restore last after a power cut** (rule B2), with the lamp on before and with it off: the
+  entities go unavailable, the relay drops with the power, and when power returns the plug sets
+  the relay as it was, which Home Assistant shows at its next try, without a command of its own.
+
+None of the plug's settings of rule B2 (the state at power-on, the access point, the password)
+has an entity in Home Assistant; the simulated plug has `initial_state`, settable in the home
+description and through the control API
+([sim/README.md](../sim/README.md#simulated-shelly-plug-m-gen3-port-8483-and-on-with-plugs)). What
+the simulated plug takes from Shelly's documentation and what it assumes is listed in
+[sim/README.md](../sim/README.md#known-differences-from-the-real-devices). The settings and
+"restore last" on the real plugs are checked on the table, by the owner's checklist of work
+package 64.
 
 ### Midea PortaSplit and PortaSplit Cool (air conditioner)
 

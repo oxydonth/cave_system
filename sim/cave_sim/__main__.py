@@ -16,12 +16,14 @@ Variable                   Meaning                                      Default
 ``CAVE_SIM_FRITZ_PORT``    Fake FRITZ!Box port                          ``8480``
 ``CAVE_SIM_CONTROL_PORT``  Control API port                             ``8481``
 ``CAVE_SIM_SHELLY_PORT``   Simulated Shelly's port (with a garage door) ``8482``
+``CAVE_SIM_PLUG_PORT``     The first plug's port; plug n has it + n     ``8483``
 ``CAVE_SIM_MIDEA_PORT``    Simulated PortaSplit's TCP port              ``6444``
 ``CAVE_SIM_LOG_LEVEL``     Python log level                             ``INFO``
 =========================  ===========================================  ==========================
 
-With a PortaSplit in the home, the simulator also answers Midea discovery on UDP port 6445 of
-``CAVE_SIM_BIND``: the client always sends it there.
+The plugs of the home description are served in its order, the first on ``CAVE_SIM_PLUG_PORT``,
+the second on the port after it, and so on. With a PortaSplit in the home, the simulator also
+answers Midea discovery on UDP port 6445 of ``CAVE_SIM_BIND``: the client always sends it there.
 
 Nothing here imports Home Assistant or pytest; ``cave_sim.testing`` is not used at run time.
 """
@@ -71,6 +73,7 @@ class Config:
     fritz_port: int
     control_port: int
     shelly_port: int
+    plug_port: int
     midea_port: int
     log_level: str
 
@@ -100,15 +103,28 @@ class Config:
             fritz_port=port("CAVE_SIM_FRITZ_PORT", 8480),
             control_port=port("CAVE_SIM_CONTROL_PORT", 8481),
             shelly_port=port("CAVE_SIM_SHELLY_PORT", 8482),
+            plug_port=port("CAVE_SIM_PLUG_PORT", 8483),
             midea_port=port("CAVE_SIM_MIDEA_PORT", 6444),
             log_level=env.get("CAVE_SIM_LOG_LEVEL", "INFO").upper(),
         )
+
+
+def plug_ports(config: Config, count: int) -> list[int]:
+    """The ports of ``count`` plugs, in the order of the home description: the first on
+    ``CAVE_SIM_PLUG_PORT``, each next one on the port after."""
+    ports = [config.plug_port + index for index in range(count)]
+    if ports and ports[-1] > 65535:
+        raise ConfigError(
+            f"CAVE_SIM_PLUG_PORT is {config.plug_port}: no port is left for each of {count} plugs"
+        )
+    return ports
 
 
 async def run(config: Config) -> None:
     """Run until SIGTERM or SIGINT."""
     loop = asyncio.get_running_loop()
     spec = load_home(config.home)
+    ports = plug_ports(config, len(spec.plugs))
     settings = Settings()
     started = asyncio.Event()
 
@@ -148,6 +164,8 @@ async def run(config: Config) -> None:
     ]
     if home.shelly is not None:
         servers.append((shelly_server.create_app(home.shelly), config.shelly_port))
+    for plug, plug_port in zip(home.plugs.values(), ports, strict=True):
+        servers.append((shelly_server.create_app(plug), plug_port))
     runners = []
     for app, port in servers:
         runner = web.AppRunner(app, access_log=None)
@@ -167,6 +185,10 @@ async def run(config: Config) -> None:
             home.shelly.device_id,
             config.bind,
             config.shelly_port,
+        )
+    for plug, plug_port in zip(home.plugs.values(), ports, strict=True):
+        _LOGGER.info(
+            "Simulated Shelly Plug M Gen3 %r on %s:%s", plug.device_id, config.bind, plug_port
         )
 
     midea: MideaServer | None = None
@@ -228,7 +250,11 @@ def main() -> int:
     logging.basicConfig(
         level=config.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    asyncio.run(run(config))
+    try:
+        asyncio.run(run(config))
+    except ConfigError as error:
+        _LOGGER.error("%s", error)
+        return 2
     return 0
 
 

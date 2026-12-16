@@ -1,5 +1,5 @@
 """A simulated home: rooms, the Zigbee2MQTT stand-in, the fake FRITZ!Box, the garage door, the
-outdoor temperature sensor, the allocators' radio telegrams, and their control.
+lamps' plugs, the outdoor temperature sensor, the allocators' radio telegrams, and their control.
 
 :class:`SimulatedHome` holds everything and offers the control functions. The HTTP control API
 (:mod:`cave_sim.control_api`) and ``cave_sim.testing`` both call these; they are the one place where
@@ -40,6 +40,7 @@ from cave_sim.outdoor import OutdoorSensor
 from cave_sim.room import Room
 from cave_sim.shelly.device import DROP_MODES, DropMode, ShellyOne, ShellySettings
 from cave_sim.shelly.door import ContactFault, GarageDoor
+from cave_sim.shelly.plug import PlugSettings, ShellyPlugM
 from cave_sim.wmbus.allocator import TelegramSource
 from cave_sim.zigbee import fixtures
 from cave_sim.zigbee.bridge import Zigbee2Mqtt
@@ -168,6 +169,19 @@ class SimulatedHome:
                 settings=garage.shelly,
             )
             self.shelly_powered_by_opener = garage.shelly_powered_by_opener
+        # The lamps' plugs, by slug, in the order of the home description.
+        self.plugs: dict[str, ShellyPlugM] = {
+            plug.slug: ShellyPlugM(
+                clock,
+                mac=plug.mac_address,
+                name=plug.name,
+                password=plug.password,
+                load=plug.power,
+                on=plug.on,
+                settings=plug.settings,
+            )
+            for plug in spec.plugs
+        }
         self.portasplit: PortaSplit | None = None
         self.portasplit_identity: Identity | None = None
         if (unit := spec.portasplit) is not None:
@@ -236,8 +250,10 @@ class SimulatedHome:
         return True, "ok"
 
     def stop(self) -> None:
-        """Stop the room model, the PortaSplit's timers and the allocators."""
+        """Stop the room model, the PortaSplit's timers, the plugs' timers and the allocators."""
         self._ticker.stop()
+        for plug in self.plugs.values():
+            plug.stop()
         if self.portasplit is not None:
             self.portasplit.stop()
         if self.allocators is not None:
@@ -605,6 +621,39 @@ class SimulatedHome:
             "shelly_powered_by_opener": self.shelly_powered_by_opener,
         }
 
+    # --- the lamps' plugs -------------------------------------------------------------------
+
+    def plug(self, slug: str) -> ShellyPlugM:
+        """The plug of that slug (its name as the start of an entity ID)."""
+        try:
+            return self.plugs[slug]
+        except KeyError:
+            raise UnknownTarget(f"no plug {slug!r}") from None
+
+    def press_plug_button(self, slug: str) -> None:
+        """A person presses the plug's own button: the relay toggles at the device."""
+        self.plug(slug).press_button()
+
+    def set_plug_wifi(self, slug: str, connected: bool) -> None:
+        """The plug loses its Wi-Fi, or has it again."""
+        self.plug(slug).set_wifi(connected)
+
+    def set_plug_power(self, slug: str, on: bool) -> None:
+        """The plug loses its power (it is pulled, or the mains fail), or has it again."""
+        self.plug(slug).set_power(on)
+
+    def configure_plug(self, slug: str, settings: PlugSettings) -> None:
+        """Change the plug's settings, as the owner does in its web page."""
+        plug = self.plug(slug)
+        try:
+            plug.configure(settings)
+        except ValueError as error:
+            raise ControlError(str(error)) from None
+
+    def plugs_state(self) -> dict[str, Any]:
+        """Every plug, by slug, as the control API shows it."""
+        return {slug: plug.snapshot() for slug, plug in self.plugs.items()}
+
     # --- the PortaSplit ---------------------------------------------------------------------
 
     def _portasplit(self) -> PortaSplit:
@@ -769,7 +818,7 @@ class SimulatedHome:
 
     def state(self) -> dict[str, Any]:
         """Everything: outdoor temperature and sensor, rooms, devices, the FRITZ!Box's settings,
-        the garage door and the allocators."""
+        the garage door, the plugs and the allocators."""
         return {
             "time": self.clock.now(),
             "outdoor_temperature": self.outdoor_temperature,
@@ -803,6 +852,7 @@ class SimulatedHome:
             },
             "devices": {device_id: self.device_state(device_id) for device_id in self.devices},
             "garage_door": self.garage_state() if self.garage_door is not None else None,
+            "plugs": self.plugs_state(),
             "outdoor_sensor": (
                 self.outdoor_sensor.snapshot() if self.outdoor_sensor is not None else None
             ),

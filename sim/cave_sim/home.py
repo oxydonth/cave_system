@@ -51,6 +51,14 @@
         auto_off: true
         auto_off_delay: 1             # seconds
 
+    plugs:                            # optional: Shelly Plug M Gen3 plugs with a lamp each
+      - name: Wohnzimmer Lampe        # the plug's device name; the entity IDs follow it
+        mac: "02CA0E0000A1"           # optional; derived from the name otherwise
+        password: null                # optional: the device password (authentication on)
+        power: 7.5                    # optional: the lamp's watts while on, 0 to 3000
+        "on": false                   # optional: the relay at the start
+        initial_state: restore_last   # optional: off, on or restore_last (the default)
+
     outdoor_sensor:                   # optional: an outdoor temperature sensor (cave_sim.outdoor)
       name: Outdoor                   # its device's name; entity: sensor.<object ID>_temperature
 
@@ -82,7 +90,9 @@
 A device's ID in the control API is its name in lower case with runs of whitespace replaced by an
 underscore, which for a Zigbee device is also the start of its entity IDs. The outdoor sensor's
 object ID is its name in lower case, accents dropped, every other run of characters an underscore
-(``object_id_from_name``); it publishes the home's ``outdoor_temperature``.
+(``object_id_from_name``); it publishes the home's ``outdoor_temperature``. A plug's ID in the
+control API, its slug, is made from its name by the same rule, which is how Home Assistant makes
+the start of its entity IDs (``Wohnzimmer Lampe``: ``switch.wohnzimmer_lampe``).
 """
 
 import hashlib
@@ -104,6 +114,13 @@ from cave_sim.shelly.door import (
     DEFAULT_TRAVEL_TIME,
     ContactFault,
     check_travel_time,
+)
+from cave_sim.shelly.plug import (
+    DEFAULT_LOAD,
+    PLUG_INITIAL_STATES,
+    PlugInitialState,
+    PlugSettings,
+    check_load,
 )
 from cave_sim.wmbus.allocator import DEFAULT_INTERVAL, AllocatorSpec
 from cave_sim.zigbee.models import MODELS
@@ -232,6 +249,32 @@ class GarageDoorSpec:
 
 
 @dataclass(frozen=True)
+class PlugSpec:
+    """A Shelly Plug M Gen3 with a lamp behind it (concept section 18)."""
+
+    name: str
+    mac: str = ""
+    password: str | None = None
+    power: float = DEFAULT_LOAD
+    on: bool = False
+    initial_state: PlugInitialState = "restore_last"
+
+    @property
+    def slug(self) -> str:
+        """Its ID in the control API, and the start of its entity IDs in Home Assistant."""
+        return object_id_from_name(self.name)
+
+    @property
+    def mac_address(self) -> str:
+        """12 upper-case hex digits; derived from the name unless given, locally administered."""
+        return (self.mac or "02" + _digest(f"shelly-plug:{self.name}")[:10]).upper()
+
+    @property
+    def settings(self) -> PlugSettings:
+        return PlugSettings(initial_state=self.initial_state)
+
+
+@dataclass(frozen=True)
 class OutdoorSensorSpec:
     """The simulated outdoor temperature sensor (concept section 5.7)."""
 
@@ -311,6 +354,7 @@ class HomeSpec:
     fritzbox: FritzBoxSpec = field(default_factory=FritzBoxSpec)
     zigbee2mqtt: Zigbee2MqttSpec = field(default_factory=Zigbee2MqttSpec)
     garage_door: GarageDoorSpec | None = None
+    plugs: tuple[PlugSpec, ...] = ()
     outdoor_sensor: OutdoorSensorSpec | None = None
     portasplit: PortaSplitSpec | None = None
     allocators: AllocatorsSpec | None = None
@@ -531,6 +575,54 @@ def _parse_garage_door(raw: Any) -> GarageDoorSpec:
     )
 
 
+_PLUG_KEYS: Final = {"name", "mac", "password", "power", "on", "initial_state"}
+
+
+def _parse_plug(raw: Any, where: str) -> PlugSpec:
+    data: dict[Any, Any] = _mapping(raw, where)
+    # YAML 1.1 reads an unquoted on as true, also as a key.
+    if True in data:
+        data = {("on" if key is True else key): value for key, value in data.items()}
+    unknown = set(data) - _PLUG_KEYS
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown, key=str)}")
+    name = _string(data.get("name"), f"{where}.name")
+    if not object_id_from_name(name):
+        raise HomeError(f"{where}.name: {name!r} has no letter or digit for an entity ID")
+    mac = str(data.get("mac", ""))
+    if mac and not re.fullmatch(r"[0-9A-Fa-f]{12}", mac):
+        raise HomeError(f"{where}.mac: expected 12 hex digits without separators")
+    password = data.get("password")
+    if password is not None and (not isinstance(password, str) or not password):
+        raise HomeError(f"{where}.password: a non-empty string, or null for none")
+    power = _number(data.get("power", DEFAULT_LOAD), f"{where}.power")
+    try:
+        check_load(power)
+    except ValueError as error:
+        raise HomeError(f"{where}.power: {error}") from None
+    initial: Any = data.get("initial_state", "restore_last")
+    if isinstance(initial, bool):
+        # YAML 1.1 reads an unquoted off and on as booleans.
+        initial = "on" if initial else "off"
+    return PlugSpec(
+        name=name,
+        mac=mac.upper(),
+        password=password,
+        power=power,
+        on=_flag(data.get("on", False), f"{where}.on"),
+        initial_state=cast(
+            PlugInitialState,
+            _choice(initial, PLUG_INITIAL_STATES, f"{where}.initial_state"),
+        ),
+    )
+
+
+def _parse_plugs(raw: Any) -> tuple[PlugSpec, ...]:
+    if not isinstance(raw, list):
+        raise HomeError("plugs: expected a list")
+    return tuple(_parse_plug(plug, f"plugs[{index}]") for index, plug in enumerate(raw))
+
+
 def _parse_outdoor_sensor(raw: Any) -> OutdoorSensorSpec:
     where = "outdoor_sensor"
     data = _mapping(raw, where)
@@ -712,6 +804,7 @@ def parse_home(raw: Any) -> HomeSpec:
         "zigbee2mqtt",
         "rooms",
         "garage_door",
+        "plugs",
         "portasplit",
         "allocators",
         "heat_hours",
@@ -761,6 +854,7 @@ def parse_home(raw: Any) -> HomeSpec:
         garage_door=(
             _parse_garage_door(data["garage_door"]) if data.get("garage_door") is not None else None
         ),
+        plugs=_parse_plugs(data["plugs"]) if data.get("plugs") is not None else (),
         outdoor_sensor=(
             _parse_outdoor_sensor(data["outdoor_sensor"])
             if data.get("outdoor_sensor") is not None
@@ -790,6 +884,9 @@ def _check_unique(home: HomeSpec) -> None:
         "device IDs (names)": [device.device_id for device in devices],
         "IEEE addresses": [d.ieee_address for d in devices if d.family == "zigbee"],
         "AINs": [d.ain_or_default for d in devices if d.family == "fritz"],
+        "plug IDs (names)": [plug.slug for plug in home.plugs],
+        "Shelly MAC addresses": [plug.mac_address for plug in home.plugs]
+        + ([home.garage_door.mac_address] if home.garage_door is not None else []),
     }
     for what, values in checks.items():
         if repeated := duplicates(values):

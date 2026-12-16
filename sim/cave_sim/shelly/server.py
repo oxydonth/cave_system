@@ -1,4 +1,5 @@
-"""The simulated Shelly's network side: ``GET /shelly`` and the RPC WebSocket at ``/rpc``.
+"""A simulated Shelly's network side: ``GET /shelly`` and the RPC WebSocket at ``/rpc``, for
+either model (:class:`~cave_sim.shelly.rpc.ShellyRpcDevice`).
 
 These are the two things ``aioshelly`` 14.0.1 uses for a Gen2+ device on the network
 (``common.py``, ``get_info``: ``GET /shelly``; ``rpc_device/wsrpc.py``, ``WsRPC.connect``: a
@@ -25,7 +26,7 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
-from cave_sim.shelly.device import Connection, ShellyOne
+from cave_sim.shelly.rpc import Connection, ShellyRpcDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def _abort(request: web.Request) -> web.Response:
     return web.Response(status=503)
 
 
-def create_app(device: ShellyOne) -> web.Application:
+def create_app(device: ShellyRpcDevice) -> web.Application:
     """The aiohttp application serving ``device``."""
 
     async def shelly(request: web.Request) -> web.StreamResponse:

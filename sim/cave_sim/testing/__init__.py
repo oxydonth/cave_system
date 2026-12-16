@@ -16,6 +16,12 @@ wires a :class:`~cave_sim.runtime.SimulatedHome` into a Home Assistant instance 
   its config flow, so ``aioshelly`` talks to it as to a device. The integration needs Bluetooth and
   zeroconf, which the test library's ``mock_bluetooth`` and ``mock_async_zeroconf`` fixtures stand
   in for.
+* With plugs, each simulated Shelly Plug M Gen3 serves ``/shelly`` and its RPC WebSocket on a port
+  of its own on ``127.0.0.1``, and gets its own entry of the ``shelly`` integration through the
+  same config flow (:attr:`SimulatedHomeHandle.plug_entries`, by the plug's slug). With
+  ``setup_plugs=False`` the plugs listen and have no entry until
+  :meth:`SimulatedHomeHandle.async_setup_plugs`, as after a restart in which the Shelly entries
+  load after everything else.
 * With a PortaSplit, the simulated unit serves its TCP port on ``127.0.0.1``, and Home Assistant's
   real ``midea`` integration is set up against it with its manual config flow
   (:meth:`SimulatedHomeHandle.async_setup_midea`, not by default). That flow discovers the unit
@@ -222,10 +228,15 @@ class SimulatedHomeHandle:
     fritz_entry: ConfigEntry | None = None
     shelly_port: int | None = None
     shelly_entry: ConfigEntry | None = None
+    plug_ports: dict[str, int] = field(default_factory=dict)
+    """Each plug's port on 127.0.0.1, by its slug."""
+    plug_entries: dict[str, ConfigEntry] = field(default_factory=dict)
+    """Each plug's entry of the ``shelly`` integration, by its slug, once set up."""
     midea_server: MideaServer | None = None
     midea_entry: ConfigEntry | None = None
     _runner: web.AppRunner | None = field(default=None, repr=False)
     _shelly_runner: web.AppRunner | None = field(default=None, repr=False)
+    _plug_runners: list[web.AppRunner] = field(default_factory=list, repr=False)
     _broadcast: Any = field(default=None, repr=False)
 
     def midea_input(self) -> dict[str, Any]:
@@ -293,24 +304,54 @@ class SimulatedHomeHandle:
         shelly = self.home.shelly
         if shelly is None or self.shelly_port is None:
             raise RuntimeError("this home has no garage door, so there is no Shelly to set up")
+        self.shelly_entry = await self._async_shelly_flow(
+            self.shelly_port, password if password is not None else shelly.password
+        )
+        return self.shelly_entry
+
+    async def async_setup_plug(self, slug: str, password: str | None = None) -> ConfigEntry:
+        """Set up the plug of that slug with the ``shelly`` integration's config flow, once.
+
+        The same flow as :meth:`async_setup_shelly`: the plug's address and port, then its
+        password if it asks for one (its own unless ``password`` is given).
+        """
+        if slug in self.plug_entries:
+            return self.plug_entries[slug]
+        if slug not in self.plug_ports:
+            raise RuntimeError(f"this home has no plug {slug!r}")
+        plug = self.home.plug(slug)
+        self.plug_entries[slug] = await self._async_shelly_flow(
+            self.plug_ports[slug], password if password is not None else plug.password
+        )
+        return self.plug_entries[slug]
+
+    async def async_setup_plugs(self) -> dict[str, ConfigEntry]:
+        """Set up every plug that has no entry yet, in the order of the home description."""
+        for slug in self.plug_ports:
+            await self.async_setup_plug(slug)
+        return dict(self.plug_entries)
+
+    async def _async_shelly_flow(self, port: int, password: str | None) -> ConfigEntry:
+        """The ``shelly`` integration's config flow as a person goes through it in the UI: no
+        device discovered, so the manual step with the address and port, then the password if
+        the device asks for one."""
         result = await self.hass.config_entries.flow.async_init(
             "shelly", context={"source": "user"}
         )
         if result.get("step_id") != "user_manual":
             raise RuntimeError(f"shelly config flow did not ask for the address: {result}")
         result = await self.hass.config_entries.flow.async_configure(
-            result["flow_id"], {"host": "127.0.0.1", "port": self.shelly_port}
+            result["flow_id"], {"host": "127.0.0.1", "port": port}
         )
         if result.get("step_id") == "credentials":
             result = await self.hass.config_entries.flow.async_configure(
-                result["flow_id"],
-                {"password": password if password is not None else shelly.password},
+                result["flow_id"], {"password": password}
             )
         if result.get("type") != "create_entry":
             raise RuntimeError(f"shelly config flow did not create an entry: {result}")
         await self.hass.async_block_till_done()
-        self.shelly_entry = result["result"]
-        return self.shelly_entry
+        entry: ConfigEntry = result["result"]
+        return entry
 
     async def async_setup_fritzbox(self) -> ConfigEntry:
         """Set up Home Assistant's ``fritzbox`` integration with its config flow, once."""
@@ -373,7 +414,7 @@ class SimulatedHomeHandle:
                 # Home Assistant did not install its handler, so this is not the client we know.
                 raise RuntimeError(_VERSION_NOTE.format("the MQTT client's on_socket_close"))
             on_socket_close(self.mqtt_client_mock, None, Mock(fileno=Mock(return_value=-1)))
-        for entry in (self.shelly_entry, self.midea_entry):
+        for entry in (self.shelly_entry, *self.plug_entries.values(), self.midea_entry):
             if entry is not None and entry.state.recoverable:
                 await self.hass.config_entries.async_unload(entry.entry_id)
                 await self.hass.async_block_till_done()
@@ -382,10 +423,11 @@ class SimulatedHomeHandle:
         if self._broadcast is not None:
             self._broadcast.stop()
             self._broadcast = None
-        for runner in (self._runner, self._shelly_runner):
+        for runner in (self._runner, self._shelly_runner, *self._plug_runners):
             if runner is not None:
                 await runner.cleanup()
         self._runner = self._shelly_runner = None
+        self._plug_runners = []
 
 
 async def async_start_simulated_home(
@@ -396,6 +438,7 @@ async def async_start_simulated_home(
     mqtt_mock_entry: MqttEntrySetup,
     setup_fritzbox: bool = True,
     setup_shelly: bool = True,
+    setup_plugs: bool = True,
     setup_midea: bool = False,
 ) -> SimulatedHomeHandle:
     """Start a simulated home and connect Home Assistant's MQTT and FRITZ! integrations to it.
@@ -404,7 +447,9 @@ async def async_start_simulated_home(
     integration is set up through ``mqtt_mock_entry``; the ``fritzbox`` integration is set up when
     the home has a FRITZ! thermostat and ``setup_fritzbox`` is true, and the ``shelly``
     integration when the home has a garage door and ``setup_shelly`` is true (which needs the test
-    library's ``mock_bluetooth`` and ``mock_async_zeroconf``). The ``midea`` integration is set up
+    library's ``mock_bluetooth`` and ``mock_async_zeroconf``); each plug gets its own ``shelly``
+    entry when ``setup_plugs`` is true, and otherwise listens until
+    :meth:`SimulatedHomeHandle.async_setup_plugs`. The ``midea`` integration is set up
     when the home has a PortaSplit and ``setup_midea`` is true; without it the unit listens, and a
     test sets it up with :meth:`SimulatedHomeHandle.async_setup_midea`. When this returns, every
     entity exists and shows the devices' current state: the states are published once more after
@@ -443,6 +488,12 @@ async def async_start_simulated_home(
         await shelly_site.start()
         handle._shelly_runner = shelly_runner
         handle.shelly_port = shelly_runner.addresses[0][1]
+    for slug, plug in simulated.plugs.items():
+        plug_runner = web.AppRunner(shelly_server.create_app(plug), access_log=None)
+        await plug_runner.setup()
+        await web.TCPSite(plug_runner, "127.0.0.1", 0).start()
+        handle._plug_runners.append(plug_runner)
+        handle.plug_ports[slug] = plug_runner.addresses[0][1]
     if simulated.portasplit is not None and simulated.portasplit_identity is not None:
         handle.midea_server = MideaServer(simulated.portasplit, simulated.portasplit_identity)
         await handle.midea_server.start()
@@ -461,6 +512,8 @@ async def async_start_simulated_home(
             await handle.async_setup_fritzbox()
         if setup_shelly and simulated.shelly is not None:
             await handle.async_setup_shelly()
+        if setup_plugs:
+            await handle.async_setup_plugs()
         if setup_midea and simulated.portasplit is not None:
             await handle.async_setup_midea()
     except BaseException:

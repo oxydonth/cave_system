@@ -7,6 +7,8 @@ Used by the pipeline's ``sim`` job against the image and a real Mosquitto. It ch
 * a command sent the way Home Assistant sends it changes the device, which reports the new state;
 * the control API answers and the fake FRITZ!Box accepts the PBKDF2 login;
 * with a garage door, the simulated Shelly identifies itself at ``/shelly`` as a Shelly 1 Gen4;
+* each plug of the home identifies itself at ``/shelly`` on its port as a Shelly Plug M Gen3 with
+  its own MAC address;
 * with a PortaSplit, the unit answers Midea discovery on UDP port 6445 with its appliance ID and
   the TCP port it listens on (``cave_sim.midea.probe``).
 
@@ -24,7 +26,7 @@ import urllib.request
 from typing import Any
 from xml.etree import ElementTree
 
-from cave_sim.__main__ import Config
+from cave_sim.__main__ import Config, plug_ports
 from cave_sim.fritz.box import pbkdf2_response
 from cave_sim.home import load_home
 from cave_sim.midea.probe import ProbeError, probe
@@ -128,6 +130,23 @@ def check_shelly(config: Config, host: str) -> None:
     _LOGGER.info("HTTP: Shelly 1 Gen4 %s answers", info.get("id"))
 
 
+def check_plugs(config: Config, host: str) -> None:
+    """Each plug of the home answers ``GET /shelly`` on its port, as the plug of its name."""
+    plugs = load_home(config.home).plugs
+    if not plugs:
+        _LOGGER.info("HTTP: no plugs in this home")
+        return
+    for plug, port in zip(plugs, plug_ports(config, len(plugs)), strict=True):
+        info = json.loads(_get(f"http://{host}:{port}/shelly"))
+        if (info.get("model"), info.get("gen"), info.get("mac")) != (
+            "S3PL-30110EU",
+            3,
+            plug.mac_address,
+        ):
+            raise SmokeError(f"port {port} is not the Shelly Plug M Gen3 {plug.name!r}: {info}")
+        _LOGGER.info("HTTP: Shelly Plug M Gen3 %s answers on port %d", info.get("id"), port)
+
+
 def check_midea(config: Config, host: str) -> None:
     """The simulated PortaSplit answers Midea discovery, if the home has one."""
     unit = load_home(config.home).portasplit
@@ -148,6 +167,7 @@ def main() -> int:
     try:
         check_http(config, http_host)
         check_shelly(config, http_host)
+        check_plugs(config, http_host)
         check_midea(config, http_host)
         check_mqtt(config, config.mqtt_host)
     except (SmokeError, ProbeError, OSError) as error:

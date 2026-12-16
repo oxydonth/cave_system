@@ -24,9 +24,10 @@ nothing and a run that was interrupted is completed by the next one:
    broker login differs from ``.env`` is reconfigured.
 7. A schedule helper with a default timetable for every room of the applied ``heating.yaml`` that
    names one, with exactly the entity ID the room names. Then what only the demo asks for: the
-   ``input_boolean`` that stands in for presence, and the simulated Shelly of the garage door
-   through the Shelly integration's config flow (setting ``shelly``; a real home's Shelly is added
-   by its owner in the UI), and the simulated PortaSplit through the Midea integration's manual
+   ``input_boolean`` that stands in for presence, and the simulated Shellies (the garage door's
+   and the lamps' plugs) through the Shelly integration's config flow, one entry each (setting
+   ``shelly``; a real home's Shellies are added by their owner in the UI), and the simulated
+   PortaSplit through the Midea integration's manual
    config flow (setting ``midea``; a real home's unit is added by its owner in the UI).
 8. Met.no from ``CAVE_WEATHER_LOCATION`` (setting ``weather``, rounded; concept section 5.7): its
    own entry, titled ``cave_system Met.no``, through the integration's config flow, and its entity
@@ -191,10 +192,11 @@ class Login:
 
 @dataclass(frozen=True)
 class ShellyDevice:
-    """A Shelly to set up with Home Assistant's Shelly integration: only the demo's simulated one.
+    """A Shelly to set up with Home Assistant's Shelly integration: only the demo's simulated
+    ones (the garage door's Shelly 1 Gen4 and the lamps' plugs).
 
-    A real home's Shelly is added by its owner in Home Assistant's UI; ``.env`` has no setting for
-    it, and ``cave bootstrap`` never passes one.
+    A real home's Shellies are added by their owner in Home Assistant's UI; ``.env`` has no
+    setting for them, and ``cave bootstrap`` never passes one.
     """
 
     host: str
@@ -220,6 +222,39 @@ class MideaUnit:
     port: int = 6444
     model: str = "Unknown"
     subtype: int = 0
+
+
+def _shelly_setting(raw: Any) -> tuple[ShellyDevice, ...]:
+    """The setting ``shelly``: one object with ``host`` and optionally ``port`` and ``password``,
+    or a list of such objects (the demo's garage door and its lamps)."""
+    items = raw if isinstance(raw, list) else [raw]
+
+    def valid(item: Any) -> bool:
+        port = item.get("port", 80) if isinstance(item, dict) else None
+        return (
+            isinstance(item, dict)
+            and isinstance(item.get("host"), str)
+            and bool(item["host"])
+            and isinstance(port, int)
+            and not isinstance(port, bool)
+            and 0 < port < 65536
+            and (item.get("password") is None or isinstance(item["password"], str))
+            and set(item) <= {"host", "port", "password"}
+        )
+
+    if not items or not all(valid(item) for item in items):
+        raise BootstrapError(
+            "setting 'shelly' must be an object with 'host', and optionally 'port' and "
+            "'password', or a list of such objects"
+        )
+    devices = tuple(
+        ShellyDevice(str(item["host"]), int(item.get("port", 80)), item.get("password") or None)
+        for item in items
+    )
+    places = [(device.host, device.port) for device in devices]
+    if len(set(places)) != len(places):
+        raise BootstrapError("setting 'shelly' names the same address and port twice")
+    return devices
 
 
 def _midea_setting(raw: Any) -> MideaUnit:
@@ -355,8 +390,9 @@ class Settings:
     switches: tuple[tuple[str, str], ...] = ()
     """``(entity ID, name)`` of ``input_boolean`` helpers to create, switched on once created;
     the demo's stand-in for presence."""
-    shelly: ShellyDevice | None = None
-    """A Shelly to set up through the Shelly integration's config flow; the demo's garage door."""
+    shellies: tuple[ShellyDevice, ...] = ()
+    """The Shellies to set up through the Shelly integration's config flow, one entry each, in
+    this order; the demo's garage door and lamps (setting ``shelly``)."""
     midea: MideaUnit | None = None
     """A Midea air conditioner to set up through the Midea integration's manual config flow; the
     demo's PortaSplit."""
@@ -407,25 +443,8 @@ class Settings:
         ):
             raise BootstrapError("setting 'switches' must list input_boolean entity IDs with names")
         optional["switches"] = tuple((str(s["entity_id"]), str(s["name"])) for s in switches)
-        shelly = data.get("shelly")
-        if shelly is not None:
-            if not (
-                isinstance(shelly, dict)
-                and isinstance(shelly.get("host"), str)
-                and shelly["host"]
-                and isinstance(shelly.get("port", 80), int)
-                and not isinstance(shelly.get("port", 80), bool)
-                and 0 < shelly.get("port", 80) < 65536
-                and (shelly.get("password") is None or isinstance(shelly["password"], str))
-                and set(shelly) <= {"host", "port", "password"}
-            ):
-                raise BootstrapError(
-                    "setting 'shelly' must be an object with 'host', and optionally 'port' and "
-                    "'password'"
-                )
-            optional["shelly"] = ShellyDevice(
-                str(shelly["host"]), int(shelly.get("port", 80)), shelly.get("password") or None
-            )
+        if data.get("shelly") is not None:
+            optional["shellies"] = _shelly_setting(data["shelly"])
         if data.get("midea") is not None:
             optional["midea"] = _midea_setting(data["midea"])
         if data.get("weather") is not None:
@@ -445,7 +464,7 @@ class Settings:
     @property
     def secrets(self) -> list[str]:
         logins = [self.owner, self.mqtt, *([self.fritz] if self.fritz else [])]
-        shelly = [self.shelly.password] if self.shelly and self.shelly.password else []
+        shelly = [device.password for device in self.shellies if device.password]
         midea = [self.midea.token, self.midea.key] if self.midea else []
         return [login.password for login in logins] + shelly + midea
 
@@ -1608,7 +1627,13 @@ class Bootstrap:
             self.out.changed(f"created {entity_id} ({name}), switched on")
 
     async def ensure_shelly(self, token: str) -> None:
-        """The Shelly of the settings (the demo's garage door), through the Shelly config flow.
+        """The Shellies of the settings (the demo's garage door and lamps), through the Shelly
+        config flow, one after the other, each as :meth:`ensure_one_shelly`."""
+        for device in self.settings.shellies:
+            await self.ensure_one_shelly(token, device)
+
+    async def ensure_one_shelly(self, token: str, device: ShellyDevice) -> None:
+        """One Shelly through the Shelly config flow.
 
         The flow is the one a person goes through in the UI (shelly/config_flow.py): it opens with
         a choice among the devices Home Assistant discovered, if there are any, where "manual" is
@@ -1618,9 +1643,6 @@ class Bootstrap:
         (its MAC address is the entry's unique ID): it aborts with "already_configured" and moves
         the entry to the new address.
         """
-        device = self.settings.shelly
-        if device is None:
-            return
         where = f"{device.host}:{device.port}"
         for entry in await self.entries(token, "shelly"):
             if entry.get("source") == "ignore":

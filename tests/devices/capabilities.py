@@ -30,6 +30,7 @@ HEATING_DEVICES: Final[dict[str, str]] = {
     "FRITZ-350": "FRITZ!Smart Control 350",
 }
 SHELLY: Final = "SHELLY-1G4"
+PLUG: Final = "SHELLY-PLUG-M-G3"
 PORTASPLIT: Final = "PORTASPLIT"
 PORTASPLIT_COOL: Final = "PORTASPLIT-COOL"
 COOLING_DEVICES: Final[dict[str, str]] = {
@@ -40,6 +41,7 @@ ALLOCATOR: Final = "QCALORIC-5.5"
 DEVICES: Final[dict[str, str]] = {
     **HEATING_DEVICES,
     SHELLY: "Shelly 1 Gen4 (garage door)",
+    PLUG: "Shelly Plug M Gen3 (lamp)",
     **COOLING_DEVICES,
     ALLOCATOR: "QUNDIS Q caloric 5.5 (allocator by radio)",
 }
@@ -857,6 +859,57 @@ CAPABILITIES.update(
         "cooling_costs_statistics_rebuilt": _costed(
             "The statistics emptied: the figures and cave_costs' own statistic rebuilt from the"
             " storage (K10)"
+        ),
+    }
+)
+
+
+# The Shelly Plug M Gen3 of a lamp through Home Assistant's real Shelly integration (work package
+# 64, concept section 18). Every row above is explained away for it, and it for every other
+# device in its own rows.
+NOT_THE_LAMP: Final = "the lamp's plug; the Shelly Plug M Gen3 has rows of its own"
+NOT_A_LAMP: Final = "not a lamp's plug; the Shelly Plug M Gen3's rows are its own"
+CAPABILITIES.update(
+    {
+        name: replace(entry, not_applicable={**entry.not_applicable, PLUG: NOT_THE_LAMP})
+        for name, entry in CAPABILITIES.items()
+        if PLUG not in entry.applies and PLUG not in entry.not_applicable
+    }
+)
+
+
+def _lamp(title: str, **extra: Any) -> Capability:
+    return Capability(
+        title,
+        "Lamp",
+        (PLUG,),
+        {device: NOT_A_LAMP for device in DEVICES if device != PLUG},
+        **extra,
+    )
+
+
+CAPABILITIES.update(
+    {
+        "plug_entities": _lamp(
+            "Entities for the switch and its power, energy, voltage, current and temperature,"
+            " with the entity IDs work package 64 relies on"
+        ),
+        "plug_switched_from_home_assistant": _lamp(
+            "Switched on and off through Home Assistant: the plug's relay follows, and the state"
+        ),
+        "plug_switched_at_the_device": _lamp(
+            "Switched at the plug's own button: Home Assistant's state follows when it happens"
+        ),
+        "plug_power_and_energy": _lamp(
+            "The lamp's power while on and nothing while off; the energy grows only while on"
+        ),
+        "plug_wifi_lost_and_back": _lamp(
+            "Unavailable while the Wi-Fi is lost, nothing sent meanwhile, and back with the state"
+            " the plug has then"
+        ),
+        "plug_restore_last_after_power_cut": _lamp(
+            "After a power cut with restore last: on before, on after; off before, off after (B2)",
+            variants={PLUG: ("on-before", "off-before")},
         ),
     }
 )

@@ -1,5 +1,5 @@
 # The demo home: four rooms that between them use every simulated model and both device families,
-# a garage door and an outdoor temperature sensor.
+# a garage door, two lamps on plugs and an outdoor temperature sensor.
 # The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
 # cave_sim.testing.DEMO_HOME. The device names fix the entity IDs Home Assistant creates; they are
@@ -73,6 +73,22 @@ garage_door:
     initial_state: "off"
     auto_off: true
     auto_off_delay: 1
+# The lamps (concept section 18): two Shelly Plug M Gen3, each with a lamp behind it, both off at
+# the start and set to restore their last state after a power cut (rule B2). The device names fix
+# the entity IDs Home Assistant creates (switch.wohnzimmer_lampe, sensor.wohnzimmer_lampe_power and
+# the others in sim/README.md). The simulator serves them in this order on CAVE_SIM_PLUG_PORT and
+# the port after it (8483 and 8484). The MAC addresses are invented and locally administered.
+plugs:
+  - name: Wohnzimmer Lampe
+    mac: "02CA0E0000A1"
+    power: 7.5
+    "on": false
+    initial_state: restore_last
+  - name: Wintergarten Lampe
+    mac: "02CA0E0000A2"
+    power: 9.0
+    "on": false
+    initial_state: restore_last
 # The outdoor temperature sensor (concept section 5.7): it publishes outdoor_temperature above
 # through MQTT discovery as sensor.balkon_temperature, in place of Met.no, whose address cannot be
 # pointed at a fake one. sim/demo/heating.yaml names it as outdoor_temperature; change the name
