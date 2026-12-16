@@ -4,8 +4,8 @@
 |---|---|
 | Work package | 56 ([work-packages.md](../work-packages.md#wp56--open-window-guessed-from-the-room-sensor)) |
 | Rules | Concept section 5.10, "A guess from the room sensor", W13 to W20 ([concept.md](../concept.md#510-window-open-reminder)) |
-| Data | 18 events of the owner's home, exported by the owner in his own session and handed over as readings by seconds from each event's start, without a date or a time of day. The readings are not in the repository; the build adds the room sensors' readings as test data (work package 56) |
-| State | The analysis behind the plan of 16 December 2026, revised after the plan's review on the same day. The build repeats it with its own module; which events begin a guess, notify and are seen closed is fixed, and the times may move (work package 56, acceptance) |
+| Data | 18 events of the owner's home, exported by the owner in his own session and handed over as readings by seconds from each event's start, without a date or a time of day. Of them, the room sensors' temperature and humidity are in the repository as test data since work package 56, by seconds from each event's start only; the outdoor and hallway readings are not |
+| State | The analysis behind the plan of 16 December 2026, revised after the plan's review on the same day. The build (work package 56) repeats it with its own module, `custom_components/cave_heating/window_guess.py`, on the recorded readings, which it adds as test data (`tests/cave_heating/fixtures/window_guess/events.json`, `tests/cave_heating/test_window_guess_recordings.py`): every row below and every fall outside the events comes out the same, each time within 18 s of the table's, so no time of the table is moved (section "The build's run" below) |
 
 This document says what the recordings show, which rule and defaults the plan takes from them, how much room the
 defaults leave, and what no defaults can do. Every number below is derived from the recordings: falls and gaps in
@@ -168,6 +168,16 @@ With 6 minutes e10's end comes 2550 s after its closing, and with 7 minutes or m
 
 `guess_recover` between 0.2 and 0.5 K gives the same openings; 0.1 K ends e07 and e12 early and begins them again (two
 notifications for one window); 0.7 K sees e09's closing 1680 s late and e10's not at all within its recording.
+
+## The build's run
+
+The module evaluates the median at each state of either sensor and once a minute, as the controller does (W14),
+where this analysis evaluated it every 10 seconds; the moment a level was held is the last evaluation at which
+the median had it (W14a). Run through it with the defaults, each event begins, is seen closed and notifies as the
+table above says, and so do the six falls outside the events (below). The times move by at most 18 s: e09 begins
+at 2028 s instead of 2010, e07's fall after the event at 16476 s instead of 16460, n02's fall before the eco
+change ends at −347 s instead of −360, and every other time by 11 s or less. The acceptance allows 60 s, so the
+table stands as it is.
 
 ## What no defaults can do
 

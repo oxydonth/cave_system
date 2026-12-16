@@ -152,6 +152,7 @@ from .summer import (
     SummerMode,
     forecast_means,
 )
+from .window_guess import WindowGuess, guessed
 from .window_reminder import Conditions, Message, WindowReminder
 from .window_reminder import sources as reminder_sources
 
@@ -554,6 +555,9 @@ class HeatingRuntime:
         self._reminder_stored: Mapping[str, Any] | None = (
             stored_reminder if isinstance(stored_reminder, Mapping) else None
         )
+        # Its guess from the room sensor (W13 to W20), only with ``guess: true``; nothing of it is
+        # in the state file (W20).
+        self.window_guess: WindowGuess | None = None
         # Concept section 5.11: holiday mode. What the state file holds of it is kept as stored
         # until a valid file says whether it is wanted (H8).
         self.holiday: Holiday | None = None
@@ -888,6 +892,7 @@ class HeatingRuntime:
             self._read_all(now)
             if self._started:
                 self._read_reminder(now, at_start=False)
+                self._read_guess(now)
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
@@ -1048,6 +1053,7 @@ class HeatingRuntime:
         Without ``window_reminder`` every opening is forgotten and every notification it showed
         removed. The first time, what the state file kept before a restart is continued.
         """
+        self._configure_guess(config)
         reminder = self.window_reminder
         if config.window_reminder is None:
             if reminder is not None:
@@ -1073,6 +1079,28 @@ class HeatingRuntime:
                 "the window-open reminder", new, lambda kept: kept.restore(stored, now)
             )
         )
+
+    def _configure_guess(self, config: HeatingConfig) -> None:
+        """The guess from the room sensor (concept section 5.10, W13 and W20), kept across a reload
+        for the rooms still guessed for with the same sensors. Without a room to guess for, as
+        without ``guess: true`` or the block, it does not exist, and every guessed opening's
+        notification is removed."""
+        wanted = config.window_reminder
+        rooms = guessed(wanted, config.rooms, config.watched_rooms) if wanted is not None else ()
+        guess = self.window_guess
+        if wanted is None or not rooms:
+            if guess is not None:
+                for message in guess.close():
+                    self._send_reminder(message)
+            self.window_guess = None
+            return
+        stale = config.timing.sensor_stale
+        if guess is None:
+            self.window_guess = WindowGuess(wanted, rooms, stale)
+            return
+        guess.configure(wanted, rooms, stale)
+        for message in guess.drain():
+            self._send_reminder(message)
 
     def _configure_holiday(self, config: HeatingConfig, now: datetime) -> None:
         """Holiday mode (concept section 5.11, H8), kept across a reload.
@@ -1308,6 +1336,7 @@ class HeatingRuntime:
         self._read_all(now)
         if self._started:
             self._read_reminder(now, at_start=True)
+            self._read_guess(now)
             self._start_mould(now)
         for room in self.rooms.values():
             self._write_all_settings(room, now)
@@ -1346,6 +1375,7 @@ class HeatingRuntime:
         now = dt_util.utcnow()
         self._read_all(now)
         self._read_reminder(now, at_start=True)
+        self._read_guess(now)
         self._start_mould(now)
         self._evaluate()
 
@@ -1469,6 +1499,9 @@ class HeatingRuntime:
             for source in self.window_reminder.rooms.values():
                 for entity_id in (*source.contacts, *source.detection):
                     add(entity_id, self._reminder_role(entity_id))
+        guess_sensors = self.window_guess.entities() if self.window_guess is not None else set()
+        for entity_id in sorted(guess_sensors):
+            add(entity_id, self._guess_role(entity_id))
         if self.config.holiday is not None and self.config.holiday.calendar is not None:
             add(self.config.holiday.calendar, self._calendar_role)
         if self._roles:
@@ -1492,6 +1525,8 @@ class HeatingRuntime:
             }
         # A watched room's sensors, judged as a room sensor is (M2).
         sensors |= self._watched_sensors()
+        # The guessed rooms' sensors, judged as a room sensor is (W17).
+        sensors |= guess_sensors
         self._sensor_devices = {
             sensor: {entry.entity_id for entry in self._device_entries(sensor)}
             for sensor in sensors
@@ -1680,6 +1715,30 @@ class HeatingRuntime:
             )
         if at_start:
             reminder.started(now)
+
+    def _guess_role(self, entity_id: str) -> Callable[[State | None, datetime], None]:
+        """A sensor of a room the guess reads (section 5.10, W14): each state with the time Home
+        Assistant stamped it. Nothing is told before Home Assistant has finished starting; the
+        readings then begin at the start (W20)."""
+
+        def role(state: State | None, now: datetime) -> None:
+            guess = self.window_guess
+            if guess is None or not self._started:
+                return
+            stamp = state.last_changed if state is not None else now
+            guess.observe(entity_id, state.state if state is not None else None, stamp)
+
+        return role
+
+    def _read_guess(self, now: datetime) -> None:
+        """Tell the guess every sensor as it is now, at the start or after a reload: a room
+        guessed for anew begins its readings now (W14a); for a room kept, its readings go on."""
+        guess = self.window_guess
+        if guess is None:
+            return
+        for entity_id in sorted(guess.entities()):
+            state = self.hass.states.get(entity_id)
+            guess.observe(entity_id, state.state if state is not None else None, now, heard=False)
 
     def _schedule_role(self, room: RoomRuntime) -> Callable[[State | None, datetime], None]:
         def role(state: State | None, _now: datetime) -> None:
@@ -2024,6 +2083,10 @@ class HeatingRuntime:
             self._step_reminder(now, away)
         except Exception:  # the reminder must not stop the heating
             _LOGGER.exception("The window-open reminder failed")
+        try:
+            self._step_guess(now)
+        except Exception:  # the guess must not stop the heating or the reminder
+            _LOGGER.exception("The window guess failed")
         try:
             self._step_mould(now)
         except Exception:  # the mould guard must not stop the heating
@@ -2533,15 +2596,39 @@ class HeatingRuntime:
         conditions = Conditions(
             outdoor=self.outdoor,
             summer_off=self.home_mode is HomeMode.OFF,
-            rooms_off=frozenset(
-                room_id for room_id, room in self.rooms.items() if room.state.mode is RoomMode.OFF
-            ),
+            rooms_off=self._rooms_off(),
             away=away,
             readings={
                 room_id: self._sensor_value(room, now) for room_id, room in self.rooms.items()
             },
         )
         for message in reminder.step(now, conditions):
+            self._send_reminder(message)
+
+    def _rooms_off(self) -> frozenset[str]:
+        """The rooms of ``heating.yaml`` switched ``off`` (W5)."""
+        return frozenset(
+            room_id for room_id, room in self.rooms.items() if room.state.mode is RoomMode.OFF
+        )
+
+    def _step_guess(self, now: datetime) -> None:
+        """Evaluate the guess (W14a to W17) and send or remove its notifications (W16), with the
+        checks of W5 as a reminder's; nothing before Home Assistant has finished starting. It
+        never sends a command and starts no window pause (W19)."""
+        guess, reminder = self.window_guess, self.window_reminder
+        if guess is None or reminder is None or not self._started:
+            return
+        conditions = Conditions(
+            outdoor=self.outdoor,
+            summer_off=self.home_mode is HomeMode.OFF,
+            rooms_off=self._rooms_off(),
+        )
+        heard = {
+            sensor: moment
+            for sensor in guess.entities()
+            if (moment := self._sensor_last_report(sensor)) is not None
+        }
+        for message in guess.step(now, conditions, switch_on=reminder.switch_on, heard=heard):
             self._send_reminder(message)
 
     def _send_reminder(self, message: Message) -> None:
@@ -3221,6 +3308,7 @@ class HeatingRuntime:
             ("the insights", partial(self._insights_deadlines, now)),
             ("the pre-heat", partial(self._preheat_deadlines, now)),
             ("the window-open reminder", partial(self._reminder_deadlines, now)),
+            ("the window guess", partial(self._guess_deadlines, now)),
             ("the holiday mode", partial(self._holiday_deadlines, now)),
             ("the mould guard", partial(self._mould_deadlines, now)),
             ("the outdoor temperature", self._outdoor_deadlines),
@@ -3262,6 +3350,10 @@ class HeatingRuntime:
     def _reminder_deadlines(self, now: datetime) -> list[datetime | None]:
         reminder = self.window_reminder if self._started else None
         return [] if reminder is None else [reminder.next_deadline(now)]
+
+    def _guess_deadlines(self, now: datetime) -> list[datetime | None]:
+        guess = self.window_guess if self._started else None
+        return [] if guess is None else [guess.next_deadline(now)]
 
     def _outdoor_deadlines(self) -> list[datetime]:
         if self.days is None or not self._started:

@@ -136,7 +136,12 @@ timing: {}                      # optional; see below
 | `window_reminder.detection` | `false` | `true`: a room without `windows` is reminded, once, from its `window_detection`. |
 | `window_reminder.on_leaving` | `true` | One message when the home becomes away while a window is open. |
 | `window_reminder.other_rooms` | none | Rooms without a thermostat that get reminders and nothing else, each with `id` (as a room's, distinct from every room's and from each other's), `name` (for the messages) and `windows` (one entity or a list of `binary_sensor` or `input_boolean` entities named nowhere else in the file). |
-| `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder. |
+| `window_reminder.guess` | `false` | `true`: a room with a `temperature_sensor` and a `humidity_sensor` and no contact, a heated or a watched one, gets one notification when its air becomes drier as with a window open, removed when it turns up again ("The window guessed from the room sensor" below). |
+| `window_reminder.guess_fall` | 1.1 | Only with `guess: true`: how far, in K, the room's dew point must fall below its highest within `guess_within` before an opening is guessed; 0.3 to 5.0. |
+| `window_reminder.guess_within` | `"01:30:00"` | Only with `guess: true`: how far back the highest dew point is looked for; 10 minutes to 4 hours. |
+| `window_reminder.guess_recover` | 0.3 | Only with `guess: true`: how far, in K, the dew point must rise above its lowest since the guess began before the window counts as closed; 0.1 to 3.0. |
+| `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder and the guess. |
+| `watched_rooms[].window_reminder` | `true` | Only with the block. `false` leaves the watched room out of the guess, as a room without a window, such as a hallway. |
 | `holiday` | none | Holiday mode (below): a holiday set on the dashboard or in a calendar holds every room low, and warms every room high before its end. Without it none of its entities exists, and every room does what it did before. `{}` takes every default. Its keys: |
 | `holiday.calendar` | none | A `calendar` entity whose events are holidays. Needs `title`. |
 | `holiday.title` | none | Required with `calendar`, not allowed without it: a text an event's title must contain, case ignored, to be a holiday, so that not every event of the calendar is one. |
@@ -234,7 +239,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_<room>_window_open_time` | Only while `insights` is configured and the room has `windows` or `window_detection`. Today's hours with a window open, as above; attribute `sources` (the entities counted) instead of `basis`. Named "Windows open today" ("Fenster offen heute"). |
 | `switch.cave_preheat` | Only while `preheat` is configured. On: a room that has learnt is warmed before its comfort period. Off: the rooms go on learning and their pre-heat sensors show when it would have started, and nothing starts early. Kept across restarts; off the first time it appears. Named "Pre-heat" ("Vorheizen"). |
 | `sensor.cave_<room>_preheat` | Only while `preheat` is configured, for a room that takes part. `learning`, `doubtful`, `waiting`, `planned`, `preheating` or `off`, with the attributes listed below under "The learning pre-heat". Named "Pre-heat" ("Vorheizen"). |
-| `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder and no leaving message. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
+| `switch.cave_window_reminder` | Only while `window_reminder` is configured. Off: no reminder, no leaving message and no guess's notification. On when it first appears; kept across restarts. Attribute `rooms`: the ids of the rooms of `heating.yaml` the reminder covers (not those of `other_rooms`), which the notification package's "Window left open" leaves out while the switch is on or off. Named "Window reminder" ("Fenster-Erinnerung"). |
 | `switch.cave_holiday` | Only while `holiday` is configured, as the eight below. On: the holiday set by the two dates below acts. Off the first time it appears; it turns itself off when its holiday is over. Switching it on is refused without both dates, with the end not after the start, or with an end already past. Named "Holiday" ("Urlaub"). |
 | `datetime.cave_holiday_start`, `datetime.cave_holiday_end` | The dashboard's holiday, in local time; unknown until set. While `switch.cave_holiday` is on, a date that puts the end before the start is refused. Named "Holiday start" and "Holiday end" ("Urlaubsbeginn", "Urlaubsende"). |
 | `number.cave_holiday_temperature` | Every room's target during a holiday, within what every room's thermostats accept; 8 °C at first. Named "Holiday temperature" ("Urlaubstemperatur"). |
@@ -670,6 +675,8 @@ Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
   either is logged as a warning.
 - **It changes nothing** (W11): no command to a thermostat, no change of a room, mode or
   schedule.
+- **The guess from the room sensor** (W13 to W20, below): with `guess: true`, a room with both
+  sensors and no contact gets one notification when its air becomes drier as with a window open.
 - **Buttons on the phone** (W12): when `input_text.cave_notify_service` names the Home Assistant
   phone app's notify action, each reminder from contacts carries "Remind me in 15 min" and "Stop
   reminding", the last one of an opening only "Remind me in 15 min". The first makes the next
@@ -714,6 +721,72 @@ app; for one room, `window_reminder: false` in its entry, or its entry removed f
 room is off waits: when the room is switched on again and the window is still open, it goes out at
 once. Removing the block removes the switch and every reminder's notification, and brings back
 "Window left open" as it was.
+
+### The window guessed from the room sensor
+
+Work package 56 (concept section 5.10, W13 to W20). In the cold half of the year the outdoor air
+holds less water than a heated room's, so an open window lowers the room's dew point whatever the
+radiator does to the temperature, and once the window is closed the room's own moisture lifts it
+again. With `guess: true` a room without a contact is guessed for from its room sensor's
+temperature and humidity. The first stage only tells: one notification, removed when the guess
+sees the window closed. Its defaults are set from the owner's 18 recorded airings
+(`docs/reviews/window-guess-recordings.md`).
+
+- **Which rooms** (W13): with `guess: true`, a room's sources are its contacts, else its room
+  sensor's guess, else, with `detection: true`, its thermostat's detection. A room of `rooms` or
+  of `watched_rooms` with both a `temperature_sensor` and a `humidity_sensor` and no contact is
+  guessed for, unless its entry says `window_reminder: false`. A contact always wins: a room with
+  one under its `windows`, or a watched room with an entry of `other_rooms` of its id, is never
+  guessed for, also while the contact is unavailable.
+- **The dew point and its median** (W14): each change of either sensor gives the room's dew point
+  with the mould guard's formula, held until the next change; a reading not known (unavailable,
+  unknown or out of range) for less than 10 minutes is held through. The median over the last
+  5 minutes weighs each dew point by how long it was held, so a burst of a minute (a person at the
+  sensor, steam through a door) does not count. It is evaluated at each change and once a minute.
+- **An opening** (W14a) begins when the median is `guess_fall` (1.1 K) or more below its highest
+  within `guess_within` (90 minutes). After a guessed closing only the level begins anew; at a
+  start of Home Assistant, at a reload that gives the room the guess or other sensors, and after
+  a break, the readings begin anew too, and no opening begins in their first 5 minutes.
+- **Closed** (W15): when the median has risen `guess_recover` (0.3 K) above its lowest since the
+  opening began.
+- **One notification** (W16), at once when the opening is guessed, with the title "Window may be
+  open" and the room's id `cave_heating_window_<room id>`; removed from the UI when the opening
+  ends, nothing pushed. Not while W5 holds reminders back (the switch off, the home mode `off`, the
+  room switched `off`, or `colder_than` or warmer outside), and then not later either; no room
+  gets a second within 30 minutes of its last. No reminders of W3, no buttons, no line in the
+  leaving message (W18), and a guessed room is not in the switch's attribute `rooms`.
+- **Not known** (W17): a reading not known for 10 minutes or more is a break: no opening begins,
+  one goes on through it, and the readings begin anew when it ends. A sensor whose device was last
+  heard from `sensor_stale` (3 hours) ago drops the opening and removes its notification, without
+  a message.
+- **It changes nothing** (W19): no window pause, no command, and nothing counted by the insights,
+  the pre-heat or "Window left open".
+- **Restarts and reloads** (W20): nothing of the guess is kept; a restart begins with no
+  readings and no opening, and its notification is not shown again. A reload keeps a room's
+  readings and opening while it is still guessed for with the same two sensors.
+
+The notification, with ", and it is 3 °C outside" left out while there is no outdoor
+temperature; the fall is to a tenth, and the minutes are from the last moment the median had the
+level it fell from:
+
+| When | Text |
+|---|---|
+| A guessed opening | `Bad: the air in the room has become drier, its dew point 1.2 K lower than 52 minutes ago, as when a window is open, and it is 3 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.` |
+
+**What the guess cannot know** (concept section 5.10). A short airing with people in the room or
+the radiator heating against it may barely move the dew point: two recorded wide-open airings of
+6 and 8 minutes and a tilt closed after 25 minutes began none. A door to a cold room or a
+stairwell dries a room as a window does and is guessed as one, which is why the text asks, and
+why a room without a window, such as a hallway, is left out with `window_reminder: false`. A
+shower's moisture leaving through an open door may be guessed as a window. Mild, damp weather
+barely lowers the dew point, and from `colder_than` on nothing is sent anyway. A person who comes
+in while a guessed window is open can end the guess early. A restart forgets the guess, and a
+room without a humidity sensor has none.
+
+**Switching it off.** `guess: false` (the default), or the key removed, turns the guess off and
+removes every guessed opening's notification on the reload; `window_reminder: false` in a room's
+or watched room's entry leaves that room out; `switch.cave_window_reminder` off sends nothing, as
+for the reminders.
 
 **What the detection can and cannot know.** A FRITZ! thermostat's "Open window detected" starts
 when the thermostat measures a fast fall in temperature, and ends when the window mode's time set
@@ -875,8 +948,8 @@ watched_rooms:
 
 Such a room is watched and never heated. It has no `climate.cave_<room>`, no reason, problem or
 window sensor, no schedule and no target, and the home mode, away, the holiday, the summer mode,
-the pre-heat, the insights, the window-open reminder, the thermostats' limits and the costs do not
-know it. It gets:
+the pre-heat, the insights, the window-open reminder (but for its guess, below), the thermostats'
+limits and the costs do not know it. It gets:
 
 - `sensor.cave_watched_rooms` (above), which lists it for the notification package. "High
   humidity" reads its `humidity_sensor` itself, with the same limits as a heated room's, the same
@@ -884,6 +957,9 @@ know it. It gets:
 - With `mould`: its `sensor.cave_<room>_mould_risk` and the guard's notifications, without the
   protection (above). The sensor belongs to a device of the room, model "Room without a
   thermostat", in the area named like the room.
+- With `window_reminder: {guess: true}` and a `humidity_sensor`: the guess's notification when
+  its air becomes drier as with a window open ("The window guessed from the room sensor" above),
+  unless its entry says `window_reminder: false`, as a hallway's should.
 - A read-only line in the dashboard's rooms view after the heated rooms: its temperature sensor
   named like the room, with its humidity sensor beside it; above, in "At a glance", its
   temperature sensor after the heated rooms' temperatures. Its sensor's battery and availability

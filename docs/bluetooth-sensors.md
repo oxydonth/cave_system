@@ -503,6 +503,32 @@ the illuminance, the battery in percent and its button, as BTHome [SHELLY-DW].
 open, and what the rotation reads for each is not confirmed (point 8.7). Disable the rotation and
 illuminance entities (their settings, **Enabled** off) if you do not need them.
 
+### A room sensor instead of a contact: the guess
+
+A room sensor with humidity can stand in for a contact for a window **left open**: with
+`guess: true` in `window_reminder:` (concept section 5.10, W13 to W20;
+[cave_heating's README](../custom_components/cave_heating/README.md#the-window-guessed-from-the-room-sensor)),
+a room with a `temperature_sensor` and a `humidity_sensor` and no contact, a heated room or one of
+`watched_rooms`, gets one notification, "Window may be open", when its dew point falls as it does
+with a window open in the cold half of the year, removed when it turns up again. A sensor costs
+about half of a contact and already gives the room its temperature, its humidity and the mould
+guard. In the owner's 18 recorded airings every window left open 50 minutes or more was guessed
+([the review of the recordings](reviews/window-guess-recordings.md)).
+
+A contact is still the better choice:
+
+- **For short airings.** Two wide-open airings of 6 and 8 minutes and a window tilted for 25
+  minutes began no guess: a person in the room, or the radiator heating against the window, kept
+  the dew point up. A contact sees every opening, and its reminders repeat (W3).
+- **Beside a door to a cold room or a stairwell**, which dries a room as a window does: the guess
+  takes it for a window. So does a shower's moisture leaving through an open door.
+- **For a room without a window**, such as a hallway, whose air follows the rest of the flat:
+  leave it out with `window_reminder: false` in its entry.
+- **In mild, damp weather**, when the outdoor air holds nearly as much water as the room's; from
+  `colder_than` (15 °C) on nothing is sent anyway.
+
+A room with a contact is never guessed for: the contact wins, also while it is unavailable.
+
 ## The lamps' remote: the Shelly BLU RC Button 4 ZB
 
 The lamps ([lamps.md](lamps.md)) can also be switched with a four-button remote, the Shelly BLU
@@ -673,6 +699,9 @@ mapped buttons do to the lamps ([devices.md](devices.md#shelly-blu-rc-button-4-z
 
 The window reminder is tested with a stand-in for the window contact, a binary sensor of the class
 `window` that the tests set to `on`, `off` and unavailable (`tests/fritz_home/test_window_reminder.py`).
+The guess is tested with stand-ins for a room sensor's temperature and humidity
+(`tests/fritz_home/test_window_guess.py`) and with the owner's recorded airings
+(`tests/cave_heating/test_window_guess_recordings.py`).
 
 Not tested, because no runner has Bluetooth: an adapter, BlueZ scanning, Home Assistant receiving a
 sensor, a contact or the real remote from the air, the firmware, Shelly's app, the flasher, the FRITZ!Box offset and the Wi-Fi. They are section 8 of the

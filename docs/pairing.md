@@ -647,6 +647,20 @@ room gets no reminder unless the block has `detection: true`: then the thermosta
 after the detection began, which asks whether the window is still open, because the detection
 cannot tell. Run `./cave apply` after the change, as always.
 
+**Without a contact, from the room sensor.** With `guess: true` in the block
+(`window_reminder: {guess: true}`; concept section 5.10, W13 to W20), a room with a
+`temperature_sensor` and a `humidity_sensor` and no contact, such as a room with a FRITZ!Smart
+Control 440 (above) or a Bluetooth sensor
+([the guess](bluetooth-sensors.md#a-room-sensor-instead-of-a-contact-the-guess)), and a room of
+`watched_rooms` with both sensors, gets one notification, "Window may be open", when its air
+becomes drier as it does with a window open, removed when the window is seen closed. It comes
+before the thermostat's detection: such a room gets no detection reminder. It is a guess, made for
+windows left open: short airings may begin none, and a door to a cold room is guessed as a window.
+A contact is the better choice where these matter, and a room with one is never guessed for. A
+room without a window, such as a hallway under `watched_rooms`, is left out with
+`window_reminder: false` in its entry. The guess sends nothing to the thermostat and starts no
+window pause: the thermostat's own detection still closes its valve on a fast fall.
+
 ### The `settings` entries, per model
 
 The controller sets these on the thermostat, so that the thermostat obeys the room's one brain

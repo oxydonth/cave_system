@@ -924,6 +924,28 @@ thermostat that reads up to 2 K above the room; how a real one answers is what t
   a degree for hours, or targets sent more often than the rule allows, is a defect to report with
   the diagnostics download of `cave_heating`.
 
+### 8.9 The window guessed from the room sensor
+
+For the first weeks with `guess: true` in `window_reminder:` (concept section 5.10, W13 to W20,
+[bluetooth-sensors.md](bluetooth-sensors.md#a-room-sensor-instead-of-a-contact-the-guess)). The
+tests run the guess on the 18 recorded airings of the plan; how often it is right in the home
+over weeks is what this point finds out, so that you can decide whether a later stage gives a
+guessed opening the reminders of a contact (W3), and whether a hold-off after a shower is worth a
+rule.
+
+- [ ] **Each notification against what was open.** For every "Window may be open" on the phone,
+  note the room, the time it came and when it was removed from the bell, and what was open: a
+  window (tilted or wide), a door to a cold room, nothing after a shower with the door open, or
+  nothing you know of. Note too each window you left open for 50 minutes or more that brought no
+  notification, and each shower (window or door open).
+- Result: notifications ______ ; of them a window ______ , a door ______ , after a shower ______ ,
+  nothing known ______ ; windows left open 50 minutes or more without one ______ ; removed within
+  20 minutes of the closing: ___ of ___ .
+- **Do with it.** A guess that is mostly right is the case for a later stage with reminders. Many
+  notifications after showers are the numbers for a hold-off rule. A room that is guessed for
+  often with nothing open, such as one beside a stairwell, is left out with `window_reminder:
+  false` in its entry, or gets a contact.
+
 ## 9. Cooling
 
 For a home with the PortaSplit, from part 6 of [the cooling guide](cooling.md#6-do-the-checklist)
