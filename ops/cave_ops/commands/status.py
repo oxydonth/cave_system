@@ -154,8 +154,17 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if lamps is not None:
         _line(ctx, "lamps.yaml", lamps)
     _line(ctx, "Last backup", _last_backup(ctx))
-    _line(ctx, "OS updates", os_updates.describe(os_updates.look(ctx), ctx.wall()))
+    _line(ctx, "OS updates", _os_updates(ctx))
     return 0 if healthy else 1
+
+
+def _os_updates(ctx: Context) -> str:
+    """The line about the operating system's own updates; whatever goes wrong in looking is said
+    there and changes nothing else."""
+    try:
+        return os_updates.describe(os_updates.look(ctx), ctx.wall())
+    except Exception as error:  # a line of the status, never the status itself
+        return f"could not be looked at: {error!r}"
 
 
 def _button_lines(ctx: Context) -> None:

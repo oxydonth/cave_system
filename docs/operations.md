@@ -1604,6 +1604,12 @@ Docker Engine and which Debian's patterns leave alone. Its two `APT::Periodic` s
 Debian's `20auto-upgrades`, which apt reads before it. A run of the script puts the drop-in back as
 the release has it whenever it differs, in text, owner or mode.
 
+**On Raspberry Pi OS** the same patterns take Debian's packages and Docker's, but not those of
+Raspberry Pi's own repository (`archive.raspberrypi.com`, origin `Raspberry Pi Foundation`), where
+the Pi's kernel and firmware come from: those are not installed by themselves. Install them by hand
+now and then (`sudo apt update && sudo apt full-upgrade`, then `sudo reboot`), or add a pattern for
+that origin in a file of your own (below, "Changing it").
+
 **When it reboots.** Only when an installed update asks for it (`/var/run/reboot-required`, as a
 new kernel does), and then at the next 05:00, also while someone is logged in: after the nightly
 backup (02:30, up to ten minutes late) and `cave update` (03:30, up to fifteen minutes late, plus
@@ -1627,8 +1633,9 @@ and whether a reboot is pending, since when and for which packages. It alerts on
   ago (its time is when the last update that asks for a reboot was installed). The automatic
   reboot did not happen: was `Automatic-Reboot` switched off? `sudo reboot` when it suits. Once the
   machine has booted, `the pending reboot was made` follows.
-* `OS updates are not switched on`: `unattended-upgrades` is not installed, or
-  `APT::Periodic::Update-Package-Lists` or `APT::Periodic::Unattended-Upgrade` is unset or `0`. A
+* `OS updates are not switched on`: `unattended-upgrades` is not installed (also when it was
+  removed but not purged), or `APT::Periodic::Update-Package-Lists` or
+  `APT::Periodic::Unattended-Upgrade` is unset or `0`, or `APT::Periodic::Enable` is `0`. A
   server provisioned before this release, or one whose owner installed Debian without it, gets this
   alert at the watch's first run with this release: run the provisioning again,
   `sudo /opt/cave/scripts/provision-host.sh`.

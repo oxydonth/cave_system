@@ -12,7 +12,8 @@ asked and nothing is alerted. What is read, all of it readable by the service us
 
 - ``/usr/bin/unattended-upgrade``: the package is installed;
 - ``apt-config shell`` for ``APT::Periodic::Update-Package-Lists`` and
-  ``APT::Periodic::Unattended-Upgrade``: unset or ``0`` is off;
+  ``APT::Periodic::Unattended-Upgrade``, unset or ``0`` is off, and ``APT::Periodic::Enable``,
+  ``0`` is off;
 - ``/var/lib/apt/periodic/upgrade-stamp``, whose time is when unattended-upgrade last finished a
   run without an error. Debian's ``apt.systemd.daily install``, which ``apt-daily-upgrade.service``
   runs every morning, touches it only then, at most once a calendar day. The service's own result
@@ -55,6 +56,10 @@ SETTINGS = (
     ("LISTS", "APT::Periodic::Update-Package-Lists"),
     ("UPGRADE", "APT::Periodic::Unattended-Upgrade"),
 )
+"""The two switches that must be on: unset or ``0`` is off."""
+MASTER = ("ENABLE", "APT::Periodic::Enable")
+"""The switch above them, with which ``apt.systemd.daily`` ends at once: only ``0`` is off, unset
+is on."""
 PROVISION = "sudo /opt/cave/scripts/provision-host.sh"
 APT_CONFIG_TIMEOUT = 30.0
 SHOWN_PACKAGES = 8
@@ -103,10 +108,10 @@ def applies(host: Path) -> bool:
 
 
 def _settings(ctx: Context) -> tuple[str | None, bool, str | None]:
-    """Whether the two settings switch it on: (why not, whether apt-config answered, what went
+    """Whether the settings switch it on: (why not, whether apt-config answered, what went
     wrong)."""
     args = ["apt-config", "shell"]
-    for variable, name in SETTINGS:
+    for variable, name in (MASTER, *SETTINGS):
         args += [variable, name]
     result = ctx.runner.run(args, timeout=APT_CONFIG_TIMEOUT)
     if not result.ok:
@@ -120,6 +125,8 @@ def _settings(ctx: Context) -> tuple[str | None, bool, str | None]:
                 values[variable] = value
     except ValueError:
         return None, False, "apt-config's answer could not be read"
+    if values.get(MASTER[0], "").strip() == "0":
+        return f"{MASTER[1]} is 0", True, None
     for variable, name in SETTINGS:
         if values.get(variable, "").strip() in ("", "0"):
             return f"{name} is not switched on", True, None

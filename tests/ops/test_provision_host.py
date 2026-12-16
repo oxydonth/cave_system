@@ -418,8 +418,11 @@ class Updates:
         state, record = self.state, self.record
         stubs = {
             "apt-get": f'echo "apt-get $*" >> "{record}"\n'
-            f'[ "$1" = install ] && : > "{state}/installed"\nexit 0\n',
-            "dpkg": f'[ -e "{state}/installed" ]\n',
+            f'[ "$1" = install ] && echo "install ok installed" > "{state}/status"\nexit 0\n',
+            # dpkg-query -W -f='${Status}' PACKAGE, as dpkg's: the status, or failure when dpkg
+            # has never heard of the package.
+            "dpkg-query": f'[ -e "{state}/status" ] || exit 1\n'
+            f'printf %s "$(cat "{state}/status")"\n',
             # install -o OWNER -g GROUP -m MODE SOURCE TARGET, without the owner (not root here).
             "install": f'echo "install $*" >> "{record}"\ncp "$7" "$8" && chmod "$6" "$8"\n',
             "systemctl": 'case "$1" in\n'
@@ -473,6 +476,19 @@ class Updates:
 @pytest.fixture
 def updates(tmp_path, repo_root):
     return Updates(tmp_path, repo_root)
+
+
+def test_a_package_removed_but_not_purged_is_installed_again(updates):
+    """`apt remove` leaves dpkg's record ("deinstall ok config-files"), which `dpkg -s` takes for
+    installed: the watch's alert says to run the provisioning, and that run has to install it."""
+    updates.run()
+    (updates.state / "status").write_text("deinstall ok config-files")
+
+    output, calls = updates.run()
+
+    assert calls == ["apt-get update", "apt-get install -y unattended-upgrades"]
+    assert "  unattended-upgrades: installed" not in output
+    assert (updates.state / "status").read_text().strip() == "install ok installed"
 
 
 def test_it_installs_unattended_upgrades_writes_its_drop_in_and_enables_the_timers(updates):

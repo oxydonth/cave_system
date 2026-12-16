@@ -228,6 +228,22 @@ def test_a_newer_update_asking_again_is_no_reboot(server, receiver, watch, host)
     assert os_alerts(receiver) == ["a reboot is pending for 3 days"]
 
 
+def test_without_a_boot_time_the_alert_stays_until_the_file_is_gone(server, receiver, watch, host):
+    """``/proc/stat`` gives no boot time: the alert is neither cleared while the file is there
+    (which would alternate alert and all-clear every run) nor kept once it is gone."""
+    host.debian()
+    host.file("proc/stat", "cpu  1 2 3 4\n")
+    host.reboot_required(0.0)
+
+    hourly(watch, 0, 5 * DAY, running=host)
+    assert os_alerts(receiver) == ["a reboot is pending for 3 days"]
+
+    (host.root / os_updates.REBOOT).unlink()
+    hourly(watch, 5 * DAY + HOUR, 6 * DAY, running=host)
+
+    assert os_alerts(receiver) == ["a reboot is pending for 3 days", "the pending reboot was made"]
+
+
 def test_after_a_reboot_a_reboot_pending_anew_is_alerted_anew(server, receiver, watch, host):
     host.debian()
     host.reboot_required(0.0)
@@ -349,6 +365,25 @@ def test_not_installed_is_alerted_at_once_and_once(server, receiver, watch, host
     assert os_alerts(receiver) == ["OS updates are not switched on", "OS updates run again"]
 
 
+def test_no_all_clear_while_apt_config_does_not_answer(server, receiver, watch, host, fake_runner):
+    """A run finished after the alert, but whether the updates are still switched on is not known:
+    the all-clear waits until apt-config answers."""
+    host.debian()
+    host.ran(0.0)
+    hourly(watch, 0, 3 * DAY + HOUR)
+    assert os_alerts(receiver) == ["no OS updates for 3 days"]
+
+    fake_runner.on(["apt-config"], rc=100, err="E: Opening /etc/apt/apt.conf.d/99x: denied\n")
+    host.ran(3 * 86400.0 + 2 * 3600.0)
+    hourly(watch, 3 * DAY + 3 * HOUR, 3 * DAY + 6 * HOUR)
+    assert os_alerts(receiver) == ["no OS updates for 3 days"]
+
+    fake_runner.on(["apt-config"], out=ON)
+    watch(3 * DAY + 7 * HOUR)
+
+    assert os_alerts(receiver) == ["no OS updates for 3 days", "OS updates run again"]
+
+
 @pytest.mark.parametrize(
     ("settings", "named"),
     [
@@ -368,7 +403,11 @@ def test_a_switch_that_is_off_is_alerted(server, receiver, watch, host, settings
     assert f"{named} is not switched on" in receiver.received[0].body
 
 
-def test_apt_config_asked_with_both_switches(server, receiver, watch, host, fake_runner):
+def test_apt_config_asked_with_its_switches_and_a_time_limit(
+    server, receiver, watch, host, fake_runner
+):
+    """``Enable`` unset is on, as for apt.systemd.daily; a hung apt-config cannot hold the watch
+    up beyond its limit."""
     host.debian(settings="LISTS='always'\nUPGRADE='1d'\n")
     host.ran(-3600.0)
 
@@ -379,11 +418,26 @@ def test_apt_config_asked_with_both_switches(server, receiver, watch, host, fake
     assert call.args == (
         "apt-config",
         "shell",
+        "ENABLE",
+        "APT::Periodic::Enable",
         "LISTS",
         "APT::Periodic::Update-Package-Lists",
         "UPGRADE",
         "APT::Periodic::Unattended-Upgrade",
     )
+    assert call.timeout == os_updates.APT_CONFIG_TIMEOUT == 30.0
+
+
+def test_periodic_switched_off_as_a_whole_is_alerted(server, receiver, watch, host):
+    """``APT::Periodic::Enable "0"`` makes apt.systemd.daily end at once, whatever the others
+    say."""
+    host.debian(settings="ENABLE='0'\nLISTS='1'\nUPGRADE='1'\n")
+    host.ran(-3600.0)
+
+    watch(0)
+
+    assert os_alerts(receiver) == ["OS updates are not switched on"]
+    assert "APT::Periodic::Enable is 0" in receiver.received[0].body
 
 
 # ---------------------------------------------------------------------- what cannot be read
@@ -454,6 +508,29 @@ def test_a_failure_in_looking_does_not_stop_the_watch(
     assert headlines(receiver) == ["the stack is stopped"]
 
 
+def test_a_failure_after_looking_does_not_stop_the_watch_or_the_status(
+    server, receiver, watch, host, monkeypatch, run_cave
+):
+    """The guard covers the whole check, not only the reading: here deciding what is due fails,
+    and in the status the line itself."""
+    host.debian()
+
+    def fail(*args, **kwargs):
+        raise OverflowError("timestamp out of range")
+
+    monkeypatch.setattr(os_updates, "stuck", fail)
+    monkeypatch.setattr(os_updates, "describe", fail)
+    server.stack.running = None
+
+    results = [watch(minute) for minute in range(0, 16, 5)]
+
+    assert "could not be looked at: OverflowError" in results[0].err
+    assert headlines(receiver) == ["the stack is stopped"]
+    result = run_cave("status")
+    assert "OS updates:   could not be looked at: OverflowError" in result.out
+    assert "Last backup:" in result.out
+
+
 # ------------------------------------------------------------------ a memory that is not written
 def test_while_the_memory_cannot_be_written_a_due_alert_repeats_and_nothing_clears(
     server, receiver, watch, host, ctx
@@ -471,6 +548,37 @@ def test_while_the_memory_cannot_be_written_a_due_alert_repeats_and_nothing_clea
 
     assert os_alerts(receiver) == ["a reboot is pending for 3 days"] * 2
     assert "this repeats every five minutes" in receiver.received[-1].body
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into any directory")
+def test_while_the_memory_cannot_be_written_no_all_clear_goes_out(
+    server, receiver, watch, host, ctx
+):
+    """Both alerts open, then the memory can be read but not written (its directory read-only)
+    and both conditions end: no all-clear while it lasts (it would go out every five minutes);
+    once it can be written again, one each."""
+    host.debian()
+    host.reboot_required(0.0)
+    hourly(watch, 0, 3 * DAY + HOUR)
+    assert os_alerts(receiver) == ["a reboot is pending for 3 days", "no OS updates for 3 days"]
+    directory = ctx.paths.watch_record.parent
+    host.rebooted(3 * 86400.0 + 2 * 3600.0)
+    host.ran(3 * 86400.0 + 3 * 3600.0)
+    directory.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        for minute in range(3 * DAY + 4 * HOUR, 3 * DAY + 5 * HOUR, 5):
+            watch(minute, code=1)
+    finally:
+        directory.chmod(stat.S_IRWXU)
+    assert os_alerts(receiver) == ["a reboot is pending for 3 days", "no OS updates for 3 days"]
+
+    watch(3 * DAY + 5 * HOUR)
+    watch(3 * DAY + 5 * HOUR + 5)
+
+    assert sorted(os_alerts(receiver)[2:]) == [
+        "OS updates run again",
+        "the pending reboot was made",
+    ]
 
 
 def test_while_the_memory_cannot_be_written_no_run_recorded_alerts_nothing(

@@ -343,12 +343,17 @@ def _watch_os_updates(
     """Alert once that a reboot has been pending for three days, and once that the operating
     system's updates are off or have not run for three days; and once each when that is over (see
     the module). Says one line about them where they are watched, nothing elsewhere. Whatever goes
-    wrong in looking is said and alerts nothing: the watch's other work goes on."""
+    wrong is said and alerts nothing more: the watch's other work goes on."""
     try:
-        found = os_updates.look(ctx)
+        _os_updates_run(ctx, memory, health, now, unwritable)
     except Exception as error:  # never at the expense of the stack's and the backups' watch
         ctx.warn(f"The operating system's updates could not be looked at: {error!r}.")
-        return
+
+
+def _os_updates_run(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    found = os_updates.look(ctx)
     if not found.applies:
         return
     ctx.say(f"OS updates: {os_updates.describe(found, now)}.")

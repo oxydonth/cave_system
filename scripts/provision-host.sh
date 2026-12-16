@@ -312,7 +312,9 @@ fi
 # Debian's two daily apt timers enabled, which run it.
 unattended_upgrades_step() {
   local target=$APT_CONF_DIR/$UNATTENDED_DROP_IN timer
-  if dpkg -s unattended-upgrades >/dev/null 2>&1; then
+  # dpkg-query's status, not `dpkg -s`: a package removed but not purged ("deinstall ok
+  # config-files") counts as missing, so that the run the watch's alert asks for installs it again.
+  if dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
     say "  unattended-upgrades: installed"
   else
     run apt-get update
