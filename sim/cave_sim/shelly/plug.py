@@ -180,7 +180,8 @@ class ShellyPlugM(ShellyRpcDevice):
         self._minute_timer.cancel()
 
     def _powered_again(self) -> None:
-        self._accounted = self._clock.now()
+        # Nothing was counted meanwhile: the relay is off until initial_state sets it, and the
+        # count is settled, from then on, before it goes on.
         self._schedule_minute()
 
     def stop(self) -> None:

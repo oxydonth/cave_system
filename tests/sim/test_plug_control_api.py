@@ -13,6 +13,7 @@ from cave_sim.home import HomeError, load_home, parse_home
 from cave_sim.mqtt import InMemoryBroker
 from cave_sim.runtime import SimulatedHome
 from cave_sim.testing import DEMO_HOME
+from tests.demo.compose_yaml import REPO, load_compose_sim
 from tests.sim.test_control_api import Api, api  # noqa: F401  (the fixture)
 
 LIVING = "/api/plugs/wohnzimmer_lampe"
@@ -230,6 +231,23 @@ def test_the_plugs_are_served_from_cave_sim_plug_port_on() -> None:
     assert plug_ports(config, 0) == []
     moved = Config.from_env({"CAVE_FRITZ_PASSWORD": "x", "CAVE_SIM_PLUG_PORT": "9000"})
     assert plug_ports(moved, 3) == [9000, 9001, 9002]
+
+
+def test_the_demo_homes_plug_ports_are_published_and_exposed() -> None:
+    """compose.sim.yaml publishes, and the image exposes, a port for each plug of the demo home,
+    the ones the simulator serves them on by default."""
+    config = Config.from_env({"CAVE_FRITZ_PASSWORD": "x"})
+    ports = plug_ports(config, len(load_home(DEMO_HOME).plugs))
+    assert ports == [8483, 8484]
+    published = load_compose_sim()["services"]["sim"]["ports"]
+    exposed = next(
+        line.split()[1:]
+        for line in (REPO / "sim" / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        if line.startswith("EXPOSE ")
+    )
+    for port in ports:
+        assert f"127.0.0.1:{port}:{port}" in published
+        assert str(port) in exposed
 
 
 def test_a_plug_port_beyond_the_last_is_refused() -> None:

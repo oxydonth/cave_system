@@ -263,6 +263,9 @@ async def test_without_power_the_button_does_nothing(rig: Rig) -> None:
     await rig.start()
     rig.plug.set_power(False)
     rig.plug.press_button()
+    assert not rig.plug.output
+    assert rig.plug.button_presses == 0
+    assert rig.plug.snapshot()["power"] == 0.0
     rig.plug.set_power(True)  # restore_last: off before, off after
     assert not rig.plug.output
 
