@@ -37,7 +37,7 @@ from custom_components.cave_heating.summer import DayMeans, SummerMode
 from custom_components.cave_heating.window_reminder import WindowReminder
 from tests.cave_heating.fakes import FakeHome, config, room
 from tests.refusals import refused
-from tests.stored_copies import copies, storage, store_file, without_copies
+from tests.stored_copies import copies, copies_written, storage, store_file, without_copies
 
 ISSUE: Final = "stored_state_unreadable"
 LIVING: Final = "climate.living_trv"
@@ -137,6 +137,7 @@ async def test_the_probes_state_files_start_the_heating_with_the_part_reported(
     await thermostats(home)
     original = store_file(hass.config.config_dir, hass_storage, stored, mode=0o640)
     entry = await home.start(every_feature())
+    await copies_written(hass)
     assert entry.state is ConfigEntryState.LOADED
     assert home.state("climate.cave_living_room").state == "heat"
     assert home.state("climate.cave_bedroom").state == "heat"
@@ -227,6 +228,7 @@ async def test_a_part_is_copied_as_read_at_the_start_though_a_write_overtakes_it
 
     monkeypatch.setattr(Insights, "restore", overtaken)
     await home.start(every_feature())
+    await copies_written(hass)
     assert reported(hass) == "- cave_heating.state: the insights (RuntimeError)"
     [kept] = copies(hass.config.config_dir, STORAGE_KEY)
     assert kept.read_bytes() == original
@@ -574,6 +576,7 @@ async def test_a_part_found_after_the_set_up_is_copied_from_the_file_as_it_is_th
     later = b'{"version": 1, "written": "later"}'
     (storage(hass.config.config_dir) / STORAGE_KEY).write_bytes(later)
     await home.reload(every_feature())
+    await copies_written(hass)
     assert reported(hass) == "- cave_heating.state: the insights (RuntimeError)"
     [kept] = copies(hass.config.config_dir, STORAGE_KEY)
     assert kept.read_bytes() == later

@@ -40,7 +40,7 @@ from tests.cave_cooling.fakes import (
     Cooling,
 )
 from tests.refusals import refused
-from tests.stored_copies import copies, store_file, without_copies
+from tests.stored_copies import copies, copies_written, store_file, without_copies
 
 ENTITIES = sorted([CLIMATE, REASON, PROBLEM, RESUME])
 
@@ -663,6 +663,7 @@ async def test_a_rooms_part_that_cannot_be_read_starts_that_room_anew(
     broken_rooms(monkeypatch)
     original = store_file(hass.config.config_dir, hass_storage, stored_target(22.0, broken=True))
     await cooling.async_start()
+    await copies_written(hass)
     assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
     assert hass.states.get(CLIMATE).attributes["temperature"] == 25.0  # type: ignore[union-attr]
     assert reported_parts(hass) == f"- {STORAGE_KEY}: room bedroom (RuntimeError)"
