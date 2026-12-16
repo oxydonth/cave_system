@@ -65,6 +65,10 @@ dev = [
     # (homeassistant/components/midea/manifest.json). The simulator tests drive it against the
     # simulated Midea PortaSplit, and the device tests set up the real Midea integration with it.
     "midea-local==15.5.0",
+    # The client library of Home Assistant's BTHome integration, pinned the same way
+    # (homeassistant/components/bthome/manifest.json). The device tests set up the real BTHome
+    # integration with it and hand it the simulated remote's advertisements (work package 65).
+    "bthome-ble==3.25.0",
     # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
     # library's extra does not pin, so they are pinned the same way
     # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)

@@ -60,6 +60,7 @@ HOMES = [
     "mould",
     "watched",
     "lamps",
+    "remote",
 ]
 REPO = Path(__file__).parents[2]
 

@@ -131,8 +131,8 @@ def test_an_empty_list_of_lamps_is_valid() -> None:
             id="unknown key of a lamp",
         ),
         pytest.param(
-            {"version": 1, "lamps": [], "remote": []},
-            'Field "remote": is not a known field; the known fields are: lamps, version.',
+            {"version": 1, "lamps": [], "lights": []},
+            'Field "lights": is not a known field; the known fields are: lamps, remote, version.',
             id="unknown key of the file",
         ),
         pytest.param(

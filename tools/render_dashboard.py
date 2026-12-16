@@ -32,9 +32,11 @@ of the last days with what is not known. While ``preheat`` is configured the hom
 ``switch.cave_preheat``, and each room that takes part in the pre-heat a line with
 ``sensor.cave_<room>_preheat`` under its reason (concept section 5.9). With ``--lamps`` the
 rooms view has a tile per lamp after the flat at a glance, and the page of the room a lamp names
-has its tile too (concept section 18.4); with ``--automations`` the generator also writes rule
-B3's automations from it into that directory, which only it writes (``write_automations``): the
-file ``lamps.yaml`` while a lamp is switched off when the home is away, and no file otherwise.
+has its tile too (concept section 18.4); a file that maps the remote's buttons has, under the
+tiles, what each button does (B7). With ``--automations`` the generator also writes the automations
+of rule B3 and of the remote from it into that directory, which only it writes
+(``write_automations``): the file ``lamps.yaml`` while a lamp is switched off when the home is away
+or a button is mapped, and no file otherwise.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -1015,11 +1017,33 @@ def lamp_cards(lamps: Sequence[lamp_file.Lamp]) -> list[Card]:
     ]
 
 
+def remote_template(mappings: Sequence[lamp_file.ButtonMapping]) -> str:
+    """What the remote's buttons do, one line each (concept section 18.3, B7): "Button 1: Living
+    room lamp". A markdown card renders its content as a template, so each line is a Jinja string
+    literal of the text escaped for Markdown, as the problem list does with room names, and
+    nothing a lamp's name holds is read as a template."""
+    lines = [
+        "{{ " + json.dumps(markdown_text(mapping.words), ensure_ascii=False) + " }}"
+        for mapping in mappings
+    ]
+    return "**Remote**  \n" + "  \n".join(lines) + "\n"
+
+
+def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
+    """The remote's mapping in words under the lamps' tiles, only while ``remote`` maps a
+    button."""
+    if lamps is None or not lamps.remote:
+        return []
+    return [{"type": "markdown", "content": remote_template(lamps.remote)}]
+
+
 def _overview_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str, Any]:
-    """The top of the rooms view: the banner, the flat at a glance, every lamp with ``--lamps``,
-    then every room on one line, the rooms without a thermostat after the heated ones."""
+    """The top of the rooms view: the banner, the flat at a glance, every lamp with ``--lamps``
+    and, with a remote, what its buttons do, then every room on one line, the rooms without a
+    thermostat after the heated ones."""
     cards: list[Card] = [_banner(home.rooms), *_glance_cards(home)]
     cards.extend(lamp_cards(lamps.lamps if lamps is not None else ()))
+    cards.extend(remote_cards(lamps))
     if home.rooms or home.watched_rooms:
         cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
         cards.extend(_room_tile(room) for room in home.rooms)
@@ -2779,8 +2803,9 @@ def automation_files(
     source: Path, lamps: Path | None, garage: Path | None = None
 ) -> dict[str, str]:
     """The files of the directory of generated automations, by name, for a ``heating.yaml`` and
-    the applied ``lamps.yaml``, if there is one: B3's automations in ``lamps.yaml`` while a lamp is
-    switched off when the home is away; nothing without such a lamp."""
+    the applied ``lamps.yaml``, if there is one: B3's automations and the remote's in
+    ``lamps.yaml`` while a lamp is switched off when the home is away or a button is mapped;
+    nothing without either."""
     if lamps is None:
         return {}
     found = lamp_file.automations(load_lamps(lamps, source, garage))
@@ -2866,14 +2891,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--lamps",
         type=Path,
-        help="the applied lamps.yaml: adds a tile per lamp, and with --automations rule B3's "
-        "automations (concept section 18)",
+        help="the applied lamps.yaml: adds a tile per lamp and the remote's mapping, and with "
+        "--automations the automations of rule B3 and of the remote (concept section 18)",
     )
     parser.add_argument(
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
-        "holds B3's automations with --lamps, and none of the generator's files without",
+        "holds the lamps' automations with --lamps, and none of the generator's files without",
     )
     args = parser.parse_args(argv)
     source = cast(Path, args.source)

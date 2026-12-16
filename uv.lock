@@ -657,6 +657,20 @@ wheels = [
 ]
 
 [[package]]
+name = "bluetooth-sensor-state-data"
+version = "1.9.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bluetooth-data-tools" },
+    { name = "habluetooth" },
+    { name = "sensor-state-data" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ed/f9/22c3969e538eb8d11fa047d801fc4f47785f0f622cf7fadf77fd87236607/bluetooth_sensor_state_data-1.9.2.tar.gz", hash = "sha256:1c2797b6cb0d25734429d02facf44fd795405bfdd2339a7f3ae983a3363efd2f", size = 8559, upload-time = "2026-10-25T09:40:38.86Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/1c/6bd403e166659fa7e7aee9e51125c465e9c0927d286834533fea7fe105db/bluetooth_sensor_state_data-1.9.2-py3-none-any.whl", hash = "sha256:f6c4312a28a2a0f16fd8ea31af276024942a43d91e4ff9d0774a288fdaaaf9f1", size = 8869, upload-time = "2026-10-25T09:40:37.685Z" },
+]
+
+[[package]]
 name = "boolean-py"
 version = "5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -691,6 +705,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/03/e8/130935f123174b900f55fef077c33af43825e5b68fe963bcc1fc3e4634eb/botocore-1.44.3.tar.gz", hash = "sha256:44d86fff55ce2d014bd72183ebc164b21b36598253b8234d4f59e8600e09b8b3", size = 16668982, upload-time = "2026-11-13T20:16:47.549Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/65/e39cc0e0d16cf9efe0afab0edef48b89491b548e2c7d7ddc23bbb2c6422c/botocore-1.44.3-py3-none-any.whl", hash = "sha256:793eac2a7ca167e9376b136cf000e1675e9ffe8d7ec609160cc1ee00b93ace28", size = 16368633, upload-time = "2026-11-13T20:16:43.695Z" },
+]
+
+[[package]]
+name = "bthome-ble"
+version = "3.25.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bluetooth-data-tools" },
+    { name = "bluetooth-sensor-state-data" },
+    { name = "cryptography" },
+    { name = "habluetooth" },
+    { name = "sensor-state-data" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ce/b8/f725d5c8980131fd7ec74f52ca3ba089305ceaf9977de8e5432462a4fe72/bthome_ble-3.25.0.tar.gz", hash = "sha256:f2addbe1c3df8832c43f98f17554c8a4936124f1e589b945b960acc5037103bd", size = 19033, upload-time = "2026-10-27T05:53:15.869Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/d1/54fadca4515d505ea3d41db6145b9c7305668727bcb18b2253fbbcfd382e/bthome_ble-3.25.0-py3-none-any.whl", hash = "sha256:cfec38f9113438649563d528774a3fe7cf8d765ba15c20916dce56354750e1cc", size = 19467, upload-time = "2026-10-27T05:53:14.698Z" },
 ]
 
 [[package]]
@@ -732,6 +762,7 @@ dev = [
     { name = "aiohttp" },
     { name = "aioshelly" },
     { name = "bleak" },
+    { name = "bthome-ble" },
     { name = "cryptography" },
     { name = "dbus-fast" },
     { name = "midea-local" },
@@ -771,6 +802,7 @@ dev = [
     { name = "aiohttp" },
     { name = "aioshelly", specifier = "==14.8.0" },
     { name = "bleak", specifier = "==3.0.2" },
+    { name = "bthome-ble", specifier = "==3.25.0" },
     { name = "cryptography" },
     { name = "dbus-fast", specifier = "==5.2.0" },
     { name = "midea-local", specifier = "==15.5.0" },
@@ -3282,6 +3314,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/4d/d3/350f1bc86ebaf45e644452fb1c8bc44855ac84b8f2f8e5338ff41b6dbf21/securetar-2026.10.0.tar.gz", hash = "sha256:580e07109bd5c759fbb25b7dca02bd875db2978c33eb27a8538930d6a802a5d3", size = 32587, upload-time = "2026-10-09T11:48:31.397Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8f/36/67135f8ae21a15c6d4bc40b2a8c89372829a9bc0a789c974c01ca5318f3d/securetar-2026.10.0-py3-none-any.whl", hash = "sha256:0cc81a15b09fab5c1b878ca5ea330033bde444c80919b564185535ff006d17fa", size = 21283, upload-time = "2026-10-09T11:48:30.255Z" },
+]
+
+[[package]]
+name = "sensor-state-data"
+version = "2.20.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/68/25/cdbc670c5a9430ba3df1719919d1f28818b7f3cfc4c379238f5f4dd6cf2b/sensor_state_data-2.20.0.tar.gz", hash = "sha256:bad940f9a36bc18b03f59a8245af87c19436240e9ca321afa87655c61a995ac0", size = 16547, upload-time = "2025-11-02T14:52:49.857Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/06/d33b08c15841b3d10bf7feec5b66356e1f19af539bceae4560115d4ca91f/sensor_state_data-2.20.0-py3-none-any.whl", hash = "sha256:34aaff3c956fb832dd0c6bfd4c20f2152d0fc1f50b782951d958bf08f099c12c", size = 18317, upload-time = "2025-11-02T14:52:48.393Z" },
 ]
 
 [[package]]

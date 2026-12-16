@@ -503,6 +503,147 @@ the illuminance, the battery in percent and its button, as BTHome [SHELLY-DW].
 open, and what the rotation reads for each is not confirmed (point 8.7). Disable the rotation and
 illuminance entities (their settings, **Enabled** off) if you do not need them.
 
+## The lamps' remote: the Shelly BLU RC Button 4 ZB
+
+The lamps ([lamps.md](lamps.md)) can also be switched with a four-button remote, the Shelly BLU
+RC Button 4 ZB (SBBT-104CUS) [SHELLY-RC4], for example by a second person in the household. Home
+Assistant receives it over the same Bluetooth as the room sensors: parts 2 and 3 above first. It
+is optional: a `cave/lamps.yaml` without the key `remote` has nothing of it. Why the system
+behaves as it does is in [concept section 18](concept.md#18-lamps-and-the-remote), rules B4 to
+B8 in [18.3](concept.md#183-rules).
+
+**What the remote does, and what it does not.**
+
+- **A press does only what the file maps** (B4): toggle one lamp of `cave/lamps.yaml`. A button
+  can do nothing else: no garage door, no cooling, no heating, no home mode. Buttons and kinds of
+  press that the file leaves out do nothing.
+- **One press, one toggle, when it is made** (B5). The remote repeats each press for 1.5 seconds
+  [SHELLY-RC4]; Home Assistant takes it once [BTHOME-RC]. Nothing acts later: not a restart of
+  Home Assistant, not a reload, not a press heard before the restart. Two presses one after the
+  other both act, the second from the state the first left.
+- **A lamp whose plug is unavailable is not switched** (B1); the automation's trace says so.
+- **It is encrypted** (B6), with a key you set once. Without the key nobody can make up a press;
+  one recorded from the air can be played again only after a restart of Home Assistant, until the
+  remote's next own packet (concept 18.3, B6). Either way a press can only do what B4 allows:
+  toggle a lamp.
+- **The presses are presence data** (B8): when a button was pressed tells when someone was home.
+  They stay on the server, in Home Assistant's recorder and logbook like every other state, in the
+  automations' traces and in the backups ([concept section 10](concept.md#10-security-and-privacy)).
+
+**Sources** are in square brackets as above. Shelly's pages for this model name its objects and
+how to pair it, but not every label of its app: what they do not settle is **not confirmed**, and
+[point 12](hardware-acceptance.md#12-the-lamps-remote) of the checklist has a line for it.
+
+1. **Pair it in Shelly's app** with the remote beside you: press any button **four times** in a row
+   to start its Bluetooth pairing; **five** presses start its Zigbee pairing instead, which this home
+   does not use [SHELLY-RC4-KB]. Note the firmware the app shows: BTHome came to this model with
+   firmware 1.7.4 according to a Home Assistant forum thread, not a Shelly document (**not
+   confirmed**). Home Assistant does not show the firmware: the device's version there reads
+   "BTHome BLE v2 (encrypted)" (tested, [devices.md](devices.md#shelly-blu-rc-button-4-zb-remote)).
+2. **Set the encryption key once**, in the same app [SHELLY-BLU, SHELLY-RC4-KB]: 16 bytes, which
+   Home Assistant asks for as 32 hexadecimal characters [BTHOME-RC]. Copy it into your password
+   manager. It never goes into the repository, an issue or a chat. Whether the app asks for a
+   Shelly account to do it is **not confirmed**.
+3. **Add it in Home Assistant**: **Settings**, **Devices & services**, **Discovered**, the BTHome
+   device named after what the remote advertises followed by four characters of its address
+   [BTHOME-RC] (the tests assume `SBBT-104CUS 53B4`; the name your remote advertises is **not
+   confirmed**), **Add**. Home Assistant sees that its data is encrypted and asks for the
+   **Bindkey**: paste the key. A wrong key is refused with "The provided bindkey did not work"
+   [BTHOME-RC]. Home Assistant keeps the key in its BTHome entry, and so in every backup.
+4. **Press each button once.** Home Assistant makes a button's event entity only when it hears
+   that button for the first time, and that first press does nothing [BTHOME-RC]: the system
+   lets no press act that made its entity (concept 18.3, B5). The device's page then lists
+   `event.sbbt_104cus_53b4_button_1` to `_button_4` (with your remote's name and address), and the
+   battery, `sensor.sbbt_104cus_53b4_battery`. Rename nothing after you have written the mapping:
+   the file names the entity IDs.
+5. **Write the mapping** into `cave/lamps.yaml`, under the lamps, with the entity IDs Home
+   Assistant shows. Button 1 for the living room lamp and button 2 for the winter garden lamp, each
+   at a single press:
+
+   ```yaml
+   version: 1
+   lamps:
+     - id: living_room_lamp
+       name: Living room lamp
+       entity: switch.wohnzimmer_lampe
+       room: living_room
+     - id: winter_garden_lamp
+       name: Winter garden lamp
+       entity: switch.wintergarten_lampe
+   remote:
+     - event: event.sbbt_104cus_53b4_button_1
+       press: press
+       lamp: living_room_lamp
+     - event: event.sbbt_104cus_53b4_button_2
+       press: press
+       lamp: winter_garden_lamp
+   ```
+
+   | Key | Meaning |
+   |---|---|
+   | `event` | A button's event entity (domain `event`) |
+   | `press` | The kind of press: `press`, `double_press`, `triple_press`, `long_press`, `long_double_press`, `long_triple_press` or `hold_press`. `hold_release` is refused: BTHome knows it, but this remote does not send it |
+   | `lamp` | The `id` of a lamp of the same file, which the press toggles |
+
+   A button and kind may appear once. Any other key of a mapping, an action or a service for
+   instance, is refused: a button toggles a lamp and nothing else (B4). Then:
+
+   ```sh
+   cd /opt/cave
+   sudo -u cave ./cave apply
+   ```
+
+   `apply` validates the file as for the lamps ([lamps.md](lamps.md#4-describe-the-lamps-and-apply))
+   and names each error by its mapping and field, for example:
+
+   ```text
+   Remote[1], field "press": "hold_release" is never sent: BTHome lists it, but the Shelly BLU RC Button 4 does not send it; use one of: press, double_press, triple_press, long_press, long_double_press, long_triple_press, hold_press.
+   ```
+
+   A valid file ends its line with the remote, then the automations are written and reloaded:
+
+   ```text
+   /var/lib/cave/homeassistant/cave/lamps.yaml is valid: version 1, 2 lamps (living_room_lamp, winter_garden_lamp), 2 switched off when the home is away. The remote: 2 buttons and kinds of press mapped.
+   ```
+
+6. **Try each button** from where it will be used: each mapped one toggles its lamp once, the
+   others do nothing (checklist, point 12).
+
+**The automations.** Each mapping is an automation in
+`/var/lib/cave/homeassistant/cave/.automations/lamps.yaml`, after rule B3's, read-only in Home
+Assistant: "Cave: remote Button 1, press: toggle Living room lamp", with the id
+`cave_remote_press_sbbt_104cus_53b4_button_1` (concept 18.4). Its trace shows each press: a run
+that toggled the lamp, or one stopped by a condition, "Not the press that created the button's
+entity" or "Living room lamp: its plug is available". Before it acts on the next press it waits up
+to 5 seconds for the plug to report the lamp's new state, so a second press right after the first
+switches the lamp back.
+
+**On the dashboard.** Under the lamps' tiles in the rooms view, a card **Remote** says what each
+button does, "Button 1: Living room lamp", so that whoever uses the remote and you read the same
+(B7). A kind other than a single press is named, "Button 2, long press: …".
+
+**The battery** is a CR2032 [SHELLY-RC4-KB]. Its sensor is in the maintenance view like every
+battery, and **Low battery** warns at 20 %. "Device unavailable" never names the remote: its
+buttons' entities never become unavailable, so only the battery falling tells of a remote that is
+gone (concept 18.4). Whether the remote marks its advertisements as sent only on a press (the
+sleepy flag) Shelly does not say (**not confirmed**, checklist); with the flag, Home Assistant never
+shows its battery as unavailable either.
+
+**If the key is lost or changed** (B6). Lost from your password manager: Home Assistant and the
+backups still hold it. A new key set in Shelly's app: Home Assistant cannot read the remote any
+more and asks for the key by itself (a re-authentication of the BTHome entry under **Settings**,
+**Devices & services**); enter the new one there. The entry, its event entities and the mapping
+stay as they were.
+
+**"Encryption disabled on …"** is BTHome's repair when an unencrypted advertisement comes from the
+remote's address [BTHOME-RC]: either the encryption was switched off in Shelly's app, or someone
+imitates the remote. Its presses are ignored meanwhile. Do **not** press **Submit** in it unless
+you switched the encryption off yourself: that removes the key from Home Assistant. Set the
+encryption on again in the app instead; the repair goes with the next encrypted press.
+
+**Taking it out**: remove `remote` from `cave/lamps.yaml` and `./cave apply`; the remote's
+automations and the card go. Then delete the BTHome device in Home Assistant, if you want.
+
 ## What is tested, and what only your devices can show
 
 Tested in the pipeline, without a radio:
@@ -523,16 +664,23 @@ Tested in the pipeline, without a radio:
   without D-Bus and `NET_ADMIN`, and with `compose.bluetooth.yaml` reaching the server's system bus
   and BlueZ on it, still without the capability to create device nodes.
 
+The remote is tested through Home Assistant's real Bluetooth and BTHome integrations with a
+simulated remote whose advertisements are built byte for byte as BTHome describes them, encrypted
+with a key made for each test, and handed to Home Assistant in-process: its entities, each button
+and kind, the battery, repeated packets, encryption and a plain advertisement, and what the
+mapped buttons do to the lamps ([devices.md](devices.md#shelly-blu-rc-button-4-zb-remote)).
+
 The window reminder is tested with a stand-in for the window contact, a binary sensor of the class
 `window` that the tests set to `on`, `off` and unavailable (`tests/fritz_home/test_window_reminder.py`).
 
 Not tested, because no runner has Bluetooth: an adapter, BlueZ scanning, Home Assistant receiving a
-sensor or a contact, the firmware, the flasher, the FRITZ!Box offset and the Wi-Fi. They are section 8 of the
-[hardware acceptance checklist](hardware-acceptance.md#8-bluetooth-room-sensors).
+sensor, a contact or the real remote from the air, the firmware, Shelly's app, the flasher, the FRITZ!Box offset and the Wi-Fi. They are section 8 of the
+[hardware acceptance checklist](hardware-acceptance.md#8-bluetooth-room-sensors), and for the remote
+[section 12](hardware-acceptance.md#12-the-lamps-remote).
 
 ## Sources
 
-Read for this guide on 5 December 2026, those of the window contact on 6 December 2026, those of the Govee H5104 on 13 December 2026.
+Read for this guide on 5 December 2026, those of the window contact on 6 December 2026, those of the Govee H5104 on 13 December 2026, those of the remote on 16 December 2026.
 
 | Tag | Document | What was read |
 |---|---|---|
@@ -564,4 +712,7 @@ Read for this guide on 5 December 2026, those of the window contact on 6 Decembe
 | SHELLY-DW | Shelly, [BLU Door/Window](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/dw) | The short name SBDW-002C, the objects window, rotation, illuminance, battery and button, beacon mode "with the last status" and no interval |
 | SHELLY-BLU | Shelly, [BLU devices, common features](https://shelly-api-docs.shelly.cloud/docs-ble/common) | Beacon mode, encryption through "the Shelly mobile applications", the 16-byte AES CCM key, the apps named |
 | BTHOME-CODE | Home Assistant's BTHome integration at 2026.11.3 (`binary_sensor.py`, `sensor.py`, `config_flow.py`; unchanged at the pinned 2026.12.2), `bthome-ble` 3.25.0 (`parser.py`, `const.py`) and `habluetooth` 7.1.2 (7.2.1 at 2026.12.2), in this repository's locked environment and the published wheel, as concept section 5.10 cites them | The name SBDW-002C as "Shelly BLU Door/Window" and the device's name, the window as a binary sensor of the class `window`, the rotation, battery and illuminance sensors, the 32-character key in the form, the sleepy flag and when a device is shown unavailable |
+| SHELLY-RC4 | Shelly, [BLU RC Button 4 ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/button4_ZB/) | The short name SBBT-104CUS, the objects of the beacon (battery, device type, firmware) and of a press (0x3A per button), the kinds of press, a press sent for 1500 ms, the beacon every 15 minutes or 12 seconds in beacon mode |
+| SHELLY-RC4-KB | Shelly, [knowledge base, Shelly BLU RC Button 4 ZB](https://kb.shelly.cloud/knowledge-base/shelly-blu-rc-button-4-zb) | CR2032, four presses for Bluetooth and five for Zigbee pairing, encryption |
+| BTHOME-RC | Home Assistant's BTHome integration at the pinned 2026.12.2 (`__init__.py`, `event.py`, `config_flow.py`, `strings.json`) and `bthome-ble` 3.25.0 (`parser.py`, `event.py`), in this repository's locked environment | A button's event entity made at its first press, the kinds of press, a packet id seen again and an encrypted packet heard again dropped, the counter, the bindkey form and its error, the repair "Encryption disabled on …" and its fix that removes the key, the re-authentication, the device's version |
 | AVM-3422 | AVM, knowledge base article 3422, [Am FRITZ!-Heizkörperregler gemessene Temperatur anpassen](https://fritz.com/apps/knowledge-base/FRITZ-DECT-301/3422_Am-FRITZ-Heizkorperregler-gemessene-Temperatur-anpassen?market=de-de) | The manual offset and its labels, two days of heating first, the automatic offset from a FRITZ!Smart Control 440 |

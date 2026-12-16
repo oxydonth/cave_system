@@ -1,0 +1,17 @@
+# The remote (concept section 18.4, rule B4): the lamps' golden home's heating, unchanged, so that
+# its dashboard differs from that home's only by the lamps and the remote of lamps.yaml.
+version: 1
+presence: person.someone
+rooms:
+  - id: living_room
+    name: Living room
+    trvs:
+      - entity: climate.living_room_thermostat
+  - id: bedroom
+    name: Bedroom
+    trvs:
+      - entity: climate.bedroom_thermostat
+watched_rooms:
+  - id: cellar
+    name: Cellar
+    temperature_sensor: sensor.cellar_temperature
