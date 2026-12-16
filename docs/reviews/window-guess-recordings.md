@@ -142,16 +142,19 @@ notifications for one window); 0.7 K sees e09's closing 1670 s late and e10's no
 
 ## What no defaults can do
 
+The owner decided on 16 December 2026 to accept these misses, and a door to a cold room guessed as a window
+(concept section 5.10, "What the owner decided").
+
 - **The short wide-open airings e06 and e13.** Their dew point fell by 0.37 and 0.16 K: in e06 a person was in the
   room and the radiator heated against the window, in e13 the winter garden's outer door was open at the same time
   and the bedroom's sensor barely moved. Any `guess_fall` that low begins a guess in n03 (0.45 K, an eco change),
-  n04 (0.88 K) and e08 (0.57 K, a draught from another room). The plan proposes to accept them as misses: the guess
-  is for windows left open, and both were closed within 8 minutes.
+  n04 (0.88 K) and e08 (0.57 K, a draught from another room). They are accepted as misses: the guess is for
+  windows left open, and both were closed within 8 minutes.
 - **The 25-minute tilt e01** fell by 0.81 K, below n04's 0.88 K. It was closed after 25 minutes, 5 minutes after a
   contact's first reminder would have come.
 - **The door to the winter garden (e05)** dries the living room as a window does and begins a guess after 310 s. It
   ends after 810 s, when the room's air has mixed, while the door stays open. No rule on the room's own sensor tells
-  the two apart; the notification asks.
+  the two apart; the notification asks. Accepted.
 
 ## Signals looked at and not proposed
 
@@ -175,15 +178,16 @@ notifications for one window); 0.7 K sees e09's closing 1670 s late and e10's no
 ## Falls outside the recorded events
 
 The recordings run from 45 minutes before each event to 90 minutes after it. Five falls outside the labelled spans
-begin a guess; the owner says whether a window was open, and the build's table marks each as he says:
+begin a guess. The owner's notes explain two of them (16 December 2026). The other three are not known: the table
+leaves them unlabelled, and they count as neither a right nor a wrong guess.
 
-| Event | Begins | Ends | Fall | What the readings show |
-|---|---|---|---|---|
-| e14 | −2020 | −1640 | 1.53 K | The living room's dew point fell fast 34 minutes before e14's window was opened: probably an earlier airing |
-| n02 | −830 | −250 | 1.40 K | The bedroom's and the hallway's dew points fell at the same moment (the hallway's by 2.8 K) 14 minutes before the eco change: an airing somewhere in the flat |
-| e02 | 8480 | not recorded | 4.87 K | The fall after a shower 30 minutes after the window was closed: an airing after the shower, or the shower's moisture leaving through the door |
-| e09 | 29320 | not recorded | 1.76 K | A fall after a rise 33 minutes after the window was closed |
-| e07 | 16460 | not recorded | 2.67 K | The second shower of that day, followed by the tilted window of e09 (the same opening as e09's at 2010 s) |
+| Event | Begins | Ends | Fall | What the readings show | Label |
+|---|---|---|---|---|---|
+| e14 | −2020 | −1640 | 1.53 K | The living room's dew point fell fast 34 minutes before e14's window was opened | The winter garden's door to the garden open, e13's other opening, reaching the living room: a door to a cold room, guessed as a window, accepted as for e05 |
+| e07 | 16460 | not recorded | 2.67 K | The second shower of that day, followed by a tilted window | e09's window (the same opening as e09's at 2010 s): right |
+| n02 | −830 | −250 | 1.40 K | The bedroom's and the hallway's dew points fell at the same moment (the hallway's by 2.8 K) 14 minutes before the eco change | Not known: unlabelled |
+| e02 | 8480 | not recorded | 4.87 K | The fall after a shower 30 minutes after the window was closed | Not known: unlabelled |
+| e09 | 29320 | not recorded | 1.76 K | A fall after a rise 33 minutes after the window was closed | Not known: unlabelled |
 
 A shower's moisture leaving through an opened door while the window stays shut would fall as e09's window does, and
 would probably be guessed as a window. No such event was recorded: every recorded shower was followed by a tilted

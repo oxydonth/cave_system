@@ -966,20 +966,24 @@ The 5-minute median is part of the rule, not a key: with 2 to 4 minutes, a burst
 
 - A short airing in a room with people, or with the radiator heating against it, may barely move the dew point: two recorded wide-open airings of 6 and 8 minutes, in the living room and the bedroom, fell by 0.37 and 0.16 K, and a tilted window closed after 25 minutes by 0.81 K. No defaults begin a guess for them without beginning one where no window was open; the guess is for windows left open, and each of these was closed within 25 minutes.
 - A window opened while the outdoor air holds nearly as much water as the room's (mild, damp weather) barely lowers the dew point. In the recordings the room's dew point was at least 2.8 K above the outdoor air's for every window; the system reads the outdoor temperature only (section 5.7), and W5 holds notifications back from 15 °C on.
-- A door to a cold room or a stairwell dries a room as a window does: the recorded door to the winter garden began a guess after 310 s, which ended after 810 s, when the room's air had mixed, while the door stayed open. A window open in another room can do the same to a room without a window: the hallway's dew point fell by 2.8 K during an airing elsewhere in the flat. That is why the text asks, and why a room without a window is better left out (`window_reminder: false`).
+- A door to a cold room or a stairwell dries a room as a window does: the recorded door to the winter garden began a guess after 310 s, which ended after 810 s, when the room's air had mixed, while the door stayed open. A window open in another room can do the same to a room without a window: the hallway's dew point fell by 2.8 K during an airing elsewhere in the flat. That is why the text asks, and why a room without a window, such as the hallway, is left out (`window_reminder: false`).
 - A person who comes in raises the dew point by up to a kelvin; a window opened then falls from there, which helped the guess in three recorded windows left open. A shower's moisture leaving through an opened door while the window stays shut falls as a window after a shower does, and is likely guessed as one; no such event was recorded, as every recorded shower was followed by a tilted window. A burst of moisture of a minute with the window shut, and its fall of 0.88 K, stayed below `guess_fall`.
 - The closing: the guess saw every recorded closing within 40 to 602 s, but after one tilted window in mild weather the dew point rose by only 0.32 K within 20 minutes, 0.02 K more than `guess_recover`. A room with no moisture of its own after a long airing may be seen closed late, or not at all until someone comes in.
 - A restart forgets the guess (W20), and a room without a humidity sensor, such as the kitchen, has none.
 
+**What the owner decided** (16 December 2026, on the plan's review):
+
+1. **Which rooms.** Every room with both sensors and no contact is guessed for (W13), except the hallway, which has no window to guess for and gets `window_reminder: false`. A room without a humidity sensor, such as the kitchen, needs one for the guess.
+2. **The misses.** Accepted: the two short wide-open airings and the 25-minute tilt begin no guess, and a door to a cold room is guessed as a window. This replaces the earlier aim that every wide-open airing begins a guess; the package is built with the results the review's table shows.
+3. **When it notifies.** At once, when the opening is guessed (W16), with no wait for the reminder's `delay`, so that the first stage shows every guess.
+4. **The recordings as test data.** The recorded readings go into the build's pull request as test fixtures, by seconds from each event's start only, with no date and no time of day.
+5. **The falls outside the recorded events.** Two are known from the owner's notes: the fall in the living room before e14 was the winter garden's door to the garden open (e13's other opening), a door to a cold room guessed as a window, as point 2 accepts; the fall after e07 is e09's window. The other three (before n02's eco change, after e02 and after e09) are not known: they stay unlabelled and count as neither a right nor a wrong guess.
+
 **What the owner still decides.**
 
-1. Which rooms are guessed for: every room with both sensors and no contact (W13), or fewer. Proposed: `window_reminder: false` for a room without a window, such as the hallway. A room without a humidity sensor needs one for the guess.
-2. Whether `guess` is turned on in his `heating.yaml` once the package is merged (it is off by default).
-3. Whether a guess should ever pause the heating. Planned: never (W19).
-4. Whether the misses above are accepted: the two short wide-open airings and the 25-minute tilt begin no guess, and the door to the winter garden begins one. Proposed: accepted, and the package is built with them as the table shows.
-5. Whether the notification should wait the reminder's `delay` (20 minutes) from the level before the fall, so that a short airing that is guessed does not notify while someone stands at the window. Planned: at once, so that the first stage shows every guess.
-6. Whether a window was open at the five falls outside the recorded events that begin a guess (the review's last table); each is marked in the build's table as he says.
-7. Whether a later stage gives a guessed opening the reminders of W3, after the first stage has run in the home.
+1. Whether `guess` is turned on in his `heating.yaml` once the package is merged (it is off by default).
+2. Whether a guess should ever pause the heating. Planned: never (W19).
+3. Whether a later stage gives a guessed opening the reminders of W3, after the first stage has run in the home. Not part of this stage.
 
 ### 5.11 Holiday mode
 
