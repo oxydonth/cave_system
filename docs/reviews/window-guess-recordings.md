@@ -178,7 +178,10 @@ The owner decided on 16 December 2026 to accept these misses, and a door to a co
   room and the radiator heated against the window, in e13 the winter garden's outer door was open at the same time
   and the bedroom's sensor barely moved. Any `guess_fall` that low begins a guess in n03 (0.46 K, an eco change),
   n04 (0.84 K) and e08 (0.57 K, a draught from another room). They are accepted as misses: the guess is for windows
-  left open, and both were closed within 8 minutes.
+  left open, and both were closed within 8 minutes. The owner reported one more airing of the same pattern on
+  16 December 2026, after these recordings: about 5 minutes through two doors and a window, in which the living
+  room's dew point barely fell and the rule begins no guess. It is not in the recordings handed over and adds no
+  numbers here.
 - **The 25-minute tilt e01** fell by 0.81 K, below n04's 0.84 K. It was closed after 25 minutes, 5 minutes after a
   contact's first reminder would have come.
 - **The door to the winter garden (e05)** dries the living room as a window does and begins a guess after 310 s. It
@@ -221,7 +224,7 @@ fall below the shower's peak after 5, 10, 20 and 30 minutes, and when a guess be
   minutes would still be guessed. The recordings cannot say how many showers with the window shut such a rule would
   catch, and e07 and e09 would keep less than 2 minutes to spare.
 
-The owner decides what happens after a shower (concept section 5.10).
+The owner decided on 16 December 2026 (concept section 5.10, decision 6): no rule of its own for a shower. A notification after a shower with the window shut and the door open is accepted for the first stage, a window opened after a shower is still notified, and the owner labels his showers from now on, so that a hold-off rule can be judged later on real numbers.
 
 ## Signals looked at and not proposed
 
