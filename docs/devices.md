@@ -286,8 +286,8 @@ with the lamps' simulated plugs; every other device's rows are `n/a` for the rem
 - **The battery** from the beacon. The firmware is not kept: Home Assistant writes the device's
   version only at a press, from that packet, so the device shows "BTHome BLE v2 (encrypted)"; the
   owner's checklist reads the firmware in Shelly's app.
-- **A repeated packet** is one event: the copies of a press within its 1.5 s, the same packet two
-  seconds later (its packet id), and a minute later (the same encrypted data).
+- **A repeated packet** is one event: the copies of a press within its 1.5 s, and the same packet
+  heard again two seconds later and a minute later.
 - **Encryption.** A plain advertisement from the remote's address is refused and raises BTHome's
   repair "encryption removed", which goes with the next encrypted press; advertisements with
   another key are not decoded, and the second starts BTHome's re-authentication; a packet with a
