@@ -34,7 +34,9 @@ it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rule
 source in square brackets, for example [SG 5] for page 5 of Shelly's user and safety guide for this
 plug; the list is at the [end](#sources). What no source settles is marked **not confirmed**: you
 find it out on your plug, and the [checklist](hardware-acceptance.md#11-the-lamps) has a line for
-it. What the system does is sourced to its rule in the concept.
+it. What the owner found on two real plugs is marked "seen on the owner's device, 17 December
+2026": what one firmware did then, not a promise of Shelly's. What the system does is sourced to
+its rule in the concept.
 
 **Shelly publishes no web interface guide for the Plug M Gen3.** Its knowledge base lists one for
 its sibling, the Plug S Gen3, and none for this plug [KB-GEN3]. Part 2 therefore takes the names of
@@ -64,32 +66,50 @@ blue light, indicating the Device is in Access point (AP) mode" [SG 6]. A plug t
 example one that was set up before: unplug it, plug it in again, and within 60 seconds hold its
 button for 5 seconds, which "Performs network reset, enables AP and Bluetooth" [SG 5].
 
+**What the plug comes with.** Seen on the owner's two plugs, 17 December 2026, read from the plug's
+configuration ([part 2.3](#23-the-same-settings-from-a-computer)): firmware 2.1.99; no device name;
+the cloud **off**; control over Bluetooth **on**; Matter **on** and ready to be added to a Matter
+controller; MQTT and the outbound WebSocket off, RPC over UDP empty; the access point **on and
+open**; the action on power-on **off**, not "restore last"; auto on and auto off off; the button
+switching the lamp (`momentary`, not detached); no schedules, scripts or webhooks. So part 2.1
+changes at least the firmware, the name, Bluetooth, Matter, the access point, the action on
+power-on and the password. A plug with another firmware may come otherwise: check every line.
+
 **Do not add the plug to Home Assistant yet.** Home Assistant can find a Shelly by itself, on the
 network [HA-SHELLY], and, while the plug's control over Bluetooth is on, over Bluetooth, which
 offers "Provision Wi-Fi via Bluetooth" [HA-CF]. Leave such an entry, or choose **Ignore**: part 3
 adds the plug once its settings are done, and Home Assistant shows none of them.
 
+**Do not add the plug to Shelly's app** (Shelly Smart Control). It needs a Shelly account, and
+adding a plug there switched the plug's cloud **on** and its control over Bluetooth **on** again
+(seen on the owner's device, 17 December 2026). If you did, switch both off again (lines 7 and 8)
+and do part 2.2 afterwards. The system needs nothing of the app.
+
 ### 2.1 The settings
+
+In this order: the Wi-Fi and the fixed address first, then the firmware and the settings, the
+password last. Each of the plug's settings can also be made from a computer on the home network
+instead of the page ([part 2.3](#23-the-same-settings-from-a-computer)).
 
 | # | Where | Set | Why | Source |
 |---|---|---|---|---|
 | 1 | Join the Wi-Fi network `ShellyPlugMG3-XXXXXXXXXXXX` with your phone or laptop, open `http://192.168.33.1` | | The plug's own page | [SG 6] |
 | 2 | **Settings**, **Wi-Fi** | Wi-Fi 1: your home network and its password; it has to offer 2.4 GHz, the plug's only band. Wi-Fi 2: off. Once the plug has joined, the page shows a link with its new address above the Wi-Fi settings: note it | Home Assistant reaches the plug on the home network; Wi-Fi 2 is a fallback network the plug would use when the first fails | [SWI-S], [SG 9], [SKB], [API-WIFI] |
 | 3 | In the FRITZ!Box | Give the plug a fixed address, as [install.md](install.md#2-give-the-server-a-fixed-address) does for the server; it is the device with the address of line 2. Then open the plug's page at that address, on your home network, for the lines below | Home Assistant reaches the plug at the address it was set up with | — |
-| 4 | **Settings**, **Device settings**, **Device name** | The name the lamp's entities get, for example `Wohnzimmer Lampe`, if the page lets you set it there: the Plug S Gen3's guide lists the item but describes only what it shows (**not confirmed** where the name is set). Give the output **no** name of its own | Home Assistant names the entities after the device's name: `Wohnzimmer Lampe` gives `switch.wohnzimmer_lampe`. A name on the output is added to the entities' names | [API-SYS], [HA-SHELLY], [SWI-S] |
-| 5 | **Settings**, **Device settings**, **Firmware** | Check for an update and install it. It needs the internet | "To keep it updated and secure, update the Device through its web interface" | [SG 6], [SWI-S] |
-| 6 | **Settings**, **Device settings**, **Authentication** | On, with a password from your password manager. The user name is always `admin` | Everything but the device's description (`/shelly`, `Shelly.GetDeviceInfo`) is then protected | [SWI-S], [API-AUTH] |
-| 7 | **Settings**, **Connectivity**, **Cloud** | Off. It is on by default on the Plug S Gen3 | Home Assistant needs no cloud; Shelly's app and cloud are optional | [SWI-S], [SG 7], [HA-SHELLY] |
-| 8 | **Settings**, **Network settings**, **Bluetooth** | Off. It is on by default on the Plug S Gen3. If your firmware offers only "RPC" there, switch that off: since firmware 2.0.0 only control over Bluetooth can be switched, and scanning starts by itself when something needs it | Rule B2: no control over Bluetooth | [SWI-S], [API-BLE] |
-| 9 | A menu item **Matter**, if the page has one | "Enable" not ticked. The plug supports Matter, and Shelly's guide sets it up from the QR code in the box (**not confirmed** whether it is on when the plug comes, and where it is switched) | Matter would be a second way to switch the lamp, past Home Assistant; scripts work only while it is off | [SKB], [SG 7], [API-PLUG], [API-MATTER] |
-| 10 | **Settings**, **Connectivity**: **MQTT**, **Outbound Websocket**, **Local network messaging**, **RPC over UDP** | Off or empty. MQTT and the outbound WebSocket are off by default on the Plug S Gen3; for the others Shelly states no default | Each is a way to give the plug a command past Home Assistant | [SWI-S] |
-| 11 | **Actions**, **Schedules**, **Scripts**, **Components** | All empty | Rule B2: nothing on the plug switches the lamp of its own | [SWI-S], [API-PLUG] |
-| 12 | **Timers**, in the main menu | **Auto on** off, **Auto off** off | Auto off would switch the lamp off after a time; auto on would switch it on again after every off, also after the one of rule B3 | [SWI-S], [API-SW] |
-| 13 | The output's settings, **Input/output settings**, **Action on power on** | **Restore last known state**: "When powered, the output's state will be as it was the last time the device was ON (before the power loss)." Shelly does not document what a plug comes with (**not confirmed**) | Rule B2: after a power cut the lamp is as it was | [SWI-S], [API-SW] (`initial_state: restore_last`) |
-| 14 | The same settings: a **power-restore delay**, if the page offers one (**not confirmed** whether it does) | Off. The API has it, off by default; it holds the output off for a while after a power cut | With it, a lamp that was on would come back off and go on only later. Rule B3 switches off a lamp whose plug comes back **on** while the home is away, and would miss that one | [API-SW] (`power_restore_delay_enable`) |
+| 4 | Once the plug answers at its home address: **Settings**, **Network settings**, **Access point and Range Extender** | "Enable access point" not ticked; range extender off. The access point is an **open** network by default, and it was on and open on the owner's plugs when they came. It may switch itself off once the plug has joined the home Wi-Fi (on one of the owner's two plugs it was off by then; seen on the owner's device, 17 December 2026): check it | Otherwise anyone nearby can join the plug's own network and reach its page | [SWI-S], [API-WIFI], [HA-CF] |
+| 5 | **Settings**, **Device settings**, **Firmware** | Check for an update and install it; it needs the internet. **Then read the version again**: on the owner's first plug the first update only switched to the other firmware slot and restarted on the old version (2.1.99), and a second run installed the stable 2.2.0. The second plug found no update at all for a while: the check answered nothing and the update "No update info!", while Shelly's update server did not answer (an empty answer to the check is what the plug gives when it knows of no update [API-SHELLY]). Try again later. Seen on the owner's device, 17 December 2026; a beta (2.2.2-beta1 then) is not needed | "To keep it updated and secure, update the Device through its web interface". The firmware comes before the settings: an update can change them, and line 14's setting exists only from 2.2.0 | [SG 6], [SWI-S], [API-SHELLY] |
+| 6 | **Settings**, **Device settings**, **Device name** | The name the lamp's entities get, for example `Wohnzimmer Lampe`. It is `device.name` of the plug's Sys component [API-SYS]; the Plug S Gen3's guide lists the item but describes only what it shows, so where the Plug M Gen3's page sets it is **not confirmed** (from a computer: part 2.3). Give the output **no** name of its own | Home Assistant names the entities after the device's name: `Wintergarten Lampe` gave `switch.wintergarten_lampe` (seen on the owner's device, 17 December 2026). A name on the output is added to the entities' names | [API-SYS], [HA-SHELLY], [SWI-S] |
+| 7 | **Settings**, **Connectivity**, **Cloud** | Off. It is on by default on the Plug S Gen3; it was off on the owner's plugs when they came, and adding a plug to Shelly's app switched it on | Home Assistant needs no cloud; Shelly's app and cloud are optional | [SWI-S], [SG 7], [HA-SHELLY], [API-CLOUD] |
+| 8 | **Settings**, **Network settings**, **Bluetooth** | Off. It is on by default on the Plug S Gen3, and it was on on the owner's plugs. If your firmware offers only "RPC" there, switch that off: since firmware 2.0.0 only control over Bluetooth can be switched, and scanning starts by itself when something needs it | Rule B2: no control over Bluetooth | [SWI-S], [API-BLE] |
+| 9 | A menu item **Matter**, if the page has one | "Enable" not ticked. It was **on** when the owner's plugs came, ready to be added to a Matter controller (seen on the owner's device, 17 December 2026); where the page switches it is **not confirmed** (from a computer: part 2.3) | Matter would be a second way to switch the lamp, past Home Assistant; scripts work only while it is off | [SKB], [SG 7], [API-PLUG], [API-MATTER] |
+| 10 | **Settings**, **Connectivity**: **MQTT**, **Outbound Websocket**, **Local network messaging**, **RPC over UDP** | Off or empty. MQTT and the outbound WebSocket are off by default on the Plug S Gen3; on the owner's plugs MQTT and the outbound WebSocket were off and RPC over UDP empty when they came | Each is a way to give the plug a command past Home Assistant | [SWI-S] |
+| 11 | **Actions**, **Schedules**, **Scripts**, **Components** | All empty; they were on the owner's plugs | Rule B2: nothing on the plug switches the lamp of its own | [SWI-S], [API-PLUG] |
+| 12 | **Timers**, in the main menu | **Auto on** off, **Auto off** off; both were off on the owner's plugs | Auto off would switch the lamp off after a time; auto on would switch it on again after every off, also after the one of rule B3 | [SWI-S], [API-SW] |
+| 13 | The output's settings, **Input/output settings**, **Action on power on** | **Restore last known state**: "When powered, the output's state will be as it was the last time the device was ON (before the power loss)." The owner's plugs came with **off** (`initial_state: off`; seen on the owner's device, 17 December 2026), so this line has to be changed | Rule B2: after a power cut the lamp is as it was | [SWI-S], [API-SW] (`initial_state: restore_last`) |
+| 14 | The same settings: a **power-restore delay**, if the page offers one | Off. The API has it, off by default; it holds the output off for a while after a power cut. On the owner's plugs it was there from firmware 2.2.0, off with 60 seconds, and not there on 2.1.99 (seen on the owner's device, 17 December 2026); whether the page shows it is **not confirmed** | With it, a lamp that was on would come back off and go on only later. Rule B3 switches off a lamp whose plug comes back **on** while the home is away, and would miss that one | [API-SW] (`power_restore_delay_enable`) |
 | 15 | The same settings: **Consumption type** | Leave it as it is, empty | Home Assistant then makes the lamp a `switch`. Set to lights it is a `light` instead, which `lamps.yaml` takes too; the file then names the light | [SWI-S], [HA-SHELLY] |
-| 16 | The same settings: **Detach switch** | Not ticked | The plug's button switches the lamp ("momentary"); detached, it would not. The system follows whatever the plug reports (B1) | [SWI-S], [API-PLUG] |
-| 17 | Last, once the plug answers at its home address: **Settings**, **Network settings**, **Access point and Range Extender** | "Enable access point" not ticked; range extender off. The access point is an **open** network by default | Otherwise anyone nearby can join the plug's own network and reach its page | [SWI-S], [API-WIFI], [HA-CF] |
+| 16 | The same settings: **Detach switch** | Not ticked, as on the owner's plugs when they came | The plug's button switches the lamp ("momentary"); detached, it would not. The system follows whatever the plug reports (B1) | [SWI-S], [API-PLUG] |
+| 17 | Last: **Settings**, **Device settings**, **Authentication** | On, with a password from your password manager. The user name is always `admin` | Everything but the device's description (`/shelly`, `Shelly.GetDeviceInfo`) is then protected | [SWI-S], [API-AUTH] |
 
 Leave the rest as it comes: the LEDs and their night mode, and the protections against overpower,
 overcurrent and overvoltage [SWI-S]. A lamp draws far less than the plug's 3,000 W [SG 8].
@@ -97,8 +117,9 @@ overcurrent and overvoltage [SWI-S]. A lamp draws far less than the plug's 3,000
 **Hold the button only as this guide says.** Within 60 seconds of plugging the plug in, holding
 its button for 5 seconds resets its network and switches its access point and Bluetooth on, and
 holding it for 10 seconds "Performs factory reset" [SG 5], which puts every setting back to its
-default [SWI-S]: the cloud and the access point on, the password gone, and the action on power-on
-at a value Shelly does not document. After either, do this part again.
+default [SWI-S], presumably those the plug came with (above): the password gone, the access point
+on and open, Bluetooth and Matter on, and the action on power-on off. After either, do this part
+again.
 
 ### 2.2 Try it on the table
 
@@ -120,18 +141,44 @@ Plug the lamp into the plug, still on the table. Each line is a box of the check
 
 If a line does not hold, correct the setting and try it again before part 3.
 
+### 2.3 The same settings from a computer
+
+Optional. Every setting of part 2.1 but the FRITZ!Box's is also a call to the plug's local API, from
+a computer on the home network, once the plug has its fixed address. A call is a GET of
+`http://<address>/rpc/<method>` with its parameters in the URL; an object parameter such as
+`config` goes in as URL-encoded JSON [API-RPC]. `Shelly.GetConfig` shows every setting at once,
+which is how the owner's plugs were read (seen on the owner's device, 17 December 2026).
+
+| Line of 2.1 | Method and parameters | Source |
+|---|---|---|
+| 4 | `WiFi.SetConfig`, `config` `{"ap":{"enable":false}}` | [API-WIFI] |
+| 5 | `Shelly.CheckForUpdate`, then `Shelly.Update` with `stage` `stable`; `Shelly.GetDeviceInfo` shows the version afterwards | [API-SHELLY] |
+| 6 | `Sys.SetConfig`, `config` `{"device":{"name":"Wohnzimmer Lampe"}}` | [API-SYS] |
+| 7 | `Cloud.SetConfig`, `config` `{"enable":false}` | [API-CLOUD] |
+| 8 | `BLE.SetConfig`, `config` `{"rpc":{"enable":false}}` | [API-BLE] |
+| 9 | `Matter.SetConfig`, `config` `{"enable":false}` | [API-MATTER] |
+| 12 to 14 | `Switch.SetConfig`, `id` `0`, `config` with `auto_on` and `auto_off` `false`, `initial_state` `restore_last`, and `power_restore_delay_enable` `false` (from 2.2.0) | [API-SW] |
+| 17 | `Shelly.SetAuth` with `user` `admin`, `realm` the device's id (`id` of `Shelly.GetDeviceInfo`) and `ha1`, the SHA-256 of `admin:<device id>:<password>` in hexadecimal | [API-SHELLY], [API-AUTH] |
+
+Once the password is set, every call but the device's description needs HTTP digest
+authentication with the user `admin` [API-AUTH]. On the owner's plugs with firmware 2.2.0, a POST
+with digest authentication was refused with "Bad Request", and the GET with the parameters in the
+URL worked (seen on the owner's device, 17 December 2026). The password, and a shell history that
+holds it, stays on your computer.
+
 ## 3. Add the plug to Home Assistant
 
 Put the plug and its lamp in their place.
 
-**Add the plug.** **Settings**, **Devices & services**, **Add integration**, **Shelly**. The form
-lists the Shelly devices Home Assistant has found and **Enter address manually**: choose that,
-type the plug's fixed address under **Host**, and leave **Port** and **Verify SSL** as they are
-[HA-CF]. With a password set (part 2.1, line 6) the next form asks only for it, "Password for the
-device's web panel"; Home Assistant fills in the user name `admin` itself [HA-CF]. If the plug is
-listed under **Discovered**, that entry does the same. Home Assistant keeps the password in the
-plug's entry [HA-CF], and so in every backup, as it keeps the air conditioner's key
-([cooling.md](cooling.md#34-the-way-back-without-midea)).
+**Add the plug.** **Settings**, **Devices & services**, **Add integration**, **Shelly**. The first
+form is **Enter address manually**, with **Host**, **Port** and **Verify SSL** (seen on the owner's
+server, 17 December 2026; when Home Assistant has found Shelly devices, it lists them in front of
+that choice [HA-CF]). Type the plug's fixed address under **Host**, and leave **Port** and **Verify
+SSL** as they are [HA-CF]. With a password set (part 2.1, line 17) the next form asks only for it,
+"Password for the device's web panel"; Home Assistant fills in the user name `admin` itself
+[HA-CF]. If the plug is listed under **Discovered**, that entry does the same. Home Assistant
+keeps the password in the plug's entry [HA-CF], and so in every backup, as it keeps the air
+conditioner's key ([cooling.md](cooling.md#34-the-way-back-without-midea)).
 
 **The entities.** For a plug named "Wohnzimmer Lampe", as the tests record them for the simulated
 plug ([devices.md](devices.md#shelly-plug-m-gen3-lamp); the full list is in
@@ -144,11 +191,19 @@ plug ([devices.md](devices.md#shelly-plug-m-gen3-lamp); the full list is in
 - The LED mode, the meter's four problem sensors, the firmware's update entities, and diagnostic
   sensors, among them `sensor.wohnzimmer_lampe_signal_strength`, disabled by default.
 
+A real plug named "Wintergarten Lampe" got `switch.wintergarten_lampe`,
+`sensor.wintergarten_lampe_power`, `_energy` and `_energy_returned` (the energy the meter counts
+in the other direction, which a lamp never gives back), the binary sensors `_overheating`,
+`_overpowering`, `_overvoltage` and `_overcurrent`, `select.wintergarten_lampe_led_mode`,
+`button.wintergarten_lampe_restart` and `update.wintergarten_lampe_firmware` (seen on the owner's
+device, 17 December 2026). The simulated plug has no `_energy_returned`; the system uses none of
+these but the switch.
+
 If they are named differently, the plug has no name of its own or its output has one (part 2.1,
 line 4): use the IDs you see in part 4.
 
 **A repair notice.** If Home Assistant shows "Open Wi-Fi access point on …", the plug's access
-point is still on and open [HA-CF]: do part 2.1, line 17.
+point is still on and open [HA-CF]: do part 2.1, line 4.
 
 Leave the entry's option **Bluetooth scanner mode** at **Disabled**, its default [HA-CF]. A plug as
 a Bluetooth proxy for the server is a later option
@@ -360,15 +415,17 @@ the home sent away. It is also where what this guide marks as not confirmed is f
 - **The plug's button** switches the lamp at any time. Hold it only more than a minute after
   plugging the plug in: earlier, 5 seconds reset its network and 10 seconds all its settings
   (part 2.1).
-- **A firmware update** can change the plug's settings: install one deliberately, on the plug's
-  page or with its update entity in Home Assistant, and do part 2.2 again afterwards. Nothing in
-  Home Assistant shows those settings.
+- **A firmware update** can change the plug's settings, and add new ones (the power-restore delay
+  came with 2.2.0, part 2.1, line 14): install one deliberately, on the plug's page or with its
+  update entity in Home Assistant, read the version afterwards (the first run may only switch the
+  firmware slot, line 5), and do part 2.2 again. Nothing in Home Assistant shows those settings.
 - **A plug that is pulled for longer than an hour** raises "Device unavailable". A plug you put
   away on purpose gets the label **Cave ignore** (part 3).
 
 ## Sources
 
-Read for this guide on 16 December 2026.
+Read for this guide on 16 December 2026; API-SHELLY, API-CLOUD and API-RPC on 17 December 2026, with
+what was seen on the owner's two plugs that day.
 
 | Tag | Document | What was read |
 |---|---|---|
@@ -378,6 +435,9 @@ Read for this guide on 16 December 2026.
 | SWI-S | Shelly knowledge base, [Shelly Plug S Gen3 web interface guide](https://kb.shelly.cloud/knowledge-base/shelly-plug-s-gen3-web-interface-guide), the sibling plug's | Accessing the page and the Wi-Fi, the output settings (action on power on, consumption type, detach switch, protections, LEDs), actions, schedules, timers, scripts, components, and every item of Settings with the defaults it states |
 | API-PLUG | Shelly API, [Shelly Plug M Gen3](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyPlugMG3) | The components (Switch, PLUGS_UI, Matter, Cloud, BLE, MQTT, Outbound Websocket, scripts), PLUGS_UI's `controls.switch:0.in_mode` `momentary` or `detached` |
 | API-SW | Shelly API, [Switch](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch) | `initial_state` (`off`, `on`, `restore_last`, `match_input`), `auto_on`, `auto_off`, the power-restore delay and its default |
+| API-SHELLY | Shelly API, [Shelly](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Shelly) | `Shelly.CheckForUpdate` (an empty object when there is no update), `Shelly.Update` and its `stage`, `Shelly.SetAuth` (`user` `admin`, `realm` the device's id, `ha1`), `Shelly.GetConfig`, `Shelly.GetDeviceInfo` |
+| API-CLOUD | Shelly API, [Cloud](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Cloud) | `enable` |
+| API-RPC | Shelly API, [RPC channels](https://shelly-api-docs.shelly.cloud/gen2/General/RPCChannels) | HTTP GET of `/rpc/<method>` with the parameters in the query string |
 | API-SYS | Shelly API, [Sys](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Sys) | `device.name` |
 | API-WIFI | Shelly API, [WiFi](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/WiFi) | `ap.enable`, the open network as the access point's default, the range extender, `sta1` as a fallback |
 | API-BLE | Shelly API, [BLE](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/BLE) | `rpc.enable`; `enable` removed in 2.0.0, scanning started when needed |

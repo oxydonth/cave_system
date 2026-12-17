@@ -1163,18 +1163,31 @@ With the lamp in the plug, before the plug is added to Home Assistant (guide, pa
   for the Plug M Gen3. Note every item that is named or placed differently, and every one that is
   missing.
 - [ ] **The device name**: where the page lets you set it (Shelly's guide describes only what the
-  item **Device name** shows).
+  item **Device name** shows). It is `device.name` of the plug's Sys component; on the owner's plugs
+  "Wintergarten Lampe" named the entities `switch.wintergarten_lampe` and so on (seen on the
+  owner's device, 17 December 2026).
 - [ ] **"Restore last known state"** under the action on power on: that the page offers it, and
-  what the plug came with (Shelly does not document it).
-- [ ] **A power-restore delay**: whether the page offers one, and that it is off.
-- [ ] **Matter**: whether it was on when the plug came, and where it is switched off.
+  what the plug came with. Shelly does not document it; the owner's two plugs came with **off**
+  (seen on the owner's device, 17 December 2026), so expect to change it.
+- [ ] **A power-restore delay**: whether the page offers one, and that it is off. On the owner's
+  plugs the API had it from firmware 2.2.0, off, and not on 2.1.99 (seen on the owner's device,
+  17 December 2026).
+- [ ] **Matter**: whether it was on when the plug came, and where it is switched off. It was on
+  on the owner's two plugs (seen on the owner's device, 17 December 2026).
+- [ ] **What else the plug came with** (guide, part 2, "What the plug comes with"): on the
+  owner's plugs the cloud off, control over Bluetooth on, and the access point on and open until
+  the plug joined the home Wi-Fi; on one of them it was off by itself afterwards. Check each on
+  yours.
 - [ ] **"Restore last" tried** (guide, part 2.2): the lamp on, the plug pulled and put back, and
   the lamp on again within a few seconds; the same with the lamp off, and it stays off.
 - [ ] **The button** switches the lamp; **the cloud is off** (the 3-second press shows yellow
   flashing slowly, not constant green); **the page asks for the password** in a private window;
   **the access point is gone**.
 - [ ] **The firmware**, after the update of part 2.1: its version (**Settings**, **Device
-  settings**, **Firmware**).
+  settings**, **Firmware**). The owner's plugs came with 2.1.99 and took the stable 2.2.0; on one
+  the first update only switched the firmware slot and restarted on 2.1.99, and the other found no
+  update until Shelly's update server answered again (seen on the owner's device, 17 December
+  2026). So read the version after each update, and try again later when none is found.
 - Result: the device name set under ______ ; "Restore last" found under ______ , the plug came
   with ______ ; a power-restore delay offered yes / no; Matter on when it came yes / no, switched
   off under ______ ; firmware ______ ; items named or placed differently ______ .
@@ -1226,18 +1239,27 @@ For a home whose `cave/lamps.yaml` maps a Shelly BLU RC Button 4 ZB, from
 the lamps of section 11 working and the server's Bluetooth of section 8. The tests prove rules B4
 and B5 with a simulated remote through Home Assistant's real BTHome integration
 ([devices.md](devices.md#shelly-blu-rc-button-4-zb-remote)); this is what only the real remote
-shows. The names below are those of a remote that Home Assistant names `SBBT-104CUS 53B4`
-(`event.sbbt_104cus_53b4_button_1`); use yours.
+shows. The names below are those of a remote renamed `Fernbedienung` as the guide says
+(`event.fernbedienung_button_1`); use yours. What the owner saw on a real remote is marked "seen
+on the owner's device, 17 December 2026": it tells you what to expect, and you check it on
+yours.
 
 What you write down here stays with you: when a button was pressed tells when someone was home
 (concept section 18.3, B8). Write no time of a press, no key and no address of the remote into an
 issue.
 
-- [ ] **Shelly's app and the key**: whether the app asks for a Shelly account before it lets you
-  set the encryption key, and where the key is set. The key is in your password manager.
+- [ ] **Shelly's app and the key**: whether the app asks for a Shelly account, where the
+  encryption is switched on, and how you got the key. Seen on the owner's device, 17 December 2026:
+  the app needs an account; the device's **Security**, **Enable secure Bluetooth connection**, a
+  6-digit pass code, **Encrypt**; the app does not show the key, and Shelly's app **Shelly BLE
+  Debug** (Android) shows it as `encryptionKey`. The key and the pass code are in your password
+  manager.
 - [ ] **The firmware** the app shows (Home Assistant shows "BTHome BLE v2 (encrypted)" instead).
+  The owner's remote had 1.2.13, and BTHome worked with it.
 - [ ] **The name in Home Assistant**: what the discovered BTHome device is called before you
-  rename anything (the tests assume `SBBT-104CUS` followed by four characters of the address).
+  rename anything. The owner's was `BTHome sensor` followed by the last four hexadecimal digits
+  of its address (the tests' simulated remote is `SBBT-104CUS 53B4`). Then rename it and its
+  entity IDs (guide, step 6).
 - [ ] **The sleepy flag**: after the remote is added, the BTHome entry's data says whether the
   remote marks its advertisements as sent only on a press. Download the entry's diagnostics
   (**Settings**, **Devices & services**, **BTHome**, the remote's entry, the three dots,
@@ -1251,15 +1273,19 @@ issue.
   and 2, toggle nothing; the event entities show the press.
 - [ ] **Two presses quickly**: button 1 twice, about a second apart. The lamp goes on and off
   again; the trace shows two runs.
-- [ ] **The battery**: `sensor.sbbt_104cus_53b4_battery` shows a percentage, and is in the
-  maintenance view.
+- [ ] **The battery**: `sensor.fernbedienung_battery` shows a percentage (the owner's new remote
+  100 %), and is in the maintenance view.
+- [ ] **No plain advertisement by itself**: in the weeks after, the repair "Encryption disabled on
+  …" does not appear while the encryption is on. A Shelly BLU H&T ZB is reported to send a plain
+  advertisement now and then ([the guide](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb),
+  BTHOME-448); not seen on the owner's remote so far.
 - [ ] **A plain advertisement**, only if you want to try it: switch the encryption off in Shelly's
   app and press button 1. Nothing toggles, and the repair "Encryption disabled on …" appears. Do
   not press **Submit** in it: switch the encryption on again with the same key and press button
   1; the lamp toggles and the repair goes.
-- Result: account asked for yes / no; firmware ______ ; device name ______ ; sleepy flag yes / no /
-  not found; each mapped button acted once yes / no; the others did nothing yes / no; repair seen
-  yes / not tried.
+- Result: account asked for yes / no; key read with ______ ; firmware ______ ; device name
+  ______ ; sleepy flag yes / no / not found; each mapped button acted once yes / no; the others
+  did nothing yes / no; repair seen yes / not tried; repair by itself yes / no.
 
 **Do with it.** A point that went other than the guide or the concept says is an issue in the
 repository, with what you wrote down but no time of a press, no key and no address. A name or
