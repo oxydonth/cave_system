@@ -257,7 +257,12 @@ description and through the control API
 the simulated plug takes from Shelly's documentation and what it assumes is listed in
 [sim/README.md](../sim/README.md#known-differences-from-the-real-devices). The settings and
 "restore last" on the real plugs are checked on the table, by the owner's checklist of work
-package 64.
+package 64. The owner's two real plugs came with `initial_state` `off`, where the simulated plug
+assumes `restore_last` from the factory, and their meter reports the returned energy as well
+(`sensor.<name>_energy_returned`), which the simulated plug does not (seen on the owner's device,
+17 December 2026; [lamps.md](lamps.md#2-set-the-plug-up-on-the-table)). Neither changes what the
+tests prove: the guide sets "restore last" on the real plug (its part 2.1, line 13), and the
+system uses only the switch.
 
 ### Shelly BLU RC Button 4 ZB (remote)
 
@@ -295,6 +300,13 @@ with the lamps' simulated plugs; every other device's rows are `n/a` for the rem
   (concept 18.3, B6).
 - **The sleepy flag**, with and without: Home Assistant records it in the entry, and the presses
   arrive either way.
+
+The owner's real remote (firmware 1.2.13) was discovered as `BTHome sensor` followed by four
+characters of its address, where the simulated remote, which advertises the model's name, is
+`SBBT-104CUS …`; its entities were `event.bthome_sensor_<xxxx>_button_1` to `_4` and
+`sensor.bthome_sensor_<xxxx>_battery` (seen on the owner's device, 17 December 2026). Only the
+entity IDs differ: the file names them, and the rules are the same
+([bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb)).
 
 The rules' rows, with the automations the generator writes:
 
