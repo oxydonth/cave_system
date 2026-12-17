@@ -302,8 +302,8 @@ with the lamps' simulated plugs; every other device's rows are `n/a` for the rem
   arrive either way.
 
 The owner's real remote (firmware 1.2.13) was discovered as `BTHome sensor` followed by four
-characters of its address, not as `SBBT-104CUS …` as the simulated remote, which advertises the
-model's name, is; its entities were `event.bthome_sensor_<xxxx>_button_1` to `_4` and
+characters of its address, where the simulated remote, which advertises the model's name, is
+`SBBT-104CUS …`; its entities were `event.bthome_sensor_<xxxx>_button_1` to `_4` and
 `sensor.bthome_sensor_<xxxx>_battery` (seen on the owner's device, 17 December 2026). Only the
 entity IDs differ: the file names them, and the rules are the same
 ([bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb)).

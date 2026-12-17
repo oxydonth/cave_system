@@ -677,15 +677,18 @@ shows its battery as unavailable either.
 
 **If the key is lost or changed** (B6). Lost from your password manager: Home Assistant and the
 backups still hold it. A new key on the remote (read it as in step 3): Home Assistant cannot read
-the remote any more and asks for the key by itself (a re-authentication of the BTHome entry under **Settings**,
-**Devices & services**); enter the new one there. The entry, its event entities and the mapping
+the remote any more and asks for the key by itself (a re-authentication of the BTHome entry under
+**Settings**, **Devices & services**); enter the new one there. The entry, its event entities and the mapping
 stay as they were.
 
 **"Encryption disabled on …"** is BTHome's repair when an unencrypted advertisement comes from the
 remote's address [BTHOME-RC]: either the encryption was switched off in Shelly's app, or someone
 imitates the remote. Its presses are ignored meanwhile. Do **not** press **Submit** in it unless
 you switched the encryption off yourself: that removes the key from Home Assistant. Set the
-encryption on again in the app instead; the repair goes with the next encrypted press.
+encryption on again in the app instead; the repair goes with the next encrypted press. Whether
+**Encrypt** keeps the old key or makes a new one is **not confirmed**: the app sets a pass code and
+makes the key itself, without showing it. If it is a new one, Home Assistant asks for it (the
+re-authentication above): read it with Shelly BLE Debug as in step 3 and enter it there.
 
 A third cause is possible: a Shelly device that sends a plain advertisement now and then although
 its encryption is on. That is reported for a Shelly BLU H&T ZB with firmware 1.2.12, and Shelly's

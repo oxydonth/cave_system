@@ -1184,10 +1184,11 @@ With the lamp in the plug, before the plug is added to Home Assistant (guide, pa
   flashing slowly, not constant green); **the page asks for the password** in a private window;
   **the access point is gone**.
 - [ ] **The firmware**, after the update of part 2.1: its version (**Settings**, **Device
-  settings**, **Firmware**). The owner's plugs came with 2.1.99 and took the stable 2.2.0; on one
-  the first update only switched the firmware slot and restarted on 2.1.99, and the other found no
-  update until Shelly's update server answered again (seen on the owner's device, 17 December
-  2026). So read the version after each update, and try again later when none is found.
+  settings**, **Firmware**). The owner's plugs came with 2.1.99. One took the stable 2.2.0 at the
+  second run, after the first only switched the firmware slot and restarted on 2.1.99; the other
+  got no update information while Shelly's update server (`updates.shelly.cloud`) timed out from
+  the home network, and was still on 2.1.99 (seen on the owner's device, 17 December 2026). So read
+  the version after each update, and try again later when none is found.
 - Result: the device name set under ______ ; "Restore last" found under ______ , the plug came
   with ______ ; a power-restore delay offered yes / no; Matter on when it came yes / no, switched
   off under ______ ; firmware ______ ; items named or placed differently ______ .
@@ -1281,8 +1282,11 @@ issue.
   BTHOME-448); not seen on the owner's remote so far.
 - [ ] **A plain advertisement**, only if you want to try it: switch the encryption off in Shelly's
   app and press button 1. Nothing toggles, and the repair "Encryption disabled on …" appears. Do
-  not press **Submit** in it: switch the encryption on again with the same key and press button
-  1; the lamp toggles and the repair goes.
+  not press **Submit** in it: switch the encryption on again in the app and press button 1; the
+  lamp toggles and the repair goes. Whether switching it on again keeps the old key is **not
+  confirmed**: Shelly's app sets a pass code and makes the key itself. If Home Assistant asks for
+  the key (a re-authentication of the BTHome entry), read the new one with Shelly BLE Debug (the
+  guide, step 3) and enter it there; write down which it was.
 - Result: account asked for yes / no; key read with ______ ; firmware ______ ; device name
   ______ ; sleepy flag yes / no / not found; each mapped button acted once yes / no; the others
   did nothing yes / no; repair seen yes / not tried; repair by itself yes / no.

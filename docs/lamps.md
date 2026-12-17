@@ -97,7 +97,7 @@ instead of the page ([part 2.3](#23-the-same-settings-from-a-computer)).
 | 2 | **Settings**, **Wi-Fi** | Wi-Fi 1: your home network and its password; it has to offer 2.4 GHz, the plug's only band. Wi-Fi 2: off. Once the plug has joined, the page shows a link with its new address above the Wi-Fi settings: note it | Home Assistant reaches the plug on the home network; Wi-Fi 2 is a fallback network the plug would use when the first fails | [SWI-S], [SG 9], [SKB], [API-WIFI] |
 | 3 | In the FRITZ!Box | Give the plug a fixed address, as [install.md](install.md#2-give-the-server-a-fixed-address) does for the server; it is the device with the address of line 2. Then open the plug's page at that address, on your home network, for the lines below | Home Assistant reaches the plug at the address it was set up with | — |
 | 4 | Once the plug answers at its home address: **Settings**, **Network settings**, **Access point and Range Extender** | "Enable access point" not ticked; range extender off. The access point is an **open** network by default, and it was on and open on the owner's plugs when they came. It may switch itself off once the plug has joined the home Wi-Fi (on one of the owner's two plugs it was off by then; seen on the owner's device, 17 December 2026): check it | Otherwise anyone nearby can join the plug's own network and reach its page | [SWI-S], [API-WIFI], [HA-CF] |
-| 5 | **Settings**, **Device settings**, **Firmware** | Check for an update and install it; it needs the internet. **Then read the version again**: on the owner's first plug the first update only switched to the other firmware slot and restarted on the old version (2.1.99), and a second run installed the stable 2.2.0. The second plug found no update at all for a while: the check answered nothing and the update "No update info!", while Shelly's update server did not answer (an empty answer to the check is what the plug gives when it knows of no update [API-SHELLY]). Try again later. Seen on the owner's device, 17 December 2026; a beta (2.2.2-beta1 then) is not needed | "To keep it updated and secure, update the Device through its web interface". The firmware comes before the settings: an update can change them, and line 14's setting exists only from 2.2.0 | [SG 6], [SWI-S], [API-SHELLY] |
+| 5 | **Settings**, **Device settings**, **Firmware** | Check for an update and install it; it needs the internet. **Then read the version again**: on the owner's first plug the first update only switched to the other firmware slot and restarted on the old version (2.1.99), and a second run installed the stable 2.2.0. The second plug got no update information: the check answered nothing (`{}`) and the update "No update info!", while Shelly's update server (`updates.shelly.cloud`) timed out from the home network; it was still on 2.1.99 (an empty answer to the check is also what the plug gives when it knows of no update [API-SHELLY]). Then try again later. Seen on the owner's device, 17 December 2026; a beta (2.2.2-beta1 then) is not needed | "To keep it updated and secure, update the Device through its web interface". The firmware comes before the settings: an update can change them, and line 14's setting exists only from 2.2.0 | [SG 6], [SWI-S], [API-SHELLY] |
 | 6 | **Settings**, **Device settings**, **Device name** | The name the lamp's entities get, for example `Wohnzimmer Lampe`. It is `device.name` of the plug's Sys component [API-SYS]; the Plug S Gen3's guide lists the item but describes only what it shows, so where the Plug M Gen3's page sets it is **not confirmed** (from a computer: part 2.3). Give the output **no** name of its own | Home Assistant names the entities after the device's name: `Wintergarten Lampe` gave `switch.wintergarten_lampe` (seen on the owner's device, 17 December 2026). A name on the output is added to the entities' names | [API-SYS], [HA-SHELLY], [SWI-S] |
 | 7 | **Settings**, **Connectivity**, **Cloud** | Off. It is on by default on the Plug S Gen3; it was off on the owner's plugs when they came, and adding a plug to Shelly's app switched it on | Home Assistant needs no cloud; Shelly's app and cloud are optional | [SWI-S], [SG 7], [HA-SHELLY], [API-CLOUD] |
 | 8 | **Settings**, **Network settings**, **Bluetooth** | Off. It is on by default on the Plug S Gen3, and it was on on the owner's plugs. If your firmware offers only "RPC" there, switch that off: since firmware 2.0.0 only control over Bluetooth can be switched, and scanning starts by itself when something needs it | Rule B2: no control over Bluetooth | [SWI-S], [API-BLE] |
@@ -117,9 +117,9 @@ overcurrent and overvoltage [SWI-S]. A lamp draws far less than the plug's 3,000
 **Hold the button only as this guide says.** Within 60 seconds of plugging the plug in, holding
 its button for 5 seconds resets its network and switches its access point and Bluetooth on, and
 holding it for 10 seconds "Performs factory reset" [SG 5], which puts every setting back to its
-default [SWI-S], presumably those the plug came with (above): the password gone, the access point
-on and open, Bluetooth and Matter on, and the action on power-on off. After either, do this part
-again.
+default [SWI-S]. Whether those are what the plug came with (above: the access point on and open,
+Bluetooth and Matter on, the action on power-on off) is **not confirmed**; the password is gone
+either way. After either, do this part again.
 
 ### 2.2 Try it on the table
 
@@ -143,8 +143,9 @@ If a line does not hold, correct the setting and try it again before part 3.
 
 ### 2.3 The same settings from a computer
 
-Optional. Every setting of part 2.1 but the FRITZ!Box's is also a call to the plug's local API, from
-a computer on the home network, once the plug has its fixed address. A call is a GET of
+Optional. The settings of part 2.1 in the table below are also calls to the plug's local API, from
+a computer on the home network, once the plug has its fixed address; make the others (lines 2,
+10, 11, 15 and 16) on the page. A call is a GET of
 `http://<address>/rpc/<method>` with its parameters in the URL; an object parameter such as
 `config` goes in as URL-encoded JSON [API-RPC]. `Shelly.GetConfig` shows every setting at once,
 which is how the owner's plugs were read (seen on the owner's device, 17 December 2026).
@@ -161,10 +162,14 @@ which is how the owner's plugs were read (seen on the owner's device, 17 Decembe
 | 17 | `Shelly.SetAuth` with `user` `admin`, `realm` the device's id (`id` of `Shelly.GetDeviceInfo`) and `ha1`, the SHA-256 of `admin:<device id>:<password>` in hexadecimal | [API-SHELLY], [API-AUTH] |
 
 Once the password is set, every call but the device's description needs HTTP digest
-authentication with the user `admin` [API-AUTH]. On the owner's plugs with firmware 2.2.0, a POST
+authentication with the user `admin` [API-AUTH]. On the owner's plug with firmware 2.2.0, a POST
 with digest authentication was refused with "Bad Request", and the GET with the parameters in the
-URL worked (seen on the owner's device, 17 December 2026). The password, and a shell history that
-holds it, stays on your computer.
+URL worked (seen on the owner's device, 17 December 2026). Give `curl` the user without the
+password, so that it asks for the password and keeps it out of your shell's history:
+
+```sh
+curl --digest -u admin "http://<address>/rpc/Shelly.GetConfig"
+```
 
 ## 3. Add the plug to Home Assistant
 
@@ -200,7 +205,7 @@ device, 17 December 2026). The simulated plug has no `_energy_returned`; the sys
 these but the switch.
 
 If they are named differently, the plug has no name of its own or its output has one (part 2.1,
-line 4): use the IDs you see in part 4.
+line 6): use the IDs you see in part 4.
 
 **A repair notice.** If Home Assistant shows "Open Wi-Fi access point on …", the plug's access
 point is still on and open [HA-CF]: do part 2.1, line 4.
