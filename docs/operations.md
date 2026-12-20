@@ -48,6 +48,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: the check_config could not run` / `the validator could not run` | The check in the new image did not run at all: Docker failed, it timed out, or the validator is not in the release (see [Before the validator exists](#before-the-validator-exists)). This says nothing about your configuration. | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `Not updating to v…: its Home Assistant rejects the configuration` | The new release's Home Assistant does not accept the configuration. | Unchanged. The release is skipped from now on. | Nothing urgent. A newer release will be tried automatically. Report the message. |
 | `Not updating to v…: it does not accept the applied heating.yaml` | The new release's validator ran and found an error in your home description. | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/heating.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
+| `Not updating to v…: it does not accept the applied laundry.yaml` | In a home with laundry, the new release's validator found an error in the laundry's configuration (concept section 17.4). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/laundry.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied garage.yaml` | In a home with a garage door, the new release's validator found an error in the door's configuration (concept section 13.5). | Unchanged. The release is skipped from now on. | Fix the named field in `/var/lib/cave/homeassistant/cave/garage.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: it does not accept the applied cooling.yaml` | In a home with cooling, the new release's validator found an error in the cooling's configuration, or a cooled room that no longer fits the applied `heating.yaml` (concept section 14.5). | Unchanged. The release is skipped from now on. | Fix the named room and field in `/var/lib/cave/homeassistant/cave/cooling.yaml`, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. |
 | `Not updating to v…: … heating.yaml does not exist` | The applied copy is missing. | Unchanged. | `sudo -u cave ./cave apply`. |
@@ -68,7 +69,7 @@ Find the start of the message in the left column.
 | `Not updating to v…: the validator could not run (the validator could not read the file it was given …)` | The validator ran but could not open the staged copy of `heating.yaml` (it judged nothing). | Unchanged. Not remembered as failed. | Nothing; the next night tries again. If it repeats, look at `journalctl -u cave-update.service`. |
 | `… had put the state in place but was cut off before it started the stack. The stack was started …` | A restore or an `--undo` was cut off (or its `up` failed) after the state was in place; this run (often the boot's) started the stack. | Running, as the message says. | Nothing, or see the stack's health in the message. If it is not healthy after a restore, `sudo ./cave restore --undo` still puts the state from before back ([Restoring a backup](#restoring-a-backup)). |
 | `Restored … The stack is not healthy: … sudo ./cave restore --undo puts the state from before the restore back` | The restore put the state in place and started the stack, but it was not healthy when the restore stopped waiting (15 minutes, `--timeout`). | Running, not healthy; the restore's marker stays, `cave status` shows `RESTORED`. Nothing refuses because of it. | Fix what the message names (`sudo -u cave ./cave status`), or put the state from before back with `sudo ./cave restore --undo`. Once the stack is healthy, the next `cave update` (the nightly run, or `sudo ./cave update --recover`) forgets the restore. |
-| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml` or `cooling.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
+| `Restored … This release's validator REJECTS the applied …` | An applied copy in the archive (`heating.yaml`, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml` or `laundry.yaml`) is not accepted by the release checked out here, for example one taken with an older release whose validator was less strict. The validator's messages name the room and field. | Restored and started (unless `--no-start`); what that copy describes does not run, so the stack is not healthy. Exit status 1, alert `restored copy rejected`. | Fix the named edited file (`cave/heating.yaml`, …) and run `sudo -u cave ./cave apply`, or restore another archive. If the message also offers `sudo ./cave restore --undo` (the stack was started and is not healthy), that puts the state from before back. |
 | `cave restore --undo`: `… is not complete in …/before-restore-… (missing: …), so --undo cannot put it back` / `… had no state before it …: --undo would leave an empty state` | The set-aside state from before the restore was removed (in whole or in part), or there was none (a restore onto a new server or an empty directory). | Nothing was changed. | Restore another archive (`sudo ./cave restore <archive>`), or the same one again. |
 | `cave restore`: `… is neither a file nor a symbolic link, and the archive holds a compose.override.yaml to put in its place` | `/opt/cave/compose.override.yaml` is a directory or something else that cannot be kept as a copy. | Nothing was changed. | Move it away, then restore again. |
 | `cave restore`: `… is neither empty nor a cave state directory` | The chosen target holds something else. | Nothing was changed. | Check `--data` (or `CAVE_DATA` in `.env`); `--force` only if you mean it. |
@@ -360,8 +361,8 @@ share (concept section 4.5):
 5. **After an install,** once it is recorded: the new release's dashboard generator makes the
    heating dashboard (`/var/lib/cave/homeassistant/dashboards/heating.yaml`) from the applied
    copies, as `./cave apply` does, so that a release that changes the dashboard shows it without
-   an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml` and
-   `cooling.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
+   an apply. It reads the applied `heating.yaml` (and the applied `costs.yaml`, `garage.yaml`,
+   `cooling.yaml`, `lamps.yaml` and `laundry.yaml` where they exist), never an edit of `cave/heating.yaml` that was not applied,
    and applies nothing. The file is replaced in one step, and left untouched when it comes out
    the same. Nothing is reloaded, as after `./cave apply`: Home Assistant reads a changed
    dashboard file by itself the next time the page is opened. If the generator fails, the release
@@ -921,7 +922,7 @@ heating without rooms, or nothing of the costs, the door or the cooling. When a 
 copy (`./cave apply` then said "reload refused"), the heating keeps the rooms of the copy before
 until Home Assistant restarts. Settings, Repairs names each problem of the file. Fix the edited
 file (`/var/lib/cave/homeassistant/cave/heating.yaml`, or `costs.yaml`, `garage.yaml`,
-`cooling.yaml` next to it) and run `sudo -u cave ./cave apply`, which validates it, shows any
+`cooling.yaml`, `laundry.yaml` next to it) and run `sudo -u cave ./cave apply`, which validates it, shows any
 problem left, stores it as the applied copy and reloads the integration; the notice goes away and
 the stack is healthy again. If `./cave apply` finds no problem in the file but the integration
 refuses it again, the release's validator and its integration disagree: that is a bug, please
@@ -1122,8 +1123,8 @@ this server.
 
 **The applied copies are checked.** Once the state is in place, the restore runs the validators
 that `cave apply` and `cave update` run (concept section 4.5, "Validator") on the applied
-`heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml` and `cooling.yaml`, with the
-release checked out here. An archive taken with an older release may hold a copy that this
+`heating.yaml` and, where they exist, `costs.yaml`, `garage.yaml`, `cooling.yaml`, `lamps.yaml`
+and `laundry.yaml`, with the release checked out here. An archive taken with an older release may hold a copy that this
 release's validator rejects. The restore does not refuse it beforehand: before the state is in
 place, the validator could only run against the state and `.env` from before (on a new server there
 are none), and with the release checked out before an interrupted update is put back; and a
@@ -1337,6 +1338,23 @@ the state that was waiting is complete, so the owed start is given up for "stopp
    night.
 6. If the coordinator's address or the FRITZ!Box changed, edit `.env` and run
    `sudo -u cave ./cave up`.
+
+## The laundry during updates, backups and restores
+
+Only in a home with laundry ([laundry.md](laundry.md)). Nothing of it switches a plug, so an
+update, a rollback or a restore cannot stop a machine.
+
+- **A run across a restart.** An update that restarts Home Assistant, a rollback and a restore
+  keep each machine's state, the start of its run and its energy at the start
+  (`.storage/cave_laundry`, concept section 17.3, L7); the waiting for its end begins again after
+  the start. A machine that finished while Home Assistant was away is told about `stop_after`
+  after the start. A restore puts back the state of the archive: a run that ended since may show
+  as running until the next reading below `stop_power`, and then ends.
+- **What the backup contains.** `cave/laundry.yaml`, its applied copy and `.storage/cave_laundry`.
+- **A refused update** for the laundry's configuration is in the
+  [table above](#a-notification-arrived-what-now) (`it does not accept the applied laundry.yaml`).
+- **A home without laundry**, as most are: nothing of the laundry is validated, written,
+  generated or reloaded, and "Healthy" does not ask for `cave_laundry`.
 
 ## The garage door during updates, backups and restores
 

@@ -188,6 +188,8 @@ check "the record names release 2 as the dashboard's maker, root left it the ser
   equals "cave $(commit_of "$(recall tag2)") same" dashboard_record
 check "a home without lamps.yaml, updated: still no directory of generated automations (18.4)" \
   equals "absent null" lamps_state
+check "a home without laundry.yaml, updated: still nothing of the laundry (17.4)" \
+  equals "absent 1 0" laundry_state
 check "the update had Home Assistant reload no automation" \
   lacks 'reloaded its automations|could not be told to reload them' update_journal
 check "the recovery after the run (ExecStopPost) found nothing to recover" \

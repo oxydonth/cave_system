@@ -356,6 +356,25 @@ lamps_state() {
   echo "${directory:-empty} ${record}"
 }
 
+# laundry_state: "<applied copy> <entries> <entities>" of the laundry (concept section 17.4) in the
+# state directory in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), how
+# many config entries of cave_laundry Home Assistant has stored, and how many entities of it are
+# in its entity registry. A home without laundry.yaml, as the rehearsal's is, has "absent 1 0":
+# the integration set itself up and made nothing.
+laundry_state() {
+  local data
+  data=$(state_dir)
+  vm "sudo python3 -c '
+import json, os
+ha = \"${data}/homeassistant\"
+applied = \"present\" if os.path.exists(ha + \"/cave/.applied/laundry.yaml\") else \"absent\"
+entries = json.load(open(ha + \"/.storage/core.config_entries\"))[\"data\"][\"entries\"]
+entities = json.load(open(ha + \"/.storage/core.entity_registry\"))[\"data\"][\"entities\"]
+print(applied, sum(e[\"domain\"] == \"cave_laundry\" for e in entries),
+      sum(e[\"platform\"] == \"cave_laundry\" for e in entities))
+'"
+}
+
 # head_commit: the commit checked out in /opt/cave.
 head_commit() {
   vm 'sudo -u cave git -C /opt/cave rev-parse HEAD'

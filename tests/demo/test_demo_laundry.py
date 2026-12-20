@@ -58,7 +58,7 @@ async def test_both_demo_cycles_are_told_and_emptied(
     assert hass.states.get("sensor.cave_laundry_dryer").state == "running"
     await async_advance(hass, freezer, 600, step=10)
 
-    notes = pn._async_get_or_create_notifications(hass)  # noqa: SLF001
+    notes = pn._async_get_or_create_notifications(hass)
     assert notes["cave_laundry_washing_machine"]["message"].startswith("Waschmaschine is done: ")
     assert notes["cave_laundry_dryer"]["message"].startswith("Trockner is done: ")
     assert hass.states.get("sensor.cave_laundry_dryer").state == "done"
@@ -67,6 +67,6 @@ async def test_both_demo_cycles_are_told_and_emptied(
     )
     await hass.async_block_till_done()
     assert hass.states.get("sensor.cave_laundry_dryer").state == "idle"
-    assert "cave_laundry_dryer" not in pn._async_get_or_create_notifications(hass)  # noqa: SLF001
+    assert "cave_laundry_dryer" not in pn._async_get_or_create_notifications(hass)
     plugs = sim.home.fritz_plugs_state()
     assert plugs["waschmaschine"]["switch_commands"] == plugs["trockner"]["switch_commands"] == 0

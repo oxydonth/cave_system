@@ -1,0 +1,155 @@
+# Laundry: knowing when the washing machine and the dryer are done
+
+The washing machine and the dryer stand where nobody hears them finish. With a smart plug that
+measures power in front of each, the system tells you when each is done, from how much power it
+draws: one notification with how long it ran and the energy it used, and a button "Emptied". It
+never switches the plug, on or off: a plug switched off stops a machine in the middle of its
+program (concept section 17, rule L1).
+
+Laundry is optional. Without `cave/laundry.yaml` nothing of it exists: no entity, no card, no
+notification. The integration is `cave_laundry`
+([its README](../custom_components/cave_laundry/README.md) has every rule and text).
+
+## 1. Choose the plug
+
+**The choice is not made yet** (concept section 17.5). Two kinds of plug fit; the system reads any
+Home Assistant power sensor, so either works:
+
+| | A FRITZ! plug | A Shelly Plug M Gen3 |
+|---|---|---|
+| Models | FRITZ!Smart Energy 201 (16 A, 3,680 W), FRITZ!Smart Energy 200 (formerly FRITZ!DECT 200; 10 A, 2,300 W for a resistive load) | Shelly Plug M Gen3 (13 A, 3,000 W for a resistive load), the lamps' plug ([lamps.md](lamps.md)) |
+| Radio | DECT to the FRITZ!Box, as the thermostats | Wi-Fi |
+| In Home Assistant | FRITZ!SmartHome, which the heating uses already | Shelly, which the lamps use |
+| How often the power changes | About every two minutes, the FRITZ!Box's refresh (`refresh: "00:02:00"`, the default) | Within seconds (`refresh: 10` or so) |
+| Known shortcoming | The 201 is new; that Home Assistant shows its power is not confirmed here (the checklist confirms it) | A schedule, auto-off or power limit set in the plug's own page switches the machine off |
+
+**The rule for either: the plug's rating must exceed the machine's rated power.** Read the rating
+label on the machine (inside the door or on the back: "W" or "kW", and "A"). A washing machine that
+heats its water draws about 2 kW, a condenser or vented dryer often more; a heat-pump dryer
+usually less than 1 kW. A plug of 10 A is enough only where the label says clearly less than
+2,300 W. Write the plug's figure into the file as `max_power`: the system raises a problem when
+the machine draws more for longer than two refreshes (L8), and switches nothing.
+
+Neither plug is for a damp room: the FRITZ! plugs are made for dry rooms, the Shelly for indoor
+use.
+
+## 2. Put the plug in
+
+### A FRITZ! plug
+
+1. Plug it into the socket of the machine, the machine switched off, and pair it with the
+   FRITZ!Box as the thermostats were paired ([pairing.md](pairing.md)): press the plug's button
+   until its LED flashes, then the FRITZ!Box's DECT button.
+2. Give it the machine's name in the FRITZ!Box ("Waschmaschine", "Trockner"): Home Assistant's
+   entity IDs follow it (`sensor.waschmaschine_power`, `sensor.waschmaschine_energy`,
+   `switch.waschmaschine`).
+3. **The signal.** DECT reaches about 40 m indoors, less through a floor. The FRITZ!Box shows each
+   device's DECT signal; with a weak one, add a FRITZ! repeater with DECT before you rely on it. A
+   plug that loses its link during a run ends that run as `stopped` (L6), and one that stays
+   unreachable is reported as "Device unavailable".
+4. **Switch off the FRITZ!Box's own switching** for the plug, in its settings in the FRITZ!Box's
+   Smart Home pages (the names as AVM's manuals give them; not confirmed here on FRITZ!OS 8, the
+   checklist confirms each):
+   - no time switching (timers, a calendar, a random switching);
+   - no switching off in standby, below a power: it would stop a machine that soaks or pauses;
+   - no routine or template that switches it;
+   - no switching from the FRITZ!App or a voice assistant;
+   - after a power cut: switched **on** again (the setting for the state after a power failure),
+     so that the machine has power when the mains return.
+5. **Lock its button** (optional, concept section 17.5): the lock of operation at the device keeps
+   anyone from switching the machine off at the plug. The box's lock of switching "via UI/API"
+   keeps Home Assistant's switch from working, which the system never uses anyway.
+
+Home Assistant's FRITZ!SmartHome integration finds the plug by itself within a minute.
+
+### A Shelly Plug M Gen3
+
+Set it up on its own page first, as [lamps.md](lamps.md#2-set-the-plug-up-on-the-table) shows
+for a lamp, with these differences for a machine: power-on default **on** (not "restore last": the
+machine needs power after a power cut), no schedule, no auto-off, and a power limit, if the plug
+offers one, above the machine's rated power or off. Then add it in Home Assistant as that guide
+shows. Its entities follow its name in the same way.
+
+## 3. Describe the machines
+
+Write `cave/laundry.yaml` in the state directory (`/var/lib/cave/homeassistant/cave/laundry.yaml`
+on the server), with the entity IDs Home Assistant shows for your plugs:
+
+```yaml
+version: 1
+machines:
+  - id: washing_machine
+    name: Waschmaschine
+    power: sensor.waschmaschine_power
+    energy: sensor.waschmaschine_energy
+    switch: switch.waschmaschine
+    max_power: 3680
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    energy: sensor.trockner_energy
+    switch: switch.trockner
+    max_power: 3680
+```
+
+For a Shelly plug, add `refresh: 10` on top. `energy` and `switch` may be left out: without the
+counter the energy of a run is unknown, without the switch a run cut at the plug ends as done
+rather than as stopped. Then:
+
+```sh
+sudo -u cave ./cave apply
+```
+
+It validates the file and names every problem with its field, for example
+`Field "machines[0].max_power": must be above 100 W and at most 3680 W, but is 5000 W.`, and changes
+nothing until the file is valid. `sudo -u cave ./cave status` shows a line `laundry.yaml:` while the
+file and the applied copy differ. The dashboard's rooms view gets the card "Laundry": each
+machine's state and since when, "Emptied", and the plug's problem.
+
+## 4. Set the thresholds from the first real cycle
+
+The defaults (concept section 17.4) come from simulated cycles. After the first cycle of each
+machine, open Home Assistant's history of its power sensor (Settings › History, or the sensor's
+dialog) for the whole program, and look at:
+
+- **What it draws when idle**, with its display on or a delayed start set: `stop_power` must lie
+  above that (default 5 W).
+- **Its longest pause** inside the program (a washing machine soaks or pauses between rinses near
+  2 W): `stop_after` must be longer than that pause, plus one refresh, plus `ignore_short`. A longer
+  `stop_after` makes the notification later by as much.
+- **For a dryer, its crease protection** after the program (a turn of the drum every few minutes):
+  `start_power` must lie above what a turn draws (default 300 W against about 150 W), and
+  `ignore_short` must be longer than one turn as the history shows it, held for a refresh.
+- **The shortest real program**: `min_run` must be shorter (default 10 minutes).
+
+Change the keys under the machine and apply again. The notification comes `stop_after` after the
+program's end, seen up to a refresh late; the checklist compares it with the real end.
+
+## 5. Every day
+
+- When a machine is done, the notification says so; press "Emptied" on the phone or on the card
+  once it is emptied. Without that, the machine becomes idle at its next run, or after 12 hours.
+- With `remind_after: "00:30:00"` under a machine, a done machine reminds you every 30 minutes,
+  three times at most.
+- "may have stopped before its program ended": the plug was switched off, or could not be reached
+  for longer than a refresh. The system cannot tell a power cut from a lost link; look at the
+  machine.
+- "carries more than its limit": the machine draws more than the plug is made for. Replace the
+  plug by one that carries it; the system does not switch it off.
+
+## 6. Taking it out
+
+Remove `cave/laundry.yaml` and run `sudo -u cave ./cave apply`: every entity of the laundry goes,
+the plugs' switches are shown again in Home Assistant's own dashboards, and the card goes.
+
+## 7. The checklist
+
+Before you rely on it, go through [hardware-acceptance.md](hardware-acceptance.md#13-laundry).
+
+## Sources
+
+- AVM, FRITZ!Smart Energy 200 and 201: switching capacity and conditions of use, as concept
+  section 16 lists them under "Laundry".
+- pyfritzhome 0.6.21's own test data for a FRITZ!DECT 200 (its file of a power meter's device list):
+  the power in mW, the energy in Wh, as the simulated plug reports them (`sim/cave_sim/fritz/box.py`).
+- Shelly Plug M Gen3: as [lamps.md](lamps.md#sources) lists it.

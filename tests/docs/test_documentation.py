@@ -1087,3 +1087,57 @@ def test_the_concepts_watched_rooms_examples_are_valid() -> None:
         assert [room.id for room in config.watched_rooms] == ["hallway"]
         assert config.watched_rooms[0].mould_guarded
         assert "hallway" not in [room.id for room in config.rooms]
+
+
+# --- The laundry (work package 55) -------------------------------------------------------------
+
+LAUNDRY_DOCUMENTS = (
+    ROOT / "docs" / "laundry.md",
+    ROOT / "custom_components" / "cave_laundry" / "README.md",
+)
+LAUNDRY_ENTITY = re.compile(r"\b(?:sensor|button|binary_sensor)\.cave_laundry_[a-z0-9_<>]+")
+
+
+def test_the_laundry_guides_files_are_valid() -> None:
+    """Each laundry.yaml the guide and the README show passes the validator `./cave apply`
+    runs."""
+    import yaml
+
+    from custom_components.cave_laundry import schema
+
+    for path in LAUNDRY_DOCUMENTS:
+        blocks = yaml_blocks(path.read_text(encoding="utf-8"))
+        assert blocks, path
+        for block in blocks:
+            config = schema.parse(yaml.safe_load(block))
+            assert config.machines
+
+
+def test_the_laundry_documents_name_its_entities_and_quote_its_texts() -> None:
+    """The entities the documents name are those of concept section 17.4, and the texts of the
+    README's table are what the rules write, piece by piece around the parts they fill in."""
+    entities = {
+        "sensor.cave_laundry_<id>",
+        "button.cave_laundry_<id>_emptied",
+        "binary_sensor.cave_laundry_<id>_problem",
+    }
+    concept = (ROOT / "docs" / "concept.md").read_text(encoding="utf-8")
+    assert entities <= set(LAUNDRY_ENTITY.findall(concept))
+    for path in LAUNDRY_DOCUMENTS:
+        named = set(LAUNDRY_ENTITY.findall(path.read_text(encoding="utf-8")))
+        assert named <= entities, (path, sorted(named - entities))
+    texts = string_constants(ROOT / "custom_components" / "cave_laundry" / "logic.py")
+    readme = (ROOT / "custom_components" / "cave_laundry" / "README.md").read_text("utf-8")
+    table = readme[readme.index("## Notifications") : readme.index("The id is")]
+    quotes = re.findall(r"\| `([^`]+)`", table)
+    assert len(quotes) >= 5, quotes
+    pieces = [
+        piece
+        for quote in quotes
+        for piece in re.split(
+            r"Waschmaschine|\d[\d.:]* ?(?:h|min|kWh|W)?\b|energy not known|\(|\)", quote
+        )
+        if len(piece.strip(" ,.")) > 3
+    ]
+    missing = [p for p in pieces if not any(p.strip(" ,.") in text for text in texts)]
+    assert missing == [], missing

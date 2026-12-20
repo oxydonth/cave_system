@@ -43,6 +43,9 @@ SECONDS: Final[dict[str, float]] = {
     "test_the_demos_garage_door_opens_through_home_assistant": 20,
     # Not measured yet: the lamps' scenario switches two plugs on and off and waits for both.
     "test_leaving_now_switches_both_lamps_off_and_back_home_switches_none_on": 5,
+    # Not measured yet: the laundry's scenario runs both demo cycles (about three minutes) to
+    # their notifications, which come 90 seconds after each end, seen up to a poll late.
+    "test_both_machines_run_their_cycles_to_one_notification_each_and_are_emptied": 330,
     "test_the_demos_portasplit_cools_the_bedroom_through_home_assistant": 17,
     "test_the_arrival_rule_opens_once_and_not_twice": 153,
     "test_a_restart_of_home_assistant_sends_no_impulse[closed]": 31,

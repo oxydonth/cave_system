@@ -264,6 +264,30 @@ assumes `restore_last` from the factory, and their meter reports the returned en
 tests prove: the guide sets "restore last" on the real plug (its part 2.1, line 13), and the
 system uses only the switch.
 
+### Laundry plugs
+
+The washing machine's and the dryer's plugs (work package 55, concept section 17). The simulated
+FRITZ!Smart Energy 200 and 201 of the fake FRITZ!Box (`sim/cave_sim/fritz/box.py`) report a
+switch, a power meter (power in mW, energy in Wh, voltage in mV) and, the 200 only, a temperature,
+as pyfritzhome 0.6.21's own test data shows a FRITZ!DECT 200; the box refreshes the power every
+`power_refresh` seconds (two minutes by default, as a real box is reported to). Each plug plays a
+scripted cycle (`sim/cave_sim/fritz/cycles.py`): a washing machine with heating, pauses of up to
+four minutes and a delayed start, and a dryer with its crease protection. The tests:
+
+- `tests/sim/test_fritz_plugs.py`: what the real pyfritzhome client reads of the plugs, the
+  refresh, switching (which ends a machine's cycle), a locked box, a plug out of reach.
+- `tests/cave_laundry/test_fritz_plug.py`: both cycles through Home Assistant's real
+  FRITZ!SmartHome integration and `cave_laundry`, a DECT loss shorter and longer than a refresh,
+  and a plug switched off at its button.
+- `tests/cave_laundry/test_shelly_plug.py`: the same rules reading a simulated Shelly Plug M Gen3
+  through Home Assistant's real Shelly integration, the other plug the owner considers.
+- `tests/cave_laundry/test_logic.py`: rules L2 to L8 on the same cycles seen through the refresh
+  at every alignment of the box and Home Assistant's poll.
+
+Assumed, and checked by the owner's checklist ([hardware-acceptance.md](hardware-acceptance.md#13-laundry)):
+that Home Assistant reads a FRITZ!Smart Energy 201's power as it reads the 200's, the two-minute
+refresh, and what a real machine draws.
+
 ### Shelly BLU RC Button 4 ZB (remote)
 
 The lamps' remote (concept section 18, rules B4 to B6) runs through Home Assistant's real

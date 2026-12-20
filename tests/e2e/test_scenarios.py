@@ -575,6 +575,82 @@ def test_leaving_now_switches_both_lamps_off_and_back_home_switches_none_on(home
     assert not any(plugs(home)[lamp]["output"] for lamp in LAMPS)
 
 
+# --- the laundry (work package 55) ---------------------------------------------------------------
+
+MACHINES = {"washing_machine": "waschmaschine", "dryer": "trockner"}  # sim/demo/laundry.yaml
+
+
+def laundry_notifications(home: Home) -> dict[str, str]:
+    """The laundry's persistent notifications, by id, with their text."""
+    (found,) = home.stack.ws(("persistent_notification/get", {}))
+    return {
+        item["notification_id"]: item["message"]
+        for item in found
+        if item["notification_id"].startswith("cave_laundry_")
+    }
+
+
+def test_both_machines_run_their_cycles_to_one_notification_each_and_are_emptied(
+    home: Home,
+) -> None:
+    """The demo's short cycles on the simulated FRITZ! plugs, read by Home Assistant's
+    FRITZ!SmartHome integration: each machine is running, then done with one notification
+    through script.cave_notify; the phone's button "Emptied" empties the washing machine, the
+    dashboard's button the dryer; and nothing switched a plug (rule L1)."""
+    for plug in MACHINES.values():
+        home.stack.control("POST", f"/api/fritz-plugs/{plug}/switch", {"on": True})
+    home.stack.control(
+        "POST", "/api/fritz-plugs/waschmaschine/cycle", {"cycle": "washing_machine_demo"}
+    )
+    home.stack.control("POST", "/api/fritz-plugs/trockner/cycle", {"cycle": "dryer_demo"})
+    for machine in MACHINES:
+        home.wait_until(
+            lambda m=machine: home.state(f"sensor.cave_laundry_{m}")["state"] == "running",
+            f"the {machine} running",
+            90,
+        )
+    home.wait_until(
+        lambda: (
+            set(laundry_notifications(home))
+            == {"cave_laundry_washing_machine", "cave_laundry_dryer"}
+        ),
+        "both machines' notifications",
+        420,
+    )
+    messages = laundry_notifications(home)
+    assert messages["cave_laundry_washing_machine"].startswith("Waschmaschine is done: ")
+    assert messages["cave_laundry_dryer"].startswith("Trockner is done: ")
+    washer = home.state("sensor.cave_laundry_washing_machine")
+    assert washer["state"] == "done"
+
+    # The phone's button, as the companion app reports its press.
+    ended = int(datetime.fromisoformat(washer["attributes"]["since"]).timestamp())
+    home.api.request(
+        "POST",
+        "/api/events/mobile_app_notification_action",
+        {"action": f"CAVE_LAUNDRY_EMPTIED:washing_machine|{ended}"},
+    )
+    home.wait_until(
+        lambda: home.state("sensor.cave_laundry_washing_machine")["state"] == "idle",
+        "the washing machine emptied from the phone",
+        30,
+    )
+    # The dashboard's button.
+    home.call("button", "press", entity_id="button.cave_laundry_dryer_emptied")
+    home.wait_until(
+        lambda: home.state("sensor.cave_laundry_dryer")["state"] == "idle",
+        "the dryer emptied from the dashboard",
+        30,
+    )
+    assert laundry_notifications(home) == {}
+    plugs = home.stack.control("GET", "/api/fritz-plugs")
+    assert {plug: plugs[plug]["switch_commands"] for plug in MACHINES.values()} == {
+        "waschmaschine": 0,
+        "trockner": 0,
+    }
+    assert all(plugs[plug]["on"] for plug in MACHINES.values())
+
+
 # --- the air conditioner (work package 24) ------------------------------------------------------
 
 AIR_CONDITIONER = "climate.air_conditioner"

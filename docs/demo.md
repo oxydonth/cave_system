@@ -183,6 +183,27 @@ back: at Home Assistant's next try the lamp is back, on, while nobody is home, a
 switches it off, as it would a lamp that a power cut and "restore last" turned on again
 ([lamps.md](lamps.md#5-what-rule-b3-does-and-what-it-does-not)).
 
+**The laundry.** The demo home has a washing machine and a dryer, each on a simulated FRITZ! plug
+of the fake FRITZ!Box (concept section 17): **Waschmaschine** (a FRITZ!Smart Energy 200,
+`sensor.waschmaschine_power`, `switch.waschmaschine`) and **Trockner** (a 201). The demo's box
+reads their power every 10 seconds instead of a real box's two minutes, and `sim/demo/laundry.yaml`
+has timings in seconds to match, so that its short cycles take a few minutes; Home Assistant still
+asks the box every 30 seconds. The rooms view has the card "Laundry". Start a cycle with the control
+API, and a few minutes after its end the notification "Waschmaschine is done: …" comes with its
+button "Emptied"; press "Emptied" on the card ([laundry.md](laundry.md)):
+
+```sh
+# the demo's short cycles; washing_machine, washing_machine_delayed and dryer are the real lengths
+curl -X POST localhost:8481/api/fritz-plugs/waschmaschine/cycle -d '{"cycle": "washing_machine_demo"}'
+curl -X POST localhost:8481/api/fritz-plugs/trockner/cycle -d '{"cycle": "dryer_demo"}'
+# switched off at the plug's button during a run: it ends as stopped
+curl -X POST localhost:8481/api/fritz-plugs/waschmaschine/switch -d '{"on": false}'
+# out of DECT range, and back
+curl -X POST localhost:8481/api/fritz-plugs/trockner/availability -d '{"available": false}'
+# both plugs, their cycles and every switching command they received (the system sends none)
+curl localhost:8481/api/fritz-plugs
+```
+
 **Things to try.** The simulators' control API on `http://127.0.0.1:8481` acts like the devices and
 the rooms (every endpoint is in [sim/README.md](../sim/README.md#control-api-port-8481)):
 
