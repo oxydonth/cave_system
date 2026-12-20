@@ -230,17 +230,18 @@ accepted:
       - CVE-2026-38755
     reason: >-
       BusyBox, Alpine's busybox, busybox-binsh and ssl_client 1.37.0-r31 (fixed in 1.37.0-r33 to
-      r35, which Alpine 3.24 has on 20 December 2026): wget's resume of an FTP download, a
-      use-after-free in awk's sub() when the program's own regex argument changes the
-      replacement, and two
-      memory errors of the ash shell, one in field splitting when an internal escape byte ends a
-      region and one in running commands, each from a crafted script. The image's /bin/sh is
+      r35, which Alpine 3.24 has on 20 December 2026): a heap overflow in wget's resume of an FTP
+      download from a server that lies about the size, a use-after-free in awk's sub() when the
+      program's own regex argument changes the replacement, and two memory errors of the ash
+      shell from a crafted script, one in field splitting when an internal escape byte ends a
+      region and one an unbounded recursion of shell functions. The image's /bin/sh is
       BusyBox's ash; Home Assistant's service and finish scripts are bash (bashio), the health
       check of compose.yaml is a fixed command (curl and grep), and the configuration has neither
       shell_command nor command_line. No Python code of Home Assistant 2026.12.2 or of a package
       in its image runs wget or awk (searched in the image on 20 December 2026), nothing fetches
-      over FTP, and no script takes its text from outside. Home Assistant 2026.12.3 (19 December
-      2026) still has 1.37.0-r31. Removed once Home Assistant's image brings a fixed BusyBox.
+      over FTP, and no script takes its text from outside or defines a recursive function. Home
+      Assistant 2026.12.3 (19 December 2026) still has 1.37.0-r31. Removed once Home Assistant's
+      image brings a fixed BusyBox.
     date: 2026-12-20
     review: 2027-03-20
   - scanner: grype
@@ -274,9 +275,11 @@ accepted:
       - CVE-2026-38754
       - CVE-2026-38755
     reason: >-
-      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
-      of an FTP download, awk's sub() with a program whose regex argument changes the
-      replacement, and two memory errors of the ash shell from a crafted script. The image runs
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): a heap
+      overflow in wget's resume of an FTP download from a lying server, awk's sub() with a
+      program whose regex argument changes the replacement, and two memory errors of the ash
+      shell from a crafted script (field splitting, unbounded recursion of shell functions). No
+      script of the image defines a recursive function. The image runs
       ash twice, for its entry point (/docker-entrypoint.sh, a chown and exec) and for the health
       check of compose.yaml (mosquitto_sub with the login of .env); neither fetches anything or
       runs awk, and neither takes its text from outside. The broker itself is not BusyBox.
@@ -328,9 +331,11 @@ accepted:
       - CVE-2026-38754
       - CVE-2026-38755
     reason: >-
-      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
-      of an FTP download, awk's sub() with a program whose regex argument changes the
-      replacement, and two memory errors of the ash shell from a crafted script. The image runs
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): a heap
+      overflow in wget's resume of an FTP download from a lying server, awk's sub() with a
+      program whose regex argument changes the replacement, and two memory errors of the ash
+      shell from a crafted script (field splitting, unbounded recursion of shell functions). No
+      script of the image defines a recursive function. The image runs
       ash for its entry point (docker-entrypoint.sh, an echo and exec) and for the health check
       of compose.yaml, whose wget asks the frontend over HTTP on 127.0.0.1, never FTP; nothing
       runs awk, no script takes its text from outside, and the service runs only with the
@@ -376,13 +381,14 @@ accepted:
       - CVE-2026-38754
       - CVE-2026-38755
     reason: >-
-      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
-      of an FTP download, awk's sub() with a program whose regex argument changes the
-      replacement, and two memory errors of the ash shell, one in field splitting when an
-      internal escape byte ends a region and one in running commands, each from a crafted
-      script. Ash runs the service's entry point (wmbusmeters/entrypoint.sh and receiver.sh) and
-      the shell= lines that ./cave apply writes (ops/cave_ops/radio.py), all fixed scripts of
-      this repository; nothing runs wget or awk. What the radio brings reaches ash only as the
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): a heap
+      overflow in wget's resume of an FTP download from a lying server, awk's sub() with a
+      program whose regex argument changes the replacement, and two memory errors of the ash
+      shell from a crafted script, one in field splitting when an internal escape byte ends a
+      region and one an unbounded recursion of shell functions. Ash runs the service's entry
+      point (wmbusmeters/entrypoint.sh and receiver.sh) and the shell= lines that ./cave apply
+      writes (ops/cave_ops/radio.py), all fixed scripts of this repository that define no
+      recursive function; nothing runs wget or awk. What the radio brings reaches ash only as the
       value of a variable expanded inside double quotes ($METER_JSON and $METER_ID in the shell=
       lines, $line in the entry point's reader), which ash neither splits into fields nor runs
       as script; a serial goes onto a command line only once it is eight digits. release-3.1.1 is
