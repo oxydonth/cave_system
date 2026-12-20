@@ -1589,14 +1589,15 @@ def laundry_template(laundry: Laundry) -> str:
         entity = json.dumps(laundry_entities(machine.id)["state"])
         lines += [
             f"{{% set s = states[{entity}] -%}}",
-            f"- **{markdown_text(machine.name)}**: "
-            "{{ s.state if s else 'not loaded' }}"
-            "{% if s and s.attributes.since %} since "
-            "{{ as_timestamp(s.attributes.since) | timestamp_custom('%H:%M') }}{% endif %}"
-            "{% if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}"
-            " ({{ s.attributes.duration }} min"
-            "{% if s.attributes.energy is number %}, {{ s.attributes.energy }} kWh{% endif %})"
-            "{% endif %}",
+            f"- **{markdown_text(machine.name)}**: {{{{ s.state if s else 'not loaded' }}}}",
+            "  {%- if s and s.attributes.since %} since",
+            "  {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}",
+            "  {%- endif %}",
+            "  {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}",
+            "  {{- ' (' ~ s.attributes.duration ~ ' min' }}",
+            "  {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}",
+            "  {%- endif %})",
+            "  {%- endif %}",
         ]
     return "\n".join(lines) + "\n"
 

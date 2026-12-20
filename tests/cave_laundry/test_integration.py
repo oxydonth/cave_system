@@ -359,3 +359,31 @@ async def test_nothing_ever_switches_a_plug(hass: HomeAssistant, home: Home) -> 
         ("button", "press"),
     }, services
     assert ("persistent_notification", "create") in services
+
+
+async def test_the_cards_text_says_state_since_when_minutes_and_energy(
+    hass: HomeAssistant, home: Home
+) -> None:
+    """The laundry card's text (tools/render_dashboard.py) rendered by Home Assistant itself."""
+    from homeassistant.helpers.template import Template
+
+    from tools.render_dashboard import Laundry, LaundryMachine, laundry_template
+
+    await home.start()
+    await home.run_to_done()
+    text = laundry_template(
+        Laundry(
+            (
+                LaundryMachine("washing_machine", "Waschmaschine", "washing_machine"),
+                LaundryMachine("dryer", "Trockner", "dryer"),
+                LaundryMachine("gone", "Keller", "dryer"),
+            )
+        )
+    )
+    since = dt_util.as_local(dt_util.utcnow()).strftime("%H:%M")
+    rendered = Template(text, hass).async_render(parse_result=False)
+    assert rendered.splitlines() == [
+        f"- **Waschmaschine**: done since {since} (31 min, 0.9 kWh)",
+        "- **Trockner**: idle",  # idle from the start: since when is not known
+        "- **Keller**: not loaded",
+    ]

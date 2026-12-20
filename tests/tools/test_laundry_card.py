@@ -74,7 +74,7 @@ def test_the_card_shows_each_machine_its_state_since_when_and_emptied() -> None:
         "target": {"entity_id": "button.cave_laundry_washing_machine_emptied"},
     }
     assert "- **Waschmaschine**:" in text["content"]
-    assert "since {{ as_timestamp(s.attributes.since)" in text["content"]
+    assert "timestamp_custom('%H:%M')" in text["content"]
     # After the home's controls, the last before the week plan.
     sections = dashboard["views"][0]["sections"]
     assert sections.index(next(s for s in sections if s["cards"] == cards)) == len(sections) - 1

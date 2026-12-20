@@ -252,9 +252,25 @@ views:
     - type: markdown
       content: |
         {% set s = states["sensor.cave_laundry_washing_machine"] -%}
-        - **Waschmaschine**: {{ s.state if s else 'not loaded' }}{% if s and s.attributes.since %} since {{ as_timestamp(s.attributes.since) | timestamp_custom('%H:%M') }}{% endif %}{% if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %} ({{ s.attributes.duration }} min{% if s.attributes.energy is number %}, {{ s.attributes.energy }} kWh{% endif %}){% endif %}
+        - **Waschmaschine**: {{ s.state if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since
+          {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ s.attributes.duration ~ ' min' }}
+          {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}
         {% set s = states["sensor.cave_laundry_keller"] -%}
-        - **Trockner im Keller**: {{ s.state if s else 'not loaded' }}{% if s and s.attributes.since %} since {{ as_timestamp(s.attributes.since) | timestamp_custom('%H:%M') }}{% endif %}{% if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %} ({{ s.attributes.duration }} min{% if s.attributes.energy is number %}, {{ s.attributes.energy }} kWh{% endif %}){% endif %}
+        - **Trockner im Keller**: {{ s.state if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since
+          {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ s.attributes.duration ~ ' min' }}
+          {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench

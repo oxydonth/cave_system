@@ -38,6 +38,7 @@ class LaundryEntity(Entity):
         self.machine_id = machine_id
         self.entity_id = entity_id
         self._expected_entity_id = entity_id
+        self._key = key
         self._attr_unique_id = f"{machine_id}:{key}"
         config = runtime.machines[machine_id].config
         self._attr_device_info = DeviceInfo(
@@ -56,7 +57,7 @@ class LaundryEntity(Entity):
         """Follow the controller; say so when the entity did not get its ID (concept 17.4)."""
         await super().async_added_to_hass()
         self.async_on_remove(self.runtime.async_add_listener(self.async_write_ha_state))
-        issue = f"entity_id_taken_{self.machine_id}_{self._attr_unique_id.split(':', 1)[1]}"
+        issue = f"entity_id_taken_{self.machine_id}_{self._key}"
         if self.entity_id == self._expected_entity_id:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
             return
