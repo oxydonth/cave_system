@@ -874,7 +874,7 @@ contact once it hangs on its window.
 - [ ] **Rotation.** The rotation sensor with the window tilted, and turned wide open.
 - [ ] **The reminder.** With `window_reminder: {}` and the room's contact applied, on a day below
   15 °C: open the window for 25 minutes. One "Window open" on the phone at 20 minutes, removed from
-  the bell when the window is closed.
+  the bell and from the phone when the window is closed.
 - Result: interval ______ ; goes unavailable: yes / no ; sleepy: yes / no ; changes reached the
   server: ___ of 5 from ______ and ___ of 5 from ______ ; battery ___ % / ___ % / ___ % ;
   rotation tilted ______ , wide ______ ; reminder at 20 minutes and removed: yes / no.

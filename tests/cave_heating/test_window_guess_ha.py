@@ -68,10 +68,23 @@ class Notes:
     def dismissed(self) -> list[str]:
         return [data["notification_id"] for kind, data in self.calls if kind == "dismiss"]
 
+    def cleared(self) -> list[dict[str, Any]]:
+        return [data for kind, data in self.calls if kind == "clear"]
+
 
 @pytest.fixture
 def notes(hass: HomeAssistant) -> Notes:
     return Notes(hass)
+
+
+@pytest.fixture
+def clear_script(hass: HomeAssistant, notes: Notes) -> None:
+    """``script.cave_notify_clear`` of the notification package, recorded with the others."""
+
+    async def clear(call: ServiceCall) -> None:
+        notes.calls.append(("clear", dict(call.data)))
+
+    hass.services.async_register("script", "cave_notify_clear", clear)
 
 
 def heating(*, reminder: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
@@ -277,3 +290,78 @@ async def test_a_room_switched_off_gets_no_notification_then_or_later(
     )
     await steady(home, freezer, 30, 44.0)
     assert notes.sent() == []
+
+
+# --- the copy on the phone (W8, W16) --------------------------------------------------------------
+
+
+async def guessed_closed(home: FakeHome, freezer: FrozenDateTimeFactory, humidity: float) -> None:
+    """The air turns moister again: the median rises by more than ``guess_recover``."""
+    air(home, humidity)
+    await home.advance(freezer, 5 * MIN)
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_the_notification_carries_its_tag_and_the_closing_clears_it_on_the_phone(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The room's id goes to the script as the phone app's tag; when the guess sees the window
+    closed (W15), script.cave_notify_clear removes it by that id from the UI and by that tag
+    from the phone, and nothing else is sent."""
+    await started(home, heating())
+    await guessed_open(home, freezer)
+    (sent,) = notes.sent()
+    assert sent["tag"] == KEY
+    await guessed_closed(home, freezer, 47.0)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is None
+    assert notes.cleared() == [{"notification_id": KEY, "tag": KEY}]
+    assert notes.dismissed() == [], "the script removes it from the UI"
+    assert len(notes.sent()) == 1, "the closing is not a notification"
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_an_opening_held_back_by_the_30_minutes_clears_nothing_when_it_closes(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W16's spacing: a second opening within 30 minutes of the last notification sends none,
+    so its closing has nothing to clear on the phone."""
+    await started(home, heating())
+    await guessed_open(home, freezer)
+    await guessed_closed(home, freezer, 47.0)
+    assert len(notes.cleared()) == 1
+    air(home, 41.0)
+    await home.advance(freezer, 5 * MIN)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is not None, "guessed again"
+    assert len(notes.sent()) == 1, "within 30 minutes of the last: no notification"
+    await guessed_closed(home, freezer, 46.0)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is None
+    assert len(notes.cleared()) == 1, "nothing was sent, so nothing is cleared"
+    assert notes.dismissed() == []
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_an_opening_held_back_by_the_switch_clears_nothing_when_it_closes(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W5: with the switch off the opening sends nothing, and its closing nothing either."""
+    await started(home, heating())
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.cave_window_reminder"}, blocking=True
+    )
+    await guessed_open(home, freezer)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is not None
+    await guessed_closed(home, freezer, 47.0)
+    assert home.runtime().window_guess.tracks["bathroom"].opening is None
+    assert notes.calls == []
+
+
+async def test_without_the_clear_script_the_closing_removes_it_from_the_ui(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """A notification package without script.cave_notify_clear: the closing dismisses the
+    persistent notification as before, and the phone keeps its copy."""
+    await started(home, heating())
+    await guessed_open(home, freezer)
+    await guessed_closed(home, freezer, 47.0)
+    assert notes.dismissed() == [KEY]
+    assert notes.cleared() == []

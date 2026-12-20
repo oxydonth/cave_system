@@ -649,7 +649,8 @@ Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
 - **Reminders** (W3): the first `delay` after the opening began, each next one `repeat_every`
   after the last one sent, at most 1 + `repeats` (with the defaults at 20, 50 and 80 minutes);
   the last says so. Then nothing until the window has been closed and opened again. Closing it
-  removes the notification from the UI and pushes nothing.
+  removes the notification from the UI and, when one was sent, from the phone app (W8, below);
+  it pushes no message of its own.
 - **From the thermostat's detection** (W4, W4a), only with `detection: true`: one reminder,
   `delay` after the detection began, which asks rather than states, because the detection cannot
   tell whether the window is still open. It is not sent when the room's fresh
@@ -689,7 +690,15 @@ Concept section 5.10 has the rules W1 to W12 and the reasons; in short:
 **What it sends.** Through `script.cave_notify`, or as a persistent notification while that
 script does not exist, with the title "Window open", one notification per room with the id
 `cave_heating_window_<room id>` (each repeat replaces it in the UI and goes to the phone again),
-and the leaving message with the id `cave_heating_windows_away`. The texts, with ", and it is
+and the leaving message with the id `cave_heating_windows_away`. Each goes to the script with its
+id as the field `tag` too, so that on the Home Assistant phone app a repeat replaces the last one.
+Its removal (the closing, a guessed closing, a room no longer covered, the block removed) goes
+through `script.cave_notify_clear` with the id as `notification_id` and `tag`, which removes it
+from the UI and, on the phone app only, from the phone, but only when the integration sent the
+room's notification since it was set up (a reminder shown again in the UI after a restart counts,
+since its phone copy came before the restart); otherwise, and while that script does not exist,
+it is dismissed from the UI alone. So a window closed before its first reminder sends nothing to
+the phone. The texts, with ", and it is
 3 °C outside" left out while there is no outdoor temperature:
 
 | When | Text |
@@ -750,8 +759,8 @@ sees the window closed. Its defaults are set from the owner's 18 recorded airing
 - **Closed** (W15): when the median has risen `guess_recover` (0.3 K) above its lowest since the
   opening began.
 - **One notification** (W16), at once when the opening is guessed, with the title "Window may be
-  open" and the room's id `cave_heating_window_<room id>`; removed from the UI when the opening
-  ends, nothing pushed. Not while W5 holds reminders back (the switch off, the home mode `off`, the
+  open" and the room's id `cave_heating_window_<room id>`; removed from the UI and the phone app
+  when the opening ends, no message of its own. Not while W5 holds reminders back (the switch off, the home mode `off`, the
   room switched `off`, or `colder_than` or warmer outside), and then not later either; no room
   gets a second within 30 minutes of its last. No reminders of W3, no buttons, no line in the
   leaving message (W18), and a guessed room is not in the switch's attribute `rooms`.

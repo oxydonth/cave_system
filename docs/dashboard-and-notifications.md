@@ -457,6 +457,7 @@ message to that notify action as well.
 | `notification_id` | Optional. A later call with the same id replaces the earlier notification |
 | `copy` | Optional, true by default. `false` shows the notification in the UI only |
 | `actions` | Optional. Buttons for the Home Assistant phone app, at most three, each with `action` and `title`, and with `action: URI` also `uri`; see "Buttons on the phone" below |
+| `tag` | Optional. A tag for the Home Assistant phone app: a later notification with the same tag replaces this one on the phone, and `script.cave_notify_clear` removes it there; see "Removing a notification from the phone" below |
 
 From an automation or script in Home Assistant:
 
@@ -527,6 +528,40 @@ three, and only `action`, `title` and `uri` of each.
       - action: URI
         title: Open dashboard
         uri: /cave-heating/maintenance
+```
+
+### Removing a notification from the phone
+
+`script.cave_notify_clear` removes a notification that `script.cave_notify` sent: the one in the
+bell by its `notification_id`, and, when **Notify service** names the Home Assistant app's notify
+action (`notify.mobile_app_...`), the copy on the phone by its `tag`. The app gets the message
+`clear_notification` with the tag, which shows nothing and removes the notification
+([Clearing](https://companion.home-assistant.io/docs/notifications/notifications-basic/#clearing),
+read on 20 December 2026; on an iPhone the app needs version 2021.5 or later). Any other notify
+action, a notify group for example, gets nothing, since it would show that message as text, and
+never sees the tag either; its copy stays until you swipe it away.
+
+| Field | Meaning |
+|---|---|
+| `notification_id` | Optional. The notification to remove from the bell |
+| `tag` | Optional. The tag it was sent with; the phone app removes its copy |
+
+The window reminder and the window guess of `cave_heating` use both scripts: each of their
+notifications carries its id as the tag, so a repeat replaces the last one on the phone, and the
+closing removes it from the phone as well as from the bell (below). The other notifications carry
+no tag, and their copy on the phone stays until you swipe it away.
+
+```yaml
+- action: script.cave_notify
+  data:
+    title: Garden
+    message: The gate is open
+    notification_id: garden_gate
+    tag: garden_gate
+- action: script.cave_notify_clear
+  data:
+    notification_id: garden_gate
+    tag: garden_gate
 ```
 
 ### What notifies, and when
@@ -655,8 +690,9 @@ temperature is 15 °C or warmer (with no outdoor temperature every day counts as
 home mode is `off`, while the room is switched `off`, or while `switch.cave_window_reminder` is
 off. A reminder held back so goes out at once when nothing holds it any more and the window is
 still open, so a window left open after a long airing with the room switched off is still told.
-Closing the window removes the notification and pushes nothing. A room without a thermostat is
-covered through `other_rooms`.
+Closing the window removes the notification from the bell and, on the Home Assistant app, from the
+phone (only when one was sent; see "Removing a notification from the phone" above); it pushes no
+message of its own. A room without a thermostat is covered through `other_rooms`.
 
 | Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
 |---|---|---|
@@ -665,8 +701,10 @@ covered through `other_rooms`.
 | `cave_heating_window_<room id>` | Only with `detection: true`, in a room without contacts: once, `delay` after the thermostat's window detection began, unless the room's sensor shows it warming again | `Bad: the thermostat noticed an open window at 07:12, 20 minutes ago, and it is 3 °C outside. It cannot tell whether the window has been closed since: if it is still open, close it.` |
 | `cave_heating_windows_away` | The home becomes away while a contact shows a window open (`on_leaving`) | `Nobody is home, and a window is open: Badezimmer since 07:12, Bad since 09:40.` |
 
-Each repeat replaces the room's notification in the bell and goes to the phone again. After a
-restart the last reminder of a window still open is shown in the bell again, without a push.
+Each repeat replaces the room's notification in the bell and goes to the phone again, where on
+the Home Assistant app it replaces the last one too. After a restart the last reminder of a window
+still open is shown in the bell again, without a push; closing the window then still removes the
+copy the phone got before the restart.
 
 **The window guessed from the room sensor** (only with `guess: true` in the `window_reminder:`
 block; concept section 5.10, W13 to W20; `custom_components/cave_heating/README.md`, "The window
@@ -674,13 +712,15 @@ guessed from the room sensor") comes through the same script, titled "Window may
 the same id as the room's reminders, for a room with a temperature and a humidity sensor and no
 window contact, a heated room or a watched one. It is sent once, at once, when the room's dew
 point has fallen 1.1 K below its highest of the last 90 minutes, as when a window is open, and it
-is removed from the bell, without a push, when the dew point turns up again (the window closed),
-when the sensor stops reporting, or when the room is no longer guessed for. It asks rather than
+is removed from the bell, and on the Home Assistant app from the phone, without a message of its
+own, when the dew point turns up again (the window closed), when the sensor stops reporting, or
+when the room is no longer guessed for. It asks rather than
 states: a door to a cold room, or a shower's moisture leaving through an open door, can be
 guessed as a window. The same checks as the reminders' hold it back (15 °C or warmer outside, the
 home mode `off`, the room switched `off`, the switch off), and a guess held back sends nothing
 later; no room gets a second within 30 minutes of its last. It has no buttons, no repeats and no
-line in the leaving message, and it is not kept across a restart.
+line in the leaving message, and it is not kept across a restart (so one sent before a restart
+stays on the phone until you swipe it away).
 
 | Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
 |---|---|---|
@@ -932,14 +972,14 @@ does not cool.
 
 ### Entities of the package
 
-Besides `script.cave_notify`, `input_text.cave_notify_service` and the seven limit helpers above,
-the package creates the sensors `sensor.cave_attention_battery`, `_unavailable`, `_windows`,
-`_humidity` and `_problems` (state: how many entries; attribute `entries`: key to sentence;
-`sensor.cave_attention_humidity` also has `missing_since`, since when each reported room has had
-no reading), and three automations: "Cave: notify about what needs attention", which also fires
-the event `cave_attention_check` once a minute that the sensors check on, "Cave: show reported
-notifications again after a restart" and "Cave: send a notification copy", which listens for the
-event `cave_notify_copy`.
+Besides `script.cave_notify`, `script.cave_notify_clear`, `input_text.cave_notify_service` and the
+seven limit helpers above, the package creates the sensors `sensor.cave_attention_battery`,
+`_unavailable`, `_windows`, `_humidity` and `_problems` (state: how many entries; attribute
+`entries`: key to sentence; `sensor.cave_attention_humidity` also has `missing_since`, since when
+each reported room has had no reading), and three automations: "Cave: notify about what needs
+attention", which also fires the event `cave_attention_check` once a minute that the sensors check
+on, "Cave: show reported notifications again after a restart" and "Cave: send a notification copy",
+which listens for the events `cave_notify_copy` and, for a clear on the phone, `cave_notify_clear`.
 
 **Turning "Cave: notify about what needs attention" off** stops the checks as well, also the
 one at a start. Meanwhile the bell keeps what it showed: nothing new appears, nothing that ended

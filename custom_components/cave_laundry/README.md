@@ -131,8 +131,8 @@ notifications carry the button "Emptied" as `CAVE_LAUNDRY_EMPTIED:<id>|<end>`, `
 run's end in whole seconds since the Unix epoch; the integration listens to the phone app's event
 `mobile_app_notification_action` and acts only on the button of the run that ended last.
 "Emptied", a new run and the 12 hours remove the notification from Home Assistant's UI only: the
-copy on the phone stays, as every integration's does, because `script.cave_notify` sends it no
-tag that a later call could clear. Its button then does nothing. The
+copy on the phone stays, because this integration gives `script.cave_notify` no tag that
+`script.cave_notify_clear` could clear. Its button then does nothing. The
 notification package's "Heating problem" leaves this integration's problem sensors out. A plug
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.

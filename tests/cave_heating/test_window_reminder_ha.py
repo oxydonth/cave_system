@@ -101,10 +101,23 @@ class Notes:
     def dismissed(self) -> list[str]:
         return [data["notification_id"] for kind, data in self.calls if kind == "dismiss"]
 
+    def cleared(self) -> list[dict[str, Any]]:
+        return [data for kind, data in self.calls if kind == "clear"]
+
 
 @pytest.fixture
 def notes(hass: HomeAssistant) -> Notes:
     return Notes(hass)
+
+
+@pytest.fixture
+def clear_script(hass: HomeAssistant, notes: Notes) -> None:
+    """``script.cave_notify_clear`` of the notification package, recorded with the others."""
+
+    async def clear(call: ServiceCall) -> None:
+        notes.calls.append(("clear", dict(call.data)))
+
+    hass.services.async_register("script", "cave_notify_clear", clear)
 
 
 def heating(
@@ -458,6 +471,7 @@ async def test_a_restart_in_an_opening_sends_no_reminder_twice_and_shows_the_las
         "message": FIRST,
         "notification_id": "cave_heating_window_bathroom",
         "copy": False,
+        "tag": "cave_heating_window_bathroom",
     }
     assert notes.pushed() == [FIRST], "nothing pushed again"
     await home.advance(freezer, 20 * MIN)
@@ -527,6 +541,7 @@ async def test_the_start_of_home_assistant_shows_the_last_again_and_sends_what_f
             "message": FIRST,
             "notification_id": "cave_heating_window_bathroom",
             "copy": False,
+            "tag": "cave_heating_window_bathroom",
         },
         {
             "title": "Window open",
@@ -534,6 +549,7 @@ async def test_the_start_of_home_assistant_shows_the_last_again_and_sends_what_f
             "it once the room is aired.",
             "notification_id": "cave_heating_window_bathroom",
             "actions": buttons(),
+            "tag": "cave_heating_window_bathroom",
         },
     ]
 
@@ -787,3 +803,71 @@ async def test_an_opening_stored_days_ahead_reminds_at_the_delay_from_the_start(
         "Bad: a window has been open since at least 07:12, when Home Assistant started. Close it "
         "once the room is aired."
     ]
+
+
+# --- the copy on the phone (W8) -------------------------------------------------------------------
+
+KEY = "cave_heating_window_bathroom"
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_each_reminder_carries_its_tag_and_the_closing_clears_it_on_the_phone(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Every reminder of the room goes with the room's id as the phone app's tag, so a repeat
+    replaces the last on the phone; the closing removes it from the UI and the phone."""
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 51 * MIN)
+    assert [data["tag"] for data in notes.sent()] == [KEY, KEY]
+    home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.cleared() == [{"notification_id": KEY, "tag": KEY}]
+    assert notes.dismissed() == []
+    assert len(notes.sent()) == 2, "the closing is not a notification"
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_a_window_closed_before_its_first_reminder_sends_no_clear(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Nothing reached the phone, so the closing removes it from the UI alone."""
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 10 * MIN)
+    home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.cleared() == []
+    assert notes.dismissed() == [KEY]
+    assert notes.sent() == []
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_a_reminder_held_back_by_the_switch_sends_no_clear_at_the_closing(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W5: the switch off holds every reminder back; the closing has nothing on the phone."""
+    await started(home)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 40 * MIN)
+    home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.sent() == []
+    assert notes.cleared() == []
+
+
+@pytest.mark.usefixtures("clear_script")
+async def test_after_a_restart_the_closing_clears_the_reminder_sent_before_it(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W7 shows the last reminder again in the UI only; the phone has it from before the
+    restart, so the closing after the restart clears it there too."""
+    await started(home)
+    home.set(CONTACT, "on")
+    await home.advance(freezer, 25 * MIN)
+    await restart(hass, freezer, 5 * MIN)
+    assert notes.sent()[-1]["copy"] is False
+    home.set(CONTACT, "off")
+    await home.settle()
+    assert notes.cleared() == [{"notification_id": KEY, "tag": KEY}]
