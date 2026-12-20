@@ -1141,14 +1141,14 @@ repository or an issue.
 
 ## 11. The lamps
 
-For a home with lamps on Shelly Plug M Gen3 plugs, from part 8 of
-[the lamps' guide](lamps.md#8-the-checklist) on. The tests prove rules B1 to B3 on simulated plugs
+For a home with lamps on Shelly Plug M Gen3 plugs, from part 9 of
+[the lamps' guide](lamps.md#9-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
 through Home Assistant's real Shelly integration ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
 this is what only the real plugs show: their settings, which Home Assistant cannot see, "restore
 last", the Wi-Fi where each plug sits, and the rule once in your home. The names below are those of
 a plug named "Wohnzimmer Lampe" (`switch.wohnzimmer_lampe`); use yours. A lamp's history is the
-**History** of its switch and of its power sensor, and the **Logbook**; what rule B3 did is in its
-automations' traces (guide, part 6). Do every point for each plug.
+**History** of its switch and of its power sensor, and the **Logbook**; what rules B3 and B9 did is
+in their automations' traces (guide, part 7). Do every point for each plug.
 
 What you write down here stays with you: when a lamp was switched tells when someone was home
 (concept section 18.3, B8). Write no time of day or date of a lamp or of the home being away into
@@ -1227,6 +1227,19 @@ With both lamps in the file, neither with `off_when_away: false` nor in a room w
   the run, started by the home mode, with both lamps switched off.
 - [ ] **"Back home"**: press it and confirm. Nothing goes on, also not in the minutes after.
 - Result: both off after ______ s; anything that went other than the guide says ______ .
+
+### 11.4 A lamp at dusk
+
+Only for a lamp with `dusk` in the file (guide, part 6), on an evening when someone is home and
+the home mode is **auto**.
+
+- [ ] **The home's location** is set in Home Assistant (**Settings**, **System**, **General**),
+  and the Sun's **Next setting** is the sunset where you live (guide, part 6).
+- [ ] **On at dusk while home, off at the set time**: the lamp off before the dusk moment goes on
+  at it, and goes off at `off_at`. The trace of its automation ("Cave: … on at dusk while someone
+  is home, off at …") shows two runs, started by `dusk` and by `off_at`, each switching the lamp.
+- Result: on at the dusk moment yes / no; off at `off_at` yes / no; anything that went other than
+  the guide says ______ (no time or date).
 
 **Do with it.** A point that went other than the guide or the concept says is an issue in the
 repository, with what you wrote down but no time or date of a lamp or of the home. A setting that

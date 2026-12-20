@@ -68,8 +68,9 @@ it is on; and on the page of the room a lamp names (its `room`), the same tiles 
 lamps. A lamp without `room` is in the rooms view only. A tap on the tile, or on its icon, switches
 the lamp on or off at once, without a question; holding the tile opens the lamp's dialog. A double
 tap does nothing. The tile shows the plug's `switch` (or its `light`), so it follows the plug
-whoever switched it: the dashboard, the phone app, the plug's own button or rule B3, which
-switches the lamps off when nobody is home. While the plug cannot be reached the tile shows it
+whoever switched it: the dashboard, the phone app, the plug's own button, rule B3, which
+switches the lamps off when nobody is home, or rule B9, which switches a lamp with `dusk` on at
+dusk and off at its time. While the plug cannot be reached the tile shows it
 unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
 
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
@@ -309,7 +310,7 @@ Home Assistant:  cave_heating reloaded
 With `cave/lamps.yaml` it validates that file too, before anything is stored, adds the line
 `Applied lamps:` and has Home Assistant reload its automations as well
 (`Home Assistant:  cave_heating reloaded; automation reloaded`): the same run of the generator
-writes rule B3's automations ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
+writes the lamps' automations of rules B3 and B9 ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -354,7 +355,8 @@ It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humi
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
 an applied `lamps.yaml`, it adds the lamps' tiles. With `--automations /config/cave/.automations`,
-which they always add, it writes the automations of rule B3 and of the remote's mappings from that
+which they always add, it writes the automations of rule B3, of the remote's mappings and of rule
+B9 for each lamp with `dusk` from that
 `lamps.yaml` into the directory,
 which only it writes, and without `--lamps` it removes what it wrote there (concept section 18.4).
 It checks the lamps' file with the rules of `tools/lamps.py`, the validator `apply` runs, and for

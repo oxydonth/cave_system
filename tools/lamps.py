@@ -25,6 +25,9 @@ The file, version 1::
         entity: switch.living_room_lamp  # the plug's switch, or its light
         room: living_room              # optional: a room of `rooms` in heating.yaml
         off_when_away: true            # optional, default true (rule B3)
+        dusk:                          # optional (rule B9): on at dusk while someone is home
+          minutes_from_sunset: -30     # optional, default 0: -30 is 30 minutes before sunset
+          off_at: "22:00"              # the time it goes off; before 12:00 is after midnight
     remote:                            # optional (rule B4): what the remote's buttons do
       - event: event.sbbt_104cus_53b4_button_1  # a button's event entity
         press: press                   # the kind of press
@@ -42,8 +45,14 @@ contracts of concept sections 5.2 and 5.11.
 Rules B4 and B5 (work package 65) become one automation per mapping of ``remote``, after B3's:
 triggered by Home Assistant's ``event.received`` for that button's event entity and kind of
 press, it toggles the lamp, in the mode ``queued``, with a stable ``id`` made from the kind and
-the button (``remote_automations()``). The validator refuses every other action. Nothing here
-imports Home Assistant or ``cave_heating``, which never reads this file.
+the button (``remote_automations()``). The validator refuses every other action.
+
+Rule B9 (decided on 20 December 2026) becomes one automation per lamp with ``dusk``,
+after the remote's (``dusk_automations()``): Home Assistant's own ``sun`` trigger switches the
+lamp on at sunset plus ``minutes_from_sunset`` while someone is home, the occupancy sensor's change
+from ``off`` to ``on`` does the same between that moment and ``off_at``, and the ``time`` trigger
+switches it off at ``off_at``. Only these edges act, so a hand change in between holds. Nothing
+here imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
 import argparse
@@ -65,7 +74,15 @@ LAMP_ID: Final = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 ENTITY_ID: Final = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 LAMP_DOMAINS: Final = ("switch", "light")
 TOP_KEYS: Final = frozenset({"version", "lamps", "remote"})
-LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away"})
+LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away", "dusk"})
+DUSK_KEYS: Final = frozenset({"minutes_from_sunset", "off_at"})
+DUSK_MINUTES: Final = 180
+"""The furthest the dusk moment may be from sunset, before or after it, in minutes (rule B9): three
+hours, which keeps it in the evening wherever the sun sets in a German winter or summer."""
+CLOCK_TIME: Final = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
+NOON: Final = 12 * 60
+"""An ``off_at`` before 12:00 is after midnight, in the night after the dusk moment; one from
+12:00 on is the same evening (rule B9)."""
 MAPPING_KEYS: Final = frozenset({"event", "press", "lamp"})
 PRESSES: Final = (
     "press",
@@ -101,6 +118,10 @@ BACK_WHILE_AWAY_ID: Final = "cave_lamps_off_when_back_while_away"
 REMOTE_ID_PREFIX: Final = "cave_remote_"
 """A mapping's automation has the id ``cave_remote_<press>_<object id of the event entity>``: no
 kind of press followed by ``_`` begins another, so two mappings never share an id."""
+DUSK_ID_PREFIX: Final = "cave_lamp_dusk_"
+"""A lamp's dusk automation has the id ``cave_lamp_dusk_<lamp id>``: lamp ids are unique."""
+HOME_MODES_HOME: Final = ("auto", "off")
+"""The home modes in which the dusk rule takes the home as not sent away (rule B9)."""
 REPORT_SECONDS: Final = 5
 """How long a toggle waits for the plug to report its new state, so that a press queued behind
 it toggles from that state and not from the one before."""
@@ -294,6 +315,38 @@ def load_garage(path: Path) -> Mapping[str, str]:
 
 
 @dataclass(frozen=True)
+class Dusk:
+    """A lamp's key ``dusk`` (rule B9): on at sunset plus ``minutes`` while someone is home, off
+    at ``off_at``."""
+
+    minutes: int
+    off_at: str
+    """``HH:MM``, local time."""
+
+    @property
+    def after_midnight(self) -> bool:
+        """Whether ``off_at`` is in the night after the dusk moment (before 12:00)."""
+        hours, minutes = self.off_at.split(":")
+        return int(hours) * 60 + int(minutes) < NOON
+
+    @property
+    def offset(self) -> str:
+        """The offset from sunset as Home Assistant reads it: ``-00:15:00``."""
+        sign = "-" if self.minutes < 0 else ""
+        hours, minutes = divmod(abs(self.minutes), 60)
+        return f"{sign}{hours:02d}:{minutes:02d}:00"
+
+    @property
+    def words(self) -> str:
+        """The dusk moment in words: "30 minutes before sunset", "sunset"."""
+        if self.minutes == 0:
+            return "sunset"
+        count = abs(self.minutes)
+        unit = "minute" if count == 1 else "minutes"
+        return f"{count} {unit} {'before' if self.minutes < 0 else 'after'} sunset"
+
+
+@dataclass(frozen=True)
 class Lamp:
     """One lamp: the plug that switches it."""
 
@@ -302,6 +355,8 @@ class Lamp:
     entity: str
     room: str | None = None
     off_when_away: bool = True
+    dusk: Dusk | None = None
+    """Rule B9, only for a lamp with the key."""
 
     @property
     def domain(self) -> str:
@@ -358,6 +413,11 @@ class Lamps:
     def in_room(self, room_id: str) -> tuple[Lamp, ...]:
         """The lamps that name ``room_id``, in the order of the file."""
         return tuple(lamp for lamp in self.lamps if lamp.room == room_id)
+
+    @property
+    def at_dusk(self) -> tuple[Lamp, ...]:
+        """The lamps with ``dusk`` (rule B9), in the order of the file."""
+        return tuple(lamp for lamp in self.lamps if lamp.dusk is not None)
 
     @property
     def off_when_away(self) -> tuple[Lamp, ...]:
@@ -476,6 +536,7 @@ def _lamp(
         problems.add(
             where, "off_when_away", f"must be true or false, but is {_describe(off_when_away)}"
         )
+    dusk = _dusk(problems, where, raw.get("dusk")) if "dusk" in raw else None
     if len(problems.errors) > count:
         return None
     # Every one of them was checked above to be a text.
@@ -485,7 +546,63 @@ def _lamp(
         entity=str(entity),
         room=room if isinstance(room, str) else None,
         off_when_away=bool(off_when_away),
+        dusk=dusk,
     )
+
+
+def _dusk(problems: _Problems, where: str, raw: object) -> Dusk | None:
+    """A lamp's key ``dusk`` (rule B9): ``minutes_from_sunset``, a whole number of minutes from
+    -180 to 180, default 0, and ``off_at``, a time ``HH:MM``, required. Each problem is named by
+    its field, ``dusk.<key>``."""
+    if not isinstance(raw, Mapping):
+        problems.add(
+            where,
+            "dusk",
+            "must be a mapping with off_at and, optionally, minutes_from_sunset, but is "
+            f"{_describe(raw)}",
+        )
+        return None
+    count = len(problems.errors)
+    for key in raw:
+        if key not in DUSK_KEYS:
+            problems.add(
+                where,
+                f"dusk.{key}",
+                f"is not a known field; the known fields are: {', '.join(sorted(DUSK_KEYS))}",
+            )
+    minutes = raw.get("minutes_from_sunset", 0)
+    if isinstance(minutes, bool) or not isinstance(minutes, int):
+        problems.add(
+            where,
+            "dusk.minutes_from_sunset",
+            "must be a whole number of minutes from sunset, negative before it and positive "
+            f"after it, such as -30, but is {_describe(minutes)}",
+        )
+    elif not -DUSK_MINUTES <= minutes <= DUSK_MINUTES:
+        problems.add(
+            where,
+            "dusk.minutes_from_sunset",
+            f"must be from -{DUSK_MINUTES} to {DUSK_MINUTES} (three hours before or after "
+            f"sunset), but is {minutes}",
+        )
+    off_at = raw.get("off_at")
+    if off_at is None:
+        problems.add(
+            where,
+            "dusk.off_at",
+            'is required: the time the lamp goes off, such as "22:00" (before 12:00 is after '
+            "midnight)",
+        )
+    elif not isinstance(off_at, str) or not CLOCK_TIME.fullmatch(off_at):
+        problems.add(
+            where,
+            "dusk.off_at",
+            'must be a time of day as HH:MM, from "00:00" to "23:59", such as "22:00", but is '
+            f"{_describe(off_at)}",
+        )
+    if len(problems.errors) > count:
+        return None
+    return Dusk(minutes=int(minutes), off_at=str(off_at))
 
 
 def _mapping(
@@ -724,9 +841,10 @@ def _off(lamp: Lamp) -> dict[str, Any]:
 
 
 def automations(lamps: Lamps) -> list[dict[str, Any]]:
-    """B3's automations, then one per mapping of the remote (B4, B5), in a fixed order with stable
-    ids; none for a file without a lamp that B3 switches and without a mapping."""
-    return away_automations(lamps) + remote_automations(lamps)
+    """B3's automations, then one per mapping of the remote (B4, B5), then one per lamp with
+    ``dusk`` (B9), in a fixed order with stable ids; none for a file without a lamp that B3
+    switches, without a mapping and without ``dusk``."""
+    return away_automations(lamps) + remote_automations(lamps) + dusk_automations(lamps)
 
 
 def away_automations(lamps: Lamps) -> list[dict[str, Any]]:
@@ -846,6 +964,147 @@ def remote_automations(lamps: Lamps) -> list[dict[str, Any]]:
     return [remote_automation(mapping) for mapping in lamps.remote]
 
 
+# ---------------------------------------------------------------------------------------------
+# Rule B9: on at dusk while someone is home, off at a set time
+# ---------------------------------------------------------------------------------------------
+
+
+def someone_home_conditions(heating: Heating) -> list[dict[str, Any]]:
+    """Someone is home, for switching a lamp on (rule B9): the occupancy sensor ``on`` (with
+    ``presence``; a home without it always counts as occupied), the home mode ``auto`` or
+    ``off``, and the holiday in none of its phase ``holiday`` (with ``holiday``). Stricter than the
+    opposite of B3's away: an entity that is ``unavailable`` or ``unknown`` switches nothing on."""
+    conditions: list[dict[str, Any]] = []
+    if heating.presence:
+        conditions.append({"alias": "Someone is home", **_state(OCCUPIED, "on")})
+    conditions.append(
+        {"alias": "The home is not sent away", **_state(HOME_MODE, "auto")}
+        | {"state": list(HOME_MODES_HOME)}
+    )
+    if heating.holiday:
+        conditions.append(
+            {"alias": "No holiday in effect", **_state(HOLIDAY, "off")}
+            | {"state": list(HOLIDAY_BEFORE)}
+        )
+    return conditions
+
+
+def evening_condition(dusk: Dusk) -> dict[str, Any]:
+    """The evening has begun and not ended: from sunset plus the offset to ``off_at``. Home
+    Assistant's ``sun`` condition ``after: sunset`` holds from today's sunset plus the offset to
+    midnight, its ``time`` condition ``before`` from midnight to that time. An ``off_at`` from 12:00
+    on ends the same evening, so both must hold; one before 12:00 is after midnight, so either
+    does. At ``00:00`` the part after midnight is empty: ``before: "00:00:00"`` would read as the
+    whole day in Home Assistant, so it is left out."""
+    after_dusk = {
+        "condition": "sun",
+        "after": "sunset",
+        "after_offset": dusk.offset,
+    }
+    before_off = {"condition": "time", "before": f"{dusk.off_at}:00"}
+    if not dusk.after_midnight:
+        return {
+            "alias": f"Between {dusk.words} and {dusk.off_at}",
+            "condition": "and",
+            "conditions": [after_dusk, before_off],
+        }
+    if dusk.off_at == "00:00":
+        return {"alias": f"Between {dusk.words} and midnight", **after_dusk}
+    return {
+        "alias": f"Between {dusk.words} and {dusk.off_at} after midnight",
+        "condition": "or",
+        "conditions": [after_dusk, before_off],
+    }
+
+
+def dusk_automation(lamp: Lamp, dusk: Dusk, heating: Heating) -> dict[str, Any]:
+    """A lamp and its ``dusk`` as an automation (rule B9).
+
+    Three edges, and nothing else, act: the ``sun`` trigger at sunset plus the offset, the
+    occupancy sensor from ``off`` to ``on`` (only with ``presence``), and the ``time`` trigger at
+    ``off_at``. None of them fires for a state restored at a start, a change from ``unavailable``
+    or a reload of the automations: the sun and the time trigger fire only when their moment comes
+    while Home Assistant runs, and the state trigger needs the state ``off`` before. So a lamp
+    switched off by hand after dusk stays off, and one switched on after ``off_at`` stays on, until
+    the next edge. At dusk or an arrival, the lamp goes on while someone is home, in the evening,
+    and while it is ``off`` (an unavailable plug is not switched, B1); at ``off_at`` it goes off
+    while it is ``on``. The conditions are in the actions, so that they are judged when a run
+    starts: the mode ``queued`` carries out an edge that comes during another's run after it, and
+    a switch on waits until the plug reports it (at most ``REPORT_SECONDS``), so that the second
+    run sees the lamp on and does nothing.
+    """
+    entity = lamp.entity
+    triggers: list[dict[str, Any]] = [
+        {"trigger": "sun", "id": "dusk", "event": "sunset", "offset": dusk.offset}
+    ]
+    if heating.presence:
+        triggers.append(
+            {"trigger": "state", "id": "arrival", "entity_id": OCCUPIED, "from": "off", "to": "on"}
+        )
+    triggers.append({"trigger": "time", "id": "off_at", "at": f"{dusk.off_at}:00"})
+    on_by = ["dusk", "arrival"] if heating.presence else ["dusk"]
+    return {
+        "id": f"{DUSK_ID_PREFIX}{lamp.id}",
+        "alias": f"Cave: {lamp.name} on at dusk while someone is home, off at {dusk.off_at}",
+        "description": (
+            f"B9: on from {dusk.words} while someone is home, off at {dusk.off_at}. {MADE}"
+        ),
+        "mode": "queued",
+        "triggers": triggers,
+        "actions": [
+            {
+                "choose": [
+                    {
+                        "alias": f"At {dusk.off_at}: off if it is on",
+                        "conditions": [{"condition": "trigger", "id": "off_at"}],
+                        "sequence": [
+                            {
+                                "if": [_state(entity, "on")],
+                                "then": [
+                                    {
+                                        "action": f"{lamp.domain}.turn_off",
+                                        "target": {"entity_id": entity},
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {
+                        "alias": "At dusk or an arrival: on if someone is home in the evening",
+                        "conditions": [
+                            {"condition": "trigger", "id": on_by},
+                            *someone_home_conditions(heating),
+                            evening_condition(dusk),
+                            {
+                                "alias": f"{lamp.name}: off, and its plug available",
+                                **_state(entity, "off"),
+                            },
+                        ],
+                        "sequence": [
+                            {"action": f"{lamp.domain}.turn_on", "target": {"entity_id": entity}},
+                            {
+                                "alias": "Until the plug reports it on",
+                                "wait_template": f"{{{{ not is_state('{entity}', 'off') }}}}",
+                                "timeout": {"seconds": REPORT_SECONDS},
+                                "continue_on_timeout": True,
+                            },
+                        ],
+                    },
+                ]
+            }
+        ],
+    }
+
+
+def dusk_automations(lamps: Lamps) -> list[dict[str, Any]]:
+    """An automation per lamp with ``dusk``, in the order of the file."""
+    return [
+        dusk_automation(lamp, lamp.dusk, lamps.heating)
+        for lamp in lamps.lamps
+        if lamp.dusk is not None
+    ]
+
+
 class _Dumper(yaml.SafeDumper):
     """Block style, no aliases, a text of several lines as a literal block."""
 
@@ -921,9 +1180,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if mapped
         else ""
     )
+    lit = len(lamps.at_dusk)
+    dusk = f" {lit} switched on at dusk while someone is home." if lit else ""
     sys.stdout.write(
         f"{path} is valid: version {lamps.version}, {count} lamp{'s' if count != 1 else ''} "
-        f"({names}), {switched} switched off when the home is away.{remote}\n"
+        f"({names}), {switched} switched off when the home is away.{remote}{dusk}\n"
     )
     return EXIT_VALID
 

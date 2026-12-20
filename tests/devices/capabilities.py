@@ -964,6 +964,41 @@ CAPABILITIES.update(
 )
 
 
+# Rule B9 of concept section 18.3 through Home Assistant: a lamp with dusk, on at sunset plus its
+# offset while someone is home and off at its time, by the automation the generator writes, with
+# Home Assistant's own sun and the real cave_heating, on the simulated plugs
+# (tests/devices/test_lamp_dusk.py).
+CAPABILITIES.update(
+    {
+        "lamps_on_at_dusk": _lamp(
+            "B9: on once at dusk while someone is home; not while away by presence or sent away,"
+            " not while its plug is unavailable, nor when it is back; a home without presence"
+            " counts as occupied and has no arrival",
+            variants={PLUG: ("home", "away", "sent-away", "unavailable", "no-presence")},
+        ),
+        "lamps_on_when_coming_home": _lamp(
+            "B9: an arrival between dusk and the off time switches it on, also after midnight"
+            " before an off time after midnight; one before dusk or after the off time does not",
+            variants={PLUG: ("after-dusk", "after-midnight", "before-dusk", "after-the-off-time")},
+        ),
+        "lamps_off_at_the_off_time": _lamp(
+            "B9: off once at the off time, the same evening or after midnight, and on until then",
+            variants={PLUG: ("same-evening", "past-midnight")},
+        ),
+        "lamps_dusk_respects_hand_changes": _lamp(
+            "B9: switched off by hand after dusk it stays off; switched on after the off time it"
+            " stays on",
+            variants={PLUG: ("off-after-dusk", "on-after-the-off-time")},
+        ),
+        "lamps_dusk_never_acts_later": _lamp(
+            "B9: nothing acts for a reload of the automations, a start of Home Assistant or an"
+            " occupancy sensor back from unavailable between the edges; the next edge does",
+            variants={PLUG: ("automation-reload", "restart", "from-unavailable")},
+        ),
+    }
+)
+
+
 # The Shelly BLU RC Button 4 ZB, the remote of the lamps, through Home Assistant's real Bluetooth
 # and BTHome integrations, with the simulated remote of cave_sim.bthome handed to them in-process
 # (work package 65, concept section 18). Every row above is explained away for it, and it for

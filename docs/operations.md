@@ -367,7 +367,7 @@ share (concept section 4.5):
    dashboard file by itself the next time the page is opened. If the generator fails, the release
    stays installed (exit status 0), the dashboard stays as it was, and one notification says so
    ([below](#a-notification-arrived-what-now)); the heating is never affected.
-   In a home with lamps the same run writes the lamps' automations (rule B3,
+   In a home with lamps the same run writes the lamps' automations (rules B3 and B9,
    `/var/lib/cave/homeassistant/cave/.automations/lamps.yaml`) from the applied `lamps.yaml`, and
    when they differ from what Home Assistant was last told to load, the update has it reload its
    automations, now that it is healthy: `Home Assistant reloaded its automations, so the lamps'

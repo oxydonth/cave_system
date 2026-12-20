@@ -25,7 +25,7 @@ import asyncio
 import shutil
 from collections import Counter
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -111,8 +111,13 @@ class LampRig:
         holiday: bool = False,
         lamps: dict[str, Any] = LAMPS,
         on: tuple[str, ...] = (),
+        at: datetime | None = None,
     ) -> LampRig:
-        """Start the home; the plugs in ``on`` have their lamp on, the others off."""
+        """Start the home; the plugs in ``on`` have their lamp on, the others off. With ``at``,
+        the clock is moved forward to that moment first."""
+        if at is not None:
+            assert at > dt_util.utcnow(), "the clock only moves forward"
+            self.freezer.move_to(at)
         spec = parse_home(
             {
                 "rooms": [

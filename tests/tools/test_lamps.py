@@ -139,7 +139,7 @@ def test_an_empty_list_of_lamps_is_valid() -> None:
         pytest.param(
             one(colour="warm"),
             'Lamp "desk" (lamps[0]), field "colour": is not a known field; the known fields are: '
-            "entity, id, name, off_when_away, room.",
+            "dusk, entity, id, name, off_when_away, room.",
             id="unknown key of a lamp",
         ),
         pytest.param(
@@ -725,3 +725,330 @@ def test_a_lamp_is_on_the_page_of_the_room_it_names_and_on_no_other() -> None:
 
 def test_without_lamps_the_dashboard_has_no_lamp() -> None:
     assert "mdi:lamp" not in render_file(HOME / "heating.yaml")
+
+
+# ------------------------------------------------------------------- rule B9: on at dusk
+DUSK_HOME = GOLDEN / "dusk"
+DUSK = {"minutes_from_sunset": -30, "off_at": "22:00"}
+
+
+def at_dusk(**dusk: Any) -> dict[str, Any]:
+    return one(dusk=dusk)
+
+
+def test_the_dusk_automations_are_the_reviewed_ones() -> None:
+    """The golden home: B3's two automations, then one per lamp with dusk, byte for byte."""
+    [(name, actual)] = automation_files(
+        DUSK_HOME / "heating.yaml", DUSK_HOME / "lamps.yaml"
+    ).items()
+    golden = DUSK_HOME / "automations.yaml"
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(actual, encoding="utf-8")
+
+    assert name == "lamps.yaml"
+    assert actual == golden.read_text(encoding="utf-8")
+
+
+def test_dusk_is_read_with_its_default() -> None:
+    parsed = lamps.parse(at_dusk(off_at="22:00"), heating())
+
+    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=0, off_at="22:00")
+    assert lamps.parse(one(), heating()).lamps[0].dusk is None
+
+
+@pytest.mark.parametrize("minutes", [-180, 0, 180])
+def test_the_offset_may_be_three_hours_before_or_after_sunset(minutes: int) -> None:
+    assert problems(at_dusk(minutes_from_sunset=minutes, off_at="22:00")) == []
+
+
+@pytest.mark.parametrize("off_at", ["00:00", "00:30", "11:59", "12:00", "23:59"])
+def test_any_time_of_day_is_an_off_time(off_at: str) -> None:
+    assert problems(at_dusk(off_at=off_at)) == []
+
+
+def test_an_off_time_without_quotes_is_read_as_a_time(tmp_path: Path) -> None:
+    """YAML 1.1 reads 22:00 as a number of minutes in base 60; the file's reader keeps it a text,
+    as heating.yaml's does."""
+    path = written(
+        tmp_path,
+        "version: 1\nlamps:\n  - id: desk\n    name: Desk lamp\n    entity: switch.desk_lamp\n"
+        "    dusk:\n      minutes_from_sunset: -30\n      off_at: 22:00\n",
+    )
+
+    parsed = lamps.load(path, heating())
+
+    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=-30, off_at="22:00")
+
+
+DUSK_FIELD = 'Lamp "desk" (lamps[0]), field "dusk'
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        pytest.param(
+            one(dusk="22:00"),
+            f'{DUSK_FIELD}": must be a mapping with off_at and, optionally, minutes_from_sunset, '
+            'but is "22:00".',
+            id="dusk that is no mapping",
+        ),
+        pytest.param(
+            one(dusk=True),
+            f'{DUSK_FIELD}": must be a mapping with off_at and, optionally, minutes_from_sunset, '
+            "but is True.",
+            id="dusk that is true",
+        ),
+        pytest.param(
+            at_dusk(off_at="22:00", on_at="17:00"),
+            f'{DUSK_FIELD}.on_at": is not a known field; the known fields are: '
+            "minutes_from_sunset, off_at.",
+            id="unknown key of dusk",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset=-30),
+            f'{DUSK_FIELD}.off_at": is required: the time the lamp goes off, such as "22:00" '
+            "(before 12:00 is after midnight).",
+            id="no off time",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset=181, off_at="22:00"),
+            f'{DUSK_FIELD}.minutes_from_sunset": must be from -180 to 180 (three hours before '
+            "or after sunset), but is 181.",
+            id="more than three hours after sunset",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset=-181, off_at="22:00"),
+            f'{DUSK_FIELD}.minutes_from_sunset": must be from -180 to 180 (three hours before '
+            "or after sunset), but is -181.",
+            id="more than three hours before sunset",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset="-30", off_at="22:00"),
+            f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
+            'negative before it and positive after it, such as -30, but is "-30".',
+            id="offset that is a text",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset=True, off_at="22:00"),
+            f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
+            "negative before it and positive after it, such as -30, but is True.",
+            id="offset that is true",
+        ),
+        pytest.param(
+            at_dusk(minutes_from_sunset=-30.5, off_at="22:00"),
+            f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
+            "negative before it and positive after it, such as -30, but is -30.5.",
+            id="offset with a fraction",
+        ),
+        *(
+            pytest.param(
+                at_dusk(off_at=value),
+                f'{DUSK_FIELD}.off_at": must be a time of day as HH:MM, from "00:00" to "23:59", '
+                f'such as "22:00", but is {shown}.',
+                id=f"off time {name}",
+            )
+            for value, shown, name in [
+                ("24:00", '"24:00"', "past the day"),
+                ("23:60", '"23:60"', "with minute 60"),
+                ("7:30", '"7:30"', "without its leading zero"),
+                ("22:00:00", '"22:00:00"', "with seconds"),
+                ("22:00\n", "'22:00\\n'", "with a trailing newline"),
+                (1320, "1320", "that is a number"),
+            ]
+        ),
+    ],
+)
+def test_each_error_of_dusk_is_refused_and_named_by_its_field(data: Any, expected: str) -> None:
+    assert problems(data) == [expected]
+
+
+def test_every_problem_of_dusk_is_listed() -> None:
+    assert len(problems(at_dusk(minutes_from_sunset=999, off_at="late", colour="warm"))) == 3
+
+
+def test_a_home_without_presence_takes_dusk_as_always_occupied() -> None:
+    """There is no arrival, and no occupancy condition: the sensor is always on there."""
+    home = lamps.heating_of({**HEATING, "presence": None})
+    [automation] = lamps.dusk_automations(lamps.parse(at_dusk(**DUSK), home))
+
+    assert [trigger["id"] for trigger in automation["triggers"]] == ["dusk", "off_at"]
+    assert "binary_sensor.cave_home_occupied" not in str(automation)
+    switch_on = automation["actions"][0]["choose"][1]
+    assert switch_on["conditions"][0] == {"condition": "trigger", "id": ["dusk"]}
+
+
+def dusk_of(data: dict[str, Any], home: lamps.Heating | None = None) -> dict[str, Any]:
+    [automation] = lamps.dusk_automations(lamps.parse(data, home or heating()))
+    return automation
+
+
+def evening(automation: dict[str, Any]) -> dict[str, Any]:
+    """The switch-on's condition of the evening."""
+    [found] = [
+        condition
+        for condition in automation["actions"][0]["choose"][1]["conditions"]
+        if str(condition.get("alias", "")).startswith("Between")
+    ]
+    return found
+
+
+def test_a_lamp_with_dusk_has_its_three_edges_and_a_stable_id() -> None:
+    automation = dusk_of(at_dusk(**DUSK))
+
+    assert (automation["id"], automation["mode"]) == ("cave_lamp_dusk_desk", "queued")
+    assert automation["alias"] == ("Cave: Desk lamp on at dusk while someone is home, off at 22:00")
+    assert automation["triggers"] == [
+        {"trigger": "sun", "id": "dusk", "event": "sunset", "offset": "-00:30:00"},
+        {
+            "trigger": "state",
+            "id": "arrival",
+            "entity_id": "binary_sensor.cave_home_occupied",
+            "from": "off",
+            "to": "on",
+        },
+        {"trigger": "time", "id": "off_at", "at": "22:00:00"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "offset"),
+    [(-30, "-00:30:00"), (0, "00:00:00"), (90, "01:30:00"), (-180, "-03:00:00")],
+)
+def test_the_offset_is_given_to_home_assistant_as_a_time(minutes: int, offset: str) -> None:
+    automation = dusk_of(at_dusk(minutes_from_sunset=minutes, off_at="22:00"))
+
+    assert automation["triggers"][0]["offset"] == offset
+    assert evening(automation)["conditions"][0]["after_offset"] == offset
+
+
+def test_an_off_time_the_same_evening_needs_both_after_dusk_and_before_it() -> None:
+    assert evening(dusk_of(at_dusk(**DUSK))) == {
+        "alias": "Between 30 minutes before sunset and 22:00",
+        "condition": "and",
+        "conditions": [
+            {"condition": "sun", "after": "sunset", "after_offset": "-00:30:00"},
+            {"condition": "time", "before": "22:00:00"},
+        ],
+    }
+
+
+@pytest.mark.parametrize("off_at", ["00:30", "11:59"])
+def test_an_off_time_before_noon_is_after_midnight_and_either_part_will_do(off_at: str) -> None:
+    assert evening(dusk_of(at_dusk(off_at=off_at))) == {
+        "alias": f"Between sunset and {off_at} after midnight",
+        "condition": "or",
+        "conditions": [
+            {"condition": "sun", "after": "sunset", "after_offset": "00:00:00"},
+            {"condition": "time", "before": f"{off_at}:00"},
+        ],
+    }
+
+
+def test_noon_is_the_same_evening() -> None:
+    assert evening(dusk_of(at_dusk(off_at="12:00")))["condition"] == "and"
+
+
+def test_an_off_time_at_midnight_ends_the_evening_there() -> None:
+    """Home Assistant's time condition reads ``before: "00:00:00"`` as the whole day."""
+    assert evening(dusk_of(at_dusk(off_at="00:00"))) == {
+        "alias": "Between sunset and midnight",
+        "condition": "sun",
+        "after": "sunset",
+        "after_offset": "00:00:00",
+    }
+
+
+def test_the_lamp_goes_on_only_while_someone_is_home_and_it_is_off() -> None:
+    switch_on = dusk_of(at_dusk(**DUSK), heating(holiday={}))["actions"][0]["choose"][1]
+
+    assert switch_on["conditions"][0] == {"condition": "trigger", "id": ["dusk", "arrival"]}
+    assert [
+        (c.get("entity_id"), c.get("state"))
+        for c in switch_on["conditions"]
+        if c["condition"] == "state"
+    ] == [
+        ("binary_sensor.cave_home_occupied", "on"),
+        ("select.cave_home_mode", ["auto", "off"]),
+        ("sensor.cave_holiday", ["off", "planned", "warmup"]),
+        ("switch.desk_lamp", "off"),
+    ]
+    assert switch_on["sequence"][0] == {
+        "action": "switch.turn_on",
+        "target": {"entity_id": "switch.desk_lamp"},
+    }
+    assert switch_on["sequence"][1]["wait_template"] == (
+        "{{ not is_state('switch.desk_lamp', 'off') }}"
+    )
+
+
+def test_at_the_off_time_the_lamp_goes_off_by_its_own_domain_if_it_is_on() -> None:
+    switch_off = dusk_of(one(entity="light.desk", dusk=DUSK))["actions"][0]["choose"][0]
+
+    assert switch_off == {
+        "alias": "At 22:00: off if it is on",
+        "conditions": [{"condition": "trigger", "id": "off_at"}],
+        "sequence": [
+            {
+                "if": [{"condition": "state", "entity_id": "light.desk", "state": "on"}],
+                "then": [{"action": "light.turn_off", "target": {"entity_id": "light.desk"}}],
+            }
+        ],
+    }
+
+
+def test_the_dusk_automations_come_after_the_others_and_change_none_of_them() -> None:
+    """A file without dusk gives what it gave before; with it, only automations are added."""
+    data = {
+        "version": 1,
+        "lamps": [
+            {**LAMP, "dusk": DUSK},
+            {**LAMP, "id": "other", "entity": "switch.other"},
+        ],
+    }
+    without = {
+        "version": 1,
+        "lamps": [LAMP, {**LAMP, "id": "other", "entity": "switch.other"}],
+    }
+
+    found = built(data)
+
+    assert found[:-1] == built(without)
+    assert [automation["id"] for automation in found] == [
+        "cave_lamps_off_when_away",
+        "cave_lamps_off_when_back_while_away",
+        "cave_lamp_dusk_desk",
+    ]
+
+
+def test_a_lamp_with_dusk_alone_gives_its_automation_file(tmp_path: Path) -> None:
+    """No lamp that B3 switches, no mapping: the lamp with dusk is still switched."""
+    directory = tmp_path / "automations"
+    kept = written(tmp_path, yaml.safe_dump(one(off_when_away=False, dusk=DUSK)), "kept.yaml")
+
+    assert generate(tmp_path, "--automations", str(directory), lamps_file=kept) == 0
+
+    [automation] = yaml.safe_load((directory / "lamps.yaml").read_text())
+    assert automation["id"] == "cave_lamp_dusk_desk"
+
+
+def test_the_dashboard_does_not_change_for_dusk(tmp_path: Path) -> None:
+    """The rule's moments are in the automation's name and trace, not on the tile."""
+    source = yaml.safe_load((DUSK_HOME / "lamps.yaml").read_text())
+    for lamp in source["lamps"]:
+        lamp.pop("dusk", None)
+    plain = written(tmp_path, yaml.safe_dump(source))
+
+    assert render_file(DUSK_HOME / "heating.yaml", lamps=DUSK_HOME / "lamps.yaml") == render_file(
+        DUSK_HOME / "heating.yaml", lamps=plain
+    )
+
+
+def test_the_validator_counts_the_lamps_at_dusk(tmp_path: Path) -> None:
+    result = run_validator(
+        str(DUSK_HOME / "lamps.yaml"), "--heating", str(DUSK_HOME / "heating.yaml"), cwd=tmp_path
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith(
+        "1 switched off when the home is away. 3 switched on at dusk while someone is home.\n"
+    )
