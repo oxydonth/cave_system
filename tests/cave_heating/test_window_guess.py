@@ -356,7 +356,8 @@ def test_a_state_stamped_earlier_than_the_one_before_is_held_from_that_ones_time
 
 def test_a_burst_of_a_minute_begins_nothing_and_held_for_ten_minutes_its_fall_does() -> None:
     """A person at the sensor: 2 K more for a minute does not reach the median, so its end is no
-    fall; held for 10 minutes it does, and the fall back from it begins an opening."""
+    fall; held for 10 minutes it does reach it, and the fall back from it is a fall of 2 K to the
+    level before: a door's, which W14b does not take for a window's (``test_window_guess_door``)."""
     home = Home()
     home.to(30)
     home.dew(12.0)
@@ -369,8 +370,8 @@ def test_a_burst_of_a_minute_begins_nothing_and_held_for_ten_minutes_its_fall_do
     home.advance(10 * MIN)
     home.dew(10.0)
     home.advance(5 * MIN)
-    assert home.opening() is not None
-    assert home.opening().level == pytest.approx(12.0)
+    assert max(median for _, median in home.guess.tracks[BAD.id].medians) == pytest.approx(12.0)
+    assert home.opening() is None
 
 
 # --- W14a: an opening begins ----------------------------------------------------------------------
@@ -622,21 +623,24 @@ def test_outdoor_just_below_colder_than_lets_it_through() -> None:
     assert "and it is 14.9 °C outside" in home.pushed()[0][1]
 
 
-def test_a_shower_with_the_window_shut_whose_decay_reaches_guess_fall_is_guessed() -> None:
-    """Decision 6 of 16 December 2026: no rule of its own. The dew point rises by 6 K within 10
-    minutes and decays with the window shut; once its median is 1.1 K below the peak, a guess
-    begins and notifies."""
-    home = Home(dew=8.0)
-    home.to(30)
-    for step in range(1, 11):
-        home.advance(MIN)
-        home.dew(8.0 + 0.6 * step)
-    home.advance(10 * MIN)  # the peak, 14 °C, held
-    home.fall(2.0, 20 * MIN)
-    home.advance(5 * MIN)
-    assert home.opening() is not None
-    assert home.opening().level == pytest.approx(14.0)
-    assert len(home.pushed()) == 1
+def test_a_shower_with_the_window_shut_whose_decay_stays_above_its_level_is_not_guessed() -> None:
+    """Decision 6 of 16 December 2026, narrowed by W14b: the dew point rises by 6 K within 10
+    minutes and decays with the window shut; a decay of 2 K, 1.1 K or more below the peak, ends
+    above the level before the rise and is no window's. One of 3 K is: it is below the peak by
+    ``guess_deep``."""
+    for decay, guessed_as_window in ((2.0, False), (3.0, True)):
+        home = Home(dew=8.0)
+        home.to(30)
+        for step in range(1, 11):
+            home.advance(MIN)
+            home.dew(8.0 + 0.6 * step)
+        home.advance(10 * MIN)  # the peak, 14 °C, held
+        home.fall(decay, 20 * MIN)
+        home.advance(5 * MIN)
+        assert (home.opening() is not None) is guessed_as_window
+        assert len(home.pushed()) == int(guessed_as_window)
+        if guessed_as_window:
+            assert home.opening().level == pytest.approx(14.0)
 
 
 def test_a_person_ends_a_guessed_opening_and_a_second_guess_notifies_only_after_30_minutes() -> (
@@ -665,7 +669,7 @@ def test_a_person_ends_a_guessed_opening_and_a_second_guess_notifies_only_after_
     # After 30 minutes the next one is notified.
     home.dew(10.8)
     home.to(70)
-    home.dew(9.5)
+    home.dew(9.0)  # 1.8 K down, and 0.6 K below the 9.6 it rose from (W14b)
     home.to(75)
     assert home.minutes() == [33, 73]
 

@@ -79,6 +79,10 @@ class WindowReminderConfig:
     guess_fall: float = 1.1
     guess_within: timedelta = timedelta(minutes=90)
     guess_recover: float = 0.3
+    # W14b: told from a door that lets a shower's moisture out; see ``window_guess.py``.
+    guess_baseline: timedelta = timedelta(hours=2)
+    guess_below: float = 0.3
+    guess_deep: float = 2.5
 
 
 class RoomLike(Protocol):

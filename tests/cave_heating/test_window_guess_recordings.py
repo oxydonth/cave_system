@@ -108,22 +108,24 @@ def run(event_id: str) -> tuple[Guessed, ...]:
     return tuple(found)
 
 
-# The review's table (docs/reviews/window-guess-recordings.md): of each opening the module guesses
-# in a recording, when it begins, the last moment its level was held (None: not in the table), and
-# when it ends (None: not recorded). The falls outside the events are among them.
+# The review's table (docs/reviews/window-guess-recordings.md), with the moves of W14b (work package
+# 67: an opening after a rise waits for the median to pass the level before it, or to fall by
+# ``guess_deep``): of each opening the module guesses in a recording, when it begins, the last
+# moment its level was held (None: not in the table), and when it ends (None: not recorded). The
+# falls outside the events are among them.
 TABLE: dict[str, list[tuple[float, float | None, float | None]]] = {
-    "e01": [(6630, None, None)],  # outside the event: unlabelled
-    "e02": [(3480, 310, 5610), (8490, None, None)],  # the second outside: unlabelled
+    "e01": [],  # the unlabelled fall outside the event, a door's by W14b
+    "e02": [(4988, 310, 5610), (9177, None, None)],  # the second outside: unlabelled
     "e03": [(1000, 220, 9990)],
     "e04": [(2030, 280, 2860)],
     "e05": [(310, -2650, 820)],  # the door to a cold room
     "e06": [],
-    "e07": [(4180, 3050, 14610), (16460, None, None)],  # the second: e09's window
+    "e07": [(6198, 3050, 14610), (18989, None, None)],  # the second: e09's window
     "e08": [],
-    "e09": [(2010, 900, 26940), (29330, None, None)],  # the second outside: unlabelled
+    "e09": [(4541, 900, 26940)],  # the second, outside the event and unlabelled, is a door's
     "e10": [(2900, 560, 5600)],
-    "e11": [(4160, 1820, None)],
-    "e12": [(2540, 710, 10070)],
+    "e11": [(5129, 1820, None)],
+    "e12": [(3963, 710, 10070)],
     "e13": [],
     "e14": [(-2010, None, -1640), (230, -50, None)],  # the first: the winter garden's door
     "n01": [],
@@ -226,10 +228,18 @@ def test_the_door_to_a_cold_room_is_seen_closed_while_it_is_still_open() -> None
 
 @pytest.mark.parametrize(
     ("event_id", "begins"),
-    [("e14", -2010), ("e07", 16460), ("n02", -830), ("e02", 8490), ("e09", 29330), ("e01", 6630)],
+    [("e14", -2010), ("e07", 18989), ("n02", -830), ("e02", 9177)],
 )
-def test_the_six_falls_outside_the_events_begin_a_guess(event_id: str, begins: float) -> None:
+def test_the_four_falls_outside_the_events_that_remain_begin_a_guess(
+    event_id: str, begins: float
+) -> None:
     """The one before e14 (the winter garden's door to the garden, e13's other opening) and the
-    one after e07 (e09's window) are labelled; the other four count as neither right nor wrong."""
+    one after e07 (e09's window) are labelled; the other two count as neither right nor wrong. Two
+    more falls outside the events, e09's and e01's, were the door's kind and begin nothing."""
     outside = [guessed for guessed in run(event_id) if guessed not in in_event(event_id)]
     assert [round(guessed.begins) for guessed in outside] == [pytest.approx(begins, abs=MOVE)]
+
+
+@pytest.mark.parametrize("event_id", ["e09", "e01"])
+def test_the_two_falls_outside_the_events_that_were_a_doors_begin_nothing(event_id: str) -> None:
+    assert [guessed for guessed in run(event_id) if guessed not in in_event(event_id)] == []

@@ -1008,7 +1008,19 @@ _REMINDER_KEYS: Final = {f.name for f in fields(WindowReminderConfig)}
 _GUESS_FALLS: Final = (0.3, 5.0)
 _GUESS_WITHIN: Final = (timedelta(minutes=10), timedelta(hours=4))
 _GUESS_RECOVERS: Final = (0.1, 3.0)
-_GUESS_KEYS: Final = ("guess_fall", "guess_within", "guess_recover")
+# W14b: how far back the room's level before a rise is looked for, how far below it and how far
+# below the highest the median must be.
+_GUESS_BASELINES: Final = (timedelta(minutes=10), timedelta(hours=4))
+_GUESS_BELOWS: Final = (0.1, 3.0)
+_GUESS_DEEPS: Final = (1.0, 10.0)
+_GUESS_KEYS: Final = (
+    "guess_fall",
+    "guess_within",
+    "guess_recover",
+    "guess_baseline",
+    "guess_below",
+    "guess_deep",
+)
 _OTHER_ROOM_KEYS: Final = {"id", "name", "windows"}
 
 
@@ -1071,7 +1083,12 @@ def _guess(err: _Collector, data: Mapping[str, Any], values: dict[str, Any]) -> 
             )
     if data.get("guess") is not True:
         return
-    for name, (low, high) in (("guess_fall", _GUESS_FALLS), ("guess_recover", _GUESS_RECOVERS)):
+    for name, (low, high) in (
+        ("guess_fall", _GUESS_FALLS),
+        ("guess_recover", _GUESS_RECOVERS),
+        ("guess_below", _GUESS_BELOWS),
+        ("guess_deep", _GUESS_DEEPS),
+    ):
         if name not in data:
             continue
         raw = data[name]
@@ -1083,18 +1100,21 @@ def _guess(err: _Collector, data: Mapping[str, Any], values: dict[str, Any]) -> 
             )
         else:
             values[name] = float(raw)
-    if "guess_within" in data:
-        path = "window_reminder.guess_within"
-        duration = _duration(err, path, data["guess_within"], positive=True)
-        shortest, longest = _GUESS_WITHIN
+    for name, (shortest, longest), text in (
+        ("guess_within", _GUESS_WITHIN, "10 minutes to 4 hours"),
+        ("guess_baseline", _GUESS_BASELINES, "10 minutes to 4 hours"),
+    ):
+        if name not in data:
+            continue
+        path = f"window_reminder.{name}"
+        duration = _duration(err, path, data[name], positive=True)
         if duration is not None and not shortest <= duration <= longest:
             err.add(
                 path,
-                'must be from 10 minutes to 4 hours ("00:10:00" to "04:00:00"), but is '
-                f"{_describe(data['guess_within'])}",
+                f'must be from {text} ("00:10:00" to "04:00:00"), but is {_describe(data[name])}',
             )
         elif duration is not None:
-            values["guess_within"] = duration
+            values[name] = duration
 
 
 def _window_reminder(
