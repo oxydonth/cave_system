@@ -63,7 +63,7 @@ def stopped_at(rig: RemoteRig, automation_id: str) -> list[str]:
     ]
 
 
-BUTTON_1 = "cave_remote_press_sbbt_104cus_53b4_button_1"
+BUTTON_1 = "cave_remote_press_bthome_sensor_53b4_button_1"
 
 
 # ------------------------------------------------------------------ a press does what is mapped

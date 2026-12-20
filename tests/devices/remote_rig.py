@@ -41,8 +41,8 @@ from tests.devices.lamp_rig import GARDEN, LAMPS, LIVING, NIGHT, LampRig, switch
 
 ADDRESS: Final = "00:00:5E:00:53:B4"
 SOURCE: Final = "00:00:5E:00:53:01"
-DEVICE: Final = "sbbt_104cus_53b4"
-TITLE: Final = "SBBT-104CUS 53B4"
+DEVICE: Final = "bthome_sensor_53b4"
+TITLE: Final = "BTHome sensor 53B4"
 BATTERY: Final = f"sensor.{DEVICE}_battery"
 BTHOME: Final = "bthome"
 

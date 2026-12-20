@@ -196,8 +196,9 @@ accents dropped, every other run of characters an underscore (`Wohnzimmer Lampe`
 `wohnzimmer_lampe`, so `switch.wohnzimmer_lampe`). Slugs and the MAC addresses of all Shellies of
 the home, the garage door's included, must be unique; a MAC derived from the name starts with
 `02` (locally administered). An unquoted `on` is a boolean to YAML, also as a key, and is read as
-`on`; the same for `initial_state: off` and `on`. `initial_state` defaults to `restore_last`, the
-setting rule B2 asks for: Shelly's documentation does not give the plug's factory value. The
+`on`; the same for `initial_state: off` and `on`. `initial_state` defaults to `off`, what
+the real plugs came with (seen on the owner's devices, 17 December 2026); rule B2 asks for
+`restore_last`, which the lamps' guide has the owner set, so a test of the rule sets it. The
 plug's other settings keep what its fixture has (see "The simulated plugs" below).
 
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
@@ -269,7 +270,7 @@ power-on, the automatic switch-off) has an entity. `cave_garage` does not read t
 The demo home also has two lamps, each on a Shelly Plug M Gen3 (`plugs` in `sim/demo/home.yaml`):
 `Wohnzimmer Lampe` (ID `shellyplugmg3-02ca0e0000a1`, a lamp of 7.5 W) and `Wintergarten Lampe`
 (`shellyplugmg3-02ca0e0000a2`, 9 W), with invented, locally administered MAC addresses, both off
-at the start and set to `restore_last`. The simulator serves them on `8483` and `8484`. Home
+at the start and set to `restore_last` (the plug itself comes with `off`). The simulator serves them on `8483` and `8484`. Home
 Assistant's Shelly integration (2026.12.2, `aioshelly` 14.8.0) gives each an entry of its own,
 titled with the plug's name, with the unique ID its MAC address and the data `host`, `port`,
 `sleep_period` 0, `model` `S3PL-30110EU`, `gen` 3, and creates these entities, recorded by
@@ -466,7 +467,9 @@ configuration does not have is refused with -103), `Script.List` (always empty).
 `switch:0`'s status: `id`, `source`, `output`, `apower` (W: the lamp's `power` while the relay is
 on, 0 while off), `voltage` (230.0 V), `current` (A: `apower` / `voltage`, three decimals),
 `aenergy` (`total` in Wh; `by_minute`, mWh in each of the last three whole minutes, the first the
-minute before `minute_ts`; `minute_ts`, the start of the current minute), `temperature`
+minute before `minute_ts`; `minute_ts`, the start of the current minute), `ret_aenergy` (the
+returned energy, the same shape, always 0: a lamp gives nothing back; Home Assistant makes
+`sensor.<name>_energy_returned` of it, as on the real plug), `temperature`
 (`tC` 28.5, `tF` 83.3). The energy is counted on the simulator's clock while the relay is on and
 the plug has power.
 

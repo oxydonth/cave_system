@@ -153,6 +153,11 @@ class ShellyPlugM(ShellyRpcDevice):
             "minute_ts": current,
         }
 
+    def _ret_aenergy(self) -> dict[str, Any]:
+        """The returned energy: the meter counts it, and a lamp never gives any back."""
+        current = int(math.floor(self._clock.now() / MINUTE) * MINUTE)
+        return {"total": 0.0, "by_minute": [0.0] * KEPT_MINUTES, "minute_ts": current}
+
     def switch_status(self) -> dict[str, Any]:
         status = super().switch_status()
         power = self.apower
@@ -161,6 +166,7 @@ class ShellyPlugM(ShellyRpcDevice):
             voltage=VOLTAGE,
             current=round(power / VOLTAGE, 3),
             aenergy=self._aenergy(),
+            ret_aenergy=self._ret_aenergy(),
             temperature={"tC": TEMPERATURE, "tF": round(TEMPERATURE * 9 / 5 + 32, 1)},
         )
         return status

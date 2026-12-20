@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from cave_sim.home import HomeSpec, PlugSpec
-from cave_sim.shelly.plug import ShellyPlugM
+from cave_sim.shelly.plug import PlugSettings, ShellyPlugM
 from cave_sim.testing import SimulatedHomeHandle, async_advance
 from tests.devices.capabilities import devices
 
@@ -124,6 +124,10 @@ async def test_plug_entities(hass: HomeAssistant, simulated_home: Any, device: s
     assert state(hass, SWITCH) == STATE_OFF
     assert number(hass, POWER) == 0.0
     assert number(hass, ENERGY) == 0.0
+    # The real plug's meter counts the returned energy as well, which a lamp never gives back;
+    # the consumed energy is a copy of it that the integration disables by default.
+    assert state(hass, f"sensor.{LIVING}_energy_returned") == "0.0"
+    assert entities[f"sensor.{LIVING}_energy_consumed"].disabled_by is not None
 
     # Everything the integration creates for the plug, so that a change shows: a switch, not a
     # light (the consumption type is not set to lights), the LED mode of PLUGS_UI, the meter's
@@ -139,6 +143,8 @@ async def test_plug_entities(hass: HomeAssistant, simulated_home: Any, device: s
         f"select.{LIVING}_led_mode",
         f"sensor.{LIVING}_current",
         ENERGY,
+        f"sensor.{LIVING}_energy_consumed",
+        f"sensor.{LIVING}_energy_returned",
         f"sensor.{LIVING}_last_command_source",
         POWER,
         f"sensor.{LIVING}_signal_strength",
@@ -283,6 +289,8 @@ async def test_plug_restore_last_after_power_cut(
     on_before = variant == "on-before"
     sim = await start(simulated_home, on=on_before)
     expected = STATE_ON if on_before else STATE_OFF
+    # The plug comes with "off"; the guide sets "restore last" (lamps.md, part 2.1).
+    sim.home.configure_plug(LIVING, PlugSettings(initial_state="restore_last"))
     assert plug(sim).config["switch:0"]["initial_state"] == "restore_last"
     assert state(hass, SWITCH) == expected
 

@@ -257,12 +257,11 @@ description and through the control API
 the simulated plug takes from Shelly's documentation and what it assumes is listed in
 [sim/README.md](../sim/README.md#known-differences-from-the-real-devices). The settings and
 "restore last" on the real plugs are checked on the table, by the owner's checklist of work
-package 64. The owner's two real plugs came with `initial_state` `off`, where the simulated plug
-assumes `restore_last` from the factory, and their meter reports the returned energy as well
-(`sensor.<name>_energy_returned`), which the simulated plug does not (seen on the owner's device,
-17 December 2026; [lamps.md](lamps.md#2-set-the-plug-up-on-the-table)). Neither changes what the
-tests prove: the guide sets "restore last" on the real plug (its part 2.1, line 13), and the
-system uses only the switch.
+package 64. The owner's two real plugs came with `initial_state` `off` and their meter reports the
+returned energy as well (`sensor.<name>_energy_returned`); the simulated plug does both too (seen
+on the owner's device, 17 December 2026; [lamps.md](lamps.md#2-set-the-plug-up-on-the-table)).
+The tests of the rule set "restore last" first, as the guide does on the real plug (its part 2.1,
+line 13), and the system uses only the switch.
 
 ### Laundry plugs
 
@@ -303,10 +302,10 @@ are `tests/devices/test_bthome_remote.py`, its rules' rows `tests/devices/test_r
 with the lamps' simulated plugs; every other device's rows are `n/a` for the remote, and its own
 `n/a` for every other device:
 
-- **Entities.** Nothing of a button before its first press; then `event.sbbt_104cus_53b4_button_1`
-  to `_4` (the device's name, the model it advertises and four characters of its address, then the
+- **Entities.** Nothing of a button before its first press; then `event.bthome_sensor_53b4_button_1`
+  to `_4` (the device's name, "BTHome sensor", and four characters of its address, then the
   button), of the device class `button`, each made at its button's first press with that press as
-  its first state, and `sensor.sbbt_104cus_53b4_battery` (%) with the packet id and the signal
+  its first state, and `sensor.bthome_sensor_53b4_battery` (%) with the packet id and the signal
   strength. The full list is pinned. Home Assistant's list of kinds includes `hold_release`, which
   the remote does not send.
 - **Each button and kind** (`press`, `double_press`, `triple_press`, `long_press`,
@@ -326,10 +325,9 @@ with the lamps' simulated plugs; every other device's rows are `n/a` for the rem
   arrive either way.
 
 The owner's real remote (firmware 1.2.13) was discovered as `BTHome sensor` followed by four
-characters of its address, where the simulated remote, which advertises the model's name, is
-`SBBT-104CUS …`; its entities were `event.bthome_sensor_<xxxx>_button_1` to `_4` and
-`sensor.bthome_sensor_<xxxx>_battery` (seen on the owner's device, 17 December 2026). Only the
-entity IDs differ: the file names them, and the rules are the same
+characters of its address, as the simulated remote is too (it advertises no name); its entities were `event.bthome_sensor_<xxxx>_button_1` to `_4` and
+`sensor.bthome_sensor_<xxxx>_battery` (seen on the owner's device, 17 December 2026). The tests
+use the same IDs (`event.bthome_sensor_53b4_button_1`), and the rules are the same
 ([bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb)).
 
 The rules' rows, with the automations the generator writes:

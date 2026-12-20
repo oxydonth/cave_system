@@ -65,7 +65,7 @@
         password: null                # optional: the device password (authentication on)
         power: 7.5                    # optional: the lamp's watts while on, 0 to 3000
         "on": false                   # optional: the relay at the start
-        initial_state: restore_last   # optional: off, on or restore_last (the default)
+        initial_state: "off"          # optional: off (default), on or restore_last
 
     outdoor_sensor:                   # optional: an outdoor temperature sensor (cave_sim.outdoor)
       name: Outdoor                   # its device's name; entity: sensor.<object ID>_temperature
@@ -302,7 +302,7 @@ class PlugSpec:
     password: str | None = None
     power: float = DEFAULT_LOAD
     on: bool = False
-    initial_state: PlugInitialState = "restore_last"
+    initial_state: PlugInitialState = "off"
 
     @property
     def slug(self) -> str:
@@ -646,7 +646,7 @@ def _parse_plug(raw: Any, where: str) -> PlugSpec:
         check_load(power)
     except ValueError as error:
         raise HomeError(f"{where}.power: {error}") from None
-    initial: Any = data.get("initial_state", "restore_last")
+    initial: Any = data.get("initial_state", "off")
     if isinstance(initial, bool):
         # YAML 1.1 reads an unquoted off and on as booleans.
         initial = "on" if initial else "off"
