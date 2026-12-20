@@ -354,7 +354,7 @@ def test_a_state_stamped_earlier_than_the_one_before_is_held_from_that_ones_time
     assert track.medians[-1][1] == pytest.approx(9.0)
 
 
-def test_a_burst_of_a_minute_begins_nothing_and_held_for_ten_minutes_its_fall_does() -> None:
+def test_a_burst_of_a_minute_begins_nothing_and_held_for_ten_minutes_its_fall_is_a_door() -> None:
     """A person at the sensor: 2 K more for a minute does not reach the median, so its end is no
     fall; held for 10 minutes it does reach it, and the fall back from it is a fall of 2 K to the
     level before: a door's, which W14b does not take for a window's (``test_window_guess_door``)."""
