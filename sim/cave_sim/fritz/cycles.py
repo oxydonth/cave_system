@@ -118,19 +118,21 @@ WASHING_MACHINE_DEMO: Final = Cycle(
         )
     ),
 )
+# The demo dryer's crease protection turns every 47 seconds: never as often as Home Assistant
+# asks the box (every 30 seconds) or the demo box refreshes (every 10), so that no alignment of
+# the three shows a turn at every poll, which would hold the dryer's end back for the whole
+# crease protection (tests/demo/test_demo_laundry.py).
+_DEMO_PROGRAM: Final = ((50, 2100.0), (20, 250.0), (50, 2100.0), (30, 220.0))
 DRYER_DEMO: Final = Cycle(
-    "dryer_demo",
-    _steps(
-        (
-            (50, 2100.0),
-            (20, 250.0),
-            (50, 2100.0),
-            (30, 220.0),
-            *[(25, 1.0), (5, 150.0)] * 10,
-            (0, 0.5),
-        )
-    ),
+    "dryer_demo", _steps((*_DEMO_PROGRAM, *[(42, 1.0), (5, 150.0)] * 6, (0, 0.5)))
 )
+
+# When each demo cycle's program ends: the washing machine's standby, the dryer's crease
+# protection.
+DEMO_ENDS: Final = {
+    WASHING_MACHINE_DEMO.name: WASHING_MACHINE_DEMO.end,
+    DRYER_DEMO.name: float(sum(duration for duration, _ in _DEMO_PROGRAM)),
+}
 
 CYCLES: Final = {
     cycle.name: cycle

@@ -70,3 +70,43 @@ async def test_both_demo_cycles_are_told_and_emptied(
     assert "cave_laundry_dryer" not in pn._async_get_or_create_notifications(hass)
     plugs = sim.home.fritz_plugs_state()
     assert plugs["waschmaschine"]["switch_commands"] == plugs["trockner"]["switch_commands"] == 0
+
+
+@pytest.mark.parametrize(
+    ("machine_id", "cycle"), [("washing_machine", "washing_machine_demo"), ("dryer", "dryer_demo")]
+)
+def test_each_demo_cycle_is_told_once_at_every_alignment_of_refresh_and_poll(
+    machine_id: str, cycle: str
+) -> None:
+    """The demo box refreshes every 10 s and Home Assistant asks every 30 s: at every alignment
+    of the two with the cycle's start, the demo's machine is done once, as the end-to-end
+    scenario expects. A crease turn that came as often as the poll could be seen at every poll,
+    and the dryer would never be done."""
+    from cave_sim.fritz.cycles import CYCLES, DEMO_ENDS
+    from tests.cave_laundry.rig import T0, Rig, seen
+
+    config = load_file(DEMO_LAUNDRY)
+    machine = next(m for m in config.machines if m.id == machine_id)
+    refresh = config.refresh.total_seconds()
+    for box in range(0, 10, 2):
+        for poll in range(0, 30, 3):
+            rig = Rig(machine, refresh=refresh)
+            start = T0 + 600
+            rig.play(
+                seen(
+                    CYCLES[cycle],
+                    start,
+                    start + 1200,
+                    refresh=refresh,
+                    box_phase=box,
+                    poll_phase=poll,
+                )
+            )
+            rig.at(start + 1200)
+            assert len(rig.notifications()) == 1, (box, poll, rig.notifications())
+            assert rig.state == "done", (box, poll)
+            # Done stop_after after the end of its program, seen up to a refresh and a poll late:
+            # never held back by the dryer's crease protection.
+            told = rig.notifications()[0][0]
+            latest = start + DEMO_ENDS[cycle] + machine.thresholds.stop_after.total_seconds()
+            assert told <= latest + refresh + 30, (box, poll, told - start)
