@@ -17,6 +17,13 @@
 # heating dashboard's maintenance view and changes nothing; no button of any notification switches
 # the heating, the cooling or the garage door (concept section 6).
 #
+# Tags. A caller may also give the script a tag (its field `tag`), which goes along, under `data`,
+# only to the phone app, as the buttons do: a later notification with the same tag replaces the
+# earlier one on the phone, and script.cave_notify_clear removes it there by that tag. Any other
+# notify action never sees the tag and gets nothing from a clear; the persistent notification is
+# removed by its notification_id. cave_heating's window notifications use it (concept section
+# 5.10, W8).
+#
 # Five template sensors watch what needs attention, without knowing any device by name. Each
 # lists the things that need attention in its attribute `entries`, a mapping from a key to the
 # sentence a person reads. An automation sends a notification when a key appears and dismisses it
@@ -517,6 +524,15 @@ script:
         required: false
         selector:
           object:
+      tag:
+        description: >-
+          Optional. A tag for the Home Assistant phone app, sent only when the notify service is
+          notify.mobile_app_...: a later notification with the same tag replaces this one on the
+          phone, and script.cave_notify_clear with the tag removes it.
+        example: cave_heating_window_bathroom
+        required: false
+        selector:
+          text:
     sequence:
       - choose:
           - conditions: "{{ notification_id is defined and notification_id | string | length > 0 }}"
@@ -543,6 +559,44 @@ script:
               title: "{{ title | default('Cave', true) }}"
               message: "{{ message | default('', true) }}"
               actions: "{{ actions if actions is defined and actions is list else [] }}"
+              tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
+
+  cave_notify_clear:
+    alias: "Cave: remove a notification"
+    icon: mdi:bell-remove
+    description: >-
+      Removes a notification of script.cave_notify: the persistent notification by its
+      notification_id, and, when input_text.cave_notify_service names the Home Assistant phone
+      app's notify action, the copy on the phone by its tag. Any other notify action gets nothing.
+    mode: queued
+    max: 20
+    fields:
+      notification_id:
+        description: Optional. The persistent notification to remove.
+        example: cave_heating_window_bathroom
+        required: false
+        selector:
+          text:
+      tag:
+        description: >-
+          Optional. The tag the notification was sent with; the phone app removes its copy.
+        example: cave_heating_window_bathroom
+        required: false
+        selector:
+          text:
+    sequence:
+      - if: "{{ notification_id is defined and notification_id | string | length > 0 }}"
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: "{{ notification_id }}"
+      # Through the copy's automation, for the reason given at script.cave_notify, and so that a
+      # clear never overtakes the copy it removes: that automation runs its events in order.
+      - if: "{{ tag is defined and tag is not none and tag | string | length > 0 }}"
+        then:
+          - event: cave_notify_clear
+            event_data:
+              tag: "{{ tag | string }}"
 
 # ---- The automations -----------------------------------------------------------------------
 automation:
@@ -554,6 +608,11 @@ automation:
   # and `title`, and `uri` for the action URI (companion.home-assistant.io, "Actionable
   # notifications", read on 7 December 2026). At most three, Android's limit; anything else in a
   # button is left out. Any other notify action gets the title and the message alone.
+  # A tag goes along the same way, under `data`, `tag`, to the phone app only; the event
+  # cave_notify_clear of script.cave_notify_clear sends that app the message `clear_notification`
+  # with the tag, which removes the notification from the phone and shows nothing (the app's
+  # "Clearing", companion.home-assistant.io, "Introduction", read on 20 December 2026). Any other
+  # notify action would show that message as text, so it gets no clear at all.
   # It is a separate automation, so a copy reaches the phone only while it is armed. At a start
   # Home Assistant 2026.10 arms it in the same pass as "Cave: notify about what needs attention",
   # before that one can push; but if its arming alone were delayed (a trigger platform imported
@@ -567,6 +626,10 @@ automation:
     triggers:
       - trigger: event
         event_type: cave_notify_copy
+        id: copy
+      - trigger: event
+        event_type: cave_notify_clear
+        id: clear
     variables:
       given: "{{ states('input_text.cave_notify_service') | trim }}"
       full: "{{ given if '.' in given else 'notify.' ~ given }}"
@@ -592,8 +655,14 @@ automation:
         {% endfor %}
         {% endif %}
         {{ ns.kept }}
+      tag: >-
+        {% set given_tag = trigger.event.data.get('tag') %}
+        {{ given_tag if action_name.startswith('notify.mobile_app_') and given_tag is string
+                        else '' }}
     actions:
-      - if: "{{ action_name == '' and given not in ['', 'unknown', 'unavailable'] }}"
+      - if: >-
+          {{ trigger.id == 'copy' and action_name == ''
+             and given not in ['', 'unknown', 'unavailable'] }}
         then:
           - action: system_log.write
             data:
@@ -602,13 +671,23 @@ automation:
               message: >-
                 input_text.cave_notify_service is "{{ given }}", which is not a notify action
                 such as notify.mobile_app_pixel_8. Only the persistent notification was created.
-      - if: "{{ action_name != '' }}"
+      - if: "{{ trigger.id == 'copy' and action_name != '' }}"
         then:
           - action: "{{ action_name }}"
             data: >-
               {% set plain = {'title': trigger.event.data.title,
                               'message': trigger.event.data.message} %}
-              {{ dict(plain, data={'actions': buttons}) if buttons else plain }}
+              {% set extra = dict(actions=buttons) if buttons else {} %}
+              {% set extra = dict(extra, tag=tag) if tag else extra %}
+              {{ dict(plain, data=extra) if extra else plain }}
+      # A clear, to the phone app only; for any other notify action, or none, nothing at all.
+      - if: "{{ trigger.id == 'clear' and tag != '' }}"
+        then:
+          - action: "{{ action_name }}"
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"
 
   # After a restart the persistent notifications are gone, but the sensors have restored what
   # they had reported: show those again, in the UI only.

@@ -140,7 +140,8 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
 - When a machine is done, the notification says so; press "Emptied" on the phone or on the card
   once it is emptied. Without that, the machine becomes idle at its next run, or after 12 hours.
   Each removes the notification from Home Assistant; the copy on the phone stays until you swipe
-  it away, as every notification of the system does, and its button then does nothing.
+  it away, as every notification of the system but the window reminder's does, and its button
+  then does nothing.
 - With `remind_after: "00:30:00"` under a machine, a done machine reminds you every 30 minutes,
   three times at most.
 - "may have stopped before its program ended": the plug was switched off, or could not be reached

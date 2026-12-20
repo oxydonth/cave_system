@@ -235,6 +235,8 @@ _CORRECTION_HOLDS: Final = {
 }
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
+# What removes a notification from the UI and, by its tag, from the phone app (section 6).
+CLEAR_SCRIPT: Final = "cave_notify_clear"
 # What the Home Assistant phone app fires when a button of a notification is pressed (section
 # 5.10, W12).
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"
@@ -531,6 +533,9 @@ class HeatingRuntime:
         )
         self._insights_restore = self._insights_saved
         self._insights_checkpoint: datetime | None = None
+        # Concept section 5.10, W8: the window notifications sent with their tag since this
+        # controller began, whose removal clears the phone app's copy too.
+        self._tagged: set[str] = set()
         self._insights_retry: datetime | None = None  # after a failure, not before
         self._insight_adders: list[Callable[[set[tuple[str, str]]], None]] = []
         self.insight_entities: set[tuple[str, str]] = set()
@@ -2632,17 +2637,29 @@ class HeatingRuntime:
             self._send_reminder(message)
 
     def _send_reminder(self, message: Message) -> None:
-        """A reminder through ``script.cave_notify``, with its buttons for the phone (W12), or its
-        removal from the UI (W8)."""
+        """A reminder or a guess through ``script.cave_notify``, with its buttons for the phone
+        (W12) and its id as the phone app's tag, or its removal (W8).
+
+        A removal clears the phone app's copy only when one may be there: a notification of the
+        key was sent since this controller began (also one shown again in the UI only, W7, whose
+        reminder reached the phone before the restart). Otherwise it is removed from the UI alone,
+        so that a window closed before its first reminder sends nothing to the phone.
+        """
         if message.message is None:
-            self._dismiss(message.key)
+            if message.key in self._tagged:
+                self._tagged.discard(message.key)
+                self._clear(message.key)
+            else:
+                self._dismiss(message.key)
         else:
+            self._tagged.add(message.key)
             self._notify(
                 Notification(message.key, message.title, message.message),
                 copy=message.copy,
                 actions=[
                     {"action": button.action, "title": button.title} for button in message.buttons
                 ],
+                tag=True,
             )
 
     # --- Concept section 5.12: the mould guard ---------------------------------------------------
@@ -2991,13 +3008,15 @@ class HeatingRuntime:
         *,
         copy: bool = True,
         actions: Sequence[Mapping[str, str]] = (),
+        tag: bool = False,
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
         ``copy`` false shows it in the UI only, also through the script, which then sends nothing
         to the phone (section 6). ``actions``, the buttons of the Home Assistant phone app
         (``action`` and ``title``; section 6), go to the script only when there are any; the
-        script shows them only on that app, and the UI never.
+        script shows them only on that app, and the UI never. ``tag`` gives the script the
+        notification id as its field ``tag``, which the phone app replaces and clears by.
         """
         notification_id = f"{DOMAIN}_{note.key}"
         data: dict[str, Any] = {
@@ -3012,6 +3031,8 @@ class HeatingRuntime:
                     script_data = data if copy else {**data, "copy": False}
                     if actions:
                         script_data = {**script_data, "actions": [dict(a) for a in actions]}
+                    if tag:
+                        script_data = {**script_data, "tag": notification_id}
                     await self.hass.services.async_call(
                         "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )
@@ -3032,6 +3053,38 @@ class HeatingRuntime:
     def _dismiss(self, key: str) -> None:
         """Remove a notification of this integration from the UI; nothing is pushed."""
         self._call("persistent_notification", "dismiss", {"notification_id": f"{DOMAIN}_{key}"})
+
+    def _clear(self, key: str) -> None:
+        """Remove a notification sent with its tag from the UI and from the phone app, through
+        ``script.cave_notify_clear`` (section 6); from the UI alone while that script does not
+        exist or fails. The script sends the app ``clear_notification``, which shows nothing, and
+        any other notify action nothing at all."""
+        notification_id = f"{DOMAIN}_{key}"
+
+        async def clear() -> None:
+            try:
+                if self.hass.services.has_service("script", CLEAR_SCRIPT):
+                    await self.hass.services.async_call(
+                        "script",
+                        CLEAR_SCRIPT,
+                        {"notification_id": notification_id, "tag": notification_id},
+                        blocking=True,
+                    )
+                    return
+            except Exception as err:  # a notification never stops the heating
+                _LOGGER.warning(
+                    "script.%s failed (%s); removing it from the UI only", CLEAR_SCRIPT, err
+                )
+            try:
+                await self.hass.services.async_call(
+                    "persistent_notification", "dismiss", {"notification_id": notification_id}
+                )
+            except Exception as err:  # logged; the heating goes on
+                _LOGGER.warning(
+                    "The notification %s could not be removed: %s", notification_id, err
+                )
+
+        self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
 
     def season_attributes(self) -> dict[str, Any]:
         """The attributes of ``sensor.cave_season``."""

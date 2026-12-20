@@ -275,6 +275,7 @@ async def test_a_restart_in_an_opening_sends_no_reminder_twice_and_shows_the_las
         "message": first,
         "notification_id": "cave_heating_window_bathroom",
         "copy": False,
+        "tag": "cave_heating_window_bathroom",
     }
     assert notified.pushed() == [first]
     await home.advance(25 * MIN)
