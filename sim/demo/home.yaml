@@ -1,5 +1,6 @@
 # The demo home: four rooms that between them use every simulated model and both device families,
-# a garage door, two lamps on plugs and an outdoor temperature sensor.
+# a garage door, two lamps on plugs, a washing machine and a dryer on FRITZ! plugs and an outdoor
+# temperature sensor.
 # The fourth, the hall, has a FRITZ! thermostat and nothing else, as a home without Zigbee has.
 # Used by `python -m cave_sim` (the default CAVE_SIM_HOME), the demo mode, the end-to-end tests and
 # cave_sim.testing.DEMO_HOME. The device names fix the entity IDs Home Assistant creates; they are
@@ -7,6 +8,23 @@
 outdoor_temperature: 5.0
 fritzbox:
   report_delay: 0
+  # The plugs' power is read every 10 seconds instead of a real box's two minutes, so that a
+  # cycle of the demo takes minutes (sim/demo/laundry.yaml).
+  power_refresh: 10
+# The washing machine and the dryer (concept section 17), each on a FRITZ! plug that measures its
+# power. The names fix the entity IDs Home Assistant creates (sensor.waschmaschine_power,
+# sensor.waschmaschine_energy, switch.waschmaschine, the same for trockner), which
+# sim/demo/laundry.yaml names. Their AINs are invented. The control API starts a cycle
+# (cave_sim.fritz.cycles; sim/README.md).
+fritz_plugs:
+  - name: Waschmaschine
+    model: FRITZ!Smart Energy 200
+    ain: "11657 0000001"
+    standby: 0.8
+  - name: Trockner
+    model: FRITZ!Smart Energy 201
+    ain: "11657 0000002"
+    standby: 0.5
 rooms:
   - id: living_room
     name: Wohnzimmer

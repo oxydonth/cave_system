@@ -3,8 +3,8 @@
 ``apply`` regenerates it after storing new applied copies, and ``update`` after installing a
 release, with that release's generator (``tools/render_dashboard.py`` of the checkout, mounted at
 ``/cave/tools``), in a one-off Home Assistant container. Both pass the same files: the applied
-``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml`` and
-``lamps.yaml`` where they exist. ``demo`` passes its own state's.
+``heating.yaml``, and the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
+``lamps.yaml`` and ``laundry.yaml`` where they exist. ``demo`` passes its own state's.
 
 The generator replaces the file in one step or not at all, and leaves a file alone that already
 holds exactly what it would write. Home Assistant reads a dashboard in YAML mode again when its
@@ -32,6 +32,7 @@ from .paths import (
     GARAGE_APPLIED_IN_CONTAINER,
     GENERATOR,
     LAMPS_APPLIED_IN_CONTAINER,
+    LAUNDRY_APPLIED_IN_CONTAINER,
     Paths,
 )
 from .runner import Result
@@ -65,6 +66,8 @@ def generator_arguments(paths: Paths) -> list[str]:
         arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
     if paths.lamps_applied.is_file():
         arguments += ["--lamps", LAMPS_APPLIED_IN_CONTAINER]
+    if paths.laundry_applied.is_file():
+        arguments += ["--laundry", LAUNDRY_APPLIED_IN_CONTAINER]
     # Always: without lamps the generator removes what it made for them, and makes no directory.
     return [*arguments, "--automations", AUTOMATIONS_IN_CONTAINER]
 

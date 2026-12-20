@@ -1,0 +1,33 @@
+# The laundry of the demo home (sim/demo/home.yaml), in the format of concept section 17.4 and
+# custom_components/cave_laundry/README.md. `./cave demo` validates it and stores it as the demo's
+# applied copy; the dashboard shows the laundry's card, and the end-to-end tests run both
+# machines' short cycles against it.
+#
+# NOT AN EXAMPLE FOR A REAL HOME. The timings are in seconds and the refresh is the simulated
+# box's 10 seconds, so that the demo's short cycles (washing_machine_demo and dryer_demo in
+# cave_sim.fritz.cycles) take minutes; the defaults suit a real machine on a FRITZ! plug that
+# refreshes every two minutes. Home Assistant still asks the box only every 30 seconds, so a pause
+# of the demo's washing machine is seen for up to a minute, and stop_after is longer than that.
+version: 1
+refresh: 10
+machines:
+  - id: washing_machine
+    name: Waschmaschine
+    power: sensor.waschmaschine_power
+    energy: sensor.waschmaschine_energy
+    switch: switch.waschmaschine
+    max_power: 2300  # a FRITZ!Smart Energy 200
+    start_after: 10
+    stop_after: 90
+    min_run: 60
+    ignore_short: 10
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    energy: sensor.trockner_energy
+    switch: switch.trockner
+    max_power: 3680  # a FRITZ!Smart Energy 201
+    start_after: 10
+    stop_after: 90
+    min_run: 60
+    ignore_short: 45

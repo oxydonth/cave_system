@@ -18,10 +18,10 @@ home's stack use the same ports and cannot run at the same time.
    (concept section 15.9), writing wmbusmeters' meter files for its allocator received by
    radio from the simulator (work package 30), the garage door's ``sim/demo/garage.yaml``
    (section 13.5), the cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5)
-   and the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4), and generates the
-   heating dashboard, with its costs view, the door's card, the cooling card and the lamps'
-   tiles, and rule B3's automations from them with ``tools/render_dashboard.py``, as ``apply``
-   does for the home;
+   the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4) and the laundry's
+   ``sim/demo/laundry.yaml`` (section 17.4), and generates the heating dashboard, with its costs
+   view, the door's card, the cooling card, the lamps' tiles and the laundry's card, and rule
+   B3's automations from them with ``tools/render_dashboard.py``, as ``apply`` does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
    have), the switches that stand in for presence, for the phone's arrival and car
@@ -44,7 +44,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, dashboard, garage, lamps, radio
+from .. import cooling, costs, dashboard, garage, lamps, laundry, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
@@ -66,6 +66,7 @@ COSTS = Path("sim") / "demo" / "costs.yaml"
 GARAGE = Path("sim") / "demo" / "garage.yaml"
 COOLING = Path("sim") / "demo" / "cooling.yaml"
 LAMPS = Path("sim") / "demo" / "lamps.yaml"
+LAUNDRY = Path("sim") / "demo" / "laundry.yaml"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
@@ -243,6 +244,10 @@ def prepare_state(ctx: Context) -> None:
         lit = (paths.root / LAMPS).read_bytes()
         if not paths.lamps.is_file() or paths.lamps.read_bytes() != lit:
             paths.lamps.write_bytes(lit)
+    if (paths.root / LAUNDRY).is_file():
+        machines = (paths.root / LAUNDRY).read_bytes()
+        if not paths.laundry.is_file() or paths.laundry.read_bytes() != machines:
+            paths.laundry.write_bytes(machines)
 
 
 def home_stack_running(ctx: Context) -> bool:
@@ -346,6 +351,24 @@ def _apply_lamps(demo: Context) -> bool:
     return True
 
 
+def _apply_laundry(demo: Context) -> bool:
+    """Validate ``sim/demo/laundry.yaml`` and store it as the demo's applied copy; a checkout
+    without it gives a demo without laundry."""
+    source = demo.paths.root / LAUNDRY
+    if not source.is_file():
+        laundry.store_applied(demo, None)
+        return True
+    demo.say(f"Validating {LAUNDRY} and storing it as the demo's applied copy ...")
+    content = source.read_bytes()
+    result, messages = laundry.validate(demo, content, str(LAUNDRY))
+    for line in messages:
+        (demo.say if result.ok else demo.warn)(line)
+    if not result.ok:
+        return False
+    laundry.store_applied(demo, content)
+    return True
+
+
 def up(ctx: Context, args: argparse.Namespace) -> int:
     data = demo_data(args)
     check_data(ctx, data)
@@ -388,6 +411,8 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
     if not _apply_cooling(demo):
         return 1
     if not _apply_lamps(demo):
+        return 1
+    if not _apply_laundry(demo):
         return 1
 
     # The heating dashboard and the lamps' automations for the demo home, generated from the

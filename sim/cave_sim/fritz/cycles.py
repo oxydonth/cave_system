@@ -13,6 +13,8 @@ step's power. The figures are typical of the machines, not a recording: the plan
   ten minutes of cooling at 220 W), then crease protection: the drum turns at about 150 W for
   20 seconds every five minutes for two hours, at 1 W between the turns; then standby at 0.5 W.
 
+The demo has short cycles of the same shapes, ``washing_machine_demo`` and ``dryer_demo``.
+
 ``energy_wh`` integrates a cycle exactly, step by step, so that a plug's counter does not depend
 on how often it is read.
 """
@@ -100,4 +102,43 @@ DRYER: Final = Cycle("dryer", _steps((*_PROGRAM, *_CREASE, (0, 0.5))))
 DRYER_PROGRAM_END: Final = float(sum(duration for duration, _ in _PROGRAM))
 DRYER_CREASE_END: Final = DRYER.end
 
-CYCLES: Final = {cycle.name: cycle for cycle in (WASHING_MACHINE, WASHING_MACHINE_DELAYED, DRYER)}
+# The demo's short cycles (sim/demo/laundry.yaml): the same shapes in minutes, so that a
+# scenario of the end-to-end tests takes minutes with the demo box's refresh of 10 seconds.
+WASHING_MACHINE_DEMO: Final = Cycle(
+    "washing_machine_demo",
+    _steps(
+        (
+            (20, 150.0),
+            (40, 2000.0),
+            (30, 300.0),
+            (20, 2.0),  # a pause
+            (30, 250.0),
+            (30, 450.0),  # spinning
+            (0, 0.8),
+        )
+    ),
+)
+DRYER_DEMO: Final = Cycle(
+    "dryer_demo",
+    _steps(
+        (
+            (50, 2100.0),
+            (20, 250.0),
+            (50, 2100.0),
+            (30, 220.0),
+            *[(25, 1.0), (5, 150.0)] * 10,
+            (0, 0.5),
+        )
+    ),
+)
+
+CYCLES: Final = {
+    cycle.name: cycle
+    for cycle in (
+        WASHING_MACHINE,
+        WASHING_MACHINE_DELAYED,
+        DRYER,
+        WASHING_MACHINE_DEMO,
+        DRYER_DEMO,
+    )
+}
