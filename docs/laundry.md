@@ -92,7 +92,13 @@ machines:
     max_power: 3680
 ```
 
-For a Shelly plug, add `refresh: 10` on top. `energy` and `switch` may be left out: without the
+For a Shelly plug, add `refresh: 10` on top. `refresh` is how often the plug's power reading
+changes at most, and the defaults that depend on it follow it (concept section 17.4): with a fast
+plug the washing machine's `ignore_short` is 5 seconds, so that each drum turn the plug shows, even
+one of 10 seconds with a stop below 5 W after it, counts as the program going on, and a loss of the
+plug ends a run as stopped only after two minutes, longer than Home Assistant's reconnect to a
+Shelly on Wi-Fi. With a FRITZ!Box leave it out: its two minutes are the default. `energy` and
+`switch` may be left out: without the
 counter the energy of a run is unknown, without the switch a run cut at the plug ends as done
 rather than as stopped. Then:
 
@@ -117,6 +123,10 @@ dialog) for the whole program, and look at:
 - **Its longest pause** inside the program (a washing machine soaks or pauses between rinses near
   2 W): `stop_after` must be longer than that pause, plus one refresh, plus `ignore_short`. A longer
   `stop_after` makes the notification later by as much.
+- **For a washing machine with a fast plug, its drum turns**: the history shows short turns with
+  stops near 2 W between them. `ignore_short` must stay shorter than the shortest turn (its default
+  is half a refresh), or `stop_power` above what the machine draws between turns; otherwise a long
+  enough stretch of turns would be taken for the end.
 - **For a dryer, its crease protection** after the program (a turn of the drum every few minutes):
   `start_power` must lie above what a turn draws (default 300 W against about 150 W), and
   `ignore_short` must be longer than one turn as the history shows it, held for a refresh.
@@ -129,10 +139,12 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
 
 - When a machine is done, the notification says so; press "Emptied" on the phone or on the card
   once it is emptied. Without that, the machine becomes idle at its next run, or after 12 hours.
+  Each removes the notification from Home Assistant; the copy on the phone stays until you swipe
+  it away, as every notification of the system does, and its button then does nothing.
 - With `remind_after: "00:30:00"` under a machine, a done machine reminds you every 30 minutes,
   three times at most.
 - "may have stopped before its program ended": the plug was switched off, or could not be reached
-  for longer than a refresh. The system cannot tell a power cut from a lost link; look at the
+  for longer than a refresh and at least two minutes. The system cannot tell a power cut from a lost link; look at the
   machine.
 - "carries more than its limit": the machine draws more than the plug is made for. Replace the
   plug by one that carries it; the system does not switch it off.

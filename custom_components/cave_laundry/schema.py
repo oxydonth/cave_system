@@ -32,8 +32,9 @@ _ID: Final = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 KINDS: Final = ("washing_machine", "dryer")
 
 # How often the plug's power reading changes at most: a FRITZ!Box refreshes a FRITZ! plug's power
-# about every two minutes (concept section 17.2); a plug on Wi-Fi reports within seconds. L5's and
-# L6's "longer than a refresh" and L8's "two refreshes" count it.
+# about every two minutes (concept section 17.2); a plug on Wi-Fi reports within seconds. L6's
+# "longer than a refresh" (and at least two minutes) and L8's "two refreshes" count it, and the
+# defaults below that depend on how long a reading is held are derived from it.
 DEFAULT_REFRESH: Final = timedelta(minutes=2)
 MIN_REFRESH: Final = timedelta(seconds=5)
 MAX_REFRESH: Final = timedelta(minutes=10)
@@ -55,34 +56,51 @@ class Thresholds:
     remind_after: timedelta | None = None
 
 
-# The defaults, set from the simulated cycles (sim/cave_sim/fritz/cycles.py) with a plug that
-# refreshes every two minutes, to be adjusted from the first real cycle (docs/laundry.md):
+# The defaults, set from the simulated cycles (sim/cave_sim/fritz/cycles.py), to be adjusted from
+# the first real cycle (docs/laundry.md). Those that depend on how long a reading is held are
+# derived from ``refresh``, so that they hold for a plug that refreshes every two minutes (a
+# FRITZ!Box) and for one that reports within seconds (a Shelly plug, ``refresh`` about 10 s):
 #
 # * A washing machine draws about 1 W in standby, also with a delayed start set, 100 to 300 W
-#   while it washes and about 2 W in its pauses of up to four minutes. With a two-minute refresh a
-#   pause is seen for up to its length plus one refresh plus Home Assistant's poll (6.5 minutes),
-#   so stop_after is longer than that plus ignore_short. ignore_short is shorter than one held
-#   reading: a washing machine has no crease protection, and a rise after a pause is its program.
+#   while it washes, often in drum turns of 10 to 20 seconds with stops below 5 W between them,
+#   and about 2 W in its pauses of up to four minutes. ignore_short is half a refresh: shorter than
+#   one held reading, so that every turn the plug shows ends L3's waiting (a washing machine has no
+#   crease protection, and a rise after a stop is its program), and with a fast plug shorter than a
+#   turn. stop_after is longer than the longest pause as seen (four minutes, one refresh, Home
+#   Assistant's poll of up to 30 seconds) plus ignore_short, and at least ten minutes.
 # * A dryer draws hundreds of watts until its program ends, then its crease protection turns the
 #   drum at about 150 W for 20 seconds every five minutes: start_power lies above that (L2), and
-#   ignore_short covers one reading of it held for a refresh and a poll (L3).
-DEFAULTS: Final[dict[str, Thresholds]] = {
-    "washing_machine": Thresholds(
+#   ignore_short covers one turn held for a refresh, with a turn's length and a poll on top (one
+#   refresh and a minute). stop_after is two minutes longer than that, and at least five minutes.
+PAUSE_SEEN: Final = timedelta(minutes=4, seconds=30)  # a washing machine's longest pause and a poll
+
+
+def defaults(kind: str, refresh: timedelta = timedelta(minutes=2)) -> Thresholds:
+    """The defaults of a machine of ``kind`` behind a plug that refreshes every ``refresh``."""
+    if kind == "dryer":
+        ignore = refresh + timedelta(minutes=1)
+        return Thresholds(
+            start_power=300.0,
+            start_after=timedelta(minutes=1),
+            stop_power=5.0,
+            stop_after=max(timedelta(minutes=5), ignore + timedelta(minutes=2)),
+            min_run=timedelta(minutes=10),
+            ignore_short=ignore,
+        )
+    ignore = max(refresh / 2, timedelta(seconds=1))
+    return Thresholds(
         start_power=10.0,
         start_after=timedelta(minutes=1),
         stop_power=5.0,
-        stop_after=timedelta(minutes=10),
+        stop_after=max(timedelta(minutes=10), PAUSE_SEEN + refresh + ignore),
         min_run=timedelta(minutes=10),
-        ignore_short=timedelta(minutes=1),
-    ),
-    "dryer": Thresholds(
-        start_power=300.0,
-        start_after=timedelta(minutes=1),
-        stop_power=5.0,
-        stop_after=timedelta(minutes=5),
-        min_run=timedelta(minutes=10),
-        ignore_short=timedelta(minutes=3),
-    ),
+        ignore_short=ignore,
+    )
+
+
+# The defaults with the default refresh of two minutes.
+DEFAULTS: Final[dict[str, Thresholds]] = {
+    kind: defaults(kind) for kind in ("washing_machine", "dryer")
 }
 
 # The bounds of each duration: (least, most).
@@ -342,7 +360,7 @@ _MACHINE_KEYS: Final = {
 }
 
 
-def _machine(err: _Collector, where: str, raw: object) -> MachineConfig | None:
+def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> MachineConfig | None:
     """One entry of ``machines``, or ``None`` after adding its problems."""
     if not isinstance(raw, dict):
         err.add(where, f"must be a mapping of keys to values, but is {_describe(raw)}")
@@ -393,14 +411,14 @@ def _machine(err: _Collector, where: str, raw: object) -> MachineConfig | None:
         )
     else:
         max_power = _watts(err, f"{where}.max_power", raw["max_power"], MIN_PLUG_POWER, 3680.0)
-    defaults = DEFAULTS[kind] if kind is not None else DEFAULTS["washing_machine"]
+    base = defaults(kind or "washing_machine", refresh)
     values: dict[str, Any] = {
-        "start_power": defaults.start_power,
-        "stop_power": defaults.stop_power,
-        "start_after": defaults.start_after,
-        "stop_after": defaults.stop_after,
-        "min_run": defaults.min_run,
-        "ignore_short": defaults.ignore_short,
+        "start_power": base.start_power,
+        "stop_power": base.stop_power,
+        "start_after": base.start_after,
+        "stop_after": base.stop_after,
+        "min_run": base.min_run,
+        "ignore_short": base.ignore_short,
         "remind_after": None,
     }
     for key in ("start_power", "stop_power"):
@@ -422,10 +440,11 @@ def _machine(err: _Collector, where: str, raw: object) -> MachineConfig | None:
         )
     ignore, wait = values["ignore_short"], values["stop_after"]
     if ignore is not None and wait is not None and ignore >= wait:
+        given = "" if "ignore_short" in raw else " (its default for this refresh)"
         err.add(
             f"{where}.ignore_short",
             f"must be shorter than stop_after ({wait.total_seconds():g} seconds), but is "
-            f"{ignore.total_seconds():g} seconds",
+            f"{ignore.total_seconds():g} seconds{given}",
         )
     if (
         len(err.errors) > before
@@ -482,7 +501,7 @@ def parse(data: object) -> LaundryConfig:
         seen_entities: dict[str, str] = {}
         for index, item in enumerate(raw):
             where = f"machines[{index}]"
-            machine = _machine(err, where, item)
+            machine = _machine(err, where, item, refresh or DEFAULT_REFRESH)
             if machine is None:
                 continue
             if machine.id in seen_ids:

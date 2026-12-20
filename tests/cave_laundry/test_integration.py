@@ -387,3 +387,20 @@ async def test_the_cards_text_says_state_since_when_minutes_and_energy(
         "- **Trockner**: idle",  # idle from the start: since when is not known
         "- **Keller**: not loaded",
     ]
+
+
+async def test_units_are_read_from_milliwatts_and_megawatt_hours(
+    hass: HomeAssistant, home: Home
+) -> None:
+    """Concept 17.4 names W, kW and mW for the power, kWh, Wh and MWh for the counter."""
+    await home.start()
+    hass.states.async_set(ENERGY, "0.0120", {"unit_of_measurement": "MWh"})
+    await home.power(200000, unit="mW", then=60)
+    assert home.attribute(SENSOR, "power") == 200.0
+    assert home.state(SENSOR) == "running"
+    await home.tick(20 * 60)
+    hass.states.async_set(ENERGY, "0.01245", {"unit_of_measurement": "MWh"})
+    await home.power(400, unit="mW", then=10 * 60)
+    assert home.attribute(SENSOR, "power") == 0.4
+    assert home.state(SENSOR) == "done"
+    assert home.attribute(SENSOR, "energy") == 0.45

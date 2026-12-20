@@ -53,6 +53,31 @@ def test_a_minimal_file_takes_each_kinds_defaults() -> None:
     assert dryer.thresholds.start_power > 150
 
 
+def test_the_defaults_that_depend_on_the_hold_follow_refresh() -> None:
+    """A fast plug (refresh 10 s, as a Shelly reports) gets the washing machine's ignore_short of
+    half a refresh, shorter than a drum turn, and the dryer's of a crease turn held for a refresh;
+    a slow one (10 minutes) gets a stop_after longer than a pause as it is seen. Every default
+    passes the file's own rule that ignore_short is shorter than stop_after."""
+    fast = parse(file([WASHER, DRYER], refresh=10))
+    washer, dryer = (machine.thresholds for machine in fast.machines)
+    assert washer.ignore_short == timedelta(seconds=5)
+    assert washer.stop_after == timedelta(minutes=10)
+    assert dryer.ignore_short == timedelta(seconds=70)
+    assert dryer.stop_after == timedelta(minutes=5)
+    slow = parse(file([WASHER, DRYER], refresh="00:10:00"))
+    washer, dryer = (machine.thresholds for machine in slow.machines)
+    assert washer.ignore_short == timedelta(minutes=5)
+    assert washer.stop_after == timedelta(minutes=19, seconds=30)
+    assert dryer.ignore_short == timedelta(minutes=11)
+    assert dryer.stop_after == timedelta(minutes=13)
+    assert parse(file([WASHER, DRYER])).machines[0].thresholds == DEFAULTS["washing_machine"]
+    problems = errors(file([{**DRYER, "stop_after": "00:05:00"}], refresh="00:10:00"))
+    assert problems == [
+        'Field "machines[0].ignore_short": must be shorter than stop_after (300 seconds), but is '
+        "660 seconds (its default for this refresh)."
+    ]
+
+
 def test_any_power_sensor_and_every_key_can_be_given() -> None:
     """A Shelly plug's entities, or any other make's: only the domain is checked."""
     machine = {

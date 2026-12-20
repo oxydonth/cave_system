@@ -40,21 +40,31 @@ machines:
 ```
 
 Every key, its default and its bounds are in concept section 17.4. `kind` (`washing_machine` or
-`dryer`) chooses the defaults and may be left out when the `id` is one of the two. The defaults:
+`dryer`) chooses the defaults and may be left out when the `id` is one of the two. The defaults
+that depend on how long the plug holds a reading follow `refresh`:
 
 | Key | Washing machine | Dryer |
 |---|---|---|
 | `start_power`, `start_after` | 10 W for 1 minute | 300 W for 1 minute |
-| `stop_power`, `stop_after` | 5 W for 10 minutes | 5 W for 5 minutes |
+| `stop_power` | 5 W | 5 W |
+| `ignore_short` | half a refresh, at least 1 s | a refresh plus 1 minute |
+| `stop_after` | 10 minutes, or 4 min 30 s + `refresh` + `ignore_short` when longer | 5 minutes, or `ignore_short` + 2 minutes when longer |
 | `min_run` | 10 minutes | 10 minutes |
-| `ignore_short` | 1 minute | 3 minutes |
 | `remind_after` | none | none |
 
-They come from the simulated cycles (`sim/cave_sim/fritz/cycles.py`) seen through a FRITZ!Box that
-refreshes the power every two minutes: a washing machine's pause of four minutes is seen for up to
-6.5 minutes, so `stop_after` is longer than that plus `ignore_short`; a dryer's crease protection
-turns at about 150 W, so its `start_power` lies above that and its `ignore_short` covers one
-reading of a turn held for a refresh and Home Assistant's 30-second poll.
+With a FRITZ!Box's refresh of two minutes (the default) that gives `ignore_short` 1 and 3 minutes
+and `stop_after` 10 and 5 minutes; with a plug that reports at once (`refresh: 10`, a Shelly), 5
+and 70 seconds and the same `stop_after`. They come from the simulated cycles
+(`sim/cave_sim/fritz/cycles.py`) seen through either plug:
+
+- A washing machine washes in drum turns of 10 to 20 seconds with stops below 5 W between them,
+  and pauses near 2 W for up to four minutes. Its `ignore_short` is shorter than one held reading,
+  so that every turn the plug shows ends L3's waiting: with a FRITZ!Box most turns fall between
+  two refreshes and every reading lasts at least about 90 seconds; a fast plug shows each turn,
+  which lasts longer than 5 seconds. Its `stop_after` is longer than the longest pause as seen.
+- A dryer's crease protection turns at about 150 W for 20 seconds every five minutes after its
+  program: its `start_power` lies above that, and its `ignore_short` covers one turn held for a
+  refresh and Home Assistant's poll.
 
 The validator is `python -m custom_components.cave_laundry.validate cave/laundry.yaml`, run by
 `./cave apply`, by `cave update` on the applied copy against a new release, and by `cave restore`.
@@ -82,7 +92,9 @@ takes the time and the readings. All times count from the readings' changes, nev
 - **L5**: while the power is unknown nothing starts or ends, and L3's waiting begins again when it
   reads again. An energy counter that goes down during a run makes its energy unknown.
 - **L6**: a run during which the switch was off, or the power was unknown for longer than
-  `refresh`, ends as `stopped`, and the notification says why. A power that is unknown when
+  `refresh` and at least two minutes, ends as `stopped`, and the notification says why. A plug on
+  Wi-Fi that reconnects within that time (Home Assistant's Shelly integration tries every 60
+  seconds) ends nothing. A power that is unknown when
   Home Assistant starts is no loss of the plug.
 - **L7**: the phase, the run's start, its energy at the start and what it has seen are stored in
   `.storage/cave_laundry` and survive a restart and a reload; the waiting of L3 begins again.
@@ -117,7 +129,10 @@ script does not exist:
 The id is `cave_laundry_<id>` (the overload's `cave_laundry_<id>_overload`). The done and stopped
 notifications carry the button "Emptied" as `CAVE_LAUNDRY_EMPTIED:<id>|<end>`, `<end>` being the
 run's end in whole seconds since the Unix epoch; the integration listens to the phone app's event
-`mobile_app_notification_action` and acts only on the button of the run that ended last. The
+`mobile_app_notification_action` and acts only on the button of the run that ended last.
+"Emptied", a new run and the 12 hours remove the notification from Home Assistant's UI only: the
+copy on the phone stays, as every integration's does, because `script.cave_notify` sends it no
+tag that a later call could clear. Its button then does nothing. The
 notification package's "Heating problem" leaves this integration's problem sensors out. A plug
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.

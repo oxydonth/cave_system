@@ -14,9 +14,11 @@ from cave_sim.fritz.cycles import (
     WASHING_MACHINE,
     WASHING_MACHINE_DELAYED,
     WASHING_MACHINE_END,
+    Cycle,
 )
 from custom_components.cave_laundry.logic import (
     HOLD,
+    MIN_LOSS,
     REMINDERS,
     Dismiss,
     MachineLogic,
@@ -485,3 +487,108 @@ def test_a_new_machine_starts_idle_with_nothing_due() -> None:
     logic = MachineLogic(machine(), REFRESH)
     assert logic.next_wakeup() is None
     assert logic.stored() == StoredMachine()
+
+
+# --- A fast plug and a slow one (review of #204) -----------------------------------------------
+
+# A wash in drum turns: water at 150 W, heating at 2 kW for 15 minutes, then 30 minutes of turns
+# of 15 seconds at 150 W with stops of 5 seconds at 2 W between them, then standby.
+TURNS = Cycle(
+    "turns",
+    tuple(
+        [(0.0, 150.0), (60.0, 2000.0)]
+        + [
+            (960.0 + 20 * k + offset, watts)
+            for k in range(90)
+            for offset, watts in ((0, 150.0), (15, 2.0))
+        ]
+        + [(960.0 + 20 * 90, 0.8)]
+    ),
+)
+TURNS_END = 960.0 + 20 * 90 - 5  # the last turn's end: the waiting begins at its stop
+# A plug on Wi-Fi reports its power at once: Home Assistant is pushed every change.
+FAST, PUSH = 10.0, 1.0
+
+
+@pytest.mark.parametrize(("refresh", "poll"), [(FAST, PUSH), (REFRESH, POLL)])
+def test_drum_turns_with_short_stops_end_no_run_with_either_plug(
+    refresh: float, poll: float
+) -> None:
+    """With the defaults for the plug's refresh, every turn the plug shows ends L3's waiting: the
+    machine is done once, after the last turn, not in the middle of the wash, and starts no second
+    run. With a fast plug the turns are seen as they are; with a FRITZ!Box most fall between two
+    refreshes."""
+    start = T0 + 3600
+    for box in (0.0, 3.0, 7.0):
+        rig = Rig(machine(refresh=refresh), refresh=refresh)
+        rig.play(seen(TURNS, start, start + 3 * 3600, refresh=refresh, poll=poll, box_phase=box))
+        rig.at(start + 3 * 3600)
+        told = rig.notifications()
+        assert len(told) == 1, (refresh, box, [moment - start for moment, _ in told])
+        assert told[0][0] - start >= TURNS_END + rig.config.thresholds.stop_after.total_seconds()
+        assert rig.state == "done"
+
+
+def test_the_fast_plugs_defaults_are_derived_from_its_refresh() -> None:
+    """Half a refresh for the washing machine, shorter than its turns; for the dryer a turn of
+    its crease protection held for a refresh, with stop_after longer."""
+    washer, dryer = machine(refresh=FAST), machine("dryer", refresh=FAST)
+    assert washer.thresholds.ignore_short.total_seconds() == 5
+    assert washer.thresholds.stop_after.total_seconds() == 600
+    assert dryer.thresholds.ignore_short.total_seconds() == 70
+    assert dryer.thresholds.stop_after.total_seconds() == 300
+    assert machine(refresh=REFRESH).thresholds == machine().thresholds  # the FRITZ!Box's
+
+
+@pytest.mark.parametrize(("box", "poll"), [(0.0, 0.0), (3.0, 0.5), (7.0, 0.2)])
+def test_the_dryers_crease_protection_with_a_fast_plug(box: float, poll: float) -> None:
+    """Every turn is seen, for 20 seconds: none starts a run or holds the end back."""
+    start = T0 + 3600
+    rig = Rig(machine("dryer", refresh=FAST), refresh=FAST)
+    readings = seen(
+        DRYER,
+        start,
+        start + DRYER_CREASE_END + 600,
+        refresh=FAST,
+        poll=PUSH,
+        box_phase=box,
+        poll_phase=poll,
+    )
+    assert sum(watts == 150.0 for _, watts in readings) >= 20
+    rig.play(readings)
+    rig.at(start + DRYER_CREASE_END + 600)
+    ((moment, _),) = rig.notifications()
+    assert moment - start <= DRYER_PROGRAM_END + 300 + FAST + PUSH
+
+
+def test_a_short_wifi_gap_of_a_fast_plug_ends_no_run_and_a_long_one_stops_it() -> None:
+    """Rule L6 with a fast plug: a reconnect of a minute or so is no loss (at least MIN_LOSS);
+    one longer than that ends the run as stopped."""
+    short = Rig(machine(refresh=FAST), refresh=FAST)
+    short.power(T0, 200.0)
+    short.power(T0 + 20 * MIN, None)
+    short.power(T0 + 20 * MIN + 75, 200.0)  # Home Assistant tries again every 60 seconds
+    short.power(T0 + 40 * MIN, 0.5)
+    short.at(T0 + 51 * MIN)
+    assert short.state == "done"
+    long = Rig(machine(refresh=FAST), refresh=FAST)
+    long.power(T0, 200.0)
+    long.power(T0 + 20 * MIN, None)
+    long.power(T0 + 20 * MIN + MIN_LOSS + 1, 200.0)
+    long.power(T0 + 40 * MIN, 0.5)
+    long.at(T0 + 51 * MIN)
+    assert long.state == "stopped"
+    assert long.logic.run.reason is Reason.UNREACHABLE
+
+
+def test_the_twelve_hours_and_a_new_start_falling_due_together_start_the_run() -> None:
+    """A late wake-up (a server that was suspended) at which the done machine's 12 hours have
+    passed and a new run has lasted start_after: the new run runs, and only the old notification
+    is removed."""
+    rig = Rig()
+    ended = _done(rig)
+    rig.logic.power(ended + HOLD - 30, 2000.0)
+    actions = rig.logic.tick(ended + HOLD + 40)
+    assert rig.state == "running"
+    assert rig.logic.run.started == ended + HOLD - 30
+    assert actions.count(Dismiss("washing_machine")) == 1

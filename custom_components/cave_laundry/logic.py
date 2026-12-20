@@ -27,9 +27,9 @@ every ``refresh`` seconds holds it (concept section 17.2).
   begins again when the power reads again. An energy counter that goes down during a run gives an
   unknown energy for it, never a negative one.
 * **L6 Stopped is not done.** A run during which the plug's switch was off, or the power was
-  unknown for longer than ``refresh``, ends as ``stopped``: the notification says why. Only a
-  change from a known reading to an unknown one is such a loss: a reading that is unknown when the
-  rules start (Home Assistant starting) is not.
+  unknown for longer than ``refresh`` and at least ``MIN_LOSS``, ends as ``stopped``: the
+  notification says why. Only a change from a known reading to an unknown one is such a loss: a
+  reading that is unknown when the rules start (Home Assistant starting) is not.
 * **L7 Restarts.** ``stored()`` and ``StoredMachine.from_dict`` keep the phase, the run's start,
   its energy at the start and what the run has seen; L3's waiting begins again after a restart.
 * **L8 The plug's limit.** A power above ``max_power`` for two refreshes raises the problem, with
@@ -52,6 +52,11 @@ from .schema import MachineConfig
 HOLD: Final = 12 * 3600.0
 # At most this many reminders (L4).
 REMINDERS: Final = 3
+# A loss of the plug ends a run as stopped (L6) once it has lasted longer than a refresh, and at
+# least this long: a plug that reports within seconds loses its Wi-Fi now and then for a minute or
+# so (Home Assistant's Shelly integration tries again every 60 seconds), which hides no program's
+# end; with a FRITZ!Box's refresh of two minutes it is the refresh.
+MIN_LOSS: Final = 120.0
 # A rise ends L3's waiting once it has lasted longer than ``ignore_short``: the moment after.
 _AFTER: Final = 0.001
 
@@ -217,6 +222,7 @@ class MachineLogic:
         """Start from what was stored; L3's waiting begins anew (L7)."""
         self.config = config
         self.refresh = refresh
+        self.loss_limit = max(refresh, MIN_LOSS)
         self.run = stored if stored is not None else StoredMachine()
         self.live = _Live()
         self._format_time = format_time
@@ -298,7 +304,7 @@ class MachineLogic:
             live.over_since = live.under_since = None
             return actions + self._evaluate(now)
         if run.lost_since is not None:
-            long_loss = now - run.lost_since > self.refresh
+            long_loss = now - run.lost_since > self.loss_limit
             if run.phase is Phase.RUNNING and long_loss and run.lost_from is None:
                 run.lost_from, run.lost_to = run.lost_since, now
             run.lost_since = None
@@ -428,6 +434,7 @@ class MachineLogic:
                 and now - live.wait_since >= limits.stop_after.total_seconds()
             ):
                 actions += self._end(now)
+        run = self.run  # L3 may have ended the run, or replaced it by none (min_run)
         # L2
         if (
             run.phase is not Phase.RUNNING
@@ -435,6 +442,7 @@ class MachineLogic:
             and now - live.above_since >= limits.start_after.total_seconds()
         ):
             actions += self._start(now)
+            return actions  # a new run: nothing of L4 is due for it
         # L4
         if run.phase in (Phase.DONE, Phase.STOPPED) and run.ended is not None:
             if now - run.ended >= HOLD:

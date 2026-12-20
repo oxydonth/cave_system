@@ -23,14 +23,17 @@ from custom_components.cave_laundry.logic import (
     Save,
     StoredMachine,
 )
-from custom_components.cave_laundry.schema import DEFAULTS, MachineConfig
+from custom_components.cave_laundry.schema import MachineConfig, defaults
 
 # An invented moment, 2026-01-01T00:00:00Z; the tests count from it.
 T0 = 1_767_225_600.0
 
 
-def machine(kind: str = "washing_machine", **thresholds: Any) -> MachineConfig:
-    """A machine of ``kind`` with its defaults, some of them changed (durations in seconds)."""
+def machine(
+    kind: str = "washing_machine", refresh: float = 120.0, **thresholds: Any
+) -> MachineConfig:
+    """A machine of ``kind`` with its defaults for a plug that refreshes every ``refresh``
+    seconds, some of them changed (durations in seconds)."""
     values = {
         key: timedelta(seconds=value)
         if isinstance(value, int | float)
@@ -50,7 +53,7 @@ def machine(kind: str = "washing_machine", **thresholds: Any) -> MachineConfig:
         energy=f"sensor.{kind}_energy",
         switch=f"switch.{kind}",
         max_power=3680.0,
-        thresholds=replace(DEFAULTS[kind], **values),
+        thresholds=replace(defaults(kind, timedelta(seconds=refresh)), **values),
     )
 
 
