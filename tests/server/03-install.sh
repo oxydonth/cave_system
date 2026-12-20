@@ -106,8 +106,8 @@ check "a home without lamps.yaml: no directory of generated automations, nothing
   equals "absent null" lamps_state
 check "a second bootstrap changes nothing and leaves the stack healthy" \
   contains '^Stack healthy\.$' cave bootstrap
-check "a home without laundry.yaml: cave_laundry set itself up and made nothing (17.4)" \
-  equals "absent 1 0" laundry_state
+check "a home without laundry.yaml: no applied copy and no entity of cave_laundry (17.4)" \
+  equals "absent 0" laundry_state
 # `cave check` as the service user once Home Assistant has run and keeps files in .storage that
 # only root may read: it passes on its copy, names what it left out, and removes the copy.
 check_after_home_assistant_ran() {

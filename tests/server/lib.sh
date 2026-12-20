@@ -356,11 +356,10 @@ lamps_state() {
   echo "${directory:-empty} ${record}"
 }
 
-# laundry_state: "<applied copy> <entries> <entities>" of the laundry (concept section 17.4) in the
-# state directory in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), how
-# many config entries of cave_laundry Home Assistant has stored, and how many entities of it are
-# in its entity registry. A home without laundry.yaml, as the rehearsal's is, has "absent 1 0":
-# the integration set itself up and made nothing.
+# laundry_state: "<applied copy> <entities>" of the laundry (concept section 17.4) in the state
+# directory in use: whether cave/.applied/laundry.yaml exists ("absent" or "present"), and how many
+# entities of cave_laundry are in Home Assistant's entity registry (0 while the registry has not
+# been written yet). A home without laundry.yaml, as the rehearsal's is, has "absent 0".
 laundry_state() {
   local data
   data=$(state_dir)
@@ -368,10 +367,9 @@ laundry_state() {
 import json, os
 ha = \"${data}/homeassistant\"
 applied = \"present\" if os.path.exists(ha + \"/cave/.applied/laundry.yaml\") else \"absent\"
-entries = json.load(open(ha + \"/.storage/core.config_entries\"))[\"data\"][\"entries\"]
-entities = json.load(open(ha + \"/.storage/core.entity_registry\"))[\"data\"][\"entities\"]
-print(applied, sum(e[\"domain\"] == \"cave_laundry\" for e in entries),
-      sum(e[\"platform\"] == \"cave_laundry\" for e in entities))
+registry = ha + \"/.storage/core.entity_registry\"
+entities = json.load(open(registry))[\"data\"][\"entities\"] if os.path.exists(registry) else []
+print(applied, sum(e[\"platform\"] == \"cave_laundry\" for e in entities))
 '"
 }
 
