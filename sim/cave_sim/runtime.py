@@ -20,11 +20,13 @@ from cave_sim.fritz.box import (
     HKR_OFF,
     HKR_ON,
     FakeFritzBox,
+    FritzPlug,
     FritzRoomSensor,
     FritzThermostat,
     FritzWindowContact,
     temperature_to_hkr,
 )
+from cave_sim.fritz.cycles import CYCLES, Cycle
 from cave_sim.home import (
     FRITZ_CONTROL_350,
     FRITZ_CONTROL_440,
@@ -112,6 +114,7 @@ class SimulatedHome:
         )
         self.fritzbox.window_target = spec.fritzbox.window_target
         self.fritzbox.locked_command = spec.fritzbox.locked_command
+        self.fritzbox.power_refresh = spec.fritzbox.power_refresh
         self.rooms: dict[str, Room] = {}
         self.devices: dict[str, Device] = {}
         loaded: dict[str, fixtures.Fixture] = {}
@@ -169,6 +172,10 @@ class SimulatedHome:
                 settings=garage.shelly,
             )
             self.shelly_powered_by_opener = garage.shelly_powered_by_opener
+        # The laundry's FRITZ! plugs (work package 55), by control-API ID.
+        self.fritz_plugs: dict[str, FritzPlug] = {
+            plug.device_id: self.fritzbox.add_plug(plug) for plug in spec.fritz_plugs
+        }
         # The lamps' plugs, by slug, in the order of the home description.
         self.plugs: dict[str, ShellyPlugM] = {
             plug.slug: ShellyPlugM(
@@ -233,6 +240,7 @@ class SimulatedHome:
     def start(self) -> None:
         """Publish everything and start the room model."""
         self.fritzbox.tick()
+        self.fritzbox.start_refreshing()
         self.zigbee.start()
         if self.outdoor_sensor is not None:
             self.outdoor_sensor.start()
@@ -252,6 +260,7 @@ class SimulatedHome:
     def stop(self) -> None:
         """Stop the room model, the PortaSplit's timers, the plugs' timers and the allocators."""
         self._ticker.stop()
+        self.fritzbox.stop_refreshing()
         for plug in self.plugs.values():
             plug.stop()
         if self.portasplit is not None:
@@ -400,6 +409,9 @@ class SimulatedHome:
         For a Zigbee device this is a shortcut past Zigbee2MQTT's availability timeout; use
         :meth:`set_silent` for a device that stops answering while it still shows as available.
         """
+        if device_id in self.fritz_plugs:
+            self.fritzbox.set_present(self.fritz_plugs[device_id], online)
+            return
         device = self.device(device_id)
         if isinstance(device, FritzThermostat | FritzRoomSensor | FritzWindowContact):
             self.fritzbox.set_present(device, online)
@@ -482,14 +494,21 @@ class SimulatedHome:
         locked_command: LockedCommand | None = None,
         down: bool | None = None,
         down_reply: str | None = None,
+        power_refresh: float | None = None,
     ) -> None:
         """Change the fake FRITZ!Box's behaviour; ``None`` leaves a setting as it is.
 
         ``down`` takes the box down, as while it restarts: every request fails, and when it is
         brought up again every session is gone (``FakeFritzBox.set_down``). ``down_reply`` is how
         a request fails meanwhile: ``none`` (no answer) or ``error`` (HTTP 503).
+        ``power_refresh`` is the seconds between two readings of a plug's power; the next reading
+        is taken at once.
         """
         box = self.fritzbox
+        if power_refresh is not None:
+            if not 1 <= power_refresh <= 600:
+                raise ControlError("power_refresh must be 1 to 600 seconds")
+            box.set_power_refresh(power_refresh)
         if window_target is not None:
             if window_target not in get_args(WindowTarget.__value__):
                 raise ControlError("window_target must be 'unchanged' or 'off'")
@@ -619,6 +638,90 @@ class SimulatedHome:
             "door": door.snapshot(),
             "shelly": shelly.snapshot(),
             "shelly_powered_by_opener": self.shelly_powered_by_opener,
+        }
+
+    # --- the laundry's FRITZ! plugs -----------------------------------------------------------
+
+    def fritz_plug(self, device_id: str) -> FritzPlug:
+        """The FRITZ! plug with that control-API ID."""
+        try:
+            return self.fritz_plugs[device_id]
+        except KeyError:
+            raise UnknownTarget(f"no FRITZ! plug {device_id!r}") from None
+
+    def start_cycle(
+        self, device_id: str, name: str | None = None, steps: list[list[float]] | None = None
+    ) -> None:
+        """The machine behind the plug starts a cycle: one of ``CYCLES`` by name, or ``steps`` of
+        [seconds from the start, watts]."""
+        plug = self.fritz_plug(device_id)
+        if (name is None) == (steps is None):
+            raise ControlError("give either a cycle's name or its steps")
+        if name is not None:
+            if name not in CYCLES:
+                raise ControlError(f"cycle must be one of {', '.join(CYCLES)}")
+            cycle = CYCLES[name]
+        else:
+            try:
+                cycle = Cycle(
+                    "steps", tuple((float(at), float(watts)) for at, watts in steps or ())
+                )
+            except (TypeError, ValueError) as error:
+                raise ControlError(f"steps: {error}") from None
+        if not plug.switch_on:
+            raise ControlError(f"{device_id!r} is switched off: the machine has no power")
+        self.fritzbox.start_cycle(plug, cycle)
+
+    def switch_fritz_plug(self, device_id: str, on: bool) -> None:
+        """Switch the plug on its own button (or in the FRITZ!Box): off ends the machine's cycle.
+        A plug whose button is locked does not switch."""
+        plug = self.fritz_plug(device_id)
+        if plug.device_lock:
+            raise ControlError(f"{device_id!r} has its button locked")
+        self.fritzbox.switch_plug(plug, on)
+
+    def configure_fritz_plug(
+        self,
+        device_id: str,
+        *,
+        lock: bool | None = None,
+        device_lock: bool | None = None,
+        reset_energy: bool = False,
+    ) -> None:
+        """The box's lock of manual switching, the lock of the button, and a reset of the
+        plug's energy counter (as after it was reset or paired again)."""
+        plug = self.fritz_plug(device_id)
+        if lock is not None:
+            plug.lock = lock
+        if device_lock is not None:
+            plug.device_lock = device_lock
+        if reset_energy:
+            self.fritzbox.reset_plug_energy(plug)
+
+    def fritz_plugs_state(self) -> dict[str, Any]:
+        """Every FRITZ! plug, by control-API ID, as the control API shows it."""
+        now = self.clock.now()
+        return {
+            device_id: {
+                "id": device_id,
+                "family": "fritz",
+                "model": plug.spec.model,
+                "name": plug.spec.name,
+                "ain": plug.ain,
+                "available": plug.present,
+                "on": plug.switch_on,
+                "lock": plug.lock,
+                "device_lock": plug.device_lock,
+                "cycle": plug.cycle.name if plug.cycle is not None else None,
+                "cycle_seconds": (
+                    round(now - plug.cycle_start, 1) if plug.cycle is not None else None
+                ),
+                "power": round(plug.power(now), 3),
+                "reported_power": plug.reported_mw / 1000,
+                "reported_energy": plug.reported_wh / 1000,
+                "switch_commands": plug.switch_commands,
+            }
+            for device_id, plug in self.fritz_plugs.items()
         }
 
     # --- the lamps' plugs -------------------------------------------------------------------
@@ -831,6 +934,7 @@ class SimulatedHome:
                 "locked_command": self.fritzbox.locked_command,
                 "down": self.fritzbox.down,
                 "down_reply": self.fritzbox.down_reply,
+                "power_refresh": self.fritzbox.power_refresh,
             },
             "zigbee2mqtt": {
                 "passive_timeout_minutes": self.zigbee.passive_timeout / 60,
@@ -853,6 +957,7 @@ class SimulatedHome:
             "devices": {device_id: self.device_state(device_id) for device_id in self.devices},
             "garage_door": self.garage_state() if self.garage_door is not None else None,
             "plugs": self.plugs_state(),
+            "fritz_plugs": self.fritz_plugs_state(),
             "outdoor_sensor": (
                 self.outdoor_sensor.snapshot() if self.outdoor_sensor is not None else None
             ),

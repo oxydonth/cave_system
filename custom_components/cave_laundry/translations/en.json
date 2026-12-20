@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Laundry",
+        "description": "Cave Laundry sets itself up from the file cave/laundry.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Laundry is already set up.",
+      "configured_by_file": "Cave Laundry is configured through the file cave/laundry.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Plug overloaded",
+        "state_attributes": {
+          "messages": {
+            "name": "Messages"
+          }
+        }
+      }
+    },
+    "button": {
+      "emptied": {
+        "name": "Emptied"
+      }
+    },
+    "sensor": {
+      "machine": {
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "done": "Done",
+          "stopped": "Stopped"
+        },
+        "state_attributes": {
+          "power": {
+            "name": "Power"
+          },
+          "started": {
+            "name": "Started"
+          },
+          "finished": {
+            "name": "Finished"
+          },
+          "duration": {
+            "name": "Duration"
+          },
+          "energy": {
+            "name": "Energy"
+          },
+          "since": {
+            "name": "Since"
+          },
+          "reason": {
+            "name": "Why it stopped",
+            "state": {
+              "switched_off": "The plug was switched off",
+              "unreachable": "The plug could not be reached"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Laundry is not loaded."
+    },
+    "reload_failed": {
+      "message": "The applied laundry.yaml is not valid, so the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The laundry's configuration is not valid",
+      "description": "{path} cannot be used, so no machine is followed:\n{errors}\n\nCorrect cave/laundry.yaml and run ./cave apply."
+    },
+    "entity_id_taken": {
+      "title": "A laundry entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard and the notifications use {expected}. Rename or remove the other entity, then reload Cave Laundry."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Laundry could not read part of its stored state",
+      "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied laundry.yaml again."
+    }
+  }
+}

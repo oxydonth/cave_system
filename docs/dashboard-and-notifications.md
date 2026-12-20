@@ -24,6 +24,7 @@ of `cave/heating.yaml`.
 | Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
+| Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17), after the cooled rooms: a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
 
 **A room's page** has a back arrow to the rooms view and the room's full card: a heading with
@@ -72,6 +73,15 @@ whoever switched it: the dashboard, the phone app, the plug's own button, rule B
 switches the lamps off when nobody is home, or rule B9, which switches a lamp with `dusk` on at
 dusk and off at its time. While the plug cannot be reached the tile shows it
 unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
+
+**The laundry's card.** Only with `cave/laundry.yaml` (concept section 17, [laundry.md](laundry.md)):
+in the rooms view after the cooled rooms, the heading "Laundry" with each machine's problem sensor
+(the plug carries more than its limit, L8), per machine a tile of its state
+(`sensor.cave_laundry_<id>`: idle, running, done or stopped) and a tile "Emptied", which makes a
+done or stopped machine idle and removes its notification, and a text with each machine's state,
+since when, and for a run that ended its minutes and energy. Nothing on the card switches a plug:
+the plugs' switches are not on it, and the only action is the press of "Emptied". A home without
+`laundry.yaml` has no such card.
 
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
 `remote`, concept section 18.4, rule B7,
@@ -419,7 +429,8 @@ them in a real Home Assistant against stand-in entities.
 Home Assistant also generates dashboards of its own: the Overview, the area pages, and the
 Climate and Security pages in the sidebar. The system stands in for some of the devices' own
 entities, so it hides those there (work package 46): each radiator thermostat named in
-`heating.yaml`, each cooling unit named in `cooling.yaml`, and the garage door's relay. On the
+`heating.yaml`, each cooling unit named in `cooling.yaml`, the garage door's relay, and each
+laundry plug's switch named in `laundry.yaml`, which nothing may switch while a machine runs. On the
 Climate page each room then shows once, as `climate.cave_<room>` in its area (and a cooled room
 as `climate.cave_cooling_<room>`), and not also as its FRITZ! thermostat under "Other devices" with
 a target of its own; a change made there would be taken for a turned dial, and the relay would
@@ -537,7 +548,7 @@ happens from then on. The same holds for a kind of notification that a new relea
 | Device unavailable | Every entity of a device that matters has been unavailable for this long: not a guest's phone or a PC that the FRITZ!Box tracks (see "Which devices are watched", below). Zigbee2MQTT itself waits 25 hours before it marks a battery device unavailable | 60 minutes |
 | Window left open | A room's `binary_sensor.cave_<room>_window_open` has been on for this long. That sensor turns on only after the room's window delay. While `switch.cave_window_reminder` is on or off, not for the rooms named in its attribute `rooms`: the window reminder (below) tells of those | 30 minutes |
 | High humidity | The humidity of a room is above the limit; it ends, and may notify again, only when it is below the second value. The room's humidity is the `current_humidity` of `climate.cave_<room>`, which is the reading of the `humidity_sensor` named for the room in `heating.yaml`, so no area has to be assigned to the sensor. A room without a thermostat (`watched_rooms` in `heating.yaml`) is told in the same way, by its name, from the reading of its own `humidity_sensor`, which the package finds in the attribute `rooms` of `sensor.cave_watched_rooms`. A room without a `humidity_sensor`, a sensor that belongs to no room (the garden, the cellar) and an unavailable sensor give no notification. A notification whose room has had no reading for an hour ends, also across a restart: the sensor was taken out of the room in `heating.yaml`, or its battery is dead. A shorter gap, such as a Zigbee sensor that reports a minute or two after a start, keeps it. While `switch.cave_mould_protection` is on or off, not for the rooms named in its attribute `rooms`: the mould guard (below) tells of those, judged by the temperature of the coldest wall | 70 %, ends below 65 % |
-| Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem` and a cooled room's `binary_sensor.cave_cooling_<room>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
+| Heating problem | A room's `binary_sensor.cave_<room>_problem` has been on for this long; the message lists what is wrong. `held` and `pending` thermostats do not turn that sensor on. The garage door's `binary_sensor.cave_garage_problem`, a cooled room's `binary_sensor.cave_cooling_<room>_problem` and a laundry plug's `binary_sensor.cave_laundry_<id>_problem` are not a heating room's and are left out: their integrations notify them themselves (below) | 10 minutes |
 
 Texts are in English and name the room by its Home Assistant area where the entity has one. On the
 phone app, Low battery, Device unavailable and Heating problem carry the button **Open dashboard**
@@ -553,6 +564,16 @@ opening; the Shelly unreachable for longer than `unreachable_alert_after`. None 
 button. A problem, and a door left open, are shown again in the bell after a restart without a
 second push. The Shelly's device can also appear under **Device unavailable** after an hour.
 `custom_components/cave_garage/README.md` lists the notification ids.
+
+**Laundry** (only with `cave/laundry.yaml`) notifies through the same script, with the title
+"Laundry", from its integration `cave_laundry` (concept section 17.3): a machine done ("Waschmaschine
+is done: 1 h 42 min, 0.9 kWh."), with the button **Emptied**, and with `remind_after` a reminder at
+most three times; a machine that may have stopped before its program ended, because its plug was
+switched off or could not be reached; and a plug that carries more than its limit. The ids are
+`cave_laundry_<id>` and `cave_laundry_<id>_overload`; `custom_components/cave_laundry/README.md`
+has every text. Its problem sensors are told apart from a heating room's by their integration, as
+the cooling's are. A plug that stays unavailable is reported as **Device unavailable**, like every
+device that matters.
 
 **Cooling** (only with `cave/cooling.yaml`) notifies through the same script as well, with the title "Cooling", from its integration `cave_cooling` (concept section 14.3, rule C12). Its problem sensors are told apart from a heating room's by the integration that provides them, so a heating room whose id begins with `cooling_` is still reported as **Heating problem**. `custom_components/cave_cooling/README.md` lists what it says.
 

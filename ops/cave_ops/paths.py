@@ -25,6 +25,7 @@ COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
 GARAGE_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/garage.yaml"
 COOLING_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/cooling.yaml"
 LAMPS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/lamps.yaml"
+LAUNDRY_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/laundry.yaml"
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
 # The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
@@ -135,6 +136,18 @@ class Paths:
         """``cave/.applied/lamps.yaml``: the last version that passed validation; only in a home
         with lamps."""
         return self.ha_config / "cave" / ".applied" / "lamps.yaml"
+
+    @property
+    def laundry(self) -> Path:
+        """``cave/laundry.yaml``: the washing machine and the dryer, as edited; optional
+        (concept 17.4)."""
+        return self.ha_config / "cave" / "laundry.yaml"
+
+    @property
+    def laundry_applied(self) -> Path:
+        """``cave/.applied/laundry.yaml``: the last version that passed validation; only in a
+        home with laundry."""
+        return self.ha_config / "cave" / ".applied" / "laundry.yaml"
 
     @property
     def dashboard(self) -> Path:

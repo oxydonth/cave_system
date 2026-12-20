@@ -1308,6 +1308,51 @@ issue.
 repository, with what you wrote down but no time of a press, no key and no address. A name or
 label that differs from the guide is a correction of the guide, in a pull request.
 
+## 13. Laundry
+
+For a home with `cave/laundry.yaml`, from [the laundry's guide](laundry.md) on. The tests prove
+rules L2 to L8 on simulated FRITZ! plugs through Home Assistant's real FRITZ!SmartHome integration,
+with the box's two-minute refresh, and on a simulated Shelly Plug M Gen3
+([devices.md](devices.md#laundry-plugs)); this is what only the real plug and the real machines
+show. Which plug you bought is not decided yet (concept section 17.5); the points marked "FRITZ!"
+are for a FRITZ! plug, the others for either.
+
+What you write down here stays with you: when a machine ran tells when someone was home (concept
+section 17.3). Write no time of day of a run into an issue; seconds from a program's start are
+fine.
+
+- [ ] **The power and the energy in Home Assistant**: the plug's device shows a power sensor in W
+  and an energy sensor in kWh, and the power follows the machine when you switch it on. For a
+  FRITZ!Smart Energy 201 this is the first proof that Home Assistant reads its power (concept
+  section 17.1); without it, the 200 or another plug is the fallback.
+- [ ] **FRITZ! The DECT signal** of each plug in the FRITZ!Box, where the machine stands. A weak
+  one needs a repeater with DECT before you rely on it.
+- [ ] **How often the power changes**: with the machine running, the power sensor's history
+  changes at most every ______ seconds (a FRITZ!Box about every 120 is expected; write it into
+  `refresh` when it differs).
+- [ ] **FRITZ! None of the FRITZ!Box's own switching is set** for the plug: no time switching, no
+  switching off in standby, no routine or template, not in the FRITZ!App's or a voice assistant's
+  reach, and switched on again after a power cut. For a Shelly plug: power-on default on, no
+  schedule, no auto-off, no power limit below the machine's.
+- [ ] **The rating**: the plug's rating is above the machine's rated power on its label, and
+  `max_power` in the file is the plug's figure.
+- [ ] **One real cycle of the washing machine**: the time of the notification against the end of
+  the program you saw (the display at 0, or the door unlocking): ______ minutes later. It should
+  be about `stop_after` (10 minutes by default), at most a refresh more. The duration in the text
+  against the program's: ______ .
+- [ ] **One real cycle of the dryer**, the same: ______ minutes after its end.
+- [ ] **The crease protection** after the dryer's program is not taken for a new run: no second
+  notification within its two hours, and `sensor.cave_laundry_dryer` stays `done` until "Emptied".
+  The history shows what a turn draws: ______ W (below `start_power`).
+- [ ] **"Emptied"** on the phone and on the card each make the machine idle and remove the
+  notification.
+- Result: power and energy shown yes / no; refresh ______ s; own switching off yes / no; washing
+  machine told ______ min after its end; dryer ______ min; crease protection ignored yes / no.
+
+**Do with it.** A threshold that does not fit your machines is a change of `cave/laundry.yaml`
+(the guide, step 4). A point that went other than the guide or the concept says is an issue in
+the repository, without a time of day.
+
 ## The dashboard on your own screens
 
 The browser check of the pipeline looks at the dashboard at one desktop and one phone width,

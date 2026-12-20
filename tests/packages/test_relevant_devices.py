@@ -373,6 +373,36 @@ async def test_the_systems_devices_and_other_integrations_devices_are_reported_a
     ]
 
 
+async def test_a_laundry_plug_that_stays_unavailable_is_reported(
+    hass: HomeAssistant, home: Home, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    """Concept section 17.3, L5: the laundry relies on its plugs, and a FRITZ! plug is a device
+    that matters by the rules of work package 45 (identifiers of its integration, not a network
+    client), as a Shelly plug is (a relay known by its MAC address)."""
+    home.off(
+        home.device(
+            "fritzbox",
+            "Waschmaschine",
+            {
+                "switch.waschmaschine": "on",
+                "sensor.waschmaschine_power": "0.8",
+                "sensor.waschmaschine_energy": "12.3",
+            },
+            identifier="11657 0000001",
+        ),
+        home.device(
+            "shelly",
+            "Trockner",
+            {"switch.trockner": "on", "sensor.trockner_power": "0.5"},
+            mac="02:00:00:00:00:0a",
+        ),
+    )
+
+    await advance(hass, freezer, 61)
+
+    assert shown.messages == [gone("Trockner"), gone("Waschmaschine")]
+
+
 # ---------------------------------------------------------------------------------------------
 # The labels
 # ---------------------------------------------------------------------------------------------

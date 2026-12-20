@@ -708,6 +708,20 @@ async def test_a_cooled_rooms_problem_is_not_a_heating_problem(
     assert shown.messages == ["cave cooling room problem: the air conditioner is unreachable"]
 
 
+async def test_a_laundry_plugs_problem_is_not_a_heating_problem(
+    hass: HomeAssistant, shown: Shown, freezer: FrozenDateTimeFactory
+) -> None:
+    """cave_laundry notifies its plug's overload itself (concept section 17.3, L8), as
+    "Laundry"; a heating room whose id begins with ``laundry_`` keeps its own."""
+    await _provide(hass, "cave_laundry", "binary_sensor.cave_laundry_dryer_problem")
+    await _provide(hass, "cave_heating", "binary_sensor.cave_laundry_room_problem")
+
+    await advance(hass, freezer, 60)
+
+    assert shown.titles == ["Heating problem"]
+    assert shown.messages == ["cave laundry room problem: the air conditioner is unreachable"]
+
+
 async def test_several_things_at_once_are_separate_notifications(
     hass: HomeAssistant, shown: Shown, phone: list[ServiceCall], freezer: FrozenDateTimeFactory
 ) -> None:

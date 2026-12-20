@@ -8,7 +8,7 @@ the `sim` container of `compose.sim.yaml`). They are never used at home.
 | Part | What it stands in for | Module |
 |---|---|---|
 | Zigbee2MQTT stand-in | Zigbee2MQTT 2.14.3 with Sonoff TRV-ZBT, TRVZB, SNZB-02P, SNZB-04P and Bosch BTH-RA | `cave_sim.zigbee` |
-| Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors and FRITZ!Smart Control 350 window contacts | `cave_sim.fritz` |
+| Fake FRITZ!Box | The FRITZ!Box's login and smart-home HTTP API with FRITZ!Smart Thermo 302 thermostats, FRITZ!Smart Control 440 room sensors, FRITZ!Smart Control 350 window contacts, and FRITZ!Smart Energy 200 and 201 plugs with a washing machine's or a dryer's scripted cycle (concept section 17) | `cave_sim.fritz` |
 | Simulated Shelly and garage door | A Shelly 1 Gen4 (its RPC over a WebSocket) wired to a Hörmann SupraMatic E of series 2 and its door (concept section 13) | `cave_sim.shelly` |
 | Simulated plugs of the lamps | Shelly Plug M Gen3 plugs (the same RPC, with their meters, their own button and LEDs), each with a lamp behind it (concept section 18) | `cave_sim.shelly.plug` |
 | Simulated PortaSplit | A Midea PortaSplit air conditioner, or the PortaSplit Cool without heat, on the local network: discovery, the encrypted version 3 connection and its air-conditioner messages, the unit's own regulation and its faults (concept section 14) | `cave_sim.midea` |
@@ -79,6 +79,13 @@ fritzbox:
   report_delay: 0                 # seconds until a new setpoint is reported; 0 = at once
   window_target: unchanged        # what <tsoll> shows during window open mode: unchanged or off
   locked_command: refuse          # sethkrtsoll while locked: refuse (HTTP 400) or ignore (200, no effect)
+  power_refresh: 120              # seconds between two readings of a plug's power, 1 to 600
+fritz_plugs:                      # optional: FRITZ! plugs, each with a washing machine or a dryer
+  - name: Waschmaschine           # the FRITZ! device name; the entity IDs follow it
+    model: FRITZ!Smart Energy 200 # or FRITZ!Smart Energy 201 (no temperature)
+    ain: "11657 0000001"          # optional; derived from the name otherwise
+    standby: 0.8                  # optional: W the machine draws while no cycle runs, 0 to 50
+    "on": true                    # optional: the switch at the start
 zigbee2mqtt:                      # optional
   passive_timeout_minutes: 1500   # until a silent battery device shows as unavailable
   device_options: {}              # Zigbee2MQTT's device_options; default: those of compose.yaml
@@ -226,6 +233,22 @@ only entities the simulators produce (`tests/demo/`).
 | Bad (`bathroom`) | Bad Heizung (`bad_heizung`), AIN `13979 0000001` | FRITZ!Smart Thermo 302 | `climate.bad_heizung`, `sensor.bad_heizung_temperature`, `sensor.bad_heizung_battery`, `binary_sensor.bad_heizung_summer_mode`, `binary_sensor.bad_heizung_holiday_mode`, `binary_sensor.bad_heizung_button_lock_via_ui`, `binary_sensor.bad_heizung_button_lock_on_device`, `binary_sensor.bad_heizung_open_window_detected` |
 | | Bad (`bad`) | SNZB-02P | `sensor.bad_temperature`, `sensor.bad_humidity`, `sensor.bad_battery` |
 | Flur (`hall`) | Flur Heizung (`flur_heizung`), AIN `13979 0000002` | FRITZ!Smart Thermo 302 | `climate.flur_heizung`, `sensor.flur_heizung_temperature`, `sensor.flur_heizung_battery`, `binary_sensor.flur_heizung_open_window_detected`, and the other binary sensors `bad_heizung` has |
+
+The demo home also has a washing machine and a dryer (work package 55), each on a FRITZ! plug of
+the fake FRITZ!Box, whose power the demo's box reads every 10 seconds (`power_refresh: 10`):
+
+| Plug (ID) | Model | Entities in Home Assistant |
+|---|---|---|
+| Waschmaschine (`waschmaschine`), AIN `11657 0000001` | FRITZ!Smart Energy 200 | `switch.waschmaschine`, `sensor.waschmaschine_power`, `sensor.waschmaschine_energy`, `sensor.waschmaschine_voltage`, `sensor.waschmaschine_current`, `sensor.waschmaschine_temperature` |
+| Trockner (`trockner`), AIN `11657 0000002` | FRITZ!Smart Energy 201 | the same for `trockner`, without the temperature |
+
+The cycles (`cave_sim.fritz.cycles`), by seconds from their start, with no date and no time of
+day: `washing_machine` (64 minutes: water and a first wash at 150 W, heating at 2 kW, washing at
+100 to 300 W with pauses near 2 W of up to four minutes, spinning at 450 W, standby at 0.8 W),
+`washing_machine_delayed` (the same after 30 minutes at 1.5 W with a delayed start set), `dryer`
+(70 minutes of program, then crease protection: 150 W for 20 s every five minutes for two
+hours), and the demo's short `washing_machine_demo` and `dryer_demo` of the same shapes. Switching
+a plug off ends its machine's cycle, as it ends a real machine's program.
 
 The demo home also has a garage door: the Shelly `Garage` (ID `shelly1g4-02ca0e000021`, an invented,
 locally administered MAC address), with the settings rule G7 asks for and a travel time of 10 s.
@@ -395,7 +418,7 @@ its outdoor temperature. Back online, it publishes `online` and the temperature 
 | Path | Parameters | Does |
 |---|---|---|
 | `/login_sid.lua` (GET or POST) | `version=2`; `username` and `response`; `sid`; `logout` or `security:command/logout` | Session login with the PBKDF2 challenge-response (offered with or without `version=2`; there is no MD5 login), session check, logout. Sessions last 20 minutes and are extended by use. |
-| `/webservices/homeautoswitch.lua` (GET or POST) | `sid`, `switchcmd`, `ain`, `param`, `endtimestamp` | `getdevicelistinfos`, `getdeviceinfos`, `gettemplatelistinfos`, `gettriggerlistinfos`, `getswitchlist`, `getswitchpresent`, `getswitchname`, `gettemperature`, `gethkrtsoll`, `gethkrkomfort`, `gethkrabsenk`, `sethkrtsoll`, `sethkrboost`, `sethkrwindowopen`. Without a valid session: 403. Unknown command, AIN or value: 400. |
+| `/webservices/homeautoswitch.lua` (GET or POST) | `sid`, `switchcmd`, `ain`, `param`, `endtimestamp` | `getdevicelistinfos`, `getdeviceinfos`, `gettemplatelistinfos`, `gettriggerlistinfos`, `getswitchlist`, `getswitchpresent`, `getswitchname`, `gettemperature`, `gethkrtsoll`, `gethkrkomfort`, `gethkrabsenk`, `sethkrtsoll`, `sethkrboost`, `sethkrwindowopen`; for a plug `getswitchstate`, `getswitchpower`, `getswitchenergy`, `setswitchon`, `setswitchoff`, `setswitchtoggle` (refused with 400 while the box's lock is set). Without a valid session: 403. Unknown command, AIN or value: 400. |
 
 While the box is down (`"down": true` in `POST /api/fritzbox`), both paths close the connection
 without an answer, or answer HTTP 503 with `"down_reply": "error"`, and the box receives nothing. When it is up again, every session it had is gone,
@@ -559,12 +582,17 @@ Requests and responses are JSON. Unknown room or device: 404; invalid request: 4
 | `POST /api/rooms/{id}/humidity` | `{"humidity": 70}` | Set a room's humidity |
 | `POST /api/outdoor` | `{"temperature": -5}` | Set the outdoor temperature; the outdoor sensor, if the home has one, reports it at once |
 | `POST /api/outdoor/availability` | `{"online": false}` | Take the outdoor sensor offline (unavailable in Home Assistant, no more values), or bring it back (`true`), when it reports the temperature at once. Answers with the sensor as in `/api/state`; 404 in a home without an outdoor sensor |
-| `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none"}` | Change the FRITZ!Box's behaviour; omitted fields stay. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
+| `POST /api/fritzbox` | `{"report_delay": 180, "summer": true, "holiday": false, "txbusy_while_pending": false, "window_target": "off", "locked_command": "ignore", "down": true, "down_reply": "none", "power_refresh": 120}` | Change the FRITZ!Box's behaviour; omitted fields stay. `power_refresh`: the seconds between two readings of a plug's power, the next one at once. `down`: the box restarts; `down_reply`, `none` or `error`: how a request fails meanwhile; see "The box restarting" below |
 | `POST /api/zigbee2mqtt` | `{"passive_timeout_minutes": 5}` | Zigbee2MQTT's `availability.passive.timeout`, in minutes, counted from each device's last message; answers with the Zigbee2MQTT part of `/api/state`, `device_options` included |
 | `GET /api/wmbus/rtlwmbus` | | A stream of text lines for as long as the client reads: one telegram of every allocator and neighbour at once, then every telegram sent, in the format of `rtl_wmbus` (`C1;1;1;<time>;97;102;<serial>;0x<telegram>`). The demo's wmbusmeters reads it with `rtlwmbus:CMD(curl ...)` (`compose.sim.yaml`) |
 | `GET /api/allocators` | | The allocators and neighbours with what their displays show now (see below); 404 in a home without allocators, as every `/api/allocators` path |
 | `POST /api/allocators/send` | `{"serial": "90000004"}` or `{}` | One telegram of that allocator now, or of every device in range, instead of waiting for the interval |
 | `POST /api/allocators/{serial}` | `{"add_units": 30, "key": "<32 hexadecimal digits>"}` | One of ours (not a neighbour) counts more units from now on, as if its radiator heated; and encrypts from its next telegram with the key, or sends plain with `null`. Either field or both |
+| `GET /api/fritz-plugs` | | The FRITZ! plugs by ID: model, AIN, availability, switch, locks, the running cycle and how far it is, the power now, what the box reported at its last refresh, and every switching command received |
+| `POST /api/fritz-plugs/{id}/cycle` | `{"cycle": "washing_machine"}` or `{"steps": [[0, 2000], [600, 0.5]]}` | The machine starts a cycle now: one of the cycles above, or steps of [seconds from the start, watts]; refused while the plug is switched off |
+| `POST /api/fritz-plugs/{id}/switch` | `{"on": false}` | A person switches the plug at its button: off ends the cycle. Refused while its button is locked |
+| `POST /api/fritz-plugs/{id}/availability` | `{"available": false}` | The plug leaves DECT range (not present), or comes back; the machine runs on meanwhile |
+| `POST /api/fritz-plugs/{id}/settings` | `{"lock": true, "device_lock": true, "reset_energy": true}` | The box's lock of switching via UI/API, the lock of the plug's button, and a reset of its energy counter, as after it was reset or paired again |
 | `GET /api/garage` | | The garage door and its Shelly (see below); 404 in a home without a garage door, as every `/api/garage` path |
 | `POST /api/garage/remote` | `{}` | An impulse from the opener's remote or wall button, which the Shelly does not see |
 | `POST /api/garage/door` | `{"locked": true, "contact": "wire_broken", "travel_time": 20, "opens_after_power_cut": false}` | Lock the door (it does not move), make the contact wrong (`none`, `wire_broken`, `stuck_closed`, `magnet_shifted`), change the travel time; omitted fields stay |

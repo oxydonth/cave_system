@@ -1,0 +1,325 @@
+"""The laundry in Home Assistant: what the rules of ``logic.py`` hear, and what they do.
+
+The runtime follows each machine's power sensor, energy sensor and switch, feeds every change
+into its ``MachineLogic``, and carries out what it answers: the notifications through
+``script.cave_notify`` (concept sections 4.5 and 6) or, while that script does not exist, a
+persistent notification, and the storage of what outlasts a restart (L7). It reads the switch and
+never calls a service of it, nor of any other entity of a plug (L1): it calls only
+``script.cave_notify`` and ``persistent_notification``.
+
+A power sensor in kW or mW is read in W, an energy sensor in Wh or MWh in kWh; a state that is
+not a number (``unavailable``, ``unknown``) is an unknown reading (L5).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any, Final
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_OFF, STATE_ON
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    APPLIED_FILE_PARTS,
+    DOMAIN,
+    NOTIFICATION_TITLE,
+    NOTIFY_SCRIPT,
+    PHONE_ACTION_EVENT,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .logic import Action, Dismiss, MachineLogic, Notify, Save, StoredMachine
+from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
+from .stored import async_load, read_part
+
+_LOGGER = logging.getLogger(__package__)
+
+# A contract: while it is open, `cave` counts the stack as not healthy (concept section 4.5).
+ISSUE_FILE_INVALID: Final = "applied_file_invalid"
+# Seconds a change waits before it is written, so that a burst of changes is one write; Home
+# Assistant writes what waits when it stops.
+SAVE_DELAY: Final = 1.0
+
+_POWER_UNITS: Final = {"W": 1.0, "kW": 1000.0, "mW": 0.001}
+_ENERGY_UNITS: Final = {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}
+
+type CaveLaundryConfigEntry = ConfigEntry[LaundryRuntime | None]
+
+
+def applied_file_path(hass: HomeAssistant) -> Path:
+    """Where the applied copy of laundry.yaml lives (concept section 4.5)."""
+    return Path(hass.config.path(*APPLIED_FILE_PARTS))
+
+
+@dataclass(frozen=True, slots=True)
+class FileResult:
+    """The outcome of reading the applied copy."""
+
+    config: LaundryConfig | None
+    missing: bool = False
+    errors: tuple[str, ...] = ()
+
+
+def read_applied_file(path: Path) -> FileResult:
+    """Read and validate the applied copy. Blocking: run it in the executor. Never raises."""
+    try:
+        if not path.is_file():
+            return FileResult(None, missing=True)
+        return FileResult(load_file(path))
+    except ConfigError as err:
+        return FileResult(None, errors=tuple(err.errors))
+    except Exception as err:  # reported as a repair notice, never raised
+        _LOGGER.exception("Reading %s failed", path)
+        return FileResult(None, errors=(f"The file {path} cannot be read: {err!r}.",))
+
+
+async def async_load_stored(hass: HomeAssistant) -> dict[str, Any] | None:
+    """What was stored (L7). A file that cannot be read starts every machine idle, reported
+    (``stored.py``)."""
+    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    stored: dict[str, Any] | None = await async_load(hass, DOMAIN, store)
+    return stored
+
+
+def reading(state: State | None, units: dict[str, float], default: float) -> float | None:
+    """A sensor's state as a number in the unit ``units`` converts to; ``None`` when unknown."""
+    if state is None:
+        return None
+    try:
+        value = float(state.state)
+    except ValueError:
+        return None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    factor = units.get(unit, default) if isinstance(unit, str) else default
+    return value * factor
+
+
+def switch_state(state: State | None) -> bool | None:
+    """A switch as on, off, or ``None`` for unknown."""
+    if state is None or state.state not in (STATE_ON, STATE_OFF):
+        return None
+    return state.state == STATE_ON
+
+
+def _local_time(seconds: float) -> str:
+    return dt_util.as_local(datetime.fromtimestamp(seconds, tz=UTC)).strftime("%H:%M")
+
+
+def _restored(machine: MachineConfig, refresh: float, data: object, now: float) -> MachineLogic:
+    stored = None if data is None else StoredMachine.from_dict(data, now)
+    return MachineLogic(machine, refresh, stored, format_time=_local_time)
+
+
+class LaundryRuntime:
+    """The laundry's controller for one config entry: one ``MachineLogic`` per machine."""
+
+    def __init__(
+        self, hass: HomeAssistant, config: LaundryConfig, stored: dict[str, Any] | None
+    ) -> None:
+        """Build each machine's rules from what was stored."""
+        self.hass = hass
+        self.config = config
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        raw = stored.get("machines", {}) if isinstance(stored, dict) else {}
+        raw = raw if isinstance(raw, dict) else {}
+        refresh = config.refresh.total_seconds()
+        now = self._now()
+        self.machines: dict[str, MachineLogic] = {}
+        for machine in config.machines:
+            # A machine's part that cannot be read starts that machine idle, reported
+            # (``stored.py``); the others keep theirs.
+            self.machines[machine.id] = read_part(
+                hass,
+                DOMAIN,
+                STORAGE_KEY,
+                f"machine {machine.id}",
+                partial(_restored, machine, refresh, raw.get(machine.id), now),
+                partial(_restored, machine, refresh, None, now),
+            )
+        self._roles: dict[str, list[tuple[str, str]]] = {}
+        for machine in config.machines:
+            for entity, role in machine.entities():
+                self._roles.setdefault(entity, []).append((machine.id, role))
+        self._listeners: list[Callable[[], None]] = []
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._unsub_timer: CALLBACK_TYPE | None = None
+        self._stopped = False
+
+    # --- life cycle ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _now() -> float:
+        return dt_util.utcnow().timestamp()
+
+    @callback
+    def async_start(self) -> None:
+        """Follow the plugs' entities and the phone app's buttons."""
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, sorted(self._roles), self._on_change)
+        )
+        self._unsubs.append(self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action))
+        now = self._now()
+        for entity in self._roles:
+            self._feed(entity, self.hass.states.get(entity), now)
+        self._reschedule()
+        self._changed()
+
+    async def async_stop(self) -> None:
+        """Stop following and store what outlasts the stop."""
+        self._stopped = True
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        if self._unsub_timer is not None:
+            self._unsub_timer()
+            self._unsub_timer = None
+        await self._store.async_save(self._data())
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` whenever something an entity shows may have changed."""
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            self._listeners.remove(listener)
+
+        return remove
+
+    # --- what is heard ------------------------------------------------------------------------
+
+    @callback
+    def _on_change(self, event: Event[Any]) -> None:
+        self._feed(event.data["entity_id"], event.data.get("new_state"), self._now())
+        self._reschedule()
+        self._changed()
+
+    def _feed(self, entity: str, state: State | None, now: float) -> None:
+        for machine_id, role in self._roles.get(entity, ()):
+            logic = self.machines[machine_id]
+            if role == "power":
+                actions = logic.power(now, reading(state, _POWER_UNITS, 1.0))
+            elif role == "energy":
+                actions = logic.energy(now, reading(state, _ENERGY_UNITS, 1.0))
+            else:
+                actions = logic.switch(now, switch_state(state))
+            self._carry_out(actions)
+
+    @callback
+    def _on_phone_action(self, event: Event[Any]) -> None:
+        """The button "Emptied" pressed on the phone (L4); another app's action, and one of a
+        run that is no longer the last, change nothing."""
+        action = event.data.get("action")
+        if not isinstance(action, str):
+            return
+        now = self._now()
+        for machine_id, logic in self.machines.items():
+            actions = logic.press(now, action)
+            if actions is not None:
+                _LOGGER.info("Laundry: %s emptied, by the phone's button", machine_id)
+                self._carry_out(actions)
+                self._reschedule()
+                self._changed()
+
+    @callback
+    def emptied(self, machine_id: str) -> None:
+        """The button "Emptied" on the dashboard (L4)."""
+        self._carry_out(self.machines[machine_id].emptied(self._now()))
+        self._reschedule()
+        self._changed()
+
+    # --- what is done -------------------------------------------------------------------------
+
+    @callback
+    def _carry_out(self, actions: list[Action]) -> None:
+        if self._stopped:
+            return
+        save = False
+        for action in actions:
+            if isinstance(action, Save):
+                save = True
+            elif isinstance(action, Notify):
+                self.hass.async_create_task(self._notify(action), f"{DOMAIN} notify")
+            elif isinstance(action, Dismiss):
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        "persistent_notification",
+                        "dismiss",
+                        {"notification_id": f"{DOMAIN}_{action.key}"},
+                    ),
+                    f"{DOMAIN} dismiss",
+                )
+        if save:
+            self._store.async_delay_save(self._data, SAVE_DELAY)
+
+    async def _notify(self, notify: Notify) -> None:
+        notification_id = f"{DOMAIN}_{notify.key}"
+        data: dict[str, Any] = {
+            "title": NOTIFICATION_TITLE,
+            "message": notify.message,
+            "notification_id": notification_id,
+        }
+        try:
+            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
+                script_data = dict(data)
+                if notify.buttons:
+                    script_data["actions"] = [
+                        {"action": action, "title": title} for action, title in notify.buttons
+                    ]
+                await self.hass.services.async_call(
+                    "script", NOTIFY_SCRIPT, script_data, blocking=True
+                )
+                return
+        except Exception as err:  # a notification never stops the rules
+            _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
+        try:
+            await self.hass.services.async_call("persistent_notification", "create", data)
+        except Exception as err:  # logged; the rules go on
+            _LOGGER.warning("The notification %s could not be shown: %s", notification_id, err)
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "machines": {
+                machine_id: logic.stored().to_dict() for machine_id, logic in self.machines.items()
+            }
+        }
+
+    # --- time and listeners -------------------------------------------------------------------
+
+    @callback
+    def _reschedule(self) -> None:
+        if self._stopped:
+            return
+        if self._unsub_timer is not None:
+            self._unsub_timer()
+            self._unsub_timer = None
+        moments = [m for logic in self.machines.values() if (m := logic.next_wakeup()) is not None]
+        if moments:
+            self._unsub_timer = async_track_point_in_utc_time(
+                self.hass, self._on_timer, datetime.fromtimestamp(min(moments), tz=UTC)
+            )
+
+    @callback
+    def _on_timer(self, _now: datetime) -> None:
+        self._unsub_timer = None
+        now = self._now()
+        for logic in self.machines.values():
+            self._carry_out(logic.tick(now))
+        self._reschedule()
+        self._changed()
+
+    @callback
+    def _changed(self) -> None:
+        for listener in list(self._listeners):
+            listener()

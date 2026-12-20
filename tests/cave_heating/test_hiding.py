@@ -490,10 +490,11 @@ async def test_an_unreadable_file_of_records_never_stops_the_heating(
     assert "- cave_heating.hidden (" in (issue.translation_placeholders or {})["parts"]
 
 
-def test_the_three_copies_of_the_helper_are_the_same() -> None:
-    """cave_heating, cave_cooling and cave_garage share one file; a change goes to all three."""
+def test_the_four_copies_of_the_helper_are_the_same() -> None:
+    """cave_heating, cave_cooling, cave_garage and cave_laundry share one file; a change goes to
+    all four."""
     copies = {
         name: (COMPONENTS / name / "hiding.py").read_bytes()
-        for name in ("cave_heating", "cave_cooling", "cave_garage")
+        for name in ("cave_heating", "cave_cooling", "cave_garage", "cave_laundry")
     }
     assert len(set(copies.values())) == 1, sorted(copies)

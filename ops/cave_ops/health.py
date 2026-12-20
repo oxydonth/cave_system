@@ -8,8 +8,10 @@ mode from normal operation without a login. If the script token exists, addition
 ``safe_mode``, and ``GET /api/config/config_entries/entry?domain=cave_heating`` lists at least one
 config entry and every one of them in the state ``loaded``; while costs are configured (the
 applied ``cave/.applied/costs.yaml`` exists), the same for ``cave_costs``, while a garage door is
-configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage``, and while
-cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``.
+configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage``, while
+cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``,
+and while laundry is configured (the applied ``cave/.applied/laundry.yaml`` exists), for
+``cave_laundry``.
 Of those integrations whose entries are loaded, none may have refused its applied copy: none may
 have one of the repair issues in ``REFUSALS`` (``POST /api/template`` with
 ``ha.REPAIR_ISSUES_TEMPLATE``, ``HAClient.repair_issues``), and ``cave_heating`` may not miss its
@@ -51,6 +53,7 @@ HEATING_COMPONENT = "cave_heating"
 COSTS_COMPONENT = "cave_costs"
 GARAGE_COMPONENT = "cave_garage"
 COOLING_COMPONENT = "cave_cooling"
+LAUNDRY_COMPONENT = "cave_laundry"
 ENTRY_LOADED = "loaded"  # the one state of a config entry whose set-up succeeded
 # The repair issues by which each integration says that it refused its applied copy (concept
 # section 4.5, "Healthy"), and the applied copy's name in ``cave/.applied/``.
@@ -59,6 +62,7 @@ REFUSALS: dict[str, tuple[str, ...]] = {
     COSTS_COMPONENT: ("applied_file_invalid",),
     GARAGE_COMPONENT: ("applied_file_invalid",),
     COOLING_COMPONENT: ("applied_file_invalid",),
+    LAUNDRY_COMPONENT: ("applied_file_invalid",),
 }
 # The repair issue by which ``cave_heating`` says that its applied copy does not exist, which is
 # not healthy as well (the owner's decision of 14 December 2026), and what that means for the home,
@@ -72,6 +76,7 @@ APPLIED_NAMES = {
     COSTS_COMPONENT: "costs.yaml",
     GARAGE_COMPONENT: "garage.yaml",
     COOLING_COMPONENT: "cooling.yaml",
+    LAUNDRY_COMPONENT: "laundry.yaml",
 }
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
@@ -183,6 +188,8 @@ def _check_api(ctx: Context) -> list[str]:
         domains.append(GARAGE_COMPONENT)
     if ctx.paths.cooling_applied.is_file():
         domains.append(COOLING_COMPONENT)
+    if ctx.paths.laundry_applied.is_file():
+        domains.append(LAUNDRY_COMPONENT)
     loaded = []
     for domain in domains:
         try:

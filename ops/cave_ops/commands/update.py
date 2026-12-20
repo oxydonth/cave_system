@@ -8,9 +8,10 @@ Concept section 9, in this order, holding the lock of section 4.5:
    local changes; there must be room for the snapshot. The new release is exported into
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door,
-   cooling or lamps, the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml`` and
-   ``lamps.yaml`` are validated by that release in its image; Home Assistant's own check on a
-   copy of the state, never on the live ``/config`` (``_update_precheck``).
+   cooling, lamps or laundry, the applied ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
+   ``lamps.yaml`` and ``laundry.yaml`` are validated by that release in its image; Home
+   Assistant's own check on a copy of the state, never on the live ``/config``
+   (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
    services run anything the release changes.
 3. **The switch:** stop what has to restart, snapshot the state it writes, check out the
@@ -79,7 +80,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, nofollow, radio
+from .. import alert, cooling, costs, garage, lamps, laundry, nofollow, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -222,6 +223,7 @@ EDITED_FILES = {
     "garage validator": "cave/garage.yaml",
     "cooling validator": "cave/cooling.yaml",
     "lamps validator": "cave/lamps.yaml",
+    "laundry validator": "cave/laundry.yaml",
 }
 
 # The validator's own words for a file it could not open (cave_heating/schema.py, read_file):
@@ -1343,6 +1345,17 @@ class _Update:
                     validated,
                     "it does not accept the applied lamps.yaml",
                     "lamps validator",
+                    messages,
+                )
+        if ctx.paths.laundry_applied.is_file():
+            ctx.say(f"Validating the applied laundry.yaml with {tag} ...")
+            validated, messages = laundry.validation_result(release_ctx)
+            if not validated.ok:
+                return self.check_failed(
+                    tag,
+                    validated,
+                    "it does not accept the applied laundry.yaml",
+                    "laundry validator",
                     messages,
                 )
         self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)

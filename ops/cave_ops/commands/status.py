@@ -1,6 +1,6 @@
 """``cave status``: what is installed, whether it is healthy, how the last update and backup went,
-and whether ``heating.yaml``, and ``lamps.yaml`` in a home with lamps, has changes that were not
-applied.
+and whether ``heating.yaml``, and ``lamps.yaml`` and ``laundry.yaml`` in a home with lamps or
+laundry, has changes that were not applied.
 
 Read-only and without the lock, so it also answers while an update runs, and as the service user
 (``sudo -u cave ./cave status``) as well as root. It does not fetch: "newer release" means newer
@@ -153,6 +153,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     lamps = _lamps(ctx)
     if lamps is not None:
         _line(ctx, "lamps.yaml", lamps)
+    laundry = _laundry(ctx)
+    if laundry is not None:
+        _line(ctx, "laundry.yaml", laundry)
     _line(ctx, "Last backup", _last_backup(ctx))
     _line(ctx, "OS updates", _os_updates(ctx))
     return 0 if healthy else 1
@@ -238,7 +241,17 @@ def _heating(ctx: Context) -> str:
 def _lamps(ctx: Context) -> str | None:
     """The lamps' file (concept section 18.4) as ``_heating`` says the heating's; ``None`` in a
     home that has neither the file nor its applied copy, whose status has no line for it."""
-    edited, applied = ctx.paths.lamps, ctx.paths.lamps_applied
+    return _optional(ctx, ctx.paths.lamps, ctx.paths.lamps_applied, "the lamps stay")
+
+
+def _laundry(ctx: Context) -> str | None:
+    """The laundry's file (concept section 17.4), as ``_lamps`` says the lamps'."""
+    return _optional(ctx, ctx.paths.laundry, ctx.paths.laundry_applied, "the machines stay")
+
+
+def _optional(ctx: Context, edited: Path, applied: Path, stay: str) -> str | None:
+    """An optional file as ``_heating`` says the heating's; ``None`` without the file and its
+    applied copy. ``stay`` says what stays in effect when only the applied copy is left."""
     try:
         edited_bytes: bytes | None = nofollow.read_bytes(edited, ctx.paths.data)
     except FileNotFoundError:
@@ -256,10 +269,7 @@ def _lamps(ctx: Context) -> str | None:
     if applied_bytes is None:
         return "never applied: run `./cave apply`"
     if edited_bytes is None:
-        return (
-            f"{edited} was removed, but the lamps stay in effect until `./cave apply` takes "
-            "them out"
-        )
+        return f"{edited} was removed, but {stay} in effect until `./cave apply` takes them out"
     if edited_bytes == applied_bytes:
         return "applied, no changes since"
     return "CHANGED since the last `./cave apply`; the changes are not in effect until it runs"

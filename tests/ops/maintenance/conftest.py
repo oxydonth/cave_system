@@ -142,7 +142,8 @@ class FakeStack:
     ``unhealthy`` (releases that start but never become healthy), ``fail`` (operation to exit
     status: ``down``, ``up``, ``pull``, ``check_config``, ``validate``, ``validate_costs`` (the
     cost configuration's validator), ``validate_garage`` (the garage door's), ``validate_cooling``
-    (the cooling's), ``validate_lamps`` (the lamps', ``tools/lamps.py``), ``dashboard`` (the
+    (the cooling's), ``validate_lamps`` (the lamps', ``tools/lamps.py``), ``validate_laundry``
+    (the laundry's), ``dashboard`` (the
     dashboard generator, in the home's project) and ``config``
     for the check of a release's Compose files), ``fail_times``
     (operation to a number of failures before it works), ``fail_up`` (releases whose ``up``
@@ -458,6 +459,8 @@ class FakeStack:
                 op = "validate_cooling"
             elif "/cave/tools/lamps.py" in rest:
                 op = "validate_lamps"
+            elif "custom_components.cave_laundry.validate" in rest:
+                op = "validate_laundry"
             else:
                 raise AssertionError(f"unexpected one-off command: {args}")
         else:
@@ -476,6 +479,7 @@ class FakeStack:
                 "validate_garage",
                 "validate_cooling",
                 "validate_lamps",
+                "validate_laundry",
             ), op
         else:
             assert op in ("down", "up", "stop"), op

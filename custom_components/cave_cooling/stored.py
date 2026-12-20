@@ -24,8 +24,8 @@ the integration starts. A stored part that cannot be read, the whole file or one
 * replaced by the first-start value of that part only. The next write stores that value in its
   place; the copy, and the backups, still hold what the file held.
 
-The same file is in ``cave_heating``, ``cave_costs``, ``cave_cooling`` and ``cave_garage``; a test
-holds the copies identical. Each copy reports under its own domain.
+The same file is in ``cave_heating``, ``cave_costs``, ``cave_cooling``, ``cave_garage`` and
+``cave_laundry``; a test holds the copies identical. Each copy reports under its own domain.
 """
 
 from __future__ import annotations

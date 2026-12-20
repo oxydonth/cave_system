@@ -51,6 +51,23 @@ The room sensor and the window contact (work package 19, read on 5 December 2026
   ``<tist>``), and the offset in ``<offset>``. All three are assumptions (concept section 12).
 * A thermostat's ``sensor_bias``: a fixed amount its own sensor reads above the room besides the
   radiator's warmth, as in a cove.
+
+The smart plugs (work package 55, read on 20 December 2026):
+
+* A **FRITZ!Smart Energy 200** (formerly FRITZ!DECT 200) is one ``<device>`` with a switch, a
+  power meter and a temperature, as ``pyfritzhome`` 0.6.21's own test data for a FRITZ!DECT 200
+  (``tests/responses/powermeter/device_list.xml``: ``functionbitmask`` 896, ``<switch>`` with
+  ``state``, ``mode``, ``lock`` and ``devicelock``, ``<powermeter>`` with ``power`` in mW,
+  ``energy`` in Wh and ``voltage`` in mV) and the AHA document (section 3.2, "powermeter"). A
+  **FRITZ!Smart Energy 201** is the same without the temperature (``functionbitmask`` 640): it
+  is new, and what a real one reports is not confirmed (concept section 17.1).
+* The box refreshes a plug's power and energy only every ``power_refresh`` seconds (two minutes by
+  default, as reports for older plugs and FRITZ!OS say; concept section 17.2): between two
+  refreshes it reports the reading of the last one. The switch's state is reported at once.
+* What the plug feeds is a scripted cycle (``cave_sim.fritz.cycles``) started by the control API,
+  else the machine's standby. Switching the plug off cuts the machine's power and ends its cycle,
+  as it ends a real machine's program; switched on again, the machine is in standby.
+  ``lock`` is the box's "manual switching" lock, ``devicelock`` the lock of the plug's button.
 """
 
 import hashlib
@@ -63,8 +80,9 @@ from dataclasses import dataclass, field
 from typing import Final
 from xml.sax.saxutils import escape
 
-from cave_sim.clock import Clock, Timer
-from cave_sim.home import DeviceSpec
+from cave_sim.clock import Clock, PeriodicTask, Timer
+from cave_sim.fritz.cycles import Cycle
+from cave_sim.home import FRITZ_ENERGY_200, DeviceSpec, FritzPlugSpec
 from cave_sim.room import PROPORTIONAL_BAND, RadiatorBias, Room
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,6 +106,14 @@ HANFUN_DEVICE_FUNCTIONS: Final = 1
 CONTACT_UNIT_FUNCTIONS: Final = 8208
 WINDOW_OPEN_CLOSE_DETECTOR: Final = 514  # HAN-FUN unit type
 ALERT_INTERFACE: Final = 256  # HAN-FUN interface
+# The plugs' function bit masks: power meter (bit 7), temperature (8) and switch (9), as
+# pyfritzhome's test data shows a FRITZ!DECT 200; the 201 without the temperature.
+PLUG_FUNCTIONS: Final = 896
+PLUG_FUNCTIONS_NO_TEMPERATURE: Final = 640
+# Reports for older plugs and FRITZ!OS: a plug's power is refreshed about every two minutes.
+DEFAULT_POWER_REFRESH: Final = 120.0
+PLUG_VOLTAGE_MV: Final = 230_400
+PLUG_TEMPERATURE: Final = 22.5  # °C, the 200's, invented and fixed
 # The 440's buttons, in the order and with the unit numbers of pyfritzhome's test data (fw 05.10).
 ROOM_SENSOR_BUTTONS: Final = (
     (1, "Oben rechts"),
@@ -264,6 +290,62 @@ class FritzWindowContact:
 
 
 @dataclass
+class FritzPlug:
+    """One FRITZ!Smart Energy 200 or 201 with a washing machine or a dryer behind it."""
+
+    spec: FritzPlugSpec
+    internal_id: int
+    present: bool = True
+    switch_on: bool = True
+    lock: bool = False  # the box's lock of manual switching ("via UI/API")
+    device_lock: bool = False  # the lock of the plug's own button
+    cycle: Cycle | None = None
+    cycle_start: float = 0.0
+    energy_wh: float = 0.0  # what the meter has counted, exactly
+    integrated_at: float = 0.0  # up to when energy_wh counts
+    reported_mw: int = 0  # the power at the last refresh, in mW
+    reported_wh: int = 0  # the energy at the last refresh, in Wh
+    switch_commands: int = 0  # setswitchon, setswitchoff and setswitchtoggle received
+
+    @property
+    def ain(self) -> str:
+        """The actor identification number."""
+        return self.spec.ain_or_default
+
+    @property
+    def device_id(self) -> str:
+        """The control-API ID."""
+        return self.spec.device_id
+
+    @property
+    def has_temperature(self) -> bool:
+        """The 200 measures a temperature, the 201 does not."""
+        return self.spec.model == FRITZ_ENERGY_200
+
+    def power(self, now: float) -> float:
+        """What the machine draws now, in W."""
+        if not self.switch_on:
+            return 0.0
+        if self.cycle is not None:
+            return self.cycle.power(now - self.cycle_start)
+        return self.spec.standby
+
+    def integrate(self, now: float) -> None:
+        """Count the energy drawn since the last count."""
+        if now <= self.integrated_at:
+            return
+        if not self.switch_on:
+            pass
+        elif self.cycle is not None:
+            self.energy_wh += self.cycle.energy_wh(
+                self.integrated_at - self.cycle_start, now - self.cycle_start
+            )
+        else:
+            self.energy_wh += self.spec.standby * (now - self.integrated_at) / 3600.0
+        self.integrated_at = now
+
+
+@dataclass
 class Session:
     """A logged-in session."""
 
@@ -302,6 +384,9 @@ class FakeFritzBox:
         self.thermostats: dict[str, FritzThermostat] = {}
         self.room_sensors: dict[str, FritzRoomSensor] = {}
         self.contacts: dict[str, FritzWindowContact] = {}
+        self.plugs: dict[str, FritzPlug] = {}
+        self.power_refresh = DEFAULT_POWER_REFRESH
+        self._refresher: PeriodicTask | None = None
         self.sessions: dict[str, Session] = {}
         # The most recent requests, for tests and the control API.
         self.requests: deque[tuple[str, dict[str, str]]] = deque(maxlen=1000)
@@ -312,11 +397,17 @@ class FakeFritzBox:
 
     def has_devices(self) -> bool:
         """Whether any device is registered with the box."""
-        return bool(self.thermostats or self.room_sensors or self.contacts)
+        return bool(self.thermostats or self.room_sensors or self.contacts or self.plugs)
 
     def _next_id(self) -> int:
         """The box's internal ID of the next device: 16 and up, in the order they were added."""
-        return 16 + len(self.thermostats) + len(self.room_sensors) + len(self.contacts)
+        return (
+            16
+            + len(self.thermostats)
+            + len(self.room_sensors)
+            + len(self.contacts)
+            + len(self.plugs)
+        )
 
     def add_thermostat(self, spec: DeviceSpec, room: Room) -> FritzThermostat:
         """Register a thermostat in ``room``."""
@@ -341,6 +432,67 @@ class FakeFritzBox:
         room.window_states.append(lambda: contact.is_open)
         return contact
 
+    def add_plug(self, spec: FritzPlugSpec) -> FritzPlug:
+        """Register a FRITZ!Smart Energy 200 or 201; its first refresh is now."""
+        now = self.clock.now()
+        plug = FritzPlug(spec, internal_id=self._next_id(), switch_on=spec.on, integrated_at=now)
+        self.plugs[plug.ain] = plug
+        self._refresh_plug(plug, now)
+        return plug
+
+    def start_refreshing(self) -> None:
+        """Refresh the plugs' readings every ``power_refresh`` seconds from now."""
+        self.stop_refreshing()
+        if self.plugs:
+            self._refresher = PeriodicTask(self.clock, self.power_refresh, self.refresh_plugs)
+            self._refresher.start()
+
+    def stop_refreshing(self) -> None:
+        """No more refreshes."""
+        if self._refresher is not None:
+            self._refresher.stop()
+            self._refresher = None
+
+    def set_power_refresh(self, seconds: float) -> None:
+        """Change the refresh time; the next refresh is now, then every ``seconds``."""
+        self.power_refresh = seconds
+        self.refresh_plugs()
+        if self._refresher is not None:
+            self.start_refreshing()
+
+    def refresh_plugs(self) -> None:
+        """Take a new reading of every plug, as the box does once per refresh."""
+        now = self.clock.now()
+        for plug in self.plugs.values():
+            self._refresh_plug(plug, now)
+
+    @staticmethod
+    def _refresh_plug(plug: FritzPlug, now: float) -> None:
+        plug.integrate(now)
+        plug.reported_mw = round(plug.power(now) * 1000)
+        plug.reported_wh = math.floor(plug.energy_wh)
+
+    def start_cycle(self, plug: FritzPlug, cycle: Cycle) -> None:
+        """The machine starts ``cycle`` now; a cycle under way is replaced."""
+        now = self.clock.now()
+        plug.integrate(now)
+        plug.cycle = cycle
+        plug.cycle_start = now
+
+    def switch_plug(self, plug: FritzPlug, on: bool) -> None:
+        """Switch the plug: off cuts the machine's power and ends its cycle."""
+        now = self.clock.now()
+        plug.integrate(now)
+        if plug.switch_on and not on:
+            plug.cycle = None
+        plug.switch_on = on
+
+    def reset_plug_energy(self, plug: FritzPlug) -> None:
+        """The plug's counter starts from zero again, as after it was reset or paired again."""
+        now = self.clock.now()
+        plug.integrate(now)
+        plug.energy_wh = 0.0
+
     def use_external_sensor(self, thermostat: FritzThermostat, sensor: FritzRoomSensor) -> None:
         """Set the thermostat's automatic offset from ``sensor`` (knowledge base article 3422)."""
         thermostat.external_sensor = sensor
@@ -361,7 +513,9 @@ class FakeFritzBox:
             contact.changed_at = int(self.clock.now())
 
     def set_present(
-        self, device: FritzThermostat | FritzRoomSensor | FritzWindowContact, present: bool
+        self,
+        device: FritzThermostat | FritzRoomSensor | FritzWindowContact | FritzPlug,
+        present: bool,
     ) -> None:
         """A device the box reaches, or one it has lost (out of range, battery empty)."""
         device.present = present
@@ -495,10 +649,13 @@ class FakeFritzBox:
         if command == "gettriggerlistinfos":
             return self._xml('<triggerlist version="1"></triggerlist>')
         if command == "getswitchlist":
-            return Response(200, "\n")
+            return Response(200, ",".join(self.plugs) + "\n")
         thermostat = self.thermostats.get(ain or "")
         if thermostat is not None:
             return self._device_command(command, thermostat, params)
+        plug = self.plugs.get(ain or "")
+        if plug is not None:
+            return self._plug_command(command, plug)
         return self._sensor_command(command, ain or "")
 
     def _sensor_command(self, command: str, ain: str) -> Response:
@@ -523,6 +680,34 @@ class FakeFritzBox:
         if command == "gettemperature" and sensor is not None:
             celsius = round(sensor.reading() * 10)
             return Response(200, f"{celsius}\n" if present else "inval\n")
+        return Response(400, "400 Bad Request")
+
+    def _plug_command(self, command: str, plug: FritzPlug) -> Response:
+        """The commands of a switchable plug with a power meter (AHA document, section 3.1)."""
+        present = plug.present
+        if command == "getdeviceinfos":
+            return self._xml(self.plug_xml(plug))
+        if command == "getswitchpresent":
+            return Response(200, "1\n" if present else "0\n")
+        if command == "getswitchname":
+            return Response(200, f"{plug.spec.name}\n")
+        if not present:
+            return Response(200, "inval\n")
+        if command == "getswitchstate":
+            return Response(200, f"{int(plug.switch_on)}\n")
+        if command == "getswitchpower":
+            return Response(200, f"{plug.reported_mw}\n")
+        if command == "getswitchenergy":
+            return Response(200, f"{plug.reported_wh}\n")
+        if command == "gettemperature" and plug.has_temperature:
+            return Response(200, f"{round(PLUG_TEMPERATURE * 10)}\n")
+        if command in ("setswitchon", "setswitchoff", "setswitchtoggle"):
+            plug.switch_commands += 1
+            if plug.lock:
+                return Response(400, "400 Bad Request")
+            on = {"setswitchon": True, "setswitchoff": False}.get(command, not plug.switch_on)
+            self.switch_plug(plug, on)
+            return Response(200, f"{int(on)}\n")
         return Response(400, "400 Bad Request")
 
     def _device_command(
@@ -595,6 +780,7 @@ class FakeFritzBox:
         elements += [self.room_sensor_xml(sensor) for sensor in self.room_sensors.values()]
         for contact in self.contacts.values():
             elements += [self.contact_xml(contact), self.contact_unit_xml(contact)]
+        elements += [self.plug_xml(plug) for plug in self.plugs.values()]
         return f'<devicelist version="1" fwversion="8.10">{"".join(elements)}</devicelist>'
 
     @staticmethod
@@ -636,6 +822,39 @@ class FakeFritzBox:
             f"<temperature><celsius>{celsius}</celsius><offset>0</offset></temperature>"
             f"<humidity><rel_humidity>{humidity}</rel_humidity></humidity>"
             f"{buttons}</device>"
+        )
+
+    def plug_xml(self, plug: FritzPlug) -> str:
+        """A FRITZ!Smart Energy 200 or 201, as pyfritzhome's test data shows a FRITZ!DECT 200."""
+        present = plug.present
+
+        def value(text: object) -> str:
+            return str(text) if present else ""
+
+        temperature = (
+            f"<temperature><celsius>{value(round(PLUG_TEMPERATURE * 10))}</celsius>"
+            "<offset>0</offset></temperature>"
+            if plug.has_temperature
+            else ""
+        )
+        functions = PLUG_FUNCTIONS if plug.has_temperature else PLUG_FUNCTIONS_NO_TEMPERATURE
+        return (
+            self._head(
+                plug.ain,
+                plug.internal_id,
+                functions,
+                plug.spec.firmware,
+                plug.spec.model,
+                present,
+            )
+            + f"<name>{escape(plug.spec.name)}</name>"
+            f"<switch><state>{value(int(plug.switch_on))}</state><mode>manuell</mode>"
+            f"<lock>{int(plug.lock)}</lock><devicelock>{int(plug.device_lock)}</devicelock>"
+            "</switch>"
+            f"<powermeter><voltage>{value(PLUG_VOLTAGE_MV)}</voltage>"
+            f"<power>{value(plug.reported_mw)}</power>"
+            f"<energy>{value(plug.reported_wh)}</energy></powermeter>"
+            f"{temperature}</device>"
         )
 
     def contact_xml(self, contact: FritzWindowContact) -> str:

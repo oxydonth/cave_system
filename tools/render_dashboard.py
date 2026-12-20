@@ -6,7 +6,8 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         /config/dashboards/heating.yaml [--costs /config/cave/.applied/costs.yaml] \\
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml] \\
-        [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations]
+        [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations] \\
+        [--laundry /config/cave/.applied/laundry.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view made for a
 phone (a banner that appears only while something needs attention, the flat at a glance: every
@@ -19,7 +20,9 @@ opening behind a confirmation with the sentence that it is for a person who sees
 only with a light barrier, the switch for arrival opening, and the problem with how to clear it.
 With ``--cooling`` it has after that a card per cooled room (concept section 14): the deciding
 temperature and its source, the cooling target, whether the air conditioner cools, the reason,
-the switch that turns the room's cooling off, the resume button and the problem. The home's
+the switch that turns the room's cooling off, the resume button and the problem. With
+``--laundry`` it has after those the laundry's card (concept section 17): each machine's state
+and since when, its problem, and the button "Emptied"; nothing on it switches a plug. The home's
 section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
 with since when and whether a hand change holds while ``summer`` is (concept section 5.7), and
 the switch of the window-open reminder while ``window_reminder`` is (concept section 5.10). While
@@ -1499,6 +1502,147 @@ def _garage_section(garage: Garage) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# The laundry (concept section 17)
+# ---------------------------------------------------------------------------------------------
+
+LAUNDRY_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+@dataclass(frozen=True)
+class LaundryMachine:
+    """What the laundry's card needs to know about one machine."""
+
+    id: str
+    name: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class Laundry:
+    """The machines, in the order of the file."""
+
+    machines: tuple[LaundryMachine, ...] = ()
+
+
+def laundry_entities(machine: str) -> dict[str, str]:
+    """A machine's state sensor and its button "Emptied" (the entity IDs of concept 17.4)."""
+    return {
+        "state": f"sensor.cave_laundry_{machine}",
+        "emptied": f"button.cave_laundry_{machine}_emptied",
+        "problem": f"binary_sensor.cave_laundry_{machine}_problem",
+    }
+
+
+def parse_laundry(data: Any) -> Laundry:
+    """Read the keys the laundry's card uses from a parsed ``laundry.yaml``."""
+    if not isinstance(data, Mapping):
+        raise DashboardError("the laundry's file must be a mapping with a `machines` list")
+    version = data.get("version", SUPPORTED_VERSION)
+    if version != SUPPORTED_VERSION:
+        raise DashboardError(
+            f"laundry.yaml version {version!r} is not supported by this dashboard generator "
+            f"(it reads version {SUPPORTED_VERSION})"
+        )
+    raw = data.get("machines")
+    if not isinstance(raw, list):
+        raise DashboardError("`machines` must be a list")
+    machines: list[LaundryMachine] = []
+    for index, item in enumerate(raw):
+        where = f"machines[{index}]"
+        if not isinstance(item, Mapping):
+            raise DashboardError(f"{where}: expected a mapping with id and name")
+        machine_id = item.get("id")
+        if not isinstance(machine_id, str) or not LAUNDRY_ID.fullmatch(machine_id):
+            raise DashboardError(f"{where}: id {machine_id!r} must be a lower-case ASCII slug")
+        if any(machine.id == machine_id for machine in machines):
+            raise DashboardError(f"machine id {machine_id} is used twice")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise DashboardError(f"machine {machine_id}: name must be a non-empty text")
+        kind = item.get("kind", machine_id)
+        machines.append(LaundryMachine(machine_id, name.strip(), str(kind)))
+    return Laundry(tuple(machines))
+
+
+def load_laundry(path: Path) -> Laundry:
+    """Read and parse a ``laundry.yaml``."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {err}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    try:
+        return parse_laundry(data)
+    except DashboardError as err:
+        raise DashboardError(f"{path}: {err}") from None
+
+
+def laundry_template(laundry: Laundry) -> str:
+    """Each machine's state and since when, and for a run that ended how long it ran and the
+    energy it used. Never empty, so that the card is always shown. No time of day goes into
+    anything but the page: the attribute ``since`` is read where it is shown."""
+    lines: list[str] = []
+    for machine in laundry.machines:
+        entity = json.dumps(laundry_entities(machine.id)["state"])
+        lines += [
+            f"{{% set s = states[{entity}] -%}}",
+            f"- **{markdown_text(machine.name)}**: {{{{ s.state if s else 'not loaded' }}}}",
+            "  {%- if s and s.attributes.since %} since",
+            "  {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}",
+            "  {%- endif %}",
+            "  {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}",
+            "  {{- ' (' ~ s.attributes.duration ~ ' min' }}",
+            "  {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}",
+            "  {%- endif %})",
+            "  {%- endif %}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _laundry_section(laundry: Laundry) -> dict[str, Any]:
+    """The laundry's card: each machine's state, its problem, and "Emptied". Nothing on it
+    switches a plug (rule L1): the only action is the press of the integration's own button."""
+    no_action: Card = {"action": "none"}
+    badges = [
+        _entity_badge(laundry_entities(machine.id)["problem"]) for machine in laundry.machines
+    ]
+    cards: list[Card] = [
+        {"type": "heading", "heading": "Laundry", "icon": "mdi:washing-machine", "badges": badges}
+    ]
+    for machine in laundry.machines:
+        entities = laundry_entities(machine.id)
+        press: Card = {
+            "action": "perform-action",
+            "perform_action": "button.press",
+            "target": {"entity_id": entities["emptied"]},
+        }
+        cards += [
+            {
+                "type": "tile",
+                "entity": entities["state"],
+                "name": machine.name,
+                "icon": "mdi:tumble-dryer" if machine.kind == "dryer" else "mdi:washing-machine",
+                "hold_action": dict(no_action),
+            },
+            {
+                "type": "tile",
+                "entity": entities["emptied"],
+                "name": dict(OWN_NAME),
+                "icon": "mdi:basket-check",
+                "hide_state": True,
+                "tap_action": dict(press),
+                "icon_tap_action": dict(press),
+                "hold_action": dict(no_action),
+            },
+        ]
+    cards.append({"type": "markdown", "content": laundry_template(laundry)})
+    return _section(cards)
+
+
+# ---------------------------------------------------------------------------------------------
 # Cooling (concept section 14)
 # ---------------------------------------------------------------------------------------------
 
@@ -2562,10 +2706,12 @@ def build_dashboard(
     garage: Garage | None = None,
     cooling: Cooling | None = None,
     lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
-    tile per lamp in the rooms view and on the page of the room it names.
+    tile per lamp in the rooms view and on the page of the room it names, with ``laundry`` the
+    laundry's card after the cooled rooms.
 
     The rooms view is made for a phone: what needs attention, every room on one line, the quick
     actions, the home's controls, the garage door and the cooled rooms, and the week plan. Each
@@ -2587,6 +2733,7 @@ def build_dashboard(
                     *_mould_sections(home),
                     *([_garage_section(garage)] if garage is not None else []),
                     *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
+                    *([_laundry_section(laundry)] if laundry is not None else []),
                     *([_section(week)] if week else []),
                 ],
             },
@@ -2788,15 +2935,17 @@ def render_file(
     garage: Path | None = None,
     cooling: Path | None = None,
     lamps: Path | None = None,
+    laundry: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
-    ``lamps.yaml``) and return the dashboard text."""
+    ``lamps.yaml``, a ``laundry.yaml``) and return the dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
     lit = load_lamps(lamps, source, garage) if lamps is not None else None
-    return render(build_dashboard(home, cost_view, door, cooled, lit))
+    machines = load_laundry(laundry) if laundry is not None else None
+    return render(build_dashboard(home, cost_view, door, cooled, lit, machines))
 
 
 def automation_files(
@@ -2896,6 +3045,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "with dusk (concept section 18)",
     )
     parser.add_argument(
+        "--laundry",
+        type=Path,
+        help="the applied laundry.yaml: adds the laundry's card (concept section 17)",
+    )
+    parser.add_argument(
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
@@ -2913,6 +3067,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.garage),
             cast(Path | None, args.cooling),
             lamps,
+            cast(Path | None, args.laundry),
         )
         files = (
             automation_files(source, lamps, cast(Path | None, args.garage))

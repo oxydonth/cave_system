@@ -1,0 +1,12 @@
+version: 1
+machines:
+  - id: washing_machine
+    name: Waschmaschine
+    power: sensor.waschmaschine_power
+    switch: switch.waschmaschine
+    max_power: 2300
+  - id: keller
+    name: Trockner im Keller
+    kind: dryer
+    power: sensor.trockner_power
+    max_power: 3680

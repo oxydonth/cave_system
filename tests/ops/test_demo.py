@@ -597,3 +597,68 @@ def test_the_demos_lamps_are_validated_against_its_garage_door(
 
     assert result.code == 0, result.err
     assert staged == [(checkout_with_lamps / "sim" / "demo" / "garage.yaml").read_text()]
+
+
+# --- The demo's laundry (concept section 17.4) -------------------------------------------------
+
+
+@pytest.fixture
+def checkout_with_laundry(checkout_with_demo, repo_root):
+    target = checkout_with_demo / "sim" / "demo" / "laundry.yaml"
+    shutil.copyfile(repo_root / "sim" / "demo" / "laundry.yaml", target)
+    return checkout_with_demo
+
+
+def test_the_demos_laundry_is_validated_stored_and_generated(
+    run_cave, fake_runner, fake_ha, demo_data, docker_works, checkout_with_laundry
+):
+    fake_ha.components.append("cave_laundry")
+
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    demo_laundry = (checkout_with_laundry / "sim" / "demo" / "laundry.yaml").read_bytes()
+    applied = demo_data / "homeassistant" / "cave" / ".applied" / "laundry.yaml"
+    assert applied.read_bytes() == demo_laundry
+    assert (demo_data / "homeassistant" / "cave" / "laundry.yaml").read_bytes() == demo_laundry
+    validations = fake_runner.matching(*VALIDATE)
+    laundry = next(
+        call for call in validations if "custom_components.cave_laundry.validate" in call.args
+    )
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert generate.args[-4:] == (
+        "--laundry",
+        "/config/cave/.applied/laundry.yaml",
+        "--automations",
+        "/config/cave/.automations",
+    )
+    order = [call.args for call in fake_runner.calls]
+    up = order.index(next(a for a in order if a[:7] == (*COMPOSE, "up")))
+    assert order.index(laundry.args) < order.index(generate.args) < up
+
+
+def test_an_invalid_demo_laundry_stops_before_anything_starts(
+    run_cave, fake_runner, docker_works, demo_data, checkout_with_laundry
+):
+    fake_runner.on(
+        list(VALIDATE),
+        sequence=[(0, "valid\n", ""), (1, "", 'Field "machines[0].max_power": bad.\n')],
+    )
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert 'Field "machines[0].max_power": bad.' in result.err
+    assert not fake_runner.ran(*COMPOSE, "up")
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "laundry.yaml").exists()
+
+
+def test_a_checkout_without_demo_laundry_gives_a_demo_without_it(
+    run_cave, fake_runner, demo_data, docker_works
+):
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert not (demo_data / "homeassistant" / "cave" / ".applied" / "laundry.yaml").exists()
+    (generate,) = fake_runner.matching(*GENERATE)
+    assert "--laundry" not in generate.args

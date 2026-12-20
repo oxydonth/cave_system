@@ -12,6 +12,14 @@
       report_delay: 0                 # seconds before a new setpoint is reported; 0 = at once
       window_target: unchanged        # what tsoll shows during window detection: unchanged or off
       locked_command: refuse          # sethkrtsoll while locked: refuse (HTTP 400) or ignore
+      power_refresh: 120              # seconds between two readings of a plug's power, 1 to 600
+    fritz_plugs:                      # optional: FRITZ! smart plugs with a washing machine or a
+                                      # dryer behind each (work package 55, cave_sim.fritz.cycles)
+      - name: Waschmaschine           # the FRITZ! device name; the entity IDs follow it
+        model: FRITZ!Smart Energy 200 # or FRITZ!Smart Energy 201 (no temperature)
+        ain: "11657 0000001"          # optional; derived from the name otherwise
+        standby: 0.5                  # optional: W the machine draws while no cycle runs
+        "on": true                    # optional: the switch at the start
     rooms:
       - id: living_room               # used by the control API
         name: Wohnzimmer
@@ -129,6 +137,12 @@ FRITZ_THERMO_302: Final = "FRITZ!Smart Thermo 302"
 FRITZ_CONTROL_440: Final = "FRITZ!Smart Control 440"
 FRITZ_CONTROL_350: Final = "FRITZ!Smart Control 350"
 FRITZ_MODELS: Final = (FRITZ_THERMO_302, FRITZ_CONTROL_440, FRITZ_CONTROL_350)
+# The smart plugs with a power meter (work package 55): not in a room, in ``fritz_plugs``.
+FRITZ_ENERGY_200: Final = "FRITZ!Smart Energy 200"
+FRITZ_ENERGY_201: Final = "FRITZ!Smart Energy 201"
+FRITZ_PLUG_MODELS: Final = (FRITZ_ENERGY_200, FRITZ_ENERGY_201)
+# Invented firmware versions; which one a real plug reports is not known here.
+FRITZ_PLUG_FIRMWARE: Final = {FRITZ_ENERGY_200: "04.27", FRITZ_ENERGY_201: "05.04"}
 
 type Family = Literal["zigbee", "fritz"]
 type WindowTarget = Literal["unchanged", "off"]
@@ -215,6 +229,37 @@ class FritzBoxSpec:
     report_delay: float = 0.0
     window_target: WindowTarget = "unchanged"
     locked_command: LockedCommand = "refuse"
+    # Seconds between two refreshes of a plug's power and energy (concept section 17.2).
+    power_refresh: float = 120.0
+
+
+@dataclass(frozen=True)
+class FritzPlugSpec:
+    """A FRITZ!Smart Energy 200 or 201 with a washing machine or a dryer behind it."""
+
+    name: str
+    model: str = FRITZ_ENERGY_200
+    ain: str = ""
+    standby: float = 0.5  # W the machine draws while no cycle runs
+    on: bool = True  # the switch at the start
+
+    @property
+    def device_id(self) -> str:
+        """Its ID in the control API."""
+        return device_id_from_name(self.name)
+
+    @property
+    def ain_or_default(self) -> str:
+        """The FRITZ! actor identification number; derived from the name unless given."""
+        if self.ain:
+            return self.ain
+        number = int(_digest(f"fritz-plug:{self.name}")[:8], 16) % 10_000_000
+        return f"11657 {number:07d}"
+
+    @property
+    def firmware(self) -> str:
+        """The firmware version it reports."""
+        return FRITZ_PLUG_FIRMWARE[self.model]
 
 
 @dataclass(frozen=True)
@@ -355,6 +400,7 @@ class HomeSpec:
     zigbee2mqtt: Zigbee2MqttSpec = field(default_factory=Zigbee2MqttSpec)
     garage_door: GarageDoorSpec | None = None
     plugs: tuple[PlugSpec, ...] = ()
+    fritz_plugs: tuple[FritzPlugSpec, ...] = ()
     outdoor_sensor: OutdoorSensorSpec | None = None
     portasplit: PortaSplitSpec | None = None
     allocators: AllocatorsSpec | None = None
@@ -617,6 +663,32 @@ def _parse_plug(raw: Any, where: str) -> PlugSpec:
     )
 
 
+def _parse_fritz_plug(raw: Any, where: str) -> FritzPlugSpec:
+    data = _mapping(raw, where)
+    unknown = set(data) - {"name", "model", "ain", "standby", "on"}
+    if unknown:
+        raise HomeError(f"{where}: unknown keys {sorted(unknown)}")
+    model = data.get("model", FRITZ_ENERGY_200)
+    if model not in FRITZ_PLUG_MODELS:
+        raise HomeError(f"{where}.model: one of {FRITZ_PLUG_MODELS}")
+    standby = _number(data.get("standby", 0.5), f"{where}.standby")
+    if not 0 <= standby <= 50:
+        raise HomeError(f"{where}.standby: 0 to 50 W")
+    return FritzPlugSpec(
+        name=_string(data.get("name"), f"{where}.name"),
+        model=model,
+        ain=str(data.get("ain", "")),
+        standby=standby,
+        on=_flag(data.get("on", True), f"{where}.on"),
+    )
+
+
+def _parse_fritz_plugs(raw: Any) -> tuple[FritzPlugSpec, ...]:
+    if not isinstance(raw, list):
+        raise HomeError("fritz_plugs: expected a list")
+    return tuple(_parse_fritz_plug(plug, f"fritz_plugs[{index}]") for index, plug in enumerate(raw))
+
+
 def _parse_plugs(raw: Any) -> tuple[PlugSpec, ...]:
     if not isinstance(raw, list):
         raise HomeError("plugs: expected a list")
@@ -794,6 +866,13 @@ def _parse_heat_hours(value: Any) -> tuple[int, int]:
     return start, end
 
 
+def _refresh(value: Any) -> float:
+    seconds = _number(value, "fritzbox.power_refresh")
+    if not 1 <= seconds <= 600:
+        raise HomeError("fritzbox.power_refresh: 1 to 600 seconds")
+    return seconds
+
+
 def parse_home(raw: Any) -> HomeSpec:
     """Validate and convert a parsed ``home.yaml``."""
     data = _mapping(raw, "home")
@@ -805,6 +884,7 @@ def parse_home(raw: Any) -> HomeSpec:
         "rooms",
         "garage_door",
         "plugs",
+        "fritz_plugs",
         "portasplit",
         "allocators",
         "heat_hours",
@@ -817,7 +897,7 @@ def parse_home(raw: Any) -> HomeSpec:
         raise HomeError("home.rooms: expected a list")
     rooms = tuple(_parse_room(room, f"rooms[{index}]") for index, room in enumerate(rooms_raw))
     fritz_raw = _mapping(data.get("fritzbox", {}), "fritzbox")
-    unknown = set(fritz_raw) - {"report_delay", "window_target", "locked_command"}
+    unknown = set(fritz_raw) - {"report_delay", "window_target", "locked_command", "power_refresh"}
     if unknown:
         raise HomeError(f"fritzbox: unknown keys {sorted(unknown)}")
     window_target = fritz_raw.get("window_target", "unchanged")
@@ -842,6 +922,7 @@ def parse_home(raw: Any) -> HomeSpec:
             report_delay=_number(fritz_raw.get("report_delay", 0.0), "fritzbox.report_delay"),
             window_target=window_target,
             locked_command=locked_command,
+            power_refresh=_refresh(fritz_raw.get("power_refresh", 120.0)),
         ),
         zigbee2mqtt=Zigbee2MqttSpec(
             passive_timeout_minutes=passive_timeout,
@@ -855,6 +936,9 @@ def parse_home(raw: Any) -> HomeSpec:
             _parse_garage_door(data["garage_door"]) if data.get("garage_door") is not None else None
         ),
         plugs=_parse_plugs(data["plugs"]) if data.get("plugs") is not None else (),
+        fritz_plugs=(
+            _parse_fritz_plugs(data["fritz_plugs"]) if data.get("fritz_plugs") is not None else ()
+        ),
         outdoor_sensor=(
             _parse_outdoor_sensor(data["outdoor_sensor"])
             if data.get("outdoor_sensor") is not None
@@ -881,9 +965,11 @@ def _check_unique(home: HomeSpec) -> None:
     devices = [device for _, device in home.devices()]
     checks = {
         "room IDs": [room.room_id for room in home.rooms],
-        "device IDs (names)": [device.device_id for device in devices],
+        "device IDs (names)": [device.device_id for device in devices]
+        + [plug.device_id for plug in home.fritz_plugs],
         "IEEE addresses": [d.ieee_address for d in devices if d.family == "zigbee"],
-        "AINs": [d.ain_or_default for d in devices if d.family == "fritz"],
+        "AINs": [d.ain_or_default for d in devices if d.family == "fritz"]
+        + [plug.ain_or_default for plug in home.fritz_plugs],
         "plug IDs (names)": [plug.slug for plug in home.plugs],
         "Shelly MAC addresses": [plug.mac_address for plug in home.plugs]
         + ([home.garage_door.mac_address] if home.garage_door is not None else []),
