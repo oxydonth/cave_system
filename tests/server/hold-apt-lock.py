@@ -4,13 +4,16 @@ Run as root inside the machine, detached from the SSH session (systemd-run):
 
     python3 hold-apt-lock.py SECONDS RECORD LOCK...
 
-It takes each LOCK in turn, waiting while another process holds it, appends ``held <time>`` to
-RECORD once it holds them all, holds them for SECONDS, lets them go, and appends ``released
-<time>`` (the times are seconds since the epoch). apt and dpkg lock with ``fcntl`` (``F_SETLK``,
-the whole file), which ``flock(1)`` does not conflict with on Linux; ``fcntl.lockf`` takes the
-same kind of lock, so apt-get sees them held and names this process as the holder, as it names
-``apt-get`` or ``unattended-upgr`` on a server. Standard library only: the machine's own Python
-runs it.
+It takes each LOCK in turn, waiting while another process holds it, appends ``held <time>
+<monotonic>`` to RECORD once it holds them all, holds them for SECONDS, lets them go, and appends
+``released <time> <monotonic>``. The first time is seconds since the epoch, to compare with times
+taken outside this process; the second is the monotonic clock's, in nanoseconds, to tell exactly
+how long the locks were held: the machine's clock can be set while they are (systemd-timesyncd's
+first synchronisation after the boot steps it), the monotonic clock does not jump, and the sleep
+runs on it. apt and dpkg lock with ``fcntl`` (``F_SETLK``, the whole file), which ``flock(1)``
+does not conflict with on Linux; ``fcntl.lockf`` takes the same kind of lock, so apt-get sees them
+held and names this process as the holder, as it names ``apt-get`` or ``unattended-upgr`` on a
+server. Standard library only: the machine's own Python runs it.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from collections.abc import Sequence
 
 def _note(record: str, word: str) -> None:
     with open(record, "a", encoding="utf-8") as out:
-        out.write(f"{word} {time.time():.3f}\n")
+        out.write(f"{word} {time.time():.3f} {time.monotonic_ns()}\n")
 
 
 def main(argv: Sequence[str]) -> int:

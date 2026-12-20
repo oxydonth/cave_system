@@ -66,8 +66,13 @@ def test_the_locks_are_held_as_apt_takes_them_and_let_go_after_the_time(tmp_path
         assert not lock_is_free(frontend)
         assert process.wait(timeout=10) == 0
     assert words(record) == ["held", "released"]
-    held, released = (float(line.split()[1]) for line in record.read_text().splitlines())
-    assert released - held >= 1.5
+    (_, held, held_ns), (_, released, released_ns) = (
+        line.split() for line in record.read_text().splitlines()
+    )
+    assert float(released) - float(held) >= 1.5
+    # The monotonic readings, in whole nanoseconds, never less than the time it was asked to hold
+    # them: the part "provision" measures the hold with them, at least its seconds.
+    assert int(released_ns) - int(held_ns) >= 1_500_000_000
     assert lock_is_free(lists)
     assert lock_is_free(frontend)
 

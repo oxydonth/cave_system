@@ -100,9 +100,31 @@ hold_the_apt_locks() {
     wait_until 600 1 vm "grep '^held ' ${APT_LOCK_RECORD}"
 }
 
-# How long the holder held the locks, in whole seconds: nothing while it still holds them.
+# How long the holder held the locks, in seconds, by its monotonic clock (the record's third field,
+# in nanoseconds): nothing while it still holds them.
 apt_locks_held_for() {
-  vm "awk '\$1 == \"held\" { h = \$2 } \$1 == \"released\" { r = \$2 } END { if (r) print int(r - h) }' ${APT_LOCK_RECORD}"
+  vm "awk '\$1 == \"held\" { h = \$3 } \$1 == \"released\" { r = \$3 } END { if (r) printf \"%.9f\\n\", (r - h) / 1e9 }' ${APT_LOCK_RECORD}"
+}
+
+# The holder held the locks for at least APT_LOCK_SECONDS and for less than APT_LOCK_SLACK seconds
+# more, by its monotonic clock. Its sleep runs on that clock, which never wakes it early, and the
+# two readings are taken before and after the sleep, so less than APT_LOCK_SECONDS means the locks
+# went early. Over it come the wake-up, closing two files and opening the record: milliseconds, a
+# little more when the runner's virtual machine is not scheduled for a moment, nowhere near 2
+# seconds. A holder that hangs, or keeps the locks for one more of the script's 10-second waits,
+# is caught. The wall-clock times of the record are no measure: the machine's clock starts from
+# the emulated hardware clock, which counts whole seconds, and systemd-timesyncd's first
+# synchronisation steps it by up to about a second, now and then while the locks are held (it once
+# made the 30 seconds read as 31).
+APT_LOCK_SLACK=2
+apt_locks_held_for_their_time() {
+  local held
+  held=$(apt_locks_held_for) || return 1
+  echo "expected: at least ${APT_LOCK_SECONDS} s, less than $((APT_LOCK_SECONDS + APT_LOCK_SLACK)) s"
+  echo "    held: ${held:-nothing, the locks are not released}${held:+ s}"
+  [ -n "${held}" ] &&
+    awk -v held="${held}" -v least="${APT_LOCK_SECONDS}" -v slack="${APT_LOCK_SLACK}" \
+      'BEGIN { exit !(held >= least && held < least + slack) }'
 }
 
 # "before" when the holder let the locks go before the provisioning's first run ended (the time
@@ -135,7 +157,8 @@ check "apt-get found the locks held, by the holder" \
 check "the script said that it waits for the lock and tries again" \
   contains "^  the package lock is held \(Debian's daily apt run\?\); trying again in 10 s$" \
   vm 'cat provision-1.log'
-check "the holder kept the locks for its ${APT_LOCK_SECONDS} s" equals "${APT_LOCK_SECONDS}" apt_locks_held_for
+check "the holder kept the locks for its ${APT_LOCK_SECONDS} s (less than ${APT_LOCK_SLACK} s more)" \
+  apt_locks_held_for_their_time
 check "the holder let the locks go before the run ended" \
   equals before apt_locks_released_before_the_run_ended
 check "copied on its own, the script skips the timers and says to run it again from the checkout" \
