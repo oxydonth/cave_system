@@ -25,3 +25,6 @@ def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
 def hass_config_dir(tmp_path: Path) -> str:
     """A fresh configuration directory per test, so no applied laundry.yaml leaks between tests."""
     return str(tmp_path)
+
+
+from cave_sim.testing.fixtures import simulated_home  # noqa: E402, F401  (fixture)
