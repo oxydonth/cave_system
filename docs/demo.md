@@ -158,7 +158,7 @@ timings: switch both lamps on and press **Leaving now**, or turn the presence sw
 `input_boolean.demo_someone_home` off and wait the demo's away delay of five seconds, and both
 lamps go off; **Back home** switches neither on again. The two automations are under Settings,
 Automations & scenes, with their traces
-([lamps.md](lamps.md#6-when-a-lamp-did-something-unexpected)). The control API acts like a person
+([lamps.md](lamps.md#7-when-a-lamp-did-something-unexpected)). The control API acts like a person
 at the plug and like the plug's faults (every endpoint is in
 [sim/README.md](../sim/README.md#control-api-port-8481)):
 

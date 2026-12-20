@@ -1,9 +1,10 @@
 # Lamps on Shelly plugs
 
 This guide takes a Shelly Plug M Gen3 from its box to a lamp that the system switches: from the
-dashboard and the phone app, and off when nobody is home. It is optional: a home without
+dashboard and the phone app, off when nobody is home, and, if you ask for it, on at dusk while
+someone is home and off at a set time. It is optional: a home without
 `cave/lamps.yaml` has nothing of the lamps, no tile and no automation. Why the system behaves as
-it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rules B1 to B8 are in
+it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rules B1 to B9 are in
 [18.3](concept.md#183-rules), and the file and the automations made from it are in
 [18.4](concept.md#184-configuration-and-where-the-behaviour-lives).
 
@@ -12,20 +13,25 @@ it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rule
 - **A lamp is its plug** (B1). The system keeps nothing of its own about a lamp: it switches the
   plug from the state Home Assistant has of it, and a plug that is unavailable is not switched.
   You switch a lamp on the dashboard, in the phone app, which shows the same dashboard, or with
-  the plug's own button. The system itself never switches a lamp **on**.
+  the plug's own button. The system itself switches a lamp **on** only under B9, and only a lamp
+  whose entry in the file has `dusk`.
 - **The plug does nothing of its own, and restores its last state** (B2). No schedule, timer,
   script or action on the plug; its cloud, its access point and its control over Bluetooth off;
   a password. After a power cut the lamp is as it was before. Home Assistant shows none of these
   settings, so part 2 sets them on the plug's own page and tries "restore last" on the table.
 - **All lamps off when nobody is home** (B3). When the home becomes away, every lamp that is on is
   switched off, once; while the home stays away, a lamp whose plug comes back and is on is
-  switched off too. Coming home switches nothing on. A lamp with `off_when_away: false` in the
-  file, or in a room with `follows_away: false` in `heating.yaml`, is left alone. Part 5 says
-  exactly when the rule acts.
+  switched off too. Coming home switches nothing on under this rule. A lamp with
+  `off_when_away: false` in the file, or in a room with `follows_away: false` in `heating.yaml`,
+  is left alone. Part 5 says exactly when the rule acts.
+- **A lamp on at dusk while someone is home, off at a set time** (B9), only for a lamp with
+  `dusk` in the file: it goes on at sunset plus the minutes you give while someone is home, or
+  when someone comes home later in the evening, and off at the time you give. A hand change in
+  between holds. Part 6 says exactly when it acts.
 - **Nothing in a cloud.** Home Assistant talks to the plug on the home network, without Shelly's
   cloud [HA-SHELLY], and part 2 switches the plug's cloud off.
 - **Switching a lamp is presence data** (B8). When a lamp goes on and off tells when someone is
-  home, and B3 makes the lamps follow the home's presence. All of it stays on the server, as every
+  home, and B3 and B9 make the lamps follow the home's presence. All of it stays on the server, as every
   reading does: in Home Assistant's recorder and logbook, in the automations' traces and in the
   backups ([concept section 10](concept.md#10-security-and-privacy)). Nothing of it goes into the
   repository: an issue about a lamp says what happened, never when.
@@ -256,6 +262,9 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `entity` | yes, per lamp | The plug's `switch`, or its `light`. Not an entity of the system itself (`switch.cave_…`), not one that another lamp names, and in a home with a garage door not its `relay` or `contact` from `cave/garage.yaml`: a tap on a lamp's tile switches its entity, which for the relay would be a push on the opener's button past every rule of the door ([garage-door.md](garage-door.md)) |
 | `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the lamp's tile is also on that room's page, and B3 reads that room's `follows_away`. A room of `watched_rooms` is refused, because it has no page and no `follows_away`: leave `room` out for a lamp there, and its tile is in the rooms view only |
 | `off_when_away` | no | `true`, the default, or `false`: whether B3 switches the lamp off when the home becomes away |
+| `dusk` | no | Rule B9: the lamp goes on at dusk while someone is home and off at a set time (part 6). A mapping of the two keys below and no other |
+| `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-15` is a quarter of an hour before, `30` half an hour after; from `-180` to `180`, default `0` (at sunset) |
+| `dusk.off_at` | yes, with `dusk` | When the lamp goes off, as `HH:MM` local time, from `"00:00"` to `"23:59"`. From 12:00 on it is the same evening; before 12:00 it is after midnight, so `"00:30"` is half past midnight in the night that follows |
 
 Any other key is refused. A lamp without `room` is in the rooms view only, as the winter garden's
 above.
@@ -295,7 +304,7 @@ Home Assistant:  cave_heating reloaded; automation reloaded
 ```
 
 A file in which no lamp is switched off when the home is away (each with `off_when_away: false`, or
-in a room with `follows_away: false`) gets tiles and no automation. `apply` reloads the automations
+in a room with `follows_away: false`) and no lamp has `dusk` gets tiles and no automation. `apply` reloads the automations
 also after a change of `heating.yaml` alone, because B3 reads the rooms' `follows_away`,
 `presence` and `holiday` from it. The update's check of a new release and `cave restore` validate
 the applied `lamps.yaml` too ([operations.md](operations.md#how-an-update-works)).
@@ -364,12 +373,87 @@ lamp on while you are away, give it `off_when_away: false` and apply.
 A home without `presence` always counts as occupied: there only the home mode and the holiday
 switch the lamps off. B3 sends no notification.
 
-## 6. When a lamp did something unexpected
+## 6. A lamp at dusk: what rule B9 does, and what it does not
+
+Optional, per lamp. Give the lamp `dusk` in the file, for example for a winter garden lamp that
+goes on a quarter of an hour before sunset and off at half past eleven:
+
+```yaml
+  - id: winter_garden_lamp
+    name: Winter garden lamp
+    entity: switch.wintergarten_lampe
+    dusk:
+      minutes_from_sunset: -15
+      off_at: "23:30"
+```
+
+and apply. The output of `apply` then ends its validator's line with `1 switched on at dusk while
+someone is home.`, and the automation **Cave: Winter garden lamp on at dusk while someone is home,
+off at 23:30** is under **Settings**, **Automations & scenes**
+([concept 18.3, B9](concept.md#183-rules)). The tiles do not change.
+
+**Home Assistant needs the home's location.** Sunset is computed by Home Assistant from the
+location under **Settings**, **System**, **General**. The first-run setup does not set it, so set
+it there yourself: a point on the map near your home is enough, since sunset moves by about four
+minutes per degree of longitude. It stays on the server, in Home Assistant's settings and its
+backups, and nothing in the system sends it anywhere. Without it Home Assistant computes sunset for
+latitude and longitude 0, about 19:00 in German winter time all year. To check it, open
+**Settings**, **Devices & services**, **Sun**, and its sensor **Next setting** (or the attribute
+`next_setting` of `sun.sun`): it should be the next sunset where you live.
+
+**When the lamp goes on.** At sunset plus `minutes_from_sunset`, the dusk moment, if someone is
+home and the lamp is off. And when someone comes home in the evening, from the dusk moment to
+`off_at`: when `binary_sensor.cave_home_occupied` turns from `off` to `on`
+([phone-and-remote.md](phone-and-remote.md#35-what-the-away-delay-does)), under the same
+conditions. **Someone is home** means all of these:
+
+- the phones of `presence` say so (`binary_sensor.cave_home_occupied` is `on`); a home without
+  `presence` always counts as occupied, and there only the dusk moment switches the lamp on, not
+  an arrival;
+- the home mode is `auto` or `off`, not `away`: after **Leaving now** the lamp stays off, also if
+  the phones are still at home;
+- in a home with `holiday`, no holiday is in effect (its warm-up does not count).
+
+A plug that is unavailable is not switched (B1), and is not switched later when it comes back.
+
+**When the lamp goes off.** At `off_at`, if it is on, whoever switched it on. When the home becomes
+away before, rule B3 switches it off as every other lamp, unless it has `off_when_away: false`.
+
+**The evening** is from the dusk moment to `off_at`. With `off_at` from 12:00 on it ends the same
+evening: if a summer sunset comes after it, the lamp does not go on that day, and an arrival after
+`off_at` switches nothing on. With `off_at` before 12:00 it ends after midnight: `"00:30"` keeps
+the evening open past midnight, and someone coming home at a quarter past midnight gets the lamp
+on, for a quarter of an hour.
+
+**A hand change holds.** Only the three moments act: the dusk moment, an arrival and `off_at`.
+Switched off by hand after dusk, the lamp stays off for the evening, unless someone comes home.
+Switched on by hand after `off_at`, it stays on until the next `off_at`.
+
+**Nothing happens:**
+
+- at a start or restart of Home Assistant, a reload of the automations by `apply` or the update,
+  or a reload of `cave_heating`: none of them is one of the three moments, and the phones' state at
+  a start is no arrival;
+- for a moment that falls while Home Assistant is stopped, for example during an update's restart:
+  it is not made up afterwards; switch the lamp by hand, or wait for the next moment;
+- for **Back home** (the home mode from `away` to `auto`): only the phones coming home are an
+  arrival.
+
+The dusk moment is at most three hours from sunset (`-180` to `180`). Where a large offset after
+sunset puts it after midnight in summer, Home Assistant sees no evening that day, and someone
+coming home after midnight and before `off_at` gets the lamp on even before the dusk moment.
+
+## 7. When a lamp did something unexpected
 
 The two automations of rule B3 are under **Settings**, **Automations & scenes**:
 
 - **Cave: lamps off when the home becomes away**, which acts on the changes of part 5;
 - **Cave: a lamp that comes back on while the home is away goes off**.
+
+With `dusk`, a lamp's automation of rule B9 is there too, **Cave: <name> on at dusk while someone
+is home, off at <time>** (part 6). Its trace shows which moment started it (`dusk`, `arrival` or
+`off_at`) and, for the dusk moment and an arrival, which condition kept the lamp off: someone home,
+the home mode, the holiday, the evening, or the lamp not off.
 
 Their description ends "Made from cave/lamps.yaml.": they are generated, and read-only in Home
 Assistant. Change `cave/lamps.yaml` and apply instead
@@ -385,14 +469,18 @@ off. The **History** of the lamp's switch shows when it went on, off and unavail
   not come back; it has `off_when_away: false` or its room `follows_away: false`; or the change
   was none of part 5's. If neither automation ran at all, look at `apply`'s last line
   (`automation reloaded`) and run it again.
-- **A lamp came on by itself:** the system never switches a lamp on. Power came back with
-  "restore last" while the home was not away, someone pressed the plug's button, or the plug has a
-  schedule or timer after all (part 2.1, lines 11 and 12).
+- **A lamp came on by itself:** only a lamp with `dusk` is switched on by the system, at the dusk
+  moment or when someone came home in the evening (part 6; its trace says which). Otherwise power
+  came back with "restore last" while the home was not away, someone pressed the plug's button, or
+  the plug has a schedule or timer after all (part 2.1, lines 11 and 12).
+- **A lamp with `dusk` did not come on:** its trace says why, or there is no run at the dusk
+  moment: Home Assistant was stopped then, or its home location is not set (part 6), so that its
+  sunset is another one.
 
 Do not switch an automation off in Home Assistant to keep one lamp on: that takes every lamp out.
 Give that lamp `off_when_away: false` and apply.
 
-## 7. Taking the lamps out
+## 8. Taking the lamps out
 
 To take one lamp out, delete its entry from the file and apply. To take them all out, remove the
 file and apply:
@@ -409,11 +497,11 @@ apply, `./cave status` says that the file was removed but the lamps stay in effe
 in Home Assistant: delete their entries under **Settings**, **Devices & services**, **Shelly**, or
 give a plug you keep in a drawer the label **Cave ignore** (part 3).
 
-## 8. The checklist
+## 9. The checklist
 
 Work through [the lamps' checklist](hardware-acceptance.md#11-the-lamps) now: each plug's settings
-and its Wi-Fi where it is placed, each lamp from the dashboard and the phone, "restore last", and
-the home sent away. It is also where what this guide marks as not confirmed is found out.
+and its Wi-Fi where it is placed, each lamp from the dashboard and the phone, "restore last", the
+home sent away, and a lamp with `dusk` at dusk and at its off time. It is also where what this guide marks as not confirmed is found out.
 
 ## What to know afterwards
 

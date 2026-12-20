@@ -1,0 +1,28 @@
+# Rule B9: one lamp off the same evening, one off after midnight, one off at midnight, and one
+# without dusk, which gets none. The first is also switched off by B3, the others not.
+version: 1
+lamps:
+  - id: winter_garden_lamp
+    name: Winter garden lamp
+    entity: switch.winter_garden_lamp
+    dusk:
+      minutes_from_sunset: -15
+      off_at: "23:30"
+  - id: living_room_lamp
+    name: Living room lamp
+    entity: light.living_room_lamp
+    room: living_room
+    off_when_away: false
+    dusk:
+      minutes_from_sunset: 90
+      off_at: "00:30"
+  - id: hall_lamp
+    name: Hall lamp
+    entity: switch.hall_lamp
+    off_when_away: false
+    dusk:
+      off_at: "00:00"
+  - id: desk_lamp
+    name: Desk lamp
+    entity: switch.desk_lamp
+    off_when_away: false

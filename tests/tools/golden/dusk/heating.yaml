@@ -1,0 +1,10 @@
+# Lamps at dusk (concept section 18.3, rule B9): with presence, so that a lamp with dusk has its
+# arrival, and with holiday, so that a holiday in effect keeps it off.
+version: 1
+presence: person.someone
+holiday: {}
+rooms:
+  - id: living_room
+    name: Living room
+    trvs:
+      - entity: climate.living_room_thermostat
