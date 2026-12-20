@@ -30,9 +30,10 @@ The service data of UUID ``0xFCD2``:
 What Shelly's page does not say and is assumed here: that each advertisement carries a packet id
 (BTHome's own object), how the button objects are laid out (one byte each, in the order of the
 buttons, as BTHome describes several objects of one kind), that the device type is the "Shelly
-Bluetooth Device Id" the page gives, ``0x16``, and that the remote advertises its local name
-``SBBT-104CUS``. The owner's checklist reads the firmware and whether the sleepy
-flag is set (docs/hardware-acceptance.md).
+Bluetooth Device Id" the page gives, ``0x16``. The real remote advertises no local name that Home
+Assistant takes (it is discovered as "BTHome sensor" and four characters of its address, seen on
+the owner's device, 17 December 2026), so ``LOCAL_NAME`` is empty. The owner's
+checklist reads the firmware and whether the sleepy flag is set (docs/hardware-acceptance.md).
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 SERVICE_UUID: Final = "0000fcd2-0000-1000-8000-00805f9b34fb"
 """BTHome v2's 16-bit UUID ``0xFCD2`` as Bluetooth's 128-bit form, as Home Assistant keys it."""
 MODEL: Final = "SBBT-104CUS"
+LOCAL_NAME: Final = ""
 BUTTONS: Final = 4
 KINDS: Final[Mapping[str, int]] = {
     "press": 0x01,
@@ -103,7 +105,7 @@ class Remote:
     counter: int = 0
     """The encryption counter of the last encrypted advertisement; the next one gets the
     following."""
-    name: str = MODEL
+    name: str = LOCAL_NAME
     sent: list[Advertisement] = field(default_factory=list)
 
     def __post_init__(self) -> None:

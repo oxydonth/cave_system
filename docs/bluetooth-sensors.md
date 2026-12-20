@@ -586,7 +586,7 @@ how to pair it, but not every label of its app. What the owner saw on a real rem
 4. **Add it in Home Assistant**: **Settings**, **Devices & services**, **Discovered**. The remote
    is the BTHome device **BTHome sensor** followed by the last four hexadecimal digits of its
    address, `BTHome sensor XXXX` (seen on the owner's device, 17 December 2026; the tests'
-   simulated remote advertises the model's name and is `SBBT-104CUS 53B4`). **Add**. Home
+   simulated remote advertises no name and is `BTHome sensor 53B4` too). **Add**. Home
    Assistant sees that its data is encrypted and asks for the **Bindkey**: paste the key. A wrong
    key is refused with "The provided bindkey did not work" [BTHOME-RC]; the owner's key was taken.
    Home Assistant keeps the key in its BTHome entry, and so in every backup.

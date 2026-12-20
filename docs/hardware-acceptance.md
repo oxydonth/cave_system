@@ -1272,7 +1272,7 @@ issue.
   The owner's remote had 1.2.13, and BTHome worked with it.
 - [ ] **The name in Home Assistant**: what the discovered BTHome device is called before you
   rename anything. The owner's was `BTHome sensor` followed by the last four hexadecimal digits
-  of its address (the tests' simulated remote is `SBBT-104CUS 53B4`). Then rename it and its
+  of its address (the tests' simulated remote is `BTHome sensor 53B4` too). Then rename it and its
   entity IDs (guide, step 6).
 - [ ] **The sleepy flag**: after the remote is added, the BTHome entry's data says whether the
   remote marks its advertisements as sent only on a press. Download the entry's diagnostics

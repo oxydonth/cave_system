@@ -130,7 +130,7 @@ plugs:                            # optional: Shelly Plug M Gen3 plugs, each wit
     password: null                # optional: the device password (authentication on)
     power: 7.5                    # optional: the lamp's watts while on, 0 to 3000; default 7.5
     "on": false                   # optional: the relay at the start (quote the key); default false
-    initial_state: restore_last   # optional: off, on or restore_last (the default; quote off, on)
+    initial_state: restore_last   # optional: off (the default, as the plug comes), on or restore_last
 outdoor_sensor:                   # optional: an outdoor temperature sensor, see below
   name: Balkon                    # its device's name, default Outdoor; the entity ID follows it
 portasplit:                       # optional: a Midea PortaSplit (cave_sim.midea)
@@ -196,8 +196,9 @@ accents dropped, every other run of characters an underscore (`Wohnzimmer Lampe`
 `wohnzimmer_lampe`, so `switch.wohnzimmer_lampe`). Slugs and the MAC addresses of all Shellies of
 the home, the garage door's included, must be unique; a MAC derived from the name starts with
 `02` (locally administered). An unquoted `on` is a boolean to YAML, also as a key, and is read as
-`on`; the same for `initial_state: off` and `on`. `initial_state` defaults to `restore_last`, the
-setting rule B2 asks for: Shelly's documentation does not give the plug's factory value. The
+`on`; the same for `initial_state: off` and `on`. `initial_state` defaults to `off`, what
+the real plugs came with (seen on the owner's devices, 17 December 2026); rule B2 asks for
+`restore_last`, which the lamps' guide has the owner set, so a test of the rule sets it. The
 plug's other settings keep what its fixture has (see "The simulated plugs" below).
 
 A setting left out of `shelly:` keeps what the device's fixture has, which stands for a device as it
@@ -269,9 +270,9 @@ power-on, the automatic switch-off) has an entity. `cave_garage` does not read t
 The demo home also has two lamps, each on a Shelly Plug M Gen3 (`plugs` in `sim/demo/home.yaml`):
 `Wohnzimmer Lampe` (ID `shellyplugmg3-02ca0e0000a1`, a lamp of 7.5 W) and `Wintergarten Lampe`
 (`shellyplugmg3-02ca0e0000a2`, 9 W), with invented, locally administered MAC addresses, both off
-at the start and set to `restore_last`. The simulator serves them on `8483` and `8484`. Home
-Assistant's Shelly integration (2026.12.2, `aioshelly` 14.8.0) gives each an entry of its own,
-titled with the plug's name, with the unique ID its MAC address and the data `host`, `port`,
+at the start and set to `restore_last` (the plug itself comes with `off`). The simulator serves
+them on `8483` and `8484`. Home Assistant's Shelly integration (2026.12.2, `aioshelly` 14.8.0)
+gives each an entry of its own, titled with the plug's name, with the unique ID its MAC address and the data `host`, `port`,
 `sleep_period` 0, `model` `S3PL-30110EU`, `gen` 3, and creates these entities, recorded by
 `tests/devices/test_shelly_plug.py` (`test_plug_entities`), which work package 64 relies on
 (`<name>` is `wohnzimmer_lampe` or `wintergarten_lampe`, `<MAC>` the plug's in upper case):
@@ -281,6 +282,8 @@ titled with the plug's name, with the unique ID its MAC address and the data `ho
 | The relay, the lamp | `switch.<name>` | unique ID `<MAC>-switch:0`; a `switch`, since the plug's consumption type is not set to lights (`sys.ui_data`) |
 | The lamp's power | `sensor.<name>_power` | unique ID `<MAC>-switch:0-power`, W, device class `power` |
 | The energy counter | `sensor.<name>_energy` | unique ID `<MAC>-switch:0-energy`, shown in kWh (the plug counts Wh), device class `energy`, total increasing |
+| The returned energy | `sensor.<name>_energy_returned` | unique ID `<MAC>-switch:0-ret_energy`, from the status's `ret_aenergy`, which the plug reports as 0 (a lamp returns nothing), kWh, total increasing |
+| The consumed energy | `sensor.<name>_energy_consumed` | unique ID `<MAC>-switch:0-consumed_energy_switch`, the counter less the returned energy; disabled by default |
 | Voltage, current, the plug's temperature | `sensor.<name>_voltage`, `sensor.<name>_current`, `sensor.<name>_temperature` | unique IDs `<MAC>-switch:0-voltage` and so on; disabled by default |
 | The meter's problems | `binary_sensor.<name>_overcurrent`, `_overheating`, `_overpowering`, `_overvoltage` | from the switch's `errors`, which the simulated plug never reports |
 | LEDs | `select.<name>_led_mode` | `power`, `switch` or `off` (`PLUGS_UI`) |
@@ -466,7 +469,9 @@ configuration does not have is refused with -103), `Script.List` (always empty).
 `switch:0`'s status: `id`, `source`, `output`, `apower` (W: the lamp's `power` while the relay is
 on, 0 while off), `voltage` (230.0 V), `current` (A: `apower` / `voltage`, three decimals),
 `aenergy` (`total` in Wh; `by_minute`, mWh in each of the last three whole minutes, the first the
-minute before `minute_ts`; `minute_ts`, the start of the current minute), `temperature`
+minute before `minute_ts`; `minute_ts`, the start of the current minute), `ret_aenergy` (the
+returned energy, the same shape, always 0: a lamp gives nothing back; Home Assistant makes
+`sensor.<name>_energy_returned` of it, as on the real plug), `temperature`
 (`tC` 28.5, `tF` 83.3). The energy is counted on the simulator's clock while the relay is on and
 the plug has power.
 
@@ -1107,12 +1112,13 @@ power, is in `cave_sim.shelly.rpc` and as described above):
   PLUGS_UI; no `power_restore_delay`, `counts` or `reverse`), its limits (`power_limit` 3000 W,
   `current_limit` 13 A, after the rating in concept section 18.1; `voltage_limit` 280 V and
   `undervoltage_limit` 0 as in the documentation's example) and its factory `initial_state`
-  `restore_last`, which Shelly's pages do not give. `match_input` is refused, as the plug has no
-  input. The status has `apower`, `voltage`, `current`, `aenergy` and `temperature` and nothing
-  else: not `freq`, `pf`, `ret_aenergy`, `counts` or `errors`, which the documentation shows "if
-  applicable" without saying for which devices; a recording would show them, and Home Assistant
-  would then add a sensor for each. The readings: 230.0 V, a constant 28.5 °C, the current as the
-  power over the voltage, the lamp's power exact and constant. The energy counter survives a
+  `off`, which Shelly's pages do not give (a real plug has since shown it, `docs/lamps.md`).
+  `match_input` is refused, as the plug has no input. The status has `apower`, `voltage`,
+  `current`, `aenergy`, `ret_aenergy` (always 0, as on a real plug with a lamp) and
+  `temperature` and nothing else: not `freq`, `pf`, `counts` or `errors`, which the
+  documentation shows "if applicable" without saying for which devices; a recording would show
+  them, and Home Assistant would then add a sensor for each. The readings: 230.0 V, a constant
+  28.5 °C, the current as the power over the voltage, the lamp's power exact and constant. The energy counter survives a
   power cut. The status's `source` after the button is `button` (`WS_in` for a command and `init`
   at power-on are documented examples). The energy is sent at the start of each minute, and the
   whole `switch:0` status at each change of the relay.

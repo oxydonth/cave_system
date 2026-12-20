@@ -207,8 +207,8 @@ A real plug named "Wintergarten Lampe" got `switch.wintergarten_lampe`,
 in the other direction, which a lamp never gives back), the binary sensors `_overheating`,
 `_overpowering`, `_overvoltage` and `_overcurrent`, `select.wintergarten_lampe_led_mode`,
 `button.wintergarten_lampe_restart` and `update.wintergarten_lampe_firmware` (seen on the owner's
-device, 17 December 2026). The simulated plug has no `_energy_returned`; the system uses none of
-these but the switch.
+device, 17 December 2026). The simulated plug has `_energy_returned` too (and the disabled `_energy_consumed`); the system
+uses none of these but the switch.
 
 If they are named differently, the plug has no name of its own or its output has one (part 2.1,
 line 6): use the IDs you see in part 4.

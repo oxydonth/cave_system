@@ -173,7 +173,7 @@ def test_plugs_in_a_home_description() -> None:
     assert (first.power, first.on, first.initial_state, first.password) == (
         7.5,
         False,
-        "restore_last",
+        "off",  # as the plug comes
         None,
     )
     assert len(first.mac_address) == 12

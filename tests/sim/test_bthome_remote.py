@@ -20,7 +20,6 @@ from cave_sim.bthome.remote import (
     BUTTONS,
     DEVICE_TYPE,
     KINDS,
-    MODEL,
     SERVICE_UUID,
     Advertisement,
     Remote,
@@ -66,7 +65,7 @@ def test_a_plain_press_is_the_device_byte_the_packet_id_and_four_buttons() -> No
     advertisement = remote.press(3, "long_press")
 
     assert list(advertisement.service_data) == [SERVICE_UUID]
-    assert advertisement.name == MODEL
+    assert advertisement.name == ""  # the real remote advertises no name Home Assistant takes
     # Version 2, not encrypted, not trigger based; packet id 1; buttons 1 to 4, button 3 held long.
     assert advertisement.data == bytes.fromhex("40 0001 3a00 3a00 3a04 3a00")
 

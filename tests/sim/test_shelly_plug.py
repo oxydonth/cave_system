@@ -134,6 +134,7 @@ async def test_the_client_reads_a_switch_with_its_meter_and_no_input(rig: Rig) -
         "voltage": 230.0,
         "current": 0.0,
         "aenergy": {"total": 0.0, "by_minute": [0.0, 0.0, 0.0], "minute_ts": int(START)},
+        "ret_aenergy": {"total": 0.0, "by_minute": [0.0, 0.0, 0.0], "minute_ts": int(START)},
         "temperature": {"tC": 28.5, "tF": 83.3},
     }
     assert client.config["switch:0"]["initial_state"] == "restore_last"
@@ -331,6 +332,23 @@ async def test_without_wifi_the_client_is_cut_off_and_the_plug_works_on(rig: Rig
     assert meter(again)["output"] is True
     assert meter(again)["apower"] == LOAD
     assert meter(again)["aenergy"]["total"] == round(LOAD, 3)
+
+
+async def test_a_plug_as_it_comes_is_off_after_a_power_cut_and_returns_no_energy(
+    rig: Rig,
+) -> None:
+    await rig.start(PlugSettings())  # no setting: what the plug has from the factory
+    client = await rig.client()
+    assert client.config["switch:0"]["initial_state"] == "off"
+    await client.switch_set(0, True)
+    rig.clock.advance(120)
+    assert rig.plug.energy > 0  # the lamp's energy is counted, the returned energy is not
+    assert meter(client)["ret_aenergy"]["total"] == 0.0
+
+    rig.plug.set_power(False)
+    rig.plug.set_power(True)
+
+    assert not rig.plug.output
 
 
 @pytest.mark.parametrize(

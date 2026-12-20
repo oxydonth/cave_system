@@ -80,7 +80,7 @@ async def test_remote_entities(radio: Radio, hass: HomeAssistant, device: str) -
     # Home Assistant's list of kinds includes hold_release, which the remote does not send.
     assert state.attributes["event_types"] == [*KINDS, "hold_release"]
     [entry] = dr.async_entries_for_config_entry(dr.async_get(hass), radio.entry.entry_id)
-    assert entry.name == "SBBT-104CUS 53B4"
+    assert entry.name == "BTHome sensor 53B4"
     assert (dr.CONNECTION_BLUETOOTH, ADDRESS) in entry.connections
 
 
