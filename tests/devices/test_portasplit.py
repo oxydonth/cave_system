@@ -22,6 +22,7 @@ manual flow sets to "Air Conditioner" whatever the unit is called.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from unittest.mock import patch
 
@@ -145,6 +146,27 @@ class Rig:
     async def settle(self, condition: Any, what: str) -> None:
         """Wait for a reply without moving time."""
         await wait_for(self.hass, condition, what)
+
+    async def without_time(self, condition: Any, what: str, rounds: int = 1000) -> None:
+        """Serve the sockets until ``condition`` holds, Home Assistant's clock standing still;
+        between rounds the operating system gets 2 ms of real time.
+
+        What one end of a connection on 127.0.0.1 does (a refusal, a close, a reply) reaches the
+        other end once the kernel has delivered it. Linux delivers on the loopback interface
+        before the sender's call returns, so the event loop's next round sees it; macOS queues the
+        packet for the loopback interface's own input thread, so it can come after any number of
+        rounds that take no real time, and :meth:`until` counts the seconds it moves on meanwhile.
+        Here no time passes in ``rounds`` rounds (2 s of real time at least): what needs one of
+        midea-local's timeouts never shows.
+        """
+        for _ in range(rounds):
+            await self.serve()
+            if condition():
+                return
+            # Blocks the event loop on purpose: with the clock frozen nothing falls due meanwhile,
+            # and an await cannot wait in real time (asyncio.sleep runs on the frozen clock).
+            time.sleep(0.002)  # noqa: ASYNC251 - real time for the kernel, see above
+        raise AssertionError(f"{what}: not without time passing")
 
     async def call(self, domain: str, service: str, data: dict[str, Any]) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
@@ -404,8 +426,9 @@ async def test_portasplit_connection_refused(rig: Rig, device: str) -> None:
     await rig.start(device, power=True)
 
     rig.unit.refuse_for(300)
-    noticed = await rig.until(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")
-    assert noticed == 0  # the connection closed at once, and a new one was refused
+    # The connection closed at once, and a new one was refused: unavailable without a second
+    # passing (a unit that only went silent takes midea-local's timeouts, two minutes).
+    await rig.without_time(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")
     back = await rig.until(lambda: rig.state() != STATE_UNAVAILABLE, "back", limit=1200)
     assert 300 <= back <= 610
 
