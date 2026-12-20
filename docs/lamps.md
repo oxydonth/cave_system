@@ -263,7 +263,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the lamp's tile is also on that room's page, and B3 reads that room's `follows_away`. A room of `watched_rooms` is refused, because it has no page and no `follows_away`: leave `room` out for a lamp there, and its tile is in the rooms view only |
 | `off_when_away` | no | `true`, the default, or `false`: whether B3 switches the lamp off when the home becomes away |
 | `dusk` | no | Rule B9: the lamp goes on at dusk while someone is home and off at a set time (part 6). A mapping of the two keys below and no other |
-| `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-15` is a quarter of an hour before, `30` half an hour after; from `-180` to `180`, default `0` (at sunset) |
+| `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-30` is half an hour before, `20` twenty minutes after; from `-180` to `180`, default `0` (at sunset) |
 | `dusk.off_at` | yes, with `dusk` | When the lamp goes off, as `HH:MM` local time, from `"00:00"` to `"23:59"`. From 12:00 on it is the same evening; before 12:00 it is after midnight, so `"00:30"` is half past midnight in the night that follows |
 
 Any other key is refused. A lamp without `room` is in the rooms view only, as the winter garden's
@@ -375,21 +375,21 @@ switch the lamps off. B3 sends no notification.
 
 ## 6. A lamp at dusk: what rule B9 does, and what it does not
 
-Optional, per lamp. Give the lamp `dusk` in the file, for example for a winter garden lamp that
-goes on a quarter of an hour before sunset and off at half past eleven:
+Optional, per lamp. Give the lamp `dusk` in the file, for example for a reading lamp that goes on
+at sunset and off at ten in the evening:
 
 ```yaml
-  - id: winter_garden_lamp
-    name: Winter garden lamp
-    entity: switch.wintergarten_lampe
+  - id: reading_lamp
+    name: Reading lamp
+    entity: switch.reading_lamp
     dusk:
-      minutes_from_sunset: -15
-      off_at: "23:30"
+      minutes_from_sunset: 0
+      off_at: "22:00"
 ```
 
 and apply. The output of `apply` then ends its validator's line with `1 switched on at dusk while
-someone is home.`, and the automation **Cave: Winter garden lamp on at dusk while someone is home,
-off at 23:30** is under **Settings**, **Automations & scenes**
+someone is home.`, and the automation **Cave: Reading lamp on at dusk while someone is home, off
+at 22:00** is under **Settings**, **Automations & scenes**
 ([concept 18.3, B9](concept.md#183-rules)). The tiles do not change.
 
 **Home Assistant needs the home's location.** Sunset is computed by Home Assistant from the
@@ -417,13 +417,27 @@ conditions. **Someone is home** means all of these:
 A plug that is unavailable is not switched (B1), and is not switched later when it comes back.
 
 **When the lamp goes off.** At `off_at`, if it is on, whoever switched it on. When the home becomes
-away before, rule B3 switches it off as every other lamp, unless it has `off_when_away: false`.
+away before, rule B3 switches it off as every other lamp, unless B3 leaves it out: a lamp with
+`off_when_away: false`, or one in a room with `follows_away: false`. Such a lamp still goes on only
+while someone is home.
 
 **The evening** is from the dusk moment to `off_at`. With `off_at` from 12:00 on it ends the same
 evening: if a summer sunset comes after it, the lamp does not go on that day, and an arrival after
 `off_at` switches nothing on. With `off_at` before 12:00 it ends after midnight: `"00:30"` keeps
 the evening open past midnight, and someone coming home at a quarter past midnight gets the lamp
 on, for a quarter of an hour.
+
+**Off times that surprise.** Both follow from the rule above, and the validator accepts them:
+
+- an `off_at` in the morning, such as `"09:00"`, keeps the evening open until then, so someone
+  coming home at half past seven, in daylight, gets the lamp switched on;
+- an `off_at` between 12:00 and dusk, such as `"14:00"`, ends the evening before it begins: the
+  lamp is never switched on, and a lamp switched on by hand goes off at that time every day.
+
+**When the clocks change.** `off_at` is the local wall-clock time. On the night the clocks go
+forward, an `off_at` from 02:00 to 02:59 does not exist; Home Assistant then switches the lamp off at
+that time the next night, so it stays on a day longer. On the night they go back, such a time comes
+twice and may act twice, which switches off a lamp that is already off: nothing happens.
 
 **A hand change holds.** Only the three moments act: the dusk moment, an arrival and `off_at`.
 Switched off by hand after dusk, the lamp stays off for the evening, unless someone comes home.

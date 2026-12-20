@@ -34,9 +34,9 @@ of the last days with what is not known. While ``preheat`` is configured the hom
 rooms view has a tile per lamp after the flat at a glance, and the page of the room a lamp names
 has its tile too (concept section 18.4); a file that maps the remote's buttons has, under the
 tiles, what each button does (B7). With ``--automations`` the generator also writes the automations
-of rule B3 and of the remote from it into that directory, which only it writes
-(``write_automations``): the file ``lamps.yaml`` while a lamp is switched off when the home is away
-or a button is mapped, and no file otherwise.
+of rule B3, of the remote and of rule B9 (a lamp with ``dusk``) from it into that directory, which
+only it writes (``write_automations``): the file ``lamps.yaml`` while a lamp is switched off when
+the home is away, a button is mapped or a lamp has ``dusk``, and no file otherwise.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -2892,7 +2892,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--lamps",
         type=Path,
         help="the applied lamps.yaml: adds a tile per lamp and the remote's mapping, and with "
-        "--automations the automations of rule B3 and of the remote (concept section 18)",
+        "--automations the automations of rule B3, of the remote and of rule B9 for each lamp "
+        "with dusk (concept section 18)",
     )
     parser.add_argument(
         "--automations",

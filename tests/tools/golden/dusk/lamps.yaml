@@ -2,12 +2,12 @@
 # without dusk, which gets none. The first is also switched off by B3, the others not.
 version: 1
 lamps:
-  - id: winter_garden_lamp
-    name: Winter garden lamp
-    entity: switch.winter_garden_lamp
+  - id: reading_lamp
+    name: Reading lamp
+    entity: switch.reading_lamp
     dusk:
-      minutes_from_sunset: -15
-      off_at: "23:30"
+      minutes_from_sunset: -30
+      off_at: "22:00"
   - id: living_room_lamp
     name: Living room lamp
     entity: light.living_room_lamp

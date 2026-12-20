@@ -26,10 +26,10 @@ from homeassistant.helpers.sun import get_astral_event_next
 from homeassistant.util import dt as dt_util
 
 from tests.devices.capabilities import devices
-from tests.devices.lamp_rig import GARDEN, LAMPS, OCCUPIED, LampRig, switch
+from tests.devices.lamp_rig import LAMPS, NIGHT, OCCUPIED, LampRig, switch
 
-MINUTES_FROM_SUNSET = -15  # as the owner's: a quarter of an hour before sunset
-DUSK_ID = f"cave_lamp_dusk_{GARDEN}"
+MINUTES_FROM_SUNSET = 10  # invented: ten minutes after sunset
+DUSK_ID = f"cave_lamp_dusk_{NIGHT}"
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def same_evening(dusk: datetime, hours: int) -> datetime:
     return moment
 
 
-def with_dusk(off_at: str, slug: str = GARDEN) -> dict[str, Any]:
+def with_dusk(off_at: str, slug: str = NIGHT) -> dict[str, Any]:
     """The rig's lamps, the one of ``slug`` with ``dusk``."""
     return {
         **LAMPS,
@@ -85,14 +85,14 @@ def with_dusk(off_at: str, slug: str = GARDEN) -> dict[str, Any]:
 async def start(
     lamps: LampRig, off_at: str | datetime, *, presence: bool = True, before: float = 10
 ) -> tuple[LampRig, datetime]:
-    """The home, ``before`` minutes before tomorrow's dusk, with the winter garden's lamp
+    """The home, ``before`` minutes before tomorrow's dusk, with the night light
     switched on at dusk and off at ``off_at``; every lamp off."""
     dusk = tomorrows_dusk(lamps.hass)
     text = clock(off_at) if isinstance(off_at, datetime) else off_at
     rig = await lamps.start(
         presence=presence, lamps=with_dusk(text), at=dusk - timedelta(minutes=before)
     )
-    assert rig.lamp(GARDEN) == "off"
+    assert rig.lamp(NIGHT) == "off"
     return rig, dusk
 
 
@@ -104,23 +104,23 @@ async def until(rig: LampRig, moment: datetime) -> None:
 
 
 def ons(rig: LampRig) -> int:
-    return rig.ons[switch(GARDEN)]
+    return rig.ons[switch(NIGHT)]
 
 
 def offs(rig: LampRig) -> int:
-    return rig.offs[switch(GARDEN)]
+    return rig.offs[switch(NIGHT)]
 
 
 def commands(rig: LampRig) -> int:
-    return rig.plug(GARDEN).set_commands
+    return rig.plug(NIGHT).set_commands
 
 
 async def lamp_on(rig: LampRig) -> None:
-    await rig.settle(lambda: rig.lamp(GARDEN) == "on", "the winter garden's lamp on")
+    await rig.settle(lambda: rig.lamp(NIGHT) == "on", "the night light on")
 
 
 async def lamp_off(rig: LampRig) -> None:
-    await rig.settle(lambda: rig.lamp(GARDEN) == "off", "the winter garden's lamp off")
+    await rig.settle(lambda: rig.lamp(NIGHT) == "off", "the night light off")
 
 
 def trigger_ids(hass: HomeAssistant) -> list[str]:
@@ -133,7 +133,7 @@ def trigger_ids(hass: HomeAssistant) -> list[str]:
 @pytest.mark.parametrize(("device", "variant"), devices("lamps_on_at_dusk"))
 async def test_lamps_on_at_dusk(lamps: LampRig, device: str, variant: str) -> None:
     hass = lamps.hass
-    rig, dusk = await start(lamps, "23:30", presence=variant != "no-presence")
+    rig, dusk = await start(lamps, "22:00", presence=variant != "no-presence")
     if variant == "no-presence":
         # Always occupied: there is no arrival, and dusk acts unless the home is sent away.
         assert rig.state(OCCUPIED) == "on"
@@ -146,29 +146,29 @@ async def test_lamps_on_at_dusk(lamps: LampRig, device: str, variant: str) -> No
         await rig.home_mode("away")  # "Leaving now", with the phones still at home
         assert rig.state(OCCUPIED) == "on"
     elif variant == "unavailable":
-        await rig.wifi(GARDEN, False)
+        await rig.wifi(NIGHT, False)
 
     await until(rig, dusk - timedelta(minutes=1))
-    assert rig.lamp(GARDEN) in ("off", "unavailable")
+    assert rig.lamp(NIGHT) in ("off", "unavailable")
     assert ons(rig) == 0
     await until(rig, dusk + timedelta(minutes=5))
     if variant in ("home", "no-presence"):
         await lamp_on(rig)
         # Once: the evening goes on, and nothing switches it again.
         await rig.advance(3600, step=300)
-        assert rig.lamp(GARDEN) == "on"
+        assert rig.lamp(NIGHT) == "on"
         assert (ons(rig), commands(rig)) == (1, 1)
         assert sum(rig.ons.values()) == 1, "only the lamp with dusk"
         return
 
     await rig.quiet()
     if variant == "unavailable":
-        assert rig.lamp(GARDEN) == "unavailable"
+        assert rig.lamp(NIGHT) == "unavailable"
         # Back later: no edge, so it stays off.
-        await rig.wifi(GARDEN, True)
+        await rig.wifi(NIGHT, True)
         await rig.advance(1800, step=300)
-    assert rig.lamp(GARDEN) == "off"
-    assert not rig.plug(GARDEN).output
+    assert rig.lamp(NIGHT) == "off"
+    assert not rig.plug(NIGHT).output
     assert (ons(rig), commands(rig)) == (0, 0)
 
 
@@ -177,11 +177,11 @@ async def test_lamps_on_at_dusk(lamps: LampRig, device: str, variant: str) -> No
 async def test_lamps_on_when_coming_home(lamps: LampRig, device: str, variant: str) -> None:
     hass = lamps.hass
     if variant == "before-dusk":
-        rig, dusk = await start(lamps, "23:30", before=30)
+        rig, dusk = await start(lamps, "22:00", before=30)
         await rig.nobody_home()
         await rig.someone_home()  # twenty minutes before dusk
         await rig.quiet()
-        assert (rig.lamp(GARDEN), ons(rig)) == ("off", 0)
+        assert (rig.lamp(NIGHT), ons(rig)) == ("off", 0)
         await until(rig, dusk + timedelta(minutes=5))
         await lamp_on(rig)
         assert (ons(rig), commands(rig)) == (1, 1)
@@ -189,7 +189,7 @@ async def test_lamps_on_when_coming_home(lamps: LampRig, device: str, variant: s
 
     off_at: str | datetime
     if variant == "after-dusk":
-        off_at = "23:30"
+        off_at = "22:00"
     elif variant == "after-the-off-time":
         off_at = same_evening(tomorrows_dusk(hass), 2)
     else:  # after midnight, before an off time that is after midnight too
@@ -197,7 +197,7 @@ async def test_lamps_on_when_coming_home(lamps: LampRig, device: str, variant: s
     rig, dusk = await start(lamps, off_at)
     await rig.nobody_home()
     await until(rig, dusk + timedelta(minutes=5))
-    assert (rig.lamp(GARDEN), ons(rig)) == ("off", 0)
+    assert (rig.lamp(NIGHT), ons(rig)) == ("off", 0)
 
     if variant == "after-dusk":
         await rig.advance(1800, step=300)
@@ -210,7 +210,7 @@ async def test_lamps_on_when_coming_home(lamps: LampRig, device: str, variant: s
 
     if variant == "after-the-off-time":
         await rig.advance(1800, step=300)
-        assert rig.lamp(GARDEN) == "off"
+        assert rig.lamp(NIGHT) == "off"
         assert (ons(rig), commands(rig)) == (0, 0)
         return
     await lamp_on(rig)
@@ -234,11 +234,11 @@ async def test_lamps_off_at_the_off_time(lamps: LampRig, device: str, variant: s
         # The evening goes on past midnight: still on at ten past, off at half past.
         off_at = after_midnight(dusk, 0, 30)
         await until(rig, after_midnight(dusk, 0, 10))
-        assert rig.lamp(GARDEN) == "on"
+        assert rig.lamp(NIGHT) == "on"
         assert offs(rig) == 0
 
     await until(rig, off_at - timedelta(minutes=1))
-    assert rig.lamp(GARDEN) == "on"
+    assert rig.lamp(NIGHT) == "on"
     await until(rig, off_at + timedelta(minutes=5))
     await lamp_off(rig)
     assert (ons(rig), offs(rig), commands(rig)) == (1, 1, 2)
@@ -258,21 +258,21 @@ async def test_lamps_dusk_respects_hand_changes(lamps: LampRig, device: str, var
     await lamp_on(rig)
 
     if variant == "off-after-dusk":
-        await rig.press(GARDEN)  # at the plug, by hand
-        assert rig.lamp(GARDEN) == "off"
+        await rig.press(NIGHT)  # at the plug, by hand
+        assert rig.lamp(NIGHT) == "off"
         # It stays off for the rest of the evening, past the off time.
         await until(rig, off_at + timedelta(minutes=30))
-        assert rig.lamp(GARDEN) == "off"
+        assert rig.lamp(NIGHT) == "off"
         assert (ons(rig), offs(rig), commands(rig)) == (1, 0, 1)
         return
 
     await until(rig, off_at + timedelta(minutes=5))
     await lamp_off(rig)
-    await rig.switch_on(GARDEN)  # from the dashboard, after the off time
+    await rig.switch_on(NIGHT)  # from the dashboard, after the off time
     assert ons(rig) == 2
     # It stays on through the night, until the next day's edges.
     await until(rig, after_midnight(dusk, 3, 0))
-    assert rig.lamp(GARDEN) == "on"
+    assert rig.lamp(NIGHT) == "on"
     assert (ons(rig), offs(rig), commands(rig)) == (2, 1, 3)
 
 
@@ -286,8 +286,8 @@ async def test_lamps_dusk_never_acts_later(lamps: LampRig, device: str, variant:
     rig, dusk = await start(lamps, off_at)
     await until(rig, dusk + timedelta(minutes=5))
     await lamp_on(rig)
-    await rig.press(GARDEN)
-    assert rig.lamp(GARDEN) == "off"
+    await rig.press(NIGHT)
+    assert rig.lamp(NIGHT) == "off"
 
     if variant == "automation-reload":
         # What `./cave apply` and the update do after writing the automations.
@@ -311,10 +311,10 @@ async def test_lamps_dusk_never_acts_later(lamps: LampRig, device: str, variant:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         assert rig.state(OCCUPIED) == "on"
-        await rig.restart_plug_entry(GARDEN)
+        await rig.restart_plug_entry(NIGHT)
     await rig.advance(1800, step=300)
 
-    assert rig.lamp(GARDEN) == "off"
+    assert rig.lamp(NIGHT) == "off"
     assert (ons(rig), offs(rig), commands(rig)) == (1, 0, 1)
     # The edges still act: someone leaves and comes back while it is evening.
     await rig.nobody_home()

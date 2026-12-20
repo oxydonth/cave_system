@@ -729,7 +729,7 @@ def test_without_lamps_the_dashboard_has_no_lamp() -> None:
 
 # ------------------------------------------------------------------- rule B9: on at dusk
 DUSK_HOME = GOLDEN / "dusk"
-DUSK = {"minutes_from_sunset": -15, "off_at": "23:30"}
+DUSK = {"minutes_from_sunset": -30, "off_at": "22:00"}
 
 
 def at_dusk(**dusk: Any) -> dict[str, Any]:
@@ -750,15 +750,15 @@ def test_the_dusk_automations_are_the_reviewed_ones() -> None:
 
 
 def test_dusk_is_read_with_its_default() -> None:
-    parsed = lamps.parse(at_dusk(off_at="23:30"), heating())
+    parsed = lamps.parse(at_dusk(off_at="22:00"), heating())
 
-    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=0, off_at="23:30")
+    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=0, off_at="22:00")
     assert lamps.parse(one(), heating()).lamps[0].dusk is None
 
 
 @pytest.mark.parametrize("minutes", [-180, 0, 180])
 def test_the_offset_may_be_three_hours_before_or_after_sunset(minutes: int) -> None:
-    assert problems(at_dusk(minutes_from_sunset=minutes, off_at="23:30")) == []
+    assert problems(at_dusk(minutes_from_sunset=minutes, off_at="22:00")) == []
 
 
 @pytest.mark.parametrize("off_at", ["00:00", "00:30", "11:59", "12:00", "23:59"])
@@ -767,17 +767,17 @@ def test_any_time_of_day_is_an_off_time(off_at: str) -> None:
 
 
 def test_an_off_time_without_quotes_is_read_as_a_time(tmp_path: Path) -> None:
-    """YAML 1.1 reads 23:30 as a number of minutes in base 60; the file's reader keeps it a text,
+    """YAML 1.1 reads 22:00 as a number of minutes in base 60; the file's reader keeps it a text,
     as heating.yaml's does."""
     path = written(
         tmp_path,
         "version: 1\nlamps:\n  - id: desk\n    name: Desk lamp\n    entity: switch.desk_lamp\n"
-        "    dusk:\n      minutes_from_sunset: -15\n      off_at: 23:30\n",
+        "    dusk:\n      minutes_from_sunset: -30\n      off_at: 22:00\n",
     )
 
     parsed = lamps.load(path, heating())
 
-    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=-15, off_at="23:30")
+    assert parsed.lamps[0].dusk == lamps.Dusk(minutes=-30, off_at="22:00")
 
 
 DUSK_FIELD = 'Lamp "desk" (lamps[0]), field "dusk'
@@ -787,9 +787,9 @@ DUSK_FIELD = 'Lamp "desk" (lamps[0]), field "dusk'
     ("data", "expected"),
     [
         pytest.param(
-            one(dusk="23:30"),
+            one(dusk="22:00"),
             f'{DUSK_FIELD}": must be a mapping with off_at and, optionally, minutes_from_sunset, '
-            'but is "23:30".',
+            'but is "22:00".',
             id="dusk that is no mapping",
         ),
         pytest.param(
@@ -799,61 +799,61 @@ DUSK_FIELD = 'Lamp "desk" (lamps[0]), field "dusk'
             id="dusk that is true",
         ),
         pytest.param(
-            at_dusk(off_at="23:30", on_at="17:00"),
+            at_dusk(off_at="22:00", on_at="17:00"),
             f'{DUSK_FIELD}.on_at": is not a known field; the known fields are: '
             "minutes_from_sunset, off_at.",
             id="unknown key of dusk",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset=-15),
-            f'{DUSK_FIELD}.off_at": is required: the time the lamp goes off, such as "23:30" '
+            at_dusk(minutes_from_sunset=-30),
+            f'{DUSK_FIELD}.off_at": is required: the time the lamp goes off, such as "22:00" '
             "(before 12:00 is after midnight).",
             id="no off time",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset=181, off_at="23:30"),
+            at_dusk(minutes_from_sunset=181, off_at="22:00"),
             f'{DUSK_FIELD}.minutes_from_sunset": must be from -180 to 180 (three hours before '
             "or after sunset), but is 181.",
             id="more than three hours after sunset",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset=-181, off_at="23:30"),
+            at_dusk(minutes_from_sunset=-181, off_at="22:00"),
             f'{DUSK_FIELD}.minutes_from_sunset": must be from -180 to 180 (three hours before '
             "or after sunset), but is -181.",
             id="more than three hours before sunset",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset="-15", off_at="23:30"),
+            at_dusk(minutes_from_sunset="-30", off_at="22:00"),
             f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
-            'negative before it and positive after it, such as -15, but is "-15".',
+            'negative before it and positive after it, such as -30, but is "-30".',
             id="offset that is a text",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset=True, off_at="23:30"),
+            at_dusk(minutes_from_sunset=True, off_at="22:00"),
             f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
-            "negative before it and positive after it, such as -15, but is True.",
+            "negative before it and positive after it, such as -30, but is True.",
             id="offset that is true",
         ),
         pytest.param(
-            at_dusk(minutes_from_sunset=-15.5, off_at="23:30"),
+            at_dusk(minutes_from_sunset=-30.5, off_at="22:00"),
             f'{DUSK_FIELD}.minutes_from_sunset": must be a whole number of minutes from sunset, '
-            "negative before it and positive after it, such as -15, but is -15.5.",
+            "negative before it and positive after it, such as -30, but is -30.5.",
             id="offset with a fraction",
         ),
         *(
             pytest.param(
                 at_dusk(off_at=value),
                 f'{DUSK_FIELD}.off_at": must be a time of day as HH:MM, from "00:00" to "23:59", '
-                f'such as "23:30", but is {shown}.',
+                f'such as "22:00", but is {shown}.',
                 id=f"off time {name}",
             )
             for value, shown, name in [
                 ("24:00", '"24:00"', "past the day"),
                 ("23:60", '"23:60"', "with minute 60"),
                 ("7:30", '"7:30"', "without its leading zero"),
-                ("23:30:00", '"23:30:00"', "with seconds"),
-                ("23:30\n", "'23:30\\n'", "with a trailing newline"),
-                (1410, "1410", "that is a number"),
+                ("22:00:00", '"22:00:00"', "with seconds"),
+                ("22:00\n", "'22:00\\n'", "with a trailing newline"),
+                (1320, "1320", "that is a number"),
             ]
         ),
     ],
@@ -896,9 +896,9 @@ def test_a_lamp_with_dusk_has_its_three_edges_and_a_stable_id() -> None:
     automation = dusk_of(at_dusk(**DUSK))
 
     assert (automation["id"], automation["mode"]) == ("cave_lamp_dusk_desk", "queued")
-    assert automation["alias"] == ("Cave: Desk lamp on at dusk while someone is home, off at 23:30")
+    assert automation["alias"] == ("Cave: Desk lamp on at dusk while someone is home, off at 22:00")
     assert automation["triggers"] == [
-        {"trigger": "sun", "id": "dusk", "event": "sunset", "offset": "-00:15:00"},
+        {"trigger": "sun", "id": "dusk", "event": "sunset", "offset": "-00:30:00"},
         {
             "trigger": "state",
             "id": "arrival",
@@ -906,16 +906,16 @@ def test_a_lamp_with_dusk_has_its_three_edges_and_a_stable_id() -> None:
             "from": "off",
             "to": "on",
         },
-        {"trigger": "time", "id": "off_at", "at": "23:30:00"},
+        {"trigger": "time", "id": "off_at", "at": "22:00:00"},
     ]
 
 
 @pytest.mark.parametrize(
     ("minutes", "offset"),
-    [(-15, "-00:15:00"), (0, "00:00:00"), (90, "01:30:00"), (-180, "-03:00:00")],
+    [(-30, "-00:30:00"), (0, "00:00:00"), (90, "01:30:00"), (-180, "-03:00:00")],
 )
 def test_the_offset_is_given_to_home_assistant_as_a_time(minutes: int, offset: str) -> None:
-    automation = dusk_of(at_dusk(minutes_from_sunset=minutes, off_at="23:30"))
+    automation = dusk_of(at_dusk(minutes_from_sunset=minutes, off_at="22:00"))
 
     assert automation["triggers"][0]["offset"] == offset
     assert evening(automation)["conditions"][0]["after_offset"] == offset
@@ -923,11 +923,11 @@ def test_the_offset_is_given_to_home_assistant_as_a_time(minutes: int, offset: s
 
 def test_an_off_time_the_same_evening_needs_both_after_dusk_and_before_it() -> None:
     assert evening(dusk_of(at_dusk(**DUSK))) == {
-        "alias": "Between 15 minutes before sunset and 23:30",
+        "alias": "Between 30 minutes before sunset and 22:00",
         "condition": "and",
         "conditions": [
-            {"condition": "sun", "after": "sunset", "after_offset": "-00:15:00"},
-            {"condition": "time", "before": "23:30:00"},
+            {"condition": "sun", "after": "sunset", "after_offset": "-00:30:00"},
+            {"condition": "time", "before": "22:00:00"},
         ],
     }
 
@@ -985,7 +985,7 @@ def test_at_the_off_time_the_lamp_goes_off_by_its_own_domain_if_it_is_on() -> No
     switch_off = dusk_of(one(entity="light.desk", dusk=DUSK))["actions"][0]["choose"][0]
 
     assert switch_off == {
-        "alias": "At 23:30: off if it is on",
+        "alias": "At 22:00: off if it is on",
         "conditions": [{"condition": "trigger", "id": "off_at"}],
         "sequence": [
             {

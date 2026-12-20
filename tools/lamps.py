@@ -26,8 +26,8 @@ The file, version 1::
         room: living_room              # optional: a room of `rooms` in heating.yaml
         off_when_away: true            # optional, default true (rule B3)
         dusk:                          # optional (rule B9): on at dusk while someone is home
-          minutes_from_sunset: -15     # optional, default 0: -15 is 15 minutes before sunset
-          off_at: "23:30"              # the time it goes off; before 12:00 is after midnight
+          minutes_from_sunset: -30     # optional, default 0: -30 is 30 minutes before sunset
+          off_at: "22:00"              # the time it goes off; before 12:00 is after midnight
     remote:                            # optional (rule B4): what the remote's buttons do
       - event: event.sbbt_104cus_53b4_button_1  # a button's event entity
         press: press                   # the kind of press
@@ -47,7 +47,7 @@ triggered by Home Assistant's ``event.received`` for that button's event entity 
 press, it toggles the lamp, in the mode ``queued``, with a stable ``id`` made from the kind and
 the button (``remote_automations()``). The validator refuses every other action.
 
-Rule B9 (the owner's decision of 20 December 2026) becomes one automation per lamp with ``dusk``,
+Rule B9 (decided on 20 December 2026) becomes one automation per lamp with ``dusk``,
 after the remote's (``dusk_automations()``): Home Assistant's own ``sun`` trigger switches the
 lamp on at sunset plus ``minutes_from_sunset`` while someone is home, the occupancy sensor's change
 from ``off`` to ``on`` does the same between that moment and ``off_at``, and the ``time`` trigger
@@ -116,12 +116,12 @@ Home Assistant, it is changed in that file and ``./cave apply``."""
 OFF_WHEN_AWAY_ID: Final = "cave_lamps_off_when_away"
 BACK_WHILE_AWAY_ID: Final = "cave_lamps_off_when_back_while_away"
 REMOTE_ID_PREFIX: Final = "cave_remote_"
+"""A mapping's automation has the id ``cave_remote_<press>_<object id of the event entity>``: no
+kind of press followed by ``_`` begins another, so two mappings never share an id."""
 DUSK_ID_PREFIX: Final = "cave_lamp_dusk_"
 """A lamp's dusk automation has the id ``cave_lamp_dusk_<lamp id>``: lamp ids are unique."""
 HOME_MODES_HOME: Final = ("auto", "off")
 """The home modes in which the dusk rule takes the home as not sent away (rule B9)."""
-"""A mapping's automation has the id ``cave_remote_<press>_<object id of the event entity>``: no
-kind of press followed by ``_`` begins another, so two mappings never share an id."""
 REPORT_SECONDS: Final = 5
 """How long a toggle waits for the plug to report its new state, so that a press queued behind
 it toggles from that state and not from the one before."""
@@ -338,7 +338,7 @@ class Dusk:
 
     @property
     def words(self) -> str:
-        """The dusk moment in words: "15 minutes before sunset", "sunset"."""
+        """The dusk moment in words: "30 minutes before sunset", "sunset"."""
         if self.minutes == 0:
             return "sunset"
         count = abs(self.minutes)
@@ -576,7 +576,7 @@ def _dusk(problems: _Problems, where: str, raw: object) -> Dusk | None:
             where,
             "dusk.minutes_from_sunset",
             "must be a whole number of minutes from sunset, negative before it and positive "
-            f"after it, such as -15, but is {_describe(minutes)}",
+            f"after it, such as -30, but is {_describe(minutes)}",
         )
     elif not -DUSK_MINUTES <= minutes <= DUSK_MINUTES:
         problems.add(
@@ -590,14 +590,14 @@ def _dusk(problems: _Problems, where: str, raw: object) -> Dusk | None:
         problems.add(
             where,
             "dusk.off_at",
-            'is required: the time the lamp goes off, such as "23:30" (before 12:00 is after '
+            'is required: the time the lamp goes off, such as "22:00" (before 12:00 is after '
             "midnight)",
         )
     elif not isinstance(off_at, str) or not CLOCK_TIME.fullmatch(off_at):
         problems.add(
             where,
             "dusk.off_at",
-            'must be a time of day as HH:MM, from "00:00" to "23:59", such as "23:30", but is '
+            'must be a time of day as HH:MM, from "00:00" to "23:59", such as "22:00", but is '
             f"{_describe(off_at)}",
         )
     if len(problems.errors) > count:

@@ -27,15 +27,15 @@
     - warmup
     to: holiday
   actions:
-  - alias: 'Winter garden lamp: off if it is on, not while its plug is unavailable'
+  - alias: 'Reading lamp: off if it is on, not while its plug is unavailable'
     if:
     - condition: state
-      entity_id: switch.winter_garden_lamp
+      entity_id: switch.reading_lamp
       state: 'on'
     then:
     - action: switch.turn_off
       target:
-        entity_id: switch.winter_garden_lamp
+        entity_id: switch.reading_lamp
       continue_on_error: true
 - id: cave_lamps_off_when_back_while_away
   alias: 'Cave: a lamp that comes back on while the home is away goes off'
@@ -43,8 +43,8 @@
   mode: queued
   triggers:
   - trigger: state
-    id: winter_garden_lamp
-    entity_id: switch.winter_garden_lamp
+    id: reading_lamp
+    entity_id: switch.reading_lamp
     from: unavailable
     to: 'on'
   conditions:
@@ -61,24 +61,24 @@
       state: holiday
   actions:
   - choose:
-    - alias: Winter garden lamp
+    - alias: Reading lamp
       conditions:
       - condition: trigger
-        id: winter_garden_lamp
+        id: reading_lamp
       sequence:
       - action: switch.turn_off
         target:
-          entity_id: switch.winter_garden_lamp
+          entity_id: switch.reading_lamp
         continue_on_error: true
-- id: cave_lamp_dusk_winter_garden_lamp
-  alias: 'Cave: Winter garden lamp on at dusk while someone is home, off at 23:30'
-  description: 'B9: on from 15 minutes before sunset while someone is home, off at 23:30. Made from cave/lamps.yaml.'
+- id: cave_lamp_dusk_reading_lamp
+  alias: 'Cave: Reading lamp on at dusk while someone is home, off at 22:00'
+  description: 'B9: on from 30 minutes before sunset while someone is home, off at 22:00. Made from cave/lamps.yaml.'
   mode: queued
   triggers:
   - trigger: sun
     id: dusk
     event: sunset
-    offset: -00:15:00
+    offset: -00:30:00
   - trigger: state
     id: arrival
     entity_id: binary_sensor.cave_home_occupied
@@ -86,22 +86,22 @@
     to: 'on'
   - trigger: time
     id: off_at
-    at: '23:30:00'
+    at: '22:00:00'
   actions:
   - choose:
-    - alias: 'At 23:30: off if it is on'
+    - alias: 'At 22:00: off if it is on'
       conditions:
       - condition: trigger
         id: off_at
       sequence:
       - if:
         - condition: state
-          entity_id: switch.winter_garden_lamp
+          entity_id: switch.reading_lamp
           state: 'on'
         then:
         - action: switch.turn_off
           target:
-            entity_id: switch.winter_garden_lamp
+            entity_id: switch.reading_lamp
     - alias: 'At dusk or an arrival: on if someone is home in the evening'
       conditions:
       - condition: trigger
@@ -125,24 +125,24 @@
         - 'off'
         - planned
         - warmup
-      - alias: Between 15 minutes before sunset and 23:30
+      - alias: Between 30 minutes before sunset and 22:00
         condition: and
         conditions:
         - condition: sun
           after: sunset
-          after_offset: -00:15:00
+          after_offset: -00:30:00
         - condition: time
-          before: '23:30:00'
-      - alias: 'Winter garden lamp: off, and its plug available'
+          before: '22:00:00'
+      - alias: 'Reading lamp: off, and its plug available'
         condition: state
-        entity_id: switch.winter_garden_lamp
+        entity_id: switch.reading_lamp
         state: 'off'
       sequence:
       - action: switch.turn_on
         target:
-          entity_id: switch.winter_garden_lamp
+          entity_id: switch.reading_lamp
       - alias: Until the plug reports it on
-        wait_template: '{{ not is_state(''switch.winter_garden_lamp'', ''off'') }}'
+        wait_template: '{{ not is_state(''switch.reading_lamp'', ''off'') }}'
         timeout:
           seconds: 5
         continue_on_timeout: true
