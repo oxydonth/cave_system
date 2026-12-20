@@ -125,7 +125,7 @@ async def test_plug_entities(hass: HomeAssistant, simulated_home: Any, device: s
     assert number(hass, POWER) == 0.0
     assert number(hass, ENERGY) == 0.0
     # The real plug's meter counts the returned energy as well, which a lamp never gives back;
-    # the consumed energy is a copy of it that the integration disables by default.
+    # the consumed energy, the counter less the returned energy, is disabled by default.
     assert state(hass, f"sensor.{LIVING}_energy_returned") == "0.0"
     assert entities[f"sensor.{LIVING}_energy_consumed"].disabled_by is not None
 
