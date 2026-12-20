@@ -203,6 +203,47 @@ accepted:
     date: 2026-12-16
     review: 2027-03-16
   - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-111182
+      - CVE-2026-111186
+      - CVE-2026-120506
+    reason: >-
+      orjson 3.13.0 in the image's site-packages, matched by its name (no fixed release): keys of
+      colliding hashes mixed up by loads(), and heap overflows of the compact serializer when a
+      list of strings and numbers or nested arrays are written. The same flaws as pip-audit's
+      orjson entry above. The image's orjson is installed but never loaded: meteorjson-orjson's
+      startup file puts a finder first on sys.meta_path that answers every `import orjson`, and
+      `orjson.orjson`, with meteorjson 3.13.0, Trail of Bits' fork, whose release fixes the key
+      collisions and checks the output's capacity before each write (its CHANGELOG; array_close
+      reserves before it writes). Checked in the image on 20 December 2026: Home Assistant starts
+      as `python3 -P -m homeassistant`, which processes the startup file, and `import orjson`
+      there gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
+    date: 2026-12-20
+    review: 2027-03-20
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - CVE-2026-124747
+      - CVE-2026-38753
+      - CVE-2026-38754
+      - CVE-2026-38755
+    reason: >-
+      BusyBox, Alpine's busybox, busybox-binsh and ssl_client 1.37.0-r31 (fixed in 1.37.0-r33 to
+      r35, which Alpine 3.24 has on 20 December 2026): wget's resume of an FTP download, a
+      use-after-free in awk's sub() when the program's own regex argument changes the
+      replacement, and two
+      memory errors of the ash shell, one in field splitting when an internal escape byte ends a
+      region and one in running commands, each from a crafted script. The image's /bin/sh is
+      BusyBox's ash; Home Assistant's service and finish scripts are bash (bashio), the health
+      check of compose.yaml is a fixed command (curl and grep), and the configuration has neither
+      shell_command nor command_line. No Python code of Home Assistant 2026.12.2 or of a package
+      in its image runs wget or awk (searched in the image on 20 December 2026), nothing fetches
+      over FTP, and no script takes its text from outside. Home Assistant 2026.12.3 (19 December
+      2026) still has 1.37.0-r31. Removed once Home Assistant's image brings a fixed BusyBox.
+    date: 2026-12-20
+    review: 2027-03-20
+  - scanner: grype
     where: eclipse-mosquitto
     ids:
       - CVE-2026-107493
@@ -225,6 +266,24 @@ accepted:
       newer image, which Dependabot proposes; not analysed one by one.
     date: 2026-12-11
     review: 2027-03-11
+  - scanner: grype
+    where: eclipse-mosquitto
+    ids:
+      - CVE-2026-124747
+      - CVE-2026-38753
+      - CVE-2026-38754
+      - CVE-2026-38755
+    reason: >-
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
+      of an FTP download, awk's sub() with a program whose regex argument changes the
+      replacement, and two memory errors of the ash shell from a crafted script. The image runs
+      ash twice, for its entry point (/docker-entrypoint.sh, a chown and exec) and for the health
+      check of compose.yaml (mosquitto_sub with the login of .env); neither fetches anything or
+      runs awk, and neither takes its text from outside. The broker itself is not BusyBox.
+      2.0.23 is the newest 2.0 image (17 November 2026, the digest pinned); removed with a newer
+      image, which Dependabot proposes.
+    date: 2026-12-20
+    review: 2027-03-20
   - scanner: grype
     where: ghcr.io/koenkk/zigbee2mqtt
     ids:
@@ -262,6 +321,24 @@ accepted:
     date: 2026-12-11
     review: 2027-03-11
   - scanner: grype
+    where: ghcr.io/koenkk/zigbee2mqtt
+    ids:
+      - CVE-2026-124747
+      - CVE-2026-38753
+      - CVE-2026-38754
+      - CVE-2026-38755
+    reason: >-
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
+      of an FTP download, awk's sub() with a program whose regex argument changes the
+      replacement, and two memory errors of the ash shell from a crafted script. The image runs
+      ash for its entry point (docker-entrypoint.sh, an echo and exec) and for the health check
+      of compose.yaml, whose wget asks the frontend over HTTP on 127.0.0.1, never FTP; nothing
+      runs awk, no script takes its text from outside, and the service runs only with the
+      profile zigbee. 2.14.4, the newest release (1 December 2026), still has 1.37.0-r31.
+      Removed with a newer image.
+    date: 2026-12-20
+    review: 2027-03-20
+  - scanner: grype
     where: wmbusmeters/wmbusmeters
     ids:
       - CVE-2026-107493
@@ -291,6 +368,28 @@ accepted:
       image, which Dependabot proposes; not analysed one by one.
     date: 2026-12-11
     review: 2027-03-11
+  - scanner: grype
+    where: wmbusmeters/wmbusmeters
+    ids:
+      - CVE-2026-124747
+      - CVE-2026-38753
+      - CVE-2026-38754
+      - CVE-2026-38755
+    reason: >-
+      BusyBox 1.37.0-r31 of the image's Alpine base (fixed in 1.37.0-r33 to r35): wget's resume
+      of an FTP download, awk's sub() with a program whose regex argument changes the
+      replacement, and two memory errors of the ash shell, one in field splitting when an
+      internal escape byte ends a region and one in running commands, each from a crafted
+      script. Ash runs the service's entry point (wmbusmeters/entrypoint.sh and receiver.sh) and
+      the shell= lines that ./cave apply writes (ops/cave_ops/radio.py), all fixed scripts of
+      this repository; nothing runs wget or awk. What the radio brings reaches ash only as the
+      value of a variable expanded inside double quotes ($METER_JSON and $METER_ID in the shell=
+      lines, $line in the entry point's reader), which ash neither splits into fields nor runs
+      as script; a serial goes onto a command line only once it is eight digits. release-3.1.1 is
+      the newest release (the newer `latest` is no release); removed with a newer image, which
+      Dependabot proposes.
+    date: 2026-12-20
+    review: 2027-03-20
   - scanner: grype
     where: cave-sim
     ids:
@@ -355,6 +454,36 @@ accepted:
       the newer base image, which Dependabot proposes.
     date: 2026-12-16
     review: 2027-03-16
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-151128
+      - CVE-2026-151129
+    reason: >-
+      Perl's Module::Load before 0.40, matched on Debian's perl-base 5.40.1-6+deb13u1 of the
+      simulator's base image, which Debian has not fixed yet: code injection through the names
+      given to load_remote and autoload_remote, and files outside @INC loaded through module names
+      with repeated leading separators. perl-base does not contain Module::Load (no Module/Load.pm
+      in the image, checked on 20 December 2026); Perl is there for Debian's package scripts, the
+      simulator is Python and runs no Perl, and it never runs in a home. The newest
+      python:3.14-slim-trixie has the same perl-base. Removed with a fixed perl in a newer base
+      image, which Dependabot proposes.
+    date: 2026-12-20
+    review: 2027-03-20
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-154739
+      - CVE-2026-154740
+    reason: >-
+      SQLite through 3.55.0 built with FTS5, matched on Debian's libsqlite3-0 3.46.1-7+deb13u2
+      of the simulator's base image; Debian does not fix them ("wont-fix"). Both are heap
+      overflows of FTS5 full-text tables, reached by a crafted database file or by SQL that
+      someone else chooses. No code of the simulator or of a package in its environment imports
+      sqlite3 (searched in the image on 20 December 2026), so the library is never loaded; the
+      simulator never runs in a home.
+    date: 2026-12-20
+    review: 2027-03-20
   - scanner: codeql
     where: ops/cave_ops/commands/init.py
     ids:
