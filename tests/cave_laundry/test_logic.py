@@ -150,6 +150,9 @@ def test_a_pause_shorter_than_stop_after_ends_no_run() -> None:
     rig.at(T0 + 29 * MIN)
     assert rig.state == "running"
     rig.power(T0 + 29 * MIN + 59, 250.0)
+    # Woken at the moment stop_after is reached (another machine's timer, for one): still running.
+    rig.logic.tick(T0 + 30 * MIN)
+    assert rig.state == "running"
     rig.power(T0 + 50 * MIN, 0.8)
     rig.at(T0 + 59 * MIN)
     assert rig.notifications() == []
@@ -283,11 +286,11 @@ def test_a_plug_switched_off_during_a_run_ends_it_as_stopped() -> None:
 
 def test_an_energy_counter_that_goes_down_gives_an_unknown_energy() -> None:
     rig = Rig()
-    rig.energy(T0 - MIN, 100.0)
+    rig.energy(T0 - MIN, 0.5)
     rig.power(T0, 200.0)
-    rig.energy(T0 + 10 * MIN, 100.3)
+    rig.energy(T0 + 10 * MIN, 0.8)
     rig.energy(T0 + 20 * MIN, 0.1)  # reset, or paired again
-    rig.energy(T0 + 30 * MIN, 0.4)
+    rig.energy(T0 + 30 * MIN, 1.2)  # above the start again: 0.7 kWh would look plausible
     rig.power(T0 + 40 * MIN, 0.5)
     rig.at(T0 + 50 * MIN)
     assert rig.logic.run.energy is None
@@ -449,6 +452,8 @@ def test_an_idle_machine_with_an_unknown_power_shows_unknown() -> None:
 def test_a_power_above_the_limit_for_two_refreshes_raises_the_problem_and_nothing_else() -> None:
     rig = Rig(replace(machine(), max_power=2300.0))
     rig.power(T0, 2450.0)
+    rig.logic.tick(T0 + REFRESH + 1)  # woken by something else after one refresh: not yet
+    assert not rig.logic.problem
     rig.at(T0 + 2 * REFRESH - 1)
     assert not rig.logic.problem
     rig.at(T0 + 2 * REFRESH)

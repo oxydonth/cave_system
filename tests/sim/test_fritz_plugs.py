@@ -108,6 +108,7 @@ async def test_the_power_is_held_for_a_refresh_and_the_energy_counts_the_cycle(
     fritz.box.start_cycle(plug, WASHING_MACHINE)
     fritz.clock.advance(119)
     assert (await fritz.devices())[WASHER].power == 800, "still the last refresh's reading"
+    assert await fritz.run(fritz.client.get_switch_power, WASHER) == 800
     fritz.clock.advance(1)
     assert (await fritz.devices())[WASHER].power == 2_000_000, "heating, read at the refresh"
     assert await fritz.run(fritz.client.get_switch_power, WASHER) == 2_000_000
