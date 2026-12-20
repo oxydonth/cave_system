@@ -46,7 +46,7 @@ def an_installed_server_before_the_logins(tmp_path, *, alert="https://ntfy.inval
     passwd.write_text(password_line("home", "old-home-password"))
     passwd.chmod(0o600)
     paths = Paths(root=tmp_path, data=data)
-    paths.mqtt_stamp.write_text(logins.legacy_stamp(load_env(env_file)) + "\n")
+    paths.mqtt_stamp.write_text("stamp-of-the-one-login-of-the-release-before\n")
     return paths
 
 

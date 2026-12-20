@@ -26,7 +26,7 @@ from ..envfile import (
     write_private,
 )
 from ..errors import CaveError
-from ..logins import legacy_stamp, resolve, write_stamp
+from ..logins import resolve, write_stamp
 from ..paths import Paths, default_data_dir
 from ..records import note_stopped
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
@@ -138,7 +138,7 @@ def _ensure_broker_logins(ctx: Context, report: _Report, paths: Paths) -> None:
     passwd = paths.mosquitto_passwd
     existed = passwd.exists()
     logins = resolve(ctx.env)
-    _, changed = logins_module.broker_file(paths, logins, legacy_stamp(ctx.env))
+    _, changed = logins_module.broker_file(paths, logins)
     if changed:
         if existed:
             report.updated(passwd, "now holds every login of .env")

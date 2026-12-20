@@ -77,15 +77,10 @@ def resolve(env: Mapping[str, str], extra: tuple[Login, ...] = ()) -> list[tuple
 
 
 def stamp_of(logins: list[tuple[str, str]]) -> str:
-    """The stamp for a set of logins: a hash of every name and password, in a fixed order."""
+    """The stamp for a set of logins: a key derived from every name and password, in a fixed
+    order. It only has to change when a login does; it is never the password."""
     text = "\n".join(f"{user}\0{password}" for user, password in sorted(logins))
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def legacy_stamp(env: Mapping[str, str]) -> str:
-    """What releases before the per-client logins wrote: the one login's hash."""
-    user, password = env.get("CAVE_MQTT_USER") or DEFAULT_USER, env.get("CAVE_MQTT_PASSWORD", "")
-    return hashlib.sha256(f"{user}\0{password}".encode()).hexdigest()
+    return hashlib.pbkdf2_hmac("sha256", text.encode(), b"cave-mqtt-credentials", 10_000).hex()
 
 
 def replace_file(path: Path, text: str, mode: int, *, keep_owner: bool = False) -> None:
@@ -131,7 +126,7 @@ def complete_env(paths: Paths, env: dict[str, str]) -> list[str]:
     return needed
 
 
-def broker_file(paths: Paths, logins: list[tuple[str, str]], legacy: str) -> tuple[bool, bool]:
+def broker_file(paths: Paths, logins: list[tuple[str, str]]) -> tuple[bool, bool]:
     """Make the password file accept every login. Returns ``(existed, changed)``.
 
     Reads the file where it can: every login that it accepts keeps its line, a missing one gets
@@ -162,7 +157,7 @@ def broker_file(paths: Paths, logins: list[tuple[str, str]], legacy: str) -> tup
     try:
         replace_file(passwd, content, 0o600, keep_owner=True)
     except PermissionError as error:
-        raise _cannot_write(paths, legacy, error) from error
+        raise _cannot_write(paths, error) from error
     return existed, True
 
 
@@ -184,13 +179,12 @@ def write_stamp(paths: Paths, logins: list[tuple[str, str]]) -> bool:
     return True
 
 
-def _cannot_write(paths: Paths, legacy: str, error: OSError) -> CaveError:
+def _cannot_write(paths: Paths, error: OSError) -> CaveError:
     passwd = paths.mosquitto_passwd
-    first = _stamp(paths) == legacy
     return CaveError(
         f"the broker's password file {passwd} does not hold every login of .env, and cannot be "
         f"replaced: {error.strerror}. The broker's container owns it. "
-        + ("`sudo ./cave update` writes it as root; or " if first else "")
+        "`sudo ./cave update` writes it as root; or "
         + f'run `sudo chown -R "$(id -un)": {passwd.parent}`, then `./cave init` and `./cave up`.'
     )
 
@@ -204,7 +198,7 @@ def write_passwords(
     login as ``extra``.
     """
     logins = resolve(env, extra)
-    result = broker_file(paths, logins, legacy_stamp(env))
+    result = broker_file(paths, logins)
     write_stamp(paths, logins)
     return result
 
