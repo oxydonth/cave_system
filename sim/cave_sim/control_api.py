@@ -226,6 +226,7 @@ def create_app(home: SimulatedHome) -> web.Application:
             "locked_command",
             "down",
             "down_reply",
+            "power_refresh",
         }
         if unknown:
             raise BadRequest(f"unknown fields {sorted(unknown)}")
@@ -238,6 +239,7 @@ def create_app(home: SimulatedHome) -> web.Application:
             locked_command=_field(data, "locked_command", str, required=False),
             down=_optional_flag(data, "down"),
             down_reply=_field(data, "down_reply", str, required=False),
+            power_refresh=_optional_number(data, "power_refresh"),
         )
         return _json(home.state()["fritzbox"])
 
@@ -315,6 +317,61 @@ def create_app(home: SimulatedHome) -> web.Application:
             raise BadRequest("field 'password' has the wrong type")
         home.set_shelly_password(password)
         return garage_response()
+
+    # --- the laundry's FRITZ! plugs (work package 55) ----------------------------------------
+
+    def fritz_plug_response(device_id: str) -> web.Response:
+        home.fritz_plug(device_id)
+        return _json(home.fritz_plugs_state()[device_id])
+
+    @routes.get("/api/fritz-plugs")
+    async def fritz_plugs(_request: web.Request) -> web.Response:
+        return _json(home.fritz_plugs_state())
+
+    @routes.post("/api/fritz-plugs/{device_id}/cycle")
+    async def fritz_plug_cycle(request: web.Request) -> web.Response:
+        device_id = request.match_info["device_id"]
+        home.fritz_plug(device_id)
+        data = await _body(request)
+        unknown = set(data) - {"cycle", "steps"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        home.start_cycle(
+            device_id,
+            name=_field(data, "cycle", str, required=False),
+            steps=_field(data, "steps", list, required=False),
+        )
+        return fritz_plug_response(device_id)
+
+    @routes.post("/api/fritz-plugs/{device_id}/switch")
+    async def fritz_plug_switch(request: web.Request) -> web.Response:
+        device_id = request.match_info["device_id"]
+        home.fritz_plug(device_id)
+        home.switch_fritz_plug(device_id, _flag(await _body(request), "on"))
+        return fritz_plug_response(device_id)
+
+    @routes.post("/api/fritz-plugs/{device_id}/availability")
+    async def fritz_plug_availability(request: web.Request) -> web.Response:
+        device_id = request.match_info["device_id"]
+        home.fritz_plug(device_id)
+        home.set_online(device_id, _flag(await _body(request), "available"))
+        return fritz_plug_response(device_id)
+
+    @routes.post("/api/fritz-plugs/{device_id}/settings")
+    async def fritz_plug_settings(request: web.Request) -> web.Response:
+        device_id = request.match_info["device_id"]
+        home.fritz_plug(device_id)
+        data = await _body(request)
+        unknown = set(data) - {"lock", "device_lock", "reset_energy"}
+        if unknown:
+            raise BadRequest(f"unknown fields {sorted(unknown)}")
+        home.configure_fritz_plug(
+            device_id,
+            lock=_optional_flag(data, "lock"),
+            device_lock=_optional_flag(data, "device_lock"),
+            reset_energy=bool(_optional_flag(data, "reset_energy")),
+        )
+        return fritz_plug_response(device_id)
 
     # --- the lamps' plugs (work package 64) -------------------------------------------------
 

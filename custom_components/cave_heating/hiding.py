@@ -1,15 +1,16 @@
 """Hide the device entities a cave integration stands in for (work package 46).
 
-A cave integration puts an entity of its own in place of a device's entity: a room's thermostat
-in place of its radiator thermostats, a cooled room in place of the unit, the garage door in
-place of the relay that moves it. Home Assistant's own dashboards, the Climate page and the area
-views among them, would then show both, the device's one under "Other devices" with a state of
-its own. Touching the device's entity there is also wrong: the integration reads it as a change
-by hand, or, for the door's relay, it bypasses the door's rules. So the integration hides the
-device's entity in Home Assistant's entity registry, with ``hidden_by`` "integration", as Home
-Assistant's own helpers do for what they wrap (``switch_as_x``, ``group``). A hidden entity keeps
-working: services reach it, and a card that names it shows it. It only leaves the dashboards
-that Home Assistant generates.
+A cave integration puts an entity of its own in place of a device's entity: a room's thermostat in
+place of its radiator thermostats, a cooled room in place of the unit, the garage door in place of
+the relay that moves it, a washing machine or a dryer in place of its plug's switch, which must
+never be switched while the machine runs (concept section 17.3, L1). Home Assistant's own
+dashboards, the Climate page and the area views among them, would then show both, the device's one
+under "Other devices" with a state of its own. Touching the device's entity there is also wrong:
+the integration reads it as a change by hand, or, for the door's relay, it bypasses the door's
+rules. So the integration hides the device's entity in Home Assistant's entity registry, with
+``hidden_by`` "integration", as Home Assistant's own helpers do for what they wrap
+(``switch_as_x``, ``group``). A hidden entity keeps working: services reach it, and a card that
+names it shows it. It only leaves the dashboards that Home Assistant generates.
 
 The rules:
 
@@ -34,8 +35,8 @@ The rules:
 * A file of records that cannot be read is logged, reported (``stored.py``) and taken as no
   records: it never keeps the integration from setting up.
 
-The same file is in ``cave_heating``, ``cave_cooling`` and ``cave_garage``; a test holds the
-copies identical. Each copy keeps its own records, under its own domain.
+The same file is in ``cave_heating``, ``cave_cooling``, ``cave_garage`` and ``cave_laundry``; a
+test holds the copies identical. Each copy keeps its own records, under its own domain.
 """
 
 from __future__ import annotations
