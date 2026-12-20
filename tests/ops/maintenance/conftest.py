@@ -41,10 +41,13 @@ from typing import Any
 
 import pytest
 
+from cave_ops import logins
 from cave_ops.context import Context
 from cave_ops.envfile import load_env
 from cave_ops.paths import Paths
 from cave_ops.runner import CommandError, Result
+
+HOME_PASSWORDS = logins.HOME_VARIABLES[1:]
 
 FIRST = "v2026.11.14.1"
 SERVICES = ("homeassistant", "mosquitto")
@@ -776,8 +779,6 @@ def _state(data: Path, token: str) -> None:
         "homeassistant/.cave/token": token + "\n",
         "zigbee2mqtt/configuration.yaml": "homeassistant: true\n",
         "zigbee2mqtt/database.db": '{"id": 1}\n',
-        "mosquitto/passwd": "cave:$7$hash\n",
-        ".cave/mqtt-credentials": "0123abcd\n",
     }
     for name, text in files.items():
         path = data / name
@@ -801,9 +802,18 @@ def server(tmp_path: Path, fake_runner: Any, fake_ha: Any) -> Server:
     server.release(FIRST)
     git("clone", "-q", str(origin), str(root), cwd=tmp_path)
     env_file = root / ".env"
-    env_file.write_text(f"CAVE_DATA={data}\nCAVE_AUTO_UPDATE=1\n")
+    passwords = {
+        name: f"{name.lower()}-for-tests" for name in ("CAVE_MQTT_PASSWORD", *HOME_PASSWORDS)
+    }
+    env_file.write_text(
+        f"CAVE_DATA={data}\nCAVE_AUTO_UPDATE=1\n"
+        + "".join(f"{name}={value}\n" for name, value in passwords.items())
+    )
     env_file.chmod(0o600)
     _state(data, fake_ha.token)
+    # A server that has every broker login, as one that ran this release for a night does.
+    (data / "mosquitto").mkdir(parents=True, exist_ok=True)
+    logins.write_passwords(Paths(root=root, data=data), load_env(env_file))
     dashboard_made_by(data, git("rev-parse", "HEAD", cwd=root))
     stack.root = root
     fake_ha.services["script"] = ["cave_notify"]

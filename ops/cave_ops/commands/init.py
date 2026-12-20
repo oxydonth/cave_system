@@ -9,13 +9,12 @@ login that ``.env`` names.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import shutil
 import stat
-import tempfile
 from pathlib import Path
 
+from .. import logins as logins_module
 from ..context import Context
 from ..envfile import (
     HEADER,
@@ -27,7 +26,7 @@ from ..envfile import (
     write_private,
 )
 from ..errors import CaveError
-from ..mosquitto import accepts, password_line
+from ..logins import legacy_stamp, resolve, write_stamp
 from ..paths import Paths, default_data_dir
 from ..records import note_stopped
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
@@ -89,19 +88,6 @@ def _write_new(report: _Report, path: Path, content: str | bytes, mode: int = 0o
     report.made(path)
 
 
-def _replace_file(path: Path, text: str, mode: int) -> None:
-    """Write ``text`` to ``path`` atomically (a temporary file in the same directory)."""
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.chmod(tmp_name, mode)
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
-
-
 def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> Paths:
     """Create or complete ``.env``; return the paths for the state directory it names.
 
@@ -130,7 +116,9 @@ def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> P
     needed = missing_names(existing)
     if needed:
         added = fresh_values(default_data, names=needed)
-        _replace_file(env_file, apply_updates(env_file.read_text(encoding="utf-8"), added), 0o600)
+        logins_module.replace_file(
+            env_file, apply_updates(env_file.read_text(encoding="utf-8"), added), 0o600
+        )
         report.updated(env_file, "set " + ", ".join(needed))
         existing.update(added)
     if stat.S_IMODE(env_file.stat().st_mode) != 0o600:
@@ -140,42 +128,24 @@ def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> P
     return Paths(root=ctx.paths.root, data=Path(existing["CAVE_DATA"]).expanduser())
 
 
-def _ensure_broker_password(
-    ctx: Context, report: _Report, paths: Paths, values: dict[str, str]
-) -> None:
-    """Make the broker's password file accept exactly the login that ``.env`` names.
+def _ensure_broker_logins(ctx: Context, report: _Report, paths: Paths) -> None:
+    """Make the broker's password file accept every login that ``.env`` names (``logins``).
 
     Once the broker has run, its container owns the file and the user of ``./cave`` cannot read
-    it; a stamp that records which login the file was written for stands in for the check then.
-    When the file has to change but cannot be written, stop with the command that fixes it.
+    it; a stamp of every login stands in for the check then. When the file has to change but
+    cannot be written, stop with the command that fixes it.
     """
-    user, password = values["CAVE_MQTT_USER"], values["CAVE_MQTT_PASSWORD"]
-    passwd, stamp = paths.mosquitto_passwd, paths.mqtt_stamp
-    expected = hashlib.sha256(f"{user}\0{password}".encode()).hexdigest()
-
-    consistent = False
-    if passwd.exists():
-        try:
-            consistent = accepts(passwd.read_text(encoding="utf-8"), user, password)
-        except PermissionError:
-            consistent = stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == expected
-    if not consistent:
-        existed = passwd.exists()
-        try:
-            _replace_file(passwd, password_line(user, password), 0o600)
-        except PermissionError as error:
-            raise CaveError(
-                f"the broker's password file {passwd} does not match the login in .env, and "
-                f"cannot be replaced: {error.strerror}. The broker's container owns it. Run "
-                f'`sudo chown -R "$(id -un)": {passwd.parent}`, then `./cave init` and `./cave up`.'
-            ) from error
+    passwd = paths.mosquitto_passwd
+    existed = passwd.exists()
+    logins = resolve(ctx.env)
+    _, changed = logins_module.broker_file(paths, logins, legacy_stamp(ctx.env))
+    if changed:
         if existed:
-            report.updated(passwd, "now matches CAVE_MQTT_USER and CAVE_MQTT_PASSWORD in .env")
+            report.updated(passwd, "now holds every login of .env")
             ctx.say("The broker reads its password file at start: run `./cave up` to apply it.")
         else:
             report.made(passwd)
-    if not stamp.is_file() or stamp.read_text(encoding="utf-8").strip() != expected:
-        _replace_file(stamp, expected + "\n", 0o600)  # bookkeeping, not a change the user sees
+    write_stamp(paths, logins)  # bookkeeping, not a change the user sees
 
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
@@ -187,7 +157,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     report = _Report(ctx)
     paths = _ensure_env(ctx, report, requested)
     ctx.paths = paths
-    values = load_env(paths.env_file)
+    ctx.env.update(load_env(paths.env_file))
     # A state directory without `.cave` has never been started by cave: until the first `up`, a
     # stack that does not run is not something `cave watch` reports.
     fresh = not paths.lock_file.parent.exists()
@@ -235,7 +205,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         shutil.copyfile(paths.z2m_template, paths.z2m_config)
         report.made(paths.z2m_config)
 
-    _ensure_broker_password(ctx, report, paths, values)
+    _ensure_broker_logins(ctx, report, paths)
     button.report_directories(ctx)
 
     if report.changes == 0:

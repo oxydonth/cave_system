@@ -1102,6 +1102,38 @@ location, and `.env` with the value as you wrote it ([install.md](install.md#the
 A restore brings the entry back. Without a backup, `./cave bootstrap` creates it again from `.env`,
 and names its entity `weather.cave_outdoor` again.
 
+## The broker's logins
+
+The MQTT broker has one login per client (concept section 4.2): Home Assistant's (`CAVE_MQTT_USER` with
+`CAVE_MQTT_PASSWORD`, the one `./cave bootstrap` stored in Home Assistant's MQTT entry), `zigbee2mqtt`
+(`CAVE_MQTT_Z2M_PASSWORD`), `wmbusmeters` (`CAVE_MQTT_WMBUS_PASSWORD`) and `healthcheck`, the broker's own
+health check (`CAVE_MQTT_HEALTH_PASSWORD`). The passwords are generated on the server, kept in `.env` and written,
+hashed, to `CAVE_DATA/mosquitto/passwd`, which is generated: change a password in `.env`, not in that file. The demo
+and the pipeline add one more, `simulator` (`CAVE_MQTT_SIM_PASSWORD` in the demo's `demo.env`); it is never in a
+home's file. All four exist whichever Compose profiles are on. Until the release that puts the broker's access
+list in force, every client still logs in with Home Assistant's login: the other logins exist and no client uses them.
+
+What creates a login that is missing (and the password in `.env`, and its line in the password file), and changes
+nothing when all are there:
+
+* `./cave init`, also run again.
+* Every run of `sudo ./cave update` (the timer's, the Install button's, `--check`, `--recover`, and one with
+  `CAVE_AUTO_UPDATE=0`), before it looks at a release. This is the first code of a release that has the logins to
+  run: the update that installs it runs the previous release's code and creates nothing, so the logins appear at the
+  next run, normally the night after. A run that cannot complete them (a read-only file) warns and goes on.
+  Run as the service user, `update` creates nothing: once the broker's container owns the password file, only root
+  can replace it.
+* `sudo ./cave restore`, so that a backup from before the logins ends with every login.
+* `./cave demo`.
+
+`./cave init` run as the service user, after the broker has started and before the first run of `update` as root,
+says that the file does not hold every login and cannot be replaced: run `sudo ./cave update` (it writes the file
+as root and keeps its owner), or the `chown` command it names, then `./cave init`. The broker reads its password
+file at start, so a new login works after the next `./cave up` or restart; nothing changes for a client meanwhile.
+
+To give a further client a login of its own: a row in `ops/cave_ops/logins.py` (`HOME_LOGINS`) with its
+password's variable in the table of `ops/cave_ops/envfile.py`; `init`, `update`, `restore` and `demo` do the rest.
+
 ## Restoring a backup
 
 `sudo ./cave restore ARCHIVE` checks the whole archive first, then stops the stack, puts back

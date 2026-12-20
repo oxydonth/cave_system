@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.request
@@ -122,7 +123,11 @@ class Stack:
     @property
     def secrets(self) -> list[str]:
         env = self.env
-        return [env[name] for name in ("CAVE_HA_OWNER_PASSWORD", "CAVE_MQTT_PASSWORD") if env[name]]
+        names = (
+            "CAVE_HA_OWNER_PASSWORD",
+            *(n for n in env if re.fullmatch(r"CAVE_MQTT_\w*PASSWORD", n)),
+        )
+        return [env[name] for name in names if env.get(name)]
 
     def cave(self, *args: str, timeout: float = 900) -> subprocess.CompletedProcess[str]:
         """Run ``./cave``; its output is printed, so the job log shows it."""

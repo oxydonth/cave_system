@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from cave_ops import logins
 from cave_ops.envfile import load_env
+from cave_ops.mosquitto import accepts, password_line
 
 FILES = ("-f", "compose.yaml", "-f", "compose.sim.yaml")
 COMPOSE = ("docker", "compose", *FILES)
@@ -662,3 +664,44 @@ def test_a_checkout_without_demo_laundry_gives_a_demo_without_it(
     assert not (demo_data / "homeassistant" / "cave" / ".applied" / "laundry.yaml").exists()
     (generate,) = fake_runner.matching(*GENERATE)
     assert "--laundry" not in generate.args
+
+
+def test_the_demo_has_a_login_for_every_client_and_the_simulator_too(
+    run_cave, docker_works, demo_data
+):
+    assert run_cave("demo").code == 0
+
+    env = load_env(demo_data / "demo.env")
+    passwd = demo_data / "mosquitto" / "passwd"
+    text = passwd.read_text()
+    assert [line.partition(":")[0] for line in text.splitlines()] == [
+        env["CAVE_MQTT_USER"],
+        "zigbee2mqtt",
+        "wmbusmeters",
+        "healthcheck",
+        "simulator",
+    ]
+    assert all(
+        accepts(text, user, password) for user, password in logins.resolve(env, logins.DEMO_LOGINS)
+    )
+    assert len(env["CAVE_MQTT_SIM_PASSWORD"]) >= 24
+    # A second start changes neither the secrets nor the file.
+    assert run_cave("demo").code == 0
+    assert load_env(demo_data / "demo.env") == env
+    assert passwd.read_text() == text
+
+
+def test_a_demo_from_before_the_logins_gets_them_when_it_can_be_written(
+    run_cave, docker_works, demo_data
+):
+    assert run_cave("demo").code == 0
+    env = load_env(demo_data / "demo.env")
+    passwd = demo_data / "mosquitto" / "passwd"
+    old_line = password_line(env["CAVE_MQTT_USER"], env["CAVE_MQTT_PASSWORD"])
+    passwd.write_text(old_line)
+    (demo_data / ".cave" / "mqtt-credentials").unlink()
+
+    assert run_cave("demo").code == 0
+
+    assert passwd.read_text().startswith(old_line)
+    assert "simulator:" in passwd.read_text()
