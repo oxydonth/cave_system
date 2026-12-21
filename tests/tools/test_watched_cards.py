@@ -1,6 +1,6 @@
 """Rooms without a thermostat on the heating dashboard (``watched_rooms``, work package 51).
 
-Each is a read-only line of the rooms view after the heated rooms: its temperature sensor named by
+Each is a read-only line of the start view after the heated rooms: its temperature sensor named by
 the room and its humidity sensor beside it. It has no page of its own, no problem sensor in the
 banner and nothing that heats; with the mould guard its risk is in the guard's section. The golden
 home ``watched`` is compared byte for byte by ``test_render_dashboard.py``; every other golden home
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import room_pages, rooms_view
+from tests.tools.parts import more_view, room_pages, rooms_view
 from tools.render_dashboard import (
     DashboardError,
     build_dashboard,
@@ -35,14 +35,20 @@ def _dashboard(data: dict[str, Any]) -> dict[str, Any]:
     return dashboard
 
 
-def _cards(dashboard: dict[str, Any], section: int = 0) -> list[dict[str, Any]]:
+def _cards(dashboard: dict[str, Any], section: int = 1) -> list[dict[str, Any]]:
+    """The cards of a section of the start view; the rooms' lines are its second."""
     cards: list[dict[str, Any]] = rooms_view(dashboard)["sections"][section]["cards"]
     return cards
 
 
 def _all_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every card of the rooms view, section after section."""
-    return [card for section in rooms_view(dashboard)["sections"] for card in section["cards"]]
+    """Every card of the start view and of "More", section after section."""
+    return [
+        card
+        for view in (rooms_view(dashboard), more_view(dashboard))
+        for section in view["sections"]
+        for card in section["cards"]
+    ]
 
 
 def test_each_watched_room_is_a_read_only_line_after_the_heated_rooms() -> None:

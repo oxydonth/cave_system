@@ -31,20 +31,19 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
         pytest.skip("the dashboard of the demo home is checked: CAVE_E2E=demo")
     env = stack.env
     rooms = yaml.safe_load((REPO / "sim" / "demo" / "heating.yaml").read_text())["rooms"]
-    # The demo home has a garage door, so the rooms view has its card (concept section 13),
-    # which the check below renders with every other card and looks at for errors.
+    # The demo home has a garage door, so "More" has its card (concept section 13), which the
+    # check below renders with every other card and looks at for errors.
     (dashboard,) = stack.ws(("lovelace/config", {"url_path": "cave-heating"}))
-    headings = [
-        card.get("heading")
-        for section in dashboard["views"][0]["sections"]
-        for card in section["cards"]
-    ]
+    more = next(view for view in dashboard["views"] if view["path"] == "more")
+    headings = [card.get("heading") for section in more["sections"] for card in section["cards"]]
     assert "Garage door" in headings
-    # The demo configures the costs and the heating insights (concept sections 15.8 and 5.8);
-    # after the tabs, each room has a page of its own.
+    # The demo configures the costs, the floor plan and the heating insights (concept sections
+    # 15.8, 6 and 5.8): the tabs are Home, Costs, Plan and More; maintenance, the insights and
+    # each room's page are subviews after them.
     pages = [f"room-{room['id']}" for room in rooms]
     assert [view["path"] for view in dashboard["views"]] == [*check.VIEWS, *pages]
-    assert all(view.get("subview") for view in dashboard["views"][len(check.VIEWS) :])
+    subviews = [view["path"] for view in dashboard["views"] if view.get("subview")]
+    assert subviews == [*check.VIEWS[len(check.TABS) :], *pages]
     # The week plan reads the week of each room's schedule helper from its reason sensor
     # (concept section 5.2); `cave bootstrap` gave the demo's helpers their default week. The
     # hall has no schedule and no week.
@@ -60,7 +59,7 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     # the header shows both, and the check below renders them with every other card.
     tiles = {
         card.get("entity")
-        for section in dashboard["views"][0]["sections"]
+        for section in more["sections"]
         for card in section["cards"]
         if card.get("type") == "tile"
     }
@@ -81,12 +80,25 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     )
     assert not report.problems, "the heating dashboard has problems:\n" + "\n".join(report.problems)
     names = sorted(path.name for path in report.screenshots)
-    assert names == sorted(
-        f"{width}-{view}.png" for width in check.VIEWPORTS for view in [*check.VIEWS, *pages]
-    )
+    expected = [check.SHOT_NAMES.get(view, view) for view in [*check.VIEWS, *pages]]
+    assert names == sorted(f"{width}-{shot}.png" for width in check.VIEWPORTS for shot in expected)
+    assert {"phone-start.png", "phone-more.png", "phone-plan.png"} <= set(names)
+
+    # The open-window mark on the living room's line on the start view while its simulated window
+    # is open, and gone once it is closed (work package 68).
+    climate = "climate.cave_living_room"
+    stack.control("POST", f"/api/devices/{WINDOW}/window", {"open": True})
+    try:
+        _wait_for_state(api, CONTACT, "on")
+        opened = check.window_mark(url, user, password, climate, channel)
+    finally:
+        stack.control("POST", f"/api/devices/{WINDOW}/window", {"open": False})
+    _wait_for_state(api, CONTACT, "off")
+    closed = check.window_mark(url, user, password, climate, channel)
+    assert (opened, closed) == (check.WINDOW_OPEN_ICON, None)
 
     # A thermostat that goes offline turns its room's problem sensor on, and the banner appears
-    # on the rooms view; photographed at both widths, then the thermostat comes back.
+    # on the start view; photographed at both widths, then the thermostat comes back.
     problem = "binary_sensor.cave_living_room_problem"
     stack.control("POST", f"/api/devices/{OFFLINE}/availability", {"online": False})
     try:
@@ -99,8 +111,8 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     _wait_for_state(api, problem, "off")
     assert not with_banner.problems, "the banner did not show:\n" + "\n".join(with_banner.problems)
     assert sorted(path.name for path in with_banner.screenshots) == [
-        "desktop-rooms-problem.png",
-        "phone-rooms-problem.png",
+        "desktop-start-problem.png",
+        "phone-start-problem.png",
     ]
     shots = [*report.screenshots, *with_banner.screenshots]
     assert all(path.stat().st_size > 10_000 for path in shots)
@@ -110,6 +122,9 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
 
 #: The demo's Zigbee thermostat at the living room's door (sim/README.md).
 OFFLINE = "wohnzimmer_heizung_tuer"
+#: The demo's window contact in the living room, and its entity (sim/README.md).
+WINDOW = "wohnzimmer_fenster"
+CONTACT = "binary_sensor.wohnzimmer_fenster_contact"
 
 
 def _wait_for_state(api: Any, entity: str, state: str, timeout: float = 90) -> None:
@@ -194,3 +209,82 @@ def test_detector_leaves_a_healthy_dashboard_alone() -> None:
         "<p>An error is something the page says, not an element</p>';"
     )
     assert _errors(snippet) == []
+
+
+# The start view at the phone width, without a stack: cards placed by hand on a page like the
+# frontend's, measured by the check (work package 68).
+LAYOUT = """
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<home-assistant></home-assistant>
+<script>
+  const root = document.querySelector('home-assistant');
+  root.attachShadow({mode: 'open'});
+  const cards = %s;
+  for (const [tag, config, style] of cards) {
+    const el = document.createElement(tag);
+    el._config = config;
+    el.setAttribute('style', 'display: block; position: absolute; ' + style);
+    el.textContent = config.text || 'x';
+    root.shadowRoot.appendChild(el);
+  }
+</script>
+"""
+FIRST_ROOM = {"type": "tile", "entity": "climate.cave_living_room"}
+HOME_MODE_TILE = {"type": "tile", "entity": "select.cave_home_mode"}
+
+
+def _layout(cards: list[tuple[str, dict[str, Any], str]], banner: bool = False) -> list[str]:
+    import json
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(**check.VIEWPORTS["phone"])
+                page.set_content(LAYOUT % json.dumps(cards))
+                return check.phone_layout(page, [FIRST_ROOM], banner=banner)
+            finally:
+                browser.close()
+    except PlaywrightError as error:
+        if "Executable doesn't exist" in str(error):
+            pytest.skip("no browser installed: uv run playwright install chromium")
+        raise
+
+
+GOOD = [
+    ("hui-tile-card", FIRST_ROOM, "top: 120px; left: 5px; width: 380px; height: 56px"),
+    ("hui-markdown-card", {"text": "More"}, "top: 200px; left: 5px; width: 380px; height: 80px"),
+    ("hui-tile-card", HOME_MODE_TILE, "top: 300px; left: 5px; width: 380px; height: 56px"),
+]
+
+
+def test_the_phone_layout_passes_a_start_view_that_fits() -> None:
+    assert _layout(GOOD) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ((0, "top: 120px; left: 5px; width: 500px; height: 56px"), "it scrolls sideways"),
+        ((0, "top: 900px; left: 5px; width: 380px; height: 56px"), "the first room's line"),
+        ((1, "top: 200px; left: 5px; width: 380px; height: 30px"), "a tap target is lower"),
+    ],
+    ids=["too wide", "room below the first screen", "too low"],
+)
+def test_the_phone_layout_finds_what_does_not_fit(change: tuple[int, str], problem: str) -> None:
+    index, style = change
+    cards = [*GOOD]
+    cards[index] = (cards[index][0], cards[index][1], style)
+    (found,) = _layout(cards)
+    assert found.startswith(problem)
+
+
+def test_the_phone_layout_finds_a_home_mode_without_a_tile_of_its_own() -> None:
+    (found,) = _layout(GOOD[:2])
+    assert found.startswith("the home mode has no tile")
+
+
+def test_the_phone_layout_finds_costs_and_a_missing_banner() -> None:
+    costs = ("hui-statistic-card", {"entity": "sensor.x"}, "top: 300px; width: 100px; height: 60px")
+    assert [p.split(":")[0] for p in _layout([*GOOD, costs])] == ["the start view shows costs"]
+    assert _layout(GOOD, banner=True) == ["the banner does not begin on the first screen"]

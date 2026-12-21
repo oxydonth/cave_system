@@ -1,13 +1,21 @@
 """The heating dashboard in a real browser (concept section 8, level "Browser").
 
 Opens Home Assistant in headless Chromium, logs in through the login form, opens the heating
-dashboard at ``/cave-heating`` (rooms view, maintenance view, the costs view of the demo's
-cost configuration, concept section 15.8, the insights view, section 5.8, then each room's page),
-waits until it has rendered and fails if any card shows an error or a configuration problem.
-Each view is checked at a desktop width (1280) and at a phone width (390), and each is
-photographed. The rooms view's banner is checked to be absent, or, with ``banner=True`` while
-something needs attention, to be shown. Cards with a ``visibility`` are not waited for: they
-are on the page only in some states.
+dashboard at ``/cave-heating`` (the start view, the costs view of the demo's cost configuration,
+concept section 15.8, the plan view and "More" of work package 68, then the subviews: maintenance,
+the insights view of section 5.8 and each room's page), waits until it has rendered and fails if
+any card shows an error or a configuration problem. Each view is checked at a desktop width
+(1280) and at a phone width (390 x 844), and each is photographed; the start view's pictures are
+named ``start`` (``phone-start.png``), the others by their path. The start view's banner is
+checked to be absent, or, with ``banner=True`` while something needs attention, to be shown.
+Cards with a ``visibility`` are not waited for: they are on the page only in some states.
+
+At the phone width the start view is also measured, before the window is made as tall as the
+dashboard for its picture (``phone_layout``): nothing is wider than the window, the banner (while
+shown) and the first room's line begin inside the first 844 pixels, no card shows a cost, the view
+is no higher than three screens, and every card shown is at least 44 pixels high, so that each tap
+target is; the home mode has a tile of its own, as a heading's badge is lower than that.
+``window_mark`` finds a room's line in the form its window contacts call for.
 
 What counts as a failed card was read from the frontend this project pins
 (``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 required, and
@@ -52,9 +60,22 @@ from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 DASHBOARD = "cave-heating"
-#: The tabs of the demo's dashboard. Each room's page, a subview after them, is found in the
-#: dashboard's configuration and checked as well.
-VIEWS = ("rooms", "maintenance", "costs", "insights")
+#: The tabs of the demo's dashboard, then its subviews but the rooms' pages. Each room's page, a
+#: subview after them, is found in the dashboard's configuration and checked as well.
+TABS = ("rooms", "costs", "plan", "more")
+VIEWS = (*TABS, "maintenance", "insights")
+#: The start view keeps the rooms view's path; its pictures are named after what it is.
+SHOT_NAMES = {"rooms": "start"}
+#: The phone's screen, and how many of them the start view may take on the demo.
+SCREEN_HEIGHT = 844
+SCREENS = 3
+#: The least height of a tap target, as the frontend renders it.
+TAP_HEIGHT = 44
+#: The home mode's selector: on the start view a tile (a heading's badge is lower than
+#: TAP_HEIGHT), the only way there to set auto, away or off.
+HOME_MODE = "select.cave_home_mode"
+#: The icon of a room's line while one of its windows is open (tools/render_dashboard.py).
+WINDOW_OPEN_ICON = "mdi:window-open-variant"
 
 #: The two widths: a desktop window and a phone. The heights are only the first guess: the
 #: window is made as tall as the dashboard before the screenshot, so that every room is on it.
@@ -84,6 +105,7 @@ CARD_ELEMENTS = {
     "heading": "hui-heading-card",
     "statistics-graph": "hui-statistics-graph-card",
     "statistic": "hui-statistic-card",
+    "picture-elements": "hui-picture-elements-card",
 }
 
 #: How long to wait for the page to render. The demo is idle when this runs, so a dashboard
@@ -173,6 +195,10 @@ JS_CARDS = (
         return parts.join(' ').replace(/\\s+/g, ' ').trim();
       })(),
       visible: rect.width > 0 && rect.height > 0,
+      icon: config.icon || null,
+      top: rect.top,
+      right: rect.right,
+      height: rect.height,
     });
   });
   return out;
@@ -260,6 +286,14 @@ JS_CUT_LABELS = (
   return cut;
 }"""
 )
+
+
+# How wide the page is, against the window: wider means a horizontal scroll.
+JS_WIDTHS = """() => ({
+  window: window.innerWidth,
+  page: Math.max(
+    document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
+})"""
 
 
 class DashboardProblem(AssertionError):
@@ -447,6 +481,86 @@ def wait_until_rendered(page: Page, cards: list[dict[str, Any]], view: str) -> N
         _wait(markdown_rendered, "the markdown cards to show their templates' results")
 
 
+def phone_layout(page: Page, cards: list[dict[str, Any]], *, banner: bool) -> list[str]:
+    """What is wrong with the start view at the phone width, measured at the top of the page in
+    a window of 390 x 844 (the module docstring); nothing when all is well."""
+    problems: list[str] = []
+    widths = page.evaluate(JS_WIDTHS)
+    # The window as the phone has it: a mobile browser zooms out to fit what is wider, and then
+    # reports the wider width as its own.
+    widths["window"] = page.viewport_size["width"] if page.viewport_size else widths["window"]
+    shown = [card for card in _rendered(page) if card["visible"]]
+    wide = [card for card in shown if card["right"] > widths["window"] + 1]
+    if widths["page"] > widths["window"] + 1 or wide:
+        problems.append(
+            f"it scrolls sideways: the page is {widths['page']} px wide in a window of "
+            f"{widths['window']} px; too wide: {[card['tag'] for card in wide]}"
+        )
+    rooms = [card["entity"] for card in cards if str(card.get("entity", "")).startswith("climate.")]
+    first = next((c for c in shown if rooms and c["entity"] == rooms[0]), None)
+    if first is None or first["top"] >= SCREEN_HEIGHT:
+        problems.append(f"the first room's line does not begin on the first screen: {first}")
+    if banner:
+        alert = [c for c in shown if c["tag"] == "hui-markdown-card" and "maintenance" in c["text"]]
+        if not alert or alert[0]["top"] >= SCREEN_HEIGHT:
+            problems.append("the banner does not begin on the first screen")
+    costly = [c for c in shown if "statistic" in c["tag"] or "cave_costs" in str(c["entity"])]
+    if costly:
+        problems.append(f"the start view shows costs: {costly}")
+    height = page.evaluate(JS_CONTENT_HEIGHT)
+    if height > SCREENS * SCREEN_HEIGHT:
+        problems.append(f"it is {height} px high, more than {SCREENS} screens of {SCREEN_HEIGHT}")
+    if not any(c["tag"] == "hui-tile-card" and c["entity"] == HOME_MODE for c in shown):
+        problems.append(f"the home mode has no tile of {TAP_HEIGHT} px or more: {HOME_MODE}")
+    low = [
+        f"{c['tag']} {c['entity'] or c['text'][:30]!r} {c['height']:.0f} px"
+        for c in shown
+        if c["tag"] in ("hui-tile-card", "hui-markdown-card") and c["height"] < TAP_HEIGHT
+    ]
+    if low:
+        problems.append(f"a tap target is lower than {TAP_HEIGHT} px: {low}")
+    return problems
+
+
+def window_mark(
+    base_url: str,
+    user: str,
+    password: str,
+    climate: str,
+    browser_channel: str | None = None,
+) -> str | None:
+    """The icon of the room's line as the start view shows it at the phone width: the open
+    window's icon while one of its contacts is open, ``None`` (the climate's own) otherwise.
+    Raises ``DashboardProblem`` when the line is not shown exactly once."""
+    with sync_playwright() as playwright:
+        browser = (
+            playwright.chromium.launch(channel=browser_channel)
+            if browser_channel
+            else playwright.chromium.launch()
+        )
+        try:
+            storage = login(browser, base_url, user, password)
+            context = browser.new_context(storage_state=storage, **VIEWPORTS["phone"])
+            page = context.new_page()
+            page.goto(f"{base_url}/{DASHBOARD}/rooms", wait_until="domcontentloaded")
+
+            def line() -> list[dict[str, Any]]:
+                return [
+                    card
+                    for card in _rendered(page)
+                    if card["tag"] == "hui-tile-card"
+                    and card["entity"] == climate
+                    and card["visible"]
+                ]
+
+            found = _wait(lambda: len(line()) == 1 and line(), f"the line of {climate}")
+            icon: str | None = found[0]["icon"]
+            context.close()
+            return icon
+        finally:
+            browser.close()
+
+
 def find_errors(page: Page) -> list[dict[str, str]]:
     """The elements on the page that mean a card or badge failed (see the module docstring)."""
     result: list[dict[str, str]] = page.evaluate(JS_ERRORS, list(ERROR_TAGS))
@@ -514,6 +628,9 @@ def check_view(
             page.wait_for_timeout(1000)  # a late failure of a card must still be caught
             if banner is False and page.evaluate(JS_BANNER):
                 report.add(where, "the banner is shown although nothing needs attention")
+            if width_name == "phone" and view == "rooms":
+                for problem in phone_layout(page, cards, banner=bool(banner)):
+                    report.add(where, problem)
         except DashboardProblem as problem:
             report.add(where, f"did not finish rendering: {problem}")
         except PlaywrightError as error:
@@ -524,7 +641,7 @@ def check_view(
         cut = page.evaluate(JS_CUT_LABELS)
         if cut:
             report.add(where, f"a selector's text is cut off: {cut}")
-        _screenshots(page, f"{width_name}-{view}{suffix}", out, report)
+        _screenshots(page, f"{width_name}-{SHOT_NAMES.get(view, view)}{suffix}", out, report)
         errors_after = find_errors(page)
         if len(errors_after) > len(errors):
             report.add(where, f"more errors after the layout settled: {_describe(errors_after)}")

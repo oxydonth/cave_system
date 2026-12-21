@@ -26,9 +26,11 @@ name: End-to-end
 # scenario, each once, also those added later. Each scenario leaves the home as it found it, and
 # each wait the job log shows with how long it took. The last part also opens the heating
 # dashboard in a real browser first (tests/e2e/test_dashboard_browser.py: every view and each
-# room's page, at a desktop and a phone width, and the rooms view again with its banner while a
-# thermostat is offline), and fails if any card shows an error; its screenshots are kept as the
-# artifact dashboard-screenshots for three days. Should an upload fail (while the repository
+# room's page, at a desktop and a phone width, the start view's phone layout, the open-window mark
+# while the living room's window is open, and the start view again with its banner while a
+# thermostat is offline), and fails if any card shows an error; its screenshots (phone-start.png,
+# phone-more.png, phone-plan.png and the others) are kept as the artifact dashboard-screenshots
+# for three days. Should an upload fail (while the repository
 # was private, the account's artifact storage was full), it does not fail the job, and the
 # screenshots are printed into the job log as base64 instead (tests/e2e/print-screenshots.sh says
 # how to get them back).

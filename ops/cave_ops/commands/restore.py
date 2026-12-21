@@ -40,7 +40,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, radio
+from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, plan, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
@@ -784,6 +784,8 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
         checks.append(("lamps.yaml", "lamps validator", lambda: lamps.validation_result(ctx)))
     if paths.laundry_applied.is_file():
         checks.append(("laundry.yaml", "laundry validator", lambda: laundry.validation_result(ctx)))
+    if paths.plan_applied.is_file():
+        checks.append(("plan.yaml", "plan validator", lambda: plan.validation_result(ctx)))
     ctx.say("Checking the applied copies with this release's validators ...")
     rejected: list[tuple[str, str]] = []
     unchecked: list[str] = []

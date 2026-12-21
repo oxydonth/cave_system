@@ -1,0 +1,27 @@
+# The floor plan of the demo home (work package 68): its four rooms and two lamps placed on an
+# invented picture, sim/demo/plan.svg, which `./cave demo` copies to the demo's /config/www, where
+# Home Assistant serves it as /local/cave-demo-plan.svg. `./cave demo` validates this file against
+# sim/demo/heating.yaml and sim/demo/lamps.yaml and stores it as the demo's applied copy; the
+# dashboard then has the Plan tab. Positions are in percent of the picture's width and height.
+version: 1
+picture: cave-demo-plan.svg
+rooms:
+  - id: living_room
+    x: 27
+    y: 30
+  - id: bedroom
+    x: 75
+    y: 30
+  - id: bathroom
+    x: 80
+    y: 78
+  - id: hall
+    x: 40
+    y: 78
+lamps:
+  - id: wohnzimmer_lampe
+    x: 12
+    y: 52
+  - id: wintergarten_lampe
+    x: 12
+    y: 90

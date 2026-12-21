@@ -870,9 +870,9 @@ Concept section 5.11 has the rules H1 to H11 and the reasons; in short:
 `script.cave_notify`, or as a persistent notification while that script does not exist, with the
 title "Holiday" and the id `cave_heating_holiday`, never twice for one holiday, also across a
 restart. It names when the holiday ends, in the home's time zone. On the Home Assistant phone
-app it carries the button **Open dashboard**, a link to the heating dashboard's rooms view
-(`/cave-heating/rooms`), where the holiday's card moves the end of a late return or sets a
-holiday again; it changes nothing itself:
+app it carries the button **Open dashboard**, a link to the heating dashboard's start view
+(`/cave-heating/rooms`); the holiday's card, one tap further on "More", moves the end of a late
+return or sets a holiday again; it changes nothing itself:
 
 | When | Text |
 |---|---|
@@ -981,9 +981,9 @@ limits and the costs do not know it. It gets:
 - With `window_reminder: {guess: true}` and a `humidity_sensor`: the guess's notification when
   its air becomes drier as with a window open ("The window guessed from the room sensor" above),
   unless its entry says `window_reminder: false`, as a hallway's should.
-- A read-only line in the dashboard's rooms view after the heated rooms: its temperature sensor
-  named like the room, with its humidity sensor beside it; above, in "At a glance", its
-  temperature sensor after the heated rooms' temperatures. Its sensor's battery and availability
+- A read-only line in the dashboard's start view after the heated rooms: its temperature sensor
+  named like the room, with its humidity sensor beside it; on "More", its temperature sensor
+  after the heated rooms' lines in the 24-hour graph. Its sensor's battery and availability
   are in the maintenance view and the notifications as every device's are.
 
 Its `id` names one room of the home: it may not be the id of a room under `rooms`. Its window

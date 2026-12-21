@@ -109,8 +109,8 @@ sudo -u cave ./cave apply
 It validates the file and names every problem with its field, for example
 `Field "machines[0].max_power": must be above 100 W and at most 3680 W, but is 5000 W.`, and changes
 nothing until the file is valid. `sudo -u cave ./cave status` shows a line `laundry.yaml:` while the
-file and the applied copy differ. The dashboard's rooms view gets the card "Laundry": each
-machine's state and since when, "Emptied", and the plug's problem.
+file and the applied copy differ. The dashboard's "More" view gets the card "Laundry": each
+machine's state and since when, "Emptied", and the plug's problem; the start view has a line for a machine only while it is running, done, stopped or has a problem.
 
 ## 4. Set the thresholds from the first real cycle
 

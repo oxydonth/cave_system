@@ -26,20 +26,20 @@ import yaml
 from tests.tools.parts import (
     home_cards,
     home_section_index,
+    more_view,
     room_pages,
     room_sections,
     rooms_view,
+    start_cards,
     tabs,
+    view,
 )
 from tools import render_dashboard
 from tools.render_dashboard import (
     DashboardError,
     build_dashboard,
     check_dashboard,
-    load_cooling,
-    load_costs,
     load_home,
-    load_lamps,
     main,
     parse_home,
     render,
@@ -61,6 +61,8 @@ HOMES = [
     "watched",
     "lamps",
     "remote",
+    "every_feature",
+    "plan",
 ]
 REPO = Path(__file__).parents[2]
 
@@ -75,12 +77,23 @@ BUILT_IN_CARDS = {
     "tile",
     "statistics-graph",
     "statistic",
+    "picture-elements",
+}
+# The elements of the plan view's picture-elements card, and the CSS of their `style`.
+BUILT_IN_ELEMENTS = {"state-label", "state-icon"}
+BUILT_IN_STYLES = {
+    "left",
+    "top",
+    "transform",
+    "background-color",
+    "color",
+    "padding",
+    "border-radius",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
     "climate-preset-modes",
     "numeric-input",
-    "select-options",
 }
 BUILT_IN_BADGES = {"entity"}
 # Name items of the frontend (`name: {type: ...}`), filled in from the registries.
@@ -101,26 +114,22 @@ def _optional(home: str, name: str) -> Path | None:
 
 
 def rendered(home: str) -> str:
-    """The golden home's dashboard, with its costs view where it has a costs.yaml, its cooling
-    where it has a cooling.yaml and its lamps where it has a lamps.yaml."""
+    """The golden home's dashboard, with each optional file it has beside its heating.yaml: the
+    costs, the garage door, the cooling, the lamps, the laundry and the plan."""
     return render_file(
         GOLDEN / home / "heating.yaml",
         _optional(home, "costs.yaml"),
+        garage=_optional(home, "garage.yaml"),
         cooling=_optional(home, "cooling.yaml"),
         lamps=_optional(home, "lamps.yaml"),
+        laundry=_optional(home, "laundry.yaml"),
+        plan=_optional(home, "plan.yaml"),
     )
 
 
 def built(home: str) -> dict[str, Any]:
-    costs, cooling = _optional(home, "costs.yaml"), _optional(home, "cooling.yaml")
-    lamps = _optional(home, "lamps.yaml")
-    data = load_home(GOLDEN / home / "heating.yaml")
-    return build_dashboard(
-        data,
-        load_costs(costs, data) if costs else None,
-        cooling=load_cooling(cooling) if cooling else None,
-        lamps=load_lamps(lamps, GOLDEN / home / "heating.yaml") if lamps else None,
-    )
+    result: dict[str, Any] = yaml.safe_load(rendered(home))
+    return result
 
 
 def _golden_diff(expected: str, actual: str, name: str) -> str:
@@ -161,8 +170,10 @@ def test_rooms_keep_the_order_of_the_file(tmp_path: Path) -> None:
     def headings(rooms: list[dict[str, Any]]) -> list[str]:
         dashboard = build_dashboard(parse_home({**data, "rooms": rooms}))
         pages = [section["cards"][0]["heading"] for section in room_sections(dashboard)]
-        overview = rooms_view(dashboard)["sections"][0]["cards"]
-        assert [card["name"] for card in overview if card["type"] == "tile"] == pages
+        lines = rooms_view(dashboard)["sections"][1]["cards"]
+        names = [card["name"] for card in lines if card["type"] == "tile"]
+        # A room with window contacts has its line in two forms (the open window on it).
+        assert list(dict.fromkeys(names)) == pages
         return pages
 
     assert headings(data["rooms"]) == ["Wohnzimmer", "Schlafzimmer", "Bad"]
@@ -178,17 +189,21 @@ def test_output_parses_back_to_the_dashboard_that_was_built(home: str) -> None:
 
 
 def test_no_rooms_gives_a_dashboard_that_says_so() -> None:
-    """A home without rooms still has both views and no room page; the room view explains itself,
+    """A home without rooms still has its views and no room page; the start view explains itself,
     keeps the banner (for the batteries and devices) and the home-wide quick actions."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "no_rooms" / "heating.yaml"))
 
-    room_view, maintenance = dashboard["views"]
-    assert [view["path"] for view in dashboard["views"]] == ["rooms", "maintenance"]
-    overview, actions, home_section = room_view["sections"]
-    assert [card["type"] for card in overview["cards"]] == ["markdown"]
-    assert [card.get("name") for card in actions["cards"][1:]] == ["Leaving now", "Back home"]
-    assert "No rooms are configured" in home_section["cards"][-1]["content"]
-    assert len(maintenance["sections"]) == 3
+    assert [view["path"] for view in dashboard["views"]] == ["rooms", "more", "maintenance"]
+    home, rooms, to_say = rooms_view(dashboard)["sections"]
+    assert [card.get("name") for card in home["cards"][2:]] == [
+        "Home mode",
+        "Leaving now",
+        "Back home",
+    ]
+    assert [card["type"] for card in rooms["cards"]] == ["markdown"]
+    assert "No rooms are configured" in rooms["cards"][0]["content"]
+    assert [card["type"] for card in to_say["cards"]] == ["markdown"]
+    assert len(view(dashboard, "maintenance")["sections"]) == 3
 
 
 def test_a_room_with_nothing_optional_has_only_what_it_always_has() -> None:
@@ -238,9 +253,13 @@ def test_every_optional_key_reaches_the_dashboard() -> None:
     """Presence, sensors, window contacts and schedule each show up where a person looks."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "all_optional" / "heating.yaml"))
 
-    presence = home_cards(dashboard)[-1]
-    assert presence["title"] == "Who is home"
-    assert presence["entities"] == ["device_tracker.max_phone", "person.anna", "zone.home"]
+    who = start_cards(dashboard)[1]
+    assert who["heading"] == "Who is home"
+    assert [badge["entity"] for badge in who["badges"][1:]] == [
+        "device_tracker.max_phone",
+        "person.anna",
+        "zone.home",
+    ]
     living, bathroom, _ = (section["cards"] for section in room_sections(dashboard))
     assert living[2]["entities"] == [
         {"entity": "sensor.cave_living_room_reason", "name": OWN_NAME},
@@ -264,8 +283,8 @@ def test_every_optional_key_reaches_the_dashboard() -> None:
 
 def _rows(dashboard: dict[str, Any]) -> Iterator[dict[str, Any] | str]:
     """The entity rows of the rooms view and the rooms' pages (not the special rows)."""
-    for view in [rooms_view(dashboard), *room_pages(dashboard)]:
-        for section in view["sections"]:
+    for shown in [rooms_view(dashboard), more_view(dashboard), *room_pages(dashboard)]:
+        for section in shown["sections"]:
             for card in section["cards"]:
                 if card["type"] == "entities":
                     yield from (row for row in card["entities"] if "type" not in row)
@@ -313,39 +332,32 @@ def test_the_rooms_and_the_homes_own_entities_are_named_without_their_device() -
     """Under the heading "Wohnzimmer" a row says "Comfort temperature", not the room again.
 
     Home Assistant's name, "Wohnzimmer Comfort temperature", is cut to "Wohnzimmer Comf..." on a
-    phone. Every `cave_` entity in a row or tile is named by its own name, and nothing else is,
-    except the rooms' temperatures at a glance, where the room's name is the whole row (work
-    package 50).
+    phone. Every `cave_` entity in a row, a tile of the home's section or a chip of who is home is
+    named by its own name, and nothing else is.
     """
     source = GOLDEN / "all_optional" / "heating.yaml"
     dashboard = yaml.safe_load(render_file(source))
     tiles = [card for card in home_cards(dashboard) if card["type"] == "tile"]
     rows = [row for row in _rows(dashboard) if isinstance(row, dict)]
-    temperatures = {
-        f"sensor.cave_{room.id}_temperature": room.name for room in load_home(source).rooms
-    }
+    chips = start_cards(dashboard)[1]["badges"]
 
-    assert {row["entity"]: row["name"] for row in rows if row["entity"] in temperatures} == (
-        temperatures
-    )
-    for item in [*tiles, *rows]:
-        if item["entity"] in temperatures:
-            continue
+    for item in [*tiles, *rows, *chips]:
         is_cave = item["entity"].split(".")[1].startswith("cave_")
         assert (item.get("name") == OWN_NAME) == is_cave, item
-    assert len(tiles) == 3
+    assert len(tiles) == 1
     assert "schedule.living_room_heating" in list(_rows(dashboard))
 
 
-def test_the_room_view_has_the_controls_of_the_home_header() -> None:
-    """Home mode, away temperature and occupancy are in the home's section."""
+def test_the_start_view_has_the_home_mode_and_occupancy_and_more_the_away_temperature() -> None:
+    """Occupancy is a chip of who is home and the home mode a tile under it (a chip is lower than
+    44 px); the away temperature is a setting, in the home's section on "More"."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "one_room" / "heating.yaml"))
 
-    cards = home_cards(dashboard)
-    assert [card.get("entity") for card in cards[1:]] == [
-        "select.cave_home_mode",
-        "number.cave_away_temperature",
+    assert [badge["entity"] for badge in start_cards(dashboard)[1]["badges"]] == [
         "binary_sensor.cave_home_occupied",
+    ]
+    assert [card.get("entity") for card in home_cards(dashboard)[1:]] == [
+        "number.cave_away_temperature"
     ]
 
 
@@ -353,7 +365,7 @@ def test_the_problem_card_lists_exactly_the_configured_rooms() -> None:
     """The maintenance view names each room's problem sensor, and no other room's."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "demo_home" / "heating.yaml"))
 
-    problems = dashboard["views"][1]["sections"][2]["cards"][1]
+    problems = view(dashboard, "maintenance")["sections"][2]["cards"][1]
     assert problems["entity_id"] == [
         "binary_sensor.cave_living_room_problem",
         "binary_sensor.cave_bedroom_problem",
@@ -368,7 +380,7 @@ def test_the_maintenance_view_shows_each_rooms_link_losses() -> None:
     home without rooms has no such section."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "demo_home" / "heating.yaml"))
 
-    heading, losses = dashboard["views"][1]["sections"][3]["cards"]
+    heading, losses = view(dashboard, "maintenance")["sections"][3]["cards"]
     assert heading["heading"] == "Thermostat link losses, 7 days"
     assert losses == {
         "type": "entities",
@@ -379,7 +391,7 @@ def test_the_maintenance_view_shows_each_rooms_link_losses() -> None:
         ],
     }
     empty = yaml.safe_load(render_file(GOLDEN / "no_rooms" / "heating.yaml"))
-    maintenance = empty["views"][1]
+    maintenance = view(empty, "maintenance")
     assert maintenance["path"] == "maintenance"
     headings = [
         card["heading"]
@@ -395,7 +407,7 @@ def test_the_generator_names_no_device(tmp_path: Path) -> None:
     """Battery and availability come from templates, so no thermostat or sensor id is in them."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "demo_home" / "heating.yaml"))
 
-    batteries, unavailable = dashboard["views"][1]["sections"][:2]
+    batteries, unavailable = view(dashboard, "maintenance")["sections"][:2]
     for section in (batteries, unavailable):
         content = section["cards"][1]["content"]
         assert "wohnzimmer" not in content
@@ -416,10 +428,10 @@ def _conditions(conditions: list[dict[str, Any]]) -> Iterator[tuple[str, str]]:
 def _walk_types(dashboard: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """Every ``(kind, type)`` the dashboard uses: cards, features, heading badges, name items,
     special rows, visibility conditions, and the options of the views."""
-    for view in dashboard["views"]:
-        for option in view:
+    for shown in dashboard["views"]:
+        for option in shown:
             yield "view option", option
-        for section in view["sections"]:
+        for section in shown["sections"]:
             for card in section["cards"]:
                 yield "card", card["type"]
                 for feature in card.get("features", []):
@@ -428,6 +440,9 @@ def _walk_types(dashboard: dict[str, Any]) -> Iterator[tuple[str, str]]:
                     yield "badge", badge["type"]
                 yield from _conditions(card.get("visibility", []))
                 yield from (("grid option", key) for key in card.get("grid_options", {}))
+                for element in card.get("elements", []):
+                    yield "element", element["type"]
+                    yield from (("style", key) for key in element.get("style", {}))
                 rows = [row for row in card.get("entities", []) if isinstance(row, dict)]
                 yield from (("special row", row["type"]) for row in rows if "type" in row)
                 buttons = [button for row in rows for button in row.get("entities", [])]
@@ -455,6 +470,8 @@ def test_only_built_in_cards_features_and_badges_are_used() -> None:
     assert {t for kind, t in used if kind == "condition"} <= BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} <= BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} <= BUILT_IN_GRID_OPTIONS
+    assert {t for kind, t in used if kind == "element"} <= BUILT_IN_ELEMENTS
+    assert {t for kind, t in used if kind == "style"} <= BUILT_IN_STYLES
     assert not [t for _, t in used if t.startswith("custom:")]
 
 
@@ -468,6 +485,8 @@ def test_the_generators_allow_list_is_the_written_out_list() -> None:
     assert set(render_dashboard.ALLOWED_CONDITION_OPTIONS) == BUILT_IN_CONDITIONS
     assert render_dashboard.ALLOWED_VIEW_OPTIONS == BUILT_IN_VIEW_OPTIONS
     assert render_dashboard.ALLOWED_GRID_OPTIONS == BUILT_IN_GRID_OPTIONS
+    assert set(render_dashboard.ALLOWED_ELEMENT_OPTIONS) == BUILT_IN_ELEMENTS
+    assert render_dashboard.ALLOWED_STYLE_OPTIONS == BUILT_IN_STYLES
 
 
 def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
@@ -483,6 +502,8 @@ def test_the_allow_list_is_not_wider_than_what_is_used() -> None:
     assert {t for kind, t in used if kind == "condition"} == BUILT_IN_CONDITIONS
     assert {t for kind, t in used if kind == "view option"} == BUILT_IN_VIEW_OPTIONS
     assert {t for kind, t in used if kind == "grid option"} == BUILT_IN_GRID_OPTIONS
+    assert {t for kind, t in used if kind == "element"} == BUILT_IN_ELEMENTS
+    assert {t for kind, t in used if kind == "style"} == BUILT_IN_STYLES
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -496,14 +517,14 @@ def _dashboard() -> dict[str, Any]:
     return result
 
 
-# In `_dashboard()` the first room's page is the third view (after the rooms and maintenance
-# views), its card the page's first section; the home's section is the rooms view's third.
-ROOM = "views[2].sections[0]"
-HOME = "views[0].sections[2]"
+# In `_dashboard()` the first room's page is the fourth view (after the start view, "More" and
+# maintenance), its card the page's first section; the home's section is the second of "More".
+ROOM = "views[3].sections[0]"
+HOME = "views[1].sections[1]"
 
 
 def _room_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    page = dashboard["views"][2]
+    page = dashboard["views"][3]
     assert page["subview"]
     cards: list[dict[str, Any]] = page["sections"][0]["cards"]
     return cards
@@ -562,7 +583,7 @@ def test_the_check_rejects_a_name_item_outside_the_list() -> None:
     cards = _room_cards(dashboard)
     cards[0]["badges"][0]["name"] = {"type": "device"}
     cards[2]["entities"][0]["name"] = [{"type": "entity"}, {"type": "aera"}]
-    assert home_section_index(dashboard) == 2
+    assert home_section_index(dashboard) == 1
     home_cards(dashboard)[1]["name"] = {"type": "entity", "x": 1}
 
     problems = check_dashboard(dashboard)
@@ -577,7 +598,7 @@ def test_the_check_rejects_a_name_item_outside_the_list() -> None:
 def test_the_check_rejects_a_special_row_or_button_option_outside_the_lists() -> None:
     """The rows of the warm-up buttons are checked: their type, their options, their buttons."""
     dashboard = _dashboard()
-    rows = dashboard["views"][2]["sections"][1]["cards"][1]["entities"]
+    rows = dashboard["views"][3]["sections"][1]["cards"][1]["entities"]
     (warm_up,) = rows
     warm_up["entities"][0]["show_state"] = True
     warm_up["entities"][1]["name"] = {"type": "aera"}
@@ -586,7 +607,7 @@ def test_the_check_rejects_a_special_row_or_button_option_outside_the_lists() ->
 
     problems = check_dashboard(dashboard)
 
-    where = "views[2].sections[1].cards[1].entities"
+    where = "views[3].sections[1].cards[1].entities"
     assert problems == [
         f"{where}[0]: row option `style` is not allowed",
         f"{where}[0].entities[0]: button option `show_state` is not allowed",
@@ -602,7 +623,7 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
     banner = overview[0]
     banner["visibility"][0]["conditions"].append({"condition": "screen", "media_query": "x"})
     banner["visibility"].append({"condition": "user", "users": ["x"]})
-    leaving = rooms_view(dashboard)["sections"][1]["cards"][1]
+    leaving = overview[3]
     leaving["visibility"][0]["attribute"] = "options"
     overview[1]["visibility"] = [{"condition": "state"}]
 
@@ -614,7 +635,7 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
         "condition `screen` is not allowed",
         "views[0].sections[0].cards[0].visibility[1]: condition `user` is not allowed",
         "views[0].sections[0].cards[1]: card option `visibility` is not allowed",
-        "views[0].sections[1].cards[1].visibility[0]: condition option `attribute` is not allowed",
+        "views[0].sections[0].cards[3].visibility[0]: condition option `attribute` is not allowed",
     ]
 
 
@@ -884,15 +905,15 @@ def test_the_inputs_are_not_modified() -> None:
 
 def _costs_view() -> dict[str, Any]:
     views = tabs(yaml.safe_load(rendered("costs")))
-    assert [view["path"] for view in views] == ["rooms", "maintenance", "costs"]
-    view: dict[str, Any] = views[2]
-    return view
+    assert [view["path"] for view in views] == ["rooms", "costs", "more"]
+    found: dict[str, Any] = views[1]
+    return found
 
 
 def test_no_view_without_a_cost_configuration() -> None:
     for home in ("no_rooms", "one_room", "all_optional", "demo_home"):
         paths = [view["path"] for view in tabs(yaml.safe_load(rendered(home)))]
-        assert paths == ["rooms", "maintenance"]
+        assert paths == ["rooms", "more"]
 
 
 def test_the_costs_view_has_the_form_the_statistics_and_every_radiator() -> None:

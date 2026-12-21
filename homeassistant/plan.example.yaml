@@ -1,0 +1,29 @@
+# The floor plan of the heating dashboard (work package 68; docs/dashboard-and-notifications.md,
+# "The plan view"). Optional: without cave/plan.yaml the dashboard has no Plan tab.
+#
+# Copy this file to cave/plan.yaml in the state directory, put your picture into
+# CAVE_DATA/homeassistant/www (Home Assistant serves it at /local/), set the rooms' and lamps'
+# points, then run `./cave apply`: it validates the file against heating.yaml and lamps.yaml with
+# tools/plan.py and only then makes the tab. The rooms and lamps below are examples; use the ids
+# of your own files. Neither the picture nor your positions belong in the repository.
+version: 1
+
+# The picture's name under www: www/floor-plan.png is floor-plan.png.
+picture: floor-plan.png
+
+# A label per room (its temperature and target) at its point: x from the left edge and y from the
+# top edge, each in percent of the picture's width and height (0 to 100). A room of `rooms` or
+# `watched_rooms` in heating.yaml, each once; a room left out is not on the plan.
+rooms:
+  - id: living_room
+    x: 30
+    y: 40
+  - id: bedroom
+    x: 75
+    y: 35
+
+# A toggle per lamp of lamps.yaml, the same way. Leave the key out in a home without lamps.yaml.
+lamps:
+  - id: reading_lamp
+    x: 20
+    y: 55

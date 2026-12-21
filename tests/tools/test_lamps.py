@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import room_pages, rooms_view
+from tests.tools.parts import room_pages, start_cards
 from tools import lamps
 from tools.render_dashboard import automation_files, main, render_file, write_automations
 
@@ -692,12 +692,12 @@ def lamp_tiles(cards: list[dict[str, Any]]) -> list[str]:
     return [card["entity"] for card in cards if card.get("icon") == "mdi:lamp" and "entity" in card]
 
 
-def test_every_lamp_has_a_tile_after_the_flat_at_a_glance() -> None:
+def test_every_lamp_has_a_tile_on_the_start_view_after_the_rooms() -> None:
     dashboard = yaml.safe_load(render_file(HOME / "heating.yaml", lamps=HOME / "lamps.yaml"))
-    overview = rooms_view(dashboard)["sections"][0]["cards"]
+    overview = start_cards(dashboard)
     headings = [card.get("heading") for card in overview if card["type"] == "heading"]
 
-    assert headings == ["At a glance", "Lamps", "Rooms"]
+    assert headings == ["Who is home", "Rooms", "Lamps"]
     assert lamp_tiles(overview) == [
         "switch.living_room_lamp",
         "light.winter_garden_lamp",

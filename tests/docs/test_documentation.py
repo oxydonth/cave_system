@@ -1141,3 +1141,44 @@ def test_the_laundry_documents_name_its_entities_and_quote_its_texts() -> None:
     ]
     missing = [p for p in pieces if not any(p.strip(" ,.") in text for text in texts)]
     assert missing == [], missing
+
+
+# --- the simpler dashboard's guide (work package 68)
+
+DASHBOARD_GUIDE = ROOT / "docs" / "dashboard-and-notifications.md"
+
+
+def test_the_guide_says_how_to_hide_home_assistants_own_dashboards() -> None:
+    """The step is the guide's, not code: it names the settings a person changes, and that
+    nothing is deleted."""
+    text = DASHBOARD_GUIDE.read_text(encoding="utf-8")
+    start = text.index("### Hiding Home Assistant's own dashboards\n")
+    section = " ".join(text[start : text.index("\n## ", start)].split())
+    for setting in (
+        "**Show in sidebar**",
+        "**Dashboard**",
+        "**Change the order and hide items from the sidebar**",
+        "**Overview**",
+        "**Map**",
+        "Nothing is deleted",
+    ):
+        assert setting in section, setting
+
+
+def test_the_plans_example_and_the_guides_block_are_valid() -> None:
+    """``homeassistant/plan.example.yaml`` and the guide's block pass the validator that
+    ``./cave apply`` runs, in a home with the rooms and the lamp they name."""
+    import yaml
+
+    from tools import lamps, plan
+
+    text = DASHBOARD_GUIDE.read_text(encoding="utf-8")
+    blocks = [yaml.safe_load(block) for block in yaml_blocks(text)]
+    examples = [block for block in blocks if isinstance(block, dict) and "picture" in block]
+    examples.append(yaml.safe_load((ROOT / "homeassistant" / "plan.example.yaml").read_text()))
+    assert len(examples) == 2
+    for example in examples:
+        rooms = {room["id"]: True for room in example["rooms"]}
+        found = plan.parse(example, lamps.Heating(rooms=rooms), ("reading_lamp",))
+        assert found.image == "/local/floor-plan.png"
+        assert [place.id for place in found.lamps] == ["reading_lamp"]

@@ -1,0 +1,13 @@
+version: 1
+lamps:
+  - id: kitchen_lamp
+    name: Kitchen lamp
+    entity: switch.kitchen_lamp
+    room: kitchen
+  - id: hall_lamp
+    name: Hall lamp
+    entity: light.hall_lamp
+remote:
+  - event: event.remote_button_1
+    press: press
+    lamp: hall_lamp

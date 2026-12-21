@@ -202,7 +202,7 @@ runs:
         import sys, yaml
         dashboard = yaml.safe_load(open("/config/dashboards/heating.yaml"))
         paths = [view["path"] for view in dashboard["views"]]
-        assert paths == ["rooms", "maintenance"], paths
+        assert paths == ["rooms", "more", "maintenance"], paths
         print("dashboard parses, views:", paths)
         '
 
