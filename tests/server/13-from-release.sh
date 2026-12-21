@@ -142,10 +142,10 @@ step "cave bootstrap, of the published release" in_published bootstrap
 step "publish the commit under test on top of it" publish_the_commit_under_test
 update_started=$(vm 'date +%s')
 step "sudo ./cave update, from the published release to the commit under test" \
-  vm "cd ${DIR} && set -o pipefail && sudo ./cave update 2>&1 | tee from-release-update.log"
+  vm "cd ${DIR} && set -o pipefail && sudo ./cave update 2>&1 | tee ~/from-release-update.log"
 check "it says: Installed the commit under test (was the published release); healthy" \
   contains "^Installed $(recall from-release-tag) \\(was $(recall published-tag)\\); the stack is healthy\\." \
-  vm 'cat from-release-update.log'
+  vm 'cat ~/from-release-update.log'
 check "cave status names the commit under test's release" \
   contains "^Release: +$(recall from-release-tag)\$" in_published status
 check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
