@@ -712,11 +712,14 @@ guessed from the room sensor") comes through the same script, titled "Window may
 the same id as the room's reminders, for a room with a temperature and a humidity sensor and no
 window contact, a heated room or a watched one. It is sent once, at once, when the room's dew
 point has fallen 1.1 K below its highest of the last 90 minutes, as when a window is open, and it
+is also at least 0.3 K below the room's level before that rise or has fallen 2.5 K (a door that
+only lets a shower's moisture out is no window: concept section 5.10, W14b), and it
 is removed from the bell, and on the Home Assistant app from the phone, without a message of its
 own, when the dew point turns up again (the window closed), when the sensor stops reporting, or
 when the room is no longer guessed for. It asks rather than
-states: a door to a cold room, or a shower's moisture leaving through an open door, can be
-guessed as a window. The same checks as the reminders' hold it back (15 °C or warmer outside, the
+states: a door to a cold room can be guessed as a window; a shower's moisture leaving through an
+open door, as a rule, is not, and a window opened after a shower is guessed later than one opened
+in a room that had no rise. The same checks as the reminders' hold it back (15 °C or warmer outside, the
 home mode `off`, the room switched `off`, the switch off), and a guess held back sends nothing
 later; no room gets a second within 30 minutes of its last. It has no buttons, no repeats and no
 line in the leaving message, and it is not kept across a restart (so one sent before a restart
