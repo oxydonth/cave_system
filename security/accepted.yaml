@@ -205,6 +205,20 @@ accepted:
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
+      - CVE-2026-155441
+    reason: >-
+      MIT Kerberos, Alpine's krb5-libs 1.22.2-r1 (fixed upstream in 1.22.5): an authenticated
+      client makes kadmind, the Kerberos administration server, free an invalid pointer during a
+      password change. The image has no kadmind, kadmin or KDC (krb5-libs holds only libraries;
+      checked in the image on 21 December 2026), nothing in it serves Kerberos administration,
+      and the libraries are there for BIND's bind-libs and bind-tools, which no Python package
+      nor any code of Home Assistant 2026.12.2 links or runs. Removed once Home Assistant's
+      image brings a fixed krb5.
+    date: 2026-12-21
+    review: 2027-03-21
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
       - CVE-2026-111182
       - CVE-2026-111186
       - CVE-2026-120506
