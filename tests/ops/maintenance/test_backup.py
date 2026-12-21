@@ -471,3 +471,22 @@ def test_the_switch_for_arrival_opening_is_not_archived_so_a_restore_leaves_it_o
     assert result.code == 0, result.err
     assert not switch.exists()
     assert (storage / "cave_garage.state").exists()
+
+
+def test_a_restore_that_changes_the_state_directory_says_the_host_files_now_differ(
+    server, run_cave, backups, tmp_path
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+
+    same = run_cave("restore", str(archive), "--no-start")
+    assert same.code == 0, same.err
+    assert "now differ from the checkout's" not in same.out
+
+    moved = run_cave("restore", str(archive), "--data", str(tmp_path / "elsewhere"), "--no-start")
+
+    assert moved.code == 0, moved.err
+    assert (
+        f"The state directory changed from {server.data} to {tmp_path / 'elsewhere'}" in moved.out
+    )
+    assert "sudo /opt/cave/scripts/provision-host.sh" in moved.out

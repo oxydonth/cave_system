@@ -57,6 +57,13 @@ measured from no earlier than ``Memory.os_watching``, which starts as ``Memory.w
 from the first run of a release that watches them, and afresh after a break longer than
 ``BACKUP_GAP``. While the memory cannot be written, the files' times alone decide, an alert that is
 due goes out at every run, saying so, and no all-clear follows, as for the backups.
+
+Each run that is not skipped also compares the units and scripts that ``scripts/provision-host.sh``
+installed with the checkout's (``_host_files.py``), on Debian or Raspberry Pi OS run by systemd
+only: when some differ it alerts once, at once, naming them and the command that installs the
+checkout's, and once when they are the checkout's again. Not while an update runs (the run is
+skipped then): the checkout moves first and the host's files stay where they were. It installs
+nothing. Without a memory that can be written, as for the others, the alert repeats.
 """
 
 from __future__ import annotations
@@ -72,6 +79,7 @@ from ..health import Health, check_health
 from ..lock import held_by
 from ..records import clear_stopped, stopped
 from . import _archives, _server
+from . import _host_files as host_files
 from . import _os_updates as os_updates
 from . import _update_state as state
 from ._common import require_initialised
@@ -207,6 +215,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     finding = assess(ctx)
     _watch_backups(ctx, memory, finding.health, now, unwritable)
     _watch_os_updates(ctx, memory, finding.health, now, unwritable)
+    _watch_host_files(ctx, memory, finding.health, now, unwritable)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
         memory.since = None
@@ -417,6 +426,51 @@ def _condition(
         return
     if _send(ctx, headline, happened, health).delivered:
         setattr(memory, field, now)
+
+
+def _watch_host_files(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    """Alert once that installed units or scripts differ from the checkout's, and once when they
+    do not (see the module). Whatever goes wrong is said and alerts nothing more."""
+    try:
+        found = host_files.look(ctx)
+        if not found.applies:
+            return
+        ctx.say(f"Host files: {host_files.describe(found)}")
+        due = (
+            (
+                "installed units or scripts differ from the checkout's",
+                f"{len(found.differ)} of the installed units and scripts differ from the "
+                f"checkout's: {', '.join(found.differ[: host_files.SHOWN])}"
+                + (
+                    f" and {len(found.differ) - host_files.SHOWN} more"
+                    if len(found.differ) > host_files.SHOWN
+                    else ""
+                )
+                + f". An update changes the checkout and nothing on the host. "
+                f"`{host_files.PROVISION}` installs the checkout's; a timer you disabled stays "
+                "disabled.",
+            )
+            if found.differ
+            else None
+        )
+        _condition(
+            ctx,
+            memory,
+            "host_alerted",
+            due,
+            lambda alerted: not found.differ and found.unknown is None,
+            (
+                "the host's files are the checkout's again",
+                "The installed units and scripts are the checkout's.",
+            ),
+            health,
+            now,
+            unwritable,
+        )
+    except Exception as error:  # never at the expense of the stack's and the backups' watch
+        ctx.warn(f"The host's files could not be compared: {error!r}.")
 
 
 REPEATS = (

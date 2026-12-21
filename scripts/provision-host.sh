@@ -440,7 +440,7 @@ update_dirs() {
 # mode, unless it is there already; sets `changed` when it acts. A file with the right text that
 # another user owns is put back too: root runs it, and its owner could change it.
 install_file() {
-  if [ "$(cat "$1")" = "$(cat "$2" 2>/dev/null)" ] &&
+  if cmp -s "$1" "$2" &&
     [ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]; then
     say "  $2: up to date"
   else
@@ -515,6 +515,46 @@ bluetooth_step() {
   say "  (docs/bluetooth-sensors.md, \"Bluetooth for Home Assistant\")"
 }
 
+# The timers of ENABLED_UNITS that are installed and disabled, one a line: a timer the owner switched
+# off (docs/operations.md, "Turning automatic updates off"), which a run must not switch on again. Looked at
+# before the units are installed: a unit that is not there yet is a new one, and is enabled.
+# Only a state that systemd calls `disabled` counts; masked, linked or failed ones are not it.
+disabled_timers() {
+  local unit state
+  for unit in $ENABLED_UNITS; do
+    case "$unit" in
+      *.timer) ;;
+      *) continue ;;
+    esac
+    [ -e "$SYSTEM_UNITS/$unit" ] || continue
+    state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    if [ "$state" = disabled ]; then
+      printf '%s\n' "$unit"
+    fi
+  done
+}
+
+# enable_units KEPT_OFF: enable what ENABLED_UNITS lists; a timer named in KEPT_OFF (the output of
+# disabled_timers) stays disabled, and the run says so.
+enable_units() {
+  local unit kept_off=$1
+  for unit in $ENABLED_UNITS; do
+    if printf '%s\n' "$kept_off" | grep -qxF "$unit"; then
+      say "  $unit: disabled, as it was left; not enabled again"
+      say "  (to switch it on: sudo systemctl enable --now $unit)"
+    elif [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      say "  $unit: enabled"
+    else
+      # Timers and the path unit are started as well; the recovery runs at every boot and after
+      # every update.
+      case "$unit" in
+        *.timer | *.path) run systemctl enable --now "$unit" ;;
+        *) run systemctl enable "$unit" ;;
+      esac
+    fi
+  done
+}
+
 say "[7/8] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
@@ -523,6 +563,7 @@ if [ ! -d "$UNITS_DIR" ]; then
 elif ! command -v systemctl >/dev/null 2>&1; then
   say "  skipped: this system has no systemd"
 else
+  kept_off=$(disabled_timers)
   changed=0
   for name in $HOST_SCRIPTS; do
     install_file "$HOST_DIR/$name.sh" "$SBIN_DIR/$name" 0755
@@ -539,9 +580,9 @@ else
     guard_says="its dry run failed: $guard_says"
   say "  battery guard: $guard_says"
   for unit in $UNIT_FILES; do
-    if [ "$(unit_text "$unit")" = "$(cat "/etc/systemd/system/$unit" 2>/dev/null)" ]; then
+    if unit_text "$unit" | cmp -s - "/etc/systemd/system/$unit"; then
       say "  $unit: up to date"
-    elif [ "$(unit_text "$unit")" = "$(cat "$UNITS_DIR/$unit")" ]; then
+    elif unit_text "$unit" | cmp -s - "$UNITS_DIR/$unit"; then
       run install -m 0644 "$UNITS_DIR/$unit" "/etc/systemd/system/$unit"
       changed=1
     elif [ "$DRY_RUN" -eq 1 ]; then
@@ -558,18 +599,7 @@ else
   if [ "$changed" -eq 1 ]; then
     run systemctl daemon-reload
   fi
-  for unit in $ENABLED_UNITS; do
-    if [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
-      say "  $unit: enabled"
-    else
-      # Timers and the path unit are started as well; the recovery runs at every boot and after
-      # every update.
-      case "$unit" in
-        *.timer | *.path) run systemctl enable --now "$unit" ;;
-        *) run systemctl enable "$unit" ;;
-      esac
-    fi
-  done
+  enable_units "$kept_off"
   # A path unit that systemd stopped (too many starts) or that watches an old path: afresh.
   if [ "$DRY_RUN" -eq 1 ]; then
     say "  would run: systemctl reset-failed cave-update-request.path cave-update-request.service"

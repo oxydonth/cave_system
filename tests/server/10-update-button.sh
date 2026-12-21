@@ -367,8 +367,8 @@ step "the four units of the button disabled and their files removed, as before t
       sudo systemctl stop cave-update-request.service cave-release-check.service &&
       cd /etc/systemd/system && sudo rm ${BUTTON_UNITS} && sudo systemctl daemon-reload &&
       sudo systemctl reset-failed"
-# The power-cut part's recovery has said once already, for release 2, that the path unit watches
-# the state directory from before the restore part; a server before this release has said nothing.
+# What the server remembers of having said so is removed: a server before this release has said
+# nothing.
 step "the button's directories removed, and what the server remembers of having said so" \
   vm "sudo rm -rf ${DATA}/.cave/update ${DATA}/.cave/ops/button.json"
 step "the stack started with docker compose up as root, which makes the two directories" \
