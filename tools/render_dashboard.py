@@ -2663,6 +2663,7 @@ def _daily_hours(title: str, entities: list[str]) -> Card:
 # ---------------------------------------------------------------------------------------------
 
 WHO_IS_HOME = "Who is home"
+HOME_MODE_NAME = "Home mode"
 WINDOW_OPEN_ICON = "mdi:window-open-variant"
 
 
@@ -2671,17 +2672,23 @@ def _navigate(path: str) -> Card:
 
 
 def _who_is_home(home: Home) -> list[Card]:
-    """One chip row: the home mode, whether the home is occupied and each ``presence`` entity, as
-    the badges of a heading; then Leaving now and Back home, each behind its confirmation and
-    shown only in the home mode it leaves. A tap on the home mode's chip opens its dialog, which
-    sets ``off`` as the home's section's selector did."""
+    """One chip row: whether the home is occupied and each ``presence`` entity, as the badges of
+    a heading (a chip is lower than 44 px, so the home mode is a tile and not a chip); then the
+    home mode's tile, whose tap opens its dialog and sets ``off`` as the home's section's selector
+    did, and Leaving now and Back home, each behind its confirmation and shown only in the home
+    mode it leaves."""
     badges = [
-        {**_entity_badge(HOME_MODE), "name": dict(OWN_NAME)},
         {**_entity_badge(OCCUPIED), "name": dict(OWN_NAME)},
         *(_entity_badge(entity) for entity in home.presence),
     ]
     return [
         {"type": "heading", "heading": WHO_IS_HOME, "icon": "mdi:home-account", "badges": badges},
+        {
+            "type": "tile",
+            "entity": HOME_MODE,
+            "name": HOME_MODE_NAME,
+            "grid_options": {"columns": "full"},
+        },
         _home_mode_action(
             "Leaving now",
             "mdi:home-export-outline",

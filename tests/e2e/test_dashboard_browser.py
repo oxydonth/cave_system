@@ -230,6 +230,7 @@ LAYOUT = """
 </script>
 """
 FIRST_ROOM = {"type": "tile", "entity": "climate.cave_living_room"}
+HOME_MODE_TILE = {"type": "tile", "entity": "select.cave_home_mode"}
 
 
 def _layout(cards: list[tuple[str, dict[str, Any], str]], banner: bool = False) -> list[str]:
@@ -253,6 +254,7 @@ def _layout(cards: list[tuple[str, dict[str, Any], str]], banner: bool = False) 
 GOOD = [
     ("hui-tile-card", FIRST_ROOM, "top: 120px; left: 5px; width: 380px; height: 56px"),
     ("hui-markdown-card", {"text": "More"}, "top: 200px; left: 5px; width: 380px; height: 80px"),
+    ("hui-tile-card", HOME_MODE_TILE, "top: 300px; left: 5px; width: 380px; height: 56px"),
 ]
 
 
@@ -275,6 +277,11 @@ def test_the_phone_layout_finds_what_does_not_fit(change: tuple[int, str], probl
     cards[index] = (cards[index][0], cards[index][1], style)
     (found,) = _layout(cards)
     assert found.startswith(problem)
+
+
+def test_the_phone_layout_finds_a_home_mode_without_a_tile_of_its_own() -> None:
+    (found,) = _layout(GOOD[:2])
+    assert found.startswith("the home mode has no tile")
 
 
 def test_the_phone_layout_finds_costs_and_a_missing_banner() -> None:

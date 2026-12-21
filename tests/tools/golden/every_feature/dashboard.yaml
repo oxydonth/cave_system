@@ -81,11 +81,6 @@ views:
       icon: mdi:home-account
       badges:
       - type: entity
-        entity: select.cave_home_mode
-        show_state: true
-        name:
-          type: entity
-      - type: entity
         entity: binary_sensor.cave_home_occupied
         show_state: true
         name:
@@ -93,6 +88,11 @@ views:
       - type: entity
         entity: device_tracker.phone
         show_state: true
+    - type: tile
+      entity: select.cave_home_mode
+      name: Home mode
+      grid_options:
+        columns: full
     - type: tile
       entity: select.cave_home_mode
       name: Leaving now

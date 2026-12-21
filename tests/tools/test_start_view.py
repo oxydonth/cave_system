@@ -31,7 +31,9 @@ GOLDEN = Path(__file__).parent / "golden"
 BEFORE: dict[str, list[str]] = yaml.safe_load((GOLDEN / "before_wp68.yaml").read_text())
 LIMITS = {"demo_home": 12, "every_feature": 16}
 # What the start view holds today, counted as above: a change to it is a change to look at.
-COUNTS = {"demo_home": 9, "all_optional": 9, "every_feature": 15}
+COUNTS = {"demo_home": 10, "all_optional": 10, "every_feature": 16}
+#: Cards more than before in all views together: every_feature has one more, the home mode's tile.
+MORE_THAN_BEFORE = {"every_feature": 1}
 
 #: Cards of before that are gone on purpose, with the reason.
 REMOVED = {
@@ -44,10 +46,9 @@ REMOVED = {
     "sensor.cave_outdoor_temperature": "the list at a glance: each room's line shows the number",
     "heading: Quick actions": "Leaving now and Back home are under who is home",
 }
-#: Cards of before whose entities are chips of who is home now: the home mode's selector (its
-#: dialog sets the mode), whether the home is occupied, and the list of who is home.
+#: Cards of before whose entities are chips of who is home now: whether the home is occupied, and
+#: the list of who is home.
 CHIPS = {
-    "tile: select.cave_home_mode": ["select.cave_home_mode"],
     "tile: binary_sensor.cave_home_occupied": ["binary_sensor.cave_home_occupied"],
     "entities: device_tracker.max_phone, person.anna, zone.home": [
         "device_tracker.max_phone",
@@ -60,6 +61,13 @@ CHIPS = {
 
 def _is_open_form(card: dict[str, Any]) -> bool:
     return card.get("type") == "tile" and card.get("icon") == WINDOW_OPEN_ICON
+
+
+def _has_home_mode_tile(dashboard: dict[str, Any]) -> bool:
+    return any(
+        card.get("entity") == "select.cave_home_mode" and card.get("name") == "Home mode"
+        for card in start_cards(dashboard)
+    )
 
 
 def counted(cards: list[dict[str, Any]]) -> int:
@@ -84,7 +92,7 @@ def test_the_start_view_is_short(home: str) -> None:
 
 @pytest.mark.parametrize("home", sorted(BEFORE))
 def test_all_views_together_have_no_more_cards_than_before(home: str) -> None:
-    assert counted(_all_cards(built(home))) <= len(BEFORE[home])
+    assert counted(_all_cards(built(home))) <= len(BEFORE[home]) + MORE_THAN_BEFORE.get(home, 0)
 
 
 def test_the_open_form_is_the_only_card_the_count_leaves_out() -> None:
@@ -113,6 +121,8 @@ def test_no_card_of_before_is_missing(home: str) -> None:
     dashboard = built(home)
     today = {card_key(card) for card in _all_cards(dashboard)}
     chips = {badge["entity"] for badge in start_cards(dashboard)[1]["badges"]}
+    # The home mode's selector: a tile under the heading (a chip is lower than 44 px).
+    today |= {"tile: select.cave_home_mode"} if _has_home_mode_tile(dashboard) else set()
     missing = []
     for entry in BEFORE[home]:
         _, key = entry.split(" | ", 1)
@@ -142,6 +152,7 @@ def test_the_start_view_comes_in_its_order() -> None:
     assert shape == [
         ("markdown", None),
         ("heading", "Who is home"),
+        ("tile", "Home mode"),
         ("tile", "Leaving now"),
         ("tile", "Back home"),
         ("heading", "Rooms"),
@@ -158,7 +169,7 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("markdown", None),
     ]
     assert cards[0]["show_empty"] is False
-    assert "**Remote**" in cards[11]["content"]
+    assert "**Remote**" in cards[12]["content"]
     assert cards[-1]["content"].startswith("**More**")
     assert cards[-1]["tap_action"] == {
         "action": "navigate",

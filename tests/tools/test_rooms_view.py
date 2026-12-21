@@ -101,7 +101,7 @@ def test_the_start_view_comes_in_the_order_made_for_a_phone() -> None:
     )
     sections = rooms_view(dashboard)["sections"]
     assert [[card["type"] for card in section["cards"]] for section in sections] == [
-        ["markdown", "heading", "tile", "tile"],
+        ["markdown", "heading", "tile", "tile", "tile"],
         ["heading", "tile", "tile", "tile"],
         ["tile", "tile", "tile", "markdown"],
     ]
@@ -324,6 +324,7 @@ def test_the_start_views_quick_actions_are_leaving_and_back_only(home: str) -> N
     cards = _actions(_dashboard(home))
     assert [(card["type"], card.get("name")) for card in cards] == [
         ("heading", None),
+        ("tile", "Home mode"),
         ("tile", "Leaving now"),
         ("tile", "Back home"),
     ]
@@ -407,11 +408,15 @@ def test_a_room_without_a_schedule_helper_is_left_out_of_the_week_plan() -> None
     assert home_section_index(dashboard) == 1
 
 
-def test_the_home_mode_is_a_chip_whose_dialog_sets_it() -> None:
-    """The home mode is the first chip of who is home, its state shown; a tap opens its dialog,
-    which sets auto, away or off (the dropdown on the home's section did the same)."""
-    (heading, *_) = _actions(_dashboard("demo_home"))
-    chip = heading["badges"][0]
-    assert chip["entity"] == HOME_MODE
-    assert chip["show_state"] is True
-    assert "tap_action" not in chip
+def test_the_home_mode_is_a_full_width_tile_whose_dialog_sets_it() -> None:
+    """The home mode is a tile under the heading of who is home, not a chip: a heading badge is
+    lower than the 44 px a tap target needs. Its tap opens the dialog, which sets auto, away or
+    off (the dropdown on the home's section did the same), so it has no action of its own."""
+    (heading, tile, *_) = _actions(_dashboard("demo_home"))
+    assert HOME_MODE not in [badge["entity"] for badge in heading["badges"]]
+    assert tile == {
+        "type": "tile",
+        "entity": HOME_MODE,
+        "name": "Home mode",
+        "grid_options": {"columns": "full"},
+    }

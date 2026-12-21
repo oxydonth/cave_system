@@ -14,7 +14,8 @@ At the phone width the start view is also measured, before the window is made as
 dashboard for its picture (``phone_layout``): nothing is wider than the window, the banner (while
 shown) and the first room's line begin inside the first 844 pixels, no card shows a cost, the view
 is no higher than three screens, and every card shown is at least 44 pixels high, so that each tap
-target is. ``window_mark`` finds a room's line in the form its window contacts call for.
+target is; the home mode has a tile of its own, as a heading's badge is lower than that.
+``window_mark`` finds a room's line in the form its window contacts call for.
 
 What counts as a failed card was read from the frontend this project pins
 (``home-assistant-frontend`` 20261028.8, the one Home Assistant 2026.11.3 required, and
@@ -70,6 +71,9 @@ SCREEN_HEIGHT = 844
 SCREENS = 3
 #: The least height of a tap target, as the frontend renders it.
 TAP_HEIGHT = 44
+#: The home mode's selector: on the start view a tile (a heading's badge is lower than
+#: TAP_HEIGHT), the only way there to set auto, away or off.
+HOME_MODE = "select.cave_home_mode"
 #: The icon of a room's line while one of its windows is open (tools/render_dashboard.py).
 WINDOW_OPEN_ICON = "mdi:window-open-variant"
 
@@ -506,6 +510,8 @@ def phone_layout(page: Page, cards: list[dict[str, Any]], *, banner: bool) -> li
     height = page.evaluate(JS_CONTENT_HEIGHT)
     if height > SCREENS * SCREEN_HEIGHT:
         problems.append(f"it is {height} px high, more than {SCREENS} screens of {SCREEN_HEIGHT}")
+    if not any(c["tag"] == "hui-tile-card" and c["entity"] == HOME_MODE for c in shown):
+        problems.append(f"the home mode has no tile of {TAP_HEIGHT} px or more: {HOME_MODE}")
     low = [
         f"{c['tag']} {c['entity'] or c['text'][:30]!r} {c['height']:.0f} px"
         for c in shown

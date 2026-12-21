@@ -195,7 +195,11 @@ def test_no_rooms_gives_a_dashboard_that_says_so() -> None:
 
     assert [view["path"] for view in dashboard["views"]] == ["rooms", "more", "maintenance"]
     home, rooms, to_say = rooms_view(dashboard)["sections"]
-    assert [card.get("name") for card in home["cards"][2:]] == ["Leaving now", "Back home"]
+    assert [card.get("name") for card in home["cards"][2:]] == [
+        "Home mode",
+        "Leaving now",
+        "Back home",
+    ]
     assert [card["type"] for card in rooms["cards"]] == ["markdown"]
     assert "No rooms are configured" in rooms["cards"][0]["content"]
     assert [card["type"] for card in to_say["cards"]] == ["markdown"]
@@ -251,7 +255,7 @@ def test_every_optional_key_reaches_the_dashboard() -> None:
 
     who = start_cards(dashboard)[1]
     assert who["heading"] == "Who is home"
-    assert [badge["entity"] for badge in who["badges"][2:]] == [
+    assert [badge["entity"] for badge in who["badges"][1:]] == [
         "device_tracker.max_phone",
         "person.anna",
         "zone.home",
@@ -345,12 +349,11 @@ def test_the_rooms_and_the_homes_own_entities_are_named_without_their_device() -
 
 
 def test_the_start_view_has_the_home_mode_and_occupancy_and_more_the_away_temperature() -> None:
-    """The home mode and occupancy are chips of who is home; the away temperature is a setting,
-    in the home's section on "More"."""
+    """Occupancy is a chip of who is home and the home mode a tile under it (a chip is lower than
+    44 px); the away temperature is a setting, in the home's section on "More"."""
     dashboard = yaml.safe_load(render_file(GOLDEN / "one_room" / "heating.yaml"))
 
     assert [badge["entity"] for badge in start_cards(dashboard)[1]["badges"]] == [
-        "select.cave_home_mode",
         "binary_sensor.cave_home_occupied",
     ]
     assert [card.get("entity") for card in home_cards(dashboard)[1:]] == [
@@ -620,7 +623,7 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
     banner = overview[0]
     banner["visibility"][0]["conditions"].append({"condition": "screen", "media_query": "x"})
     banner["visibility"].append({"condition": "user", "users": ["x"]})
-    leaving = overview[2]
+    leaving = overview[3]
     leaving["visibility"][0]["attribute"] = "options"
     overview[1]["visibility"] = [{"condition": "state"}]
 
@@ -632,7 +635,7 @@ def test_the_check_rejects_a_condition_outside_the_list() -> None:
         "condition `screen` is not allowed",
         "views[0].sections[0].cards[0].visibility[1]: condition `user` is not allowed",
         "views[0].sections[0].cards[1]: card option `visibility` is not allowed",
-        "views[0].sections[0].cards[2].visibility[0]: condition option `attribute` is not allowed",
+        "views[0].sections[0].cards[3].visibility[0]: condition option `attribute` is not allowed",
     ]
 
 
