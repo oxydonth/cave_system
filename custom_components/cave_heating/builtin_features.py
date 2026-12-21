@@ -1,0 +1,540 @@
+"""The heating's features that implement :class:`features.Feature` (work package 57).
+
+Each class holds what ``runtime.py`` once held for its feature: how it is configured from the
+applied file, restored from the state file, when it next needs the timer, what it stores and what
+it does in an evaluation. ``runtime.py`` lists them in ``HeatingRuntime._features``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Iterable, Mapping
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, HOLIDAY, MOULD, WINDOW_REMINDER
+from .features import Feature, OptionalFeature
+from .holiday import BUTTONS as HOLIDAY_BUTTONS
+from .holiday import Holiday, HolidayConfig, calendar_spans
+from .insights import (
+    HEAT_CALL,
+    HOME,
+    OFF,
+    WINDOW_OPEN,
+    Insights,
+    InsightsConfig,
+    heat_call,
+    key_of,
+    windows_open,
+)
+from .logic import HomeMode
+from .mould import MouldConfig, MouldGuard
+from .summer import DayClock
+from .window_guess import WindowGuess, guessed
+from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
+from .window_reminder import sources as reminder_sources
+
+if TYPE_CHECKING:
+    from .runtime import HeatingRuntime
+    from .schema import HeatingConfig
+
+# How often the insights' figures are stored at the latest (concept section 5.8, I7). Its timer
+# also counts them at least this often: the insights take a longer gap than the pre-heat's
+# ``GAP_MAX`` as not known (I3, issue #169).
+INSIGHTS_CHECKPOINT: Final = timedelta(hours=1)
+# After the insights failed, none of their moments is due again before this long.
+INSIGHTS_RETRY: Final = timedelta(minutes=5)
+# How often the holiday calendar is read at the latest, how long an answer may take, and how far
+# ahead it is read (concept section 5.11, H1).
+CALENDAR_CHECK: Final = timedelta(minutes=15)
+CALENDAR_TIMEOUT: Final = 10.0
+CALENDAR_AHEAD: Final = timedelta(days=60)
+# After the holiday failed, none of its moments, the calendar's read among them, is due again
+# before this long (concept section 5.11).
+HOLIDAY_RETRY: Final = timedelta(minutes=5)
+
+_LOGGER = logging.getLogger(__package__)
+
+
+class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
+    """The mould guard (concept section 5.12, M12), kept across a reload."""
+
+    name = "the mould guard"
+    key = MOULD
+    host: HeatingRuntime
+
+    def block(self, config: HeatingConfig) -> MouldConfig | None:
+        return config.mould
+
+    def _rooms(self, config: HeatingConfig) -> tuple[dict[str, str], set[str], timedelta]:
+        """The rooms that take part with their names, the watched ones among them, and how long
+        a level is held."""
+        rooms = {room.id: room.name for room in config.rooms if room.mould_guarded}
+        # The watched rooms take part as the heated ones, without the protection (M1, M9).
+        unheated = {room.id for room in config.watched_rooms if room.mould_guarded}
+        rooms |= {room.id: room.name for room in config.watched_rooms if room.id in unheated}
+        return rooms, unheated, config.timing.sensor_stale
+
+    def create(self, block: MouldConfig, config: HeatingConfig, now: datetime) -> MouldGuard:
+        rooms, unheated, hold = self._rooms(config)
+        return MouldGuard(block, rooms, hold, unheated)
+
+    def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self, instance: MouldGuard, block: MouldConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        rooms, unheated, hold = self._rooms(config)
+        instance.configure(block, rooms, hold, unheated)
+
+    def drop(self, instance: MouldGuard | None, now: datetime) -> None:
+        """Every room's notification it showed is removed."""
+        if instance is not None:
+            for message in instance.close():
+                self.host.send_mould(message)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        """When a notification of the guard falls due, a level held lapses, and a humidity
+        sensor it reads turns stale (M2, M7, M9); for a watched room also its temperature sensor,
+        which no room's deadlines cover."""
+        guard, host = self.instance, self.host
+        if guard is None or not host.started:
+            return []
+        moments: list[datetime | None] = [guard.next_deadline(now)]
+        stale = host.config.timing.sensor_stale
+        for room_id in guard.rooms:
+            sensors: tuple[str | None, ...] = ()
+            if (room := host.rooms.get(room_id)) is not None:
+                sensors = (room.config.humidity_sensor,)
+            elif (watched := host.watched.get(room_id)) is not None:
+                sensors = (watched.temperature_sensor, watched.humidity_sensor)
+            for sensor in sensors:
+                if sensor and host.fresh_reading(sensor, now) is not None:
+                    last = host.sensor_last_report(sensor)
+                    if last is not None:
+                        moments.append(last + stale)
+        return moments
+
+    def started(self, now: datetime) -> None:
+        """The notifications shown before are shown again, in the UI only (M8)."""
+        if self.instance is not None:
+            self.instance.started(now)
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """A watched room's readings (M2), then the guard's notifications; nothing before Home
+        Assistant has started (M8)."""
+        guard, host = self.instance, self.host
+        if guard is None:
+            return
+        for room in host.watched.values():
+            if room.id not in guard.rooms:
+                continue
+            try:
+                temperature = host.fresh_reading(room.temperature_sensor, now)
+            except Exception:  # the guard must not stop the heating
+                _LOGGER.exception("The mould guard failed for room %s", room.id)
+                continue
+            host.observe_mould(room.id, room.humidity_sensor, temperature, now)
+        if host.started:
+            for message in guard.step(now):
+                host.send_mould(message)
+
+
+class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
+    """The window-open reminder (concept section 5.10, W9), kept across a reload."""
+
+    name = "the window-open reminder"
+    key = WINDOW_REMINDER
+    host: HeatingRuntime
+
+    def block(self, config: HeatingConfig) -> WindowReminderConfig | None:
+        return config.window_reminder
+
+    def create(
+        self, block: WindowReminderConfig, config: HeatingConfig, now: datetime
+    ) -> WindowReminder:
+        rooms = reminder_sources(block, config.rooms)
+        return WindowReminder(block, rooms, dt_util.get_default_time_zone())
+
+    def restore_into(
+        self, instance: WindowReminder, stored: Mapping[str, Any], now: datetime
+    ) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self,
+        instance: WindowReminder,
+        block: WindowReminderConfig,
+        config: HeatingConfig,
+        now: datetime,
+    ) -> None:
+        instance.configure(block, reminder_sources(block, config.rooms))
+
+    def drop(self, instance: WindowReminder | None, now: datetime) -> None:
+        """Every opening is forgotten and every notification it showed removed."""
+        if instance is not None:
+            for message in instance.close():
+                self.host.send_reminder(message)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        reminder = self.instance if self.host.started else None
+        return [] if reminder is None else [reminder.next_deadline(now)]
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """Send the reminders that are due and that nothing holds back (W3 to W6). Nothing is
+        sent before Home Assistant has finished starting (W9); the reminder reads and never
+        sends a command (W11)."""
+        reminder, host = self.instance, self.host
+        if reminder is None or not host.started:
+            return
+        conditions = Conditions(
+            outdoor=host.outdoor,
+            summer_off=host.home_mode is HomeMode.OFF,
+            rooms_off=host.rooms_off(),
+            away=away,
+            readings={
+                room_id: host.sensor_value(room, now) for room_id, room in host.rooms.items()
+            },
+        )
+        for message in reminder.step(now, conditions):
+            host.send_reminder(message)
+
+
+class GuessFeature(Feature[WindowGuess]):
+    """The guess from the room sensor (concept section 5.10, W13 and W20): nothing of it is in
+    the state file (W20)."""
+
+    name = "the window guess"
+    host: HeatingRuntime
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        """Kept across a reload for the rooms still guessed for with the same sensors. Without a
+        room to guess for, as without ``guess: true`` or the block, it does not exist, and every
+        guessed opening's notification is removed."""
+        wanted = config.window_reminder
+        rooms = guessed(wanted, config.rooms, config.watched_rooms) if wanted is not None else ()
+        guess = self.instance
+        if wanted is None or not rooms:
+            if guess is not None:
+                for message in guess.close():
+                    self.host.send_reminder(message)
+            self.instance = None
+            return
+        stale = config.timing.sensor_stale
+        names = {room.id: room.name for room in config.rooms}
+        names.update({room.id: room.name for room in config.watched_rooms})
+        if guess is None:
+            self.instance = WindowGuess(wanted, rooms, stale, names)
+            return
+        guess.configure(wanted, rooms, stale, names)
+        for message in guess.drain():
+            self.host.send_reminder(message)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        guess = self.instance if self.host.started else None
+        return [] if guess is None else [guess.next_deadline(now)]
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """Evaluate the guess (W14a to W17) and send or remove its notifications (W16), with the
+        checks of W5 as a reminder's; nothing before Home Assistant has finished starting. It
+        never sends a command and starts no window pause (W19)."""
+        guess, host = self.instance, self.host
+        reminder = host.window_reminder
+        if guess is None or reminder is None or not host.started:
+            return
+        conditions = Conditions(
+            outdoor=host.outdoor,
+            summer_off=host.home_mode is HomeMode.OFF,
+            rooms_off=host.rooms_off(),
+        )
+        heard = {
+            sensor: moment
+            for sensor in guess.entities()
+            if (moment := host.sensor_last_report(sensor)) is not None
+        }
+        for message in guess.step(now, conditions, switch_on=reminder.switch_on, heard=heard):
+            host.send_reminder(message)
+
+
+class HolidayFeature(OptionalFeature[Holiday, HolidayConfig]):
+    """Holiday mode (concept section 5.11, H8), kept across a reload. It also reads the holiday
+    calendar (H1), whose answer the controller evaluates at once."""
+
+    name = "the holiday mode"
+    key = HOLIDAY
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self.calendar_due: datetime | None = None  # when the calendar is read next
+        self.asking = False
+        self.retry: datetime | None = None  # after a failure, not before
+
+    def block(self, config: HeatingConfig) -> HolidayConfig | None:
+        return config.holiday
+
+    def create(self, block: HolidayConfig, config: HeatingConfig, now: datetime) -> Holiday:
+        return Holiday(block, dt_util.get_default_time_zone())
+
+    def restore_into(self, instance: Holiday, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored)
+
+    def reconfigure(
+        self, instance: Holiday, block: HolidayConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(block)
+
+    def drop(self, instance: Holiday | None, now: datetime) -> None:
+        self.calendar_due = None
+
+    def settled(self, config: HeatingConfig, now: datetime) -> None:
+        """The calendar is read at once after every change of the block; without a calendar
+        nothing is read, and no read may be due: it would arm the timer. The rooms the holiday
+        does not reach are named in its warm-up's message (H7)."""
+        holiday = config.holiday
+        self.calendar_due = now if holiday is not None and holiday.calendar is not None else None
+        if self.instance is not None:
+            self.instance.kept = tuple(room.name for room in config.rooms if not room.follows_away)
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        """The holiday's next phase change and the calendar's next read."""
+        holiday, host = self.instance, self.host
+        if holiday is None:
+            return []
+        moments: list[datetime] = []
+        if (moment := holiday.next_deadline(now)) is not None:
+            moments.append(moment)
+        block = host.config.holiday
+        if (
+            host.started
+            and block is not None
+            and block.calendar is not None
+            and self.calendar_due is not None
+            and not self.asking
+        ):
+            moments.append(max(self.calendar_due, now + timedelta(seconds=1)))
+        retry = self.retry
+        return moments if retry is None else [max(m, retry) for m in moments]
+
+    def before_rooms(self, now: datetime, away: bool) -> None:
+        """What the holiday does at an evaluation (H3, H5, H7), and the calendar read when it is
+        due (H1). Nothing is told or ended before Home Assistant has finished starting.
+
+        Someone is home while ``binary_sensor.cave_home_occupied`` is on; in a home without
+        ``presence`` nobody is ever known to come home, and the warm-up holds until its end.
+        """
+        holiday, host = self.instance, self.host
+        if holiday is None or not host.started:
+            return
+        home = host.away.occupied(now) if host.config.presence else None
+        for note in holiday.step(now, home):
+            host.notify(note, actions=HOLIDAY_BUTTONS)
+        self.ask_calendar(now)
+
+    def step_failed(self, now: datetime) -> None:
+        """Its moments may now lie in the past; the timer must not fire again at once."""
+        self.retry = now + HOLIDAY_RETRY
+
+    def step_ok(self, now: datetime) -> None:
+        self.retry = None
+
+    def ask_calendar(self, now: datetime) -> None:
+        """Read the holiday calendar when it is due: at the start, after a reload, when the
+        calendar changes and every ``CALENDAR_CHECK`` (H1)."""
+        block, host = self.host.config.holiday, self.host
+        calendar = block.calendar if block is not None else None
+        due = self.calendar_due
+        if calendar is None or self.asking or due is None or now < due:
+            return
+        self.asking = True
+        self.calendar_due = now + CALENDAR_CHECK
+        host.entry.async_create_task(
+            host.hass,
+            self._read_calendar(calendar, now),
+            f"{DOMAIN} holiday calendar",
+            eager_start=False,
+        )
+
+    async def _read_calendar(self, calendar: str, now: datetime) -> None:
+        """Ask the calendar for its events from ``wait_after_end`` ago to ``CALENDAR_AHEAD``
+        ahead through ``calendar.get_events``. An answer that fails or takes more than
+        ``CALENDAR_TIMEOUT`` changes nothing: what was last read stands (H1, H10)."""
+        host = self.host
+        try:
+            block = host.config.holiday
+            wait = block.wait_after_end if block is not None else timedelta(0)
+            async with asyncio.timeout(CALENDAR_TIMEOUT):
+                response = await host.hass.services.async_call(
+                    "calendar",
+                    "get_events",
+                    {
+                        ATTR_ENTITY_ID: calendar,
+                        "start_date_time": now - wait,
+                        "end_date_time": now + CALENDAR_AHEAD,
+                    },
+                    blocking=True,
+                    return_response=True,
+                )
+        except Exception as err:  # what was last read stands
+            _LOGGER.info("The holiday calendar %s could not be read: %r", calendar, err)
+            self.asking = False
+            host.evaluate()  # the timer for the next read
+            return
+        self.asking = False
+        answer = response.get(calendar) if isinstance(response, Mapping) else None
+        events = answer.get("events") if isinstance(answer, Mapping) else None
+        current = self.instance
+        if (
+            not isinstance(events, list)
+            or current is None
+            or not host.running
+            or current.config.calendar != calendar
+        ):
+            return
+        current.read(calendar_spans(events, current.config.title, current.zone), dt_util.utcnow())
+        host.evaluate()
+
+
+class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
+    """The heating insights (concept section 5.8, I7), kept across a reload.
+
+    What the state file holds of them is taken at the checkpoints of I7 only, so that the
+    counting does not write the file at every evaluation; it is kept as stored until a valid file
+    says whether insights are wanted.
+    """
+
+    name = "the insights"
+    key = "insights"
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self.saved: Mapping[str, Any] | None = self.kept
+        self.checkpoint: datetime | None = None
+        self.retry: datetime | None = None  # after a failure, not before
+
+    def block(self, config: HeatingConfig) -> InsightsConfig | None:
+        return config.insights
+
+    def _clock(self, config: HeatingConfig) -> DayClock:
+        return DayClock(config.timing.insights_day, dt_util.get_default_time_zone())
+
+    @staticmethod
+    def _keys(config: HeatingConfig) -> set[str]:
+        keys = {key_of(HOME, OFF)}
+        for room in config.rooms:
+            keys.add(key_of(room.id, HEAT_CALL))
+            if room.windows or room.window_detection:
+                keys.add(key_of(room.id, WINDOW_OPEN))
+        return keys
+
+    def keeps(self, instance: Insights, block: InsightsConfig, config: HeatingConfig) -> bool:
+        """A changed length of the day or time zone begins every figure anew."""
+        clock = self._clock(config)
+        return instance.clock.length == clock.length and instance.clock.zone == clock.zone
+
+    def create(self, block: InsightsConfig, config: HeatingConfig, now: datetime) -> Insights:
+        insights = Insights(self._clock(config), now)
+        insights.configure(self._keys(config))
+        return insights
+
+    def restore_into(self, instance: Insights, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored)
+
+    def reconfigure(
+        self, instance: Insights, block: InsightsConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(self._keys(config))
+
+    def drop(self, instance: Insights | None, now: datetime) -> None:
+        """Nothing is counted and what was stored is forgotten."""
+        self.saved = None
+        self.checkpoint = None
+
+    def settled(self, config: HeatingConfig, now: datetime) -> None:
+        self.take(now)
+
+    def take(self, now: datetime) -> None:
+        """Take the insights' figures for the state file (I7). When that fails, the state file
+        keeps what it had and the next try is at the next checkpoint."""
+        insights = self.instance
+        if insights is not None:
+            self.saved = self.host.hook(
+                self, "its part of the state file", insights.to_dict, lambda: self.saved
+            )
+            self.checkpoint = now
+
+    def store(self) -> Any:
+        return self.saved
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        host = self.host
+        if self.instance is None or host.config.insights is None or not host.started:
+            return []
+        moments: list[datetime | None] = [self.instance.next_boundary()]
+        if self.checkpoint is not None:
+            moments.append(self.checkpoint + INSIGHTS_CHECKPOINT)
+        moments.append(self.instance.summary_due(now, host.config.insights.summary_time))
+        retry = self.retry
+        return moments if retry is None else [None if m is None else max(m, retry) for m in moments]
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """Count what each room did up to now and take what it does now (I1 to I3); store the
+        figures at the checkpoints of I7; send the weekly summary when it is due (I6).
+
+        Nothing is counted before Home Assistant has finished starting: that time is not known.
+        The insights read and never send (I5).
+        """
+        insights, host = self.instance, self.host
+        config = host.config.insights
+        if insights is None or config is None or not host.started:
+            return
+        values: dict[str, bool | None] = {key_of(HOME, OFF): host.home_mode is HomeMode.OFF}
+        for room in host.rooms.values():
+            decision = room.decision
+            values[key_of(room.config.id, HEAT_CALL)] = heat_call(
+                heating=None if decision is None or room.error else decision.heating,
+                available=room.available,
+                action=room.heating_action,
+                temperature=room.temperature,
+                target=decision.target if decision else None,
+            )
+            sources = room.config.windows + room.config.window_detection
+            if sources:
+                states = (host.hass.states.get(entity_id) for entity_id in sources)
+                values[key_of(room.config.id, WINDOW_OPEN)] = windows_open(
+                    state.state if state else None for state in states
+                )
+        completed = insights.observe(now, values)
+        summarised = insights.summarised
+        note = insights.summarise(
+            now, config, [(room.config.id, room.config.name) for room in host.rooms.values()]
+        )
+        checkpoint = self.checkpoint
+        if (
+            completed
+            or summarised != insights.summarised
+            or checkpoint is None
+            or now >= checkpoint + INSIGHTS_CHECKPOINT
+        ):
+            self.take(now)
+        if note is not None:
+            host.notify(note)
+
+    def step_failed(self, now: datetime) -> None:
+        """Their moments may now lie in the past; the timer must not fire again at once."""
+        self.retry = now + INSIGHTS_RETRY
+
+    def step_ok(self, now: datetime) -> None:
+        self.retry = None
+
+    def stopping(self, now: datetime) -> None:
+        """Count the running day up to now, so that the state file written last has it."""
+        if self.instance is not None:
+            self.instance.stop(now)
+            self.take(now)

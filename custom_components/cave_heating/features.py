@@ -1,0 +1,174 @@
+"""The interface of the heating's features (work package 57).
+
+A feature of ``cave_heating`` (the insights, the window reminder, the holiday mode, the mould
+guard, ...) is one class that implements :class:`Feature`, and one line in the list the controller
+keeps (``HeatingRuntime._features``). The controller calls each hook of each feature through one
+guarded helper, ``HeatingRuntime._hook``: an error in one feature's hook is logged once until the
+hook works again, shown under ``failing`` in the diagnostics, and replaced by that hook's
+first-start value, so that it cannot stop the timer, the state file, the other features or the
+start of the integration. What a feature needs of the controller is :class:`FeatureHost`.
+
+The hooks and where the controller calls them:
+
+* ``configure(config, now)``: on start and on every reload with a valid applied file. The
+  feature creates itself, keeps itself or removes itself, as its block of the file says. The
+  first time it exists, ``restore`` fills it from its part of the state file.
+* ``next_moments(now)``: when the feature next needs the controller to evaluate.
+* ``store()``: the feature's part of the state file, or None for nothing.
+* ``started(now)``: Home Assistant has finished starting.
+* ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
+  the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
+  neither did, for a feature whose moments must not fire again at once after a failure.
+* ``stopping(now)``: the controller stops, or Home Assistant does.
+
+A stored part that cannot be read is not the feature's business: ``restore`` is called through
+``HeatingRuntime._restored``, which applies the rule of concept section 11 (``stored.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from .schema import HeatingConfig
+
+
+class FeatureHost(Protocol):
+    """What the interface itself needs of the controller; ``HeatingRuntime`` implements it. A
+    feature of the heating types its host as ``HeatingRuntime`` and uses what it needs of it."""
+
+    @property
+    def config(self) -> HeatingConfig:
+        """The applied file in effect."""
+        ...
+
+    @property
+    def started(self) -> bool:
+        """Whether Home Assistant has finished starting."""
+        ...
+
+    def restored_part[T](self, part: str, new: Callable[[], T], fill: Callable[[T], object]) -> T:
+        """``new()`` filled by ``fill`` from a stored part; a fresh ``new()`` if that fails
+        (the rule of concept section 11)."""
+        ...
+
+
+class HasState(Protocol):
+    """What a feature's own object gives the state file."""
+
+    def to_dict(self) -> Any:
+        """Its part of the state file."""
+        ...
+
+
+class Feature[T]:
+    """One feature of the heating. A subclass sets ``name`` and ``key`` and overrides the hooks
+    it needs; the others do nothing."""
+
+    #: How the log and the diagnostics name the feature ("the mould guard").
+    name: str
+    #: The key of the feature's part of the state file, None when it stores nothing.
+    key: str | None = None
+
+    def __init__(self, host: FeatureHost, stored: Mapping[str, Any] | None = None) -> None:
+        """``stored`` is the feature's part as the state file held it at the start."""
+        self.host = host
+        #: The feature while the applied file asks for it, else None.
+        self.instance: T | None = None
+        #: The part as stored, kept until a valid file says whether the feature is wanted. Left
+        #: in place while the feature cannot be created, so that the state file keeps it.
+        self.kept: Mapping[str, Any] | None = stored if isinstance(stored, Mapping) else None
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        """Make the feature as the applied file says (the hook of start and reload)."""
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        """When the feature next needs an evaluation; moments not after ``now`` are ignored."""
+        return ()
+
+    def store(self) -> Any:
+        """The feature's part of the state file; None writes nothing under its key."""
+        return None
+
+    def started(self, now: datetime) -> None:
+        """Home Assistant has finished starting."""
+
+    def before_rooms(self, now: datetime, away: bool) -> None:
+        """An evaluation, before the rooms are decided."""
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """An evaluation, after the rooms are decided."""
+
+    def step_failed(self, now: datetime) -> None:
+        """One of this evaluation's hooks raised."""
+
+    def step_ok(self, now: datetime) -> None:
+        """This evaluation's hooks did not raise."""
+
+    def stopping(self, now: datetime) -> None:
+        """The controller or Home Assistant stops."""
+
+
+class OptionalFeature[T: HasState, B](Feature[T]):
+    """A feature that exists while its block of the applied file does, keeps its figures across a
+    reload and, the first time, continues from what the state file held.
+
+    A subclass gives its ``block`` of the file (None: not wanted), says how to ``create`` a
+    feature, how to ``restore_into`` a new one, how to ``reconfigure`` a kept one and what
+    ``drop`` does when it is no longer wanted.
+    """
+
+    def block(self, config: HeatingConfig) -> B | None:
+        """The feature's block of the applied file, None when the file does not ask for it."""
+        raise NotImplementedError
+
+    def create(self, block: B, config: HeatingConfig, now: datetime) -> T:
+        """A feature as at the first start."""
+        raise NotImplementedError
+
+    def restore_into(self, instance: T, stored: Mapping[str, Any], now: datetime) -> None:
+        """Fill a new feature from its stored part."""
+        raise NotImplementedError
+
+    def reconfigure(self, instance: T, block: B, config: HeatingConfig, now: datetime) -> None:
+        """Take the applied file's changes into a feature that is kept."""
+        raise NotImplementedError
+
+    def keeps(self, instance: T, block: B, config: HeatingConfig) -> bool:
+        """Whether a feature that exists can go on under ``config``; if not, a new one begins."""
+        return True
+
+    def drop(self, instance: T | None, now: datetime) -> None:
+        """The feature is no longer wanted: what it showed is removed. ``instance`` is None when
+        it did not exist."""
+
+    def settled(self, config: HeatingConfig, now: datetime) -> None:
+        """After every configuration of a wanted feature."""
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        block = self.block(config)
+        if block is None:
+            instance, self.instance, self.kept = self.instance, None, None
+            self.drop(instance, now)
+            return
+        current = self.instance
+        if current is not None and self.keeps(current, block, config):
+            self.reconfigure(current, block, config, now)
+        else:
+            stored = self.kept if current is None else None
+            if stored is None:
+                self.instance = self.create(block, config, now)
+            else:
+                self.instance = self.host.restored_part(
+                    self.name,
+                    lambda: self.create(block, config, now),
+                    lambda created: self.restore_into(created, stored, now),
+                )
+            self.kept = None
+        self.settled(config, now)
+
+    def store(self) -> Any:
+        instance = self.instance
+        return self.kept if instance is None else instance.to_dict()

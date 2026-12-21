@@ -54,3 +54,10 @@ ATTR_BOOST_UNTIL: Final = "boost_until"
 ATTR_THERMOSTATS: Final = "thermostats"
 ATTR_MESSAGES: Final = "messages"
 ATTR_PRESENCE: Final = "presence"
+
+# The keys of the optional features' parts of the state file, also the IDs of the home's entities
+# that exist while the feature is configured (concept section 5.1; ``builtin_features.py``).
+HOLIDAY: Final = "holiday"
+INSIGHTS: Final = "insights"
+MOULD: Final = "mould"
+WINDOW_REMINDER: Final = "window_reminder"

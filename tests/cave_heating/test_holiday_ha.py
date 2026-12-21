@@ -257,7 +257,7 @@ async def test_the_block_alone_adds_the_entities_at_their_defaults_and_changes_n
     bedroom.commands.clear()
     await home.reload(heating())
     # Without a calendar and without a holiday nothing is due: no timer is armed for the holiday.
-    assert home.runtime()._holiday_deadlines(dt_util.utcnow()) == []
+    assert home.runtime()._holiday.next_moments(dt_util.utcnow()) == []
     await home.advance(freezer, timedelta(hours=2))
     assert (why(home), why(home, "bedroom"), targets(home)) == before
     assert living.commands == bedroom.commands == []
@@ -285,7 +285,7 @@ async def test_the_block_alone_adds_the_entities_at_their_defaults_and_changes_n
     )
     assert home.state(SENSOR).attributes["options"] == ["off", "planned", "holiday", "warmup"]
     assert notes.calls == []
-    assert home.runtime()._holiday_deadlines(dt_util.utcnow()) == []
+    assert home.runtime()._holiday.next_moments(dt_util.utcnow()) == []
 
 
 # --- The whole timeline from the dashboard (H1 to H7) -----------------------------------------
