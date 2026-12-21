@@ -663,7 +663,7 @@ entity" or "Living room lamp: its plug is available". Before it acts on the next
 to 5 seconds for the plug to report the lamp's new state, so a second press right after the first
 switches the lamp back.
 
-**On the dashboard.** Under the lamps' tiles in the rooms view, a card **Remote** says what each
+**On the dashboard.** Under the lamps' tiles in the start view, a card **Remote** says what each
 button does, "Button 1: Living room lamp", so that whoever uses the remote and you read the same
 (B7). A kind other than a single press is named, "Button 2, long press: …".
 

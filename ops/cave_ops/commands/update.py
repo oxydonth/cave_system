@@ -302,6 +302,17 @@ def runs_as_root() -> bool:
     return os.geteuid() == 0
 
 
+def warn_of_other_home_assistant_login(ctx: Context) -> None:
+    """Warn, and notify, when ``CAVE_MQTT_USER`` is not the login the broker's access control list
+    gives Home Assistant's topics to: the stack would come up healthy and Home Assistant would
+    receive none. The update goes on; the message names the variable and its value, no password."""
+    problem = logins.home_assistant_user_problem(ctx.env)
+    if problem is None:
+        return
+    ctx.warn(problem)
+    notify(ctx, TITLE, problem)
+
+
 def ensure_broker_logins(ctx: Context) -> None:
     """As root, before anything of a release is looked at: the broker has a login for every
     client (``logins``), whatever this run goes on to do. This is the first code of a release
@@ -319,6 +330,7 @@ def ensure_broker_logins(ctx: Context) -> None:
     """
     if not runs_as_root():
         return
+    warn_of_other_home_assistant_login(ctx)
     lock = ctx.lock("update")
     try:
         lock.acquire()

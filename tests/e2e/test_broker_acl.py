@@ -473,13 +473,11 @@ def test_the_broker_logs_no_warning_about_its_files(broker: Broker) -> None:
 
 
 def test_a_wider_list_fails_these_checks(tmp_path: Path) -> None:
-    """With one rule too wide in wmbusmeters' block, its refused checks see the topics."""
-    acl = (
-        (REPO / "mosquitto/acl")
-        .read_text()
-        .replace("user wmbusmeters\n", "user wmbusmeters\ntopic readwrite zigbee2mqtt/#\n")
-    )
-    assert "user wmbusmeters\ntopic readwrite zigbee2mqtt/#\n" in acl
+    """With one rule too wide in the block of each login, its refused checks see the topics."""
+    acl = (REPO / "mosquitto/acl").read_text()
+    for user in LOGINS:
+        assert f"\nuser {user}\n" in acl
+        acl = acl.replace(f"\nuser {user}\n", f"\nuser {user}\ntopic readwrite outside/#\n")
     wider = _start(tmp_path, acl + OBSERVER_BLOCK)
     clients: list[Client] = []
 
@@ -491,8 +489,9 @@ def test_a_wider_list_fails_these_checks(tmp_path: Path) -> None:
         return client
 
     try:
-        assert reads(connect, "wmbusmeters", "zigbee2mqtt/Living room thermostat", EVERYTHING)
-        assert writes(connect, "wmbusmeters", "zigbee2mqtt/Living room thermostat/set")
+        for user in LOGINS:
+            assert reads(connect, user, OUTSIDE, EVERYTHING), user
+            assert writes(connect, user, OUTSIDE), user
         assert not writes(connect, "wmbusmeters", "homeassistant/status")
     finally:
         for client in clients:
