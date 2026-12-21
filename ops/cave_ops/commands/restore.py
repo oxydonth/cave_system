@@ -218,6 +218,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
             f"{', '.join(SERVICE_ENTRIES)}). Choose the state directory with --data DIR, or pass "
             "--force to restore into it anyway. Nothing was changed."
         )
+    previous = ctx.paths.data
     ctx.paths = Paths(root=ctx.paths.root, data=data)
     _refuse_an_odd_override(ctx, archive)
 
@@ -251,7 +252,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         if switch != before:
             commit = switch.from_commit if switch else "HEAD"
             _check_release(ctx, archive.manifest, args.force, commit)
-        return _restore(ctx, args, archive, archived_env, switch)
+        return _restore(ctx, args, archive, archived_env, switch, previous)
 
 
 SERVICE_ENTRIES = ("homeassistant", "mosquitto", "zigbee2mqtt")
@@ -341,7 +342,9 @@ def _restore(
     archive: _Archive,
     archived_env: dict[str, str],
     switch: Switch | None,
+    previous: Path,
 ) -> int:
+    """``previous``: the state directory the command started with, before ``--data``."""
     data = ctx.paths.data
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     ops = _server.ops_dir(ctx)
@@ -619,6 +622,12 @@ def _restore(
     )
     done += abandoned
     done += env_kept
+    if previous.expanduser().resolve() != data:
+        done += (
+            f" The state directory changed from {previous} to {data}, so the host's files that "
+            "name it (cave-update-request.path) now differ from the checkout's: "
+            "`sudo /opt/cave/scripts/provision-host.sh` makes them agree."
+        )
     if ignored:
         done += (
             " Variables in the archive's .env that cave does not know were left out: "

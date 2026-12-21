@@ -1193,6 +1193,12 @@ restore is interrupted, run the same command again (or restore another archive; 
 example a full disk; it checks the space first), nothing is restored and the stack is started
 again.
 
+When the restore changes the state directory (`--data` naming another one than the `CAVE_DATA` it
+found), it says so: the path unit `cave-update-request.path` still names the old directory, so
+`cave status` shows it in `Host files` and `cave watch` alerts once. Run
+`sudo /opt/cave/scripts/provision-host.sh` afterwards; it installs the unit with the new directory
+([The host's files](#the-hosts-files)).
+
 **What an archive may contain.** Directories, regular files and symbolic links, each once, below
 `data/`, none below a link, with no absolute path and no `..` in a name. A link must be relative
 and contain no `..` at all, so it can only point at or below its own directory; and once the
@@ -1673,6 +1679,9 @@ whose unit is not installed yet is new and is enabled; only the state `disabled`
 the path unit and the recovery service are always enabled. The two timers of Debian's own updates
 ([The server's own updates](#the-servers-own-updates)) are switched on by every run, as before.
 `cave watch` still alerts that no backup was made when the backup timer stays off.
+
+**After a restore onto another state directory** the path unit names the old one, so it shows in
+`Host files` until the provisioning has run again ([Restoring](#restoring-a-backup)).
 
 ## The server's own updates
 

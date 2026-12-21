@@ -440,7 +440,7 @@ update_dirs() {
 # mode, unless it is there already; sets `changed` when it acts. A file with the right text that
 # another user owns is put back too: root runs it, and its owner could change it.
 install_file() {
-  if [ "$(cat "$1")" = "$(cat "$2" 2>/dev/null)" ] &&
+  if cmp -s "$1" "$2" &&
     [ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]; then
     say "  $2: up to date"
   else
@@ -539,7 +539,7 @@ disabled_timers() {
 enable_units() {
   local unit kept_off=$1
   for unit in $ENABLED_UNITS; do
-    if printf '%s\n' "$kept_off" | grep -qx "$unit"; then
+    if printf '%s\n' "$kept_off" | grep -qxF "$unit"; then
       say "  $unit: disabled, as it was left; not enabled again"
       say "  (to switch it on: sudo systemctl enable --now $unit)"
     elif [ "$DRY_RUN" -eq 0 ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
@@ -580,9 +580,9 @@ else
     guard_says="its dry run failed: $guard_says"
   say "  battery guard: $guard_says"
   for unit in $UNIT_FILES; do
-    if [ "$(unit_text "$unit")" = "$(cat "/etc/systemd/system/$unit" 2>/dev/null)" ]; then
+    if unit_text "$unit" | cmp -s - "/etc/systemd/system/$unit"; then
       say "  $unit: up to date"
-    elif [ "$(unit_text "$unit")" = "$(cat "$UNITS_DIR/$unit")" ]; then
+    elif unit_text "$unit" | cmp -s - "$UNITS_DIR/$unit"; then
       run install -m 0644 "$UNITS_DIR/$unit" "/etc/systemd/system/$unit"
       changed=1
     elif [ "$DRY_RUN" -eq 1 ]; then

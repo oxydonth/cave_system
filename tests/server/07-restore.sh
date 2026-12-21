@@ -235,6 +235,13 @@ check "the alerts of the restore that ended not healthy: restored stack not heal
   alert_titles_after "${alerts_before_unhealthy}"
 
 # --- 4. onto a new state directory
+# Work package 59: the restore changes CAVE_DATA, so the installed cave-update-request.path, which
+# names the state directory, is no longer the checkout's until the provisioning runs again, as an
+# owner does after the restore says so. The watch's timer is stopped meanwhile (it stays enabled),
+# so that no run of it in between alerts the difference: the alert lists of the parts after this
+# one stay as they are. The alert itself is the unit tests'.
+step "the watch's timer is stopped while the host's files differ (work package 59)" \
+  vm 'sudo systemctl stop cave-watch.timer'
 step "the owners and modes in /var/lib/cave" owners /var/lib/cave owners-old
 step "sudo ./cave restore the archive --data ${NEW}" \
   vm "set -o pipefail; cd /opt/cave && sudo ./cave restore /var/backups/cave/$(recall archive-2) --data ${NEW} 2>&1 | tee ~/restore-3.log"
@@ -252,4 +259,13 @@ check "the new directory has every path of the archive: all but the files writte
   equals "homeassistant/written-before-the-half-way-restore" unpaired owners-old owners-new
 check "the service user can apply on the new directory" exits 0 cave apply
 check "cave status exits 0" exits 0 cave status
+check "the restore says that the host's files now differ and which command makes them agree" \
+  contains "The state directory changed from /var/lib/cave to ${NEW}, so the host's files that name it .* now differ from the checkout's: .sudo /opt/cave/scripts/provision-host\\.sh. makes them agree" \
+  log restore-3.log
+check "cave status names the path unit, which still names the old directory" \
+  contains '^Host files: +1 of [0-9]+ installed differ from the checkout.s: cave-update-request\.path\.' cave status
+step "the provisioning runs again, as the restore said" vm 'sudo /opt/cave/scripts/provision-host.sh'
+check "cave status: the installed units and scripts are the checkout's again" \
+  contains "^Host files: +the installed units and scripts are the checkout's \\([0-9]+ compared\\)\$" cave status
+step "the watch's timer runs again" vm 'sudo systemctl start cave-watch.timer'
 step "the rest of the rehearsal runs on ${NEW}" remember data "${NEW}"
