@@ -215,7 +215,7 @@ class Track:
     broken: bool = False  # a break or a stale sensor: history and reference begin anew (W17)
     opening: Opening | None = None
     notified_at: datetime | None = None  # the last notification's time (W16)
-    median: float | None = None  # the latest median, for the text of a held notification (W16a)
+    warm: bool = False  # the median holds 5 minutes of readings (W14a, W17), as of the last step
     ended: datetime | None = None  # when its last notified opening ended (W16a)
 
     def sensors(self) -> tuple[_Sensor, _Sensor]:
@@ -417,8 +417,8 @@ class WindowGuess:
             return  # no readings yet
         median = self._median(track, moment)
         level_at, level = track.medians[0]
-        track.median = median
         warm = moment - track.begun >= MEDIAN_SPAN
+        track.warm = warm
         opening = track.opening
         if opening is not None:
             if not warm:
@@ -545,35 +545,38 @@ class WindowGuess:
             other = self.tracks.get(other_id)
             if other is None:
                 continue
-            if other.opening is not None:
-                if other.opening.notified:
-                    return True
-            elif other.ended is not None and now - other.ended < hold:
+            if other.opening is not None and other.opening.notified:
                 return True
+            if other.ended is not None and now - other.ended < hold:
+                return True  # whatever the room's opening is now: only a notified one holds
         return False
 
     def _release(self, now: datetime, conditions: Conditions, *, switch_on: bool) -> None:
         """W16a: an opening that waits is notified once no other room of its group holds it, in
         the order of the file, so that the first of two released together holds the second. W5 is
-        judged anew then, and an opening that W5 holds back at any step never sends one (as W16
-        says); the spacing of W16 was judged when the opening began and still holds. Its text tells
-        the fall and the time as they are then."""
+        judged only at that moment: if it does not let the notification through then, none is ever
+        sent for the opening (as W16 says of one that begins while W5 holds); a short time in which
+        it did not, while the opening waited, loses nothing. The spacing of W16 was judged when the
+        opening began and still holds. After a break (W17) the opening is judged again only once
+        the median holds 5 minutes of readings. The text tells the level before the fall, the
+        lowest median since the opening began and the time from the level to now: never a fall
+        smaller than the opening's own, whatever the median has done since."""
         for track in self.tracks.values():
             opening = track.opening
-            if opening is None or not opening.waiting or track.broken:
-                continue
-            room = track.room
-            if held_back(
-                self.config, conditions, switch_on=switch_on, room_id=room.id, heating=room.heating
-            ):
-                opening.waiting = False
+            if opening is None or not opening.waiting or track.broken or not track.warm:
                 continue
             if self._holds_back(track, now):
                 continue
             opening.waiting = False
+            room = track.room
+            if held_back(
+                self.config, conditions, switch_on=switch_on, room_id=room.id, heating=room.heating
+            ):
+                continue
             opening.notified = True
-            median = track.median if track.median is not None else opening.lowest
-            self._notify(track, now, opening.level - median, now - opening.level_at, conditions)
+            self._notify(
+                track, now, opening.level - opening.lowest, now - opening.level_at, conditions
+            )
 
     def _end(self, track: Track, at: datetime | None = None) -> None:
         """The opening ends: closed (W15), dropped (W17) or the room no longer guessed for (W20).

@@ -1173,18 +1173,27 @@ def _shared_groups(err: _Collector, raw: object) -> tuple[tuple[str, ...], ...] 
     return tuple(groups)
 
 
-def _check_shared(
-    err: _Collector,
-    config: WindowReminderConfig | None,
-    rooms: list[tuple[int, RoomConfig]],
-    watched: tuple[WatchedRoomConfig, ...],
-) -> None:
-    """Every id of ``guess_shared`` is a room of ``rooms`` or of ``watched_rooms`` (W16a)."""
-    if config is None:
+def _check_shared(err: _Collector, data: Mapping[str, Any]) -> None:
+    """Every id of ``guess_shared`` is the id of an entry of ``rooms`` or ``watched_rooms`` (W16a),
+    read from the file as it is, so that the index in a message is the file's even where an
+    earlier group or id was refused, and a room refused for another reason is not reported again
+    as unknown. An id already refused as a repeat is not looked at again."""
+    block = data.get("window_reminder")
+    groups = block.get("guess_shared") if isinstance(block, dict) else None
+    if not isinstance(groups, list):
         return
-    known = {room.id for _, room in rooms} | {room.id for room in watched}
-    for index, group in enumerate(config.guess_shared):
-        for position, room_id in enumerate(group):
+    known: set[str] = set()
+    for key in ("rooms", "watched_rooms"):
+        entries = data.get(key)
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                known.add(entry["id"])
+    seen: set[str] = set()
+    for index, group in enumerate(groups):
+        for position, room_id in enumerate(group if isinstance(group, list) else []):
+            if not isinstance(room_id, str) or room_id in seen:
+                continue
+            seen.add(room_id)
             if room_id not in known:
                 err.add(
                     f"window_reminder.guess_shared[{index}][{position}]",
@@ -1700,7 +1709,7 @@ def parse(data: object) -> HeatingConfig:
         watched = _watched_rooms(
             err, data["watched_rooms"], mould is not None, rooms, window_reminder is not None
         )
-    _check_shared(err, window_reminder, rooms, watched)
+    _check_shared(err, data)
 
     if err.errors:
         raise ConfigError(err.errors)

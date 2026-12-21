@@ -349,3 +349,28 @@ def test_the_groups_are_valid_through_cave_apply(tmp_path: Path, capsys: Any) ->
     path.write_text(yaml.safe_dump(_shared(["bathroom", "attic"])), encoding="utf-8")
     assert main([str(path)]) == 1
     assert 'Field "window_reminder.guess_shared[0][1]"' in capsys.readouterr().err
+
+
+def test_an_unknown_id_is_reported_at_its_place_in_the_file_after_earlier_refusals() -> None:
+    assert _shared_errors("x", ["bathroom", "attic"]) == [
+        'Field "window_reminder.guess_shared[0]": must be a list of at least two room ids, but is '
+        '"x".',
+        'Field "window_reminder.guess_shared[1][1]": "attic" is no room of rooms or watched_rooms.',
+    ]
+    assert _shared_errors(["bathroom", "bathroom", "attic"]) == [
+        'Field "window_reminder.guess_shared[0][1]": "bathroom" is already in this group.',
+        'Field "window_reminder.guess_shared[0][2]": "attic" is no room of rooms or watched_rooms.',
+    ]
+
+
+def test_a_room_refused_for_another_reason_is_not_also_reported_as_unknown() -> None:
+    broken = {**DINING, "trvs": "none"}
+    with pytest.raises(ConfigError) as caught:
+        parse(
+            _config(
+                rooms=[ROOM, broken],
+                window_reminder={"guess": True, "guess_shared": [["bathroom", "dining_room"]]},
+            )
+        )
+    assert caught.value.errors
+    assert not any("is no room" in error for error in caught.value.errors)

@@ -372,13 +372,13 @@ async def test_rooms_that_share_their_air_hold_each_other_and_a_reload_keeps_the
 ) -> None:
     """W16a through the controller: the room's name and the watched room's name in the text, the
     watched room's opening held while the heated room's is notified, a reload keeping both."""
-    sensors = {"temperature_sensor": "sensor.esszimmer_temperature"}
+    sensors = {"temperature_sensor": "sensor.dining_room_temperature"}
     watched = [
         {
             "id": "dining_room",
-            "name": "Esszimmer",
+            "name": "Dining Room",
             **sensors,
-            "humidity_sensor": "sensor.esszimmer_humidity",
+            "humidity_sensor": "sensor.dining_room_humidity",
         }
     ]
 
@@ -387,8 +387,8 @@ async def test_rooms_that_share_their_air_hold_each_other_and_a_reload_keeps_the
         return {**cfg, "watched_rooms": watched, **fields}
 
     def dining(humidity: float) -> None:
-        home.set("sensor.esszimmer_temperature", "20.0", unit_of_measurement="°C")
-        home.set("sensor.esszimmer_humidity", str(humidity), unit_of_measurement="%")
+        home.set("sensor.dining_room_temperature", "20.0", unit_of_measurement="°C")
+        home.set("sensor.dining_room_humidity", str(humidity), unit_of_measurement="%")
 
     dining(50.0)
     await started(home, shared())
@@ -400,10 +400,34 @@ async def test_rooms_that_share_their_air_hold_each_other_and_a_reload_keeps_the
     await home.advance(freezer, 5 * MIN)
     (sent,) = notes.sent()
     assert sent["message"].endswith(
-        "if a window is open here or in Esszimmer, close it once the room is aired."
+        "if a window is open here or in Dining Room, close it once the room is aired."
     )
     await home.reload(shared())
     dining(44.0)
     await home.advance(freezer, 10 * MIN)
     assert notes.sent("cave_heating_window_dining_room") == []
     assert len(notes.sent()) == 1
+
+
+async def test_the_text_names_a_watched_room_that_is_not_guessed_for(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """The names of the file's watched rooms reach the guess, not only those of guessed rooms."""
+    watched = [
+        {
+            "id": "pantry",
+            "name": "Pantry Room",
+            "temperature_sensor": "sensor.pantry_temperature",
+            "humidity_sensor": "sensor.pantry_humidity",
+            "window_reminder": False,
+        }
+    ]
+    cfg = heating(reminder={"guess": True, "guess_shared": [["bathroom", "pantry"]]})
+    home.set("sensor.pantry_temperature", "20.0", unit_of_measurement="°C")
+    home.set("sensor.pantry_humidity", "50.0", unit_of_measurement="%")
+    await started(home, {**cfg, "watched_rooms": watched})
+    await guessed_open(home, freezer)
+    (sent,) = notes.sent()
+    assert sent["message"].endswith(
+        "if a window is open here or in Pantry Room, close it once the room is aired."
+    )

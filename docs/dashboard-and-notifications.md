@@ -861,20 +861,22 @@ line in the leaving message, and it is not kept across a restart (so one sent be
 stays on the phone until you swipe it away).
 
 **Rooms that share their air** (`guess_shared` in the `window_reminder:` block, only with
-`guess: true`; concept section 5.10, W16a). Two rooms joined by an open passage, with only a curtain
-between them, share their air: when a window is opened in one, the same dry air reaches the other
-some minutes later and its guess would notify too, though its window is shut. List such rooms as a
-group, by the ids of `rooms` or `watched_rooms`, for example `guess_shared: [[living_room,
-dining_room]]` (an id in one group only). While one room of the group has sent a notification of the
-guess, and for `guess_shared_hold` (20 minutes, 1 minute to 2 hours) after that opening ended, an
-opening that begins in another room of the group is followed but not notified. If it closes in
-that time nothing is ever sent for it; if its window is still open when nothing holds it any more
-it is notified then, with the numbers as they are at that moment (and not at all if the checks
-above hold it back meanwhile). The room's own window is therefore told, late, never lost: but a
-second window opened in the group while the first is open, or within the hold, is told only after
-that. The text of a room in a group names the others, since the room sensors cannot tell which
-window it is: "... This is a guess from the room sensor: if a window is open here or in Dining
-Room, close it once the room is aired."; a room in no group keeps the text above.
+`guess: true`; concept section 5.10, W16a). Two rooms joined by an open passage share their air: when
+a window is opened in one, the same dry air reaches the other some minutes later and its guess would
+notify too, though its window is shut. List such rooms as a group, by the ids of `rooms` or
+`watched_rooms`, for example `guess_shared: [[kitchen, dining_room]]` (an id in one group only).
+While one room of the group has sent a notification of the guess, and for `guess_shared_hold`
+(20 minutes, 1 minute to 2 hours) after that opening ended, an opening that begins in another room
+of the group is followed but not notified. If it closes in that time nothing is ever sent for it; if
+its window is still open when nothing holds it any more, it is notified then, with the numbers as
+they are at that moment. The checks above (outdoor temperature, home mode, room, switch) are judged
+for it only at that moment: if they hold it back then, nothing is sent for it, ever, but a short
+time in which they did, while it waited, loses nothing. A second window opened in the group while
+the first is open, or within the hold, is therefore told late, and not at all when it is closed in
+that time or the checks hold it back when it would be told. The text of a room in a group names
+the others, since the room sensors cannot tell which window it is: "... This is a guess from the
+room sensor: if a window is open here or in Dining Room, close it once the room is aired."; a room
+in no group keeps the text above.
 
 | Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
 |---|---|---|
