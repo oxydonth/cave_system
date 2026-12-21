@@ -2229,7 +2229,7 @@ Whichever of this package and another one that touches the same places merges se
 ---
 ## WP70 — The wall dashboard and the floor plan in the repository
 
-**Goal.** The wall tablet's start screen and the floor plan that the owner built as two custom cards, today only on the live server, become part of the repository: generated from the home's files so that rooms, lamps and sensors cannot drift, tested in a real browser, and reproduced offline after every container is recreated. This package is a plan; it builds nothing until the owner has answered the open questions at its end.
+**Goal.** The wall tablet's start screen and the floor plan that the owner built as two custom cards, today only on the live server, become part of the repository: generated from the home's files so that rooms, lamps and sensors cannot drift, tested in a real browser, and reproduced offline after every container is recreated. This package is a plan; the owner's decisions are at its end.
 
 **Background.** Work package 68 made the generated dashboard from built-in cards only, with a reviewed allow-list (`ALLOWED_CARD_OPTIONS` in `tools/render_dashboard.py`), and a Plan tab of `picture-elements` over the owner's picture with positions in percent (`cave/plan.yaml`, version 1). The owner has since written two custom Lovelace cards by hand and installed them on the live server through Home Assistant's websocket API (a resource in storage and a dashboard in storage). They are not in this repository, not generated, not tested and not reproduced by `cave up`, `cave update` or `cave restore`:
 
@@ -2240,7 +2240,7 @@ The readings come from the room sensors of `heating.yaml` (`temperature_sensor`,
 
 **Hard constraints.** R1 and R8: a container recreated by `cave up`, `cave update` or `cave restore` with the internet unplugged shows both cards again with nothing fetched and nothing registered by hand. Concept section 1 puts community add-ons installed through HACS out of scope: this package adds no HACS component, no third-party card, no library, no CDN and no build step; the cards are the repository's own files in plain JavaScript.
 
-**Waits for:** the owner's answers to the open questions below (above all the first). Nothing else is unmerged: work packages 64 and 68 are merged.
+**Waits for:** nothing: the owner decided the open questions on 22 December 2026 (below); work packages 64 and 68 are merged.
 
 ### Design
 
@@ -2260,10 +2260,10 @@ Recommended: **the two cards live in the repository as reviewed code, served rea
 
 - **Dashboards.** The generator writes, beside `dashboards/heating.yaml`, two more files for two more YAML dashboards declared in `homeassistant/configuration.yaml`: `dashboards/wall.yaml` (URL path `cave-wall`, a single panel view with the wall card) and, when `cave/plan.yaml` version 2 is present, the plan card in the existing **Plan** tab of `/cave-heating` in place of the `picture-elements` view (below); the card is a full-width card of a normal view, so the heating dashboard's navigation stays. The wall dashboard has no sidebar entry by default (`show_in_sidebar: false`): it is opened by its address on the tablet.
 - **Which panel is the start panel.** As in work package 68 the package writes nothing to Home Assistant's storage: the default dashboard is a setting per user or browser (a profile setting, and the tablet's browser or the app's start address). `docs/dashboard-and-notifications.md` gets a step "The wall tablet" that names it: open `/cave-wall` as the app's or the browser's start page and, if wanted, the profile's default dashboard. Nothing is deleted.
-- **What is generated into the wall card's configuration:** the rooms in the file's order with name, an icon, `climate.cave_<room>`, the room's sensors (`temperature_sensor`, `humidity_sensor` of `heating.yaml`), `sensor.cave_<room>_mould_risk`, `button.cave_<room>_resume_schedule` and the window contacts; a room of `watched_rooms` without `climate`; the lamps of `lamps.yaml` with their names; `presence` entities with names; the weather entity and, optionally, the outdoor sensors that `heating.yaml` names; `home_mode`; the five `sensor.cave_attention_*` entities with the maintenance view's path. A colour per room is deterministic from the room's position, so that nothing is stored. Where `heating.yaml` has no key for something (the outdoor humidity sensor), the card shows no value and the open question says whether to add the key.
+- **What is generated into the wall card's configuration:** the rooms in the file's order with name, an icon, `climate.cave_<room>`, the room's sensors (`temperature_sensor`, `humidity_sensor` of `heating.yaml`), `sensor.cave_<room>_mould_risk`, `button.cave_<room>_resume_schedule` and the window contacts; a room of `watched_rooms` without `climate`; the lamps of `lamps.yaml` with their names; `presence` entities with names; the weather entity for a weather chip and the outdoor sensors of `outdoor_temperature` and `outdoor_humidity` (decision 7); `home_mode`; the five `sensor.cave_attention_*` entities with the maintenance view's path. A colour per room is deterministic from the room's position, so that nothing is stored. Where `heating.yaml` has no key for something, the card shows no value.
 - **Words** (point 4) and **icons** come from the same helpers that give the start view its names, so that one test compares them.
 - **Without the files.** A home without `rooms` or without either card still validates, and a home that wants neither dashboard changes nothing: the golden files of the existing dashboards stay byte for byte as before except for what point 3 changes.
-- **A third file, or a key.** To switch the wall dashboard off, `cave/plan.yaml` is not the place (it is the plan). The wall dashboard is generated whenever the release has the card and the home has at least one room; a key `wall: false` in `home.yaml` is an open question, not the default.
+- **A third file, or a key.** To switch the wall dashboard off, `cave/plan.yaml` is not the place (it is the plan). The wall dashboard is generated whenever the release has the card and the home has at least one room; there is no key for it (decision 8).
 
 **3. `cave/plan.yaml`, version 2.** The contract of work package 68 (concept sections 4.2, 4.4, 4.5 and 6) changes: the picture is replaced by geometry the card draws. A clean break, not a mixed form.
 
@@ -2295,7 +2295,7 @@ floors:
 ```
 
 - **Validation (`tools/plan.py`, as the validator of version 1).** Version 2 is the only accepted version (a version-1 file is refused with a sentence naming the new key, because the generator no longer has the picture view; the migration is by hand and the guide shows it). Each error names the floor, room or lamp and the field: a room or lamp not in the home's files, listed twice (anywhere in any floor), a floor id twice or malformed, a `view_box` that is not four numbers with a positive width and height, a coordinate that is not a finite number or lies outside the floor's `view_box` (with a stated margin), a polygon with fewer than three points or whose edges cross itself, a `rect` with a width or height of zero or less, a `label_box` outside the `view_box`, an unknown key, more than the limits (floors 6, rooms 40 per floor, polygon points 40, labels 40; the card stays small). Texts (`name`, `label`, `text`) are strings of at most 40 characters without control characters, and are escaped by the card. Nothing the file names is an entity id: the generator derives every entity from the room or lamp id, so the plan file cannot make a card control something outside the home's files.
-- **Where the entities come from.** The room's sensors and its climate entity are those of point 2; a lamp is `lamps.yaml`'s lamp (its switch). A switch that is not a lamp (a helper the owner made) has no place in version 2; open question.
+- **Where the entities come from.** The room's sensors and its climate entity are those of point 2; a lamp is `lamps.yaml`'s lamp (its switch). A switch that is not a lamp has no place in version 2, except the derived guest-mode switch of decision 5.
 - **The old view and the SVGs.** `picture`, percent positions, the `picture-elements` Plan view and the allow-list's `picture-elements` entry for it are removed in the same pull request, with `homeassistant/plan.example.yaml` rewritten for the new format and `sim/demo/plan.svg` replaced by invented geometry in `sim/demo/plan.yaml` (three rooms, one floor, one lamp, one hatched shape), which also takes away the picture's copy into the demo's `www`. The owner's own SVGs and pictures stay in his `www` untouched; nothing reads or deletes them, and the guide says they can go. The `/cave-heating/plan` address keeps working: the tab shows the card.
 - **A contract change** of concept sections 4.2, 4.4, 4.5 and 6 (and 13.5 only if nothing else names the file): the file's description, the applied copy, the validator's usage, the plan view and the new `www/cave` mount and `dashboards/resources.yaml`, `dashboards/wall.yaml` in the state table of section 4.2, are updated in the build's pull request, not in this plan. `docs/concept.md` section 1's "out of scope" sentence is left alone (it says community add-ons through HACS) and is joined by one line that the repository's own cards are not that; the section 10 gets the card's rules (point 1) as a paragraph. These are sketches here only.
 
@@ -2341,18 +2341,24 @@ floors:
 
 **Implementer:** Sonnet 5.5, medium (the owner asked for cheaper agents). **Reviewer:** Opus 5.5, medium, and the review must include a security read of the cards' JavaScript (point 1, "Review") as its own paragraph of the verdict.
 
-**Open questions for the owner** (each with the plan's recommendation)
+**Decided by the owner on 22 December 2026**
 
-1. **Custom cards in the repository at all?** Recommended: yes, as point 1 says. The other choice, the cards stay private, leaves three dashboards and no tests.
-2. **Is the plan version 2 a clean break** that removes the picture view and refuses version-1 files? Recommended: yes. Does the owner still want a picture-based plan anywhere?
-3. **Which dashboards**: the wall card at its own address `/cave-wall` without a sidebar entry, and the plan inside `/cave-heating`'s Plan tab; or the wall card as the first tab of `/cave-heating`? Recommended: a separate address, since a full-screen panel and a heating dashboard with its navigation do not share a view.
-4. **Languages**: English and German tables chosen by Home Assistant's language, or German only as today, or English only?
-5. **The guest mode helper** (an input helper the owner made; the plan card has a toggle for it) and **any other switch that is not a lamp**: leave them out of the repository (the owner keeps them in his private card configuration, which version 2 does not allow), or make guest mode a feature of its own work package, or allow `toggles` of `input_boolean` entities in `lamps.yaml`? Recommended: out for now.
-6. **The map** (Home Assistant's built-in map card inside the plan card today): keep it as a built-in card beside the plan card in the generated tab, which needs no card of ours. Recommended: yes.
-7. **The outdoor humidity and temperature**: a key in `heating.yaml` for the outdoor sensors, or the weather entity's values only? Recommended: the weather entity only; an owner with an outdoor sensor adds a key in a later package.
-8. **Switching the wall dashboard off**: always generated with a room, or a key `wall: false`? Recommended: always.
-9. **The cards' size and style**: the owner's cards are about 260 and 130 lines and look as he built them; the work package keeps them as they are apart from the strings and the allow-list. Does he want a restyle? Recommended: no.
-10. **Review burden**: is the owner content that an Opus review with a security read, not a human's, is what stands between a card's code and his session? Recommended: yes, with the checks above, and with the repository's rule that nobody merges their own work.
+1. The two cards go into the repository as reviewed code (point 1).
+2. `cave/plan.yaml` version 2 is a clean break: the picture, the percent positions and the `picture-elements` Plan view go; a version-1 file is refused with a migration hint.
+3. The wall dashboard has its own address `/cave-wall`; the plan card stays in the Plan tab of `/cave-heating`.
+4. The cards are bilingual: German and English string tables chosen by `hass.locale.language`; German is the home's language.
+5. **The guest mode stays on the plan, derived and not generic.** The generator already knows the room whose `schedule` in `heating.yaml` is an `input_boolean` (the guest room); the plan card may toggle exactly that one derived entity, shown as the guest-mode switch of that room. The card's service allow-list gains no generic `input_boolean` capability: it holds that one entity of its generated configuration, and nothing else of that domain. A home without such a room has no switch. `plan.yaml` names no entity for it. The guide documents the derivation. (This replaces the "toggles" idea of point 3's "Where the entities come from": a lamp is `lamps.yaml`'s lamp, the guest-mode switch is derived, and nothing else is a switch.)
+6. Home Assistant's built-in map card stays beside the plan card in the generated Plan tab.
+7. **The outdoor display shows the real outdoor sensors, temperature and humidity** ("Outside 4.0 °C, 80 %"), from `heating.yaml`'s `outdoor_temperature` and the new optional key `outdoor_humidity`, not from a weather entity only. **`outdoor_humidity` is shared with work package 71: it is defined once, by whichever of 70 and 71 lands first (its key, validation and documentation, in concept sections 4.1 and 5.1), and consumed by the other, which must not define it again.** A weather entity, where `heating.yaml` has one, may feed a separate weather chip. Without the sensor keys the card shows no outdoor value.
+8. The wall dashboard is always generated for a home with a room; no `wall: false` key for now.
+9. The cards keep the look the owner approved; only the strings and the allow-list change.
+10. An Opus review with its own security read of the card JavaScript is the gate.
+
+**Migration of the live home.** The owner's two hand-made storage dashboards (the wall dashboard and the floor plan) and their storage Lovelace resources are replaced by the generated ones. The build reproduces them from the owner's real files and applies them live, as the owner's private step; it commits no real geometry. Removing the hand-made dashboards and resources afterwards is a step of the guide, which the owner does by hand, as work package 68 did for Overview and Map; the package never writes to Home Assistant's storage.
+
+**Open questions that remain**
+
+- None that blocks the build. To confirm in the build's pull request: the pinned Home Assistant reads `resources: !include` of `resource_mode: yaml` at start, and what `apply` must call for it; and which of 70 and 71 lands first for `outdoor_humidity`.
 
 ---
 ## Later work packages
