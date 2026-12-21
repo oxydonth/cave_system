@@ -9,14 +9,19 @@ record as it was.
 It refuses while an update is interrupted or a restore stopped half-way, as ``apply`` does
 (``_update_state.maintenance_pending``): the stack would start on a state that is half switched or
 half restored. The way out it names finishes that and starts the stack itself.
+
+It also refuses a ``CAVE_MQTT_USER`` other than the login the broker's access control list gives
+Home Assistant's topics (``logins.home_assistant_user_problem``): the stack would start, and Home
+Assistant would receive nothing from the broker.
 """
 
 from __future__ import annotations
 
 import argparse
 
-from .. import radio
+from .. import logins, radio
 from ..context import Context
+from ..errors import CaveError
 from ..health import wait_healthy
 from ..records import clear_stopped
 from . import _update_button as button
@@ -43,6 +48,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if refused_while_pending(ctx, "Not started"):
         return 1
+    # Home Assistant's broker login is the one the access control list names (mosquitto/acl):
+    # with another, the stack would start and Home Assistant would get none of its topics.
+    problem = logins.home_assistant_user_problem(ctx.env)
+    if problem is not None:
+        raise CaveError(f"Not started: {problem}")
     # Before Compose, which would make a missing bind-mount source itself, as root.
     button.make_directories(ctx)
     # wmbusmeters' configuration, which apply writes as the user who runs it (work package 30).

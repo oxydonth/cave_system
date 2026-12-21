@@ -38,7 +38,7 @@ CAVE_FRITZ_PASSWORD=some-password CAVE_SIM_MQTT_HOST=127.0.0.1 PYTHONPATH=sim uv
 | `CAVE_SIM_HOME` | The home description | `sim/demo/home.yaml` |
 | `CAVE_SIM_MQTT_HOST` | MQTT broker host | `mosquitto` |
 | `CAVE_SIM_MQTT_PORT` | MQTT broker port | `1883` |
-| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD` | Broker login (concept section 4.2) | none |
+| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD` | Its broker login. `compose.sim.yaml` gives it its own, `simulator` with `CAVE_MQTT_SIM_PASSWORD` of the demo's `demo.env` (concept section 4.2); the broker's access control list lets that login use the topics of the devices it simulates and nothing else ([operations.md](../docs/operations.md#the-brokers-logins)). The smoke test (`python -m cave_sim.smoke`) plays Home Assistant and is given Home Assistant's | none |
 | `CAVE_FRITZ_USER` | User the fake FRITZ!Box accepts (concept section 4.2) | `cave` |
 | `CAVE_FRITZ_PASSWORD` | Its password; required | — |
 | `CAVE_SIM_BIND` | Address the HTTP servers listen on | `0.0.0.0` |
@@ -868,7 +868,9 @@ cd sim && uv run python -m cave_sim.zigbee.fixtures --check  # what a test runs
 ```
 
 **Recording a real device.** With a real Zigbee2MQTT (Home Assistant discovery on) and the device
-paired under a friendly name containing a capital letter or a space:
+paired under a friendly name containing a capital letter or a space, logged in with Home
+Assistant's broker login (`CAVE_MQTT_USER` and `CAVE_MQTT_PASSWORD` of the server's `.env`), which
+may read Zigbee2MQTT's topics and the discovery messages; the recorder publishes nothing:
 
 ```sh
 cd sim && uv run python -m cave_sim.zigbee.record --host 127.0.0.1 --username "$CAVE_MQTT_USER" \

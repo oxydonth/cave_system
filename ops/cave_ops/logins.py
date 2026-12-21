@@ -50,7 +50,28 @@ HOME_LOGINS = (
 )
 DEMO_LOGINS = (Login("simulator", "CAVE_MQTT_SIM_PASSWORD"),)
 DEFAULT_USER = "cave"  # what Compose uses for an unset or empty CAVE_MQTT_USER
+HOME_ASSISTANT_USER = DEFAULT_USER
+"""The name the broker's access control list (``mosquitto/acl``) gives Home Assistant's rights."""
 HOME_VARIABLES = tuple(login.variable for login in HOME_LOGINS)
+
+
+def home_assistant_user_problem(env: Mapping[str, str]) -> str | None:
+    """Why Home Assistant's login would get none of its topics, or ``None``.
+
+    The access control list is a tracked file and names Home Assistant's login ``cave``; a home
+    whose ``CAVE_MQTT_USER`` names another would start, and its Home Assistant would receive
+    nothing and send nothing through the broker.
+    """
+    user = env.get("CAVE_MQTT_USER") or DEFAULT_USER
+    if user == HOME_ASSISTANT_USER:
+        return None
+    return (
+        f"CAVE_MQTT_USER is {user}, but the broker's access control list (mosquitto/acl) gives "
+        f"Home Assistant's topics to the login {HOME_ASSISTANT_USER} alone, so Home Assistant "
+        f"would get none. Set CAVE_MQTT_USER={HOME_ASSISTANT_USER} in .env, run "
+        "`sudo ./cave update` (it writes the broker's password file), `./cave up` and "
+        "`./cave bootstrap`, which gives Home Assistant's MQTT entry the login of .env."
+    )
 
 
 def resolve(env: Mapping[str, str], extra: tuple[Login, ...] = ()) -> list[tuple[str, str]]:

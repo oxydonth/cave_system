@@ -65,7 +65,7 @@ comment_home_assistant() {
 break_the_broker() {
   sed -i "s|image: eclipse-mosquitto:$1\$|image: eclipse-mosquitto:$2|" compose.yaml
   # shellcheck disable=SC2016 # the line of compose.yaml, literally
-  sed -i 's|^      CAVE_MQTT_PASSWORD: \${CAVE_MQTT_PASSWORD:?run ./cave init first}$|      CAVE_MQTT_PASSWORD: not-the-password|' compose.yaml
+  sed -i 's|^      CAVE_MQTT_HEALTH_PASSWORD: \${CAVE_MQTT_HEALTH_PASSWORD:?run ./cave init first}$|      CAVE_MQTT_HEALTH_PASSWORD: not-the-password|' compose.yaml
   sed -i '/^  mosquitto:$/,/^  [a-z]/ s|^      interval: 30s$|      interval: 2s|' compose.yaml
   [ "$(changed_lines)" = 3 ]
 }

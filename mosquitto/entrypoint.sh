@@ -1,0 +1,17 @@
+#!/bin/sh
+# The entry point of the mosquitto service of compose.yaml (concept sections 4.1 and 10), run by
+# the image's BusyBox shell as root. Mounted read-only from the checkout with mosquitto.conf and
+# the access control list, at /mosquitto/config.
+#
+# Mosquitto 2.0 warns about an access control list that others may read or that is not its own
+# user's ("Future versions will refuse to load this file", lib/misc_mosq.c), and the checkout's
+# file is both. So the list is copied to /mosquitto/acl, inside the container and outside every
+# mount, at every start, the broker's user's and readable by it alone; then the image's own entry
+# point runs with the image's own command. mosquitto.conf reads the copy. A container made anew starts from the image again, so
+# the copy is always the checkout's list.
+set -eu
+
+cp /mosquitto/config/acl /mosquitto/acl
+chown mosquitto:mosquitto /mosquitto/acl
+chmod 0600 /mosquitto/acl
+exec /docker-entrypoint.sh /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf

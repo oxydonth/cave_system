@@ -4,11 +4,11 @@ description: >-
   on a runner with Docker; it leaves the stack stopped, with its state in data/ and .env.
 
 # The Compose file and the Home Assistant configuration are valid, the stack boots healthy in the
-# pinned images, the broker lets in exactly those who know the generated password, Home Assistant
-# set up `cave_heating` without logging errors, and `./cave apply` validates, stores and generates
-# the dashboard in the pinned image, and writes wmbusmeters' meter files that the service of the
-# profile radio starts with. The pipeline runs this as the first part of the job in
-# e2e.yml; stack.yml runs it on its own, on demand.
+# pinned images, the broker lets in each client's own login and nobody else and has its access
+# control list in force, Home Assistant set up `cave_heating` without logging errors, and
+# `./cave apply` validates, stores and generates the dashboard in the pinned image, and writes
+# wmbusmeters' meter files that the service of the profile radio starts with. The pipeline runs
+# this as the first part of the job in e2e.yml; stack.yml runs it on its own, on demand.
 #
 # Every step of a composite action must name its shell. `bash -e {0}` is what a workflow's run
 # step uses by default (without pipefail), so the steps behave exactly as they did in a job.
@@ -91,14 +91,22 @@ runs:
       shell: bash -e {0}
       run: ./cave ps
 
-    - name: The broker accepts the generated credentials and nobody else
+    - name: The broker lets in each client's own login and nobody else, and its list is in force
       shell: bash -e {0}
+      # Work package 62. A login is let in when its subscription is acknowledged (-E); one that
+      # is refused ends with an error. What each login may read and write is shown topic by topic
+      # by tests/e2e/test_broker_acl.py, against the same image; here the list of this checkout is
+      # shown to be the one in force in the stack.
       run: |
         set -a
         # shellcheck disable=SC1091
         . ./.env
         set +a
-        subscribe() {
+        connects() {
+          docker compose exec -T mosquitto mosquitto_sub -h 127.0.0.1 -p 1883 \
+            -t 'cave/stack-check' -E "$@"
+        }
+        version() {
           docker compose exec -T mosquitto mosquitto_sub -h 127.0.0.1 -p 1883 \
             -t '$SYS/broker/version' -C 1 -W 5 "$@"
         }
@@ -108,19 +116,28 @@ runs:
             exit 1
           fi
         }
-        echo "with the generated credentials:"
-        subscribe -u "${CAVE_MQTT_USER}" -P "${CAVE_MQTT_PASSWORD}"
-        echo "with each client's own login, and not with another's password:"
-        subscribe -u zigbee2mqtt -P "${CAVE_MQTT_Z2M_PASSWORD}"
-        subscribe -u wmbusmeters -P "${CAVE_MQTT_WMBUS_PASSWORD}"
-        subscribe -u healthcheck -P "${CAVE_MQTT_HEALTH_PASSWORD}"
-        must_fail subscribe -u zigbee2mqtt -P "${CAVE_MQTT_PASSWORD}"
-        must_fail subscribe -u wmbusmeters -P "${CAVE_MQTT_Z2M_PASSWORD}"
-        must_fail subscribe -u healthcheck -P "${CAVE_MQTT_WMBUS_PASSWORD}"
+        echo "each client's own login:"
+        connects -u "${CAVE_MQTT_USER}" -P "${CAVE_MQTT_PASSWORD}"
+        connects -u zigbee2mqtt -P "${CAVE_MQTT_Z2M_PASSWORD}"
+        connects -u wmbusmeters -P "${CAVE_MQTT_WMBUS_PASSWORD}"
+        connects -u healthcheck -P "${CAVE_MQTT_HEALTH_PASSWORD}"
+        echo "not with another's password:"
+        must_fail connects -u zigbee2mqtt -P "${CAVE_MQTT_PASSWORD}"
+        must_fail connects -u wmbusmeters -P "${CAVE_MQTT_Z2M_PASSWORD}"
+        must_fail connects -u healthcheck -P "${CAVE_MQTT_WMBUS_PASSWORD}"
+        must_fail connects -u "${CAVE_MQTT_USER}" -P "${CAVE_MQTT_HEALTH_PASSWORD}"
         echo "without credentials, with a wrong password, with an unknown user:"
-        must_fail subscribe
-        must_fail subscribe -u "${CAVE_MQTT_USER}" -P "not-the-password"
-        must_fail subscribe -u "nobody" -P "${CAVE_MQTT_PASSWORD}"
+        must_fail connects
+        must_fail connects -u "${CAVE_MQTT_USER}" -P "not-the-password"
+        must_fail connects -u "nobody" -P "${CAVE_MQTT_PASSWORD}"
+        echo "the simulator's login is not in a home's password file:"
+        test "$(docker compose exec -T mosquitto grep -c '^simulator:' /mosquitto/data/passwd || true)" = 0
+        echo "the list is in force: the health check reads the broker's version, Home Assistant's login does not:"
+        version -u healthcheck -P "${CAVE_MQTT_HEALTH_PASSWORD}"
+        must_fail version -u "${CAVE_MQTT_USER}" -P "${CAVE_MQTT_PASSWORD}"
+        echo "the broker reads its own copy of the list, readable by it alone:"
+        test "$(docker compose exec -T mosquitto stat -c '%U %a' /mosquitto/acl)" = "mosquitto 600"
+        docker compose exec -T mosquitto cat /mosquitto/acl | cmp - mosquitto/acl
         echo "the port is published on the host (Home Assistant reaches it there):"
         timeout 5 bash -c '</dev/tcp/127.0.0.1/1883'
 
@@ -275,11 +292,19 @@ runs:
         grep -q 'Started config rtlwmbus' "${RUNNER_TEMP}/wmbusmeters.log"
         test "$(radio ps --quiet --status running wmbusmeters)" != ""
         # The broker login is in the entry point's options files, readable by root only; the
-        # owner watches the topics with them (docs/hardware-acceptance.md).
+        # owner watches the topics with them (docs/hardware-acceptance.md). It is wmbusmeters'
+        # own (work package 62): it writes and reads cave/radio/#, and reads nothing else.
         test "$(radio exec -T wmbusmeters stat -c '%a' /tmp/cave /tmp/cave/mosquitto_sub | tr '\n' ' ')" = \
           "700 600 "
-        radio exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters \
-          mosquitto_sub -t "\$SYS/broker/version" -C 1 -W 10 | grep -q '^mosquitto version'
+        grep -q '^-u wmbusmeters$' <(radio exec -T wmbusmeters cat /tmp/cave/mosquitto_pub)
+        in_radio() { radio exec -T -e XDG_CONFIG_HOME=/tmp/cave wmbusmeters "$@"; }
+        in_radio mosquitto_pub -r -t cave/radio/stack-check -m 'from the stack check'
+        test "$(in_radio mosquitto_sub -t 'cave/radio/#' -C 1 -W 10)" = 'from the stack check'
+        in_radio mosquitto_pub -r -n -t cave/radio/stack-check
+        if in_radio mosquitto_sub -t "\$SYS/broker/version" -C 1 -W 5; then
+          echo "::error::wmbusmeters' login read the broker's version"
+          exit 1
+        fi
 
         rm data/homeassistant/cave/costs.yaml
         ./cave apply | tee "${RUNNER_TEMP}/apply-no-radio.txt"

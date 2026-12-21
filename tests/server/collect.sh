@@ -17,7 +17,10 @@ if vm_running && vm true 2> /dev/null; then
   vm 'sudo journalctl -b 0 --no-pager' > "${logs}/journal-this-boot.txt" 2>&1
   vm 'sudo journalctl --no-pager -t cave -u "cave-*" -u alert-receiver.service -u forge.service' \
     > "${logs}/journal-cave.txt" 2>&1
-  vm 'cd /opt/cave && sudo -u cave ./cave status; sudo docker ps -a; sudo docker image ls --digests' \
+  vm 'cd /opt/cave && sudo -u cave ./cave status; sudo docker ps -a; sudo docker image ls --digests
+      if [ -d /opt/cave-published ]; then
+        echo "--- /opt/cave-published (part from-release)"; cd /opt/cave-published && sudo -u cave ./cave status
+      fi' \
     > "${logs}/status.txt" 2>&1
   vm 'sudo cat /var/lib/cave*/.cave/ops/update.json /var/lib/alert-receiver/alerts.jsonl' \
     > "${logs}/records.txt" 2>&1

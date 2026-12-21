@@ -271,7 +271,9 @@ sudo -u cave ./cave init
   with Home Assistant's `/config`, Zigbee2MQTT's and Mosquitto's data;
 * `.env` (mode 0600) with every variable, generating the passwords and tokens;
 * the broker's password file, kept in step with `.env`: one login for Home Assistant, one for Zigbee2MQTT, one for
-  wmbusmeters and one for the broker's health check ([The broker's logins](operations.md#the-brokers-logins));
+  wmbusmeters and one for the broker's health check, each client given its own and the broker's access control
+  list letting it use its own topics only ([The broker's logins](operations.md#the-brokers-logins)); the update
+  completes the file when a release adds a login;
 * an empty `tools/` directory, which Home Assistant mounts (Docker would otherwise create it as
   root, and a later update of the checkout would fail);
 * a starter `cave/heating.yaml` with no rooms, and its applied copy.
@@ -287,7 +289,7 @@ leave alone.
 | Variable | What to do |
 |---|---|
 | `CAVE_DATA`, `TZ` | Leave. `TZ` is `Europe/Berlin`. |
-| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_MQTT_Z2M_PASSWORD`, `CAVE_MQTT_WMBUS_PASSWORD`, `CAVE_MQTT_HEALTH_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. |
+| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_MQTT_Z2M_PASSWORD`, `CAVE_MQTT_WMBUS_PASSWORD`, `CAVE_MQTT_HEALTH_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. `CAVE_MQTT_USER` stays `cave`: the broker's access control list names that login, and `./cave check` and `./cave up` refuse another. |
 | `CAVE_HA_OWNER_NAME`, `CAVE_HA_OWNER_USER`, `CAVE_HA_OWNER_PASSWORD` | Change the name and user name if you like; the password is generated. This is the account you log in with. |
 | `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address (`fritz.box`), and a user you created for Home Assistant: [the FRITZ!Box user](#the-fritzbox-user), below, says how. Do it first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
 | `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` | The coordinator, once you have one: `tcp://<address>:6638` for a network coordinator, and the driver `ember` (the default, for the SLZB-06MG24) or `zstack`. The coordinator itself has to be set up first, following its maker's manual, to serve Zigbee over Ethernet on that port; that is not verified here. |
@@ -637,7 +639,9 @@ applied.
   password file again, `./cave up`, and `./cave bootstrap`, which gives Home Assistant's MQTT
   integration the new login. Change the broker login only this way: once the broker has started,
   `init` cannot read the password file and relies on a record of what it wrote, so a file changed by
-  hand would go unnoticed.
+  hand would go unnoticed. Each other client has a login of its own, which `compose.yaml` gives it
+  alone, and the access control list `mosquitto/acl` lets each login use only its client's topics
+  ([The broker's logins](operations.md#the-brokers-logins), which also says how a new client gets one).
 * Zigbee2MQTT generates this home's network key the first time it starts and keeps it in
   `CAVE_DATA/zigbee2mqtt/configuration.yaml`. The nightly backup contains it. Without the key every
   Zigbee device has to be paired again.

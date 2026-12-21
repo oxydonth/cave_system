@@ -1118,16 +1118,45 @@ The MQTT broker has one login per client (concept section 4.2): Home Assistant's
 health check (`CAVE_MQTT_HEALTH_PASSWORD`). The passwords are generated on the server, kept in `.env` and written,
 hashed, to `CAVE_DATA/mosquitto/passwd`, which is generated: change a password in `.env`, not in that file. The demo
 and the pipeline add one more, `simulator` (`CAVE_MQTT_SIM_PASSWORD` in the demo's `demo.env`); it is never in a
-home's file. All four exist whichever Compose profiles are on. Until the release that puts the broker's access
-list in force, every client still logs in with Home Assistant's login: the other logins exist and no client uses them.
+home's file. All four exist whichever Compose profiles are on. Each client is given its own login and no other:
+Home Assistant through its MQTT entry, the others through `compose.yaml` (`compose.sim.yaml` for the simulator), and
+a client whose profile is off gets none. Home Assistant's login name stays `cave`: `./cave check` and `./cave up`
+refuse another, because the access control list names it.
+
+**The access control list** `mosquitto/acl` is tracked beside `mosquitto.conf` and mounted read-only with it; the
+broker's entry point `mosquitto/entrypoint.sh` copies it to `/mosquitto/acl` inside the container at every start, the
+broker's own and readable by it alone (Mosquitto warns about a list others may read). Per login it says what the
+client may read and write, and nothing else:
+
+| Login | Reads | Writes |
+|---|---|---|
+| `cave` (Home Assistant) | `homeassistant/#`, `zigbee2mqtt/#`, `cave/radio/#`, `cave_sim/#` (the demo's outdoor sensor) | `homeassistant/#` (its birth and last will, empty discovery messages when an entity is removed), `zigbee2mqtt/#` (commands and bridge requests) |
+| `zigbee2mqtt` | `zigbee2mqtt/#`, `homeassistant/#` | `zigbee2mqtt/#`, `homeassistant/#` |
+| `wmbusmeters` | `cave/radio/#` | `cave/radio/#` |
+| `healthcheck` | `$SYS/broker/version` | nothing |
+| `simulator` (demo and pipeline) | `zigbee2mqtt/#`, `homeassistant/status` | `zigbee2mqtt/#`, `homeassistant/#`, `cave_sim/#` |
+
+A subscription is always accepted; the broker checks each message against the list when it is published and when
+it is delivered. A message a login may not publish is dropped without an error, and one it may not read is not
+delivered, so a rule written too narrow shows only as a device whose states never arrive. The broker's log names
+each connection's login (`New client connected from … (p2, c1, k60, u'zigbee2mqtt')`):
+
+```sh
+cd /opt/cave && sudo -u cave docker compose logs mosquitto | grep "New client connected"
+```
+
+To watch what a client sends, log in as that client: the allocators' topics with wmbusmeters' login inside its
+container (docs/costs.md, "Readings by radio"), Zigbee2MQTT's and the discovery messages with Home Assistant's
+(`CAVE_MQTT_USER` and `CAVE_MQTT_PASSWORD`), which reads both.
 
 What creates a login that is missing (and the password in `.env`, and its line in the password file), and changes
 nothing when all are there:
 
 * `./cave init`, also run again.
 * Every run of `sudo ./cave update` (the timer's, the Install button's, `--check`, `--recover`, and one with
-  `CAVE_AUTO_UPDATE=0`), before it looks at a release. This is the first code of a release that has the logins to
-  run: the update that installs it runs the previous release's code and creates nothing, so the logins appear at the
+  `CAVE_AUTO_UPDATE=0`), before it looks at a release, holding the lock (so no other command runs beside it;
+  while one holds the lock, the run says so and leaves the logins to the next). This is the first code of a release
+  that has the logins to run: the update that installs it runs the previous release's code and creates nothing, so the logins appear at the
   next run, normally the night after. A run that cannot complete them (a read-only file) warns and goes on.
   Run as the service user, `update` creates nothing: once the broker's container owns the password file, only root
   can replace it.
@@ -1139,8 +1168,19 @@ says that the file does not hold every login and cannot be replaced: run `sudo .
 as root and keeps its owner), or the `chown` command it names, then `./cave init`. The broker reads its password
 file at start, so a new login works after the next `./cave up` or restart; nothing changes for a client meanwhile.
 
-To give a further client a login of its own: a row in `ops/cave_ops/logins.py` (`HOME_LOGINS`) with its
-password's variable in the table of `ops/cave_ops/envfile.py`; `init`, `update`, `restore` and `demo` do the rest.
+To give a further client a login of its own (a Shelly set up for MQTT, a further integration):
+
+1. a row in `ops/cave_ops/logins.py` (`HOME_LOGINS`) with its password's variable in the table of
+   `ops/cave_ops/envfile.py`; `init`, `update`, `restore` and `demo` create it;
+2. a block `user <login>` in `mosquitto/acl` with exactly the topics it reads and writes, taken from what the client
+   really sends and subscribes to, and the rules Home Assistant needs to read and command it in the block of `cave`;
+   the cases in `tests/e2e/test_broker_acl.py` for both;
+3. its login and password variable in the client's environment in `compose.yaml`, and nowhere else.
+
+A release that does all three cannot be installed in one update by a server whose release lacks the new login: that
+release's update checks the new `compose.yaml` against `.env` and refuses it until the variable is there. So the
+login comes first, in a release of its own (step 1), and the client uses it in a later one, once the server has run
+`update` as root with the first (work package 62 did it so).
 
 ## Restoring a backup
 
@@ -1806,6 +1846,7 @@ long it took:
 | `update-button` | The Install button and the check in Home Assistant (concept section 4.6), with `CAVE_AUTO_UPDATE=0` throughout and three more releases (the first changes nothing a service runs, the last changes Home Assistant's configuration only): the button not set up as after the first update to this release (units removed, the directories made by Docker), then provisioned; Install while a backup's name holds the lock; forged requests written from inside the Home Assistant container, and a character device placed by root; Check for updates; the path unit stopped; Install of a broken release; Install stopped by `systemctl stop` during its switch; the release check's hourly timer of an earlier release put back. | `Install button: NOT SET UP` with the units, the directories and the command, the repair issue, Install and the check refused without a request, the nightly run putting the directories right with the same inodes and notifying once, `ready` after the provisioning; the release notes headed by the offered and the installed release, each change after the release that brought it, the failed releases in between included; the release check's timer every 15 minutes, the earlier one counted as `ready` and renewed by the nightly unit to the release's own file, its next run within 16 minutes; the request waiting for a backup, then installed by the path unit's one run, the entry back and not in progress, `Installed …`, the dialog having said beforehand that it should not restart Home Assistant, `Nothing was restarted` and Home Assistant in the same container; what the release file says the other two restart; each forged request refused with its rule in fixed words, removed, nothing installed, `/etc/shadow` unchanged, the path unit still active, no line of their content in the journal; the check run as the service user's `cave-release-check.service`, a second within the minute refused; Install refused after 60 seconds with the request gone; the rollbacks with the file written during the switch gone, the entry back on the previous release, `update rolled back` twice. |
 | `down-up` | `down`, the watch, `up`; a lock held under a name written before and after its process started. | `NOT STARTED … on purpose`, nothing to report; who holds the lock, as Linux's `/proc` tells a reused process number apart; every alert of the run so far, in order (here rather than in `watch`, which a pull request may skip). |
 | `watch` | Home Assistant's container stopped without `cave`, left so in real time; `cave up`. | One alert after 15 to 20 minutes (a run later if the run at which it was due found the lock held, by a release check or another command), no second one, the all-clear after `up`, a run every five minutes as the service user, the alert's fixed words, the URL's token in no journal, no other alert since `down-up`. |
+| `from-release` | Last: the newest release published on GitHub (not a draft or pre-release) that is an ancestor of the commit under test, served by the machine's stand-in for GitHub as a repository of its own; the home of the parts before stopped with its timers; that release cloned into `/opt/cave-published` with its state in `/var/lib/cave-published`, `init`, the pull, `up`, `bootstrap`; the commit under test published on top of it and installed by `sudo ./cave update` (work package 62). | The checkout is the published release, whose `init` made every client's broker login; `Installed …` with the stack healthy, `status` naming the new release and a healthy stack; the password file with every login and no other; since the update the broker saw Home Assistant and the health check each under its own login; the access control list in force (Home Assistant's login reads a topic of its own, the health check's does not); a clean checkout without root's files. |
 
 **How to start it**: it runs on every push to `main`, in the pipeline's run, whose release waits
 for it ([When a release is made](#when-a-release-is-made)); once a week; on every pull request that
@@ -1875,13 +1916,14 @@ helpers (`lib.sh`, `vm.sh`), the alert receiver, the part `install` (which start
 another command, `compose.yaml` or the Home Assistant configuration, is tested by the other parts
 and the pipeline, and the watch with it on the next push to `main`.
 
-**How long it takes**: about 43 minutes in all. The watch's real-time wait is about 26 of them
+**How long it takes**: about 53 minutes in all. The watch's real-time wait is about 26 of them
 (the alert 15 to 20 minutes after the stop, one more run to see that no second alert follows, the
 all-clear within five minutes), the part `update-button` about 6 (three updates, two of them
 rolled back, and Install's 60 seconds without the path unit), and everything else, every start
 of Home Assistant included, about 9 to 11, depending on how fast the runner installs QEMU and
-when a minute starts for the battery guard's timer after the reboot; a pull request that skips
-the watch takes about 16. The job stops after 90 minutes.
+when a minute starts for the battery guard's timer after the reboot, and the part `from-release`
+about 10 (an install of the published release and an update from it); a pull request that skips
+the watch takes about 26. The job stops after 90 minutes.
 
 **The time of day**: the machine's nightly timers fire at 02:30 (the backup, plus up to 10
 minutes) and 03:30 (the update, plus up to 15) in its local time. A run at those hours met the

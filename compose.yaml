@@ -86,27 +86,33 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
     restart: unless-stopped
+    # Our entry point before the image's: it hands the broker its own copy of the access control
+    # list, then runs the image's entry point and command (mosquitto/entrypoint.sh says why).
+    entrypoint: ["/bin/sh", "/mosquitto/config/entrypoint.sh"]
+    command: []
     environment:
       TZ: ${TZ:-Europe/Berlin}
-      # Only for the health check below, which logs in like every other client.
-      CAVE_MQTT_USER: ${CAVE_MQTT_USER:-cave}
-      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first}
+      # Only for the health check below, which logs in with a login of its own, `healthcheck`,
+      # which may read the broker's version and nothing else (mosquitto/acl).
+      CAVE_MQTT_HEALTH_PASSWORD: ${CAVE_MQTT_HEALTH_PASSWORD:?run ./cave init first}
     ports:
       # Localhost only (Home Assistant is on the host network); other containers use the
       # Compose network. Nothing is published to the LAN.
       - 127.0.0.1:1883:1883
     volumes:
+      # mosquitto.conf, the access control list and the entry point, read-only.
       - ./mosquitto:/mosquitto/config:ro
       # Persistence and the password file written by `./cave init`. The image's entrypoint
       # makes this directory the broker's own, which lets it read the file whoever created it.
       - ${CAVE_DATA:?run ./cave init first}/mosquitto:/mosquitto/data
     healthcheck:
-      # A login with the real credentials and one message read: the broker is up and
-      # authentication works. `$$` is Compose's escape for a literal `$`.
+      # A login with the real credentials and one message read: the broker is up, and both
+      # authentication and the access control list work. `$$` is Compose's escape for a literal
+      # `$`.
       test:
         - CMD-SHELL
         - >-
-          mosquitto_sub -h 127.0.0.1 -p 1883 -u "$$CAVE_MQTT_USER" -P "$$CAVE_MQTT_PASSWORD"
+          mosquitto_sub -h 127.0.0.1 -p 1883 -u healthcheck -P "$$CAVE_MQTT_HEALTH_PASSWORD"
           -t '$$SYS/broker/version' -C 1 -W 5
       interval: 30s
       timeout: 10s
@@ -127,9 +133,11 @@ services:
       # writing them into its configuration.yaml in CAVE_DATA at every start
       # (lib/util/onboarding.ts calls settings.write(), lib/util/settings.ts), so that file holds
       # them too, as it holds the network key.
+      # Its own broker login, which may use its base topic and the discovery prefix and nothing
+      # else (mosquitto/acl).
       ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto:1883
-      ZIGBEE2MQTT_CONFIG_MQTT_USER: ${CAVE_MQTT_USER:-cave}
-      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first}
+      ZIGBEE2MQTT_CONFIG_MQTT_USER: zigbee2mqtt
+      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${CAVE_MQTT_Z2M_PASSWORD:?run ./cave init first}
       ZIGBEE2MQTT_CONFIG_SERIAL_PORT: ${CAVE_Z2M_SERIAL_PORT:-}
       ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER: ${CAVE_Z2M_ADAPTER:-ember}
       ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN: ${CAVE_Z2M_FRONTEND_TOKEN:?run ./cave init first}
@@ -178,10 +186,10 @@ services:
     command: []
     environment:
       TZ: ${TZ:-Europe/Berlin}
-      CAVE_MQTT_USER: ${CAVE_MQTT_USER:-cave}
-      # Worded unlike the broker's line, which the server rehearsal's releases edit by its text
-      # (tests/server/releases.sh).
-      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first; wmbusmeters needs it}
+      # Its own broker login, which may use cave/radio/# and nothing else (mosquitto/acl). Inside
+      # the container the entry point reads it as CAVE_MQTT_USER and CAVE_MQTT_PASSWORD.
+      CAVE_MQTT_USER: wmbusmeters
+      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_WMBUS_PASSWORD:?run ./cave init first}
       CAVE_WMBUS_RECEIVER: ${CAVE_WMBUS_RECEIVER:-}
       CAVE_WMBUS_DEVICE: ${CAVE_WMBUS_DEVICE:-}
       CAVE_WMBUS_PPM: ${CAVE_WMBUS_PPM:-}
