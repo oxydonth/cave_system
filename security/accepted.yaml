@@ -496,9 +496,10 @@ accepted:
       - py/clear-text-logging-sensitive-data
     reason: >-
       Not sensitive: the value is the path of the broker's password file, which `cave init` names
-      when it creates it, not the password.
-    date: 2026-12-11
-    review: 2027-03-11
+      when it creates or changes it, and the "Broker logins:" lines of `update` and `restore` name
+      it and the variables of `.env` that were set (names only, never a value), not a password.
+    date: 2026-12-21
+    review: 2027-03-21
   - scanner: codeql
     where: sim/cave_sim/__main__.py
     ids:

@@ -223,3 +223,52 @@ def test_the_simulator_login_is_only_where_it_is_asked_for():
         "healthcheck",
     ]
     assert logins.resolve(env, logins.DEMO_LOGINS)[-1] == ("simulator", "password-sim")
+
+
+# ------------------------------------------------- a link where a file should be, and the writes
+@pytest.mark.parametrize("which", ["env", "passwd", "stamp"])
+def test_a_link_in_place_of_a_file_is_refused_and_its_target_untouched(tmp_path, which):
+    paths = an_installed_server_before_the_logins(tmp_path)
+    target = tmp_path / "target"
+    target.write_text("untouched\n")
+    place = {
+        "env": paths.env_file,
+        "passwd": paths.mosquitto_passwd,
+        "stamp": paths.mqtt_stamp,
+    }[which]
+    kept = place.read_text()
+    place.unlink()
+    place.symlink_to(target)
+
+    with pytest.raises(CaveError, match="not a regular file"):
+        logins.ensure(paths, {})
+
+    assert target.read_text() == "untouched\n"
+    assert place.is_symlink()
+    assert kept  # the file was a real one before the link replaced it
+
+
+def test_a_new_file_is_made_exclusively_and_set_up_on_its_descriptor(tmp_path, monkeypatch):
+    target = tmp_path / "file"
+    opened, by_name = [], []
+    real_open = os.open
+    monkeypatch.setattr(
+        os,
+        "open",
+        lambda p, flags, *a, **k: (opened.append(flags), real_open(p, flags, *a, **k))[1],
+    )
+    for name in ("chmod", "chown", "lchown"):
+        monkeypatch.setattr(os, name, lambda *a, _n=name, **k: by_name.append(_n))
+    fchmods = []
+    real_fchmod = os.fchmod
+    monkeypatch.setattr(
+        os, "fchmod", lambda fd, mode: (fchmods.append(mode), real_fchmod(fd, mode))[1]
+    )
+
+    logins.replace_file(target, "text\n", 0o600, keep_owner=True)
+
+    assert target.read_text() == "text\n"
+    assert opened
+    assert all(f & os.O_EXCL and f & os.O_NOFOLLOW and f & os.O_CREAT for f in opened)
+    assert fchmods == [0o600]
+    assert by_name == []  # nothing was set up by the temporary file's name

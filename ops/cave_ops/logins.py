@@ -21,16 +21,17 @@ from __future__ import annotations
 
 import hashlib
 import os
-import tempfile
+import secrets
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from .envfile import apply_updates, fresh_values, load_env, missing_names
+from . import nofollow
+from .envfile import apply_updates, fresh_values, missing_names, parse_env
 from .errors import CaveError
 from .mosquitto import accepts, password_line
 from .paths import Paths
-from .records import give_to_directory_owner
 
 
 @dataclass(frozen=True)
@@ -83,26 +84,58 @@ def stamp_of(logins: list[tuple[str, str]]) -> str:
     return hashlib.pbkdf2_hmac("sha256", text.encode(), b"cave-mqtt-credentials", 10_000).hex()
 
 
+def _regular(path: Path) -> os.stat_result | None:
+    """What ``lstat`` says of ``path`` (a link is not followed): ``None`` when it is missing,
+    ``CaveError`` when it is not a regular file."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise CaveError(f"{path} is not a regular file (a link or something else): not touched")
+    return info
+
+
+def read_text(path: Path, top: Path) -> str | None:
+    """The text of the regular file ``path`` below ``top``, read without following a link;
+    ``None`` when it does not exist. A file that is not a regular file is a ``CaveError``; one
+    that cannot be read is a ``PermissionError``."""
+    try:
+        return nofollow.read_bytes(path, top).decode("utf-8")
+    except FileNotFoundError:
+        return None
+    except nofollow.NotRegularFile as error:
+        raise CaveError(
+            f"{path} is not a regular file (a link or something else): not read"
+        ) from error
+
+
 def replace_file(path: Path, text: str, mode: int, *, keep_owner: bool = False) -> None:
-    """Write ``text`` to ``path`` atomically (a temporary file in the same directory).
+    """Write ``text`` to ``path`` atomically: a temporary file created fresh in the same
+    directory (never through a link), set up on its open descriptor, then renamed into place.
 
     As root with ``keep_owner``, the file keeps the owner of the one it replaces (else of its
-    directory), so that the container that owns it can still read it.
+    directory), so that the container that owns it can still read it. A ``path`` that exists
+    and is not a regular file is a ``CaveError``.
     """
+    existing = _regular(path)
     owner: tuple[int, int] | None = None
     if keep_owner and os.geteuid() == 0:
-        info = (path if path.exists() else path.parent).stat()
+        info = existing if existing is not None else os.lstat(path.parent)
         owner = (info.st_uid, info.st_gid)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp")
+    tmp = path.with_name(f".{path.name}-{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), mode)
+            if owner is not None:
+                os.fchown(handle.fileno(), *owner)
             handle.write(text)
-        os.chmod(tmp_name, mode)
-        if owner is not None:
-            os.chown(tmp_name, *owner)
-        os.replace(tmp_name, path)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
     except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         raise
 
 
@@ -113,14 +146,15 @@ def complete_env(paths: Paths, env: dict[str, str]) -> list[str]:
     Without a ``.env`` nothing is done: ``init`` makes it. As root the file keeps its owner.
     """
     env_file = paths.env_file
-    if not env_file.is_file():
+    text = read_text(env_file, paths.root)
+    if text is None:
         return []
-    existing = load_env(env_file)
+    existing = parse_env(text)
     env.update({name: existing[name] for name in HOME_VARIABLES if existing.get(name)})
     needed = [name for name in missing_names(existing) if name in HOME_VARIABLES]
     if needed:
         added = fresh_values(paths.data, names=needed)
-        text = apply_updates(env_file.read_text(encoding="utf-8"), added)
+        text = apply_updates(text, added)
         replace_file(env_file, text, 0o600, keep_owner=True)
         env.update(added)
     return needed
@@ -137,11 +171,11 @@ def broker_file(paths: Paths, logins: list[tuple[str, str]]) -> tuple[bool, bool
     """
     passwd = paths.mosquitto_passwd
     wanted = stamp_of(logins)
-    existed = passwd.exists()
+    existed = _regular(passwd) is not None
     kept: dict[str, str] = {}
     if existed:
         try:
-            text = passwd.read_text(encoding="utf-8")
+            text = read_text(passwd, paths.data) or ""
         except PermissionError:
             if _stamp(paths) == wanted:
                 return True, False
@@ -163,8 +197,8 @@ def broker_file(paths: Paths, logins: list[tuple[str, str]]) -> tuple[bool, bool
 
 def _stamp(paths: Paths) -> str:
     try:
-        return paths.mqtt_stamp.read_text(encoding="utf-8").strip()
-    except OSError:
+        return (read_text(paths.mqtt_stamp, paths.data) or "").strip()
+    except (OSError, CaveError):
         return ""
 
 
@@ -174,8 +208,7 @@ def write_stamp(paths: Paths, logins: list[tuple[str, str]]) -> bool:
     if _stamp(paths) == wanted:
         return False
     paths.mqtt_stamp.parent.mkdir(parents=True, exist_ok=True)
-    replace_file(paths.mqtt_stamp, wanted + "\n", 0o600)
-    give_to_directory_owner(paths.mqtt_stamp)
+    replace_file(paths.mqtt_stamp, wanted + "\n", 0o600, keep_owner=True)
     return True
 
 
@@ -209,7 +242,7 @@ def ensure(paths: Paths, env: dict[str, str]) -> list[str]:
     ``env`` is the command's variables, updated with what was generated. Without a ``.env``
     nothing is done: ``init`` makes it.
     """
-    if not paths.env_file.is_file():
+    if _regular(paths.env_file) is None:
         return []
     changes: list[str] = []
     names = complete_env(paths, env)
