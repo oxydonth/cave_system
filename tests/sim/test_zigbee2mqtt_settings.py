@@ -32,8 +32,8 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 TIMEOUT = 300  # seconds for one start, the image pull included
 # What `./cave init` and the owner would put into .env; values only for this test.
 ENVIRONMENT = {
-    "CAVE_MQTT_USER": "cave",
-    "CAVE_MQTT_PASSWORD": "test-password",
+    # Zigbee2MQTT's own broker login (work package 62); its user name is fixed in compose.yaml.
+    "CAVE_MQTT_Z2M_PASSWORD": "test-password",
     "CAVE_Z2M_FRONTEND_TOKEN": "test-token",
     "CAVE_Z2M_SERIAL_PORT": "tcp://127.0.0.1:6638",
     "CAVE_Z2M_ADAPTER": "ember",
