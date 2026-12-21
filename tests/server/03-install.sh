@@ -118,6 +118,10 @@ check_after_home_assistant_ran() {
 }
 check "cave check as the service user after the first start: passes, names root's files, its copy gone" \
   check_after_home_assistant_ran
+# Work package 59: what the provisioning installed is the checkout's, compared as the service user
+# reads it (the units are world-readable), with the service user's name in `User=cave` and all.
+check "cave status: the installed units and scripts are the checkout's" \
+  contains "^Host files: +the installed units and scripts are the checkout's \\([0-9]+ compared\\)\$" cave status
 check "cave status exits 0: healthy, the starter release, heating.yaml applied" exits 0 cave status
 check "cave status: heating.yaml applied, no changes since" \
   contains '^heating\.yaml: +applied, no changes since$' cave status

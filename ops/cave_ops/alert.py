@@ -234,6 +234,9 @@ class Memory:
     os_updates_alerted: float | None = None
     """When the alert that the operating system's updates are off or have not run for three days
     was delivered; ``None`` while none was, or once they ran again."""
+    host_alerted: float | None = None
+    """When the alert that installed units or scripts differ from the checkout's was delivered;
+    ``None`` while none was, or once they are the checkout's again."""
 
 
 def load_memory(paths: Paths) -> Memory:
@@ -259,6 +262,7 @@ def load_memory(paths: Paths) -> Memory:
         number("os_watching"),
         number("reboot_alerted"),
         number("os_updates_alerted"),
+        number("host_alerted"),
     )
 
 

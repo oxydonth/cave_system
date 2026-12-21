@@ -16,6 +16,11 @@ The line ``OS updates`` says whether the server's own operating-system updates a
 when unattended-upgrades last finished a run, and whether a reboot is pending, for which packages
 (``_os_updates.py``). It does not change the exit status either: ``cave watch`` alerts when they
 are stuck.
+
+The line ``Host files`` says whether the units of ``scripts/systemd/`` and the scripts of
+``scripts/host/`` that ``scripts/provision-host.sh`` installed are the checkout's, and names those
+that differ (``_host_files.py``); an update changes the checkout and nothing on the host. It does
+not change the exit status either: ``cave watch`` alerts once.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from ..health import check_health
 from ..lock import held_by
 from ..records import stopped
 from . import _archives, _releases, _server
+from . import _host_files as host_files
 from . import _os_updates as os_updates
 from . import _update_button as button
 from . import _update_state as state
@@ -158,6 +164,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         _line(ctx, "laundry.yaml", laundry)
     _line(ctx, "Last backup", _last_backup(ctx))
     _line(ctx, "OS updates", _os_updates(ctx))
+    files = _host_files(ctx)
+    if files is not None:
+        _line(ctx, "Host files", files)
     return 0 if healthy else 1
 
 
@@ -168,6 +177,16 @@ def _os_updates(ctx: Context) -> str:
         return os_updates.describe(os_updates.look(ctx), ctx.wall())
     except Exception as error:  # a line of the status, never the status itself
         return f"could not be looked at: {error!r}"
+
+
+def _host_files(ctx: Context) -> str | None:
+    """The line about what the provisioning installed, or ``None`` where nothing is compared;
+    whatever goes wrong is said there and changes nothing else."""
+    try:
+        found = host_files.look(ctx)
+    except Exception as error:  # a line of the status, never the status itself
+        return f"could not be compared: {error!r}"
+    return host_files.describe(found) if found.applies else None
 
 
 def _button_lines(ctx: Context) -> None:

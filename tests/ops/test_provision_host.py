@@ -559,3 +559,113 @@ def test_a_timer_switched_off_is_enabled_again(updates):
     _output, calls = updates.run()
 
     assert calls == ["systemctl enable --now apt-daily-upgrade.timer"]
+
+
+# ------------------------------------------------------------------ a timer the owner disabled
+class Timers:
+    """``disabled_timers`` and ``enable_units`` of provision-host.sh, run by bash on its own with
+    ``/etc/systemd/system`` a directory of the test. ``systemctl`` is a stub that keeps what is
+    enabled in files and records every ``enable``."""
+
+    def __init__(self, root: Path, repo_root: Path) -> None:
+        self.repo_root = repo_root
+        self.system = root / "system"
+        self.system.mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.state = root / "state"
+        self.state.mkdir()
+        self.record = root / "calls"
+        state, record = self.state, self.record
+        body = (
+            'case "$1" in\n'
+            f'  is-enabled) if [ -e "{state}/enabled-${{!#}}" ]; then echo enabled; exit 0; fi\n'
+            f'    if [ -e "{state}/masked-${{!#}}" ]; then echo masked; exit 1; fi\n'
+            "    echo disabled; exit 1 ;;\n"
+            f'  enable) echo "systemctl $*" >> "{record}"; : > "{state}/enabled-${{!#}}" ;;\n'
+            "  *) exit 1 ;;\nesac\n"
+        )
+        stub = self.bin / "systemctl"
+        stub.write_text("#!/bin/bash\n" + body)
+        stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    def installed(self, name: str, *, enabled: bool = False, masked: bool = False) -> None:
+        (self.system / name).write_text("[Unit]\n")
+        if enabled:
+            (self.state / f"enabled-{name}").write_text("")
+        if masked:
+            (self.state / f"masked-{name}").write_text("")
+
+    def run(self) -> tuple[list[str], list[str]]:
+        script = (self.repo_root / "scripts/provision-host.sh").read_text()
+        constants = script[script.index("ENABLED_UNITS=") :].splitlines()[0]
+        start = script.index("disabled_timers() {")
+        end = script.index('say "[7/8]')
+        functions = script[start:end]
+        prelude = (
+            f"set -euo pipefail\nDRY_RUN=0\nSYSTEM_UNITS={self.system}\n{constants}\n"
+            "say() { printf '%s\\n' \"$*\"; }\n"
+            'run() { "$@"; }\n'
+        )
+        if self.record.exists():
+            self.record.unlink()
+        done = subprocess.run(
+            [
+                "bash",
+                "-c",
+                prelude + functions + 'kept_off=$(disabled_timers)\nenable_units "$kept_off"\n',
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"},
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        calls = self.record.read_text().splitlines() if self.record.exists() else []
+        return done.stdout.splitlines(), calls
+
+
+@pytest.fixture
+def timers(tmp_path, repo_root):
+    return Timers(tmp_path, repo_root)
+
+
+ENABLES = {
+    "cave-update.timer": "systemctl enable --now cave-update.timer",
+    "cave-backup.timer": "systemctl enable --now cave-backup.timer",
+    "cave-recover.service": "systemctl enable cave-recover.service",
+    "cave-watch.timer": "systemctl enable --now cave-watch.timer",
+    "cave-update-request.path": "systemctl enable --now cave-update-request.path",
+    "cave-release-check.timer": "systemctl enable --now cave-release-check.timer",
+    "cave-power-guard.timer": "systemctl enable --now cave-power-guard.timer",
+}
+
+
+def test_a_timer_the_owner_disabled_stays_disabled_and_the_run_says_so(timers):
+    for name in ENABLES:
+        timers.installed(name, enabled=name != "cave-backup.timer")
+
+    out, calls = timers.run()
+
+    assert calls == []
+    assert "  cave-backup.timer: disabled, as it was left; not enabled again" in out
+    assert "  (to switch it on: sudo systemctl enable --now cave-backup.timer)" in out
+    assert "  cave-update.timer: enabled" in out
+
+
+def test_units_that_are_not_there_yet_are_enabled(timers):
+    out, calls = timers.run()
+
+    assert calls == list(ENABLES.values())
+    assert not any("disabled, as it was left" in line for line in out)
+
+
+def test_a_service_and_a_path_unit_are_enabled_whatever_their_state(timers):
+    timers.installed("cave-recover.service")
+    timers.installed("cave-update-request.path")
+
+    _out, calls = timers.run()
+
+    assert "systemctl enable cave-recover.service" in calls
+    assert "systemctl enable --now cave-update-request.path" in calls
+    assert "systemctl enable --now cave-update.timer" in calls

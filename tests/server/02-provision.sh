@@ -205,6 +205,17 @@ check "a backup at boot waits for the recovery (systemd loaded the order)" \
 check "a third run finds everything done, and says so for every step" third_run_does_nothing
 check "Debian's own 50unattended-upgrades is unchanged by the three runs" \
   equals "$(recall debian-unattended-upgrades)" debian_unattended_upgrades
+# Work package 59: a timer the owner disabled stays disabled when the provisioning runs again, and
+# the run says so; then the owner switches it on again, as the run told him how.
+step "the owner disables the nightly backup's timer" vm 'sudo systemctl disable --now cave-backup.timer'
+check "a run of the provisioning leaves it disabled and says so" \
+  contains 'cave-backup\.timer: disabled, as it was left; not enabled again' \
+  vm 'sudo /opt/cave/scripts/provision-host.sh'
+check "the timer is still disabled after that run" \
+  equals "disabled" vm 'systemctl is-enabled cave-backup.timer || true'
+step "the owner switches the timer on again, as the run said" \
+  vm 'sudo systemctl enable --now cave-backup.timer'
+check "the timer is enabled again" equals "enabled" vm 'systemctl is-enabled cave-backup.timer'
 # Work package 35: Docker waits for a nameserver at boot, and the battery guard runs every minute.
 # Docker is not restarted by the provisioning; the drop-in counts from its next start, which the
 # part reboot shows.
