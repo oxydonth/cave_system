@@ -266,7 +266,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-30` is half an hour before, `20` twenty minutes after; from `-180` to `180`, default `0` (at sunset) |
 | `dusk.off_at` | yes, with `dusk` | When the lamp goes off, as `HH:MM` local time, from `"00:00"` to `"23:59"`. From 12:00 on it is the same evening; before 12:00 it is after midnight, so `"00:30"` is half past midnight in the night that follows |
 
-Any other key is refused. A lamp without `room` is in the rooms view only, as the winter garden's
+Any other key is refused. A lamp without `room` is in the start view only, as the winter garden's
 above.
 
 ```sh
