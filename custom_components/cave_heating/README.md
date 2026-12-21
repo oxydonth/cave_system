@@ -142,6 +142,8 @@ timing: {}                      # optional; see below
 | `window_reminder.guess_baseline` | `"02:00:00"` | Only with `guess: true`: after a rise (a shower, a hood's exhaust), how far before the highest dew point the room's level before the rise is looked for; 10 minutes to 4 hours. |
 | `window_reminder.guess_below` | 0.3 | Only with `guess: true`: how far, in K, the dew point must be below that level for a fall to count as a window's and not a door's; 0.1 to 3.0. |
 | `window_reminder.guess_deep` | 2.5 | Only with `guess: true`: a fall of this many K from the highest counts as a window's whatever the level before; 1.0 to 10.0. |
+| `window_reminder.guess_shared` | none | Only with `guess: true`: groups of rooms that share their air, such as two rooms joined by an open passage: a list of lists of at least two room ids of `rooms` or `watched_rooms` (an id once, in one group only), such as `[[kitchen, dining_room]]`. While one room of a group has a notification of the guess, and for `guess_shared_hold` after it ended, a guess beginning in another room of the group waits instead of notifying, and is told then only if its window is still open. The notification names the group's other rooms. |
+| `window_reminder.guess_shared_hold` | `"00:20:00"` | Only with `guess_shared`: how long after a notified opening ended the group's other rooms are still held; 1 minute to 2 hours. |
 | `window_reminder.guess_recover` | 0.3 | Only with `guess: true`: how far, in K, the dew point must rise above its lowest since the guess began before the window counts as closed; 0.1 to 3.0. |
 | `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder and the guess. |
 | `watched_rooms[].window_reminder` | `true` | Only with the block. `false` leaves the watched room out of the guess, as a room without a window, such as a hallway. |
@@ -776,6 +778,19 @@ sees the window closed. Its defaults are set from the owner's 18 recorded airing
   room switched `off`, or `colder_than` or warmer outside), and then not later either; no room
   gets a second within 30 minutes of its last. No reminders of W3, no buttons, no line in the
   leaving message (W18), and a guessed room is not in the switch's attribute `rooms`.
+- **Rooms that share their air** (W16a): a room of a `guess_shared` group whose opening begins while
+  another room of the group has a notified opening, or less than `guess_shared_hold` (20 minutes)
+  after one ended (closed, or dropped as stale; whatever that room's opening is by then), tracks it
+  as always but does not notify. If its opening closes meanwhile, nothing is ever sent for it; if it
+  is still open when nothing holds it any more, it is notified then, with the fall to its lowest
+  median, the minutes from the level to now and the outdoor temperature now. W5 is judged only
+  at that moment (if it does not let it through then, nothing is ever sent for the opening; a short
+  time without it while waiting loses nothing), and after a break only once the median holds 5
+  minutes of readings. Only a notified opening holds: one held back by W5 or the 30 minutes, and
+  one that waits, hold nobody. When two rooms begin together the first in the order of the file
+  (`rooms`, then `watched_rooms`) is notified. The text of a room in a group ends "if a window is open
+  here or in Dining Room, close it once the room is aired."; a room in no group keeps its text. A
+  reload keeps the readings, the openings and the end of the last one, and takes the groups at once.
 - **Not known** (W17): a reading not known for 10 minutes or more is a break: no opening begins,
   one goes on through it, and the readings begin anew when it ends. A sensor whose device was last
   heard from `sensor_stale` (3 hours) ago drops the opening and removes its notification, without

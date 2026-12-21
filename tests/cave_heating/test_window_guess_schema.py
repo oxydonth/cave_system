@@ -220,3 +220,157 @@ def test_the_keys_of_the_door_rule_have_defaults_bounds_and_errors() -> None:
     assert len(_guess(guess=True, guess_below=0.05)) == 1
     assert len(_guess(guess=True, guess_deep=10.5)) == 1
     assert len(_guess(guess_deep=2.5)) == 1  # only with guess: true
+
+
+# --- Rooms that share their air (W16a) ---------------------------------------------------------
+
+DINING = {
+    **ROOM,
+    "id": "dining_room",
+    "name": "Esszimmer",
+    "trvs": [{"entity": "climate.esszimmer"}],
+    "temperature_sensor": "sensor.esszimmer_temperature",
+    "humidity_sensor": "sensor.esszimmer_humidity",
+}
+
+
+def _shared(*groups: list[Any], **fields: Any) -> dict[str, Any]:
+    return _config(
+        rooms=[ROOM, DINING],
+        watched_rooms=[HALLWAY],
+        window_reminder={"guess": True, "guess_shared": list(groups), **fields},
+    )
+
+
+def _shared_errors(*groups: list[Any], **fields: Any) -> list[str]:
+    with pytest.raises(ConfigError) as caught:
+        parse(_shared(*groups, **fields))
+    return caught.value.errors
+
+
+def test_guess_shared_defaults_to_none_and_a_group_may_mix_rooms_and_watched_rooms() -> None:
+    off = parse(_config(window_reminder={"guess": True})).window_reminder
+    assert off is not None
+    assert (off.guess_shared, off.guess_shared_hold) == ((), timedelta(minutes=20))
+    config = parse(_shared(["bathroom", "dining_room", "hallway"])).window_reminder
+    assert config is not None
+    assert config.guess_shared == (("bathroom", "dining_room", "hallway"),)
+
+
+def test_guess_shared_hold_is_read_at_its_bounds() -> None:
+    for raw, expected in (
+        ("00:01:00", timedelta(minutes=1)),
+        ("02:00:00", timedelta(hours=2)),
+        (600, timedelta(minutes=10)),
+    ):
+        config = parse(_shared(["bathroom", "dining_room"], guess_shared_hold=raw))
+        assert config.window_reminder is not None
+        assert config.window_reminder.guess_shared_hold == expected
+
+
+@pytest.mark.parametrize("raw", ["00:00:59", "02:00:01", 59])
+def test_guess_shared_hold_outside_its_bounds_is_refused(raw: Any) -> None:
+    shown = f'"{raw}"' if isinstance(raw, str) else str(raw)
+    assert _shared_errors(["bathroom", "dining_room"], guess_shared_hold=raw) == [
+        'Field "window_reminder.guess_shared_hold": must be from 1 minute to 2 hours '
+        f'("00:01:00" to "02:00:00"), but is {shown}.'
+    ]
+
+
+def test_guess_shared_hold_without_guess_shared_is_refused() -> None:
+    assert _guess(guess=True, guess_shared_hold="00:10:00") == [
+        'Field "window_reminder.guess_shared_hold": is a setting of "guess_shared", which is not '
+        "set: add it or remove this."
+    ]
+
+
+@pytest.mark.parametrize("key", ["guess_shared", "guess_shared_hold"])
+def test_the_keys_of_the_groups_without_guess_true_are_refused(key: str) -> None:
+    value: Any = [["bathroom", "dining_room"]] if key == "guess_shared" else "00:10:00"
+    assert _errors(rooms=[ROOM, DINING], window_reminder={key: value}) == [
+        f'Field "window_reminder.{key}": is a setting of the guess from the room sensor, which '
+        f'is off: add "guess: true" or remove {key}.'
+    ]
+
+
+@pytest.mark.parametrize(
+    ("groups", "message"),
+    [
+        (
+            [["bathroom"]],
+            'Field "window_reminder.guess_shared[0]": must list at least two room ids, but has 1.',
+        ),
+        (
+            [[]],
+            'Field "window_reminder.guess_shared[0]": must list at least two room ids, but has 0.',
+        ),
+        (
+            [["bathroom", "bathroom"]],
+            'Field "window_reminder.guess_shared[0][1]": "bathroom" is already in this group.',
+        ),
+        (
+            [["bathroom", "dining_room"], ["hallway", "bathroom"]],
+            'Field "window_reminder.guess_shared[1][1]": "bathroom" is already in '
+            "guess_shared[0]: a room is in one group only.",
+        ),
+        (
+            [["bathroom", "attic"]],
+            'Field "window_reminder.guess_shared[0][1]": "attic" is no room of rooms or '
+            "watched_rooms.",
+        ),
+        (
+            [["bathroom", 3]],
+            'Field "window_reminder.guess_shared[0][1]": must be a room id, but is 3.',
+        ),
+        (
+            ["bathroom"],
+            'Field "window_reminder.guess_shared[0]": must be a list of at least two room ids, '
+            'but is "bathroom".',
+        ),
+    ],
+)
+def test_a_wrong_group_names_its_field(groups: list[Any], message: str) -> None:
+    assert _shared_errors(*groups) == [message]
+
+
+def test_guess_shared_must_be_a_list() -> None:
+    with pytest.raises(ConfigError) as caught:
+        parse(_config(window_reminder={"guess": True, "guess_shared": "bathroom"}))
+    assert caught.value.errors == [
+        'Field "window_reminder.guess_shared": must be a list of groups of room ids, but is '
+        '"bathroom".'
+    ]
+
+
+def test_the_groups_are_valid_through_cave_apply(tmp_path: Path, capsys: Any) -> None:
+    path = tmp_path / "heating.yaml"
+    path.write_text(yaml.safe_dump(_shared(["bathroom", "dining_room"])), encoding="utf-8")
+    assert main([str(path)]) == 0
+    path.write_text(yaml.safe_dump(_shared(["bathroom", "attic"])), encoding="utf-8")
+    assert main([str(path)]) == 1
+    assert 'Field "window_reminder.guess_shared[0][1]"' in capsys.readouterr().err
+
+
+def test_an_unknown_id_is_reported_at_its_place_in_the_file_after_earlier_refusals() -> None:
+    assert _shared_errors("x", ["bathroom", "attic"]) == [
+        'Field "window_reminder.guess_shared[0]": must be a list of at least two room ids, but is '
+        '"x".',
+        'Field "window_reminder.guess_shared[1][1]": "attic" is no room of rooms or watched_rooms.',
+    ]
+    assert _shared_errors(["bathroom", "bathroom", "attic"]) == [
+        'Field "window_reminder.guess_shared[0][1]": "bathroom" is already in this group.',
+        'Field "window_reminder.guess_shared[0][2]": "attic" is no room of rooms or watched_rooms.',
+    ]
+
+
+def test_a_room_refused_for_another_reason_is_not_also_reported_as_unknown() -> None:
+    broken = {**DINING, "trvs": "none"}
+    with pytest.raises(ConfigError) as caught:
+        parse(
+            _config(
+                rooms=[ROOM, broken],
+                window_reminder={"guess": True, "guess_shared": [["bathroom", "dining_room"]]},
+            )
+        )
+    assert caught.value.errors
+    assert not any("is no room" in error for error in caught.value.errors)

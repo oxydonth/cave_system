@@ -83,6 +83,10 @@ class WindowReminderConfig:
     guess_baseline: timedelta = timedelta(hours=2)
     guess_below: float = 0.3
     guess_deep: float = 2.5
+    # W16a: groups of rooms that share their air (ids), and how long after a notified opening
+    # of one the others' new openings are held back; see ``window_guess.py``.
+    guess_shared: tuple[tuple[str, ...], ...] = ()
+    guess_shared_hold: timedelta = timedelta(minutes=20)
 
 
 class RoomLike(Protocol):
