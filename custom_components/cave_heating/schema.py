@@ -1013,7 +1013,11 @@ _GUESS_RECOVERS: Final = (0.1, 3.0)
 _GUESS_BASELINES: Final = (timedelta(minutes=10), timedelta(hours=4))
 _GUESS_BELOWS: Final = (0.1, 3.0)
 _GUESS_DEEPS: Final = (1.0, 10.0)
+# W16a: how long after a notified opening the other rooms of a group are held back.
+_GUESS_SHARED_HOLDS: Final = (timedelta(minutes=1), timedelta(hours=2))
 _GUESS_KEYS: Final = (
+    "guess_shared",
+    "guess_shared_hold",
     "guess_fall",
     "guess_within",
     "guess_recover",
@@ -1103,18 +1107,89 @@ def _guess(err: _Collector, data: Mapping[str, Any], values: dict[str, Any]) -> 
     for name, (shortest, longest), text in (
         ("guess_within", _GUESS_WITHIN, "10 minutes to 4 hours"),
         ("guess_baseline", _GUESS_BASELINES, "10 minutes to 4 hours"),
+        ("guess_shared_hold", _GUESS_SHARED_HOLDS, "1 minute to 2 hours"),
     ):
         if name not in data:
             continue
         path = f"window_reminder.{name}"
+        if name == "guess_shared_hold" and not data.get("guess_shared"):
+            err.add(path, 'is a setting of "guess_shared", which is not set: add it or remove this')
+            continue
         duration = _duration(err, path, data[name], positive=True)
         if duration is not None and not shortest <= duration <= longest:
             err.add(
                 path,
-                f'must be from {text} ("00:10:00" to "04:00:00"), but is {_describe(data[name])}',
+                f'must be from {text} ("{_clock(shortest)}" to "{_clock(longest)}"), but is '
+                f"{_describe(data[name])}",
             )
         elif duration is not None:
             values[name] = duration
+    if "guess_shared" in data:
+        groups = _shared_groups(err, data["guess_shared"])
+        if groups is not None:
+            values["guess_shared"] = groups
+
+
+def _clock(value: timedelta) -> str:
+    """A duration as the file writes it: ``HH:MM:SS``."""
+    seconds = int(value.total_seconds())
+    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+def _shared_groups(err: _Collector, raw: object) -> tuple[tuple[str, ...], ...] | None:
+    """``guess_shared`` (W16a): a list of groups, each a list of at least two room ids, no id
+    twice in a group or in two groups. That each id is a room of the file is checked by
+    ``_check_shared`` once the rooms are known."""
+    path = "window_reminder.guess_shared"
+    if not isinstance(raw, list):
+        err.add(path, f"must be a list of groups of room ids, but is {_describe(raw)}")
+        return None
+    groups: list[tuple[str, ...]] = []
+    seen: dict[str, int] = {}
+    for index, group in enumerate(raw):
+        where = f"{path}[{index}]"
+        if not isinstance(group, list):
+            err.add(where, f"must be a list of at least two room ids, but is {_describe(group)}")
+            continue
+        if len(group) < 2:
+            err.add(where, f"must list at least two room ids, but has {len(group)}")
+        ids: list[str] = []
+        for position, room_id in enumerate(group):
+            if not isinstance(room_id, str):
+                err.add(f"{where}[{position}]", f"must be a room id, but is {_describe(room_id)}")
+            elif room_id in ids:
+                err.add(f"{where}[{position}]", f'"{room_id}" is already in this group')
+            elif room_id in seen:
+                err.add(
+                    f"{where}[{position}]",
+                    f'"{room_id}" is already in guess_shared[{seen[room_id]}]: a room is in one '
+                    "group only",
+                )
+            else:
+                ids.append(room_id)
+        for room_id in ids:
+            seen[room_id] = index
+        groups.append(tuple(ids))
+    return tuple(groups)
+
+
+def _check_shared(
+    err: _Collector,
+    config: WindowReminderConfig | None,
+    rooms: list[tuple[int, RoomConfig]],
+    watched: tuple[WatchedRoomConfig, ...],
+) -> None:
+    """Every id of ``guess_shared`` is a room of ``rooms`` or of ``watched_rooms`` (W16a)."""
+    if config is None:
+        return
+    known = {room.id for _, room in rooms} | {room.id for room in watched}
+    for index, group in enumerate(config.guess_shared):
+        for position, room_id in enumerate(group):
+            if room_id not in known:
+                err.add(
+                    f"window_reminder.guess_shared[{index}][{position}]",
+                    f'"{room_id}" is no room of rooms or watched_rooms',
+                )
 
 
 def _window_reminder(
@@ -1625,6 +1700,7 @@ def parse(data: object) -> HeatingConfig:
         watched = _watched_rooms(
             err, data["watched_rooms"], mould is not None, rooms, window_reminder is not None
         )
+    _check_shared(err, window_reminder, rooms, watched)
 
     if err.errors:
         raise ConfigError(err.errors)

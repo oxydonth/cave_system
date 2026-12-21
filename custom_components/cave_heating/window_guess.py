@@ -15,6 +15,8 @@ is ``None``, as the reminder's.
   the four ways they begin anew (W14, W14a), the closing (W15), the notification (W16), the gap,
   the break and the stale sensor (W17), and what a reload keeps (W20). A restart keeps nothing:
   the controller makes a new one.
+* The rooms of a group of ``guess_shared`` share their air (W16a): an opening that begins while
+  another room of its group holds it is tracked as always, but its notification waits.
 
 It sends no command, starts no window pause and counts nothing elsewhere (W19): all it returns is
 messages, under the room's notification id of W8.
@@ -59,6 +61,13 @@ _MICROSECOND: Final = timedelta(microseconds=1)
 
 TEMPERATURE: Final = "temperature"
 HUMIDITY: Final = "humidity"
+
+
+def ask(others: Sequence[str] = ()) -> str:
+    """W16's last sentence, naming the rooms that share the room's air (W16a) when it has any."""
+    if not others:
+        return ASK
+    return ASK.replace("a window is open,", f"a window is open here or in {', '.join(others)},")
 
 
 class WatchedLike(Protocol):
@@ -179,6 +188,8 @@ class Opening:
     level_at: datetime  # the last moment the median had it
     lowest: float  # the lowest median since it began (W15)
     notified: bool  # whether its notification was sent (W16)
+    # W16a: it would be notified but another room of its group holds it; judged anew each step.
+    waiting: bool = False
 
 
 @dataclass(slots=True)
@@ -204,6 +215,8 @@ class Track:
     broken: bool = False  # a break or a stale sensor: history and reference begin anew (W17)
     opening: Opening | None = None
     notified_at: datetime | None = None  # the last notification's time (W16)
+    median: float | None = None  # the latest median, for the text of a held notification (W16a)
+    ended: datetime | None = None  # when its last notified opening ended (W16a)
 
     def sensors(self) -> tuple[_Sensor, _Sensor]:
         return self.temperature, self.humidity
@@ -226,29 +239,42 @@ class WindowGuess:
     """The guess of every room (W13 to W20); one per controller while ``guess`` is on."""
 
     def __init__(
-        self, config: WindowReminderConfig, rooms: Sequence[GuessRoom], stale: timedelta
+        self,
+        config: WindowReminderConfig,
+        rooms: Sequence[GuessRoom],
+        stale: timedelta,
+        names: Mapping[str, str] | None = None,
     ) -> None:
-        """No readings, no opening: a start keeps nothing (W20)."""
+        """No readings, no opening: a start keeps nothing (W20). ``names`` is the name of every
+        room of the file by its id, for the rooms a notification names (W16a)."""
         self.config = config
         self.stale = stale
+        self.names: Mapping[str, str] = names or {}
         self.tracks: dict[str, Track] = {}
         self.evaluated: datetime | None = None
         self._outbox: list[Message] = []
-        self.configure(config, rooms, stale)
+        self.configure(config, rooms, stale, names)
 
     # --- Configuration and reload (W20) ----------------------------------------------------------
 
     def configure(
-        self, config: WindowReminderConfig, rooms: Sequence[GuessRoom], stale: timedelta
+        self,
+        config: WindowReminderConfig,
+        rooms: Sequence[GuessRoom],
+        stale: timedelta,
+        names: Mapping[str, str] | None = None,
     ) -> None:
         """Take the configuration in effect: at a start and on a reload.
 
         A room still guessed for with the same two sensors keeps its readings, its reference and
         its opening; a room that is guessed for anew, or with other sensors, begins with nothing
         (W14a); one no longer guessed for loses its opening, and its notification is removed.
+        The groups and the hold are the new configuration's at once (W16a); a room's openings, and
+        the end of its last notified one, stay.
         """
         self.config = config
         self.stale = stale
+        self.names = names or {}
         tracks: dict[str, Track] = {}
         for room in rooms:
             kept = self.tracks.pop(room.id, None)
@@ -365,6 +391,7 @@ class WindowGuess:
                 if moment is not None and (sensor.heard is None or moment > sensor.heard):
                     sensor.heard = moment
             self._evaluate(track, now, conditions, switch_on=switch_on)
+        self._release(now, conditions, switch_on=switch_on)
         return self.drain()
 
     def _evaluate(
@@ -374,7 +401,7 @@ class WindowGuess:
         if any(self._stale(sensor, moment) for sensor in track.sensors()):
             # W17: nothing left to go on. The opening is dropped without a message, and the
             # readings begin anew once the sensor is heard from again.
-            self._end(track)
+            self._end(track, moment)
             track.broken = True
             return
         if any(
@@ -390,6 +417,7 @@ class WindowGuess:
             return  # no readings yet
         median = self._median(track, moment)
         level_at, level = track.medians[0]
+        track.median = median
         warm = moment - track.begun >= MEDIAN_SPAN
         opening = track.opening
         if opening is not None:
@@ -397,7 +425,7 @@ class WindowGuess:
                 return  # W17: after a break, judged once the median holds 5 minutes again
             opening.lowest = min(opening.lowest, median)
             if median - opening.lowest >= self.config.guess_recover - _EPSILON:
-                self._end(track)  # W15: closed
+                self._end(track, moment)  # W15: closed
                 track.medians.clear()  # only the reference begins anew, at the closing
                 track.lows.clear()
                 track.medians.append((moment, median))
@@ -470,24 +498,94 @@ class WindowGuess:
             self.config, conditions, switch_on=switch_on, room_id=room.id, heating=room.heating
         )
         spaced = track.notified_at is None or moment - track.notified_at >= NOTIFY_SPACING
-        notify = not held and spaced
-        track.opening = Opening(moment, level, level_at, median, notify)
+        wanted = not held and spaced
+        waiting = wanted and self._holds_back(track, moment)  # W16a
+        notify = wanted and not waiting
+        track.opening = Opening(moment, level, level_at, median, notify, waiting)
         if notify:
-            track.notified_at = moment
-            self._outbox.append(
-                Message(
-                    room_key(room.id),
-                    TITLE,
-                    self.text(room, level - median, moment - level_at, conditions),
-                )
-            )
+            self._notify(track, moment, level - median, moment - level_at, conditions)
 
-    def _end(self, track: Track) -> None:
+    def _notify(
+        self, track: Track, moment: datetime, fall: float, ago: timedelta, conditions: Conditions
+    ) -> None:
+        """W16: the notification of the room's opening, named for the room's group (W16a)."""
+        track.notified_at = moment
+        room = track.room
+        self._outbox.append(
+            Message(
+                room_key(room.id),
+                TITLE,
+                self.text(room, fall, ago, conditions, self._others(room.id)),
+            )
+        )
+
+    # --- Rooms that share their air (W16a) -------------------------------------------------------
+
+    def _group(self, room_id: str) -> tuple[str, ...]:
+        """The ids of the other rooms of the room's group, in the order of the group; none when
+        the room is in no group."""
+        for group in self.config.guess_shared:
+            if room_id in group:
+                return tuple(other for other in group if other != room_id)
+        return ()
+
+    def _others(self, room_id: str) -> tuple[str, ...]:
+        """The names of the room's group's other rooms, as the file names them."""
+        names = []
+        for other in self._group(room_id):
+            tracked = self.tracks.get(other)
+            names.append(self.names.get(other) or (tracked.room.name if tracked else other))
+        return tuple(names)
+
+    def _holds_back(self, track: Track, now: datetime) -> bool:
+        """W16a: another room of the room's group has an opening that was notified, or ended one
+        less than ``guess_shared_hold`` ago. A held opening holds nobody."""
+        hold = self.config.guess_shared_hold
+        for other_id in self._group(track.room.id):
+            other = self.tracks.get(other_id)
+            if other is None:
+                continue
+            if other.opening is not None:
+                if other.opening.notified:
+                    return True
+            elif other.ended is not None and now - other.ended < hold:
+                return True
+        return False
+
+    def _release(self, now: datetime, conditions: Conditions, *, switch_on: bool) -> None:
+        """W16a: an opening that waits is notified once no other room of its group holds it, in
+        the order of the file, so that the first of two released together holds the second. W5 is
+        judged anew then, and an opening that W5 holds back at any step never sends one (as W16
+        says); the spacing of W16 was judged when the opening began and still holds. Its text tells
+        the fall and the time as they are then."""
+        for track in self.tracks.values():
+            opening = track.opening
+            if opening is None or not opening.waiting or track.broken:
+                continue
+            room = track.room
+            if held_back(
+                self.config, conditions, switch_on=switch_on, room_id=room.id, heating=room.heating
+            ):
+                opening.waiting = False
+                continue
+            if self._holds_back(track, now):
+                continue
+            opening.waiting = False
+            opening.notified = True
+            median = track.median if track.median is not None else opening.lowest
+            self._notify(track, now, opening.level - median, now - opening.level_at, conditions)
+
+    def _end(self, track: Track, at: datetime | None = None) -> None:
         """The opening ends: closed (W15), dropped (W17) or the room no longer guessed for (W20).
-        Its notification, if it had one, is removed from the UI; nothing is pushed."""
+        Its notification, if it had one, is removed from the UI; nothing is pushed. ``at`` is the
+        time of a closing or a drop: a notified opening goes on holding the group's other rooms
+        for ``guess_shared_hold`` from it (W16a); one that was never notified holds nobody, and
+        one that waited sends nothing, ever."""
         opening, track.opening = track.opening, None
         if opening is not None and opening.notified:
             self._outbox.append(Message(room_key(track.room.id), TITLE, None))
+            if at is not None:
+                track.ended = at
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """The next evaluation: once a minute while a room is guessed for (W14)."""
@@ -500,8 +598,15 @@ class WindowGuess:
     # --- The text (W16) ------------------------------------------------------------------------
 
     @staticmethod
-    def text(room: GuessRoom, fall: float, ago: timedelta, conditions: Conditions) -> str:
-        """W16: the notification of a guessed opening."""
+    def text(
+        room: GuessRoom,
+        fall: float,
+        ago: timedelta,
+        conditions: Conditions,
+        others: Sequence[str] = (),
+    ) -> str:
+        """W16: the notification of a guessed opening; ``others`` are the names of the other
+        rooms of the room's group, which the readings cannot tell from the room itself (W16a)."""
         minutes = int(ago.total_seconds() // 60)
         outside = (
             ""
@@ -511,7 +616,7 @@ class WindowGuess:
         return (
             f"{room.name}: the air in the room has become drier, its dew point "
             f"{fall:.1f} K lower than {_minutes(minutes)} ago, as when a window is open"
-            f"{outside}. {ASK}"
+            f"{outside}. {ask(others)}"
         )
 
     def drain(self) -> list[Message]:

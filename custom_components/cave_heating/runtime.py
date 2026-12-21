@@ -1100,10 +1100,12 @@ class HeatingRuntime:
             self.window_guess = None
             return
         stale = config.timing.sensor_stale
+        names = {room.id: room.name for room in config.rooms}
+        names.update({room.id: room.name for room in config.watched_rooms})
         if guess is None:
-            self.window_guess = WindowGuess(wanted, rooms, stale)
+            self.window_guess = WindowGuess(wanted, rooms, stale, names)
             return
-        guess.configure(wanted, rooms, stale)
+        guess.configure(wanted, rooms, stale, names)
         for message in guess.drain():
             self._send_reminder(message)
 

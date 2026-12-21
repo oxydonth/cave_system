@@ -860,9 +860,25 @@ later; no room gets a second within 30 minutes of its last. It has no buttons, n
 line in the leaving message, and it is not kept across a restart (so one sent before a restart
 stays on the phone until you swipe it away).
 
+**Rooms that share their air** (`guess_shared` in the `window_reminder:` block, only with
+`guess: true`; concept section 5.10, W16a). Two rooms joined by an open passage, with only a curtain
+between them, share their air: when a window is opened in one, the same dry air reaches the other
+some minutes later and its guess would notify too, though its window is shut. List such rooms as a
+group, by the ids of `rooms` or `watched_rooms`, for example `guess_shared: [[living_room,
+dining_room]]` (an id in one group only). While one room of the group has sent a notification of the
+guess, and for `guess_shared_hold` (20 minutes, 1 minute to 2 hours) after that opening ended, an
+opening that begins in another room of the group is followed but not notified. If it closes in
+that time nothing is ever sent for it; if its window is still open when nothing holds it any more
+it is notified then, with the numbers as they are at that moment (and not at all if the checks
+above hold it back meanwhile). The room's own window is therefore told, late, never lost: but a
+second window opened in the group while the first is open, or within the hold, is told only after
+that. The text of a room in a group names the others, since the room sensors cannot tell which
+window it is: "... This is a guess from the room sensor: if a window is open here or in Dining
+Room, close it once the room is aired."; a room in no group keeps the text above.
+
 | Notification id | When | Text, with ", and it is 3 °C outside" left out while there is no outdoor temperature |
 |---|---|---|
-| `cave_heating_window_<room id>` | With `guess: true`: the room's air has become drier, as when a window is open; the minutes are from the last moment its dew point was at the level it fell from | `Bad: the air in the room has become drier, its dew point 1.2 K lower than 52 minutes ago, as when a window is open, and it is 3 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.` |
+| `cave_heating_window_<room id>` | With `guess: true`: the room's air has become drier, as when a window is open; the minutes are from the last moment its dew point was at the level it fell from (for a room in a `guess_shared` group the last sentence names the group's other rooms) | `Bad: the air in the room has become drier, its dew point 1.2 K lower than 52 minutes ago, as when a window is open, and it is 3 °C outside. This is a guess from the room sensor: if a window is open, close it once the room is aired.` |
 
 **Its buttons**, on the phone app only (concept section 5.10, W12): each reminder from a window
 contact offers **Remind me in 15 min** and **Stop reminding**, the last one of an opening only

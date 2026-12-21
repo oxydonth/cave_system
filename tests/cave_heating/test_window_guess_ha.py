@@ -365,3 +365,45 @@ async def test_without_the_clear_script_the_closing_removes_it_from_the_ui(
     await guessed_closed(home, freezer, 47.0)
     assert notes.dismissed() == [KEY]
     assert notes.cleared() == []
+
+
+async def test_rooms_that_share_their_air_hold_each_other_and_a_reload_keeps_the_openings(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """W16a through the controller: the room's name and the watched room's name in the text, the
+    watched room's opening held while the heated room's is notified, a reload keeping both."""
+    sensors = {"temperature_sensor": "sensor.esszimmer_temperature"}
+    watched = [
+        {
+            "id": "dining_room",
+            "name": "Esszimmer",
+            **sensors,
+            "humidity_sensor": "sensor.esszimmer_humidity",
+        }
+    ]
+
+    def shared(**fields: Any) -> dict[str, Any]:
+        cfg = heating(reminder={"guess": True, "guess_shared": [["bathroom", "dining_room"]]})
+        return {**cfg, "watched_rooms": watched, **fields}
+
+    def dining(humidity: float) -> None:
+        home.set("sensor.esszimmer_temperature", "20.0", unit_of_measurement="°C")
+        home.set("sensor.esszimmer_humidity", str(humidity), unit_of_measurement="%")
+
+    dining(50.0)
+    await started(home, shared())
+    for _ in range(3):
+        air(home, 50.0)
+        dining(50.0)
+        await home.advance(freezer, 10 * MIN)
+    air(home, 44.0)
+    await home.advance(freezer, 5 * MIN)
+    (sent,) = notes.sent()
+    assert sent["message"].endswith(
+        "if a window is open here or in Esszimmer, close it once the room is aired."
+    )
+    await home.reload(shared())
+    dining(44.0)
+    await home.advance(freezer, 10 * MIN)
+    assert notes.sent("cave_heating_window_dining_room") == []
+    assert len(notes.sent()) == 1

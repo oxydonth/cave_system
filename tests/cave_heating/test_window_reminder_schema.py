@@ -152,8 +152,8 @@ def test_window_detection_is_accepted_with_the_block_as_with_insights() -> None:
             {"quiet_hours": "22:00-07:00"},
             'Field "window_reminder.quiet_hours": is not a known field; the known fields are: '
             "colder_than, delay, detection, guess, guess_baseline, guess_below, guess_deep, "
-            "guess_fall, guess_recover, guess_within, on_leaving, other_rooms, repeat_every, "
-            "repeats.",
+            "guess_fall, guess_recover, guess_shared, guess_shared_hold, guess_within, on_leaving, "
+            "other_rooms, repeat_every, repeats.",
         ),
         (
             {"other_rooms": OTHER},
