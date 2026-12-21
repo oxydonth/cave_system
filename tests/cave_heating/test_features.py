@@ -209,15 +209,28 @@ async def test_a_hook_that_works_again_is_cleared_and_reported_again_if_it_fails
     assert len(said) == 2, "once for each time it began to fail"
 
 
-async def test_a_step_that_fails_tells_the_feature_and_one_that_works_does_too(
-    hass: HomeAssistant, home: FakeHome, probe: dict[str, Any]
+@pytest.mark.parametrize("broken", ["before_rooms", "after_rooms"])
+async def test_a_step_that_fails_tells_the_feature_and_never_that_it_went_well(
+    hass: HomeAssistant, home: FakeHome, probe: dict[str, Any], broken: str
 ) -> None:
-    probe["broken"].add("after_rooms")
+    """``step_failed`` once its hook raised, and no ``step_ok`` for that evaluation, also when
+    the evaluation's other hook of the feature went well (the holiday's retry relies on it)."""
+    probe["broken"].add(broken)
     await thermostats(home)
     await home.start(every_feature())
-    feature: Probe = probe["probe"]
-    assert "step_failed" in feature.calls
-    assert feature.calls.index("step_failed") > feature.calls.index("after_rooms")
+    calls = probe["probe"].calls
+    assert "step_failed" in calls
+    assert calls.index("step_failed") > calls.index(broken)
+    assert "step_ok" not in calls
+
+
+async def test_a_step_that_works_tells_the_feature_so_once_the_rooms_are_decided(
+    hass: HomeAssistant, home: FakeHome, probe: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    await home.start(every_feature())
+    calls = probe["probe"].calls
+    assert calls.index("step_ok") > calls.index("after_rooms")
 
 
 async def test_a_feature_that_cannot_be_created_leaves_the_others_and_keeps_its_stored_part(

@@ -547,6 +547,7 @@ class HeatingRuntime:
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
+        self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
             self._insights,
             self._reminder,
@@ -678,18 +679,24 @@ class HeatingRuntime:
             self.hook(feature, "its stop", partial(feature.stopping, now), _none)
 
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
-        """The features' hooks of an evaluation, before or after the rooms'."""
+        """The features' hooks of an evaluation, before or after the rooms'. A feature whose
+        hook fails is told so once (``step_failed``); at the end of the evaluation the others
+        are told it went well (``step_ok``)."""
+        if not rooms_decided:
+            self._failed_steps = set()
         for feature in self._features:
             step = feature.after_rooms if rooms_decided else feature.before_rooms
             name = "its evaluation after the rooms" if rooms_decided else "its evaluation"
 
-            def run(
-                feature: Feature[Any] = feature, step: Callable[[datetime, bool], None] = step
-            ) -> None:
-                step(now, away)
-                feature.step_ok(now)
+            def failed(feature: Feature[Any] = feature) -> None:
+                self._failed_steps.add(feature)
+                feature.step_failed(now)
 
-            self.hook(feature, name, run, partial(feature.step_failed, now))
+            self.hook(feature, name, partial(step, now, away), failed)
+        if rooms_decided:
+            for feature in self._features:
+                if feature not in self._failed_steps:
+                    self.hook(feature, "its evaluation", partial(feature.step_ok, now), _none)
 
     # --- Configuration -------------------------------------------------------------------------
 
