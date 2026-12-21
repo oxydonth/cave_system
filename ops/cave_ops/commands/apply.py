@@ -1,6 +1,6 @@
 """``cave apply``: make an edited ``cave/heating.yaml``, and ``cave/costs.yaml``,
-``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml`` and ``cave/laundry.yaml`` where
-they exist, take effect.
+``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``, ``cave/laundry.yaml`` and
+``cave/plan.yaml`` where they exist, take effect.
 
 It holds the lock of concept section 4.5, the same one as ``update``, ``backup`` and ``restore``,
 for its whole run. So two ``apply`` runs cannot interleave (one rendering the dashboard of a copy
@@ -13,20 +13,22 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4 an
 1. Validate the edited file, the cost configuration against it when ``cave/costs.yaml`` exists,
    the garage door's configuration when ``cave/garage.yaml`` exists, the cooling's against the
    edited heating file when ``cave/cooling.yaml`` exists, the lamps' against it when
-   ``cave/lamps.yaml`` exists, and the laundry's when ``cave/laundry.yaml`` exists; then store
-   them as the applied copies. An invalid file stops here and changes nothing: the messages name
-   the room, radiator, bill, lamp, machine or field, and the applied copies, the dashboard, the
-   generated automations and Home Assistant stay as they were. Without ``cave/costs.yaml``,
-   ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml`` or ``cave/laundry.yaml`` that
-   file's applied copy is removed, if there was one: the costs, the door, the cooling, the lamps
-   or the laundry were taken out.
+   ``cave/lamps.yaml`` exists, the laundry's when ``cave/laundry.yaml`` exists, and the floor
+   plan's against the edited heating and lamps files when ``cave/plan.yaml`` exists (work package
+   68); then store them as the applied copies. An invalid file stops here and changes nothing:
+   the messages name the room, radiator, bill, lamp, machine or field, and the applied copies,
+   the dashboard, the generated automations and Home Assistant stay as they were. Without
+   ``cave/costs.yaml``, ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``,
+   ``cave/laundry.yaml`` or ``cave/plan.yaml`` that file's applied copy is removed, if there was
+   one: the costs, the door, the cooling, the lamps, the laundry or the plan were taken out.
    When the cost configuration has a ``radio`` block, write wmbusmeters' configuration and
    meter files into the state directory and restart the service if it runs; when the block was
    removed, remove them and stop it (``radio.py``, work package 30).
 2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
-   cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card; the same
+   cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
+   plan the plan view; the same
    run writes rule B3's
    automations from the applied ``lamps.yaml`` into ``cave/.automations``, or removes them there
    when the lamps were taken out. ``dashboard.regenerate`` does it, which ``update`` uses after an
@@ -70,7 +72,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 
-from .. import cooling, costs, dashboard, garage, lamps, laundry, nofollow, radio
+from .. import cooling, costs, dashboard, garage, lamps, laundry, nofollow, plan, radio
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
@@ -82,9 +84,9 @@ from ._update_state import refused_while_pending
 
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
-    "cave/lamps.yaml, cave/laundry.yaml), then use them: regenerate the dashboard and the lamps' "
-    "automations and reload cave_heating (and cave_costs, cave_garage, cave_cooling, "
-    "cave_laundry, the automations)"
+    "cave/lamps.yaml, cave/laundry.yaml, cave/plan.yaml), then use them: regenerate the "
+    "dashboard and the lamps' automations and reload cave_heating (and cave_costs, cave_garage, "
+    "cave_cooling, cave_laundry, the automations)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"
@@ -101,6 +103,7 @@ class _Outcome:
     cooling: str = ""
     lamps: str = ""
     laundry: str = ""
+    plan: str = ""
     dashboard: str = ""
     home_assistant: str = ""
     needs_attention: bool = False
@@ -216,6 +219,7 @@ def _apply(ctx: Context) -> int:
     laundry_bytes = (
         nofollow.read_bytes(paths.laundry, paths.data) if paths.laundry.is_file() else None
     )
+    plan_bytes = nofollow.read_bytes(paths.plan, paths.data) if paths.plan.is_file() else None
     checked, messages = validate_bytes(ctx, heating, str(paths.heating))
     if not checked.ok:
         ctx.warn(f"{paths.heating} is not valid:")
@@ -293,6 +297,21 @@ def _apply(ctx: Context) -> int:
                 "are as they were."
             )
             return 1
+    plan_messages: tuple[str, ...] = ()
+    if plan_bytes is not None:
+        # Against the heating and the lamps being applied with it: it places their rooms and lamps.
+        plan_checked, plan_messages = plan.validate(
+            ctx, plan_bytes, heating, str(paths.plan), lamp_bytes
+        )
+        if not plan_checked.ok:
+            ctx.warn(f"{paths.plan} is not valid:")
+            for line in plan_messages:
+                ctx.warn(f"  {line}")
+            ctx.warn(
+                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
+                "are as they were."
+            )
+            return 1
 
     ctx.say(f"{paths.heating} is valid.")
     for line in messages:
@@ -317,11 +336,16 @@ def _apply(ctx: Context) -> int:
         ctx.say(f"{paths.laundry} is valid.")
         for line in laundry_messages:
             ctx.say(f"  {line}")
+    if plan_bytes is not None:
+        ctx.say(f"{paths.plan} is valid.")
+        for line in plan_messages:
+            ctx.say(f"  {line}")
     had_costs = paths.costs_applied.is_file()
     had_garage = paths.garage_applied.is_file()
     had_cooling = paths.cooling_applied.is_file()
     had_lamps = paths.lamps_applied.is_file()
     had_laundry = paths.laundry_applied.is_file()
+    had_plan = paths.plan_applied.is_file()
     changed = store_applied(ctx, heating)
     outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
     if cost_bytes is not None:
@@ -361,6 +385,12 @@ def _apply(ctx: Context) -> int:
     elif had_laundry:
         laundry.store_applied(ctx, None)
         outcome.laundry = "removed: there is no cave/laundry.yaml any more"
+    if plan_bytes is not None:
+        stored_plan = plan.store_applied(ctx, plan_bytes)
+        outcome.plan = "updated" if stored_plan else "unchanged (already up to date)"
+    elif had_plan:
+        plan.store_applied(ctx, None)
+        outcome.plan = "removed: there is no cave/plan.yaml any more"
 
     made = _regenerate_dashboard(ctx, outcome)
     # What Home Assistant was last told to load, and what the generator has just written.
@@ -411,6 +441,8 @@ def _apply(ctx: Context) -> int:
         ctx.say(f"Applied lamps:   {outcome.lamps}")
     if outcome.laundry:
         ctx.say(f"Applied laundry: {outcome.laundry}")
+    if outcome.plan:
+        ctx.say(f"Applied plan:    {outcome.plan}")
     ctx.say(f"Dashboard:       {outcome.dashboard}")
     ctx.say(f"Home Assistant:  {outcome.home_assistant}")
     return 1 if outcome.needs_attention else 0

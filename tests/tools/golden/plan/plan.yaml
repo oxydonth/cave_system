@@ -1,0 +1,16 @@
+version: 1
+picture: test/floor-plan.svg
+rooms:
+  - id: kitchen
+    x: 25
+    y: 30
+  - id: study
+    x: 70.5
+    y: 30
+  - id: pantry
+    x: 25
+    y: 80
+lamps:
+  - id: desk_lamp
+    x: 85
+    y: 60

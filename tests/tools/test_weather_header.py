@@ -17,7 +17,7 @@ import yaml
 
 from tests.tools.parts import home_cards, other_sections
 from tools.render_dashboard import (
-    GLANCE_HEADING,
+    GRAPH_TITLE,
     OUTDOOR_TEMPERATURE,
     SEASON,
     SEASON_TEMPLATE,
@@ -33,11 +33,7 @@ GOLDEN = Path(__file__).parent / "golden"
 # Every golden home that has neither key: what each gets today.
 WITHOUT = ["no_rooms", "one_room", "all_optional", "demo_home", "costs"]
 OWN_NAME = {"type": "entity"}
-BASE_HOME = [
-    "select.cave_home_mode",
-    "number.cave_away_temperature",
-    "binary_sensor.cave_home_occupied",
-]
+BASE_HOME = ["number.cave_away_temperature"]
 
 
 def _data(home: str) -> dict[str, Any]:
@@ -46,22 +42,16 @@ def _data(home: str) -> dict[str, Any]:
 
 
 def _without_outdoor(sections: list[dict[str, Any]], *, outdoor: bool) -> list[dict[str, Any]]:
-    """The sections without the outdoor temperature's row and line at a glance
-    (``test_glance.py``), the one other place it adds itself to: only the list and the graph
-    right after the heading "At a glance", and only their last entity, the outdoor one, which
-    must be there exactly when ``outdoor`` is configured."""
+    """The sections without the outdoor temperature's line in the 24-hour graph on "More"
+    (``test_glance.py``), the one other place it adds itself to: only its last entity, the
+    outdoor one, which must be there exactly when ``outdoor`` is configured."""
     copied: list[dict[str, Any]] = copy.deepcopy(sections)
     found = 0
     for section in copied:
-        cards = section["cards"]
-        for index, card in enumerate(cards):
-            if card.get("type") == "heading" and card.get("heading") == GLANCE_HEADING:
-                listing, graph = cards[index + 1], cards[index + 2]
-                assert (listing["type"], graph["type"]) == ("entities", "history-graph")
+        for card in section["cards"]:
+            if card.get("type") == "history-graph" and card.get("title") == GRAPH_TITLE:
                 if outdoor:
-                    row = listing["entities"].pop()
-                    assert row == {"entity": OUTDOOR_TEMPERATURE, "name": OWN_NAME}
-                    assert graph["entities"].pop() == OUTDOOR_TEMPERATURE
+                    assert card["entities"].pop() == OUTDOOR_TEMPERATURE
                 found += 1
     assert found == 1
     return copied
@@ -111,18 +101,17 @@ def test_a_home_without_either_key_gets_the_dashboard_it_got_before(
 def test_each_key_adds_its_own_cards_and_nothing_else(
     keys: dict[str, Any], expected: list[tuple[str, str | None]]
 ) -> None:
-    """After the home's three tiles, before "Who is home"; the rest of the dashboard unchanged."""
+    """After the away temperature; the rest of the dashboard unchanged."""
     data = {**_data("all_optional"), **keys}
     base = build_dashboard(parse_home(_data("all_optional")))
     dashboard = build_dashboard(parse_home(data))
 
     cards = home_cards(dashboard)
     assert cards[0]["heading"] == "Home"
-    assert [card["entity"] for card in cards[1:4]] == BASE_HOME
-    added = cards[4 : 4 + len(expected)]
+    assert [card["entity"] for card in cards[1:2]] == BASE_HOME
+    added = cards[2 : 2 + len(expected)]
     assert [(card["type"], card.get("entity")) for card in added] == expected
-    assert cards[4 + len(expected) :] == home_cards(base)[4:]
-    assert cards[-1]["title"] == "Who is home"
+    assert cards[2 + len(expected) :] == home_cards(base)[2:]
     for card in added:
         if card["type"] == "tile":
             assert card == {"type": "tile", "entity": card["entity"], "name": OWN_NAME}
@@ -130,11 +119,16 @@ def test_each_key_adds_its_own_cards_and_nothing_else(
             assert card == {"type": "markdown", "content": SEASON_TEMPLATE, "entity_id": [SEASON]}
     outdoor = "outdoor_temperature" in keys
     assert _without_outdoor(other_sections(dashboard), outdoor=outdoor) == other_sections(base)
-    assert dashboard["views"][1:] == base["views"][1:]
+    assert _others(dashboard) == _others(base)
     assert check_dashboard(dashboard) == []
     text = render(dashboard)
     assert (OUTDOOR_TEMPERATURE in text) is ("outdoor_temperature" in keys)
     assert (SEASON in text) is ("summer" in keys)
+
+
+def _others(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
+    """The views but the start view and "More"."""
+    return [view for view in dashboard["views"] if view["path"] not in ("rooms", "more")]
 
 
 def test_the_source_of_the_outdoor_temperature_is_not_shown() -> None:
@@ -157,10 +151,8 @@ def test_the_golden_home_with_both_keys() -> None:
         OUTDOOR_TEMPERATURE,
         SEASON,
         None,
-        None,
     ]
-    assert cards[6]["content"] == SEASON_TEMPLATE
-    assert cards[7]["entities"] == ["person.anna"]
+    assert cards[4]["content"] == SEASON_TEMPLATE
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import home_section_index, room_pages, rooms_view
+from tests.tools.parts import home_section_index, more_view, room_pages
 from tools.render_dashboard import (
     MOULD_PROTECTION,
     MOULD_PROTECTION_TEMPERATURE,
@@ -37,6 +37,7 @@ OTHERS = sorted(
     and not (path / "cooling.yaml").is_file()
     and not (path / "lamps.yaml").is_file()
     and not (path / "laundry.yaml").is_file()
+    and not (path / "plan.yaml").is_file()
 )
 
 
@@ -46,7 +47,8 @@ def _data(home: str = "mould") -> dict[str, Any]:
 
 
 def _sections(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    sections: list[dict[str, Any]] = rooms_view(dashboard)["sections"]
+    """The sections of "More", where the guard's section follows the home's."""
+    sections: list[dict[str, Any]] = more_view(dashboard)["sections"]
     return sections
 
 

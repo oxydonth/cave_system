@@ -27,7 +27,8 @@ def build() -> dict[str, Any]:
 
 
 def laundry_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    for section in dashboard["views"][0]["sections"]:
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
+    for section in more["sections"]:
         if section["cards"][0].get("heading") == "Laundry":
             cards: list[dict[str, Any]] = section["cards"]
             return cards
@@ -75,9 +76,10 @@ def test_the_card_shows_each_machine_its_state_since_when_and_emptied() -> None:
     }
     assert "- **Waschmaschine**:" in text["content"]
     assert "timestamp_custom('%H:%M')" in text["content"]
-    # After the home's controls, the last before the week plan.
-    sections = dashboard["views"][0]["sections"]
-    assert sections.index(next(s for s in sections if s["cards"] == cards)) == len(sections) - 1
+    # On "More" after the home's controls, the last before the 24-hour graph.
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
+    sections = more["sections"]
+    assert sections.index(next(s for s in sections if s["cards"] == cards)) == len(sections) - 2
 
 
 def test_a_file_the_generator_cannot_use_fails_cleanly(

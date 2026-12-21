@@ -1,0 +1,18 @@
+# A home with a floor plan (work package 68): three invented rooms, one without a thermostat,
+# and a lamp, placed on an invented picture by the plan.yaml next to it.
+version: 1
+rooms:
+  - id: kitchen
+    name: Kitchen
+    trvs:
+      - entity: climate.kitchen_radiator
+    windows:
+      - binary_sensor.kitchen_window
+  - id: study
+    name: Study
+    trvs:
+      - entity: climate.study_radiator
+watched_rooms:
+  - id: pantry
+    name: Pantry
+    temperature_sensor: sensor.pantry_temperature

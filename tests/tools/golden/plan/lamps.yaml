@@ -1,0 +1,6 @@
+version: 1
+lamps:
+  - id: desk_lamp
+    name: Desk lamp
+    entity: switch.desk_lamp
+    room: study

@@ -19,8 +19,10 @@ home's stack use the same ports and cannot run at the same time.
    radio from the simulator (work package 30), the garage door's ``sim/demo/garage.yaml``
    (section 13.5), the cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5)
    the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4) and the laundry's
-   ``sim/demo/laundry.yaml`` (section 17.4), and generates the heating dashboard, with its costs
-   view, the door's card, the cooling card, the lamps' tiles and the laundry's card, and rule
+   ``sim/demo/laundry.yaml`` (section 17.4) and the floor plan's ``sim/demo/plan.yaml`` against
+   the heating and the lamps, with its invented picture copied to the demo's ``/config/www``
+   (work package 68), and generates the heating dashboard, with its costs view, the door's card,
+   the cooling card, the lamps' tiles, the laundry's card and the plan view, and rule
    B3's automations from them with ``tools/render_dashboard.py``, as ``apply`` does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
    does: FRITZ!SmartHome at the fake FRITZ!Box (FRITZ!Box Tools needs TR-064, which it does not
@@ -44,7 +46,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, dashboard, garage, lamps, laundry, radio
+from .. import cooling, costs, dashboard, garage, lamps, laundry, plan, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
@@ -67,6 +69,11 @@ GARAGE = Path("sim") / "demo" / "garage.yaml"
 COOLING = Path("sim") / "demo" / "cooling.yaml"
 LAMPS = Path("sim") / "demo" / "lamps.yaml"
 LAUNDRY = Path("sim") / "demo" / "laundry.yaml"
+PLAN = Path("sim") / "demo" / "plan.yaml"
+# The invented picture of the demo's floor plan, served by Home Assistant from /config/www as
+# /local/cave-demo-plan.svg (sim/demo/plan.yaml names it).
+PLAN_PICTURE = Path("sim") / "demo" / "plan.svg"
+PLAN_PICTURE_NAME = "cave-demo-plan.svg"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
@@ -248,6 +255,16 @@ def prepare_state(ctx: Context) -> None:
         machines = (paths.root / LAUNDRY).read_bytes()
         if not paths.laundry.is_file() or paths.laundry.read_bytes() != machines:
             paths.laundry.write_bytes(machines)
+    if (paths.root / PLAN).is_file():
+        placed = (paths.root / PLAN).read_bytes()
+        if not paths.plan.is_file() or paths.plan.read_bytes() != placed:
+            paths.plan.write_bytes(placed)
+    if (paths.root / PLAN_PICTURE).is_file():
+        picture = paths.ha_config / "www" / PLAN_PICTURE_NAME
+        picture.parent.mkdir(parents=True, exist_ok=True)
+        drawn = (paths.root / PLAN_PICTURE).read_bytes()
+        if not picture.is_file() or picture.read_bytes() != drawn:
+            picture.write_bytes(drawn)
 
 
 def home_stack_running(ctx: Context) -> bool:
@@ -369,6 +386,31 @@ def _apply_laundry(demo: Context) -> bool:
     return True
 
 
+def _apply_plan(demo: Context) -> bool:
+    """Validate ``sim/demo/plan.yaml`` against the demo's heating and lamps and store it as the
+    demo's applied copy; a checkout without it gives a demo without the plan view."""
+    source = demo.paths.root / PLAN
+    if not source.is_file():
+        plan.store_applied(demo, None)
+        return True
+    demo.say(f"Validating {PLAN} and storing it as the demo's applied copy ...")
+    content = source.read_bytes()
+    lit = demo.paths.root / LAMPS
+    result, messages = plan.validate(
+        demo,
+        content,
+        (demo.paths.root / HEATING).read_bytes(),
+        str(PLAN),
+        lit.read_bytes() if lit.is_file() else None,
+    )
+    for line in messages:
+        (demo.say if result.ok else demo.warn)(line)
+    if not result.ok:
+        return False
+    plan.store_applied(demo, content)
+    return True
+
+
 def up(ctx: Context, args: argparse.Namespace) -> int:
     data = demo_data(args)
     check_data(ctx, data)
@@ -413,6 +455,8 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
     if not _apply_lamps(demo):
         return 1
     if not _apply_laundry(demo):
+        return 1
+    if not _apply_plan(demo):
         return 1
 
     # The heating dashboard and the lamps' automations for the demo home, generated from the

@@ -239,12 +239,13 @@ async def test_the_dashboards_entities_have_the_domains_its_cards_need(
     state = home.state(thermostat["entity"])
     assert state.attributes["preset_modes"] == ["comfort", "eco", "away", "boost", "none"]
     assert set(state.attributes["hvac_modes"]) == {"heat", "off"}
-    # The home section's tile; "Leaving now" and "Back home" set the mode to an option it has.
+    # The home mode is a chip of who is home (its dialog sets it); "Leaving now" and "Back home"
+    # set the mode to an option it has.
+    chips = [badge["entity"] for card in cards for badge in card.get("badges", [])]
+    assert "select.cave_home_mode" in chips
     modes = [card for card in cards if card.get("entity") == "select.cave_home_mode"]
-    (mode,) = [card for card in modes if "features" in card]
-    assert mode["features"][0]["type"] == "select-options"
     options = home.state("select.cave_home_mode").attributes["options"]
-    chosen = {card["tap_action"]["data"]["option"] for card in modes if card is not mode}
+    chosen = {card["tap_action"]["data"]["option"] for card in modes}
     assert chosen == {"away", "auto"}
     assert chosen <= set(options)
     boosts = [
@@ -270,7 +271,8 @@ async def test_the_maintenance_view_shows_a_real_rooms_problem(
     source = tmp_path / "heating.yaml"
     source.write_text(yaml.safe_dump(HEATING, sort_keys=False))
     dashboard = yaml.safe_load(render_file(source))
-    card = dashboard["views"][1]["sections"][2]["cards"][1]
+    (maintenance,) = (v for v in dashboard["views"] if v["path"] == "maintenance")
+    card = maintenance["sections"][2]["cards"][1]
 
     def shown_lines() -> list[str]:
         text = Template(card["content"], hass).async_render(parse_result=False)

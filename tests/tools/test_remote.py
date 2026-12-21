@@ -437,12 +437,13 @@ def remote_cards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def test_the_mapping_is_in_words_under_the_lamps_tiles() -> None:
     dashboard = yaml.safe_load(render_file(HOME / "heating.yaml", lamps=HOME / "lamps.yaml"))
-    overview = rooms_view(dashboard)["sections"][0]["cards"]
+    overview = rooms_view(dashboard)["sections"][2]["cards"]
     [card] = remote_cards(overview)
     position = overview.index(card)
 
+    assert overview[0]["heading"] == "Lamps"
     assert overview[position - 1]["entity"] == "light.winter_garden_lamp"  # the last tile
-    assert overview[position + 1].get("heading") == "Rooms"
+    assert position == len(overview) - 1
     assert card["content"] == (
         "**Remote**\n"
         "\n"
@@ -480,7 +481,7 @@ def test_a_lamps_name_is_never_read_as_a_template_nor_as_markdown(tmp_path: Path
     source = tmp_path / "lamps.yaml"
     source.write_text(yaml.safe_dump(remote(mapping(), lamps_=[{**DESK, "name": name}])))
     dashboard = yaml.safe_load(render_file(HOME / "heating.yaml", lamps=source))
-    [card] = remote_cards(rooms_view(dashboard)["sections"][0]["cards"])
+    [card] = remote_cards(rooms_view(dashboard)["sections"][2]["cards"])
     [line] = [line for line in card["content"].splitlines() if line.startswith("- {{")]
 
     literal = line.removeprefix("- {{ ").removesuffix(" }}")

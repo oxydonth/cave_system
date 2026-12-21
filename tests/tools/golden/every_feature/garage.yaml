@@ -1,0 +1,4 @@
+version: 1
+relay: switch.garage
+contact: binary_sensor.garage_input_0
+light_barrier: true

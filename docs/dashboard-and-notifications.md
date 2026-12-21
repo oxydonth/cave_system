@@ -8,26 +8,64 @@ concept (section 6) says what they contain; this page says how to use and change
 
 ### What it shows
 
-The dashboard has two views, **Rooms** and **Maintenance**; with a cost configuration a third,
-**Costs**, and with `insights:` in `heating.yaml` a last one, **Insights** (both below). Each
-room also has a page of its own, which is not a tab: its line on the rooms view opens it.
+The dashboard is laid out for a phone (work package 68): its first tab shows what matters at a
+glance on one screen, and every detail is one tap away. Its tabs are **Home** (the start view),
+**Costs** (only with a cost configuration, below), **Plan** (only with `cave/plan.yaml`, below)
+and **More**. Maintenance, the insights (only with `insights:` in `heating.yaml`) and each room's
+page are subviews, not tabs: each has a back arrow, maintenance and the insights to "More", a
+room's page to the start view. Every address stays as it was: `/cave-heating/rooms` (the start
+view), `/cave-heating/maintenance`, `/cave-heating/costs`, `/cave-heating/insights` and
+`/cave-heating/room-<room id>`, so bookmarks and the notifications' buttons keep their targets;
+"More" is `/cave-heating/more` and the plan `/cave-heating/plan`. On a phone the cards stand in
+one column; on a wider screen the sections stand side by side. The rooms are in the order of
+`cave/heating.yaml`.
 
-**Rooms** is made for a phone: what needs attention first, then the flat at a glance, the lamps
-where there are any, then every room on one line, the quick actions, the home's controls, the
-garage door and the cooled rooms where there are any, and the week plan. On a wider screen the sections stand side by side. The rooms are in the order
-of `cave/heating.yaml`.
+**The start view** (`/cave-heating/rooms`), in this order:
+
+| Part | Cards |
+|---|---|
+| The banner | A yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view |
+| Who is home | A heading "Who is home" with a row of chips: the home mode (`auto`, `away`, `off`; a tap opens its dialog, which sets it), whether the home counts as occupied, and, if `presence` is set in the file, each entity that says who is home. Under it **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed, the first naming the rooms with `follows_away: false` in `heating.yaml`, which keep their schedule while the home is away; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's dialog sets `auto` again (concept section 5.3) |
+| The rooms | The heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". While one of the room's window contacts is open, its line shows the icon of an open window instead of the thermostat's, straight from the contacts (not after the window pause's delay), so no room's page has to be opened to see it. A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats. A home without rooms says here that no rooms are configured yet |
+| Lamps | Only with lamps: the heading "Lamps", **a tile per lamp** and, with a remote, what its buttons do (below) |
+| What has something to say | A line for the garage door while it is not closed or has a problem, one per cooled room while it cools or has a problem, and one per machine while it runs, is done or stopped (until "Emptied") or has a problem; a tap opens "More", where each has its full card. The garage door's line never opens the door's dialog, whose open button does not ask |
+| More | One card that says what "More" holds; a tap opens it |
+
+The start view shows no costs; they are on the Costs tab.
+
+**More** (`/cave-heating/more`) has what is looked at less often, each section as it was on the
+rooms view before:
 
 | Section | Cards |
 |---|---|
-| Needs attention, at a glance, and the rooms | **The banner**, a yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view. Then the heading "At a glance" with **the flat's temperatures** (below). Then, only with lamps, the heading "Lamps" and **a tile per lamp** (below). Then the heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats |
-| Quick actions | **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed, the first naming the rooms with `follows_away: false` in `heating.yaml`, which keep their schedule while the home is away; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's tile sets `auto` again (concept section 5.3). The warm-up buttons are on each room's page (below) |
-| Home | Home mode (`auto`, `away`, `off`), the away temperature, whether the home counts as occupied; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); if `presence` is set in the file, the entities that say who is home; and last the holiday's card, only with `holiday:` (below) |
-| Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13), after the home's section: a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
-| Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), after the garage door's section, one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
-| Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17), after the cooled rooms: a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
+| The ways on | **Maintenance** (a tap opens the maintenance view, below) and, with `insights:`, **Insights** (the insights view, below) |
+| Home | The away temperature; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and last the holiday's card, only with `holiday:` (below) |
+| Mould risk | Only with `mould:` (below) |
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
+| Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13): a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
+| Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
+| Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
+| Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
-**A room's page** has a back arrow to the rooms view and the room's full card: a heading with
+**Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
+nothing else changed, and no entity, setting or notification:
+
+| Before | Now |
+|---|---|
+| The banner | First on the start view, as before |
+| "At a glance": the list of the rooms' temperatures | Removed: each room's line shows the same number |
+| "At a glance": the 24-hour graph | "More", "Temperatures, 24 hours" |
+| The lamps' tiles and the remote's mapping | The start view, after the rooms |
+| The rooms' lines | The start view, with an open window shown on the line |
+| "Quick actions": Leaving now and Back home | The start view, under "Who is home" |
+| The home's section: the home mode, occupied and "Who is home" | The start view, as the chips of "Who is home" |
+| The home's section: the away temperature, the season, the switches, the holiday | "More", "Home" |
+| Mould risk, week plan | "More" |
+| Garage door, cooling, laundry | "More", complete; on the start view a line only while each has something to say |
+| The Maintenance and Insights tabs | Subviews with the same addresses, reached from "More" (and maintenance from the banner) |
+| The rooms' pages | Unchanged |
+
+**A room's page** has a back arrow to the start view and the room's full card: a heading with
 the room's name and two badges (window pause, problem); the room thermostat with its modes and
 presets; a list with the reason the room is at its target, the room's pre-heat (only with
 `preheat:`, below), the window pause, the comfort and eco temperatures, the button that resumes
@@ -47,26 +85,20 @@ and not in `heating.yaml` (concept section 5.1). Each offers only what the therm
 accept: a room of FRITZ! thermostats 8 to 28 °C in half degrees, the away and holiday temperatures
 what every room accepts (concept section 5.2, "What the thermostats accept").
 
-**At a glance.** A list with every room's temperature, in the order of `cave/heating.yaml`, each
-by the room's name, and last the outdoor temperature while `outdoor_temperature` is configured;
-under it one graph of the last 24 hours with one line per room and one for outdoor, and nothing
-else: no targets, no times of heating. A room's temperature is the one its line shows: its room
-sensor, or the average of its thermostats' own readings. It comes from the room's
-`sensor.cave_<room>_temperature`, which carries the number `climate.cave_<room>` shows as its
-current temperature (concept section 5.2). A room without a thermostat (`watched_rooms`)
-comes after the heated rooms, in the list and in the graph, by its name, with its own
-`temperature_sensor`. The icons all look alike: the list does not colour them
-by state. A tap on a name in the graph's legend hides that line, a second tap shows it again; a
-tap on a row opens the sensor's dialog, with its own history. The room sensors are new with this
-part, so after the update that brings it the graph starts empty and fills over the first 24 hours;
-the outdoor line and a watched room's sensor have their history already. A home without rooms
-and without watched rooms has no such part, and there is nothing to switch on or off.
+**Temperatures, 24 hours.** On "More", one graph of the last 24 hours with one line per room, in
+the order of `cave/heating.yaml`, and last one for outdoor while `outdoor_temperature` is
+configured, and nothing else: no targets, no times of heating. A room's temperature is the one its
+line on the start view shows: its room sensor, or the average of its thermostats' own readings. It
+comes from the room's `sensor.cave_<room>_temperature`, which carries the number
+`climate.cave_<room>` shows as its current temperature (concept section 5.2). A room without a
+thermostat (`watched_rooms`) comes after the heated rooms, with its own `temperature_sensor`. A
+tap on a name in the graph's legend hides that line, a second tap shows it again. A home without
+rooms and without watched rooms has no graph, and there is nothing to switch on or off.
 
-**The lamps' tiles.** Only with `cave/lamps.yaml` (concept section 18, [lamps.md](lamps.md)): in
-the rooms view, after the flat at a glance and before the rooms' lines, the heading "Lamps" and a
-tile per lamp, in the order of the file, each named as the file names the lamp and showing whether
+**The lamps' tiles.** Only with `cave/lamps.yaml` (concept section 18, [lamps.md](lamps.md)): on
+the start view, after the rooms' lines, the heading "Lamps" and a tile per lamp, in the order of the file, each named as the file names the lamp and showing whether
 it is on; and on the page of the room a lamp names (its `room`), the same tiles of that room's
-lamps. A lamp without `room` is in the rooms view only. A tap on the tile, or on its icon, switches
+lamps. A lamp without `room` is on the start view only. A tap on the tile, or on its icon, switches
 the lamp on or off at once, without a question; holding the tile opens the lamp's dialog. A double
 tap does nothing. The tile shows the plug's `switch` (or its `light`), so it follows the plug
 whoever switched it: the dashboard, the phone app, the plug's own button, rule B3, which
@@ -75,7 +107,7 @@ dusk and off at its time. While the plug cannot be reached the tile shows it
 unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
 
 **The laundry's card.** Only with `cave/laundry.yaml` (concept section 17, [laundry.md](laundry.md)):
-in the rooms view after the cooled rooms, the heading "Laundry" with each machine's problem sensor
+on "More" after the cooled rooms, the heading "Laundry" with each machine's problem sensor
 (the plug carries more than its limit, L8), per machine a tile of its state
 (`sensor.cave_laundry_<id>`: idle, running, done or stopped) and a tile "Emptied", which makes a
 done or stopped machine idle and removes its notification, and a text with each machine's state,
@@ -86,7 +118,7 @@ the plugs' switches are not on it, and the only action is the press of "Emptied"
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
 `remote`, concept section 18.4, rule B7,
 [bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb)): under
-the lamps' tiles in the rooms view, a card **Remote** with a line per mapping in the order of the
+the lamps' tiles on the start view, a card **Remote** with a line per mapping in the order of the
 file, "Button 1: Living room lamp", and the kind of press where it is not a single press,
 "Button 2, long press: Winter garden lamp". A button whose event entity is not named
 `…_button_<n>` is shown by its entity ID. It only tells; nothing on it can be tapped. A room's page
@@ -103,8 +135,8 @@ phone, and a device once it has been unavailable for the helper's time, not afte
 dropout, and only a device that matters: not a guest's phone ("Which devices are watched", below). Those two sensors are evaluated only while the automation "Cave: notify about what needs
 attention" is on, and keep what they last found while it is off; so the banner shows batteries
 and devices only while that automation is on, and the rooms' problems always. While nothing needs
-attention the banner is not there at all. The garage door and the cooled rooms show their
-problems on their own cards.
+attention the banner is not there at all. The garage door, the cooled rooms and the machines show
+their problems on their own lines and cards.
 
 **The warm-up buttons** call `cave_heating.boost` on the room with the duration and no
 temperature, so the room heats to its `boost_temperature` (25 °C unless `heating.yaml` sets
@@ -125,7 +157,7 @@ Helpers, which the text links to; the week plan only shows them. With pre-heat o
 start to warm up before its comfort time (below).
 
 **The outdoor temperature and the season.** With the outdoor temperature and the automatic summer
-mode (concept section 5.7) the home's section has, after its three tiles and before "Who is home":
+mode (concept section 5.7) the home's section on "More" has, after the away temperature:
 
 | Configured in `heating.yaml` | Shown |
 |---|---|
@@ -135,12 +167,12 @@ mode (concept section 5.7) the home's section has, after its three tiles and bef
 Neither appears without its key (`summer:` left empty counts as absent), so a home without them
 has the dashboard it had before. Both tiles are named by the entity's own name, as the home's
 other tiles are (below). A tap on either opens Home Assistant's dialog with its history. The
-season changes the home mode by itself only as rule S5 says; a change on the home mode's tile is a
-hand change (rule S6).
+season changes the home mode by itself only as rule S5 says; a change in the home mode's dialog is
+a hand change (rule S6).
 
 **The learning pre-heat.** With `preheat:` in `heating.yaml` (also `preheat: {}`; concept
 section 5.9) the home's section has, after the outdoor temperature, the season and the window
-reminder's switch and before "Who is home", a tile of `switch.cave_preheat` ("Pre-heat"): on,
+reminder's switch, a tile of `switch.cave_preheat` ("Pre-heat"): on,
 a room that has learnt is warmed before its comfort period; off, the rooms go on learning and
 show when they would have started, and nothing starts early. It is off the first time it
 appears. Each room that takes part has the line of `sensor.cave_<room>_preheat` right under its
@@ -154,12 +186,12 @@ dashboard it had before.
 
 **The window reminder's switch.** With `window_reminder` in `heating.yaml` (also
 `window_reminder: {}`; concept section 5.10) the home's section has, after the outdoor temperature
-and the season and before "Who is home", a tile of `switch.cave_window_reminder`, named by the
+and the season, a tile of `switch.cave_window_reminder`, named by the
 entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder, no leaving
 message and no guess's notification (below). Without the key there is no tile.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
-5.11) the home's section ends with a heading "Holiday" and:
+5.11) the home's section on "More" ends with a heading "Holiday" and:
 
 - a tile of `sensor.cave_holiday`: `Off`, `Planned`, `Holiday` or `Warm-up`;
 - the holiday in words, in local time: "**Planned** from 12:00 on 9 January to 15:00 on 11
@@ -178,8 +210,8 @@ already past. It switches itself off when the holiday is over, and "End holiday"
 from the calendar, at once. `custom_components/cave_heating/README.md`, "Holiday mode", has every
 rule. Without the key there is no card.
 
-**The mould guard.** With `mould` in `heating.yaml` (also `mould: {}`; concept section 5.12) the
-rooms view has a section of its own right after the home's: the heading "Mould risk", one tile
+**The mould guard.** With `mould` in `heating.yaml` (also `mould: {}`; concept section 5.12)
+"More" has a section of its own right after the home's: the heading "Mould risk", one tile
 per room that takes part (a room with a `temperature_sensor` and a `humidity_sensor`, unless it
 says `mould: false`), named by the room and showing `low`, `elevated` or `high`; the tile of
 `switch.cave_mould_protection`, named "Mould protection", which switches the protection; and
@@ -188,7 +220,8 @@ has one more card, "Mould risk": the risk, the estimated humidity at the coldest
 point. The mould guard's notification opens that page on the phone (below). Without the key there
 is neither the section nor the card.
 
-**Maintenance** has three sections, and a fourth once the file has rooms.
+**Maintenance** (`/cave-heating/maintenance`, a subview whose back arrow leads to "More") has
+three sections, and a fourth once the file has rooms.
 
 | Section | Shows |
 |---|---|
@@ -197,7 +230,8 @@ is neither the section nor the card.
 | Rooms needing attention | The rooms whose problem sensor is not `off`: `needs attention` with the sensor's `messages` and the state of each thermostat from its `thermostats` attribute. "All rooms are ok." when there is none |
 | Thermostat link losses, 7 days | One row per room, under its name: `sensor.cave_<room>_link_losses`, how often the room's thermostats lost their link in the last 7 days (work package 49; the hub's losses, when a whole FRITZ!Box dropped, are not in it). A tap shows the attributes: the 30 days, the hub's losses, the minutes, the last loss and, for a room with several thermostats, each one's, and the history of the count. A count that keeps rising for one room while the others stay at 0 points at that room's thermostat: closer to the box, or a DECT repeater. What a loss is: the heating's README, "Thermostat link losses". Nothing is notified |
 
-A home without rooms still has both views; the room view says that no rooms are configured yet.
+A home without rooms still has the start view, "More" and maintenance; the start view says that
+no rooms are configured yet.
 
 The texts of the dashboard are English. Room names are the `name` from the file.
 
@@ -222,8 +256,11 @@ on a phone. So:
   says what the file says it is. A contact on a balcony door is a window contact to the heating
   and is shown as one: "Window contact 2" next to the window's "Window contact 1". Its state
   says "Open" or "Closed".
-- The schedule keeps the name of its helper, and the history graphs and "Who is home" show
-  Home Assistant's names.
+- The schedule keeps the name of its helper, and the history graphs and the chips of "Who is
+  home" show Home Assistant's names.
+- A room and a lamp are called by the `name` of their file on every view and on the plan: the
+  room's line, its page, the maintenance list and the plan's label; the lamp's tile and the
+  plan's toggle.
 
 **A room without window contacts**, such as one with a FRITZ! thermostat and nothing else, has a
 window pause that can never start: it is started only by a contact. Its card leaves out the
@@ -271,8 +308,8 @@ cards only:
 ### The insights view
 
 With `insights:` in `cave/heating.yaml` (concept section 5.8; `insights: {}` takes the defaults)
-the dashboard's last view, after the costs view where there is one, is **Insights**, at
-`/cave-heating/insights`; without it there is no such view. It is generated from the applied
+the dashboard has **Insights**, at `/cave-heating/insights`, a subview after maintenance whose
+back arrow leads to "More", which has the way to it; without it there is no such view. It is generated from the applied
 `heating.yaml` by the same `./cave apply`, with built-in cards only:
 
 - **Called for heat**: a statistics graph with a bar per day and room for the last 14 days, the
@@ -295,6 +332,69 @@ thermostat that reads high counts less time than the room needs. Windows are ope
 says so, or a thermostat's own window detection: that one stays on for the window mode's minutes
 set in the FRITZ!Box, so it counts how often a window was opened rather than how long.
 `custom_components/cave_heating/README.md`, "The heating insights", has the details.
+
+### The plan view
+
+With `cave/plan.yaml` (work package 68, concept sections 4.2 and 6) the dashboard has the tab
+**Plan**, at `/cave-heating/plan`: your own floor plan, a picture, with a label per room and a
+toggle per lamp where the file puts them. A home without the file has no such tab, and its
+dashboard is the same as without the plan. It replaces a floor plan made by hand in Home
+Assistant's UI from the guide of work package 50: that one is stored in Home Assistant, not
+generated, and can disagree with this dashboard. Keep it until you have compared the two on the
+phone, then delete it by hand (Settings › Dashboards); `cave` never writes to Home Assistant's
+storage.
+
+A heated room has two labels at its point: its name and temperature above it, its target below
+(from `climate.cave_<room>`, as its line on the start view); a tap opens the room's page, holding
+it the thermostat's dialog. A room without a thermostat has its name and temperature; a tap opens
+the sensor's dialog. A lamp is a round lamp icon at its point; a tap switches it, holding it opens
+its dialog, as its tile does. The names are the files' names, as on every other view.
+
+**The picture** is yours and never goes into the repository. Put it into Home Assistant's
+`www` directory, `CAVE_DATA/homeassistant/www` (`/var/lib/cave/homeassistant/www` on the server,
+`/config/www` in the container), which Home Assistant serves at `/local/`; a picture at
+`www/floor-plan.png` is `picture: floor-plan.png`. PNG, JPEG, SVG and WebP are accepted. Copy it
+with the rights of the service user, for example from your computer
+`scp floor-plan.png <server>:/tmp/` and then on the server
+`sudo install -D -o cave -g cave -m 0644 /tmp/floor-plan.png /var/lib/cave/homeassistant/www/floor-plan.png`.
+Home Assistant serves `/local/` only when `www` existed at its start: after making the directory
+the first time, run `./cave restart homeassistant` once. The picture is in every backup with the
+rest of `CAVE_DATA`.
+
+**The file**, version 1 (`homeassistant/plan.example.yaml` is an example to copy):
+
+```yaml
+version: 1
+picture: floor-plan.png     # in CAVE_DATA/homeassistant/www, shown at /local/floor-plan.png
+rooms:                      # optional: a label per room
+  - id: living_room         # a room of rooms or watched_rooms in heating.yaml
+    x: 30                   # from the left edge, in percent of the picture's width
+    y: 40                   # from the top edge, in percent of the picture's height
+lamps:                      # optional, only with cave/lamps.yaml: a toggle per lamp
+  - id: reading_lamp        # a lamp of lamps.yaml
+    x: 55
+    y: 20
+```
+
+| Key | Meaning |
+|---|---|
+| `version` | `1`. Required |
+| `picture` | Required: the picture's name under `www`, letters, digits, `.`, `_`, `-` and `/` for a subdirectory, none of its parts beginning with a dot, ending in `.png`, `.jpg`, `.jpeg`, `.svg` or `.webp` |
+| `rooms` | Optional, a list: per room its `id` (a room of `rooms` or `watched_rooms` in `heating.yaml`, each once) and its point, `x` and `y`, each a number from 0 to 100, in percent of the picture's width and height from its top left corner |
+| `lamps` | Optional, a list: per lamp its `id` (a lamp of `lamps.yaml`, each once) and its point, as for a room. Without `lamps.yaml` the key must be left out |
+
+No other key is accepted. A room or lamp you leave out is not on the plan. `./cave apply`
+validates the file with `tools/plan.py` against the `heating.yaml` and `lamps.yaml` applied with
+it, before anything is stored, adds the line `Applied plan:` and stores its applied copy
+`cave/.applied/plan.yaml`; an invalid file changes nothing, and each message names the room or
+lamp and the field, for example
+`Room "attic" (rooms[1]), field "id": "attic" is not a room of heating.yaml; its rooms are: "living_room", "kitchen".`
+A room or lamp that you remove from `heating.yaml` or `lamps.yaml` has to leave `plan.yaml` in the
+same `apply`. Removing `cave/plan.yaml` and applying removes the tab. `cave update` validates the
+applied copy with a new release before it installs it, and `cave restore` after it puts one in
+place, as for the other files. To try the positions, change them, `./cave apply`, and open the tab
+again. The validator can also be run by hand in the container:
+`python3 /cave/tools/plan.py /config/cave/plan.yaml --heating /config/cave/heating.yaml --lamps /config/cave/lamps.yaml`.
 
 ### Generating it
 
@@ -321,6 +421,8 @@ With `cave/lamps.yaml` it validates that file too, before anything is stored, ad
 `Applied lamps:` and has Home Assistant reload its automations as well
 (`Home Assistant:  cave_heating reloaded; automation reloaded`): the same run of the generator
 writes the lamps' automations of rules B3 and B9 ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
+With `cave/plan.yaml` it validates that file too, after the lamps' file, and adds the line
+`Applied plan:` ([the plan view](#the-plan-view)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -364,7 +466,9 @@ exits with status 1.
 It reads only `presence`, and per room `id`, `name`, `temperature_sensor`, `humidity_sensor`,
 `windows` and `schedule`. Everything else in the file, including keys of later releases, is ignored.
 With `--lamps /config/cave/.applied/lamps.yaml`, which `apply` and the update add while there is
-an applied `lamps.yaml`, it adds the lamps' tiles. With `--automations /config/cave/.automations`,
+an applied `lamps.yaml`, it adds the lamps' tiles; with `--plan /config/cave/.applied/plan.yaml`,
+added while there is an applied `plan.yaml`, the plan view, after checking the file with the rules
+of `tools/plan.py`. With `--automations /config/cave/.automations`,
 which they always add, it writes the automations of rule B3, of the remote's mappings and of rule
 B9 for each lamp with `dusk` from that
 `lamps.yaml` into the directory,
@@ -397,7 +501,8 @@ back the dashboard from before the update with the rest of the state.
 ### Built-in cards only
 
 The dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`, `entities`,
-`history-graph`, `markdown`), so no third-party frontend code is loaded. The generator checks
+`history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and the plan's
+`picture-elements` with its elements `state-label` and `state-icon`), so no third-party frontend code is loaded. The generator checks
 what it produces against a list of card types, features, badge types and options
 (`ALLOWED_CARD_OPTIONS` and its companions in `tools/render_dashboard.py`), taken from the
 Home Assistant 2026.10 dashboard documentation, and refuses to write anything else. To use
@@ -440,6 +545,28 @@ Assistant's dashboards anyway, open it under **Settings**, **Devices & services*
 (remove any filter that leaves hidden entities out), its settings, and switch **Visible** on: it
 then stays shown. Do not give the devices an area to bring them back; they would then show beside
 the room. The rules are in `custom_components/cave_heating/README.md`, "Entities".
+
+### Hiding Home Assistant's own dashboards
+
+Home Assistant's default dashboard, **Overview**, and the **Map** stay in the sidebar beside
+`/cave-heating`, and the phone opens the Overview first. Hide both and make the heating dashboard
+the one that opens (the owner's decision on work package 68). These are settings in Home
+Assistant, made by hand once: `cave` writes nothing to Home Assistant's storage, not even through
+its API. Nothing is deleted; both stay reachable by their address (`/lovelace` and `/map`).
+
+1. **The Map out of the sidebar.** **Settings**, **Dashboards**, the row **Map**: switch
+   **Show in sidebar** off and save. (At the pinned Home Assistant version the Map is a dashboard
+   stored in Home Assistant, which this setting belongs to.)
+2. **The heating dashboard first.** On each phone and browser you use, your **profile** (the
+   circle with your initials at the bottom of the sidebar), **Dashboard**: choose **Heizung**
+   (the heating dashboard's title in the sidebar, `homeassistant/configuration.yaml`).
+   This is a setting per user and browser, so make it on each phone of the household too.
+3. **The sidebar's order.** In the profile, **Change the order and hide items from the sidebar**
+   (or a long press on the sidebar's title): drag **Heizung** to the top and hide **Overview**
+   (and **Map**, if it is still there). This too is kept per browser.
+
+To undo it, switch **Show in sidebar** on again, choose **Overview** as the dashboard and show the
+items again in the same places.
 
 ## Notifications
 
@@ -506,7 +633,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Mould risk (the mould guard, below), when the risk has stayed high | **Open dashboard** | Opens the room's page of the heating dashboard (`/cave-heating/room-<room id>`), with its risk and the protection's switch. It changes nothing |
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
-| Holiday (holiday mode, below) | **Open dashboard** | Opens the rooms view of the heating dashboard (`/cave-heating/rooms`), whose holiday card moves the end of a late return. It changes nothing |
+| Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
 garage door: a change of the summer mode is undone on the dashboard, and the garage door never
@@ -775,7 +902,7 @@ guard. Once the risk is no longer high, one more notification says so, pushed as
 |---|---|---|
 | `cave_heating_mould_<room id>` | The room's risk has been high for `high_for` | `Schlafzimmer: risk of mould for 2 hours. On the coldest spot of its outer walls the humidity is about 86 % (17.5 °C and 64 % in the room, dew point 10.6 °C, 2 °C outside). Air the room briefly with the window wide open, and heat it to at least 16 °C.`; with the protection switched on it ends `the mould protection heats it to at least 16 °C until the risk is low.` |
 | `cave_heating_mould_<room id>` | The risk is no longer high (below 75 % at the wall) | `Schlafzimmer: the risk of mould is over. On the coldest spot of its outer walls the humidity is about 74 % now.` |
-| `cave_heating_mould_<room id>` | A room without a thermostat (`watched_rooms`) has been high for `high_for` | As the first, with the switch on or off, ending `and warm it to at least 16 °C by other means: the heating has no thermostat in it.`; its **Open dashboard** opens the rooms view |
+| `cave_heating_mould_<room id>` | A room without a thermostat (`watched_rooms`) has been high for `high_for` | As the first, with the switch on or off, ending `and warm it to at least 16 °C by other means: the heating has no thermostat in it.`; its **Open dashboard** opens the start view (`/cave-heating/rooms`), whose entry to "More" leads to the mould risk |
 
 After a restart a notification whose risk is not over is shown in the bell again, without a
 push. **Mould protection** (`switch.cave_mould_protection`, off until you switch it on) keeps a
@@ -913,7 +1040,7 @@ them. A change takes effect at the next minute's check: a notification of a devi
 counts is dismissed, and nothing is sent to the phone.
 
 **The maintenance view** still lists every unavailable device, the ones above included, so that
-you can see everything Home Assistant has lost; the rooms view's banner shows what the
+you can see everything Home Assistant has lost; the start view's banner shows what the
 notifications report.
 
 ### The system's own update

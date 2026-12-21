@@ -33,7 +33,8 @@ def _template() -> str:
     dashboard = yaml.safe_load(
         render_file(GOLDEN / "heating.yaml", cooling=GOLDEN / "cooling.yaml")
     )
-    for section in dashboard["views"][0]["sections"]:
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
+    for section in more["sections"]:
         for card in section["cards"]:
             if card["type"] == "markdown" and CLIMATE in card["content"]:
                 return str(card["content"])

@@ -1,9 +1,9 @@
-"""The rooms view for a phone and the rooms' pages (concept section 6).
+"""The start view for a phone and the rooms' pages (concept section 6, work package 68).
 
-The banner, every room on one line, the quick actions and the week plan on the rooms view; each
-room's full card on a page of its own. The templates of the banner and the week plan are rendered
-by Home Assistant in tests/tools/templates/test_rooms_view_templates.py. These tests do not use
-Home Assistant.
+The banner, who is home with the quick actions and every room on one line on the start view (it
+kept the rooms view's path); the week plan on "More"; each room's full card on a page of its own.
+The templates of the banner and the week plan are rendered by Home Assistant in
+tests/tools/templates/test_rooms_view_templates.py. These tests do not use Home Assistant.
 """
 
 from datetime import timedelta
@@ -14,8 +14,8 @@ import pytest
 import yaml
 
 from tests.tools.parts import (
-    home_cards,
     home_section_index,
+    more_view,
     room_pages,
     room_sections,
     rooms_view,
@@ -56,14 +56,21 @@ def _banner(dashboard: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tiles(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    cards = rooms_view(dashboard)["sections"][0]["cards"]
-    return [card for card in cards if card["type"] == "tile"]
+    """The rooms' lines, each once (a room with window contacts has a second form, with the open
+    window on it)."""
+    cards = rooms_view(dashboard)["sections"][1]["cards"]
+    return [
+        card
+        for card in cards
+        if card["type"] == "tile" and card.get("icon") != "mdi:window-open-variant"
+    ]
 
 
 def _actions(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    section = rooms_view(dashboard)["sections"][1]
-    assert section["cards"][0]["heading"] == "Quick actions"
-    cards: list[dict[str, Any]] = section["cards"]
+    """Who is home: its heading with the chips, Leaving now and Back home."""
+    section = rooms_view(dashboard)["sections"][0]
+    assert section["cards"][1]["heading"] == "Who is home"
+    cards: list[dict[str, Any]] = section["cards"][1:]
     return cards
 
 
@@ -83,9 +90,9 @@ def _warm_up_rows(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
 # --- The order of the rooms view, and the pages -------------------------------------------------
 
 
-def test_the_rooms_view_comes_in_the_order_made_for_a_phone() -> None:
-    """Banner, the flat at a glance and the rooms, quick actions, the home, the garage door, the
-    cooled rooms, the week."""
+def test_the_start_view_comes_in_the_order_made_for_a_phone() -> None:
+    """Banner and who is home, the rooms, then what has something to say and "More"; on "More"
+    the ways on, the home, the week, the garage door, the cooled rooms and the graph."""
     home = GOLDEN / "cooling_costs"
     dashboard = build_dashboard(
         load_home(home / "heating.yaml"),
@@ -93,26 +100,29 @@ def test_the_rooms_view_comes_in_the_order_made_for_a_phone() -> None:
         cooling=load_cooling(home / "cooling.yaml"),
     )
     sections = rooms_view(dashboard)["sections"]
-    first = sections[0]["cards"]
-    assert [card["type"] for card in first] == [
-        "markdown",
-        "heading",
-        "entities",
-        "history-graph",
-        "heading",
-        "tile",
-        "tile",
-        "tile",
+    assert [[card["type"] for card in section["cards"]] for section in sections] == [
+        ["markdown", "heading", "tile", "tile"],
+        ["heading", "tile", "tile", "tile"],
+        ["tile", "tile", "tile", "markdown"],
     ]
-    assert [first[1]["heading"], first[4]["heading"]] == ["At a glance", "Rooms"]
-    assert [section["cards"][0].get("heading") for section in sections[1:]] == [
-        "Quick actions",
-        "Home",
+    assert sections[0]["cards"][1]["heading"] == "Who is home"
+    assert sections[1]["cards"][0]["heading"] == "Rooms"
+    assert [card.get("name") for card in sections[2]["cards"][:3]] == [
         "Garage door",
         "Cooling: Schlafzimmer",
         "Cooling: Dachboden",
-        "Week plan",
     ]
+    more = more_view(dashboard)["sections"]
+    assert [section["cards"][0].get("heading") for section in more] == [
+        None,
+        "Home",
+        "Week plan",
+        "Garage door",
+        "Cooling: Schlafzimmer",
+        "Cooling: Dachboden",
+        None,
+    ]
+    assert more[-1]["cards"][0]["type"] == "history-graph"
 
 
 @pytest.mark.parametrize("home", HOMES)
@@ -120,7 +130,8 @@ def test_each_room_has_one_page_after_the_tabs_in_the_order_of_the_file(home: st
     dashboard = _dashboard(home)
     ids = _ids(home)
     paths = [view["path"] for view in dashboard["views"]]
-    assert paths[len(tabs(dashboard)) :] == [f"room-{room}" for room in ids]
+    subviews = ["maintenance", *(["insights"] if "insights" in paths else [])]
+    assert paths[len(tabs(dashboard)) :] == [*subviews, *(f"room-{room}" for room in ids)]
     names = [room["name"] for room in _data(home).get("rooms") or []]
     for page, name in zip(room_pages(dashboard), names, strict=True):
         assert page["title"] == name
@@ -190,7 +201,7 @@ def test_the_banner_opens_the_maintenance_view_and_hides_when_empty() -> None:
         "action": "navigate",
         "navigation_path": "/cave-heating/maintenance",
     }
-    assert "maintenance" in [view["path"] for view in tabs(dashboard)]
+    assert "maintenance" in [view["path"] for view in dashboard["views"]]
 
 
 # --- The quick actions --------------------------------------------------------------------------
@@ -308,8 +319,8 @@ def test_the_warm_up_buttons_boost_their_own_room_for_30_60_and_120_minutes(home
 
 
 @pytest.mark.parametrize("home", ["no_rooms", "demo_home"])
-def test_the_rooms_views_quick_actions_are_leaving_and_back_only(home: str) -> None:
-    """The warm-up buttons are on the rooms' pages, not on the rooms view."""
+def test_the_start_views_quick_actions_are_leaving_and_back_only(home: str) -> None:
+    """The warm-up buttons are on the rooms' pages, not on the start view."""
     cards = _actions(_dashboard(home))
     assert [(card["type"], card.get("name")) for card in cards] == [
         ("heading", None),
@@ -341,7 +352,7 @@ def _week(cards: list[dict[str, Any]]) -> dict[str, Any] | None:
 def test_the_week_plan_shows_exactly_the_rooms_with_a_schedule_helper() -> None:
     """The preheat home: three rooms with a schedule helper, the bathroom with an input_boolean."""
     dashboard = _dashboard("preheat")
-    week = _week(rooms_view(dashboard)["sections"][-1]["cards"])
+    week = _week(more_view(dashboard)["sections"][2]["cards"])
     assert week is not None
     reasons = [
         f"sensor.cave_{room['id']}_reason"
@@ -370,12 +381,14 @@ def test_the_week_plan_shows_exactly_the_rooms_with_a_schedule_helper() -> None:
 def test_without_a_schedule_helper_there_is_no_week_plan(home: str) -> None:
     dashboard = _dashboard(home)
     assert "Week plan" not in yaml.safe_dump(dashboard)
-    assert rooms_view(dashboard)["sections"][-1]["cards"][0]["heading"] == "Home"
+    headings = [section["cards"][0].get("heading") for section in more_view(dashboard)["sections"]]
+    assert headings[:2] == [None, "Home"]
+    assert "Week plan" not in headings
 
 
 def test_the_week_plan_says_where_to_change_the_times_and_mentions_preheat_only_with_it() -> None:
-    with_preheat = _week(rooms_view(_dashboard("preheat"))["sections"][-1]["cards"])
-    without = _week(rooms_view(_dashboard("costs"))["sections"][-1]["cards"])
+    with_preheat = _week(more_view(_dashboard("preheat"))["sections"][2]["cards"])
+    without = _week(more_view(_dashboard("costs"))["sections"][2]["cards"])
     assert with_preheat is not None
     assert without is not None
     for card in (with_preheat, without):
@@ -388,14 +401,17 @@ def test_a_room_without_a_schedule_helper_is_left_out_of_the_week_plan() -> None
     data = _data("costs")
     data["rooms"][1]["schedule"] = "input_boolean.bedroom_heating"
     dashboard = build_dashboard(parse_home(data))
-    week = _week(rooms_view(dashboard)["sections"][-1]["cards"])
+    week = _week(more_view(dashboard)["sections"][2]["cards"])
     assert week is not None
     assert week["entity_id"] == ["sensor.cave_living_room_reason", "sensor.cave_bathroom_reason"]
-    assert home_section_index(dashboard) == len(rooms_view(dashboard)["sections"]) - 2
+    assert home_section_index(dashboard) == 1
 
 
-def test_the_home_mode_is_a_dropdown_so_no_label_is_cut_off_on_a_phone() -> None:
-    """Three buttons, one of them "Off (summer)", do not fit 390 px: the label was cut."""
-    cards = home_cards(_dashboard("demo_home"))
-    (card,) = [c for c in cards if c["type"] == "tile" and c.get("entity") == HOME_MODE]
-    assert card["features"] == [{"type": "select-options", "style": "dropdown"}]
+def test_the_home_mode_is_a_chip_whose_dialog_sets_it() -> None:
+    """The home mode is the first chip of who is home, its state shown; a tap opens its dialog,
+    which sets auto, away or off (the dropdown on the home's section did the same)."""
+    (heading, *_) = _actions(_dashboard("demo_home"))
+    chip = heading["badges"][0]
+    assert chip["entity"] == HOME_MODE
+    assert chip["show_state"] is True
+    assert "tap_action" not in chip

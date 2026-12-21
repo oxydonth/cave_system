@@ -26,10 +26,13 @@ GARAGE_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/garage.yaml"
 COOLING_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/cooling.yaml"
 LAMPS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/lamps.yaml"
 LAUNDRY_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/laundry.yaml"
+PLAN_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/plan.yaml"
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
 # The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
 LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
+# The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
+PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
 
 
 def default_data_dir(root: Path, environ: Mapping[str, str]) -> Path:
@@ -148,6 +151,17 @@ class Paths:
         """``cave/.applied/laundry.yaml``: the last version that passed validation; only in a
         home with laundry."""
         return self.ha_config / "cave" / ".applied" / "laundry.yaml"
+
+    @property
+    def plan(self) -> Path:
+        """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
+        return self.ha_config / "cave" / "plan.yaml"
+
+    @property
+    def plan_applied(self) -> Path:
+        """``cave/.applied/plan.yaml``: the last version that passed validation; only in a home
+        with a floor plan."""
+        return self.ha_config / "cave" / ".applied" / "plan.yaml"
 
     @property
     def dashboard(self) -> Path:

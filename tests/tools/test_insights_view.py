@@ -46,16 +46,25 @@ def _graphs(view: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
-def test_the_view_is_the_last_after_the_costs_view_while_insights_are_configured() -> None:
-    with_costs = _dashboard(_home(), INSIGHTS / "costs.yaml")
-    assert [view["path"] for view in tabs(with_costs)] == [
-        "rooms",
-        "maintenance",
-        "costs",
-        "insights",
-    ]
-    without_costs = _dashboard(_home())
-    assert [view["path"] for view in tabs(without_costs)] == ["rooms", "maintenance", "insights"]
+def test_the_view_is_a_subview_of_more_while_insights_are_configured() -> None:
+    """Work package 68: no tab any more; after maintenance, with its back arrow to "More", which
+    has the way to it. Its address stays."""
+    for costs in (INSIGHTS / "costs.yaml", None):
+        dashboard = _dashboard(_home(), costs)
+        tabbed = ["rooms", *(["costs"] if costs else []), "more"]
+        assert [view["path"] for view in tabs(dashboard)] == tabbed
+        paths = [view["path"] for view in dashboard["views"]]
+        assert paths[len(tabbed) : len(tabbed) + 2] == ["maintenance", "insights"]
+        view = _view(dashboard)
+        assert (view["subview"], view["back_path"]) == (True, "/cave-heating/more")
+        links = [card["tap_action"]["navigation_path"] for card in _more_links(dashboard)]
+        assert links == ["/cave-heating/maintenance", "/cave-heating/insights"]
+
+
+def _more_links(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
+    cards: list[dict[str, Any]] = more["sections"][0]["cards"]
+    return cards
 
 
 def test_without_insights_there_is_no_view_and_nothing_else_changes() -> None:
@@ -64,10 +73,16 @@ def test_without_insights_there_is_no_view_and_nothing_else_changes() -> None:
     for room in data["rooms"]:
         room.pop("window_detection", None)
     dashboard = _dashboard(data)
-    assert [view["path"] for view in tabs(dashboard)] == ["rooms", "maintenance"]
+    assert [view["path"] for view in tabs(dashboard)] == ["rooms", "more"]
     assert "_time" not in yaml.safe_dump(dashboard)
+    assert [card["tap_action"]["navigation_path"] for card in _more_links(dashboard)] == [
+        "/cave-heating/maintenance"
+    ]
     with_insights = _dashboard(_home())["views"]
-    assert dashboard["views"] == [view for view in with_insights if view["path"] != "insights"]
+    others = ("rooms", "more", "insights")
+    assert [view for view in dashboard["views"] if view["path"] not in others] == [
+        view for view in with_insights if view["path"] not in others
+    ]
 
 
 def test_an_empty_insights_block_is_enough() -> None:

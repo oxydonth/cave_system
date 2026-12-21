@@ -44,9 +44,12 @@ def _banner(home: str) -> dict[str, Any]:
 
 
 def _week(home: str) -> dict[str, Any]:
+    """The week plan, on "More" (work package 68)."""
+    dashboard = yaml.safe_load(render_file(GOLDEN / home / "heating.yaml"))
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
     (card,) = (
         card
-        for section in _rooms_view(home)["sections"]
+        for section in more["sections"]
         for card in section["cards"]
         if card["type"] == "markdown" and "'week'" in card["content"]
     )
