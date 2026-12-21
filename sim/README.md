@@ -907,6 +907,39 @@ was recorded, and the status's `switch:0` and `input:0` keep the recorded fields
 not model. `tests/sim/test_shelly_record.py` records the simulated device this way and runs a new
 device on the result.
 
+**Recording the real FRITZ!Box.** The fake box's timing and its answers to three open points of
+concept section 12 (a setpoint reported before the valve has it, a neutral timetable, the box's
+window detection) are assumptions. `cave_sim.fritz.record` records what Home Assistant's
+FRITZ!SmartHome integration reports for one thermostat, so that they can be read from a real box
+(work package 60). It reads Home Assistant's REST API with a long-lived access token (a profile
+page of Home Assistant makes one), polls the thermostat's entities every few seconds, and writes
+only the changes, with their time in seconds since the start, to
+`cave_sim/fritz/recordings/FRITZ-302-<scenario>.json`. It only reads: it sends no command to Home
+Assistant or the box, so what the owner does meanwhile (a new setpoint, a turn of the dial, an
+open window) he does by hand and announces by typing `command`, `dial`, `window-opened` or
+`window-closed` and Enter, which makes a mark with its time. The device slug is the part of the
+entity IDs after the domain (`climate.<slug>`); a home whose entity IDs are in another language
+names an entity with `--entity ROLE=ENTITY_ID`:
+
+```sh
+cd sim && HA_TOKEN='...' uv run python -m cave_sim.fritz.record --url http://<Home Assistant>:8123 \
+    --token-env HA_TOKEN --device-slug <slug> --scenario setpoint --seconds 1800
+```
+
+The scenarios are `setpoint`, `dial`, `window-detection`, `timetable` and `idle`; the checklist in
+work package 60 says what to do in each. What the file holds is protocol shape: the entities by
+role, never by ID or name; every temperature as the difference in kelvin to the recording's first
+reading (the 8 to 28 °C range, the 0.5 K step and the modes of the integration stay); the time as
+seconds since the start, never a clock time or a date, and the box's next scheduled change only as
+`set` or `unknown`; the battery as `low` or `ok`; a state or attribute that is not one of the
+expected words as `@OTHER@`. Before it writes, the recorder searches the result for every ID,
+name and the slug it read and for the shape of an AIN, a MAC address, an IP address, a date and a
+clock time, and writes nothing if one is there. Home Assistant polls the box every 30 seconds, so
+a time in a recording is known to within that, and the valve's position is not reported at all.
+Read the file before committing it. `tests/sim/test_fritz_record.py` shows each of these with
+invented states, and that the entity IDs it reads are those the real integration makes for the
+simulated box. Nothing yet changes the simulator from a recording.
+
 ## Sources
 
 | What | Source |
@@ -920,6 +953,7 @@ device on the result.
 | The FRITZ!Smart Control 440 and 350 as the box lists them | `pyfritzhome` 0.6.21's test data for a 440 (`functionbitmask` 1048864, four buttons); Home Assistant core issue 142506 (a real 350 on FRITZ!OS 8.02: a main device with `functionbitmask` 1 and the battery, a unit `<AIN>-1` with 8208 and the alarm) |
 | The automatic offset from a 440 | AVM knowledge base article 3422, "Am Smart-Home-Gerät gemessene Temperatur anpassen", section 3, read on 5 December 2026 |
 | What Home Assistant asks of the box | Home Assistant 2026.11.3 `homeassistant/components/fritzbox` and `pyfritzhome` 0.6.21 |
+| What the FRITZ! recorder reads, and what is confirmed | Home Assistant 2026.12.2 (the pin) `homeassistant/components/fritzbox`, read on 22 December 2026 and unchanged from 2026.11.3 in what is used here: `climate.py` (hvac modes heat and off, presets eco, comfort and boost, 8 to 28 °C, half-degree precision; a target of 126.5 or 127 reads as no target; commands refused in summer mode, holiday mode or key lock), `sensor.py` (the comfort, eco, next scheduled temperature, next scheduled change time and preset sensors; with a neutral timetable, `endperiod` 0, they read unknown), `binary_sensor.py` (open window detected from `windowopenactiv`, the two locks, the battery, holiday and summer mode), `coordinator.py` (a poll every 30 seconds; a device that is not present is unavailable), `strings.json` (the entity names the recorder's roles follow); `pyfritzhome` 0.6.21 `devicetypes/fritzhomedevicethermostat.py` (what `<hkr>` it reads). The box's own side of the three open points is in no source and stays assumed until recorded |
 | The Shelly 1 Gen4 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 2 December 2026: `Devices/Gen4/Shelly1G4` (the components: `input:0`, `switch:0`, Sys, WiFi, BLE, Cloud, MQTT, Ws, Script and others), `ComponentsAndServices/Shelly` (`Shelly.GetDeviceInfo` and `/shelly`, `GetConfig`, `GetStatus`, `ListMethods`, `GetComponents`, `SetAuth`), `ComponentsAndServices/Switch` (`in_mode`, `initial_state`, `auto_off`, `auto_off_delay`, `Switch.Set` with `toggle_after`, the status fields), `ComponentsAndServices/Input` (`type`, `invert`, `state` `null` for a button, the push events) |
 | The Shelly Plug M Gen3 and its components | Shelly's API documentation, shelly-api-docs.shelly.cloud/gen2, read on 16 December 2026: `Devices/Gen3/ShellyPlugMG3` (the components: System, WiFi, Bluetooth Low Energy, Cloud, MQTT, Outbound Websocket, `switch:0`, PLUGS_UI, virtual and BTHome components, Matter, up to 10 scripts; the PLUGS_UI component with its methods, its configuration, `leds.mode` `power`, `switch`, `off`, `controls.switch:0.in_mode` `momentary` (the button switches the relay) or `detached`, no status, and its `GetConfig` example, which the fixture has as it stands), `ComponentsAndServices/Switch` (the configuration's `initial_state` `off`, `on`, `restore_last`, `match_input`, `auto_on`, `auto_off`, the limits; the status of a switch with power metering: `apower`, `voltage`, `current`, `aenergy` with `total`, `by_minute` and `minute_ts`, `temperature` with `tC` and `tF`), `ComponentsAndServices/Shelly`, `Sys`, `WiFi`, `Cloud`, `BLE`, `Mqtt`, `Ws` (their fields, as for the Shelly 1 Gen4) |
 | What Home Assistant creates for the plug | `aioshelly` 14.8.0 `const.py` (`MODEL_PLUG_M_G3` = `S3PL-30110EU`, "Shelly Plug M Gen3", generation 3, supported, `GEN3_MIN_FIRMWARE_DATE` 2023-11-02), `rpc_device/device.py` (`plugs_ui_setconfig`, `update_component_config` with `PLUGS_UI` for `plugs_ui`); Home Assistant 2026.12.2 `homeassistant/components/shelly`: `switch.py` (`is_rpc_exclude_from_relay`: a light instead of the switch when `sys.ui_data.consumption_types` names lights; the input lock only where the switch's configuration has `in_locked`), `sensor.py` (`power`, `energy` from `aenergy.total` in Wh shown in kWh, `voltage`, `current` and `temperature` disabled by default, a sensor only for a field the status has), `binary_sensor.py` (the four problem sensors of a switch with `apower`), `select.py` (the LED mode of `plugs_ui`), `coordinator.py` (`RPC_CONFIG_STATE_KEYS`: a `config_changed` of `plugs_ui` refreshes its configuration, one of `switch:0` beyond `in_locked` reloads the entry), `entity.py` (`async_setup_rpc_attribute_entities`) |
@@ -1010,6 +1044,17 @@ FRITZ!Smart Thermo 302 and the FRITZ!Box:
   and reports `windowopenactiv`. Whether a real box shows the target unchanged or as OFF (253)
   meanwhile is open (concept section 12): `window_target` chooses; with `off` Home Assistant
   shows the thermostat as off.
+- **Confirmed and assumed, as of the pinned versions (work package 60).** Confirmed from the
+  sources of the integration and `pyfritzhome`, which is what Home Assistant does with an answer:
+  the 30 s poll, the entities and their IDs, what a 126.5 or 127 target and an unknown timetable
+  look like in Home Assistant, the refusals in summer mode, holiday mode and key lock. Assumed, because only
+  a real box can tell and no recording of one exists yet: one delay for the box's report of a
+  setpoint and the valve's taking it (the simulator reports no earlier than the valve has it), the
+  box learning a dial turn at once, the neutral timetable's `endperiod` 0 and `tchange` 255, what the
+  box reports as target during its own window detection, the box's answer to a command in a
+  locked state, the live measured temperature, and the box's answers while it restarts. The
+  recorder (`cave_sim.fritz.record`) makes the first four visible from Home Assistant's side; the
+  tuning waits for the owner's recordings.
 - **The box restarting**, as after a FRITZ!OS update: with `down` every request fails, in one of
   two ways (`down_reply`), because how a real box fails while it restarts is not confirmed. `none`
   (the default): the HTTP side closes each connection before a response, which `requests` 2.34.2

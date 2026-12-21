@@ -126,6 +126,22 @@ Differences: one delay governs when the box reports a setpoint and when the valv
 measured temperature is reported live; the timetable is always neutral; Home Assistant shows
 summer mode as off and, in holiday mode, no target at all.
 
+What is confirmed and what is assumed (work package 60; Home Assistant 2026.12.2, `pyfritzhome`
+0.6.21, sources re-read on 22 December 2026; the recorder `cave_sim.fritz.record` is how the
+assumed cells will be settled, from the owner's own box):
+
+| Behaviour | Status | Where it comes from |
+|---|---|---|
+| Entities and IDs Home Assistant creates; heat and off; presets eco, comfort and boost; 8 to 28 °C in half degrees | Confirmed | The integration's `climate.py`, `sensor.py`, `binary_sensor.py` and `strings.json`; the device tests run the real integration |
+| Home Assistant polls the box every 30 seconds | Confirmed | `coordinator.py` |
+| A target of 126.5 or 127 shows as no target; summer, holiday and key lock refuse commands in Home Assistant | Confirmed | `climate.py` |
+| With a neutral timetable the next-change sensors read unknown | Confirmed for Home Assistant; **assumed** that a real box sends `endperiod` 0 | `sensor.py`; no source for the box |
+| The box reports a new setpoint no earlier than the valve has it (one delay for both) | **Assumed** | Concept section 12; open point 1 |
+| The box learns a turn of the dial at once | **Assumed** | Concept section 12 |
+| During its own window detection the target shows unchanged or as off | **Assumed**, both are played (`window_target`) | Concept section 12; open point 3 |
+| A locked command is refused or ignored by the box | **Assumed**, both are played (`locked_command`) | Nothing documented |
+| The measured temperature is reported live, not every few minutes | **Assumed** | `sim/README.md`, "Known differences" |
+
 ### Sonoff SNZB-02P (room temperature and humidity)
 
 The room shows its temperature and humidity; it feeds the thermostats' inputs; when it falls
