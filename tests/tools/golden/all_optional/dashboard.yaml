@@ -92,13 +92,22 @@ views:
           type: entity
       - type: entity
         entity: device_tracker.max_phone
+        show_icon: true
         show_state: true
+        state_content: name
+        color: state
       - type: entity
         entity: person.anna
+        show_icon: true
         show_state: true
+        state_content: name
+        color: state
       - type: entity
         entity: zone.home
+        show_icon: true
         show_state: true
+        state_content: name
+        color: state
     - type: tile
       entity: select.cave_home_mode
       name: Home mode
