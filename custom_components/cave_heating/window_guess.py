@@ -197,6 +197,10 @@ class Track:
     # sequence: each is higher than every later one, so the first is the highest (the level) at
     # the last moment it was held.
     medians: deque[tuple[datetime, float]] = field(default_factory=deque)
+    # W14b: the lowest median of each minute since the reference began, for the level before a
+    # rise; only as far back as ``guess_within`` plus ``guess_baseline``, so at most 8 hours' worth
+    # of minutes. Begins anew with ``medians``; a restart keeps nothing.
+    lows: deque[tuple[datetime, float]] = field(default_factory=deque)
     broken: bool = False  # a break or a stale sensor: history and reference begin anew (W17)
     opening: Opening | None = None
     notified_at: datetime | None = None  # the last notification's time (W16)
@@ -331,6 +335,7 @@ class WindowGuess:
         track.begun = moment
         track.held.clear()
         track.medians.clear()
+        track.lows.clear()
         WindowGuess._hold(track, moment)
 
     def _stale(self, sensor: _Sensor, now: datetime) -> bool:
@@ -394,9 +399,14 @@ class WindowGuess:
             if median - opening.lowest >= self.config.guess_recover - _EPSILON:
                 self._end(track)  # W15: closed
                 track.medians.clear()  # only the reference begins anew, at the closing
+                track.lows.clear()
                 track.medians.append((moment, median))
             return
-        if warm and level - median >= self.config.guess_fall - _EPSILON:
+        if (
+            warm
+            and level - median >= self.config.guess_fall - _EPSILON
+            and self._from_the_room(track, median, level, level_at)
+        ):
             self._begin(track, moment, median, level, level_at, conditions, switch_on=switch_on)
 
     def _median(self, track: Track, moment: datetime) -> float:
@@ -411,7 +421,36 @@ class WindowGuess:
         medians.append((moment, median))
         while medians[0][0] < moment - self.config.guess_within:
             medians.popleft()
+        self._remember_low(track, moment, median)
         return median
+
+    def _from_the_room(self, track: Track, median: float, level: float, level_at: datetime) -> bool:
+        """W14b: the fall is a window's and not a door's: the median is at least ``guess_below``
+        under the lowest median within ``guess_baseline`` before the level, which is the level
+        itself when nothing lower came before it, or it has fallen at least ``guess_deep`` from
+        the level. The minutes before the level's own are the ones looked at."""
+        config = self.config
+        if level - median >= config.guess_deep - _EPSILON:
+            return True
+        level_minute = level_at.replace(second=0, microsecond=0)
+        baseline = level
+        for minute, low in track.lows:
+            if level_at - config.guess_baseline <= minute < level_minute:
+                baseline = min(baseline, low)
+        return baseline - median >= config.guess_below - _EPSILON
+
+    def _remember_low(self, track: Track, moment: datetime, median: float) -> None:
+        """W14b: the lowest median of the minute of ``moment``; older minutes than the level can
+        be and the baseline reaches are dropped."""
+        lows = track.lows
+        minute = moment.replace(second=0, microsecond=0)
+        if lows and lows[-1][0] == minute:
+            lows[-1] = (minute, min(lows[-1][1], median))
+        else:
+            lows.append((minute, median))
+        oldest = moment - self.config.guess_within - self.config.guess_baseline
+        while lows and lows[0][0] < oldest:
+            lows.popleft()
 
     def _begin(
         self,

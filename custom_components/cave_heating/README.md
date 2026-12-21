@@ -139,6 +139,9 @@ timing: {}                      # optional; see below
 | `window_reminder.guess` | `false` | `true`: a room with a `temperature_sensor` and a `humidity_sensor` and no contact, a heated or a watched one, gets one notification when its air becomes drier as with a window open, removed when it turns up again ("The window guessed from the room sensor" below). |
 | `window_reminder.guess_fall` | 1.1 | Only with `guess: true`: how far, in K, the room's dew point must fall below its highest within `guess_within` before an opening is guessed; 0.3 to 5.0. |
 | `window_reminder.guess_within` | `"01:30:00"` | Only with `guess: true`: how far back the highest dew point is looked for; 10 minutes to 4 hours. |
+| `window_reminder.guess_baseline` | `"02:00:00"` | Only with `guess: true`: after a rise (a shower, a hood's exhaust), how far before the highest dew point the room's level before the rise is looked for; 10 minutes to 4 hours. |
+| `window_reminder.guess_below` | 0.3 | Only with `guess: true`: how far, in K, the dew point must be below that level for a fall to count as a window's and not a door's; 0.1 to 3.0. |
+| `window_reminder.guess_deep` | 2.5 | Only with `guess: true`: a fall of this many K from the highest counts as a window's whatever the level before; 1.0 to 10.0. |
 | `window_reminder.guess_recover` | 0.3 | Only with `guess: true`: how far, in K, the dew point must rise above its lowest since the guess began before the window counts as closed; 0.1 to 3.0. |
 | `rooms[].window_reminder` | `true` | Only with the block. `false` leaves the room out of the reminder and the guess. |
 | `watched_rooms[].window_reminder` | `true` | Only with the block. `false` leaves the watched room out of the guess, as a room without a window, such as a hallway. |
@@ -756,6 +759,15 @@ sees the window closed. Its defaults are set from the owner's 18 recorded airing
   within `guess_within` (90 minutes). After a guessed closing only the level begins anew; at a
   start of Home Assistant, at a reload that gives the room the guess or other sensors, and after
   a break, the readings begin anew too, and no opening begins in their first 5 minutes.
+- **A door is not a window** (W14b): beside the fall of W14a, an opening begins only when the median
+  is `guess_below` (0.3 K) or more below the lowest median within `guess_baseline` (2 hours) before
+  the highest one (the room's level before a rise), or has fallen `guess_deep` (2.5 K) from the
+  highest. Opening the door of a room whose air a shower or a hood made wetter lets the moisture
+  out and the dew point falls back to that level, not below it; an open window takes it below. Without a rise before the highest
+  value the lowest is the highest itself, and the rule changes nothing. A window opened
+  right after a shower is guessed later than before (the median must pass the level first). The
+  lowest medians are kept per minute, as far back as `guess_within` plus `guess_baseline`, and
+  begin anew where the highest ones do, so a restart starts without them and behaves as before.
 - **Closed** (W15): when the median has risen `guess_recover` (0.3 K) above its lowest since the
   opening began.
 - **One notification** (W16), at once when the opening is guessed, with the title "Window may be

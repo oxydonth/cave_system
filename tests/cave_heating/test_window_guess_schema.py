@@ -191,3 +191,32 @@ def test_the_owners_home_is_valid_through_cave_apply(tmp_path: Path, capsys: Any
     path.write_text(yaml.safe_dump(_config(window_reminder={"guess_fall": 9})), encoding="utf-8")
     assert main([str(path)]) == 1
     assert 'Field "window_reminder.guess_fall"' in capsys.readouterr().err
+
+
+def test_the_keys_of_the_door_rule_have_defaults_bounds_and_errors() -> None:
+    on = parse(_config(window_reminder={"guess": True})).window_reminder
+    assert on is not None
+    assert (on.guess_baseline, on.guess_below, on.guess_deep) == (timedelta(hours=2), 0.3, 2.5)
+    low = parse(
+        _config(
+            window_reminder={
+                "guess": True,
+                "guess_baseline": "00:10:00",
+                "guess_below": 0.1,
+                "guess_deep": 1,
+            }
+        )
+    ).window_reminder
+    assert low is not None
+    assert (low.guess_baseline, low.guess_below, low.guess_deep) == (
+        timedelta(minutes=10),
+        0.1,
+        1.0,
+    )
+    assert _guess(guess=True, guess_baseline="04:00:01") == [
+        'Field "window_reminder.guess_baseline": must be from 10 minutes to 4 hours '
+        '("00:10:00" to "04:00:00"), but is "04:00:01".'
+    ]
+    assert len(_guess(guess=True, guess_below=0.05)) == 1
+    assert len(_guess(guess=True, guess_deep=10.5)) == 1
+    assert len(_guess(guess_deep=2.5)) == 1  # only with guess: true
