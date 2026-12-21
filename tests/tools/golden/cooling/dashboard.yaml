@@ -2,9 +2,9 @@
 # Do not edit: the next `./cave apply` overwrites this file.
 title: Heating
 views:
-- title: Rooms
+- title: Home
   path: rooms
-  icon: mdi:radiator
+  icon: mdi:home
   type: sections
   sections:
   - type: grid
@@ -77,21 +77,83 @@ views:
           entity: sensor.cave_attention_unavailable
           above: 0
     - type: heading
-      heading: At a glance
-      icon: mdi:home-thermometer-outline
-    - type: entities
-      show_header_toggle: false
-      color: none
-      entities:
-      - entity: sensor.cave_office_temperature
-        name: Office
-      - entity: sensor.cave_bedroom_temperature
-        name: Schlafzimmer
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - sensor.cave_office_temperature
-      - sensor.cave_bedroom_temperature
+      heading: Who is home
+      icon: mdi:home-account
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_home_occupied
+        show_state: true
+        name:
+          type: entity
+    - type: tile
+      entity: select.cave_home_mode
+      name: Home mode
+      grid_options:
+        columns: full
+    - type: tile
+      entity: select.cave_home_mode
+      name: Leaving now
+      icon: mdi:home-export-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: auto
+      grid_options:
+        columns: full
+    - type: tile
+      entity: select.cave_home_mode
+      name: Back home
+      icon: mdi:home-import-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: away
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
     - type: heading
       heading: Rooms
       icon: mdi:radiator
@@ -129,79 +191,78 @@ views:
         columns: full
   - type: grid
     cards:
-    - type: heading
-      heading: Quick actions
-      icon: mdi:gesture-tap
     - type: tile
-      entity: select.cave_home_mode
-      name: Leaving now
-      icon: mdi:home-export-outline
-      hide_state: true
+      entity: climate.cave_cooling_bedroom
+      name: 'Cooling: Schlafzimmer'
+      icon: mdi:snowflake
       tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: away
-        confirmation:
-          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+        action: navigate
+        navigation_path: /cave-heating/more
       icon_tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: away
-        confirmation:
-          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+        action: more-info
       hold_action:
-        action: none
+        action: more-info
       visibility:
-      - condition: state
-        entity: select.cave_home_mode
-        state: auto
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_cooling_bedroom_reason
+          state: cooling
+        - condition: state
+          entity: binary_sensor.cave_cooling_bedroom_problem
+          state: 'on'
+      grid_options:
+        columns: full
     - type: tile
-      entity: select.cave_home_mode
-      name: Back home
-      icon: mdi:home-import-outline
-      hide_state: true
+      entity: climate.cave_cooling_attic
+      name: 'Cooling: Dachboden'
+      icon: mdi:snowflake
       tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: auto
-        confirmation:
-          text: Set the home to auto? Every room follows its schedule again.
+        action: navigate
+        navigation_path: /cave-heating/more
       icon_tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: auto
-        confirmation:
-          text: Set the home to auto? Every room follows its schedule again.
+        action: more-info
       hold_action:
-        action: none
+        action: more-info
       visibility:
-      - condition: state
-        entity: select.cave_home_mode
-        state: away
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_cooling_attic_reason
+          state: cooling
+        - condition: state
+          entity: binary_sensor.cave_cooling_attic_problem
+          state: 'on'
+      grid_options:
+        columns: full
+    - type: markdown
+      content: |
+        **More** ›
+
+        Settings, cooling, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- title: More
+  path: more
+  icon: mdi:dots-horizontal
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        **Maintenance** ›
+
+        Batteries, unavailable devices, the rooms that need attention and the thermostats' link losses.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
   - type: grid
     cards:
     - type: heading
       heading: Home
       icon: mdi:home-thermometer
-    - type: tile
-      entity: select.cave_home_mode
-      name:
-        type: entity
-      features:
-      - type: select-options
-        style: dropdown
     - type: tile
       entity: number.cave_away_temperature
       name:
@@ -209,10 +270,6 @@ views:
       features:
       - type: numeric-input
         style: buttons
-    - type: tile
-      entity: binary_sensor.cave_home_occupied
-      name:
-        type: entity
   - type: grid
     cards:
     - type: heading
@@ -337,9 +394,19 @@ views:
       - entity: button.cave_cooling_attic_resume
         name:
           type: entity
+  - type: grid
+    cards:
+    - type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
+      entities:
+      - sensor.cave_office_temperature
+      - sensor.cave_bedroom_temperature
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
+  subview: true
+  back_path: /cave-heating/more
   type: sections
   sections:
   - type: grid

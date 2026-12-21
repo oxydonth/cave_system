@@ -1,0 +1,6 @@
+version: 1
+rooms:
+  - id: study
+    name: Study
+    unit: climate.study_air_conditioner
+    heating_room: study

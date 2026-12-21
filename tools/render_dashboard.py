@@ -7,39 +7,34 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml] \\
         [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations] \\
-        [--laundry /config/cave/.applied/laundry.yaml]
+        [--laundry /config/cave/.applied/laundry.yaml] [--plan /config/cave/.applied/plan.yaml]
 
-The output is a Home Assistant dashboard in YAML mode (concept section 6): a room view made for a
-phone (a banner that appears only while something needs attention, the flat at a glance: every
-room's temperature and the outdoor temperature in one list and one 24-hour graph, every room on
-one line, quick actions, the home's controls and the week plan of the rooms' schedule helpers), a
-page per room with its full card, a maintenance view, and with ``--costs`` the costs view of
-concept section 15.8, generated from the applied cost configuration. With ``--garage`` the room
-view has the garage door's card after the home's controls (concept section 13): its state,
-opening behind a confirmation with the sentence that it is for a person who sees the door, closing
-only with a light barrier, the switch for arrival opening, and the problem with how to clear it.
-With ``--cooling`` it has after that a card per cooled room (concept section 14): the deciding
-temperature and its source, the cooling target, whether the air conditioner cools, the reason,
-the switch that turns the room's cooling off, the resume button and the problem. With
-``--laundry`` it has after those the laundry's card (concept section 17): each machine's state
-and since when, its problem, and the button "Emptied"; nothing on it switches a plug. The home's
-section shows the outdoor temperature while ``outdoor_temperature`` is configured, and the season
-with since when and whether a hand change holds while ``summer`` is (concept section 5.7), and
-the switch of the window-open reminder while ``window_reminder`` is (concept section 5.10). While
-``holiday`` is configured, the home's section ends with the holiday's card (concept section
-5.11): its phase, the holiday in words, and the switch, dates, temperatures and button that set
-it. The same input always gives the same bytes, with the rooms in the order of the file. While
-``insights`` is configured the last view is the insights view of concept section 5.8: per room
-and day the hours it called for heat and its windows were open, as statistics graphs, and a table
-of the last days with what is not known. While ``preheat`` is configured the home's section has
-``switch.cave_preheat``, and each room that takes part in the pre-heat a line with
-``sensor.cave_<room>_preheat`` under its reason (concept section 5.9). With ``--lamps`` the
-rooms view has a tile per lamp after the flat at a glance, and the page of the room a lamp names
-has its tile too (concept section 18.4); a file that maps the remote's buttons has, under the
-tiles, what each button does (B7). With ``--automations`` the generator also writes the automations
-of rule B3, of the remote and of rule B9 (a lamp with ``dusk``) from it into that directory, which
-only it writes (``write_automations``): the file ``lamps.yaml`` while a lamp is switched off when
-the home is away, a button is mapped or a lamp has ``dusk``, and no file otherwise.
+The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
+work package 68. Its first tab, the start view (path ``rooms``, title "Home"), shows only what
+matters at a glance: a banner while something needs attention, who is home with the home mode and
+"Leaving now" and "Back home", every room on one line (an open window shown on it), the lamps'
+tiles with ``--lamps`` and under them, with a remote, what each of its buttons does (B7), the
+garage door (``--garage``), each cooled room (``--cooling``) and each machine (``--laundry``) only
+while they have something to say, and one entry to "More". The "More" view (``more``) has the rest,
+each section as it was: the ways to maintenance and to the insights, the home's settings (the away
+temperature, the outdoor temperature while ``outdoor_temperature`` is configured, the season while
+``summer`` is, the switches of the window-open reminder and the pre-heat, the holiday's card), the
+mould risk, the week plan of the rooms' schedule helpers, the garage door's card (concept section
+13: its state, opening behind a confirmation, closing only with a light barrier, arrival opening
+and the problem), a card per cooled room (concept section 14), the laundry's card (concept section
+17; nothing on it switches a plug) and the 24-hour graph of the flat's temperatures. With
+``--costs`` the Costs tab is the costs view of concept section 15.8; with ``--plan`` the Plan tab
+is the owner's picture with a label per room and a toggle per lamp, where the applied ``plan.yaml``
+puts them. Maintenance and, while ``insights`` is configured, the insights view of concept section
+5.8 are subviews with their back arrow to "More"; each room has a page of its own (a subview whose
+back arrow leads to the start view) with its full card, its warm-up buttons, its week and the lamps
+that name it (concept section 18.4). While ``preheat`` is configured each room that takes part has
+a line with ``sensor.cave_<room>_preheat`` under its reason (concept section 5.9). The same input
+always gives the same bytes, with the rooms in the order of the file. With ``--automations`` the
+generator also writes the automations of rule B3, of the remote and of rule B9 (a lamp with
+``dusk``) from the lamps' file into that directory, which only it writes (``write_automations``):
+the file ``lamps.yaml`` while a lamp is switched off when the home is away, a button is mapped or a
+lamp has ``dusk``, and no file otherwise.
 
 The generator assumes a file that ``./cave apply`` has validated, but it still refuses a file it
 cannot use with one line naming the problem, never a traceback. It reads only the keys it needs
@@ -72,9 +67,11 @@ import yaml
 # it is the file beside this one.
 if __package__:
     from tools import lamps as lamp_file
+    from tools import plan as plan_file
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import lamps as lamp_file  # type: ignore[import-not-found, no-redef]
+    import plan as plan_file  # type: ignore[import-not-found, no-redef]
 
 SUPPORTED_VERSION = 1
 
@@ -130,7 +127,26 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         | {"icon_tap_action", "icon_hold_action", "icon_double_tap_action"}
         | {"visibility", "grid_options"}
     ),
+    # https://www.home-assistant.io/dashboards/picture-elements/, read in the documentation's
+    # source (source/_dashboards/picture-elements.markdown) on 21 December 2026: only the options
+    # the plan view uses. `grid_options` is the size of any card in a section (below).
+    "picture-elements": frozenset({"type", "image", "elements", "grid_options"}),
 }
+
+# The elements of a picture-elements card, from the same page: only the two the plan view uses,
+# each with only the options it uses.
+ALLOWED_ELEMENT_OPTIONS: dict[str, frozenset[str]] = {
+    "state-label": frozenset(
+        {"type", "entity", "attribute", "prefix", "suffix", "title", "style"}
+        | {"tap_action", "hold_action"}
+    ),
+    "state-icon": frozenset({"type", "entity", "icon", "title", "style"} | _ACTION_OPTIONS),
+}
+# An element's `style` is CSS, placed with `left` and `top` from its centre (the page above:
+# the default `transform` is translate(-50%, -50%)). Only the properties the plan view sets.
+ALLOWED_STYLE_OPTIONS = frozenset(
+    {"left", "top", "transform", "background-color", "color", "padding", "border-radius"}
+)
 
 # The size of a card in a section (`grid_options`): what the card editor's Layout tab writes
 # (https://www.home-assistant.io/dashboards/cards/, "Layout", its "Full width" switch writes
@@ -145,7 +161,6 @@ ALLOWED_FEATURE_OPTIONS: dict[str, frozenset[str]] = {
     "climate-hvac-modes": frozenset({"type", "style", "hvac_modes"}),
     "climate-preset-modes": frozenset({"type", "style", "preset_modes"}),
     "numeric-input": frozenset({"type", "style"}),
-    "select-options": frozenset({"type", "style", "options"}),
 }
 
 # Heading badges, https://www.home-assistant.io/dashboards/heading/#heading-badges.
@@ -737,45 +752,22 @@ def _holiday_cards(home: Home) -> list[Card]:
 
 
 def _home_section(home: Home) -> dict[str, Any]:
+    """The home's settings on the "More" view: the away temperature, the outdoor temperature and
+    the season while configured, the switches of the reminder and the pre-heat, and the holiday's
+    card. The home mode, whether the home is occupied and who is home are on the start view."""
     cards: list[Card] = [
         {"type": "heading", "heading": "Home", "icon": "mdi:home-thermometer"},
-        {
-            "type": "tile",
-            "entity": "select.cave_home_mode",
-            "name": dict(OWN_NAME),
-            "features": [{"type": "select-options", "style": "dropdown"}],
-        },
         {
             "type": "tile",
             "entity": "number.cave_away_temperature",
             "name": dict(OWN_NAME),
             "features": [{"type": "numeric-input", "style": "buttons"}],
         },
-        {"type": "tile", "entity": "binary_sensor.cave_home_occupied", "name": dict(OWN_NAME)},
         *_weather_cards(home),
         *_reminder_cards(home),
     ]
     if home.preheat:
         cards.append({"type": "tile", "entity": PREHEAT_SWITCH, "name": dict(OWN_NAME)})
-    if home.presence:
-        cards.append(
-            {
-                "type": "entities",
-                "title": "Who is home",
-                "show_header_toggle": False,
-                "entities": list(home.presence),
-            }
-        )
-    if not home.rooms:
-        cards.append(
-            {
-                "type": "markdown",
-                "content": (
-                    "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"
-                    "`./cave apply`; this dashboard is generated again from that file.\n"
-                ),
-            }
-        )
     cards += _holiday_cards(home)
     return _section(cards)
 
@@ -787,8 +779,14 @@ def _home_section(home: Home) -> dict[str, Any]:
 
 # The dashboard's URL, concept section 4.5 (registered in homeassistant/configuration.yaml).
 DASHBOARD_URL = "/cave-heating"
+# The start view keeps the path of the rooms view it replaced (work package 68), so that the
+# notifications' buttons and bookmarks that open /cave-heating/rooms keep their target.
 ROOMS_PATH = "rooms"
+MORE_PATH = "more"
+PLAN_PATH = "plan"
 MAINTENANCE_PATH = "maintenance"
+INSIGHTS_PATH = "insights"
+OCCUPIED = "binary_sensor.cave_home_occupied"
 HOME_MODE = "select.cave_home_mode"
 # The notification package's judgement of batteries and silent devices, with the thresholds
 # the owner sets in its helpers (homeassistant/packages/cave_notifications.yaml): the banner
@@ -943,7 +941,7 @@ def _room_tile(room: Room) -> Card:
     }
 
 
-GLANCE_HEADING = "At a glance"
+GRAPH_TITLE = "Temperatures, 24 hours"
 
 
 def room_temperature(room: Room) -> str:
@@ -952,32 +950,25 @@ def room_temperature(room: Room) -> str:
     return f"sensor.cave_{room.id}_temperature"
 
 
-def _glance_cards(home: Home) -> list[Card]:
-    """Every room's temperature and the outdoor temperature, now and over the last 24 hours.
+def temperature_graph(home: Home) -> list[Card]:
+    """Every room's temperature and the outdoor temperature over the last 24 hours, on the "More"
+    view (the owner's decision on work package 68: the graph stays, there only).
 
     A room's temperature is its sensor ``sensor.cave_<room>_temperature`` (concept section 5.2):
-    the number its thermostat shows as its current temperature, which is the room sensor or the
-    average of the thermostats' own readings, the number its line below shows. The list names
-    each by the room; the graph draws one line per room and one for outdoor on one temperature
-    axis, and nothing else (no targets, no heating). The icons are not coloured by state, so that
-    all rows look alike. A room without a thermostat (``watched_rooms``, work package 51) comes
-    after the heated rooms, by its name, with its own ``temperature_sensor``. The outdoor
-    temperature only while it is configured (concept section 5.7). A home without rooms and
-    without watched rooms has nothing to glance at.
+    the number its thermostat shows as its current temperature, the number its line on the start
+    view shows. One line per room and one for outdoor on one temperature axis, and nothing else.
+    A room without a thermostat (``watched_rooms``, work package 51) comes after the heated rooms,
+    with its own ``temperature_sensor``. The outdoor temperature only while it is configured
+    (concept section 5.7). A home without rooms and without watched rooms has no graph.
     """
-    temperatures = [(room_temperature(room), room.name) for room in home.rooms]
-    temperatures += [(room.temperature_sensor, room.name) for room in home.watched_rooms]
-    if not temperatures:
+    history = [room_temperature(room) for room in home.rooms]
+    history += [room.temperature_sensor for room in home.watched_rooms]
+    if not history:
         return []
-    rows: list[Card] = [{"entity": entity, "name": name} for entity, name in temperatures]
-    history = [entity for entity, _ in temperatures]
     if home.outdoor_temperature is not None:
-        rows.append(_own_name(OUTDOOR_TEMPERATURE))
         history.append(OUTDOOR_TEMPERATURE)
     return [
-        {"type": "heading", "heading": GLANCE_HEADING, "icon": "mdi:home-thermometer-outline"},
-        {"type": "entities", "show_header_toggle": False, "color": "none", "entities": rows},
-        {"type": "history-graph", "hours_to_show": 24, "entities": history},
+        {"type": "history-graph", "title": GRAPH_TITLE, "hours_to_show": 24, "entities": history}
     ]
 
 
@@ -1040,21 +1031,6 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     return [{"type": "markdown", "content": remote_template(lamps.remote)}]
 
 
-def _overview_section(home: Home, lamps: lamp_file.Lamps | None = None) -> dict[str, Any]:
-    """The top of the rooms view: the banner, the flat at a glance, every lamp with ``--lamps``
-    and, with a remote, what its buttons do, then every room on one line, the rooms without a
-    thermostat after the heated ones."""
-    cards: list[Card] = [_banner(home.rooms), *_glance_cards(home)]
-    cards.extend(lamp_cards(lamps.lamps if lamps is not None else ()))
-    cards.extend(remote_cards(lamps))
-    if home.rooms or home.watched_rooms:
-        cards.append({"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"})
-        cards.extend(_room_tile(room) for room in home.rooms)
-        for watched in home.watched_rooms:
-            cards.extend(watched_tiles(watched))
-    return _section(cards)
-
-
 def _home_mode_action(name: str, icon: str, shown_in: str, option: str, text: str) -> Card:
     """A home-wide action behind a confirmation, shown only in the home mode it leaves."""
     action = _perform("select.select_option", HOME_MODE, {"option": option}, text)
@@ -1068,6 +1044,7 @@ def _home_mode_action(name: str, icon: str, shown_in: str, option: str, text: st
         "icon_tap_action": dict(action),
         "hold_action": dict(NO_ACTION),
         "visibility": [{"condition": "state", "entity": HOME_MODE, "state": shown_in}],
+        "grid_options": {"columns": "full"},
     }
 
 
@@ -1112,26 +1089,6 @@ def leaving_confirmation(rooms: Sequence[Room]) -> str:
         f"Set the home to away? Every room but {_names(kept)} heats to the away temperature until "
         f"you choose Back home; {_names(kept)} {keeps}."
     )
-
-
-def _actions_section(home: Home) -> dict[str, Any]:
-    """Leaving now and Back home, each with a confirmation. The warm-up buttons are on each
-    room's page only (the owner's decision of 9 December 2026: on the rooms view a list of every
-    room's buttons was long on a phone)."""
-    cards: list[Card] = [
-        {"type": "heading", "heading": "Quick actions", "icon": "mdi:gesture-tap"},
-        _home_mode_action(
-            "Leaving now",
-            "mdi:home-export-outline",
-            "auto",
-            "away",
-            leaving_confirmation(home.rooms),
-        ),
-        _home_mode_action(
-            "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
-        ),
-    ]
-    return _section(cards)
 
 
 # The week of each room with a schedule helper, from its reason sensor's attribute `week`
@@ -2700,6 +2657,433 @@ def _daily_hours(title: str, entities: list[str]) -> Card:
     }
 
 
+# ---------------------------------------------------------------------------------------------
+# The start view (work package 68): what needs attention, who is home, the rooms, the lamps, what
+# has something to say, and "More"
+# ---------------------------------------------------------------------------------------------
+
+WHO_IS_HOME = "Who is home"
+HOME_MODE_NAME = "Home mode"
+WINDOW_OPEN_ICON = "mdi:window-open-variant"
+
+
+def _navigate(path: str) -> Card:
+    return {"action": "navigate", "navigation_path": f"{DASHBOARD_URL}/{path}"}
+
+
+def _who_is_home(home: Home) -> list[Card]:
+    """One chip row: whether the home is occupied and each ``presence`` entity, as the badges of
+    a heading (a chip is lower than 44 px, so the home mode is a tile and not a chip); then the
+    home mode's tile, whose tap opens its dialog and sets ``off`` as the home's section's selector
+    did, and Leaving now and Back home, each behind its confirmation and shown only in the home
+    mode it leaves."""
+    badges = [
+        {**_entity_badge(OCCUPIED), "name": dict(OWN_NAME)},
+        *(_entity_badge(entity) for entity in home.presence),
+    ]
+    return [
+        {"type": "heading", "heading": WHO_IS_HOME, "icon": "mdi:home-account", "badges": badges},
+        {
+            "type": "tile",
+            "entity": HOME_MODE,
+            "name": HOME_MODE_NAME,
+            "grid_options": {"columns": "full"},
+        },
+        _home_mode_action(
+            "Leaving now",
+            "mdi:home-export-outline",
+            "auto",
+            "away",
+            leaving_confirmation(home.rooms),
+        ),
+        _home_mode_action(
+            "Back home", "mdi:home-import-outline", "away", "auto", BACK_CONFIRMATION
+        ),
+    ]
+
+
+def window_open_conditions(room: Room) -> list[Card]:
+    """While any of the room's window contacts is open: the condition of its line's open form."""
+    return [
+        {
+            "condition": "or",
+            "conditions": [
+                {"condition": "state", "entity": window, "state": "on"} for window in room.windows
+            ],
+        }
+    ]
+
+
+def room_line(room: Room) -> list[Card]:
+    """A room's line on the start view, with its open window on it.
+
+    A tile cannot show a second entity, so a room with window contacts has its line in two forms
+    that are never shown together: as before while every contact is closed, and with the icon of
+    an open window while one is open, from the contacts themselves (not the window pause, which
+    waits for its delay). Both are the same line with the same name, content and taps; the open
+    form is the mark, not a card of its own, and the count of the start view counts the line
+    once (``tests/tools/test_start_view.py``)."""
+    line = _room_tile(room)
+    if not room.windows:
+        return [line]
+    closed = [
+        {"condition": "state", "entity": window, "state_not": "on"} for window in room.windows
+    ]
+    return [
+        {**line, "visibility": closed},
+        {**line, "icon": WINDOW_OPEN_ICON, "visibility": window_open_conditions(room)},
+    ]
+
+
+def _rooms_cards(home: Home) -> list[Card]:
+    """The heading and every room on one line, the rooms without a thermostat after the heated
+    ones; for a home without rooms, the sentence that says how to describe them."""
+    if not home.rooms and not home.watched_rooms:
+        return [
+            {
+                "type": "markdown",
+                "content": (
+                    "No rooms are configured yet. Describe them in `cave/heating.yaml` and run\n"
+                    "`./cave apply`; this dashboard is generated again from that file.\n"
+                ),
+            }
+        ]
+    cards: list[Card] = [{"type": "heading", "heading": "Rooms", "icon": "mdi:radiator"}]
+    for room in home.rooms:
+        cards.extend(room_line(room))
+    for watched in home.watched_rooms:
+        cards.extend(watched_tiles(watched))
+    return cards
+
+
+def garage_status(garage: Garage) -> Card:
+    """The garage door on the start view, only while it has something to say: the door is not
+    closed, or there is a problem. A tap opens "More", where its card is complete; never the
+    door's dialog, whose open button does not ask."""
+    del garage  # The same line for a door with or without a light barrier.
+    more = _navigate(MORE_PATH)
+    return {
+        "type": "tile",
+        "entity": GARAGE_COVER,
+        "name": "Garage door",
+        "icon": "mdi:garage",
+        "tap_action": more,
+        "icon_tap_action": dict(more),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [
+            {
+                "condition": "or",
+                "conditions": [
+                    {"condition": "state", "entity": GARAGE_COVER, "state_not": "closed"},
+                    {"condition": "state", "entity": GARAGE_PROBLEM, "state": "on"},
+                ],
+            }
+        ],
+        "grid_options": {"columns": "full"},
+    }
+
+
+def cooling_status(room: CooledRoom) -> Card:
+    """A cooled room on the start view, only while it cools (its reason ``cooling``) or has a
+    problem; a tap opens "More", where its card is complete."""
+    entities = cooling_entities(room.id)
+    more = _navigate(MORE_PATH)
+    return {
+        "type": "tile",
+        "entity": entities["climate"],
+        "name": f"Cooling: {room.name}",
+        "icon": "mdi:snowflake",
+        "tap_action": more,
+        "icon_tap_action": {"action": "more-info"},
+        "hold_action": {"action": "more-info"},
+        "visibility": [
+            {
+                "condition": "or",
+                "conditions": [
+                    {"condition": "state", "entity": entities["reason"], "state": "cooling"},
+                    {"condition": "state", "entity": entities["problem"], "state": "on"},
+                ],
+            }
+        ],
+        "grid_options": {"columns": "full"},
+    }
+
+
+LAUNDRY_TO_SAY = ["running", "done", "stopped"]
+
+
+def laundry_status(machine: LaundryMachine) -> Card:
+    """A machine on the start view, only while it runs, is done or stopped (until "Emptied"), or
+    has a problem; a tap opens "More", where the laundry's card is complete."""
+    entities = laundry_entities(machine.id)
+    more = _navigate(MORE_PATH)
+    return {
+        "type": "tile",
+        "entity": entities["state"],
+        "name": machine.name,
+        "icon": "mdi:tumble-dryer" if machine.kind == "dryer" else "mdi:washing-machine",
+        "tap_action": more,
+        "icon_tap_action": dict(more),
+        "hold_action": dict(NO_ACTION),
+        "visibility": [
+            {
+                "condition": "or",
+                "conditions": [
+                    {"condition": "state", "entity": entities["state"], "state": LAUNDRY_TO_SAY},
+                    {"condition": "state", "entity": entities["problem"], "state": "on"},
+                ],
+            }
+        ],
+        "grid_options": {"columns": "full"},
+    }
+
+
+def _link(title: str, text: str, path: str) -> Card:
+    """A card that opens another view at a tap: its whole height is the tap target."""
+    return {
+        "type": "markdown",
+        "content": f"**{title}** \u203a\n\n{markdown_text(text)}\n",
+        "tap_action": _navigate(path),
+    }
+
+
+def more_words(
+    home: Home,
+    garage: Garage | None,
+    cooling: Cooling | None,
+    laundry: Laundry | None,
+) -> str:
+    """What the "More" view holds, in the order it shows it, for the entry that opens it."""
+    # Short words: the card's line stays within the generated file's lines (yamllint, 120).
+    parts = ["settings"]
+    if home.mould:
+        parts.append("mould risk")
+    if any(has_week(room) for room in home.rooms):
+        parts.append("week plan")
+    if garage is not None:
+        parts.append("garage door")
+    if cooling is not None and cooling.rooms:
+        parts.append("cooling")
+    if laundry is not None:
+        parts.append("laundry")
+    if home.rooms or home.watched_rooms:
+        parts.append("temperatures")
+    parts.append("maintenance")
+    if home.insights:
+        parts.append("insights")
+    text = _names(parts)
+    return text[0].upper() + text[1:] + "."
+
+
+def _start_view(
+    home: Home,
+    garage: Garage | None,
+    cooling: Cooling | None,
+    lamps: lamp_file.Lamps | None,
+    laundry: Laundry | None,
+) -> dict[str, Any]:
+    """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
+    every room on one line with its open window, the lamps, what has something to say now (the
+    garage door, a cooled room, a machine), and one entry to "More". No costs."""
+    to_say: list[Card] = []
+    if garage is not None:
+        to_say.append(garage_status(garage))
+    to_say.extend(cooling_status(room) for room in (cooling.rooms if cooling else ()))
+    to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
+    more = _link("More", more_words(home, garage, cooling, laundry), MORE_PATH)
+    # Under the lamps' tiles, what the remote's buttons do (rule B7).
+    lit = [*lamp_cards(lamps.lamps if lamps is not None else ()), *remote_cards(lamps)]
+    return {
+        "title": "Home",
+        "path": ROOMS_PATH,
+        "icon": "mdi:home",
+        "type": "sections",
+        "sections": [
+            _section([_banner(home.rooms), *_who_is_home(home)]),
+            _section(_rooms_cards(home)),
+            *([_section(lit)] if lit else []),
+            _section([*to_say, more]),
+        ],
+    }
+
+
+def _more_view(
+    home: Home,
+    garage: Garage | None,
+    cooling: Cooling | None,
+    laundry: Laundry | None,
+) -> dict[str, Any]:
+    """What moved off the start view, each section as it was: the ways to maintenance and the
+    insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
+    rooms, the laundry and the 24-hour graph."""
+    links = [
+        _link(
+            "Maintenance",
+            "Batteries, unavailable devices, the rooms that need attention and the thermostats' "
+            "link losses.",
+            MAINTENANCE_PATH,
+        )
+    ]
+    if home.insights:
+        links.append(
+            _link(
+                "Insights",
+                "The hours each room called for heat and had its windows open, per day.",
+                INSIGHTS_PATH,
+            )
+        )
+    week = _week_cards(home.rooms, home.preheat)
+    graph = temperature_graph(home)
+    return {
+        "title": "More",
+        "path": MORE_PATH,
+        "icon": "mdi:dots-horizontal",
+        "type": "sections",
+        "sections": [
+            _section(links),
+            _home_section(home),
+            *_mould_sections(home),
+            *([_section(week)] if week else []),
+            *([_garage_section(garage)] if garage is not None else []),
+            *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
+            *([_laundry_section(laundry)] if laundry is not None else []),
+            *([_section(graph)] if graph else []),
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# The plan view (work package 68), from the applied plan.yaml
+# ---------------------------------------------------------------------------------------------
+
+LABEL_STYLE: dict[str, str] = {
+    "background-color": "var(--card-background-color)",
+    "color": "var(--primary-text-color)",
+    "padding": "2px 6px",
+    "border-radius": "8px",
+}
+# The temperature stands just above the room's point, the target just below it.
+ABOVE = "translate(-50%, -100%)"
+BELOW = "translate(-50%, 0%)"
+
+
+def _percent(value: float) -> str:
+    return f"{value:g}%"
+
+
+def _at(place: plan_file.Place, **more: str) -> dict[str, str]:
+    return {"left": _percent(place.x), "top": _percent(place.y), **more}
+
+
+def plan_elements(plan: plan_file.Plan, home: Home, lamps: lamp_file.Lamps | None) -> list[Card]:
+    """A label per room and a toggle per lamp, in the order of the plan's file.
+
+    A heated room has two labels at its point: its name and temperature above, its target below,
+    from ``climate.cave_<room>`` as its line on the start view shows them, and the same taps: a
+    tap opens the room's page, holding it the thermostat's dialog. A room without a thermostat
+    has its name and its temperature sensor, whose dialog a tap opens, as its tile does. A lamp
+    is its icon, which a tap switches as its tile does."""
+    heated = {room.id: room for room in home.rooms}
+    watched = {room.id: room for room in home.watched_rooms}
+    elements: list[Card] = []
+    for place in plan.rooms:
+        if place.id in heated:
+            room = heated[place.id]
+            climate = room_climate(room)
+            taps = {
+                "tap_action": _navigate(room_path(room)),
+                "hold_action": {"action": "more-info"},
+            }
+            elements += [
+                {
+                    "type": "state-label",
+                    "entity": climate,
+                    "attribute": "current_temperature",
+                    "prefix": f"{room.name} ",
+                    "suffix": " °C",
+                    "title": room.name,
+                    **taps,
+                    "style": _at(place, transform=ABOVE, **LABEL_STYLE),
+                },
+                {
+                    "type": "state-label",
+                    "entity": climate,
+                    "attribute": "temperature",
+                    "prefix": "→ ",
+                    "suffix": " °C",
+                    "title": room.name,
+                    **taps,
+                    "style": _at(place, transform=BELOW, **LABEL_STYLE),
+                },
+            ]
+        else:
+            other = watched[place.id]
+            elements.append(
+                {
+                    "type": "state-label",
+                    "entity": other.temperature_sensor,
+                    "prefix": f"{other.name} ",
+                    "title": other.name,
+                    "tap_action": {"action": "more-info"},
+                    "style": _at(place, **LABEL_STYLE),
+                }
+            )
+    by_id = {lamp.id: lamp for lamp in (lamps.lamps if lamps is not None else ())}
+    for place in plan.lamps:
+        lamp = by_id[place.id]
+        elements.append(
+            {
+                "type": "state-icon",
+                "entity": lamp.entity,
+                "icon": "mdi:lamp",
+                "title": lamp.name,
+                "tap_action": {"action": "toggle"},
+                "hold_action": {"action": "more-info"},
+                "double_tap_action": dict(NO_ACTION),
+                # Round, on the card's colour, so that the lamp stands out as a button.
+                "style": _at(
+                    place,
+                    **{"background-color": LABEL_STYLE["background-color"], "border-radius": "50%"},
+                ),
+            }
+        )
+    return elements
+
+
+def _plan_view(plan: plan_file.Plan, home: Home, lamps: lamp_file.Lamps | None) -> dict[str, Any]:
+    """The owner's picture with the rooms and lamps where ``plan.yaml`` puts them."""
+    return {
+        "title": "Plan",
+        "path": PLAN_PATH,
+        "icon": "mdi:floor-plan",
+        "type": "sections",
+        "sections": [
+            _section(
+                [
+                    {
+                        "type": "picture-elements",
+                        "image": plan.image,
+                        "elements": plan_elements(plan, home, lamps),
+                        "grid_options": {"columns": "full"},
+                    }
+                ]
+            )
+        ],
+    }
+
+
+def _subview_of_more(view: dict[str, Any]) -> dict[str, Any]:
+    """Maintenance and insights: no tab any more, with their back arrow to "More"; their
+    addresses stay."""
+    keys = ("title", "path", "icon")
+    return {
+        **{key: view[key] for key in keys},
+        "subview": True,
+        "back_path": f"{DASHBOARD_URL}/{MORE_PATH}",
+        **{key: value for key, value in view.items() if key not in keys},
+    }
+
+
 def build_dashboard(
     home: Home,
     costs: Costs | None = None,
@@ -2707,47 +3091,31 @@ def build_dashboard(
     cooling: Cooling | None = None,
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
+    plan: plan_file.Plan | None = None,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
-    tile per lamp in the rooms view and on the page of the room it names, with ``laundry`` the
-    laundry's card after the cooled rooms.
+    tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
+    laundry's card, with ``plan`` the plan view.
 
-    The rooms view is made for a phone: what needs attention, every room on one line, the quick
-    actions, the home's controls, the garage door and the cooled rooms, and the week plan. Each
-    room's full card is on a page of its own, a subview after the tabs, which its line opens.
+    The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
+    them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
+    room's page, which its line opens and whose back arrow leads to the start view.
     """
-    week = _week_cards(home.rooms, home.preheat)
-    dashboard: dict[str, Any] = {
-        "title": "Heating",
-        "views": [
-            {
-                "title": "Rooms",
-                "path": ROOMS_PATH,
-                "icon": "mdi:radiator",
-                "type": "sections",
-                "sections": [
-                    _overview_section(home, lamps),
-                    _actions_section(home),
-                    _home_section(home),
-                    *_mould_sections(home),
-                    *([_garage_section(garage)] if garage is not None else []),
-                    *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
-                    *([_laundry_section(laundry)] if laundry is not None else []),
-                    *([_section(week)] if week else []),
-                ],
-            },
-            _maintenance_view(home),
-        ],
-    }
+    views: list[dict[str, Any]] = [_start_view(home, garage, cooling, lamps, laundry)]
     if costs is not None:
-        dashboard["views"].append(_costs_view(costs, cooling))
+        views.append(_costs_view(costs, cooling))
+    if plan is not None:
+        views.append(_plan_view(plan, home, lamps))
+    views.append(_more_view(home, garage, cooling, laundry))
+    views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
-        dashboard["views"].append(_insights_view(home))
-    dashboard["views"].extend(
+        views.append(_subview_of_more(_insights_view(home)))
+    views.extend(
         _room_view(room, home.preheat, lamps.in_room(room.id) if lamps is not None else ())
         for room in home.rooms
     )
+    dashboard: dict[str, Any] = {"title": "Heating", "views": views}
     problems = check_dashboard(dashboard)
     if problems:
         raise DashboardError(
@@ -2826,6 +3194,29 @@ def _check_card(where: str, card: Any) -> list[str]:
                 problems.extend(_check_row(f"{where}.entities[{index}]", row))
     if "visibility" in card:
         problems.extend(_check_conditions(f"{where}.visibility", card["visibility"]))
+    if card_type == "picture-elements":
+        problems.extend(_check_elements(where, card.get("elements")))
+    return problems
+
+
+def _check_elements(where: str, elements: Any) -> list[str]:
+    """The elements of a picture-elements card and their styles."""
+    if not isinstance(elements, list):
+        return [f"{where}.elements: expected a list of elements"]
+    problems: list[str] = []
+    for index, element in enumerate(elements):
+        here = f"{where}.elements[{index}]"
+        kind = element.get("type") if isinstance(element, Mapping) else None
+        allowed = ALLOWED_ELEMENT_OPTIONS.get(kind) if isinstance(kind, str) else None
+        if allowed is None:
+            problems.append(f"{here}: element type `{kind}` is not allowed")
+            continue
+        problems.extend(_check_options("element", here, element, allowed))
+        style = element.get("style", {})
+        if not isinstance(style, Mapping):
+            problems.append(f"{here}.style: expected a mapping")
+        else:
+            problems.extend(_check_options("style", f"{here}.style", style, ALLOWED_STYLE_OPTIONS))
     return problems
 
 
@@ -2929,6 +3320,17 @@ def load_lamps(path: Path, source: Path, garage: Path | None = None) -> lamp_fil
         raise DashboardError(" ".join(err.errors)) from None
 
 
+def load_plan(path: Path, source: Path, lamps: Path | None = None) -> plan_file.Plan:
+    """Read and validate a ``plan.yaml`` against the ``heating.yaml`` at ``source`` and the
+    ``lamps.yaml`` at ``lamps``, if any, with the validator's own rules (``tools/plan.py``). A
+    problem is one line."""
+    try:
+        lit = plan_file.load_lamp_ids(lamps) if lamps is not None else None
+        return plan_file.load(path, plan_file.load_heating(source), lit)
+    except plan_file.PlanError as err:
+        raise DashboardError(" ".join(err.errors)) from None
+
+
 def render_file(
     source: Path,
     costs: Path | None = None,
@@ -2936,16 +3338,18 @@ def render_file(
     cooling: Path | None = None,
     lamps: Path | None = None,
     laundry: Path | None = None,
+    plan: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
-    ``lamps.yaml``, a ``laundry.yaml``) and return the dashboard text."""
+    ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``) and return the dashboard text."""
     home = load_home(source)
     cost_view = load_costs(costs, home) if costs is not None else None
     door = load_garage(garage) if garage is not None else None
     cooled = load_cooling(cooling) if cooling is not None else None
     lit = load_lamps(lamps, source, garage) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    return render(build_dashboard(home, cost_view, door, cooled, lit, machines))
+    placed = load_plan(plan, source, lamps) if plan is not None else None
+    return render(build_dashboard(home, cost_view, door, cooled, lit, machines, placed))
 
 
 def automation_files(
@@ -3050,6 +3454,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied laundry.yaml: adds the laundry's card (concept section 17)",
     )
     parser.add_argument(
+        "--plan",
+        type=Path,
+        help="the applied plan.yaml: adds the plan view, the picture with the rooms and lamps",
+    )
+    parser.add_argument(
         "--automations",
         type=Path,
         help="the directory of generated automations, which only the generator writes: it "
@@ -3068,6 +3477,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.cooling),
             lamps,
             cast(Path | None, args.laundry),
+            cast(Path | None, args.plan),
         )
         files = (
             automation_files(source, lamps, cast(Path | None, args.garage))

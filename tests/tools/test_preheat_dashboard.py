@@ -71,12 +71,7 @@ def test_a_home_without_preheat_gets_the_dashboard_it_got_before(home: str, tmp_
 
 
 def test_the_switch_comes_after_the_homes_own_controls() -> None:
-    assert _home_entities(_data("preheat")) == [
-        "select.cave_home_mode",
-        "number.cave_away_temperature",
-        "binary_sensor.cave_home_occupied",
-        PREHEAT_SWITCH,
-    ]
+    assert _home_entities(_data("preheat")) == ["number.cave_away_temperature", PREHEAT_SWITCH]
     (tile,) = [
         card
         for card in home_cards(_dashboard(_data("preheat")))

@@ -150,8 +150,8 @@ last" (concept section 18): **Wohnzimmer Lampe** (`switch.wohnzimmer_lampe`, a l
 **Wintergarten Lampe** (`switch.wintergarten_lampe`, 9 W), both off at the start. The first run
 sets up Home Assistant's Shelly integration for each plug, at `127.0.0.1:8483` and
 `127.0.0.1:8484`, as you would add a real plug ([lamps.md](lamps.md)). The demo's
-`sim/demo/lamps.yaml` names both: the living room's lamp has its tile in the rooms view, under
-"Lamps", and on the room's page, the other in the rooms view only, because the demo home has no
+`sim/demo/lamps.yaml` names both: the living room's lamp has its tile on the start view, under
+"Lamps", and on the room's page, the other on the start view only, because the demo home has no
 winter garden among its rooms. A tap on a tile switches the lamp, and its power sensor
 (`sensor.wohnzimmer_lampe_power`) shows its watts. Rule B3 runs as at home, with the demo's
 timings: switch both lamps on and press **Leaving now**, or turn the presence switch
@@ -188,7 +188,8 @@ of the fake FRITZ!Box (concept section 17): **Waschmaschine** (a FRITZ!Smart Ene
 `sensor.waschmaschine_power`, `switch.waschmaschine`) and **Trockner** (a 201). The demo's box
 reads their power every 10 seconds instead of a real box's two minutes, and `sim/demo/laundry.yaml`
 has timings in seconds to match, so that its short cycles take a few minutes; Home Assistant still
-asks the box every 30 seconds. The rooms view has the card "Laundry". Start a cycle with the control
+asks the box every 30 seconds. "More" has the card "Laundry", and the start view a line per
+machine while it runs or is done. Start a cycle with the control
 API, and a few minutes after its end the notification "Waschmaschine is done: …" comes with its
 button "Emptied"; press "Emptied" on the card ([laundry.md](laundry.md)):
 
@@ -328,14 +329,23 @@ The pipeline runs them in three parts side by side, each on a demo of its own:
 scenario's measured time (its `SECONDS`, taken from the `--durations` list at the end of each
 part's job log). Every wait is printed with how long it took (`pytest -s`).
 
+**The plan.** The demo has the dashboard's Plan tab (work package 68): `sim/demo/plan.yaml` places
+its four rooms and two lamps on an invented picture, `sim/demo/plan.svg`, which `./cave demo`
+copies into the demo's `homeassistant/www` as `cave-demo-plan.svg`, and validates and applies with
+the other files ([the plan view](dashboard-and-notifications.md#the-plan-view)).
+
 ## The browser check
 
 Before the scenarios, the `e2e` job opens the demo's heating dashboard in a real browser
 (`tests/e2e/test_dashboard_browser.py`, with the code in `tests/e2e/dashboard_browser.py`): it logs
-in through the login form as the demo's owner, opens `/cave-heating/rooms`,
-`/cave-heating/maintenance`, `/cave-heating/costs` and `/cave-heating/insights`, at a desktop
-width (1440 pixels) and at a phone width (390), and
-fails if any card shows an error. It first waits until the page has rendered: every card of the
+in through the login form as the demo's owner, opens the start view `/cave-heating/rooms`,
+`/cave-heating/costs`, `/cave-heating/plan`, `/cave-heating/more`, `/cave-heating/maintenance`,
+`/cave-heating/insights` and each room's page, at a desktop width (1280 pixels) and at a phone
+width (390 × 844), and fails if any card shows an error. At the phone width it also measures the
+start view: nothing wider than the screen, the banner (while shown) and the first room's line on
+the first screen, no costs, no higher than three screens, and every card at least 44 pixels high.
+With the living room's simulated window open, the room's line on the start view shows the open
+window's icon, and after the window is closed its own again. It first waits until the page has rendered: every card of the
 dashboard configuration is on the page, each room's thermostat card shows the live state of its
 room thermostat with a temperature, and the maintenance cards show their results. Then it looks
 for what the frontend (version 20261125.5, the one Home Assistant 2026.12.2 requires, with the same elements as 20261028.8 of 2026.11.3) shows for a
@@ -354,8 +364,10 @@ uv run python tests/e2e/dashboard_browser.py --user owner --password "<CAVE_HA_O
 It prints each screenshot it took and every problem it found, and exits non-zero if there was one.
 
 **The screenshots** are the artifact `dashboard-screenshots` of the run (kept for three days; on
-ARM64 `dashboard-screenshots-arm64`), eight PNG files: `desktop-` and `phone-` each with `rooms`,
-`maintenance`, `costs` and `insights`. The
+ARM64 `dashboard-screenshots-arm64`): `desktop-` and `phone-` each with `start` (the start
+view), `costs`, `plan`, `more`, `maintenance`, `insights` and `room-<id>` for each room's page,
+and `desktop-start-problem.png` and `phone-start-problem.png` with the banner. `phone-start.png`,
+`phone-more.png` and `phone-plan.png` show the dashboard as a phone does. The
 artifact storage of the account may be full; then the upload step fails without failing the job,
 and the next step prints a smaller copy of each screenshot into the job log between
 `-----BEGIN SCREENSHOT name-----` and `-----END SCREENSHOT name-----` lines. Get them back with the

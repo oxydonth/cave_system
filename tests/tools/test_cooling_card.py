@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.tools.parts import home_section_index, room_sections, rooms_view
+from tests.tools.parts import home_section_index, more_view, room_sections, rooms_view
 from tools.render_dashboard import (
     DashboardError,
     check_dashboard,
@@ -34,13 +34,18 @@ def build(cooling: Path = HOME / "cooling.yaml", **files: Path) -> dict[str, Any
 
 
 def headings(dashboard: dict[str, Any]) -> list[str]:
-    """The headings of the rooms view from the home's section on, then those of the rooms' pages."""
-    sections = rooms_view(dashboard)["sections"][home_section_index(dashboard) :]
-    return [section["cards"][0]["heading"] for section in [*sections, *room_sections(dashboard)]]
+    """The headings of "More" from the home's section on (not the graph, which has none), then
+    those of the rooms' pages."""
+    sections = more_view(dashboard)["sections"][home_section_index(dashboard) :]
+    return [
+        section["cards"][0]["heading"]
+        for section in [*sections, *room_sections(dashboard)]
+        if "heading" in section["cards"][0]
+    ]
 
 
 def cooling_cards(dashboard: dict[str, Any], name: str) -> list[dict[str, Any]]:
-    for section in dashboard["views"][0]["sections"]:
+    for section in more_view(dashboard)["sections"]:
         if section["cards"][0].get("heading") == f"Cooling: {name}":
             cards: list[dict[str, Any]] = section["cards"]
             return cards
@@ -116,14 +121,20 @@ def test_the_card_shows_what_concept_section_14_5_names() -> None:
 def test_the_heatings_card_of_the_same_room_is_unchanged() -> None:
     heating = yaml.safe_load(render_file(HOME / "heating.yaml"))
     with_cooling = build()
-    # The rooms' pages and the other views are the same; the rooms view only gains the cards.
-    assert with_cooling["views"][1:] == heating["views"][1:]
+    # The rooms' pages and the other views are the same; "More" only gains the cards, and the
+    # start view a line per cooled room, shown while it cools or has a problem, and their words
+    # in the entry to "More".
+    assert with_cooling["views"][2:] == heating["views"][2:]
     others = [
         section
-        for section in rooms_view(with_cooling)["sections"]
+        for section in more_view(with_cooling)["sections"]
         if not section["cards"][0].get("heading", "").startswith("Cooling: ")
     ]
-    assert others == rooms_view(heating)["sections"]
+    assert others == more_view(heating)["sections"]
+    start, before = rooms_view(with_cooling)["sections"], rooms_view(heating)["sections"]
+    assert start[:-1] == before[:-1]
+    lines = [card.get("name") for card in start[-1]["cards"][:-1]]
+    assert lines == ["Cooling: Schlafzimmer", "Cooling: Dachboden"]
 
 
 @pytest.mark.parametrize(

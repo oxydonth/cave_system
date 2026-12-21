@@ -2,9 +2,9 @@
 # Do not edit: the next `./cave apply` overwrites this file.
 title: Heating
 views:
-- title: Rooms
+- title: Home
   path: rooms
-  icon: mdi:radiator
+  icon: mdi:home
   type: sections
   sections:
   - type: grid
@@ -66,11 +66,20 @@ views:
         - condition: numeric_state
           entity: sensor.cave_attention_unavailable
           above: 0
-  - type: grid
-    cards:
     - type: heading
-      heading: Quick actions
-      icon: mdi:gesture-tap
+      heading: Who is home
+      icon: mdi:home-account
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_home_occupied
+        show_state: true
+        name:
+          type: entity
+    - type: tile
+      entity: select.cave_home_mode
+      name: Home mode
+      grid_options:
+        columns: full
     - type: tile
       entity: select.cave_home_mode
       name: Leaving now
@@ -100,6 +109,8 @@ views:
       - condition: state
         entity: select.cave_home_mode
         state: auto
+      grid_options:
+        columns: full
     - type: tile
       entity: select.cave_home_mode
       name: Back home
@@ -129,18 +140,44 @@ views:
       - condition: state
         entity: select.cave_home_mode
         state: away
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        No rooms are configured yet. Describe them in `cave/heating.yaml` and run
+        `./cave apply`; this dashboard is generated again from that file.
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        **More** ›
+
+        Settings and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- title: More
+  path: more
+  icon: mdi:dots-horizontal
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        **Maintenance** ›
+
+        Batteries, unavailable devices, the rooms that need attention and the thermostats' link losses.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
   - type: grid
     cards:
     - type: heading
       heading: Home
       icon: mdi:home-thermometer
-    - type: tile
-      entity: select.cave_home_mode
-      name:
-        type: entity
-      features:
-      - type: select-options
-        style: dropdown
     - type: tile
       entity: number.cave_away_temperature
       name:
@@ -148,17 +185,11 @@ views:
       features:
       - type: numeric-input
         style: buttons
-    - type: tile
-      entity: binary_sensor.cave_home_occupied
-      name:
-        type: entity
-    - type: markdown
-      content: |
-        No rooms are configured yet. Describe them in `cave/heating.yaml` and run
-        `./cave apply`; this dashboard is generated again from that file.
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
+  subview: true
+  back_path: /cave-heating/more
   type: sections
   sections:
   - type: grid

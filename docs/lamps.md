@@ -309,7 +309,7 @@ also after a change of `heating.yaml` alone, because B3 reads the rooms' `follow
 `presence` and `holiday` from it. The update's check of a new release and `cave restore` validate
 the applied `lamps.yaml` too ([operations.md](operations.md#how-an-update-works)).
 
-**The tiles.** The dashboard's rooms view has, after **At a glance**, the heading **Lamps** with a
+**The tiles.** The dashboard's start view has, after the rooms' lines, the heading **Lamps** with a
 tile per lamp, named as the file names it, and the living room's page has its lamp's tile after
 the room's card. A tap on a tile, or on its icon, switches the lamp; holding it opens the lamp's
 dialog ([dashboard-and-notifications.md](dashboard-and-notifications.md#what-it-shows)). The

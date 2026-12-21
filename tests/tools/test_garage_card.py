@@ -38,7 +38,9 @@ def build(home: str) -> dict[str, Any]:
 
 
 def garage_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
-    for section in dashboard["views"][0]["sections"]:
+    """The garage door's card, on "More" (work package 68)."""
+    (more,) = (view for view in dashboard["views"] if view["path"] == "more")
+    for section in more["sections"]:
         heading = section["cards"][0]
         if heading.get("heading") == "Garage door":
             cards: list[dict[str, Any]] = section["cards"]
@@ -74,7 +76,10 @@ def test_no_card_without_a_configured_door() -> None:
 
 def test_the_card_comes_right_after_the_homes_controls() -> None:
     dashboard = build("garage_no_barrier")
-    assert [section["cards"][0]["heading"] for section in after_home(dashboard)] == ["Garage door"]
+    assert [section["cards"][0].get("heading") for section in after_home(dashboard)] == [
+        "Garage door",
+        None,  # the 24-hour graph
+    ]
     assert [section["cards"][0]["heading"] for section in room_sections(dashboard)] == ["Office"]
 
 

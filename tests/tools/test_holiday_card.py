@@ -37,6 +37,7 @@ HOMES = sorted(
     and not (path / "cooling.yaml").is_file()
     and not (path / "lamps.yaml").is_file()
     and not (path / "laundry.yaml").is_file()
+    and not (path / "plan.yaml").is_file()
 )
 ENTITIES = (HOLIDAY_SENSOR, *HOLIDAY_ROWS)
 
@@ -89,9 +90,11 @@ def test_the_block_adds_the_card_at_the_end_of_the_home_section_and_nothing_else
         "button.cave_end_holiday",
     )
     assert other_sections(dashboard) == other_sections(before)
-    # The holiday notification's button opens this view (concept section 5.11, H7).
+    # The holiday notification's button opens the start view (concept section 5.11, H7), whose
+    # entry to "More" leads to the card.
     assert dashboard["views"][0]["path"] == ROOMS_PATH
-    assert dashboard["views"][1:] == before["views"][1:]
+    assert dashboard["views"][0] == before["views"][0]
+    assert dashboard["views"][2:] == before["views"][2:]
     assert check_dashboard(dashboard) == []
     assert render(dashboard).count("switch.cave_holiday_warmup") == 1
 

@@ -2,9 +2,9 @@
 # Do not edit: the next `./cave apply` overwrites this file.
 title: Heating
 views:
-- title: Rooms
+- title: Home
   path: rooms
-  icon: mdi:radiator
+  icon: mdi:home
   type: sections
   sections:
   - type: grid
@@ -77,58 +77,86 @@ views:
           entity: sensor.cave_attention_unavailable
           above: 0
     - type: heading
-      heading: At a glance
-      icon: mdi:home-thermometer-outline
-    - type: entities
-      show_header_toggle: false
-      color: none
-      entities:
-      - entity: sensor.cave_living_room_temperature
-        name: Living room
-      - entity: sensor.cave_bedroom_temperature
-        name: Bedroom
-      - entity: sensor.cellar_temperature
-        name: Cellar
-    - type: history-graph
-      hours_to_show: 24
-      entities:
-      - sensor.cave_living_room_temperature
-      - sensor.cave_bedroom_temperature
-      - sensor.cellar_temperature
-    - type: heading
-      heading: Lamps
-      icon: mdi:lamp
+      heading: Who is home
+      icon: mdi:home-account
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_home_occupied
+        show_state: true
+        name:
+          type: entity
+      - type: entity
+        entity: person.someone
+        show_state: true
     - type: tile
-      entity: switch.living_room_lamp
-      name: Living room lamp
-      icon: mdi:lamp
-      tap_action:
-        action: toggle
-      icon_tap_action:
-        action: toggle
-      hold_action:
-        action: more-info
-      double_tap_action:
-        action: none
+      entity: select.cave_home_mode
+      name: Home mode
+      grid_options:
+        columns: full
     - type: tile
-      entity: light.winter_garden_lamp
-      name: Winter garden lamp
-      icon: mdi:lamp
+      entity: select.cave_home_mode
+      name: Leaving now
+      icon: mdi:home-export-outline
+      hide_state: true
       tap_action:
-        action: toggle
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
       icon_tap_action:
-        action: toggle
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: away
+        confirmation:
+          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
       hold_action:
-        action: more-info
-      double_tap_action:
         action: none
-    - type: markdown
-      content: |
-        **Remote**
-
-        - {{ "Button 1: Living room lamp" }}
-        - {{ "Button 2: Winter garden lamp" }}
-        - {{ "Button 2, long press: Living room lamp" }}
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: auto
+      grid_options:
+        columns: full
+    - type: tile
+      entity: select.cave_home_mode
+      name: Back home
+      icon: mdi:home-import-outline
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      icon_tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.cave_home_mode
+        data:
+          option: auto
+        confirmation:
+          text: Set the home to auto? Every room follows its schedule again.
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: select.cave_home_mode
+        state: away
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
     - type: heading
       heading: Rooms
       icon: mdi:radiator
@@ -172,78 +200,69 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Quick actions
-      icon: mdi:gesture-tap
+      heading: Lamps
+      icon: mdi:lamp
     - type: tile
-      entity: select.cave_home_mode
-      name: Leaving now
-      icon: mdi:home-export-outline
-      hide_state: true
+      entity: switch.living_room_lamp
+      name: Living room lamp
+      icon: mdi:lamp
       tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: away
-        confirmation:
-          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+        action: toggle
       icon_tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: away
-        confirmation:
-          text: Set the home to away? Every room heats to the away temperature until you choose Back home.
+        action: toggle
       hold_action:
+        action: more-info
+      double_tap_action:
         action: none
-      visibility:
-      - condition: state
-        entity: select.cave_home_mode
-        state: auto
     - type: tile
-      entity: select.cave_home_mode
-      name: Back home
-      icon: mdi:home-import-outline
-      hide_state: true
+      entity: light.winter_garden_lamp
+      name: Winter garden lamp
+      icon: mdi:lamp
       tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: auto
-        confirmation:
-          text: Set the home to auto? Every room follows its schedule again.
+        action: toggle
       icon_tap_action:
-        action: perform-action
-        perform_action: select.select_option
-        target:
-          entity_id: select.cave_home_mode
-        data:
-          option: auto
-        confirmation:
-          text: Set the home to auto? Every room follows its schedule again.
+        action: toggle
       hold_action:
+        action: more-info
+      double_tap_action:
         action: none
-      visibility:
-      - condition: state
-        entity: select.cave_home_mode
-        state: away
+    - type: markdown
+      content: |
+        **Remote**
+
+        - {{ "Button 1: Living room lamp" }}
+        - {{ "Button 2: Winter garden lamp" }}
+        - {{ "Button 2, long press: Living room lamp" }}
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        **More** ›
+
+        Settings, temperatures and maintenance.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+- title: More
+  path: more
+  icon: mdi:dots-horizontal
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: markdown
+      content: |
+        **Maintenance** ›
+
+        Batteries, unavailable devices, the rooms that need attention and the thermostats' link losses.
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/maintenance
   - type: grid
     cards:
     - type: heading
       heading: Home
       icon: mdi:home-thermometer
-    - type: tile
-      entity: select.cave_home_mode
-      name:
-        type: entity
-      features:
-      - type: select-options
-        style: dropdown
     - type: tile
       entity: number.cave_away_temperature
       name:
@@ -251,18 +270,20 @@ views:
       features:
       - type: numeric-input
         style: buttons
-    - type: tile
-      entity: binary_sensor.cave_home_occupied
-      name:
-        type: entity
-    - type: entities
-      title: Who is home
-      show_header_toggle: false
+  - type: grid
+    cards:
+    - type: history-graph
+      title: Temperatures, 24 hours
+      hours_to_show: 24
       entities:
-      - person.someone
+      - sensor.cave_living_room_temperature
+      - sensor.cave_bedroom_temperature
+      - sensor.cellar_temperature
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
+  subview: true
+  back_path: /cave-heating/more
   type: sections
   sections:
   - type: grid

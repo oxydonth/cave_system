@@ -1,7 +1,7 @@
 """The window-open reminder's switch in the home's section (concept sections 5.10 and 6).
 
 ``switch.cave_window_reminder`` is generated only while ``window_reminder`` is in ``heating.yaml``
-(a mapping, also an empty one), after the home's tiles and the weather's, before "Who is home".
+(a mapping, also an empty one), after the home's tiles and the weather's.
 Every golden home is without it and renders as before; ``test_render_dashboard.py`` compares all
 of them. These tests do not use Home Assistant.
 """
@@ -35,6 +35,7 @@ HOMES = sorted(
     and not (path / "cooling.yaml").is_file()
     and not (path / "lamps.yaml").is_file()
     and not (path / "laundry.yaml").is_file()
+    and not (path / "plan.yaml").is_file()
 )
 TILE = {"type": "tile", "entity": WINDOW_REMINDER, "name": {"type": "entity"}}
 
@@ -73,9 +74,9 @@ def test_the_block_adds_the_switch_after_the_weather_and_nothing_else(
     assert cards[weather + 1] == TILE
     assert cards[: weather + 1] == base[: weather + 1]
     assert cards[weather + 2 :] == base[weather + 1 :]
-    assert cards[-1]["title"] == "Who is home"
     assert other_sections(dashboard) == other_sections(before)
-    assert dashboard["views"][1:] == before["views"][1:]
+    others = [view for view in dashboard["views"] if view["path"] not in ("rooms", "more")]
+    assert others == [view for view in before["views"] if view["path"] not in ("rooms", "more")]
     assert check_dashboard(dashboard) == []
     assert render(dashboard).count(WINDOW_REMINDER) == 1
 
