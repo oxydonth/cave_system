@@ -491,24 +491,15 @@ accepted:
     date: 2026-12-20
     review: 2027-03-20
   - scanner: codeql
-    where: ops/cave_ops/commands/init.py
-    ids:
-      - py/weak-sensitive-data-hashing
-    reason: >-
-      Not a password store: a fingerprint of the broker login, kept in the state directory so that
-      `cave init` can tell whether the broker's password file still matches .env once the broker
-      owns that file.
-    date: 2026-12-11
-    review: 2027-03-11
-  - scanner: codeql
     where: ops/cave_ops/context.py
     ids:
       - py/clear-text-logging-sensitive-data
     reason: >-
       Not sensitive: the value is the path of the broker's password file, which `cave init` names
-      when it creates it, not the password.
-    date: 2026-12-11
-    review: 2027-03-11
+      when it creates or changes it, and the "Broker logins:" lines of `update` and `restore` name
+      it and the variables of `.env` that were set (names only, never a value), not a password.
+    date: 2026-12-21
+    review: 2027-03-21
   - scanner: codeql
     where: sim/cave_sim/__main__.py
     ids:

@@ -40,7 +40,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, laundry, nofollow, plan, radio
+from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, plan, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
@@ -589,6 +589,12 @@ def _restore(
     url_changed = ctx.env.get(alert.VARIABLE, "") != alert_url
     if alert_url:
         ctx.env[alert.VARIABLE] = alert_url
+    # A backup from before the per-client logins has neither their passwords nor their lines in
+    # the broker's password file: the restored state ends with every login (`logins`).
+    try:
+        logins.ensure(Paths(root=ctx.paths.root, data=data), ctx.env)
+    except (CaveError, OSError) as error:
+        ctx.warn(f"The broker's logins were not completed: {error}")
     # The state is in place. The restore is finished only once the stack is started (or the
     # owner chose --no-start): until then the marker says so (`start_owed`), and the same command
     # or the boot's `cave update --recover` starts the stack.

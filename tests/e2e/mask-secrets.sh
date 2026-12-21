@@ -9,7 +9,7 @@ set -euo pipefail
 env_file=$1
 token_file=${2:-}
 
-grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' "${env_file}" |
+grep -E '^CAVE_(MQTT_[A-Z0-9_]*PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' "${env_file}" |
   cut -d= -f2- | while read -r secret; do
     if [ -n "${secret}" ]; then
       echo "::add-mask::${secret}"

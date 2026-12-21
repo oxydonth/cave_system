@@ -75,19 +75,38 @@ def test_starter_is_stored_as_edited_and_applied_copy(run_cave, checkout):
     assert (ha / "cave/.applied/heating.yaml").read_bytes() == starter
 
 
-def test_broker_password_file_matches_the_generated_password(run_cave, checkout):
+def test_broker_password_file_matches_the_generated_passwords(run_cave, checkout):
     run_cave("init")
 
     values = load_env(checkout / ".env")
-    line = (checkout / "data/mosquitto/passwd").read_text().strip()
-    user, _, rest = line.partition(":")
-    _, version, iterations, salt_b64, hash_b64 = rest.split("$")
-    assert user == values["CAVE_MQTT_USER"]
-    assert (version, iterations) == ("7", "101")
-    expected = hashlib.pbkdf2_hmac(
-        "sha512", values["CAVE_MQTT_PASSWORD"].encode(), base64.b64decode(salt_b64), 101
-    )
-    assert base64.b64decode(hash_b64) == expected
+    lines = (checkout / "data/mosquitto/passwd").read_text().splitlines()
+    assert [line.partition(":")[0] for line in lines] == [
+        values["CAVE_MQTT_USER"],
+        "zigbee2mqtt",
+        "wmbusmeters",
+        "healthcheck",
+    ]
+    for line, variable in zip(
+        lines,
+        (
+            "CAVE_MQTT_PASSWORD",
+            "CAVE_MQTT_Z2M_PASSWORD",
+            "CAVE_MQTT_WMBUS_PASSWORD",
+            "CAVE_MQTT_HEALTH_PASSWORD",
+        ),
+        strict=True,
+    ):
+        _, _, rest = line.partition(":")
+        _, version, iterations, salt_b64, hash_b64 = rest.split("$")
+        assert (version, iterations) == ("7", "101")
+        expected = hashlib.pbkdf2_hmac(
+            "sha512", values[variable].encode(), base64.b64decode(salt_b64), 101
+        )
+        assert base64.b64decode(hash_b64) == expected
+    passwords = [
+        values[name] for name in values if name.startswith("CAVE_MQTT_") and "PASS" in name
+    ]
+    assert len(set(passwords)) == 4  # one password for each login
 
 
 def test_second_run_changes_nothing_including_modification_times(run_cave, checkout, snapshot):

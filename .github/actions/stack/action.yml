@@ -110,6 +110,13 @@ runs:
         }
         echo "with the generated credentials:"
         subscribe -u "${CAVE_MQTT_USER}" -P "${CAVE_MQTT_PASSWORD}"
+        echo "with each client's own login, and not with another's password:"
+        subscribe -u zigbee2mqtt -P "${CAVE_MQTT_Z2M_PASSWORD}"
+        subscribe -u wmbusmeters -P "${CAVE_MQTT_WMBUS_PASSWORD}"
+        subscribe -u healthcheck -P "${CAVE_MQTT_HEALTH_PASSWORD}"
+        must_fail subscribe -u zigbee2mqtt -P "${CAVE_MQTT_PASSWORD}"
+        must_fail subscribe -u wmbusmeters -P "${CAVE_MQTT_Z2M_PASSWORD}"
+        must_fail subscribe -u healthcheck -P "${CAVE_MQTT_WMBUS_PASSWORD}"
         echo "without credentials, with a wrong password, with an unknown user:"
         must_fail subscribe
         must_fail subscribe -u "${CAVE_MQTT_USER}" -P "not-the-password"

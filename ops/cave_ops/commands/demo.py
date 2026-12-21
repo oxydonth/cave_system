@@ -46,13 +46,21 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, dashboard, garage, lamps, laundry, plan, radio
+from .. import cooling, costs, dashboard, garage, lamps, laundry, logins, plan, radio
 from ..container import run_in_homeassistant
 from ..context import Context
-from ..envfile import NAMES, fresh_values, generate_secret, load_env, render, write_private
+from ..envfile import (
+    NAMES,
+    VARIABLES,
+    Variable,
+    fresh_values,
+    generate_secret,
+    load_env,
+    render,
+    write_private,
+)
 from ..errors import CaveError
 from ..heating import validate_and_store
-from ..mosquitto import password_line
 from ..paths import Paths
 from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
 from ._update_button import create_directories
@@ -108,6 +116,11 @@ ARRIVAL_SWITCHES = (
 COOLING_SWITCHES = (
     ("input_boolean.demo_cooling_schedule", "Demo: cooling schedule"),
     ("input_boolean.demo_quiet_hours", "Demo: quiet hours"),
+)
+# The simulator's broker login (`logins.DEMO_LOGINS`): in the demo's and the pipeline's password
+# file only, never in a home's.
+SIM_PASSWORD = Variable(
+    logins.DEMO_LOGINS[0].variable, "", "The simulator's broker login, generated.", generated=True
 )
 ENV_HEADER = (
     "# The demo's settings and generated secrets, written by `./cave demo` (mode 0600). Only the\n"
@@ -168,6 +181,8 @@ def demo_env(data: Path) -> dict[str, str]:
     path = data / ENV_FILE
     values = load_env(path)
     wanted = fresh_values(data, existing=values)
+    if not values.get(SIM_PASSWORD.name):
+        wanted[SIM_PASSWORD.name] = generate_secret()
     for name in ("CAVE_FRITZ_HOST", "CAVE_FRITZ_USER", "CAVE_FRITZ_PASSWORD"):
         if not values.get(name):
             wanted[name] = {
@@ -181,13 +196,13 @@ def demo_env(data: Path) -> dict[str, str]:
         values["COMPOSE_PROFILES"] = ""  # no Zigbee2MQTT: the stand-in replaces it
         data.mkdir(parents=True, exist_ok=True)
         path.unlink(missing_ok=True)
-        write_private(path, ENV_HEADER + "\n" + render(values))
+        write_private(path, ENV_HEADER + "\n" + render(values, (*VARIABLES, SIM_PASSWORD)))
     return values
 
 
 def demo_context(ctx: Context, data: Path, env: dict[str, str]) -> Context:
     """A context for the demo: its paths, its variables, its Compose project and the overlay."""
-    compose_env = {name: env[name] for name in NAMES if name in env}
+    compose_env = {name: env[name] for name in (*NAMES, SIM_PASSWORD.name) if name in env}
     compose_env.update(COMPOSE_PROJECT_NAME=PROJECT, CAVE_DATA=str(data), COMPOSE_PROFILES="")
     return dataclasses.replace(
         ctx,
@@ -223,13 +238,16 @@ def prepare_state(ctx: Context) -> None:
         )
     _write_if_missing(paths.ha_config / "configuration.yaml", "")  # single-file mount point
     _write_if_missing(paths.dashboard, PLACEHOLDER_DASHBOARD)
-    # The broker's container takes the directory over at its first start; the demo's login
-    # never changes (a lost demo.env is refused by check_data), so a file that exists is right.
-    _write_if_missing(
-        paths.mosquitto_passwd,
-        password_line(ctx.env["CAVE_MQTT_USER"], ctx.env["CAVE_MQTT_PASSWORD"]),
-        0o600,
-    )
+    # The broker's container takes the directory over at its first start. A demo started before
+    # the per-client logins has a password file that only the container can replace.
+    try:
+        logins.write_passwords(paths, ctx.env, logins.DEMO_LOGINS)
+    except CaveError as error:
+        raise CaveError(
+            f"the demo's broker password file lacks a login of this release and cannot be "
+            f"replaced ({error}). Remove the demo's state and start it again: `./cave demo down`, "
+            f"then `sudo rm -rf {paths.data}`."
+        ) from error
     # The edited copy is the demo's description too, so that it agrees with the applied one.
     heating = (paths.root / HEATING).read_bytes()
     if not paths.heating.is_file() or paths.heating.read_bytes() != heating:

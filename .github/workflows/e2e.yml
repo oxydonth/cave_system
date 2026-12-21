@@ -161,7 +161,7 @@ jobs:
           ./cave logs --tail all > "${RUNNER_TEMP}/logs/home.log" 2>&1 || true
           # The runner masks what it prints; the file kept as the artifact is masked here.
           if [ -f .env ]; then
-            grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' .env |
+            grep -E '^CAVE_(MQTT_[A-Z0-9_]*PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' .env |
               cut -d= -f2- | while read -r secret; do
                 # `if`, not `&&`: an empty secret (the FRITZ!Box password of a home without one)
                 # would otherwise make the loop, and with it the step, fail under `bash -e`, so
@@ -298,8 +298,9 @@ jobs:
           mkdir -p "${DEMO_DATA}"
           (
             umask 077
-            for name in CAVE_MQTT_PASSWORD CAVE_HA_OWNER_PASSWORD CAVE_Z2M_FRONTEND_TOKEN \
-              CAVE_FRITZ_PASSWORD; do
+            for name in CAVE_MQTT_PASSWORD CAVE_MQTT_Z2M_PASSWORD CAVE_MQTT_WMBUS_PASSWORD \
+              CAVE_MQTT_HEALTH_PASSWORD CAVE_MQTT_SIM_PASSWORD CAVE_HA_OWNER_PASSWORD \
+              CAVE_Z2M_FRONTEND_TOKEN CAVE_FRITZ_PASSWORD; do
               echo "${name}=$(openssl rand -hex 16)"
             done > "${DEMO_DATA}/demo.env"
           )
@@ -386,7 +387,7 @@ jobs:
               --env-file "${DEMO_DATA}/demo.env" logs --no-color --tail all \
               > "${RUNNER_TEMP}/logs/demo.log" 2>&1 || true
             # The runner masks what it prints; the file kept as the artifact is masked here.
-            grep -E '^CAVE_(MQTT_PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' \
+            grep -E '^CAVE_(MQTT_[A-Z0-9_]*PASSWORD|HA_OWNER_PASSWORD|Z2M_FRONTEND_TOKEN|FRITZ_PASSWORD)=' \
               "${DEMO_DATA}/demo.env" | cut -d= -f2- | while read -r secret; do
                 # `if`, not `&&`: an empty secret would otherwise fail the step under `bash -e`.
                 if [ -n "${secret}" ]; then

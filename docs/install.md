@@ -270,7 +270,8 @@ sudo -u cave ./cave init
 * the state directory (`/var/lib/cave`; `./cave init --data DIR` chooses another for a new install)
   with Home Assistant's `/config`, Zigbee2MQTT's and Mosquitto's data;
 * `.env` (mode 0600) with every variable, generating the passwords and tokens;
-* the broker's password file, kept in step with `.env`;
+* the broker's password file, kept in step with `.env`: one login for Home Assistant, one for Zigbee2MQTT, one for
+  wmbusmeters and one for the broker's health check ([The broker's logins](operations.md#the-brokers-logins));
 * an empty `tools/` directory, which Home Assistant mounts (Docker would otherwise create it as
   root, and a later update of the checkout would fail);
 * a starter `cave/heating.yaml` with no rooms, and its applied copy.
@@ -286,7 +287,7 @@ leave alone.
 | Variable | What to do |
 |---|---|
 | `CAVE_DATA`, `TZ` | Leave. `TZ` is `Europe/Berlin`. |
-| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. |
+| `CAVE_MQTT_USER`, `CAVE_MQTT_PASSWORD`, `CAVE_MQTT_Z2M_PASSWORD`, `CAVE_MQTT_WMBUS_PASSWORD`, `CAVE_MQTT_HEALTH_PASSWORD`, `CAVE_Z2M_FRONTEND_TOKEN` | Leave; generated. |
 | `CAVE_HA_OWNER_NAME`, `CAVE_HA_OWNER_USER`, `CAVE_HA_OWNER_PASSWORD` | Change the name and user name if you like; the password is generated. This is the account you log in with. |
 | `CAVE_FRITZ_HOST`, `CAVE_FRITZ_USER`, `CAVE_FRITZ_PASSWORD` | Set them if you use FRITZ! thermostats or want presence from the FRITZ!Box: the box's address (`fritz.box`), and a user you created for Home Assistant: [the FRITZ!Box user](#the-fritzbox-user), below, says how. Do it first, because the setup in step 8 needs it. Leave them empty otherwise; both integrations are then left out. |
 | `CAVE_Z2M_SERIAL_PORT`, `CAVE_Z2M_ADAPTER` | The coordinator, once you have one: `tcp://<address>:6638` for a network coordinator, and the driver `ember` (the default, for the SLZB-06MG24) or `zstack`. The coordinator itself has to be set up first, following its maker's manual, to serve Zigbee over Ethernet on that port; that is not verified here. |
@@ -628,7 +629,9 @@ applied.
 ## Things to know
 
 * The broker listens on `127.0.0.1:1883` and on the Compose network only; its password file is
-  `CAVE_DATA/mosquitto/passwd`. To change the password, edit `CAVE_MQTT_PASSWORD` in `.env` (or
+  `CAVE_DATA/mosquitto/passwd`, with a login for every client ([The broker's
+  logins](operations.md#the-brokers-logins)). To change Home Assistant's password, edit
+  `CAVE_MQTT_PASSWORD` in `.env` (or
   empty it, to have a new one generated), run `sudo chown -R cave: /var/lib/cave/mosquitto` (the
   broker's container takes ownership of its data directory), then `./cave init`, which writes the
   password file again, `./cave up`, and `./cave bootstrap`, which gives Home Assistant's MQTT

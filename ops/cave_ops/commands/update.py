@@ -80,7 +80,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, laundry, nofollow, radio
+from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, radio
 from .. import plan as floor_plan
 from ..container import run_in_homeassistant
 from ..context import Context
@@ -298,10 +298,35 @@ def _shielded() -> Iterator[None]:
             signal.signal(number, handler)
 
 
+def runs_as_root() -> bool:
+    return os.geteuid() == 0
+
+
+def ensure_broker_logins(ctx: Context) -> None:
+    """As root, before anything of a release is looked at: the broker has a login for every
+    client (``logins``), whatever this run goes on to do. This is the first code of a release
+    that has the logins to run on a server: the update that installed it ran the code before.
+
+    Root alone can write the password file once the broker's container owns it. A failure is a
+    warning and never stops the update: no client uses the new logins yet. Two runs at once may
+    each generate a password; the later ``.env`` wins and the next run corrects the file.
+    """
+    if not runs_as_root():
+        return
+    try:
+        changes = logins.ensure(ctx.paths, ctx.env)
+    except (CaveError, OSError) as error:
+        ctx.warn(f"The broker's logins were not completed: {error}")
+        return
+    for change in changes:
+        ctx.say(f"Broker logins: {change}.")
+
+
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     if args.force and (args.check or args.request):
         raise CaveError("--force goes with neither --check nor --request. Nothing was changed.")
+    ensure_broker_logins(ctx)
     if args.check:
         return run_check(ctx)
     _server.require_state_access(ctx, "update")

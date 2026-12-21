@@ -419,6 +419,7 @@ def test_killed_while_putting_home_assistants_snapshot_back(
     server, run_cave, killed, monkeypatch, state_tree
 ):
     before = state_tree(server.data)
+    passwd = (server.data / "mosquitto/passwd").read_text()
     server.release(NEW, HOME_ASSISTANT)
     server.stack.unhealthy.add(NEW)
     real_rename = os.rename
@@ -441,7 +442,7 @@ def test_killed_while_putting_home_assistants_snapshot_back(
     assert without_dashboard_and_starts(state_tree(server.data)) == without_dashboard_and_starts(
         before
     )
-    assert (server.data / "mosquitto/passwd").read_text() == "cave:$7$hash\n"
+    assert (server.data / "mosquitto/passwd").read_text() == passwd
 
 
 # ------------------------------------------------------------------------------ the snapshot
@@ -1067,6 +1068,7 @@ def test_a_release_before_this_one_puts_back_a_snapshot_of_some_services_as_this
     """A later release without this package, cut off in a switch of its own, would finish the
     way back with its own code: it must not set aside the state of the services that kept
     running, the broker's and the MQTT credentials among them."""
+    stamp = (server.data / ".cave/mqtt-credentials").read_text()
     name = _update_state.take_snapshot(ctx, "some", ["homeassistant"])
     (server.data / "homeassistant/schema").write_text("changed\n")
     (server.data / "mosquitto/passwd").write_text("changed by a running broker\n")
@@ -1076,7 +1078,7 @@ def test_a_release_before_this_one_puts_back_a_snapshot_of_some_services_as_this
 
     assert server.schema() == OLD
     assert (server.data / "mosquitto/passwd").read_text() == "changed by a running broker\n"
-    assert (server.data / ".cave/mqtt-credentials").read_text() == "0123abcd\n"
+    assert (server.data / ".cave/mqtt-credentials").read_text() == stamp
     assert (server.data / "zigbee2mqtt/database.db").is_file()
     assert not (server.data / "new-entry").exists()
 
