@@ -145,7 +145,19 @@ ALLOWED_ELEMENT_OPTIONS: dict[str, frozenset[str]] = {
 # An element's `style` is CSS, placed with `left` and `top` from its centre (the page above:
 # the default `transform` is translate(-50%, -50%)). Only the properties the plan view sets.
 ALLOWED_STYLE_OPTIONS = frozenset(
-    {"left", "top", "transform", "background-color", "color", "padding", "border-radius"}
+    {
+        "left",
+        "top",
+        "transform",
+        "background-color",
+        "color",
+        "border-radius",
+        "font-size",
+        "line-height",
+        "white-space",
+        "clip-path",
+        "--mdc-icon-size",
+    }
 )
 
 # The size of a card in a section (`grid_options`): what the card editor's Layout tab writes
@@ -509,6 +521,22 @@ def _section(cards: list[Card]) -> dict[str, Any]:
 
 def _entity_badge(entity: str) -> Card:
     return {"type": "entity", "entity": entity, "show_state": True}
+
+
+def _presence_badge(entity: str) -> Card:
+    """A chip of who is home: the entity's own name, and its icon in the state's colour while the
+    entity is at home (a `device_tracker` or `person` in any state but `not_home`), grey while it
+    is away or has no state. `state_content: name` shows the name in place of the state, and
+    `color: state` colours the icon from the entity's state, as the frontend does for
+    `stateActive` (read in the frontend of Home Assistant 2026.12.2, 20261125.5)."""
+    return {
+        "type": "entity",
+        "entity": entity,
+        "show_icon": True,
+        "show_state": True,
+        "state_content": "name",
+        "color": "state",
+    }
 
 
 # The name of an entity without the name of its device. The cave entities of a room belong to
@@ -2679,7 +2707,7 @@ def _who_is_home(home: Home) -> list[Card]:
     mode it leaves."""
     badges = [
         {**_entity_badge(OCCUPIED), "name": dict(OWN_NAME)},
-        *(_entity_badge(entity) for entity in home.presence),
+        *(_presence_badge(entity) for entity in home.presence),
     ]
     return [
         {"type": "heading", "heading": WHO_IS_HOME, "icon": "mdi:home-account", "badges": badges},
@@ -2959,9 +2987,19 @@ def _more_view(
 LABEL_STYLE: dict[str, str] = {
     "background-color": "var(--card-background-color)",
     "color": "var(--primary-text-color)",
-    "padding": "2px 6px",
     "border-radius": "8px",
+    # Scales with the screen: about 10 px on a phone 412 px wide, 16 px at most.
+    "font-size": "clamp(9px, 2.6vw, 16px)",
+    "line-height": "1.2",
+    "white-space": "nowrap",
+    # The label's own text keeps 8 px of padding inside its shadow DOM (hui-state-label-element,
+    # `div { padding: 8px }`) that no style of the element reaches; the clip trims the box to 5 px
+    # above and below and 4 px less on each side.
+    "clip-path": "inset(3px 4px round 6px)",
 }
+# The target, below the temperature, is smaller.
+TARGET_LABEL_STYLE: dict[str, str] = {**LABEL_STYLE, "font-size": "clamp(8px, 2.2vw, 13px)"}
+LAMP_ICON_SIZE = "clamp(18px, 4vw, 30px)"
 # The temperature stands just above the room's point, the target just below it.
 ABOVE = "translate(-50%, -100%)"
 BELOW = "translate(-50%, 0%)"
@@ -3013,7 +3051,7 @@ def plan_elements(plan: plan_file.Plan, home: Home, lamps: lamp_file.Lamps | Non
                     "suffix": " °C",
                     "title": room.name,
                     **taps,
-                    "style": _at(place, transform=BELOW, **LABEL_STYLE),
+                    "style": _at(place, transform=BELOW, **TARGET_LABEL_STYLE),
                 },
             ]
         else:
@@ -3043,7 +3081,11 @@ def plan_elements(plan: plan_file.Plan, home: Home, lamps: lamp_file.Lamps | Non
                 # Round, on the card's colour, so that the lamp stands out as a button.
                 "style": _at(
                     place,
-                    **{"background-color": LABEL_STYLE["background-color"], "border-radius": "50%"},
+                    **{
+                        "background-color": LABEL_STYLE["background-color"],
+                        "border-radius": "50%",
+                        "--mdc-icon-size": LAMP_ICON_SIZE,
+                    },
                 ),
             }
         )

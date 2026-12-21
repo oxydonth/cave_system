@@ -7,6 +7,7 @@ not use Home Assistant.
 """
 
 import copy
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -277,3 +278,25 @@ def test_the_check_refuses_a_misused_picture_elements_card() -> None:
     ]
     card["elements"] = "none"
     assert check_dashboard(dashboard) == [f"{where}.elements: expected a list of elements"]
+
+
+def test_labels_scale_with_the_screen_and_the_target_is_smaller_than_the_temperature() -> None:
+    """The labels' size follows the screen's width (a phone shows the picture 360 px wide), never a
+    fixed size, the target is smaller than the name and temperature, the lamp's icon scales too."""
+    elements = _elements()
+    temperature, target = elements[0]["style"], elements[1]["style"]
+    icon = elements[-1]["style"]
+
+    def bounds(value: str) -> tuple[int, int]:
+        match = re.fullmatch(r"clamp\((\d+)px, [\d.]+vw, (\d+)px\)", value)
+        assert match, value
+        return int(match[1]), int(match[2])
+
+    for label in (e["style"] for e in elements if e["type"] == "state-label"):
+        assert label["white-space"] == "nowrap"
+        assert "padding" not in label
+        assert bounds(label["font-size"])[1] <= 16
+    low, high = bounds(temperature["font-size"])
+    target_low, target_high = bounds(target["font-size"])
+    assert (target_low, target_high) < (low, high)
+    assert bounds(icon["--mdc-icon-size"])[1] <= 30

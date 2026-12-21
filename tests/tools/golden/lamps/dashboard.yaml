@@ -87,7 +87,10 @@ views:
           type: entity
       - type: entity
         entity: person.someone
+        show_icon: true
         show_state: true
+        state_content: name
+        color: state
     - type: tile
       entity: select.cave_home_mode
       name: Home mode
