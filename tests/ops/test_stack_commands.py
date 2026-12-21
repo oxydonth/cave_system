@@ -277,3 +277,40 @@ def test_version_outside_a_checkout_still_prints_images(run_cave, fake_runner):
     assert result.code == 0
     assert "release: unknown" in result.out
     assert len(_image_names(result.out)) == 4
+
+
+def _home_assistant_login_named(checkout, ctx, name):
+    env_file = checkout / ".env"
+    text = env_file.read_text()
+    assert "\nCAVE_MQTT_USER=cave\n" in text
+    env_file.write_text(text.replace("\nCAVE_MQTT_USER=cave\n", f"\nCAVE_MQTT_USER={name}\n"))
+    ctx.env["CAVE_MQTT_USER"] = name
+
+
+def test_up_refuses_a_home_assistant_login_the_access_control_list_does_not_name(
+    initialised, run_cave, fake_runner, stack_healthy, checkout, ctx
+):
+    """Work package 62: mosquitto/acl gives Home Assistant's topics to `cave`; with another name
+    the stack would start and Home Assistant would get nothing from the broker."""
+    _home_assistant_login_named(checkout, ctx, "home")
+
+    result = run_cave("up")
+
+    assert result.code == 1
+    assert "Not started: CAVE_MQTT_USER is home" in result.err
+    assert "CAVE_MQTT_USER=cave" in result.err
+    assert not fake_runner.ran("docker", "compose", "up")
+
+
+def test_check_fails_for_a_home_assistant_login_the_list_does_not_name(
+    initialised, run_cave, fake_runner, checkout, ctx
+):
+    fake_runner.on(["docker", "compose", "config"])
+    fake_runner.on(["docker", "compose", "run"])
+    assert run_cave("check").code == 0
+    _home_assistant_login_named(checkout, ctx, "home")
+
+    result = run_cave("check")
+
+    assert result.code == 1
+    assert "CAVE_MQTT_USER is home" in result.err

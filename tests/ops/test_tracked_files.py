@@ -29,6 +29,8 @@ for tag in (
     "!env_var",
 ):
     Loader.add_constructor(tag, lambda loader, node: loader.construct_scalar(node))
+# Compose's `!reset` (compose.sim.yaml) empties what it is given.
+Loader.add_constructor("!reset", lambda loader, node: None)
 
 
 def load(path):
@@ -103,14 +105,11 @@ def test_wmbusmeters_reads_its_files_read_only_and_publishes_to_the_broker(compo
     assert any(v.endswith("/wmbusmeters:/cave/wmbusmeters:ro") for v in volumes)
     assert all(v.endswith(":ro") for v in volumes)
     environment = service["environment"]
-    for name in (
-        "CAVE_MQTT_USER",
-        "CAVE_MQTT_PASSWORD",
-        "CAVE_WMBUS_RECEIVER",
-        "CAVE_WMBUS_DEVICE",
-        "CAVE_WMBUS_PPM",
-    ):
+    for name in ("CAVE_WMBUS_RECEIVER", "CAVE_WMBUS_DEVICE", "CAVE_WMBUS_PPM"):
         assert name in environment[name], name
+    # Its own broker login (work package 62), under the names its entry point reads.
+    assert environment["CAVE_MQTT_USER"] == "wmbusmeters"
+    assert environment["CAVE_MQTT_PASSWORD"] == "${CAVE_MQTT_WMBUS_PASSWORD:?run ./cave init first}"
     assert service["depends_on"]["mosquitto"]["condition"] == "service_healthy"
     # No capability but reading the service user's files, and none to be gained; the receiver
     # is one device, never a whole directory of them. DAC_OVERRIDE, not DAC_READ_SEARCH: that
@@ -141,6 +140,8 @@ def test_mosquitto_requires_passwords_and_listens_where_the_contract_says(repo_r
 
     assert "allow_anonymous false" in config
     assert re.search(r"^password_file /mosquitto/data/passwd$", config, re.MULTILINE)
+    # The access control list: the copy the entry point makes of mosquitto/acl (work package 62).
+    assert re.search(r"^acl_file /mosquitto/acl$", config, re.MULTILINE)
     assert re.search(r"^persistence true$", config, re.MULTILINE)
     assert re.search(r"^listener 1883 ", config, re.MULTILINE)
 
@@ -231,3 +232,93 @@ def test_core_settings_are_not_in_yaml_because_that_locks_them_in_the_ui(repo_ro
     core = load(repo_root / "homeassistant/configuration.yaml")["homeassistant"]
 
     assert set(core) == {"packages"}
+
+
+# --- Work package 62: one broker login per client, and the access control list in force.
+
+
+def _broker_logins(environment):
+    """The broker passwords a service's environment names (``CAVE_MQTT_*PASSWORD`` variables of
+    .env), in the order they appear."""
+    return re.findall(r"\$\{(CAVE_MQTT_\w*PASSWORD)", " ".join(map(str, environment.values())))
+
+
+@pytest.mark.parametrize(
+    ("file", "service", "user", "password"),
+    [
+        ("compose.yaml", "mosquitto", None, "CAVE_MQTT_HEALTH_PASSWORD"),
+        ("compose.yaml", "zigbee2mqtt", "zigbee2mqtt", "CAVE_MQTT_Z2M_PASSWORD"),
+        ("compose.yaml", "wmbusmeters", "wmbusmeters", "CAVE_MQTT_WMBUS_PASSWORD"),
+        ("compose.sim.yaml", "sim", "simulator", "CAVE_MQTT_SIM_PASSWORD"),
+    ],
+)
+def test_each_client_is_given_its_own_login_and_no_other(repo_root, file, service, user, password):
+    environment = load(repo_root / file)["services"][service]["environment"]
+
+    assert _broker_logins(environment) == [password]
+    if user is not None:
+        users = [v for k, v in environment.items() if k.endswith("MQTT_USER")]
+        assert users == [user]
+
+
+def test_home_assistant_gets_no_broker_login_from_compose(compose):
+    """Home Assistant's login is the MQTT entry `cave bootstrap` stored, never its environment."""
+    assert _broker_logins(compose["services"]["homeassistant"]["environment"]) == []
+
+
+def test_the_health_check_logs_in_as_healthcheck(compose):
+    (test,) = list(compose["services"]["mosquitto"]["healthcheck"]["test"][1:])
+    assert '-u healthcheck -P "$$CAVE_MQTT_HEALTH_PASSWORD"' in test
+    assert "'$$SYS/broker/version'" in test
+
+
+def test_the_broker_starts_through_its_entry_point_with_the_images_command(repo_root, compose):
+    service = compose["services"]["mosquitto"]
+    assert service["entrypoint"] == ["/bin/sh", "/mosquitto/config/entrypoint.sh"]
+    assert service["command"] == []
+    assert "./mosquitto:/mosquitto/config:ro" in service["volumes"]
+    script = (repo_root / "mosquitto/entrypoint.sh").read_text()
+    assert "cp /mosquitto/config/acl /mosquitto/acl\n" in script
+    assert "chown mosquitto:mosquitto /mosquitto/acl\n" in script
+    assert "chmod 0600 /mosquitto/acl\n" in script
+    # The image's own entry point and command (eclipse-mosquitto 2.0), run last.
+    assert script.rstrip().endswith(
+        "exec /docker-entrypoint.sh /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf"
+    )
+
+
+def _acl_blocks(text):
+    """The access control list as {login: [(access, topic), ...]}; rules before the first
+    ``user`` line under ``None``, ``pattern`` lines under ``"pattern"``."""
+    blocks: dict[str | None, list[tuple[str, str]]] = {}
+    user = None
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        keyword, _, rest = line.partition(" ")
+        if keyword == "user":
+            user = rest
+            blocks.setdefault(user, [])
+        elif keyword == "topic":
+            access, _, topic = rest.partition(" ")
+            blocks.setdefault(user, []).append((access, topic))
+        else:
+            blocks.setdefault(keyword, []).append(("", rest))
+    return blocks
+
+
+def test_the_access_control_list_has_a_block_for_every_login_and_no_rule_beyond_one(repo_root):
+    from cave_ops import logins
+
+    blocks = _acl_blocks((repo_root / "mosquitto/acl").read_text())
+
+    names = [logins.HOME_ASSISTANT_USER] + [
+        login.user for login in (*logins.HOME_LOGINS, *logins.DEMO_LOGINS) if login.user
+    ]
+    assert list(blocks) == names
+    for rules in blocks.values():
+        assert rules
+        assert all(access in ("read", "write", "readwrite") for access, _ in rules)
+    # The health check reads one topic; wmbusmeters has its one subtree.
+    assert blocks["healthcheck"] == [("read", "$SYS/broker/version")]
+    assert blocks["wmbusmeters"] == [("readwrite", "cave/radio/#")]

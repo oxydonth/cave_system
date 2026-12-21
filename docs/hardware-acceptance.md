@@ -350,6 +350,18 @@ The SMLIGHT SLZB-06MG24 is attached by network. Check that it holds.
   the same as `CAVE_Z2M_SERIAL_PORT` in `.env`.
 - [ ] **The network key is backed up.** `CAVE_DATA/zigbee2mqtt/configuration.yaml` is in the latest
   backup ([operations.md](operations.md#backups)); without the key every device has to be paired again.
+- [ ] **Every Zigbee device reports and takes a command under the broker's access control list.**
+  Since work package 62 Zigbee2MQTT logs in with its own login, `zigbee2mqtt`, and the broker lets
+  it use only its base topic and the discovery prefix ([The broker's
+  logins](operations.md#the-brokers-logins)); the pipeline shows that with the simulator standing
+  in for Zigbee2MQTT, never with the real one, and a rule too narrow would drop a device's states
+  without an error. After the first update with the list, and whenever a release changes
+  `mosquitto/acl`: every Zigbee device is available (**Unavailable devices** on the Maintenance
+  view reads "All devices are available."), each room sensor's and window contact's values change
+  in Home Assistant within its usual interval, each thermostat takes a target set on the
+  dashboard (its own display shows it), and Zigbee2MQTT's page shows the bridge online. The
+  broker's log shows Zigbee2MQTT under its own login: `sudo -u cave docker compose logs mosquitto
+  | grep "u'zigbee2mqtt'"`.
 - Result and the coordinator's firmware version (Zigbee2MQTT, **Settings**, **About**): ______ .
 
 ## 4. Presence through the FRITZ!Box
@@ -388,7 +400,9 @@ ssh -N -L 1883:127.0.0.1:1883 <your user>@<server>
 
 Pair the device under a friendly name with a capital letter or a space in it (the names of
 [pairing.md](pairing.md#1-choose-the-names) have both), then record, in a second terminal, with
-the broker login from the server's `.env`:
+Home Assistant's broker login from the server's `.env`, which may read both Zigbee2MQTT's topics
+and the discovery messages the recorder takes (Zigbee2MQTT's own login is for Zigbee2MQTT alone,
+[The broker's logins](operations.md#the-brokers-logins)):
 
 ```sh
 export CAVE_MQTT_USER=cave CAVE_MQTT_PASSWORD='<from /opt/cave/.env>'
@@ -1110,8 +1124,9 @@ repository or an issue.
 - [ ] **A few telegrams recorded on the server and compared with the displays.** Record what
   wmbusmeters publishes for 20 minutes, two or three telegrams of each allocator, into a file in
   your home directory on the server, readable by you only and outside the state directory, so
-  that no backup takes it along (the login comes from the service's own options file, never from
-  the command line):
+  that no backup takes it along (the login is wmbusmeters' own, `wmbusmeters`, which may read
+  `cave/radio/#` and nothing else; it comes from the service's own options file, never from the
+  command line):
 
   ```sh
   cd /opt/cave

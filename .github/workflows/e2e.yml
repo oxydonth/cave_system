@@ -8,14 +8,19 @@ name: End-to-end
 # home: one part after the other; the first that fails ends the job.
 # - The stack check (.github/actions/stack): the runtime stack from a clean checkout, `./cave
 #   check`, the broker's credentials, Home Assistant's log, `./cave apply` in the pinned image.
-# - The simulator check (.github/actions/sim): the simulator image against a real broker.
+# - The simulator check (.github/actions/sim): the simulator image against a real broker, with its
+#   own login under the access control list.
+# - The broker's access control list (tests/e2e/test_broker_acl.py): each login reads and writes
+#   what its client uses, wildcard subscriptions included, and nothing of another client's or
+#   outside them all, against the pinned Mosquitto image (work package 62).
 # - Back to a clean checkout: the stack check's state is removed, and the checkout must then be as
 #   clean as a fresh one, so that the first-run setup below starts from nothing.
 # - First-run setup on the home's stack (concept section 8, end-to-end level): `./cave init`,
 #   `./cave up`, then tests/e2e/test_first_run.py runs `./cave bootstrap`, checks the result
 #   through Home Assistant's API with the stored script token, runs it again and proves that
 #   nothing changed, also after a deleted token file, a revoked token, a changed owner password and
-#   a restart.
+#   a restart. The broker's log then shows each client under its own login
+#   (tests/e2e/check-broker-logins.sh), as it does after each part of the demo.
 #
 # demo 1/3, demo 2/3 and demo 3/3: each on a fresh runner, `./cave demo` (the stack with simulated
 # devices, a Compose project and state of its own), then one part of tests/e2e/test_scenarios.py
@@ -108,6 +113,13 @@ jobs:
       - name: The simulator against a real broker
         uses: ./.github/actions/sim
 
+      - name: The broker's access control list, login by login, against the pinned image
+        env:
+          CAVE_E2E: broker
+        # tests/e2e/test_broker_acl.py starts the broker of compose.yaml with mosquitto/ on its
+        # own (the image the stack check pulled), and removes it again.
+        run: uv run --locked pytest tests/e2e/test_broker_acl.py -v -p no:cacheprovider
+
       - name: Back to a clean checkout
         # The stack check leaves the stopped stack's state; files Home Assistant wrote belong to
         # root. Without that state the checkout is a fresh one plus ignored caches (.venv,
@@ -152,6 +164,9 @@ jobs:
 
       - name: Home Assistant logged no unexpected errors (home)
         run: tests/e2e/check-ha-log.sh
+
+      - name: Each client logged in to the broker under its own login (home)
+        run: tests/e2e/check-broker-logins.sh -- cave healthcheck
 
       # --- when something failed
       - name: Logs, when something failed
@@ -280,7 +295,10 @@ jobs:
         env:
           # Placeholders: `config` only resolves them.
           CAVE_DATA: /tmp/cave-validation
-          CAVE_MQTT_PASSWORD: validation-only
+          CAVE_MQTT_Z2M_PASSWORD: validation-only
+          CAVE_MQTT_WMBUS_PASSWORD: validation-only
+          CAVE_MQTT_HEALTH_PASSWORD: validation-only
+          CAVE_MQTT_SIM_PASSWORD: validation-only
           CAVE_Z2M_FRONTEND_TOKEN: validation-only
           CAVE_FRITZ_PASSWORD: validation-only
         # What `./cave demo` would pull and its build of the simulator would fetch, retried
@@ -376,6 +394,11 @@ jobs:
         run: |
           tests/e2e/check-ha-log.sh -p cave-demo -f compose.yaml -f compose.sim.yaml \
             --env-file "${DEMO_DATA}/demo.env"
+
+      - name: Each client logged in to the broker under its own login (demo)
+        run: |
+          tests/e2e/check-broker-logins.sh -p cave-demo -f compose.yaml -f compose.sim.yaml \
+            --env-file "${DEMO_DATA}/demo.env" -- cave healthcheck sim=simulator wmbusmeters=wmbusmeters
 
       # --- when something failed
       - name: Logs, when something failed

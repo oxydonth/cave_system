@@ -1,0 +1,70 @@
+# The broker's access control list (concept sections 4.1 and 10, work package 62): per login,
+# what it may read and what it may write, and nothing else. Tracked and mounted read-only with
+# mosquitto.conf, which names it; entrypoint.sh hands the broker a copy of its own at every start.
+#
+# Mosquitto 2.0 checks a message against the list when it is published (write) and when it is
+# delivered to a subscriber (read); a subscription itself is always accepted, so a subscription
+# to `#` receives only what its login may read. A publish that the list refuses is dropped
+# without an error under MQTT 3.1.1, and a rule written too narrow drops a device's states just
+# as quietly: every rule here is taken from what the client really sends and subscribes to, at
+# the versions compose.yaml pins (tests/e2e/test_broker_acl.py holds each login to it). There is
+# no `pattern` line and no rule before the first `user` line (those would apply to anonymous
+# clients, which mosquitto.conf refuses anyway), so no rule applies beyond its own login; a login
+# without a block may neither read nor write anything.
+#
+# A new client gets a login of its own (ops/cave_ops/logins.py) and a block here
+# (docs/operations.md, "The broker's logins").
+
+# Home Assistant's MQTT integration: the login CAVE_MQTT_USER, which is `cave` (concept section
+# 4.2), stored by `cave bootstrap`. It is the hub: it reads what every device publishes and sends
+# their commands.
+user cave
+# MQTT discovery under the prefix `homeassistant`: it reads the retained config messages
+# (homeassistant/<component>/[<node>/]<object>/config and homeassistant/device/...), writes its
+# birth and last will on homeassistant/status, and an empty retained config message when an
+# entity is removed.
+topic readwrite homeassistant/#
+# Zigbee2MQTT's base topic: each device's state and availability and the bridge's state, info and
+# responses are read; commands are written to <device>/set[/<attribute>], <device>/get and
+# bridge/request/<command> (the buttons and selects Zigbee2MQTT discovers for its bridge). A
+# device's friendly name may contain slashes, so the commands cannot be told from the states by
+# their depth.
+topic readwrite zigbee2mqtt/#
+# The allocators by radio, which cave_costs subscribes to: cave/radio/telegram/<serial> and the
+# retained cave/radio/problem/<serial> (concept section 15.9). Written by wmbusmeters alone.
+topic read cave/radio/#
+# The demo's and the pipeline's simulated outdoor sensor (sim/cave_sim/outdoor.py): its state and
+# availability. Nothing publishes there in a home.
+topic read cave_sim/#
+
+# Zigbee2MQTT (profile zigbee), at version 2.14.3: it subscribes to its base topic `zigbee2mqtt/#`
+# (commands, bridge/request/#) and publishes everything under it (states, availability,
+# bridge/state as its last will, bridge/info, bridge/response/#); it publishes its discovery
+# messages under `homeassistant`, reads homeassistant/status (Home Assistant's birth, after which
+# it publishes every state again), and at its start reads the retained discovery messages under
+# `homeassistant/#` to clear those of devices it no longer has with an empty retained message
+# (lib/extension/homeassistant.ts).
+user zigbee2mqtt
+topic readwrite zigbee2mqtt/#
+topic readwrite homeassistant/#
+
+# wmbusmeters (profile radio): its mosquitto_pub writes cave/radio/telegram/<serial> and
+# cave/radio/problem/<serial> (ops/cave_ops/radio.py, wmbusmeters/entrypoint.sh); the owner
+# watches the same topics with mosquitto_sub inside its container, with its login
+# (docs/costs.md, docs/hardware-acceptance.md).
+user wmbusmeters
+topic readwrite cave/radio/#
+
+# The broker's own health check (compose.yaml): one message read, the broker's version.
+user healthcheck
+topic read $SYS/broker/version
+
+# The simulator, in the demo and the pipeline only (its login is never in a home's password file):
+# the stand-in for Zigbee2MQTT reads and writes the base topic as Zigbee2MQTT does, writes its
+# discovery messages (and clears its own with empty ones), and reads Home Assistant's birth; the
+# outdoor sensor writes its discovery message and cave_sim/outdoor/<name>/{temperature,availability}.
+user simulator
+topic readwrite zigbee2mqtt/#
+topic write homeassistant/#
+topic read homeassistant/status
+topic write cave_sim/#

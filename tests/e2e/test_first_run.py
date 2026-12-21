@@ -151,7 +151,9 @@ def test_mqtt_is_connected_with_the_login_from_env(
     api = stack.api()
     (entry,) = api.request("GET", "/api/config/config_entries/entry?domain=mqtt")
     assert entry["state"] == "loaded"
-    # Home Assistant publishes through the broker; a client with the .env login receives it.
+    # Home Assistant publishes through the broker; a client with the .env login receives it. The
+    # topic is one of Home Assistant's own under the broker's access control list (mosquitto/acl),
+    # and none its discovery subscribes to.
     env = stack.env
     listener = subprocess.Popen(
         [
@@ -168,7 +170,7 @@ def test_mqtt_is_connected_with_the_login_from_env(
             "-P",
             env["CAVE_MQTT_PASSWORD"],
             "-t",
-            "cave/e2e/bootstrap",
+            "homeassistant/cave_e2e/bootstrap",
             "-C",
             "1",
             "-W",
@@ -181,7 +183,9 @@ def test_mqtt_is_connected_with_the_login_from_env(
     try:
 
         def received() -> bool:
-            api.call_service("mqtt", "publish", {"topic": "cave/e2e/bootstrap", "payload": "hi"})
+            api.call_service(
+                "mqtt", "publish", {"topic": "homeassistant/cave_e2e/bootstrap", "payload": "hi"}
+            )
             return listener.poll() is not None
 
         wait_until(received, "Home Assistant's MQTT message to reach a subscriber", 60)

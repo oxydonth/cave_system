@@ -8,9 +8,11 @@ description: >-
 #
 # Every step of a composite action must name its shell. `bash -e {0}` is what a workflow's run
 # step uses by default (without pipefail), so the steps behave as they did in a job of their own.
-# The credentials stay in a file under RUNNER_TEMP rather than in the job's environment: later
+# The credentials stay in files under RUNNER_TEMP rather than in the job's environment: later
 # parts of the same job start the stack, and Compose would take a variable from the environment
-# over the stack's own .env.
+# over the stack's own .env. The broker is the stack's: the image, mosquitto.conf, the access
+# control list and the entry point of compose.yaml, so that the simulator is shown to work with
+# its own login under the list (work package 62).
 
 runs:
   using: composite
@@ -20,7 +22,10 @@ runs:
       env:
         # Placeholders: `config` only resolves them.
         CAVE_DATA: /tmp/cave-validation
-        CAVE_MQTT_PASSWORD: validation-only
+        CAVE_MQTT_Z2M_PASSWORD: validation-only
+        CAVE_MQTT_WMBUS_PASSWORD: validation-only
+        CAVE_MQTT_HEALTH_PASSWORD: validation-only
+        CAVE_MQTT_SIM_PASSWORD: validation-only
         CAVE_Z2M_FRONTEND_TOKEN: validation-only
         CAVE_FRITZ_PASSWORD: validation-only
       run: |
@@ -32,6 +37,8 @@ runs:
         COMPOSE_PROFILES="" docker compose -f compose.yaml -f compose.sim.yaml config --services |
           grep -qx wmbusmeters
         jq -e '.services.sim.depends_on.mosquitto.condition == "service_healthy"' <<< "${merged}" > /dev/null
+        # The simulator logs in with its own login, never Home Assistant's (work package 62).
+        jq -e '.services.sim.environment.CAVE_MQTT_USER == "simulator"' <<< "${merged}" > /dev/null
         ports='["127.0.0.1:6444/tcp", "127.0.0.1:6445/udp",
           "127.0.0.1:8480/tcp", "127.0.0.1:8481/tcp", "127.0.0.1:8482/tcp",
           "127.0.0.1:8483/tcp", "127.0.0.1:8484/tcp"]'
@@ -57,47 +64,62 @@ runs:
       shell: bash -e {0}
       run: docker build -f sim/Dockerfile -t cave-sim:ci .
 
+    # Two logins, as in the demo (work package 62): the simulator's own, and Home Assistant's,
+    # with which the smoke test reads discovery and sends commands as Home Assistant does.
     - name: Generate throw-away credentials
       shell: bash -e {0}
       run: |
         mqtt_password="$(openssl rand -hex 16)"
+        sim_password="$(openssl rand -hex 16)"
         fritz_password="$(openssl rand -hex 16)"
         echo "::add-mask::${mqtt_password}"
+        echo "::add-mask::${sim_password}"
         echo "::add-mask::${fritz_password}"
         (
           umask 077
-          {
-            echo "CAVE_MQTT_USER=cave"
-            echo "CAVE_MQTT_PASSWORD=${mqtt_password}"
-            echo "CAVE_FRITZ_USER=cave"
-            echo "CAVE_FRITZ_PASSWORD=${fritz_password}"
-          } > "${RUNNER_TEMP}/sim.env"
+          for login in cave simulator; do
+            {
+              echo "CAVE_MQTT_USER=${login}"
+              if [ "${login}" = cave ]; then
+                echo "CAVE_MQTT_PASSWORD=${mqtt_password}"
+              else
+                echo "CAVE_MQTT_PASSWORD=${sim_password}"
+              fi
+              echo "CAVE_FRITZ_USER=cave"
+              echo "CAVE_FRITZ_PASSWORD=${fritz_password}"
+            } > "${RUNNER_TEMP}/sim-${login}.env"
+          done
         )
 
-    - name: Start Mosquitto with a password
+    - name: Start Mosquitto with the stack's configuration and access control list
       shell: bash -e {0}
       run: |
-        set -a
-        # shellcheck disable=SC1091
-        . "${RUNNER_TEMP}/sim.env"
-        set +a
         mosquitto_image="$(cat "${RUNNER_TEMP}/sim-mosquitto-image")"
-        mkdir -p "${RUNNER_TEMP}/mosquitto"
-        printf 'listener 1883\nallow_anonymous false\npassword_file /mosquitto/config/passwd\n' \
-          > "${RUNNER_TEMP}/mosquitto/mosquitto.conf"
-        docker run --rm -v "${RUNNER_TEMP}/mosquitto:/mosquitto/config" "${mosquitto_image}" \
-          mosquitto_passwd -b -c /mosquitto/config/passwd "${CAVE_MQTT_USER}" "${CAVE_MQTT_PASSWORD}"
-        # The broker runs as the image's user mosquitto (1883) and must read its password file.
-        sudo chown -R 1883:1883 "${RUNNER_TEMP}/mosquitto"
+        entrypoint=/mosquitto/config/entrypoint.sh
+        mkdir -p "${RUNNER_TEMP}/mosquitto-data"
+        for login in cave simulator; do
+          password=$(sed -n 's/^CAVE_MQTT_PASSWORD=//p' "${RUNNER_TEMP}/sim-${login}.env")
+          create=$([ "${login}" = cave ] && echo -c || true)
+          # shellcheck disable=SC2086 # create is -c or nothing
+          docker run --rm -v "${RUNNER_TEMP}/mosquitto-data:/mosquitto/data" "${mosquitto_image}" \
+            mosquitto_passwd -b ${create} /mosquitto/data/passwd "${login}" "${password}"
+        done
+        # The broker runs as the image's user mosquitto (1883) and must read its password file,
+        # which nobody else may read (Mosquitto 2.0 warns otherwise).
+        sudo chmod 600 "${RUNNER_TEMP}/mosquitto-data/passwd"
+        sudo chown -R 1883:1883 "${RUNNER_TEMP}/mosquitto-data"
         docker network create cave-sim-ci
+        # mosquitto.conf, the access control list and the entry point of the checkout, as
+        # compose.yaml mounts and starts them.
         docker run -d --name mosquitto --network cave-sim-ci \
-          -v "${RUNNER_TEMP}/mosquitto:/mosquitto/config" "${mosquitto_image}"
+          -v "${PWD}/mosquitto:/mosquitto/config:ro" -v "${RUNNER_TEMP}/mosquitto-data:/mosquitto/data" \
+          --entrypoint /bin/sh "${mosquitto_image}" "${entrypoint}"
 
     - name: Start the simulator and wait until it is healthy
       shell: bash -e {0}
       run: |
         docker run -d --name sim --network cave-sim-ci \
-          -e CAVE_SIM_MQTT_HOST=mosquitto --env-file "${RUNNER_TEMP}/sim.env" \
+          -e CAVE_SIM_MQTT_HOST=mosquitto --env-file "${RUNNER_TEMP}/sim-simulator.env" \
           -p 127.0.0.1:8480:8480 -p 127.0.0.1:8481:8481 -p 127.0.0.1:8482:8482 \
           -p 127.0.0.1:8483:8483 -p 127.0.0.1:8484:8484 \
           -p 127.0.0.1:6444:6444 -p 127.0.0.1:6445:6445/udp \
@@ -116,8 +138,26 @@ runs:
       run: |
         docker run --rm --network cave-sim-ci \
           -e CAVE_SIM_MQTT_HOST=mosquitto -e CAVE_SIM_SMOKE_HTTP_HOST=sim \
-          --env-file "${RUNNER_TEMP}/sim.env" \
+          --env-file "${RUNNER_TEMP}/sim-cave.env" \
           cave-sim:ci python -m cave_sim.smoke
+
+    - name: The simulator logged in as simulator, the smoke test as Home Assistant
+      shell: bash -e {0}
+      # From the broker's log (tests/e2e/check-broker-logins.sh reads it the same way for the
+      # stacks): every connection from the simulator's address is the simulator's login, and the
+      # broker saw exactly the two logins.
+      run: |
+        address=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' sim)
+        connection="New client connected from (.+):[0-9]+ as [^ ]+ \(p[0-9]+, c[0-9]+, k[0-9]+, u'([^']*)'\)"
+        docker logs mosquitto 2>&1 | sed -nE "s/.*${connection}\.$/\1 \2/p" > "${RUNNER_TEMP}/sim-connections"
+        cat "${RUNNER_TEMP}/sim-connections"
+        logins() { awk -v a="$1" '$1 == a || a == "" { print $2 }' "${RUNNER_TEMP}/sim-connections" | sort -u | xargs; }
+        test "$(logins "${address}")" = simulator
+        test "$(logins "")" = "cave simulator"
+        if docker logs mosquitto 2>&1 | grep -E '(Warning|Error):'; then
+          echo "::error::Mosquitto logged warnings or errors"
+          exit 1
+        fi
 
     - name: The published ports answer on the loopback address
       shell: bash -e {0}
@@ -142,3 +182,4 @@ runs:
         docker logs mosquitto || true
         docker rm --force sim mosquitto || true
         docker network rm cave-sim-ci || true
+        sudo rm -rf "${RUNNER_TEMP}/mosquitto-data"

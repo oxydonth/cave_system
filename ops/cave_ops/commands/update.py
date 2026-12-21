@@ -307,17 +307,31 @@ def ensure_broker_logins(ctx: Context) -> None:
     client (``logins``), whatever this run goes on to do. This is the first code of a release
     that has the logins to run on a server: the update that installed it ran the code before.
 
+    It holds the lock of concept section 4.5 while it does, as ``update`` itself does, so that no
+    other command (an update, a restore, ``apply``) runs beside it and two runs never generate a
+    password each. It waits for the lock as long as a command of the update's own does (lock.py);
+    while another command holds it, nothing is done and the next run does it. Released before the
+    run goes on: the release check holds the lock under a name of its own, and a request run
+    takes it only when it installs.
+
     Root alone can write the password file once the broker's container owns it. A failure is a
-    warning and never stops the update: no client uses the new logins yet. Two runs at once may
-    each generate a password; the later ``.env`` wins and the next run corrects the file.
+    warning and never stops the update.
     """
     if not runs_as_root():
+        return
+    lock = ctx.lock("update")
+    try:
+        lock.acquire()
+    except LockBusy as busy:
+        ctx.say(f"The broker's logins were not checked: {busy}. The next run of update does it.")
         return
     try:
         changes = logins.ensure(ctx.paths, ctx.env)
     except (CaveError, OSError) as error:
         ctx.warn(f"The broker's logins were not completed: {error}")
         return
+    finally:
+        lock.release()
     for change in changes:
         ctx.say(f"Broker logins: {change}.")
 

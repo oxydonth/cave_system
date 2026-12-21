@@ -11,7 +11,8 @@
 # "mosquitto". Midea discovery replies to the sender: Docker's published UDP port carries the
 # reply back, so that it comes from 127.0.0.1 as the integration expects (the pipeline's e2e job
 # proves it). The variables come from .env (concept section
-# 4.2): the broker login, and the FRITZ! login the fake box accepts, which bootstrap uses too.
+# 4.2), the demo's demo.env: the simulator's broker login, and the FRITZ! login the fake box
+# accepts, which bootstrap uses too.
 # The simulator's own variables are documented in sim/README.md.
 services:
   sim:
@@ -23,8 +24,10 @@ services:
     environment:
       TZ: ${TZ:-Europe/Berlin}
       CAVE_SIM_MQTT_HOST: mosquitto
-      CAVE_MQTT_USER: ${CAVE_MQTT_USER:-cave}
-      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_PASSWORD:?run ./cave init first}
+      # Its own broker login, `simulator`, which exists in the demo's and the pipeline's password
+      # file only and may use the topics of the devices it simulates (mosquitto/acl).
+      CAVE_MQTT_USER: simulator
+      CAVE_MQTT_PASSWORD: ${CAVE_MQTT_SIM_PASSWORD:?run ./cave demo, which makes it}
       CAVE_FRITZ_USER: ${CAVE_FRITZ_USER:-cave}
       CAVE_FRITZ_PASSWORD: ${CAVE_FRITZ_PASSWORD:?the simulated FRITZ!Box needs CAVE_FRITZ_PASSWORD}
     ports:

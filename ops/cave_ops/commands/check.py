@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 
-from .. import radio
+from .. import logins, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -44,6 +44,12 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     else:
         failed = True
         ctx.warn(compose.output.strip())
+
+    # Home Assistant's broker login is the one the access control list names (mosquitto/acl).
+    problem = logins.home_assistant_user_problem(ctx.env)
+    if problem is not None:
+        failed = True
+        ctx.warn(problem)
 
     # Only where the radio is used: a home without it sees nothing of this.
     if any(ctx.env.get(name) for name in ("CAVE_WMBUS_RECEIVER", radio.PPM_VARIABLE)):

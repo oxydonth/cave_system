@@ -361,7 +361,9 @@ ways to find the value:
   with its temperature, so a value within a few ppm of it is as good.
 - **Try values** while watching for telegrams. Set `CAVE_WMBUS_PPM`, start the service with
   `sudo -u cave ./cave up`, and wait for the first telegram of one of your allocators, at most
-  15 minutes (they send every 7.5 minutes); only its topic is printed, with the serial number:
+  15 minutes (they send every 7.5 minutes); only its topic is printed, with the serial number.
+  It logs in with wmbusmeters' own broker login, from the service's options file, which may read
+  `cave/radio/#` and nothing else ([The broker's logins](operations.md#the-brokers-logins)):
 
   ```sh
   cd /opt/cave
