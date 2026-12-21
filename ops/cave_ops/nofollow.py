@@ -197,17 +197,48 @@ def _create(directory: int, prefix: str, suffix: str) -> tuple[int, str]:
     raise FileExistsError(errno.EEXIST, "no unused name for a new file", prefix)
 
 
-def replace(path: Path, top: Path, content: bytes, mode: int, prefix: str) -> None:
+def replace(
+    path: Path,
+    top: Path,
+    content: bytes,
+    mode: int,
+    prefix: str,
+    *,
+    keep_owner: bool = False,
+    regular_only: bool = False,
+    make: bool = True,
+) -> None:
     """Replace ``path`` below ``top`` with ``content`` and ``mode`` in one step: a new file in the
-    same directory (made when missing), renamed over it. A link at ``path`` is replaced, never
-    followed."""
-    directory = open_directory(path.parent, top, make=True)
+    same directory (made when missing and ``make``), renamed over it. A link at ``path`` is
+    replaced, never followed, unless ``regular_only``, which refuses a ``path`` that exists and is
+    not a regular file (``NotRegularFile``).
+
+    ``keep_owner``, as root: the new file gets the owner of the one it replaces, or of its
+    directory when there is none, both taken without following a link and set on the open file.
+    """
+    directory = open_directory(path.parent, top, make=make)
     try:
+        owner: tuple[int, int] | None = None
+        info: os.stat_result | None = None
+        if regular_only or keep_owner:
+            try:
+                info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                info = None
+            if regular_only and info is not None and not stat.S_ISREG(info.st_mode):
+                raise NotRegularFile(f"{path} is not a regular file: not replaced")
+        if keep_owner and os.geteuid() == 0:
+            known = info if info is not None else os.fstat(directory)
+            owner = (known.st_uid, known.st_gid)
         fd, name = _create(directory, prefix, ".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
-                handle.write(content)
                 os.fchmod(handle.fileno(), mode)
+                if owner is not None:
+                    os.fchown(handle.fileno(), *owner)
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(name, path.name, src_dir_fd=directory, dst_dir_fd=directory)
         except BaseException:
             with suppress(FileNotFoundError):

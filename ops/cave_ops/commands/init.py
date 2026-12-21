@@ -15,6 +15,7 @@ import stat
 from pathlib import Path
 
 from .. import logins as logins_module
+from .. import nofollow
 from ..context import Context
 from ..envfile import (
     HEADER,
@@ -22,6 +23,7 @@ from ..envfile import (
     fresh_values,
     load_env,
     missing_names,
+    parse_env,
     render,
     write_private,
 )
@@ -96,7 +98,9 @@ def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> P
     """
     env_file = ctx.paths.env_file
     default_data = requested_data or default_data_dir(ctx.paths.root, os.environ)
-    if not env_file.exists():
+    root = ctx.paths.root
+    env_text = logins_module.read_text(env_file, root)  # never through a link
+    if env_text is None:
         # Check that the state directory can be made before .env names it: a failed init must
         # not leave a .env that points at a directory that cannot exist.
         _make_dir(report, default_data)
@@ -106,7 +110,7 @@ def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> P
         ctx.env.update(values)
         return Paths(root=ctx.paths.root, data=Path(values["CAVE_DATA"]))
 
-    existing = load_env(env_file)
+    existing = parse_env(env_text)
     named = existing.get("CAVE_DATA")
     if requested_data is not None and named and Path(named).expanduser() != requested_data:
         raise CaveError(
@@ -116,14 +120,16 @@ def _ensure_env(ctx: Context, report: _Report, requested_data: Path | None) -> P
     needed = missing_names(existing)
     if needed:
         added = fresh_values(default_data, names=needed)
-        logins_module.replace_file(
-            env_file, apply_updates(env_file.read_text(encoding="utf-8"), added), 0o600
-        )
+        logins_module.replace_file(env_file, root, apply_updates(env_text, added), 0o600)
         report.updated(env_file, "set " + ", ".join(needed))
         existing.update(added)
-    if stat.S_IMODE(env_file.stat().st_mode) != 0o600:
-        env_file.chmod(0o600)
-        report.updated(env_file, "mode set to 0600, it holds secrets")
+    fd = nofollow.open_file(env_file, root)
+    try:
+        if stat.S_IMODE(os.fstat(fd).st_mode) != 0o600:
+            os.fchmod(fd, 0o600)
+            report.updated(env_file, "mode set to 0600, it holds secrets")
+    finally:
+        os.close(fd)
     ctx.env.update(existing)
     return Paths(root=ctx.paths.root, data=Path(existing["CAVE_DATA"]).expanduser())
 

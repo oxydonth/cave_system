@@ -265,10 +265,31 @@ def test_a_new_file_is_made_exclusively_and_set_up_on_its_descriptor(tmp_path, m
         os, "fchmod", lambda fd, mode: (fchmods.append(mode), real_fchmod(fd, mode))[1]
     )
 
-    logins.replace_file(target, "text\n", 0o600, keep_owner=True)
+    logins.replace_file(target, tmp_path, "text\n", 0o600, keep_owner=True)
 
     assert target.read_text() == "text\n"
-    assert opened
-    assert all(f & os.O_EXCL and f & os.O_NOFOLLOW and f & os.O_CREAT for f in opened)
+    created = [f for f in opened if f & os.O_CREAT]
+    assert created
+    assert all(f & os.O_EXCL and f & os.O_NOFOLLOW and f & os.O_CREAT for f in created)
     assert fchmods == [0o600]
     assert by_name == []  # nothing was set up by the temporary file's name
+
+
+@pytest.mark.parametrize("directory", ["mosquitto", ".cave"])
+def test_a_link_in_place_of_a_directory_on_the_way_is_refused_and_nothing_is_made_behind_it(
+    tmp_path, directory
+):
+    paths = an_installed_server_before_the_logins(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    link = paths.data / directory
+    for entry in link.iterdir():
+        entry.unlink()
+    link.rmdir()
+    link.symlink_to(elsewhere)
+
+    with pytest.raises(CaveError, match="symbolic link"):
+        logins.ensure(paths, {})
+
+    assert list(elsewhere.iterdir()) == []
+    assert link.is_symlink()
