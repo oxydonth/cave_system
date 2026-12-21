@@ -87,8 +87,12 @@ BUILT_IN_STYLES = {
     "transform",
     "background-color",
     "color",
-    "padding",
     "border-radius",
+    "font-size",
+    "line-height",
+    "white-space",
+    "clip-path",
+    "--mdc-icon-size",
 }
 BUILT_IN_FEATURES = {
     "climate-hvac-modes",
@@ -260,6 +264,17 @@ def test_every_optional_key_reaches_the_dashboard() -> None:
         "person.anna",
         "zone.home",
     ]
+    for badge in who["badges"][2:]:
+        # The entity's name in place of its state; the icon coloured by the state, so by the
+        # frontend's rule for a device tracker or person: coloured unless `not_home`.
+        assert "name" not in badge
+        assert badge["show_icon"] is True
+        assert badge["state_content"] == "name"
+        assert badge["color"] == "state"
+    occupied = who["badges"][0]
+    assert occupied["entity"] == "binary_sensor.cave_home_occupied"
+    assert "state_content" not in occupied
+    assert "color" not in occupied
     living, bathroom, _ = (section["cards"] for section in room_sections(dashboard))
     assert living[2]["entities"] == [
         {"entity": "sensor.cave_living_room_reason", "name": OWN_NAME},

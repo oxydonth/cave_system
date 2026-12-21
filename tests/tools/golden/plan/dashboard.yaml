@@ -275,8 +275,11 @@ views:
           transform: translate(-50%, -100%)
           background-color: var(--card-background-color)
           color: var(--primary-text-color)
-          padding: 2px 6px
           border-radius: 8px
+          font-size: clamp(9px, 2.6vw, 16px)
+          line-height: '1.2'
+          white-space: nowrap
+          clip-path: inset(3px 4px round 6px)
       - type: state-label
         entity: climate.cave_kitchen
         attribute: temperature
@@ -294,8 +297,11 @@ views:
           transform: translate(-50%, 0%)
           background-color: var(--card-background-color)
           color: var(--primary-text-color)
-          padding: 2px 6px
           border-radius: 8px
+          font-size: clamp(8px, 2.2vw, 13px)
+          line-height: '1.2'
+          white-space: nowrap
+          clip-path: inset(3px 4px round 6px)
       - type: state-label
         entity: climate.cave_study
         attribute: current_temperature
@@ -313,8 +319,11 @@ views:
           transform: translate(-50%, -100%)
           background-color: var(--card-background-color)
           color: var(--primary-text-color)
-          padding: 2px 6px
           border-radius: 8px
+          font-size: clamp(9px, 2.6vw, 16px)
+          line-height: '1.2'
+          white-space: nowrap
+          clip-path: inset(3px 4px round 6px)
       - type: state-label
         entity: climate.cave_study
         attribute: temperature
@@ -332,8 +341,11 @@ views:
           transform: translate(-50%, 0%)
           background-color: var(--card-background-color)
           color: var(--primary-text-color)
-          padding: 2px 6px
           border-radius: 8px
+          font-size: clamp(8px, 2.2vw, 13px)
+          line-height: '1.2'
+          white-space: nowrap
+          clip-path: inset(3px 4px round 6px)
       - type: state-label
         entity: sensor.pantry_temperature
         prefix: 'Pantry '
@@ -345,8 +357,11 @@ views:
           top: 80%
           background-color: var(--card-background-color)
           color: var(--primary-text-color)
-          padding: 2px 6px
           border-radius: 8px
+          font-size: clamp(9px, 2.6vw, 16px)
+          line-height: '1.2'
+          white-space: nowrap
+          clip-path: inset(3px 4px round 6px)
       - type: state-icon
         entity: switch.desk_lamp
         icon: mdi:lamp
@@ -362,6 +377,7 @@ views:
           top: 60%
           background-color: var(--card-background-color)
           border-radius: 50%
+          --mdc-icon-size: clamp(18px, 4vw, 30px)
       grid_options:
         columns: full
 - title: More

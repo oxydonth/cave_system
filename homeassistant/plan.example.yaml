@@ -14,6 +14,8 @@ picture: floor-plan.png
 # A label per room (its temperature and target) at its point: x from the left edge and y from the
 # top edge, each in percent of the picture's width and height (0 to 100). A room of `rooms` or
 # `watched_rooms` in heating.yaml, each once; a room left out is not on the plan.
+# A label is centred on its point and may run past the picture's edge: keep x between about 15 and
+# 85 and y between about 8 and 92 for a room with a long name.
 rooms:
   - id: living_room
     x: 30
