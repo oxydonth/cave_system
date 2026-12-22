@@ -20,7 +20,7 @@ home's stack use the same ports and cannot run at the same time.
    (section 13.5), the cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5)
    the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4) and the laundry's
    ``sim/demo/laundry.yaml`` (section 17.4) and the floor plan's ``sim/demo/plan.yaml`` against
-   the heating and the lamps, with its invented picture copied to the demo's ``/config/www``
+   the heating, the lamps and the laundry
    (work package 68), and generates the heating dashboard, with its costs view, the door's card,
    the cooling card, the lamps' tiles, the laundry's card and the plan view, and rule
    B3's automations from them with ``tools/render_dashboard.py``, as ``apply`` does for the home;
@@ -62,7 +62,13 @@ from ..envfile import (
 from ..errors import CaveError
 from ..heating import validate_and_store
 from ..paths import Paths
-from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
+from ..state import (
+    HA_FILES,
+    MOUNT_DIRS,
+    PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_WALL,
+    home_assistant_directories,
+)
 from ._update_button import create_directories
 from .bootstrap import set_up_home_assistant, settings_from_env
 
@@ -79,10 +85,6 @@ COOLING = integrations.COOLING.demo_source
 LAMPS = integrations.LAMPS.demo_source
 LAUNDRY = integrations.LAUNDRY.demo_source
 PLAN = integrations.PLAN.demo_source
-# The invented picture of the demo's floor plan, served by Home Assistant from /config/www as
-# /local/cave-demo-plan.svg (sim/demo/plan.yaml names it).
-PLAN_PICTURE = Path("sim") / "demo" / "plan.svg"
-PLAN_PICTURE_NAME = "cave-demo-plan.svg"
 ENV_FILE = "demo.env"
 FRITZ_URL = "http://127.0.0.1:8480"  # the fake FRITZ!Box (concept section 4.1)
 FRITZ_USER = "cave"
@@ -239,6 +241,7 @@ def prepare_state(ctx: Context) -> None:
         )
     _write_if_missing(paths.ha_config / "configuration.yaml", "")  # single-file mount point
     _write_if_missing(paths.dashboard, PLACEHOLDER_DASHBOARD)
+    _write_if_missing(paths.wall_dashboard, PLACEHOLDER_WALL)
     # The broker's container takes the directory over at its first start. A demo started before
     # the per-client logins has a password file that only the container can replace.
     try:
@@ -260,12 +263,6 @@ def prepare_state(ctx: Context) -> None:
             not target.is_file() or target.read_bytes() != source.read_bytes()
         ):
             target.write_bytes(source.read_bytes())
-    if (paths.root / PLAN_PICTURE).is_file():
-        picture = paths.ha_config / "www" / PLAN_PICTURE_NAME
-        picture.parent.mkdir(parents=True, exist_ok=True)
-        drawn = (paths.root / PLAN_PICTURE).read_bytes()
-        if not picture.is_file() or picture.read_bytes() != drawn:
-            picture.write_bytes(drawn)
 
 
 def home_stack_running(ctx: Context) -> bool:

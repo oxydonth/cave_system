@@ -31,7 +31,13 @@ from ..errors import CaveError
 from ..logins import resolve, write_stamp
 from ..paths import Paths, default_data_dir
 from ..records import note_stopped
-from ..state import HA_FILES, MOUNT_DIRS, PLACEHOLDER_DASHBOARD, home_assistant_directories
+from ..state import (
+    HA_FILES,
+    MOUNT_DIRS,
+    PLACEHOLDER_DASHBOARD,
+    PLACEHOLDER_WALL,
+    home_assistant_directories,
+)
 from . import _update_button as button
 
 HELP = "Create the state directories, secrets and .env (changes nothing when run again)"
@@ -206,6 +212,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     # and init must not depend on the validator, which needs the Home Assistant image.
     _write_new(report, paths.heating_applied, starter)
     _write_new(report, paths.dashboard, PLACEHOLDER_DASHBOARD)
+    _write_new(report, paths.wall_dashboard, PLACEHOLDER_WALL)
 
     if not paths.z2m_config.exists():
         shutil.copyfile(paths.z2m_template, paths.z2m_config)

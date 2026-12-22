@@ -5,7 +5,8 @@ name: Server rehearsal
 # the machine with QEMU and KVM from Debian's official cloud image and does everything inside it
 # over SSH: provisioning, the install, a backup by its unit, updates and a rollback, restores,
 # a reboot, a power cut in the middle of an update, the update in Home Assistant (its Install
-# button, its check and its refusals), the watch with an alert receiver, and an update from the
+# button, its check and its refusals), the watch with an alert receiver, the encrypted copy of the
+# backups outside the home, and an update from the
 # newest release published on GitHub to the commit under test.
 #
 # One step per part (tests/server/NN-*.sh). A failed check is recorded and the part goes on; a
@@ -34,7 +35,7 @@ on:
         description: >-
           The last part to run, for developing the rehearsal part by part (runner, machine,
           provision, install, backup, update, update-broken, restore, reboot, power-cut,
-          update-button, down-up, watch, from-release), or "all"
+          update-button, down-up, watch, offsite, from-release), or "all"
         default: all
   schedule:
     # Mondays, 04:17 UTC.
@@ -185,6 +186,10 @@ jobs:
             main, the weekly run and a run on demand run it
         run: tests/server/12-watch.sh
 
+      - name: "Part offsite: the encrypted copy outside the home, its test, and a restore from it"
+        if: ${{ !cancelled() }}
+        run: tests/server/13-offsite.sh
+
       # Last: it stops the home of the parts before and installs the newest published release
       # beside it, then updates that to the commit under test (work package 62).
       - name: "Part from-release: the newest published release, updated to the commit under test"
@@ -192,7 +197,7 @@ jobs:
         env:
           # The releases on GitHub, read with the job's read-only token.
           GH_TOKEN: ${{ github.token }}
-        run: tests/server/13-from-release.sh
+        run: tests/server/14-from-release.sh
 
       - name: Summary
         if: ${{ always() }}

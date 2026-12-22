@@ -1,31 +1,51 @@
-# The floor plan of the heating dashboard (work package 68; docs/dashboard-and-notifications.md,
+# The floor plan of the heating dashboard (work package 70; docs/dashboard-and-notifications.md,
 # "The plan view"). Optional: without cave/plan.yaml the dashboard has no Plan tab.
 #
-# Copy this file to cave/plan.yaml in the state directory, put your picture into
-# CAVE_DATA/homeassistant/www (Home Assistant serves it at /local/), set the rooms' and lamps'
-# points, then run `./cave apply`: it validates the file against heating.yaml and lamps.yaml with
-# tools/plan.py and only then makes the tab. The rooms and lamps below are examples; use the ids
-# of your own files. Neither the picture nor your positions belong in the repository.
-version: 1
+# Copy this file to cave/plan.yaml in the state directory, draw your rooms in a coordinate system
+# of your own, then run `./cave apply`: it validates the file against heating.yaml, lamps.yaml and
+# laundry.yaml with tools/plan.py and only then makes the tab. The rooms, lamps and machines below
+# are invented; use the ids of your own files. Your geometry does not belong in the repository.
+version: 2
 
-# The picture's name under www: www/floor-plan.png is floor-plan.png.
-picture: floor-plan.png
+floors:
+  - id: ground                      # a-z, 0-9, _ and -; each floor once
+    name: Ground floor              # shown above the floor
+    view_box: [0, 0, 1000, 800]     # x, y, width, height of the drawing
 
-# A label per room (its temperature and target) at its point: x from the left edge and y from the
-# top edge, each in percent of the picture's width and height (0 to 100). A room of `rooms` or
-# `watched_rooms` in heating.yaml, each once; a room left out is not on the plan.
-# A label is centred on its point and may run past the picture's edge: keep x between about 15 and
-# 85 and y between about 8 and 92 for a room with a long name.
-rooms:
-  - id: living_room
-    x: 30
-    y: 40
-  - id: bedroom
-    x: 75
-    y: 35
+    # A room of heating.yaml (`rooms` or `watched_rooms`) by its `id`, or a room without a
+    # thermostat or sensor by a `name`. Its outline is a `rect` [x, y, width, height] or a
+    # `polygon` of at least three points; its name and values stand in `label_box`, which
+    # defaults to the outline's bounding box. A "|" in a name is where it may break.
+    rooms:
+      - id: living_room
+        shape: {rect: [20, 20, 400, 300]}
+        label_box: [20, 20, 400, 160]
+      - id: hall
+        shape: {polygon: [[420, 20], [700, 20], [700, 320], [420, 320], [420, 180]]}
+      - name: Kitchen
+        shape: {rect: [20, 320, 400, 200]}
 
-# A toggle per lamp of lamps.yaml, the same way. Leave the key out in a home without lamps.yaml.
-lamps:
-  - id: reading_lamp
-    x: 20
-    y: 55
+    # Shapes that are not the household's: drawn hatched, no values.
+    outside:
+      - shape: {rect: [700, 20, 280, 300]}
+        label: Neighbour
+
+    # A lamp of lamps.yaml at a point; a tap switches it, holding it shows its details.
+    lamps:
+      - id: reading_lamp
+        at: [210, 260]
+
+    # A machine of laundry.yaml: it shows its state and a tap its details. Nothing switches it.
+    machines:
+      - id: dryer
+        at: [120, 450]
+
+    labels:                         # free texts
+      - at: [60, 560]
+        text: Entrance
+    arrows:                         # a line with an arrowhead at its end
+      - points: [[60, 600], [60, 540]]
+    walls_open:                     # gaps in a wall
+      - [[420, 40], [420, 120]]
+    curtains:                       # a gap with a curtain
+      - [[60, 320], [200, 320]]

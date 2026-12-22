@@ -75,8 +75,9 @@ check "it found nothing to recover" \
   contains '^No interrupted update: nothing to recover\.$' \
   vm 'sudo journalctl -b -u cave-recover.service --no-pager -o cat'
 check "the recovery started after Docker was up (the boot order)" recovery_after_docker
+# Looks for cave's name before the line, not in it: which lines come last depends on what ran before the reboot.
 check "the journal of the boot before is kept (journalctl -b -1)" \
-  contains 'cave' vm 'sudo journalctl -b -1 -t cave --no-pager -o cat | tail -n 3'
+  contains ' cave\[[0-9]+\]: ' vm 'sudo journalctl -b -1 -t cave --no-pager -o short | tail -n 3'
 check "the three timers are back, each with a next run" \
   equals "cave-backup.timer cave-update.timer cave-watch.timer" \
   vm 'for t in cave-backup.timer cave-update.timer cave-watch.timer; do [ -n "$(systemctl show -p NextElapseUSecRealtime --value $t)" ] && echo $t; done | xargs'

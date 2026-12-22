@@ -320,7 +320,7 @@ def provision(tmp_path, repo_root, host):
 
 def _step7(output: str) -> list[str]:
     lines = output.splitlines()
-    start = lines.index("[8/8] Bluetooth, only for Bluetooth room sensors")
+    start = lines.index("[9/9] Bluetooth, only for Bluetooth room sensors")
     end = lines.index("Dry run finished: nothing was changed.")
     return lines[start + 1 : end]
 

@@ -305,7 +305,8 @@ def test_a_backup_does_not_read_through_a_directory_that_became_a_link(home, out
     """The walk listed ``homeassistant/www/file``; ``www`` is a link by the time it is read."""
     (outside / "file").write_text(OUTSIDE)
     www = home.ha_config / "www"
-    www.mkdir()
+    www.mkdir(exist_ok=True)  # `init` makes it, with the cards' mount point in it
+    (www / "cave").rmdir()
     (www / "file").write_text("kept\n")
     (home.ha_config / "plain.txt").write_text("plain\n")
     listed = [home.ha_config / "plain.txt", www / "file"]
