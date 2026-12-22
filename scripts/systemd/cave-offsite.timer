@@ -1,0 +1,14 @@
+# Installed and enabled by scripts/provision-host.sh --offsite. See docs/offsite.md.
+[Unit]
+Description=cave_system: nightly copy of the backup outside the home
+
+[Timer]
+# After the backup (02:30) and the update (03:30), before a reboot for the server's own updates
+# (05:00).
+OnCalendar=*-*-* 04:15
+RandomizedDelaySec=5min
+# A run missed while the server was off is made after the next start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

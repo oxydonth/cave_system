@@ -264,6 +264,7 @@ OVERRIDE = _archives.OVERRIDE
 STEERING = (
     "CAVE_BACKUP_DIR",
     "CAVE_BACKUP_COPY_TO",
+    "CAVE_OFFSITE_TO",
     "CAVE_Z2M_SERIAL_PORT",
     "CAVE_WMBUS_DEVICE",
     "COMPOSE_PROFILES",
@@ -770,27 +771,19 @@ def _undo_override(ctx: Context, series: dict[str, Any]) -> None:
             here.unlink()
 
 
-def _check_applied(ctx: Context) -> tuple[bool, str]:
-    """Run the validators that ``apply`` runs before it stores a copy, and ``update`` against a new
-    release, on the applied copies the restore put in place, with the release checked out now.
-
-    Returns whether one rejected its copy, and the sentence for the restore's message. A
-    rejection's own messages (room, radiator, field) are shown here, on the terminal and in the
-    journal; a validator that could not run at all (Docker, a release without it) is said, and
-    counts as no rejection: the start, and "healthy", tell the rest. A state without the applied
-    heating copy is checked for nothing: "healthy" names that itself."""
+def run_validators(ctx: Context) -> tuple[list[tuple[str, str]], list[str]]:
+    """Every validator of this release on the applied copies in ``ctx.paths``: what was rejected,
+    as ``(applied file, file to edit)``, its messages shown, and what could not be checked at all.
+    ``cave offsite``'s monthly test runs it on a copy of a backup."""
     from .update import could_not_run
 
     paths = ctx.paths
-    if not paths.heating_applied.is_file():
-        return False, ""
     checks: list[tuple[str, str, Any]] = [
         ("heating.yaml", "validator", lambda: validation_result(ctx, paths.heating_applied))
     ]
     for row in integrations.ROWS:
         if row.applied(paths).is_file():
             checks.append((row.name, row.validator, partial(row.validation_result, ctx)))
-    ctx.say("Checking the applied copies with this release's validators ...")
     rejected: list[tuple[str, str]] = []
     unchecked: list[str] = []
     for name, what, check in checks:
@@ -805,6 +798,22 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
         for line in messages:
             ctx.warn(f"  {line}")
         rejected.append((name, integrations.edited_file(what) or what))
+    return rejected, unchecked
+
+
+def _check_applied(ctx: Context) -> tuple[bool, str]:
+    """Run the validators that ``apply`` runs before it stores a copy, and ``update`` against a new
+    release, on the applied copies the restore put in place, with the release checked out now.
+
+    Returns whether one rejected its copy, and the sentence for the restore's message. A
+    rejection's own messages (room, radiator, field) are shown here, on the terminal and in the
+    journal; a validator that could not run at all (Docker, a release without it) is said, and
+    counts as no rejection: the start, and "healthy", tell the rest. A state without the applied
+    heating copy is checked for nothing: "healthy" names that itself."""
+    if not ctx.paths.heating_applied.is_file():
+        return False, ""
+    ctx.say("Checking the applied copies with this release's validators ...")
+    rejected, unchecked = run_validators(ctx)
     text = ""
     if rejected:
         names = ", ".join(f"the applied {name}" for name, _ in rejected)
