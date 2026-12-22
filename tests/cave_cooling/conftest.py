@@ -7,11 +7,16 @@ tests of the pure modules (``test_logic.py``, ``test_schema.py``) do not use Hom
 fixture is enabled only where ``hass`` is used.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 import custom_components.cave_cooling  # noqa: F401  (import-time side effect, see above)
+from custom_components.cave_cooling import binary_sensor
+from custom_components.cave_cooling.language import Said
+from custom_components.cave_cooling.logic import Notify
+from tests.from_tables import watch, watch_problems
 
 
 @pytest.fixture(autouse=True)
@@ -25,3 +30,13 @@ def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
 def hass_config_dir(tmp_path: Path) -> str:
     """A fresh configuration directory per test, so no applied file leaks between tests."""
     return str(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    found: list[str] = []
+    watch(monkeypatch, Notify, ("message",), found, Said)
+    watch_problems(monkeypatch, binary_sensor, found, Said)
+    yield
+    assert not found, found

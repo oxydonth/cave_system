@@ -7,12 +7,17 @@ test, or Home Assistant's loader reports "Integration not found". The pure modul
 both.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 import custom_components.cave_costs  # import-time side effect, see above
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
+from custom_components.cave_costs import binary_sensor
+from custom_components.cave_costs.language import Said
+from custom_components.cave_costs.runtime import CostsRuntime
+from tests.from_tables import watch_problems
 
 
 @pytest.fixture(autouse=True)
@@ -24,3 +29,20 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 def hass_config_dir(tmp_path: Path) -> str:
     """A fresh Home Assistant configuration directory per test."""
     return str(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    found: list[str] = []
+    original = CostsRuntime._say
+
+    def say(runtime: CostsRuntime, sentence: str) -> str:
+        if not isinstance(sentence, Said):
+            found.append(sentence)
+        return original(runtime, sentence)
+
+    monkeypatch.setattr(CostsRuntime, "_say", say)
+    watch_problems(monkeypatch, binary_sensor, found, Said)
+    yield
+    assert not found, found

@@ -90,8 +90,8 @@ TEXTS: Final = {
     "mould_unheated": both(
         "{advice}, and warm it to at least {warmth} by other means: the heating has no "
         "thermostat in it.",
-        "{advice} und anders auf mindestens {warmth} erwärmen: Dort gibt es kein Thermostat "
-        "der Heizung.",
+        "{advice} und den Raum anderweitig auf mindestens {warmth} erwärmen: Dort gibt es kein "
+        "Thermostat der Heizung.",
     ),
     "mould_protecting": both(
         "{advice}; the mould protection heats it to at least {warmth} until the risk is low.",
