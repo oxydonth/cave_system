@@ -34,6 +34,8 @@ UNITS = (
     "cave-power-guard.service",
     "cave-power-guard.timer",
 )
+# Installed only with --offsite (work package 75), and by every run after that.
+OFFSITE_UNITS = ("cave-offsite.service", "cave-offsite.timer")
 # Beside the units: the drop-in of docker.service (work package 35).
 DROP_IN = "docker.service.d/cave-wait-for-dns.conf"
 # The drop-in of bluetooth.service, installed only with --bluetooth (work package 36,
@@ -61,7 +63,7 @@ def cave_arguments(command_line):
 def test_every_unit_exists_and_nothing_else(repo_root):
     systemd = repo_root / "scripts/systemd"
     files = sorted(p.relative_to(systemd).as_posix() for p in systemd.rglob("*") if p.is_file())
-    assert files == sorted((*UNITS, DROP_IN, BLUETOOTH_DROP_IN))
+    assert files == sorted((*UNITS, *OFFSITE_UNITS, DROP_IN, BLUETOOTH_DROP_IN))
     host = sorted(p.name for p in (repo_root / "scripts/host").iterdir())
     assert host == sorted(f"{name}.sh" for name in HOST_SCRIPTS)
 
@@ -487,3 +489,105 @@ def test_the_script_requires_root_as_the_owner_of_the_host_files(repo_root):
 
     assert "\nHOST_OWNER=root:root\n" in script
     assert """[ "$(stat -c '%U:%G %a' "$2" 2>/dev/null)" = "$HOST_OWNER ${3#0}" ]""" in script
+
+
+# ----------------------------------------------- the backup outside the home (work package 75)
+def test_the_offsite_timer_runs_after_the_backup_and_the_update_before_the_reboot(repo_root):
+    service = unit(repo_root, "cave-offsite.service")
+    timer = unit(repo_root, "cave-offsite.timer")
+
+    args = cave_arguments(service["Service"]["ExecStart"])
+    assert args.command == "offsite"
+    assert not (args.check)
+    assert not (args.new_key)
+    assert not (args.fetch)
+    assert service["Service"]["Type"] == "oneshot"
+    assert service["Service"]["User"] == "root"
+    assert service["Service"]["UMask"] == "0077"
+    assert service["Service"]["Environment"] == "PYTHONDONTWRITEBYTECODE=1"
+    assert service["Unit"]["ConditionPathExists"] == f"{CHECKOUT}/.env"
+    assert {"cave-backup.service", "cave-update.service"} <= set(service["Unit"]["After"].split())
+    assert timer["Timer"]["OnCalendar"] == "*-*-* 04:15"
+    assert timer["Timer"]["Persistent"] == "true"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+def test_provisioning_sets_up_the_backup_outside_the_home_only_when_asked(repo_root, stubs):
+    bin_dir, record = stubs
+    script = repo_root / "scripts/provision-host.sh"
+
+    without = dry_run(script, bin_dir)
+    asked = subprocess.run(
+        ["bash", str(script), "--dry-run", "--offsite"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        check=False,
+    )
+
+    assert without.returncode == 0, without.stderr
+    assert asked.returncode == 0, asked.stderr
+    for text in ("cave-offsite", "rclone", "/etc/cave"):
+        assert text not in without.stdout, text
+    for name in OFFSITE_UNITS:
+        assert (
+            f"would run: install -m 0644 {repo_root}/scripts/systemd/{name} "
+            f"/etc/systemd/system/{name}" in asked.stdout
+        )
+    assert "would run: systemctl enable --now cave-offsite.timer" in asked.stdout
+    assert (
+        "would run: useradd --system --user-group --home-dir /var/lib/cave-offsite "
+        "--no-create-home --shell /usr/sbin/nologin cave-offsite" in asked.stdout
+    )
+    for directory, owner, group, mode in (
+        ("/var/lib/cave-offsite", "root", "cave-offsite", "0750"),
+        ("/var/lib/cave-offsite/config", "cave-offsite", "cave-offsite", "0700"),
+        ("/var/lib/cave-offsite/outbox", "root", "cave-offsite", "0750"),
+        ("/etc/cave/offsite", "root", "root", "0700"),
+    ):
+        assert (
+            f"would run: install -d -o {owner} -g {group} -m {mode} {directory}\n" in asked.stdout
+        ), directory
+    assert not record.exists(), record.read_text()
+
+
+def test_a_run_without_the_option_keeps_what_was_set_up(repo_root, tmp_path):
+    script = (repo_root / "scripts/provision-host.sh").read_text()
+    start = script.index('if [ -e "$SYSTEM_UNITS/cave-offsite.timer" ]')
+    end = script.index("# --- what this host is")
+    code = (
+        "set -euo pipefail\nOFFSITE=0\nUNIT_FILES=a\nENABLED_UNITS=b\n"
+        "OFFSITE_UNIT_FILES=c\n"
+        f"SYSTEM_UNITS={tmp_path}\n{script[start:end]}"
+        'printf "%s|%s|%s" "$OFFSITE" "$UNIT_FILES" "$ENABLED_UNITS"\n'
+    )
+
+    def run():
+        return subprocess.run(
+            ["bash", "-c", code], capture_output=True, text=True, check=True
+        ).stdout
+
+    assert run() == "0|a|b"
+    (tmp_path / "cave-offsite.timer").write_text("[Timer]\n")
+    assert run() == "1|a c|b cave-offsite.timer"
+
+
+@pytest.mark.parametrize(
+    ("groups", "refused"), [("cave-offsite", False), ("cave-offsite cave", True)]
+)
+def test_an_upload_user_in_another_group_is_refused(repo_root, groups, refused):
+    script = (repo_root / "scripts/provision-host.sh").read_text()
+    start = script.index("offsite_step() {")
+    end = script.index('say "[7/9]')
+    code = (
+        "set -euo pipefail\nOFFSITE_USER=cave-offsite\nOFFSITE_DIR=/x\nOFFSITE_KEYS=/y\n"
+        "say() { printf '%s\\n' \"$*\"; }\ndie() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        "run() { :; }\nensure_directory() { :; }\ndpkg() { :; }\n"
+        f'id() {{ if [ "$1" = -nG ]; then echo "{groups}"; fi; }}\n'
+        f"{script[start:end]}offsite_step\n"
+    )
+
+    done = subprocess.run(["bash", "-c", code], capture_output=True, text=True, check=False)
+
+    assert (done.returncode != 0) == refused, done.stderr
+    assert ("it must be in none" in done.stderr) == refused
