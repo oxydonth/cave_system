@@ -6,6 +6,8 @@ The thresholds and durations that steer the rules are not here: they come from
 
 from typing import Final
 
+from .texts import say
+
 DOMAIN: Final = "cave_laundry"
 
 # The applied copy of the laundry's configuration, relative to Home Assistant's configuration
@@ -29,7 +31,6 @@ SERVICE_RELOAD: Final = "reload"
 # action sent back by the Home Assistant phone app is ``CAVE_LAUNDRY_EMPTIED:<id>|<ended>``,
 # ``<ended>`` being the moment the run ended, in whole seconds since the Unix epoch.
 NOTIFY_SCRIPT: Final = "cave_notify"
-NOTIFICATION_TITLE: Final = "Laundry"
+NOTIFICATION_TITLE: Final = say("title")
 EMPTIED_ACTION: Final = "CAVE_LAUNDRY_EMPTIED"
-EMPTIED_TITLE: Final = "Emptied"
 PHONE_ACTION_EVENT: Final = "mobile_app_notification_action"

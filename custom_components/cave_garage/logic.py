@@ -38,7 +38,9 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Final, Literal
 
+from .language import Joined, Num, Said, restored, to_data
 from .schema import OFF_AFTER, GarageConfig
+from .texts import TEXTS, say
 
 type Kind = Literal["open", "close"]
 type By = Literal["person", "arrival"]
@@ -145,14 +147,20 @@ class Stored:
 
     def to_dict(self) -> dict[str, Any]:
         """For the storage file."""
-        return {
-            "problem": list(self.problem),
+        data: dict[str, Any] = {
+            "problem": [str(item) for item in self.problem],
             "problem_since": self.problem_since,
             "left_closed_at": self.left_closed_at,
             "open_alert_sent": self.open_alert_sent,
             "last_arrival_open": self.last_arrival_open,
             "check": list(self.check) if self.check is not None else None,
         }
+        # The problems by key and values, beside their English sentences, which an older release
+        # reads (WP73). Empty of keys for problems an older release stored.
+        said = [to_data(item) if isinstance(item, Said) else None for item in self.problem]
+        if any(said):
+            data["problem_said"] = said
+        return data
 
     @classmethod
     def from_dict(cls, data: object) -> Stored:
@@ -190,9 +198,14 @@ class Stored:
         raw = data.get("problem")
         problem: tuple[str, ...] = ()
         if isinstance(raw, list) and raw:
-            problem = tuple(str(item) for item in raw) or ("a stored problem",)
+            raw_said = data.get("problem_said")
+            said = raw_said if isinstance(raw_said, list) else []
+            problem = tuple(
+                restored(TEXTS, str(item), said[index] if index < len(said) else None)
+                for index, item in enumerate(raw)
+            ) or (say("stored_problem"),)
         elif raw not in (None, [], ()):
-            problem = ("a problem was stored that could not be read",)
+            problem = (say("stored_unreadable"),)
         if unreadable_check:
             problem = (*problem, _UNREADABLE_CHECK)
         return cls(
@@ -205,10 +218,7 @@ class Stored:
         )
 
 
-_UNREADABLE_CHECK: Final = (
-    "The check of an impulse was stored but could not be read, so it is not known what the door "
-    "did after it (rule G2)."
-)
+_UNREADABLE_CHECK: Final = say("check_unreadable")
 
 
 @dataclass(slots=True)
@@ -246,8 +256,8 @@ def _clock(seconds: float) -> str:
 def _span(seconds: float) -> str:
     seconds = max(0.0, seconds)
     if seconds < 120:
-        return f"{seconds:.0f} s"
-    return f"{seconds / 60:.0f} min"
+        return say("seconds", value=Num(seconds, ".0f"))
+    return say("minutes", value=Num(seconds / 60, ".0f"))
 
 
 @dataclass(slots=True)
@@ -490,13 +500,7 @@ class GarageLogic:
                     # which may come late, not from the command.
                     self._off_due = max(self._off_due, now + OFF_AFTER.total_seconds())
             else:
-                self._raise(
-                    now,
-                    "The Shelly's relay switched on without a command from this system, so it "
-                    "may have given the opener an impulse of its own. Check the Shelly's "
-                    "settings (rule G7): the input detached, the relay off when power returns, "
-                    "no automatic on, no schedule, script or action.",
-                )
+                self._raise(now, say("unsolicited"))
                 if not self._problem_before_on:
                     self._corrective_off()
         elif self.relay is not Relay.ON:
@@ -671,11 +675,7 @@ class GarageLogic:
     def storage_failed(self, now: float) -> list[Action]:
         """What has to outlast a restart cannot be stored: a standing problem, so that a person
         looks before the door moves on what a restart would have forgotten (G2)."""
-        self._raise(
-            now,
-            "The garage door's state cannot be stored, so a standing problem or the check of an "
-            "impulse would not outlast a restart. Look at the disk of the server.",
-        )
+        self._raise(now, say("not_stored"))
         return self._drain()
 
     # --- time ---------------------------------------------------------------------------------
@@ -691,13 +691,7 @@ class GarageLogic:
             self._off_due = None
             if self.relay is Relay.ON:
                 # The Shelly's own off after one second should have come by now (G7).
-                self._raise(
-                    now,
-                    f"The Shelly's relay was still on {OFF_AFTER.total_seconds():g} s after it "
-                    "reported on, so it does not switch itself off after one second. Check its "
-                    "auto-off (rule G7): without it, the relay stays on whenever this system "
-                    "cannot send its own off.",
-                )
+                self._raise(now, say("no_auto_off", seconds=Num(OFF_AFTER.total_seconds(), "g")))
             # The off after each impulse (G7), once per impulse.
             self._out.append(RelayOff())
         if (
@@ -709,9 +703,7 @@ class GarageLogic:
             self._relay_on_reported = True
             self._raise(
                 now,
-                f"The Shelly's relay stayed on for longer than "
-                f"{config.relay_on_max.total_seconds():g} s, so it may hold the opener's input. "
-                "Check that the Shelly switches off by itself after one second (rule G7).",
+                say("relay_stuck", seconds=Num(config.relay_on_max.total_seconds(), "g")),
             )
             if not self._problem_before_on:
                 self._corrective_off()
@@ -737,9 +729,7 @@ class GarageLogic:
             self._out.append(
                 Notify(
                     NOTIFY_UNREACHABLE,
-                    "The garage door's Shelly has not been reachable since "
-                    f"{self._format_time(self._unreachable_since)}. While it is not, the door "
-                    "is not opened, neither by command nor on arrival.",
+                    say("unreachable", since=self._format_time(self._unreachable_since)),
                 )
             )
         if self.pending is not None and now >= self.pending.decide_at:
@@ -799,53 +789,29 @@ class GarageLogic:
         self._out += [Save(), Notify(NOTIFY_PROBLEM, self._problem_text())]
 
     def _problem_text(self) -> str:
-        return (
-            " ".join(self.problem)
-            + " Until a person has looked at the door and cleared the problem (the button "
-            "“Clear problem” on the dashboard), no command is carried out and the door does not "
-            "open on arrival."
-        )
+        return say("standing", problems=Joined(self.problem, " "))
 
     def _open_text(self) -> str:
         minutes = self.config.open_alert_after.total_seconds() / 60
         since = self._format_time(self.left_closed_at) if self.left_closed_at else "?"
-        return (
-            f"The garage door has not been closed for more than {minutes:g} min (since {since}). "
-            "This system never closes it by itself."
-        )
+        return say("open_too_long", minutes=Num(minutes, "g"), since=since)
 
     def _check_failed_text(self, check: _Check) -> str:
         sent = self._format_time(check.sent_at)
         if check.restored:
             found = {
-                Contact.CLOSED: "said closed",
-                Contact.NOT_CLOSED: "said not closed",
-                Contact.UNKNOWN: "could not be read",
+                Contact.CLOSED: "found_closed",
+                Contact.NOT_CLOSED: "found_not_closed",
+                Contact.UNKNOWN: "found_unknown",
             }[self.contact]
-            return (
-                f"The check of the command to {check.kind} the garage door at {sent} was "
-                "interrupted by a stop of Home Assistant or of this integration, and after the "
-                f"start the contact {found}: it is not known what the door did after the "
-                "impulse (rule G2)."
-            )
+            return say(f"interrupted_{check.kind}", sent=sent, found=say(found))
         if self.contact is Contact.UNKNOWN:
-            what = "could not be read when the check was due, so it is not known what the door did"
+            what = say("what_unreadable")
         elif check.kind == "open":
-            what = (
-                f"still said closed {self.config.open_check.total_seconds():g} s after the "
-                "impulse to open: the door may be locked, or the contact may be wrong (stuck at "
-                "closed) and the impulse may have moved an open door"
-            )
+            what = say("what_open", seconds=Num(self.config.open_check.total_seconds(), "g"))
         else:
-            what = (
-                "did not say closed one travel time after the impulse to close: the door may "
-                "have been moving and stopped, something may be in its way, or the contact may "
-                "be wrong (wire broken, magnet shifted)"
-            )
-        return (
-            f"The command to {check.kind} the garage door at {sent} did not do what it should: "
-            f"the contact {what} (rule G2)."
-        )
+            what = say("what_close")
+        return say(f"failed_{check.kind}", sent=sent, what=what)
 
     def _decide(self, now: float, pending: _Pending) -> None:
         """The arrival rule's one decision, at the end of the settle time (13.4)."""
@@ -862,37 +828,28 @@ class GarageLogic:
                 return
         reason = self._arrival_obstacle(now, arrival.repeat_lock.total_seconds())
         if reason is not None:
-            self._out.append(
-                Notify(NOTIFY_ARRIVAL, f"An arrival did not open the garage door: {reason}.")
-            )
+            self._out.append(Notify(NOTIFY_ARRIVAL, say("arrival_refused", reason=reason)))
             return
         self._impulse(now, "open", "arrival")
         self.last_arrival_open = now
         self._out += [
             Save(),
-            Notify(
-                NOTIFY_ARRIVAL,
-                "The garage door was opened because a phone arrived home "
-                f"({self._format_time(now)}). This system does not close it by itself.",
-            ),
+            Notify(NOTIFY_ARRIVAL, say("arrival_opened", time=self._format_time(now))),
         ]
 
     def _arrival_obstacle(self, now: float, repeat_lock: float) -> str | None:
         if self.problem:
-            return "the door has a problem that has not been cleared"
+            return say("obstacle_problem")
         if not self.running:
-            return "Home Assistant was still starting"
+            return say("obstacle_starting")
         if not self.reachable or self.contact is Contact.UNKNOWN or self.relay is Relay.UNKNOWN:
-            return "the door's contact or the Shelly's relay cannot be read"
+            return say("obstacle_unreadable")
         if now < self.blocked_until:
             if self.blocked_by == "travel":
-                return "a travel time was running after an impulse"
-            return "the system was waiting one travel time after a start or a reconnection"
+                return say("obstacle_travel")
+            return say("obstacle_waiting")
         if self.contact is not Contact.CLOSED:
-            return "the contact says the door is not closed"
+            return say("obstacle_not_closed")
         if self.last_arrival_open is not None and now - self.last_arrival_open < repeat_lock:
-            return (
-                "the arrival rule opened the door less than "
-                f"{_span(repeat_lock)} before (the repeat lock)"
-            )
+            return say("obstacle_repeat", span=_span(repeat_lock))
         return None

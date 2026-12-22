@@ -1,0 +1,85 @@
+"""``docs/messages.md``: every message in both languages (WP73), written from the tables.
+
+The page is what the owner reads; this test keeps it the tables'. After a change of a table,
+write it anew with ``CAVE_WRITE_MESSAGES=1 uv run pytest tests/docs/test_messages.py``.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from types import ModuleType
+
+import yaml
+
+ROOT = Path(__file__).parents[2]
+PAGE = ROOT / "docs" / "messages.md"
+PACKAGE = ROOT / "homeassistant" / "packages" / "cave_notifications.yaml"
+SECTIONS = (
+    ("cave_heating", "Heating"),
+    ("cave_cooling", "Cooling"),
+    ("cave_laundry", "Laundry"),
+    ("cave_garage", "Garage door"),
+    ("cave_costs", "Costs"),
+)
+HEAD = """# Every message, in English and German
+
+Which one is used is set by the helper **Notify: message language**
+(`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
+replaced by a value when the message is made. Some entries are pieces of other sentences.
+
+This page is written from the tables the system reads (`texts.py` of each integration and the
+notification package) and checked against them by `tests/docs/test_messages.py`: change a table,
+then this page. The messages of the `cave` command are not here yet.
+"""
+
+
+def tables_of(integration: str) -> Mapping[str, Mapping[str, str]]:
+    """The table of an integration's ``texts.py``, read without Home Assistant."""
+    folder = ROOT / "custom_components" / integration
+    package = ModuleType(f"_texts_{integration}")
+    package.__path__ = [str(folder)]
+    sys.modules[package.__name__] = package
+    spec = importlib.util.spec_from_file_location(f"{package.__name__}.texts", folder / "texts.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.TEXTS
+
+
+class Loader(yaml.SafeLoader):
+    """The package's YAML, with Home Assistant's own tags left empty."""
+
+
+Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
+
+
+def package_table() -> Mapping[str, Mapping[str, str]]:
+    package = yaml.load(PACKAGE.read_text(encoding="utf-8"), Loader)  # noqa: S506
+    return package["template"][0]["variables"]["texts"]
+
+
+def cell(text: str) -> str:
+    # "](" escaped, or a text with a link in it would be a link of the page.
+    return " ".join(text.split()).replace("|", "\\|").replace("](", "]\\(")
+
+
+def section(title: str, table: Mapping[str, Mapping[str, str]]) -> str:
+    rows = [f"| {cell(entry['en'])} | {cell(entry['de'])} |" for entry in table.values()]
+    return "\n".join([f"\n## {title}\n", "| English | Deutsch |", "|---|---|", *rows]) + "\n"
+
+
+def page() -> str:
+    parts = [HEAD, section("Notification package", package_table())]
+    parts += [section(title, tables_of(name)) for name, title in SECTIONS]
+    return "".join(parts)
+
+
+def test_the_page_of_messages_is_what_the_tables_say() -> None:
+    if os.environ.get("CAVE_WRITE_MESSAGES"):
+        PAGE.write_text(page(), encoding="utf-8")
+    assert PAGE.read_text(encoding="utf-8") == page()

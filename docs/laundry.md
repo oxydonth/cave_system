@@ -112,6 +112,32 @@ nothing until the file is valid. `sudo -u cave ./cave status` shows a line `laun
 file and the applied copy differ. The dashboard's "More" view gets the card "Laundry": each
 machine's state and since when, "Emptied", and the plug's problem; the start view has a line for a machine only while it is running, done, stopped or has a problem.
 
+### Who is told
+
+Without `recipients` the messages go to the phone named in the helper **Notify service**, as
+every notification does. To tell more than one phone, list their notify actions in the file, outside
+the machines:
+
+```yaml
+version: 1
+recipients:
+  - notify.mobile_app_first_phone
+  - notify.mobile_app_second_phone
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    max_power: 3680
+```
+
+Each phone gets each message once, with its "Emptied" button; pressing it on one phone empties the
+machine for all. The other phones keep their copy of the message, though: its button then does
+nothing, and the copy stays until it is swiped away. The list replaces the helper's phone, so name
+that one too if it should still be told. Apply it with `./cave apply`.
+
+The messages are in the language of the helper **Notify: message language** (English or Deutsch), see
+[Heating dashboard and notifications](dashboard-and-notifications.md).
+
 ## 4. Set the thresholds from the first real cycle
 
 The defaults (concept section 17.4) come from simulated cycles. After the first cycle of each

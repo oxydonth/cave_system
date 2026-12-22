@@ -7,11 +7,16 @@ tests of the pure modules (``test_logic.py``, ``test_schema.py``) do not use Hom
 the fixture is enabled only where ``hass`` is used.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 import custom_components.cave_laundry  # noqa: F401  (import-time side effect, see above)
+from custom_components.cave_laundry import binary_sensor
+from custom_components.cave_laundry.language import Said
+from custom_components.cave_laundry.logic import Notify
+from tests.from_tables import watch, watch_german, watch_problems
 
 
 @pytest.fixture(autouse=True)
@@ -28,3 +33,17 @@ def hass_config_dir(tmp_path: Path) -> str:
 
 
 from cave_sim.testing.fixtures import simulated_home  # noqa: E402, F401  (fixture)
+
+
+@pytest.fixture(autouse=True)
+def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    german = watch_german(monkeypatch, Said)
+    flawed = next(german)
+    found: list[str] = []
+    watch(monkeypatch, Notify, ("message",), found, Said)
+    watch_problems(monkeypatch, binary_sensor, found, Said)
+    yield
+    next(german, None)
+    assert not found, found
+    assert not flawed, flawed

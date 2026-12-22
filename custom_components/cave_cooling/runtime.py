@@ -52,6 +52,7 @@ from .const import (
     heating_problem_entity,
     heating_reason_entity,
 )
+from .language import SETTING, current, written
 from .logic import (
     PLAUSIBLE_MAXIMUM,
     PLAUSIBLE_MINIMUM,
@@ -233,6 +234,8 @@ class CoolingRuntime:
         units = sorted({room.unit for room in self.config.rooms})
         self._unsubs.append(async_track_state_report_event(self.hass, units, self._on_report))
         self._unsubs.append(async_at_started(self.hass, self._on_started))
+        # The problem sensors' messages are written in the setting's language.
+        self._unsubs.append(async_track_state_change_event(self.hass, [SETTING], self._on_language))
         for room in self.config.rooms:
             self._evaluate(room.id)
 
@@ -258,6 +261,11 @@ class CoolingRuntime:
         return remove
 
     # --- what is heard ------------------------------------------------------------------------
+
+    @callback
+    def _on_language(self, _event: Event[Any]) -> None:
+        for listener in list(self._listeners):
+            listener()
 
     async def _on_started(self, _hass: HomeAssistant) -> None:
         now = self._now()
@@ -537,16 +545,18 @@ class CoolingRuntime:
 
     async def _notify(self, room_id: str, notify: Notify) -> None:
         notification_id = f"{DOMAIN}_{room_id}_{notify.key}"
+        language = current(self.hass)
+        data = {
+            "title": written(NOTIFICATION_TITLE, language),
+            "message": written(notify.message, language),
+            "notification_id": notification_id,
+        }
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                 await self.hass.services.async_call(
                     "script",
                     NOTIFY_SCRIPT,
-                    {
-                        "title": NOTIFICATION_TITLE,
-                        "message": notify.message,
-                        "notification_id": notification_id,
-                    },
+                    dict(data),
                     blocking=True,
                 )
                 return
@@ -555,11 +565,7 @@ class CoolingRuntime:
         await self.hass.services.async_call(
             "persistent_notification",
             "create",
-            {
-                "title": NOTIFICATION_TITLE,
-                "message": notify.message,
-                "notification_id": notification_id,
-            },
+            dict(data),
         )
 
     def _data(self) -> dict[str, Any]:

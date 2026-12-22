@@ -31,23 +31,22 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final, Protocol
 
+from .language import Joined, Num
 from .mould import TEMPERATURE_RANGE, dew_point
+from .texts import celsius, say
 from .window_reminder import (
     Conditions,
     Message,
     RoomLike,
     WindowReminderConfig,
-    _celsius,
     _minutes,
     guessable,
     held_back,
     room_key,
 )
 
-TITLE: Final = "Window may be open"
-ASK: Final = (
-    "This is a guess from the room sensor: if a window is open, close it once the room is aired."
-)
+TITLE: Final = say("guess_title")
+ASK: Final = say("guess_ask")
 # W14: the span of the median, and the longest gap that is held through; W16: the shortest time
 # between two notifications of a room. Part of the rule, not keys (concept section 5.10).
 MEDIAN_SPAN: Final = timedelta(minutes=5)
@@ -67,7 +66,7 @@ def ask(others: Sequence[str] = ()) -> str:
     """W16's last sentence, naming the rooms that share the room's air (W16a) when it has any."""
     if not others:
         return ASK
-    return ASK.replace("a window is open,", f"a window is open here or in {', '.join(others)},")
+    return say("guess_ask_shared", others=Joined(others))
 
 
 class WatchedLike(Protocol):
@@ -614,12 +613,15 @@ class WindowGuess:
         outside = (
             ""
             if conditions.outdoor is None
-            else f", and it is {_celsius(conditions.outdoor)} outside"
+            else say("outside", temperature=celsius(conditions.outdoor))
         )
-        return (
-            f"{room.name}: the air in the room has become drier, its dew point "
-            f"{fall:.1f} K lower than {_minutes(minutes)} ago, as when a window is open"
-            f"{outside}. {ask(others)}"
+        return say(
+            "guess",
+            name=room.name,
+            fall=Num(fall, ".1f"),
+            ago=_minutes(minutes),
+            outside=outside,
+            ask=ask(others),
         )
 
     def drain(self) -> list[Message]:
