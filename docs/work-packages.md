@@ -94,6 +94,7 @@ flowchart LR
   wp73 --> wp77
   wp76 --> wp82["WP82 The TV"]
   wp79["WP79 The dashboard in the household's language"] --> wp82
+  wp81["WP81 A reminder of the bin day"] --> wp82
   wp72 --> wp83["WP83 Official weather warnings"]
   wp73 --> wp83
   wp76 --> wp83
@@ -180,7 +181,7 @@ flowchart LR
 | 79 | The dashboard in the household's language | 72, 73, 74, 76, 77 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard showing anything else, then a second language whose change must survive a restore and a server that is not up yet, and a guard that finds a forgotten word in every branch. In three steps. Planned |
 | 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
 | 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
-| 82 | The TV | 70, 73, 76, 79 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card. On and the playlist wait for a measurement. Planned |
+| 82 | The TV | 70, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
 
@@ -3379,11 +3380,11 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 **State:** planned on 22 December 2026; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
-**Waits for:** work packages 70, 73 and 76, and step 1 of 79 (the table of the dashboard's texts); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
+**Waits for:** work packages 70, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
 
-**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on or a stranger's text can reach a card.
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on or a stranger's text can reach a card, and of what can appear on the screen.
 
-**Decided by the owner on 22 December 2026:** a tile; off with "Good night" and "Everything off"; a relaxing playlist when somebody comes home and a lamp that follows a film, both as options that are off; messages on the TV only if they can be done well, which they cannot today (below).
+**Decided by the owner on 22 December 2026:** a tile; off with "Good night" and "Everything off"; relaxing music when somebody comes home and a lamp that follows a film, both as options that are off; short messages on the TV while it is on, through an app that he installed himself, knowing that it asks for no password. The music is one long video on YouTube.
 
 **Open question for the owner,** for step 2 only: whether Google may learn when somebody comes home, because the TV's YouTube starts then. Until he decides, the option stays off.
 
@@ -3400,23 +3401,32 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **After an off the TV leaves the network,** unless "Screenless Service" is on (step 2's gate): first measured after 20 to 30 seconds, then, with networked standby and quick start on, within 10. Both integrations are then `unavailable`, and wake-on-LAN has no effect. Home Assistant leaves out a call to an unavailable entity without an error.
 - **An off can get lost:** one sent while the connection was just being made, after the TV's start, did nothing and gave no error. The entity went `unavailable` and `on` again within the same second.
 - **The TV's own volume** read 0.95 of its scale when it was measured, so nothing may be started before the volume is set.
-- **Through `cast` the server itself would start a playlist on the internet:** `PyChromecast` sends it to `www.youtube.com/api/lounge`, which Google does not document. Through `androidtv_remote` the server hands the TV a link on the home network and the TV opens it, so this package does that.
+- **Through `cast` the server itself would start a video on the internet:** `PyChromecast` sends it to `www.youtube.com/api/lounge`, which Google does not document. Through `androidtv_remote` the server hands the TV a link on the home network and the TV opens it, so this package does that.
 
-**Messages on the TV: not built.** Neither integration can show a text over a running picture; what `cast` shows or speaks ends what is playing. An overlay needs another maker's app with the right to draw over all others: "Notifications for Android TV", for which Home Assistant has an integration, takes messages from everybody on the network (port 7676, no password). The documentation of Home Assistant's own phone app names no TV. The phones and the wall tell the same already.
+**Messages on the TV** need an app of another maker, because neither integration can show a text over a running picture. The owner installed "Notifications for Android TV" himself and tried it: a message stood in the corner for about 12 seconds, over YouTube, without pausing it. Home Assistant's integration for it, `nfandroidtv`, read at the pinned version with `notifications-android-tv` 0.1.5:
+
+- **No password.** The app takes messages from everybody on the network (port 7676, not encrypted). The owner knows this and accepts it.
+- **A fixed address.** The integration keeps the address typed in and never looks for the TV again, as `androidtv_remote` does.
+- **Its entity does not say whether the TV is on.** Once set up it stays available. Only if Home Assistant starts while the TV is away is it `unavailable`, and the set-up is tried again at growing intervals of up to 10 minutes.
+- **A TV that is gone** costs up to 5 seconds for the connection and 5 for the answer, in a worker thread, so Home Assistant itself goes on; the calling run waits, then gets an error, and the library writes one to the log. `nfandroidtv.send_message` turns every failure into that error. `notify.send_message` lets a late answer through as an exception and does not notice a refusal, and the old action `notify.<name>` is deprecated, so neither is used.
 
 **Not part of it either:** switching the TV off when nobody is home, a full remote control, and any history of what was watched.
 
-#### Step 1: the tile, and off
+#### Step 1: the tile, off, and messages
 
-**Goal.** The start view and the wall say whether the TV is on, what is playing and how loud, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off.
+**Goal.** The start view and the wall say whether the TV is on, what is playing and how loud, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off. While it is on, it shows for a moment that a machine is done or which bins go out.
 
 **Deliverables**
 
-- **The file** `cave/tv.yaml` in the state directory, optional, a row of the table in `ops/cave_ops/integrations.py`, version 1, each error named by its field: `name`; `tv`, the `media_player` of `androidtv_remote`; `cast`, that of `cast`, optional. Refused are any other field, one entity for both, one of the system's own and one that `heating.yaml` names.
+- **The file** `cave/tv.yaml` in the state directory, optional, a row of the table in `ops/cave_ops/integrations.py`, version 1, each error named by its field: `name`; `tv`, the `media_player` of `androidtv_remote`; `cast`, that of `cast`, optional; `notify`, the `notify` entity of `nfandroidtv`, optional: without it there are no messages on the TV. Refused are any other field, one entity named twice, one of the system's own and one that `heating.yaml` names.
 - **The helper** `input_button.cave_tv_off` in a package, and one generated automation, `cave_tv_off`, in a file of its own beside the lamps'. No integration of its own.
+- **The messages** (F14), only with `notify`: a second automation in that file, `cave_tv_message`. `script.cave_notify` gets an optional field `tv`, default `false`; it goes along in the event `cave_notify_copy`, which starts the automation when `tv` is `true`. That automation is separate from the phone's, so no failure and no waiting of the TV reaches the script or its caller. The laundry and the bins set the field in the first call of a message only, since they call once per phone.
 - **The tile** (F3, F4). On the heating dashboard a markdown card shows F3's lines, since a tile card shows one entity and the title is on `cast`. Under it, only while the TV is `on`, stands Home Assistant's tile card with the feature `media-player-playback`, with the fixed `controls` `volume_down`, `media_play`, `media_pause` and `volume_up`. The feature's default and the dialog behind a tap have a power key past F1, so neither is used. The wall card's closed list gains the same four services, only on the entity `tv`, and `input_button.press` on the new helper.
-- **Two exceptions that hold in every home:** the recorder leaves out the domains `media_player` and `remote` (F5), and "Device unavailable" a device with an entity of `cast` or `androidtv_remote`, unless it has the label "Cave watch". The template finds it through the entity's config entry (`config_entry_id`, then `config_entry_attr` for the `domain`; an entity without a config entry is skipped first, since `config_entry_attr` raises an error on none and would break the whole sensor): `integration_entities` knows only entities loaded since the last start, and after a restart with the TV off there are none. The guide says that this silences every Cast speaker too.
-- **The documents:** a concept section at its end with the rules, the file, the helper and the automation as a contract (also in the contract lists); sections 4.2, 4.4, 4.5, 6 and 10, and B10 in 18.3; a guide: both integrations, the code, which entity is which.
+- **Two exceptions that hold in every home:** the recorder leaves out the domains `media_player` and `remote` (F5), and "Device unavailable" a device with an entity of `cast`, `androidtv_remote` or `nfandroidtv`, unless it has the label "Cave watch". The template finds it through the entity's config entry (`config_entry_id`, then `config_entry_attr` for the `domain`; an entity without a config entry is skipped first, since `config_entry_attr` raises an error on none and would break the whole sensor): `integration_entities` knows only entities loaded since the last start, and after a restart with the TV off there are none. The guide says that this silences every Cast speaker too.
+- **The documents:** a concept section at its end with the rules, the file, the helper, the field `tv`, the event and the automations as a contract (also in the contract lists); sections 4.2, 4.4, 4.5, 6 and 10, and B10 in 18.3; a guide: the integrations, the code, which entity is which. For the messages it says:
+  - the app comes from the TV's own store and needs two permissions there, "Notification access" and "Display over other apps", and perhaps a restart of the TV;
+  - whoever is on the home network can write on the screen and read what is sent, so a message there is no proof that it comes from this system, and guests belong in the router's guest Wi-Fi;
+  - the TV gets a fixed address in the router. If it has a new one all the same, the messages stop without a word but in the log, while the tile goes on, and another device at the old address would get them: enter the new address with "Reconfigure" on the integration's page.
 
 **Rules**
 
@@ -3435,41 +3445,54 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **F4 A title is a stranger's text.** It comes from a video's maker, and anybody on the network can cast one. It arrives at run time, so the escaping of names, which the generator does, does not cover it. On the heating dashboard a Jinja macro folds its white space, cuts it at 80 characters and escapes it, for Markdown and HTML; the wall card cuts it and shows it as text. Neither shows a picture: the browser would fetch it from wherever the title or `cast` says.
 - **F5 What somebody watches is nobody's business.** No history of either entity is kept, and nothing of it is logged or sent. The automations' last traces hold a state each, as for the lamps (B8).
 - **F6 It decides nothing.** The TV never counts as somebody being home, for the heating or anything else. The router may know it as a device too: the guide says never to list that under `presence`.
-- **F7 It may fail.** Nothing waits for the TV: not the heating, a lamp, a message, `apply`, an update or the health check.
+- **F7 It may fail.** Nothing waits for the TV: not the heating, a lamp, a phone's message, `apply`, an update or the health check.
+- **F14 What the TV shows.** Anyone in the room reads it, so the list is closed:
+  - **Which:** a machine is done, a machine may have stopped, and the bins of the next day. Not the laundry's reminder or overload, and nothing of the garage door, the camera, the windows, the heating, the parcels or the system itself. A new kind is added here first.
+  - **When:** only if the TV is `on` at that moment, checked in the actions just before sending, not when the message is queued. Otherwise it is dropped, never shown later; so is one that comes while the `notify` entity is still `unavailable` after a restart.
+  - **Beside the phones, never instead.** What is sent to them, and when, does not change.
+  - **The text** is the phones' own, in the household's language, without buttons: white space folded, `<`, `>` and `&` taken out because the app reads HTML, the title cut at 40 characters and the text at 160, after a whole word and with "…". Only the message of a stopped machine is longer, and what matters stands at its start.
+  - **How:** `nfandroidtv.send_message`, top right, for 12 seconds, teal, not interactive. Once: one call per message, whatever the number of phones, and no second try. The mode is `queued`, so two machines at the same time both show.
 
 **Acceptance**
 
-- The tests use a stand-in that behaves as measured: `POWER` toggles, the state follows 2 seconds later, and both entities are `unavailable` 10 seconds after an off. The tests of the buttons also run with 5 seconds, with a change from `on` straight to `unavailable`, and with a TV that stays `off` and reachable. No test loads the two integrations, so nothing joins `uv.lock`.
+- The tests use a stand-in that behaves as measured: `POWER` toggles, the state follows 2 seconds later, and both entities are `unavailable` 10 seconds after an off. The tests of the buttons also run with 5 seconds, with a change from `on` straight to `unavailable`, and with a TV that stays `off` and reachable. For a message the stand-in accepts only the fields and options in `nfandroidtv/services.yaml` of the installed Home Assistant, read as a file. No test loads the three integrations, so nothing joins `uv.lock`.
 - Each button alone, all three within a second, one pressed ten times in 2 seconds: exactly one `POWER`, and the TV is off, also when the state follows only after 4 seconds. A first `POWER` that is lost, with the entity `unavailable` for an instant: exactly two, and the TV is off. All of them lost: two and no more. With the TV off, unavailable or missing, and at a start, a reload and a restored helper: none.
 - Every row of F3 on both cards, in both languages. A title with `<img src=…>`, `![](…)`, a link, a template, quotes, line breaks and 5,000 characters is shown as text and cut, and the browser requests nothing because of it.
 - A TV that changes between `off` and `unavailable` every minute for a night gives no message, no banner and no recorder row.
 - Home Assistant restarted while the TV is off, so that `androidtv_remote` cannot be set up, and left so for three days: no message, no banner, `cave status` healthy, an update not held up, and the tile as in F3.
-- A test fails on any service in the automation but `media_player.turn_off`, on one of the wall card outside its list, and on any use of the file's entities by the heating, the garage door, the cooling or the lamps.
-- A home without `tv.yaml` has no tile, no automation and unchanged golden files, and a press of the helper changes nothing.
+- Each message of F14 with the TV `on`: one call with that text, in both languages, with no phone, one and two; with the TV `off`, `unavailable` or missing: none, also not when it goes on a minute later. Every other message of the system gives none: a test goes through all callers of `script.cave_notify`. Two messages queued and the TV switched off during the first: the second is not sent.
+- With a TV that answers after 10 seconds, refuses, or raises an error, and with the `notify` entity missing: the phones get their message at the same moment and with the same content as without a TV, and the next message is shown.
+- A machine whose name has markup, line breaks and 200 characters is shown cut and without markup.
+- A test fails on any service in `cave_tv_off` but `media_player.turn_off`, in `cave_tv_message` but `nfandroidtv.send_message`, on one of the wall card outside its list, and on any use of the file's entities by the heating, the garage door, the cooling or the lamps.
+- A home without `tv.yaml` has no tile, no automation and unchanged golden files, and a press of the helper changes nothing. One without `notify` has no `cave_tv_message`, and each phone gets what it got.
 - Both dashboards in the real browser at phone and tablet size; the pipeline, the server rehearsal and the ARM64 run are green.
 
-**The owner's checklist** (results stay private): on and off seen on the tile; each button; play, pause and volume in each app he uses, also with a soundbar; after a night off, the tile says "On" again without a new pairing; and what `cast` calls each app and whether it says `playing` and `paused`, which step 3 needs.
+**The owner's checklist** (results stay private): on and off seen on the tile; each button; play, pause and volume in each app he uses, also with a soundbar; after a night off, the tile says "On" again without a new pairing; a message seen in the corner, also in an app with a film; the hand-made automation for the dryer deleted, or its message comes twice; and what `cast` calls each app and whether it says `playing` and `paused`, which step 3 needs.
 
 **Paths:**
 - **Own:** the module `tv` in `tools/` and in `ops/cave_ops/`, the helper's package, their tests, a guide under `docs/`.
-- **Shared:** `ops/cave_ops/integrations.py` and `paths.py`; `tools/render_dashboard.py` with its table of texts and golden files; the wall card; `homeassistant/configuration.yaml` (the recorder, the card's version); `homeassistant/packages/cave_notifications.yaml`; `sim/demo/`; `tests/docs/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `CLAUDE.md` and this file.
+- **Shared:** `ops/cave_ops/integrations.py` and `paths.py`; `tools/render_dashboard.py` with its table of texts and golden files; the wall card; `homeassistant/configuration.yaml` (the recorder, the card's version); `homeassistant/packages/cave_notifications.yaml`; the modules of `cave_laundry` and `cave_bins` that call the script; `sim/demo/`; `tests/docs/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `CLAUDE.md` and this file.
 
-#### Step 2: on, and the playlist when somebody comes home
+#### Step 2: on, and music when somebody comes home
 
-**Goal.** When the home was empty and somebody comes home in the evening, the TV goes on and plays a quiet playlist, if the household switched the option on.
+**Goal.** When the home was empty and somebody comes home in the evening, the TV goes on and plays quiet music, one long video on YouTube, if the household switched the option on.
 
 **Not planned further here** until the gate is passed and the owner has answered the question in the head. The rules F8 to F12 are drafted in this plan's pull request.
 
-**The gate.** Each point is measured on the real TV, and its result is written down here. Without point 1 the step is not built.
+**The gate.** Each point is measured on the real TV, and its result is written down here. Without points 1 and 4 the step is not built.
 
 1. **The TV can be woken.** Passed when, after an off by step 1's way, the TV is `off` and not `unavailable` after an hour and the next morning, and `media_player.turn_on` brings the picture, five times out of five.
    - **Failed on 22 December 2026** with the two settings that the [manual of the C725, C727 and P725](https://commercial.appliancesonline.com.au/manuals/ak/a/f/8/6/af8662aa75c8645b09ded45940ca92b20834a604_50P725_TCL_User_Manual.pdf) asks for: Networked standby (Settings > Network & Internet) and Quick Start (Settings > Device Preferences). "Screenless Service", a third switch in the Quick Start menu, was off.
    - **Promising, not yet passed, on the same day** with "Screenless Service" on as well, after the TV was shut down fully once: after `remote.turn_off` it stayed `off` and answered a ping for the 40 seconds measured, and after `remote.turn_on` it was `on` within a second. Home Assistant's documentation names this switch for TCL, and an owner of one [reports](https://github.com/home-assistant/core/issues/107649) that it solved this; for others Networked standby was enough, or helped for minutes only. The offs that are measured are short ones: by the manual a TV that was shut down fully cannot be woken.
    - **Still to be measured:** after an hour, after a night off, and five times out of five.
    - **Only if the night fails: an off by the key `SLEEP`** instead of `POWER`. It goes through `remote.send_command` on the `remote` entity, which `tv.yaml` does not name and F1's test forbids. If only this passes, step 2 adds that entity to the file and changes F1 and its test.
-2. **The link plays.** `media_player.play_media` with the type `url` and `https://www.youtube.com/watch?v=<video>&list=<playlist>` starts the video by itself, and the second one follows. Home Assistant documents a single video only. **Not measured yet.**
-3. **Nothing stands in the way:** YouTube's question "Who's watching?", behind which a link can get lost, or advertisements, about which the system can do nothing without YouTube Premium. **Not measured yet.**
-4. **The volume** can be set through `cast` before anything plays, and the TV's own level shows it. The TV's level read 0.95, so this decides whether an arrival is quiet or very loud. To be measured: whether `cast` takes a volume while the TV is still `off`, what can be heard between the start and the new level, and how long that takes. **Not measured yet.**
+2. **The link plays: passed on 22 December 2026.** `vnd.youtube://<video>` opened YouTube and played within 12 seconds. The form that Home Assistant documents, `https://www.youtube.com/watch?v=<video>`, opened a window of the system, most likely the choice of an app, and played nothing.
+3. **Nothing stands in the way.** In that try no question came first. **Still to be measured:** the same after a night off, when YouTube may ask "Who's watching?", and advertisements, about which the system can do nothing without YouTube Premium.
+4. **The volume can be set before anything plays. Not measured yet, and in doubt:**
+   - the sound goes through a soundbar, and the TV's own level read 0.95, so that level may not decide how loud it is;
+   - `cast`, which alone can set a level, was `unavailable` until the video played.
+
+   To be found: whose level is heard, whether `cast` or the TV's steps down (`volume_down`) change it while nothing plays, and whether the result can be read. If it cannot be set and read before the video starts, the step is not built.
 
 **What it costs:** more standby power; no figure for the C727 was found, and TCL gives the later [C735](https://support-downloads.tcl.com/file/Manual/Product+Information+Sheet/01BTMKY5243S5WXDESEZFL6XKHL7UUMWKH/Fiche_1138052.pdf) 2.0 W in networked standby and 0.5 W otherwise.
 
