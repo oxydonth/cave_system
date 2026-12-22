@@ -210,14 +210,14 @@ electricity:                     # optional: what each device with a metering pl
 named once, the cooling's included. `max_power` is from 10 to 20000 W; the margin of rule K8 is
 its default 1.5 and not a key here.
 
-The hours are counted, held, priced and summed by the cooling's code (`cooling.py`,
-`metering.py`; rule K12), with the same dips, resets, gaps and price changes. A plug's counter
-measures, so every figure is *read* from the start; there is no `verified`. An hour without a price
-gives kWh only, never zero euros (K13); it leaves
-its device and the sum without euros, not the other devices. The view's sum is that of the measured devices, not of the
-flat (K16). What is kept is in `.storage/cave_costs.electricity`, a file of its own: the cooling's
-file and version stay as they were, so a release before this one still reads the cooling's history
-(it refuses a `costs.yaml` with `electricity`, so remove that block before going back).
+The hours are counted, held, priced and summed by the cooling's code (`cooling.py`, `metering.py`;
+rule K12), with the same dips, resets, gaps and price changes. A plug's counter measures, so every
+figure is *read* from the start; there is no `verified`. An hour without a price gives kWh only,
+never zero euros (K13); it leaves its device and the sum without euros, not the other devices. The
+view's sum is that of the measured devices, not of the flat (K16). What is kept is in
+`.storage/cave_costs.electricity`, a file of its own: the cooling's file and version stay as they
+were, so a release before this one still reads the cooling's history (it refuses a `costs.yaml` with
+`electricity`, so remove that block before going back).
 
 `sensor.cave_costs_electricity_price` is the price of this moment: today's range, or the price
 entity's value. It is unavailable without one, and while the price entity is missing, unavailable,

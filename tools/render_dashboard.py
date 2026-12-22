@@ -2400,9 +2400,10 @@ No euros: {{ state_attr(s, 'not_priced') }}.
 
 
 def _template(text: str, **values: str) -> str:
-    for key, value in values.items():
-        text = text.replace(key, value)
-    return text
+    """Fill in all keys in one pass, so that a key inside a value, such as a name in capitals,
+    stays as it is."""
+    keys = "|".join(sorted(map(re.escape, values), key=len, reverse=True))
+    return re.sub(keys, lambda match: values[match[0]], text)
 
 
 def _exchanges_text(costs: Costs) -> str:

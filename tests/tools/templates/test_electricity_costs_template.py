@@ -172,3 +172,11 @@ async def test_a_name_is_shown_as_it_is_written_and_never_as_markup(hass: HomeAs
     text = _render(hass, devices)
     assert "<b>A|B</b>" not in text
     assert "<b>A|B</b> *neu*" in [row[0] for row in _rows(text)]
+
+
+@pytest.mark.parametrize("name", ["LATERNE", "EARLIER DEVICES"])
+async def test_a_name_that_holds_a_word_of_the_template_is_shown(
+    hass: HomeAssistant, name: str
+) -> None:
+    devices = [{**DEVICES[0], "name": name}, DEVICES[1]]
+    assert name in [row[0] for row in _rows(_render(hass, devices))]

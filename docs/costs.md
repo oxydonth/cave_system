@@ -574,20 +574,18 @@ electricity:
 
 The price is by date ranges, or `price_entity: sensor.electricity_price` (EUR/kWh), and belongs to
 this part alone: the cooling keeps its own. Without one the view shows kilowatt-hours only; an hour
-outside every range has no euros for that device and for the sum, never zero. The contract's basic charge is not counted, and
-neither is the cooling, which has its own part, so the sum is that of the **measured devices**, not
-the flat's electricity. Figures count full hours, from Home Assistant's hourly statistics of each
+outside every range has no euros for that device and for the sum, never zero. The contract's basic
+charge is not counted, and neither is the cooling, which has its own part, so the sum is that of
+the **measured devices**, not the flat's electricity. Figures count full hours, from Home Assistant's hourly statistics of each
 counter; a period in which no hour was counted shows **-**. An hour in which a counter rose by more
 than the device can draw (`max_power` times the hours since it last had a value, times 1.5) is
 held and listed, as in section 11.
 
 **What a new device brings along.** Home Assistant has kept the statistics of the plug's energy
 sensor since the plug was added, and up to 400 days of them are counted as soon as you name it,
-including what the plug measured on another appliance before. Statistics belong to the entity ID,
-and renaming the entity in Home Assistant takes them along. So for a plug that has measured
-something else: before you name it here, remove it from Home Assistant and add it again under a
-device name that has never been used, so that its energy sensor gets an entity ID without
-statistics.
+including what the plug measured on another appliance before: figures of the time before the plug
+was moved are not those of the device. The statistics belong to the sensor. Renaming it takes them
+along, and a plug that is removed and added again can get its old sensor back with them.
 
 **What a run cost.** The laundry's message can name it: see [laundry.md](laundry.md). The last run
 is on the laundry's card; earlier runs are in Home Assistant's history of the machine's sensor.
