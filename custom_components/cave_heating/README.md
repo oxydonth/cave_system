@@ -956,7 +956,7 @@ Concept section 5.12 has the rules M1 to M12, the physics and its sources; in sh
   a heated room does: the same sensor, levels and notifications, in the switch's `rooms` after the
   heated rooms. It is never protected, since nothing can heat it, and its notification ends
   "...wide open, and warm it to at least 16 °C by other means: the heating has no thermostat in
-  it.", with the switch on or off; its "Open dashboard" opens the rooms view, as it has no page.
+  it.", with the switch on or off; its "Open dashboard" opens the start view, as it has no page.
 
 `sensor.cave_<room>_mould_risk` has the attributes `dew_point`, `surface_temperature` (°C) and
 `surface_humidity` (%), each to a tenth; `temperature` and `humidity`, the readings used;

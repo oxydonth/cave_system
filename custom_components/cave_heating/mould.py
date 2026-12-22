@@ -33,7 +33,7 @@ KEY_PREFIX: Final = "mould_"
 # section 4.5: URL path cave-heating; the generator names each room's page room-<room id>).
 ROOM_PAGE: Final = "/cave-heating/room-{room_id}"
 # A watched room, which has no thermostat, has no page of its own: its button opens the
-# rooms view, where its readings and its risk are (work package 51).
+# start view, where its readings and its risk are (work package 51).
 ROOMS_PAGE: Final = "/cave-heating/rooms"
 
 # M4: the Magnus formula for the saturation vapour pressure over water, with the coefficients of
@@ -222,7 +222,7 @@ class RoomGuard:
 
 def open_room(room_id: str, *, heated: bool = True) -> Button:
     """M7: "Open dashboard", to the room's page with its risk and the protection; for a watched
-    room, which has no page, to the rooms view."""
+    room, which has no page, to the start view."""
     return Button(
         "URI", "Open dashboard", ROOM_PAGE.format(room_id=room_id) if heated else ROOMS_PAGE
     )

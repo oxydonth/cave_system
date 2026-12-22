@@ -196,3 +196,38 @@ def test_while_another_command_holds_the_lock_the_logins_are_left_for_the_next_r
 
     assert run_cave("update", "--check").code == 0
     _has_every_login(server)
+
+
+def test_an_other_login_name_for_home_assistant_is_warned_of_and_the_update_goes_on(
+    server, ctx, run_cave, as_root, notifications
+):
+    _before_the_logins(server, ctx)  # CAVE_MQTT_USER=home, not the login the access list names
+    server.release(NEW)
+
+    result = run_cave("update")
+
+    assert result.code == 0, result.err
+    assert server.stack.running == NEW
+    assert "CAVE_MQTT_USER is home" in result.err
+    assert any("CAVE_MQTT_USER is home" in message for message in notifications())
+    env = load_env(server.root / ".env")
+    shown = result.out + result.err + "".join(notifications())
+    assert not any(value in shown for name, value in env.items() if name.endswith("_PASSWORD"))
+
+
+def test_the_login_the_access_list_names_is_not_warned_of(
+    server, ctx, run_cave, as_root, notifications
+):
+    server.release(NEW)
+
+    assert run_cave("update").code == 0
+
+    assert not any("CAVE_MQTT_USER" in message for message in notifications())
+
+
+def test_a_run_as_the_service_user_does_not_warn_of_the_login(server, ctx, run_cave, notifications):
+    _before_the_logins(server, ctx)
+
+    assert run_cave("update").code == 0
+
+    assert not any("CAVE_MQTT_USER" in message for message in notifications())

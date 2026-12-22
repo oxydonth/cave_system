@@ -1,6 +1,6 @@
 """``cave status``: what is installed, whether it is healthy, how the last update and backup went,
-and whether ``heating.yaml``, and ``lamps.yaml`` and ``laundry.yaml`` in a home with lamps or
-laundry, has changes that were not applied.
+and whether ``heating.yaml``, and ``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml`` in a home with
+lamps, laundry or a floor plan, has changes that were not applied.
 
 Read-only and without the lock, so it also answers while an update runs, and as the service user
 (``sudo -u cave ./cave status``) as well as root. It does not fetch: "newer release" means newer
@@ -162,6 +162,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     laundry = _laundry(ctx)
     if laundry is not None:
         _line(ctx, "laundry.yaml", laundry)
+    plan = _plan(ctx)
+    if plan is not None:
+        _line(ctx, "plan.yaml", plan)
     _line(ctx, "Last backup", _last_backup(ctx))
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
@@ -266,6 +269,11 @@ def _lamps(ctx: Context) -> str | None:
 def _laundry(ctx: Context) -> str | None:
     """The laundry's file (concept section 17.4), as ``_lamps`` says the lamps'."""
     return _optional(ctx, ctx.paths.laundry, ctx.paths.laundry_applied, "the machines stay")
+
+
+def _plan(ctx: Context) -> str | None:
+    """The floor plan (concept section 4.5), as ``_lamps`` says the lamps'."""
+    return _optional(ctx, ctx.paths.plan, ctx.paths.plan_applied, "the plan's rooms stay")
 
 
 def _optional(ctx: Context, edited: Path, applied: Path, stay: str) -> str | None:

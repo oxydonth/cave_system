@@ -1224,7 +1224,7 @@ With the plug in Home Assistant (guide, part 3) and `cave/lamps.yaml` applied (g
   and Home Assistant tries again every 60 seconds ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
   a real plug without power cannot close its connection, so how soon Home Assistant notices is
   not known.
-- [ ] **From the dashboard**: tap the lamp's tile in the rooms view, and on its room's page if the
+- [ ] **From the dashboard**: tap the lamp's tile in the start view, and on its room's page if the
   file names a room. The lamp follows, and `sensor.wohnzimmer_lampe_power` shows the lamp's watts
   while it is on and about nothing while it is off.
 - [ ] **From the phone**: the same in the Home Assistant app, at home and over the VPN.

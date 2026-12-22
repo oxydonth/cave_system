@@ -260,13 +260,13 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `id` | yes, per lamp | A lower-case ASCII slug (letters a to z, digits and `_`, not starting with `_`), unique in the file. It names the lamp in the messages |
 | `name` | yes, per lamp | A non-empty text, shown on the lamp's tile |
 | `entity` | yes, per lamp | The plug's `switch`, or its `light`. Not an entity of the system itself (`switch.cave_…`), not one that another lamp names, and in a home with a garage door not its `relay` or `contact` from `cave/garage.yaml`: a tap on a lamp's tile switches its entity, which for the relay would be a push on the opener's button past every rule of the door ([garage-door.md](garage-door.md)) |
-| `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the lamp's tile is also on that room's page, and B3 reads that room's `follows_away`. A room of `watched_rooms` is refused, because it has no page and no `follows_away`: leave `room` out for a lamp there, and its tile is in the rooms view only |
+| `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the lamp's tile is also on that room's page, and B3 reads that room's `follows_away`. A room of `watched_rooms` is refused, because it has no page and no `follows_away`: leave `room` out for a lamp there, and its tile is in the start view only |
 | `off_when_away` | no | `true`, the default, or `false`: whether B3 switches the lamp off when the home becomes away |
 | `dusk` | no | Rule B9: the lamp goes on at dusk while someone is home and off at a set time (part 6). A mapping of the two keys below and no other |
 | `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-30` is half an hour before, `20` twenty minutes after; from `-180` to `180`, default `0` (at sunset) |
 | `dusk.off_at` | yes, with `dusk` | When the lamp goes off, as `HH:MM` local time, from `"00:00"` to `"23:59"`. From 12:00 on it is the same evening; before 12:00 it is after midnight, so `"00:30"` is half past midnight in the night that follows |
 
-Any other key is refused. A lamp without `room` is in the rooms view only, as the winter garden's
+Any other key is refused. A lamp without `room` is in the start view only, as the winter garden's
 above.
 
 ```sh
