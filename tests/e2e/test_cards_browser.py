@@ -107,6 +107,18 @@ def test_a_swipe_over_the_ring_scrolls_and_sends_nothing(browser: Browser, degre
     quiet(card)
 
 
+def test_a_drag_that_starts_on_the_ring_sends_nothing(browser: Browser) -> None:
+    """A mouse, or a finger moving sideways, does not scroll the page: only the knob may drag."""
+    card = wall(browser)
+    card.page.mouse.move(*ring(card, 350))
+    card.page.mouse.down()
+    for angle in (320, 290, 260):
+        card.page.mouse.move(*ring(card, angle), steps=3)
+    card.page.mouse.up()
+    card.wait(1300)
+    assert temperatures(card) == []
+
+
 def test_a_tap_on_the_ring_sends_nothing(browser: Browser) -> None:
     card = wall(browser, size=(412, 915), touch=True)
     card.page.touchscreen.tap(*ring(card, 350))
