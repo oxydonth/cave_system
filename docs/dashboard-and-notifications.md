@@ -39,7 +39,7 @@ rooms view before:
 | Section | Cards |
 |---|---|
 | The ways on | **Maintenance** (a tap opens the maintenance view, below) and, with `insights:`, **Insights** (the insights view, below) |
-| Home | The away temperature; the outdoor temperature and the season with since when and whether a hand change holds, and the switch of the window reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and last the holiday's card, only with `holiday:` (below) |
+| Home | The away temperature; the outdoor temperature and the season with since when and whether a hand change holds, and the switches of the window reminder and of the airing reminder, each only while it is configured (below); the pre-heat's switch, only with `preheat:` (below); and last the holiday's card, only with `holiday:` (below) |
 | Mould risk | Only with `mould:` (below) |
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13): a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
@@ -189,6 +189,14 @@ dashboard it had before.
 and the season, a tile of `switch.cave_window_reminder`, named by the
 entity's own name ("Window reminder"); a tap switches it. Off, it sends no reminder, no leaving
 message and no guess's notification (below). Without the key there is no tile.
+
+**The airing reminder's switch.** With `airing_reminder` in `heating.yaml` (also
+`airing_reminder: {}`; concept section 5.14) the home's section has, right after the window
+reminder's tile (or in its place without one), a tile of `switch.cave_airing_reminder`, named by
+the entity's own name ("Airing reminder"); a tap switches it. Off, nothing is sent and no morning
+is counted. The tile's dialog (hold the tile) shows the attribute `last`, which says what the
+reminder judged last: the day, the result, the rooms named and the dew points. That is where to
+look when a morning was quiet. Without the key there is no tile.
 
 **The holiday's card.** With `holiday` in `heating.yaml` (also `holiday: {}`; concept section
 5.11) the home's section on "More" ends with a heading "Holiday" and:
@@ -593,6 +601,7 @@ message to that notify action as well.
 | `copy` | Optional, true by default. `false` shows the notification in the UI only |
 | `actions` | Optional. Buttons for the Home Assistant phone app, at most three, each with `action` and `title`, and with `action: URI` also `uri`; see "Buttons on the phone" below |
 | `tag` | Optional. A tag for the Home Assistant phone app: a later notification with the same tag replaces this one on the phone, and `script.cave_notify_clear` removes it there; see "Removing a notification from the phone" below |
+| `notify_service` | Optional. A notify action, with or without the `notify.` prefix, that gets the copy instead of the one in **Notify service**; see "Sending a copy to a second phone" below |
 
 From an automation or script in Home Assistant:
 
@@ -627,6 +636,38 @@ action that does not exist or fails does not stop anything either: the persisten
 created first, the script finishes normally, and the failed attempt is written to the log as an
 error of the automation "Cave: send a notification copy".
 
+### Sending a copy to a second phone
+
+A call may name its own notify action in the field `notify_service`, and the copy then goes
+there instead of to **Notify service**: the same text, the buttons and the tag (the app's notify
+action shows them, any other notify action does not), and the persistent notification in the bell
+as always. Empty or left out, **Notify service** decides, which is how every notification went
+before the field existed. As for the helper, only a notify action is called: any other name is
+written to the log as a warning and ignored, and **Notify service** is not used in its place.
+
+```yaml
+- action: script.cave_notify
+  data:
+    title: Garden
+    message: The gate is open
+    notify_service: notify.mobile_app_pixel_8
+```
+
+The airing reminder (below) uses it: each action in its `recipients` gets the message. To add a
+second person, find their phone's action under **Developer tools, Actions** by searching for
+`notify.mobile_app`, and add one line to `heating.yaml`, then run `./cave apply`:
+
+```yaml
+airing_reminder:
+  recipients:
+    - notify.mobile_app_pixel_8
+    - notify.mobile_app_second_phone
+```
+
+With `recipients` empty (the default) the message goes to **Notify service** like every other
+notification, so the first phone needs no line. Listing it as well is fine: it gets the message
+once.
+
 ### Buttons on the phone
 
 When **Notify service** names the Home Assistant app's notify action (`notify.mobile_app_...`),
@@ -641,6 +682,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Mould risk (the mould guard, below), when the risk has stayed high | **Open dashboard** | Opens the room's page of the heating dashboard (`/cave-heating/room-<room id>`), with its risk and the protection's switch. It changes nothing |
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
+| Airing (the airing reminder, below) | **Open dashboard** | Opens the page of the first room it names, with its risk. It changes nothing |
 | Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
@@ -940,6 +982,30 @@ A boost, a temperature set by hand, an open window's pause, a room switched off 
 `rooms`; while it is unavailable, or without `mould`, every room gets **High humidity** as before.
 A room without a thermostat (`watched_rooms`) with a humidity sensor is in the guard and in the
 switch's `rooms` as a heated room is, but the protection never applies to it: nothing can heat it.
+
+**The airing reminder** (only with `airing_reminder:` and `outdoor_humidity:` in `heating.yaml`)
+comes from `cave_heating` through the same script, titled "Airing", once on a morning, when
+someone is home and the outdoor air is drier than a room's, so that airing would dry it and not
+bring moisture in (concept section 5.14; `custom_components/cave_heating/README.md`, "The airing
+reminder", has every rule). With the defaults it judges at 08:00 local time; if nobody is home or
+a reading is missing then, it tries again until 11:00, with the readings of that moment, and
+then gives up for the day. It names at most three rooms, the ones whose walls are dampest (the
+mould guard's estimate on the coldest spot of the outer walls, at least 70 %) and whose air holds
+at least 3 K more water, as a dew point, than the outdoor air; a room whose "Mould risk" is
+being told is left out, since that message names it already. It says nothing on a damp or foggy
+morning, in a holiday, with the home mode `away`, or while **Airing reminder** is off. The text
+is made from the readings at the moment it is sent:
+
+| Notification id | When | Text |
+|---|---|---|
+| `cave_heating_airing` | Once a morning, as above | `Air the rooms this morning, the walls are damp: Room A about 78 %, Room B about 72 % on the coldest spot. Outside the air is drier (dew point 1.2 °C against 9.8 °C inside at most). Open the windows wide for a few minutes.`; rooms beyond `max_rooms` are counted: `2 more rooms are damp too.` |
+
+The next morning's replaces it in the bell and on the phone. A quiet morning is explained by the
+attribute `last` of `switch.cave_airing_reminder` (the dashboard's "More"): `no_room` (airing
+would not have dried a room, or none was damp enough), `holiday`, `nobody_home` (nobody came
+before 11:00), `no_outdoor_reading` (the outdoor temperature or humidity was missing or stale and
+did not return before 11:00), or the same behind `waiting_` while it still tries. To send it to a
+second phone, see "Sending a copy to a second phone" above.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each
 thermostat's `sensor.<name>_battery`, its level in percent (the FRITZ!SmartHome integration also

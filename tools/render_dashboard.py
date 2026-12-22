@@ -306,6 +306,8 @@ class Home:
     """Whether the learning pre-heat is configured (``preheat:``, possibly empty)."""
     window_reminder: bool = False
     """Whether the window-open reminder is configured (``window_reminder:``, possibly empty)."""
+    airing_reminder: bool = False
+    """Whether the airing reminder is configured (``airing_reminder:``, possibly empty)."""
     holiday: bool = False
     """Whether holiday mode is configured (``holiday:``, possibly empty)."""
     mould: bool = False
@@ -448,6 +450,11 @@ def parse_home(data: Any) -> Home:
         raise DashboardError(
             "window_reminder: expected a mapping of the window reminder's settings, or {}"
         )
+    airing = data.get("airing_reminder")
+    if airing is not None and not isinstance(airing, Mapping):
+        raise DashboardError(
+            "airing_reminder: expected a mapping of the airing reminder's settings, or {}"
+        )
     holiday = data.get("holiday")
     if holiday is not None and not isinstance(holiday, Mapping):
         raise DashboardError("holiday: expected a mapping of holiday mode's settings, or {}")
@@ -481,6 +488,7 @@ def parse_home(data: Any) -> Home:
         insights=insights is not None,
         preheat=preheat is not None,
         window_reminder=reminder is not None,
+        airing_reminder=airing is not None,
         holiday=holiday is not None,
         mould=mould is not None,
         watched_rooms=watched,
@@ -690,13 +698,18 @@ def _weather_cards(home: Home) -> list[Card]:
 
 
 WINDOW_REMINDER = "switch.cave_window_reminder"
+AIRING_REMINDER = "switch.cave_airing_reminder"
 
 
 def _reminder_cards(home: Home) -> list[Card]:
-    """The window-open reminder's switch, only while ``window_reminder`` is configured."""
-    if not home.window_reminder:
-        return []
-    return [{"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)}]
+    """The reminders' switches, each only while its block is configured: the window-open
+    reminder's, then the airing reminder's (concept sections 5.10 and 5.14)."""
+    cards: list[Card] = []
+    if home.window_reminder:
+        cards.append({"type": "tile", "entity": WINDOW_REMINDER, "name": dict(OWN_NAME)})
+    if home.airing_reminder:
+        cards.append({"type": "tile", "entity": AIRING_REMINDER, "name": dict(OWN_NAME)})
+    return cards
 
 
 # Concept section 5.11: exist only while ``holiday`` is in heating.yaml.

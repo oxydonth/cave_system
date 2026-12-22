@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, HOLIDAY, MOULD, WINDOW_REMINDER
+from .airing import Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
+from .const import AIRING_REMINDER, DOMAIN, HOLIDAY, MOULD, WINDOW_REMINDER
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
 from .holiday import Holiday, HolidayConfig, calendar_spans
@@ -56,6 +57,8 @@ CALENDAR_AHEAD: Final = timedelta(days=60)
 # After the holiday failed, none of its moments, the calendar's read among them, is due again
 # before this long (concept section 5.11).
 HOLIDAY_RETRY: Final = timedelta(minutes=5)
+# After the airing reminder failed, none of its moments is due again before this long (A2).
+AIRING_RETRY: Final = timedelta(minutes=5)
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -143,6 +146,114 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
         if host.started:
             for message in guard.step(now):
                 host.send_mould(message)
+
+
+class AiringFeature(OptionalFeature[Airing, AiringConfig]):
+    """The airing reminder (concept section 5.14, A1 to A9), kept across a reload: the first
+    feature added through the interface of ``features.py`` (work package 71)."""
+
+    name = "the airing reminder"
+    key = AIRING_REMINDER
+    host: HeatingRuntime
+
+    def __init__(self, host: HeatingRuntime, stored: Mapping[str, Any] | None = None) -> None:
+        super().__init__(host, stored)
+        self.retry: datetime | None = None  # after a failure, not before
+
+    def block(self, config: HeatingConfig) -> AiringConfig | None:
+        return config.airing_reminder
+
+    @staticmethod
+    def _covered(config: HeatingConfig) -> tuple[str, ...]:
+        """The rooms the mould guard covers, in the order of the file with the watched rooms
+        after the others (A4, M1, M11)."""
+        heated = (room.id for room in config.rooms if room.mould_guarded)
+        watched = (room.id for room in config.watched_rooms if room.mould_guarded)
+        return (*heated, *watched)
+
+    def create(self, block: AiringConfig, config: HeatingConfig, now: datetime) -> Airing:
+        return Airing(block, dt_util.get_default_time_zone(), covered=self._covered(config))
+
+    def restore_into(self, instance: Airing, stored: Mapping[str, Any], now: datetime) -> None:
+        instance.restore(stored, now)
+
+    def reconfigure(
+        self, instance: Airing, block: AiringConfig, config: HeatingConfig, now: datetime
+    ) -> None:
+        instance.configure(block, self._covered(config))
+
+    def sensors(self) -> Iterable[str]:
+        """The outdoor humidity sensor."""
+        humidity = self.host.config.outdoor_humidity
+        return (humidity,) if self.instance is not None and humidity is not None else ()
+
+    def awaits_report(self) -> bool:
+        """A day waits for a reading (A3): a report of the humidity sensor, or of the outdoor
+        temperature's, is a reason to judge it again."""
+        reminder = self.instance
+        return reminder is not None and reminder.waiting is not None
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        reminder = self.instance if self.host.started else None
+        if reminder is None:
+            return []
+        moments = [reminder.next_deadline(now)]
+        retry = self.retry
+        if retry is None:
+            return moments
+        # A day left waiting by a failure is judged again once the retry is due (A2).
+        return [*(None if m is None else max(m, retry) for m in moments), retry]
+
+    def step_failed(self, now: datetime) -> None:
+        """A day that waits is tried again after ``AIRING_RETRY`` (A2)."""
+        self.retry = now + AIRING_RETRY
+
+    def step_ok(self, now: datetime) -> None:
+        self.retry = None
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        """Judge the morning when it is due, and send the message (A1 to A7). Nothing before Home
+        Assistant has finished starting; it reads and never sends a command (A9)."""
+        reminder, host = self.instance, self.host
+        if reminder is None or not host.started:
+            return
+        holiday = host.holiday
+        message = reminder.step(
+            now,
+            home=not away,
+            holiday=holiday is not None and holiday.current(now) is not None,
+            read=lambda: self._read(now),
+        )
+        if message is not None:
+            host.send_airing(message, reminder.config.recipients)
+
+    def _read(self, now: datetime) -> Inputs:
+        """The readings of this moment (A2, A4): the outdoor dew point from the outdoor
+        temperature and humidity, both fresh, and each room of the guard with known readings."""
+        host = self.host
+        config = host.config
+        guard = host.mould
+        humidity = (
+            host.fresh_reading(config.outdoor_humidity, now)
+            if config.outdoor_humidity is not None
+            else None
+        )
+        rooms: list[Candidate] = []
+        for room_id in self.instance.covered if self.instance is not None else ():
+            guarded = guard.rooms.get(room_id) if guard is not None else None
+            if guard is None or guarded is None or guarded.risk is None:
+                continue
+            rooms.append(
+                Candidate(
+                    id=room_id,
+                    name=guarded.name,
+                    heated=guarded.heated,
+                    surface_humidity=guarded.risk.surface_humidity,
+                    dew_point=guarded.risk.dew_point,
+                    notified=guard.in_force(room_id),
+                )
+            )
+        return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms))
 
 
 class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):

@@ -258,6 +258,11 @@ def _percent(value: float) -> str:
     return f"{round(value):d} %"
 
 
+# The numbers as the guard's texts round them, for the airing reminder's (``airing.py``, A7).
+celsius_text = _celsius
+percent_text = _percent
+
+
 def _duration(delta: timedelta) -> str:
     """``2 hours``, ``1 hour and 5 minutes``, ``3 days``: whole minutes, at most two parts."""
     minutes = max(int(delta.total_seconds() // 60), 0)
@@ -329,6 +334,12 @@ class MouldGuard:
     def covered(self) -> list[str]:
         """M11: the ids of the rooms that take part, in file order."""
         return list(self.rooms)
+
+    def in_force(self, room_id: str) -> bool:
+        """Whether the room's "Mould risk" notification is in force: M7's was sent and not yet
+        replaced with "the risk is over". The airing reminder leaves such a room out (A4)."""
+        room = self.rooms.get(room_id)
+        return room is not None and room.alerted
 
     def to_dict(self) -> dict[str, Any]:
         """What the state file keeps (M12). The present risk is not kept: it is read again."""

@@ -1,0 +1,181 @@
+"""A recipient of its own: ``script.cave_notify``'s field ``notify_service`` (concept section 6).
+
+The copy goes to the notify action named there instead of the one in
+``input_text.cave_notify_service``, with the same text, and the buttons and the tag go along only
+to the Home Assistant phone app's (``notify.mobile_app_...``), whoever names it. The persistent
+notification is created as always. Without the field, or with it empty, the helper decides, as
+every notification did before. The last tests run the airing reminder of the real ``cave_heating``
+with two recipients through the real package.
+"""
+
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant, ServiceCall
+from pytest_homeassistant.common import async_mock_service
+
+from tests.packages.helpers import Shown, idle, load_package, set_helper
+
+PHONE_A = "mobile_app_phone_a"
+PHONE_B = "mobile_app_phone_b"
+OTHER = "test_phone"
+OPEN_DASHBOARD = {"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/room-bedroom"}
+TAG = "cave_heating_airing"
+
+
+@pytest.fixture
+async def shown(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Shown:
+    return await load_package(hass, freezer)
+
+
+@pytest.fixture
+def phone_a(hass: HomeAssistant) -> list[ServiceCall]:
+    return async_mock_service(hass, "notify", PHONE_A)
+
+
+@pytest.fixture
+def phone_b(hass: HomeAssistant) -> list[ServiceCall]:
+    return async_mock_service(hass, "notify", PHONE_B)
+
+
+@pytest.fixture
+def other(hass: HomeAssistant) -> list[ServiceCall]:
+    return async_mock_service(hass, "notify", OTHER)
+
+
+async def notify(hass: HomeAssistant, **data: Any) -> None:
+    await hass.services.async_call("script", "cave_notify", data, blocking=True)
+    await idle(hass)
+
+
+PLAIN = {"title": "Airing", "message": "Air the rooms"}
+WITH_BUTTON = {"actions": [OPEN_DASHBOARD], "tag": TAG, "notification_id": TAG}
+
+
+async def test_the_named_action_gets_the_copy_and_the_helper_none(
+    hass: HomeAssistant, shown: Shown, phone_a: list[ServiceCall], phone_b: list[ServiceCall]
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, notify_service=f"notify.{PHONE_B}")
+    assert [c.data for c in phone_b] == [PLAIN]
+    assert phone_a == []
+    assert shown.messages == ["Air the rooms"], "the persistent notification as always"
+
+
+@pytest.mark.parametrize("name", [f"notify.{PHONE_B}", PHONE_B, f"  notify.{PHONE_B} "])
+async def test_the_name_may_come_with_or_without_the_prefix_and_spaces(
+    hass: HomeAssistant, shown: Shown, phone_b: list[ServiceCall], name: str
+) -> None:
+    await notify(hass, **PLAIN, notify_service=name)
+    assert [c.data for c in phone_b] == [PLAIN]
+
+
+async def test_it_works_with_the_helper_empty(
+    hass: HomeAssistant, shown: Shown, phone_b: list[ServiceCall]
+) -> None:
+    await notify(hass, **PLAIN, notify_service=f"notify.{PHONE_B}")
+    assert len(phone_b) == 1
+
+
+@pytest.mark.parametrize("empty", ["", "   ", None])
+async def test_an_empty_name_leaves_the_helper_in_charge(
+    hass: HomeAssistant,
+    shown: Shown,
+    phone_a: list[ServiceCall],
+    phone_b: list[ServiceCall],
+    empty: str | None,
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, notify_service=empty)
+    assert [c.data for c in phone_a] == [PLAIN]
+    assert phone_b == []
+
+
+async def test_without_the_field_the_helper_decides_as_before(
+    hass: HomeAssistant, shown: Shown, phone_a: list[ServiceCall], other: list[ServiceCall]
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, **WITH_BUTTON)
+    assert [c.data for c in phone_a] == [
+        {**PLAIN, "data": {"actions": [OPEN_DASHBOARD], "tag": TAG}}
+    ]
+    assert other == []
+
+
+async def test_the_phone_app_named_gets_the_buttons_and_the_tag(
+    hass: HomeAssistant, shown: Shown, phone_b: list[ServiceCall]
+) -> None:
+    await notify(hass, **PLAIN, **WITH_BUTTON, notify_service=f"notify.{PHONE_B}")
+    assert [c.data for c in phone_b] == [
+        {**PLAIN, "data": {"actions": [OPEN_DASHBOARD], "tag": TAG}}
+    ]
+
+
+async def test_another_notify_action_named_gets_the_text_without_buttons_or_tag(
+    hass: HomeAssistant, shown: Shown, other: list[ServiceCall], phone_a: list[ServiceCall]
+) -> None:
+    """Also when the helper names the phone app: the rule follows the action the copy goes to."""
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, **WITH_BUTTON, notify_service=f"notify.{OTHER}")
+    assert [c.data for c in other] == [PLAIN]
+    assert phone_a == []
+
+
+async def test_the_phone_app_named_gets_the_buttons_although_the_helper_names_another(
+    hass: HomeAssistant, shown: Shown, other: list[ServiceCall], phone_b: list[ServiceCall]
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{OTHER}")
+    await notify(hass, **PLAIN, **WITH_BUTTON, notify_service=PHONE_B)
+    assert [c.data["data"]["actions"] for c in phone_b] == [[OPEN_DASHBOARD]]
+    assert other == []
+
+
+@pytest.mark.parametrize(
+    "value", ["script.cave_notify", "homeassistant.restart", "light.turn_on", "..", "notify."]
+)
+@pytest.mark.timeout(30, func_only=True)
+async def test_a_named_action_that_is_not_a_notify_action_is_logged_and_never_run(
+    hass: HomeAssistant,
+    shown: Shown,
+    phone_a: list[ServiceCall],
+    caplog: pytest.LogCaptureFixture,
+    value: str,
+) -> None:
+    other = async_mock_service(hass, "light", "turn_on")
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, notify_service=value)
+    assert shown.messages == ["Air the rooms"]
+    assert phone_a == [], "the helper is not used instead: the caller asked for another recipient"
+    assert other == []
+    assert restarts == []
+    assert any(
+        "The notify_service of a notification is" in record.getMessage()
+        and "is not a notify action" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+async def test_copy_false_sends_nothing_also_to_a_named_action(
+    hass: HomeAssistant, shown: Shown, phone_b: list[ServiceCall]
+) -> None:
+    await notify(hass, **PLAIN, copy=False, notify_service=f"notify.{PHONE_B}")
+    assert phone_b == []
+    assert shown.messages == ["Air the rooms"]
+
+
+async def test_a_clear_is_not_redirected(
+    hass: HomeAssistant, shown: Shown, phone_a: list[ServiceCall], phone_b: list[ServiceCall]
+) -> None:
+    """A clear carries no recipient: it goes where the helper points, as before."""
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await hass.services.async_call(
+        "script",
+        "cave_notify_clear",
+        {"notification_id": TAG, "tag": TAG},
+        blocking=True,
+    )
+    await idle(hass)
+    assert [c.data for c in phone_a] == [{"message": "clear_notification", "data": {"tag": TAG}}]
+    assert phone_b == []

@@ -17,6 +17,14 @@
 # heating dashboard's maintenance view and changes nothing; no button of any notification switches
 # the heating, the cooling or the garage door (concept section 6).
 #
+# Another recipient. A caller may name the notify action itself (its field `notify_service`, with
+# or without the `notify.` prefix, under the same rule: any other kind of action is refused). The
+# copy then goes there instead of to the helper's action, with the same text, buttons and tag, and
+# the buttons still go along only to `notify.mobile_app_...`; the persistent notification is
+# created as always. Without the field, or with it empty, the helper decides, as before. The
+# airing reminder of cave_heating (concept section 5.14) calls the script once for each recipient
+# of its `recipients`.
+#
 # Tags. A caller may also give the script a tag (its field `tag`), which goes along, under `data`,
 # only to the phone app, as the buttons do: a later notification with the same tag replaces the
 # earlier one on the phone, and script.cave_notify_clear removes it there by that tag. Any other
@@ -533,6 +541,15 @@ script:
         required: false
         selector:
           text:
+      notify_service:
+        description: >-
+          Optional. The notify action that gets the copy instead of the one in
+          input_text.cave_notify_service, with or without the `notify.` prefix. Empty or absent:
+          the helper's. The buttons and the tag go along only to notify.mobile_app_...
+        example: notify.mobile_app_pixel_8
+        required: false
+        selector:
+          text:
     sequence:
       - choose:
           - conditions: "{{ notification_id is defined and notification_id | string | length > 0 }}"
@@ -560,6 +577,9 @@ script:
               message: "{{ message | default('', true) }}"
               actions: "{{ actions if actions is defined and actions is list else [] }}"
               tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
+              notify_service: >-
+                {{ notify_service | string | trim
+                   if notify_service is defined and notify_service is not none else '' }}
 
   cave_notify_clear:
     alias: "Cave: remove a notification"
@@ -631,7 +651,13 @@ automation:
         event_type: cave_notify_clear
         id: clear
     variables:
-      given: "{{ states('input_text.cave_notify_service') | trim }}"
+      # A copy may name its own notify action (the script's field `notify_service`); without one
+      # the helper decides. A clear carries none.
+      override: >-
+        {% set own = trigger.event.data.get('notify_service') %}
+        {{ own | trim if own is string else '' }}
+      given: >-
+        {{ override if override != '' else states('input_text.cave_notify_service') | trim }}
       full: "{{ given if '.' in given else 'notify.' ~ given }}"
       action_name: >-
         {{ full if given not in ['', 'unknown', 'unavailable']
@@ -669,8 +695,10 @@ automation:
               level: warning
               logger: cave_notifications
               message: >-
-                input_text.cave_notify_service is "{{ given }}", which is not a notify action
-                such as notify.mobile_app_pixel_8. Only the persistent notification was created.
+                {{ 'The notify_service of a notification' if override != ''
+                else 'input_text.cave_notify_service' }} is "{{ given }}", which is not a
+                notify action such as notify.mobile_app_pixel_8. Only the persistent notification
+                was created.
       - if: "{{ trigger.id == 'copy' and action_name != '' }}"
         then:
           - action: "{{ action_name }}"

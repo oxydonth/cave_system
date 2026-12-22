@@ -418,6 +418,17 @@
           }
         }
       },
+      "airing_reminder": {
+        "name": "Airing reminder",
+        "state_attributes": {
+          "rooms": {
+            "name": "Rooms"
+          },
+          "last": {
+            "name": "Last judgement"
+          }
+        }
+      },
       "holiday": {
         "name": "Holiday"
       },

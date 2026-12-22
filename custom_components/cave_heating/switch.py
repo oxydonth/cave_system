@@ -1,7 +1,8 @@
 """The home's switches, each only while ``heating.yaml`` configures it: ``switch.cave_preheat``
 (concept section 5.9, P10), ``switch.cave_window_reminder`` (concept section 5.10), the
 holiday's ``switch.cave_holiday`` and ``switch.cave_holiday_warmup`` (concept section 5.11) and
-``switch.cave_mould_protection`` (concept section 5.12, M9)."""
+``switch.cave_mould_protection`` (concept section 5.12, M9) and ``switch.cave_airing_reminder``
+(concept section 5.14)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import AIRING_REMINDER
 from .entity import HomeEntity
 from .runtime import HOLIDAY, MOULD_PROTECTION, PREHEAT, WINDOW_REMINDER
 
@@ -36,6 +38,9 @@ async def async_setup_entry(
         if WINDOW_REMINDER in keys:
             runtime.home_extras.add(WINDOW_REMINDER)
             entities.append(WindowReminderSwitch(runtime))
+        if AIRING_REMINDER in keys:
+            runtime.home_extras.add(AIRING_REMINDER)
+            entities.append(AiringReminderSwitch(runtime))
         if HOLIDAY in keys:
             entities += [HolidaySwitch(runtime), HolidayWarmupSwitch(runtime)]
         if MOULD_PROTECTION in keys:
@@ -108,6 +113,46 @@ class WindowReminderSwitch(HomeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Hold every reminder and the leaving message back."""
         self.runtime.set_window_reminder(False)
+
+
+class AiringReminderSwitch(HomeEntity, SwitchEntity):
+    """On: the airing reminder judges each morning and notifies. Off: nothing is sent and no day
+    is counted (A6).
+
+    The state is kept in the controller's state file, not restored by Home Assistant; it is on
+    the first time the switch appears. The attribute ``rooms`` names the rooms that take part
+    and ``last`` what the reminder found last: the day, the result, the rooms named and the dew
+    points (A7).
+    """
+
+    _attr_translation_key = AIRING_REMINDER
+
+    def __init__(self, runtime: HeatingRuntime) -> None:
+        """Set the entity ID ``switch.cave_airing_reminder``."""
+        super().__init__(runtime, "switch", AIRING_REMINDER)
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the reminder notifies."""
+        airing = self.runtime.airing
+        return airing is not None and airing.switch_on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``rooms`` and ``last`` (A6, A7)."""
+        airing = self.runtime.airing
+        return {
+            "rooms": list(airing.covered) if airing is not None else [],
+            "last": airing.shown() if airing is not None else None,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let the reminder judge and notify."""
+        self.runtime.set_airing_reminder(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Hold every message back."""
+        self.runtime.set_airing_reminder(False)
 
 
 class _HolidaySwitch(HomeEntity, SwitchEntity):
