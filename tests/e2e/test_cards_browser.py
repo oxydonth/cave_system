@@ -1066,7 +1066,8 @@ def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_but
     unreached = card.js(
         """all('[data-lamp], [data-press], [data-mode]').filter(b => {
           b.scrollIntoView({block: 'nearest'}); const r = b.getBoundingClientRect();
-          return !b.contains(card.shadowRoot.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          return !b.contains(card.shadowRoot.elementFromPoint(x, y));
         }).map(b => b.textContent.trim())"""
     )
     assert unreached == []
