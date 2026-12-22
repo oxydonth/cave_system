@@ -160,6 +160,18 @@ async def test_the_heating_and_the_attention_sensors_keep_their_history(
     assert "cave_attention_check" in bus.fired, "the check was fired, and left out"
 
 
+async def test_the_event_of_a_new_mail_is_not_recorded(hass: HomeAssistant) -> None:
+    """``imap_content`` holds sender and subject, and a subject names what somebody ordered
+    (concept section 19)."""
+    bus = Bus(hass)
+
+    hass.bus.async_fire("imap_content", {"sender": "shop@example.org", "subject": "Example"})
+    await hass.async_block_till_done()
+
+    assert "imap_content" in bus.fired
+    assert bus.written == []
+
+
 async def test_the_run_that_pushed_is_still_traced_an_hour_later(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

@@ -1446,6 +1446,20 @@ update, a rollback or a restore cannot stop a machine.
 - **A home without laundry**, as most are: nothing of the laundry is validated, written,
   generated or reloaded, and "Healthy" does not ask for `cave_laundry`.
 
+## Parcels during updates, backups and restores
+
+Only in a home with parcels ([parcels.md](parcels.md)). The mailbox is only read, so an update, a
+rollback or a restore changes nothing in it.
+
+- **What the backup contains.** `cave/parcels.yaml`, its applied copy and `.storage/cave_parcels`
+  (the parcels' numbers and the hashes of the messages read). The IMAP entry and its password are
+  in Home Assistant's own storage, which the backup includes.
+- **After a restore** the list is the archive's; the next reading adds what arrived since.
+- **A refused update** for the parcels' configuration says `it does not accept the applied
+  parcels.yaml`: fix the named field in `/var/lib/cave/homeassistant/cave/parcels.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without parcels:** nothing of them is validated, written, generated or reloaded.
+
 ## The garage door during updates, backups and restores
 
 Only in a home with a garage door ([garage-door.md](garage-door.md)).

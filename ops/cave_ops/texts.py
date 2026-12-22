@@ -1159,6 +1159,11 @@ _add(
     "der Wäschedatei",
 )
 _add(
+    "what.parcels validator",
+    "parcels validator",
+    "der Paketdatei",
+)
+_add(
     "what.plan validator",
     "plan validator",
     "der Grundrissdatei",

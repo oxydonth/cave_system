@@ -88,9 +88,10 @@ from ._update_state import refused_while_pending
 
 HELP = (
     "Validate cave/heating.yaml (and cave/costs.yaml, cave/garage.yaml, cave/cooling.yaml, "
-    "cave/lamps.yaml, cave/laundry.yaml, cave/plan.yaml), then use them: regenerate the "
-    "dashboard and the lamps' automations and reload cave_heating (and cave_costs, cave_garage, "
-    "cave_cooling, cave_laundry, the automations)"
+    "cave/lamps.yaml, cave/laundry.yaml, cave/parcels.yaml, cave/plan.yaml), then use them: "
+    "regenerate the dashboard and the lamps' automations and reload cave_heating (and "
+    "cave_costs, cave_garage, "
+    "cave_cooling, cave_laundry, cave_parcels, the automations)"
 )
 
 RESTART_COMMAND = "./cave restart homeassistant"

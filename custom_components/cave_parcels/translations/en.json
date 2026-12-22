@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Parcels",
+        "description": "Cave Parcels sets itself up from the file cave/parcels.yaml on the server."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Parcels is already set up.",
+      "configured_by_file": "Cave Parcels is configured through the file cave/parcels.yaml on the server and applied with ./cave apply. It sets itself up when Home Assistant starts; there is nothing to add here."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Parcels is not loaded."
+    },
+    "reload_failed": {
+      "message": "The applied parcels.yaml is not valid, so the running configuration stays: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "The parcels' configuration is not valid",
+      "description": "{path} cannot be used, so no parcel is listed:\n{errors}\n\nCorrect cave/parcels.yaml and run ./cave apply."
+    },
+    "mailbox_not_imap": {
+      "title": "The parcels' mailbox is no IMAP sensor",
+      "description": "The entity named as mailbox in cave/parcels.yaml is not the message sensor of an IMAP entry. Add the mailbox with Home Assistant's IMAP integration (docs/parcels.md), enter its sensor as mailbox and run ./cave apply."
+    },
+    "imap_settings": {
+      "title": "The parcels' IMAP entry needs other settings",
+      "description": "Open the IMAP entry of the parcels' mailbox under Settings, Devices and services, choose Configure, and set the search to ALL and switch off push (polling). With another search no message is read; with push, one malformed message stops the entry without a sign (docs/parcels.md)."
+    },
+    "entity_id_taken": {
+      "title": "The parcels' entity did not get its ID",
+      "description": "{expected} is taken by another entity, so this one is {actual}; the dashboard uses {expected}. Rename or remove the other entity, then reload Cave Parcels."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Parcels could not read part of its stored state",
+      "description": "These parts could not be read and started from their first-start values:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reads the applied parcels.yaml again."
+    }
+  }
+}

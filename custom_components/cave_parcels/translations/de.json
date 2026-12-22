@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave Parcels",
+        "description": "Cave Parcels richtet sich aus der Datei cave/parcels.yaml auf dem Server selbst ein."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave Parcels ist bereits eingerichtet.",
+      "configured_by_file": "Cave Parcels wird über die Datei cave/parcels.yaml auf dem Server konfiguriert und mit ./cave apply übernommen. Es richtet sich beim Start von Home Assistant selbst ein; hier ist nichts hinzuzufügen."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave Parcels ist nicht geladen."
+    },
+    "reload_failed": {
+      "message": "Die übernommene parcels.yaml ist ungültig, die laufende Konfiguration bleibt: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "Die Konfiguration der Pakete ist ungültig",
+      "description": "{path} kann nicht verwendet werden, deshalb wird kein Paket angezeigt:\n{errors}\n\nKorrigiere cave/parcels.yaml und führe ./cave apply aus."
+    },
+    "mailbox_not_imap": {
+      "title": "Das Postfach der Pakete ist kein IMAP-Sensor",
+      "description": "Die als mailbox in cave/parcels.yaml genannte Entität ist nicht der Nachrichtensensor eines IMAP-Eintrags. Füge das Postfach mit der IMAP-Integration von Home Assistant hinzu (docs/parcels.md), trage seinen Sensor als mailbox ein und führe ./cave apply aus."
+    },
+    "imap_settings": {
+      "title": "Der IMAP-Eintrag der Pakete braucht andere Einstellungen",
+      "description": "Öffne den IMAP-Eintrag des Paket-Postfachs unter Einstellungen, Geräte & Dienste, wähle Konfigurieren, setze die Suche auf ALL und schalte Push aus (Abfrage). Mit einer anderen Suche wird keine Nachricht gelesen; mit Push legt eine fehlerhafte Nachricht den Eintrag unbemerkt still (docs/parcels.md)."
+    },
+    "entity_id_taken": {
+      "title": "Die Entität der Pakete hat ihre ID nicht bekommen",
+      "description": "{expected} ist von einer anderen Entität belegt, deshalb heißt diese {actual}; das Dashboard verwendet {expected}. Benenne die andere Entität um oder entferne sie und lade Cave Parcels neu."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave Parcels konnte einen Teil des gespeicherten Zustands nicht lesen",
+      "description": "Diese Teile konnten nicht gelesen werden und beginnen mit den Anfangswerten:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Neu laden",
+      "description": "Liest die übernommene parcels.yaml erneut."
+    }
+  }
+}

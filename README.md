@@ -61,6 +61,8 @@ configuration has none of it.
 Optional, after step 6: [laundry](docs/laundry.md), a notification when the washing machine or
 the dryer is done, from the power its smart plug measures, which nothing ever switches, with its
 own checklist; a home without a laundry configuration has none of it.
+Optional, after step 6: [parcels](docs/parcels.md), the dashboard shows which parcels are on their
+way, from the carriers' e-mails; a home without a parcels configuration has none of it.
 
 Optional, after step 3: [a backup outside the home](docs/offsite.md), the newest backup encrypted on
 storage elsewhere, tested once a month.
