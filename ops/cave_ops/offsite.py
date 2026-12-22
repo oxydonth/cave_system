@@ -251,6 +251,8 @@ class Record:
     """The days (UTC) on which an archive waited for a confirmed upload."""
     waiting_alerted: bool = False
     test_alerted: bool = False
+    time_told: str | None = None
+    """The archive's name at the provider whose differing time was last told."""
 
 
 @dataclass
@@ -370,6 +372,7 @@ def read(host: Path) -> Record | None:
         else [],
         waiting_alerted=raw.get("waiting_alerted") is True,
         test_alerted=raw.get("test_alerted") is True,
+        time_told=_final_name(raw.get("time_told")),
     )
 
 

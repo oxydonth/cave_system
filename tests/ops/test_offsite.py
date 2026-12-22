@@ -2023,6 +2023,7 @@ def test_a_key_is_not_changed_while_a_run_is_under_way(home, monkeypatch, comman
 
     assert code == 1
     assert "try again when it has ended" in output
+    assert output.count("try again") == 1
     assert everything() == before
     assert home.tools.keys_made == made
 
@@ -2047,7 +2048,9 @@ def _made_late(home: Home, hours: float) -> Path:
     stamp = datetime.datetime.fromtimestamp(home.now, datetime.UTC)
     home.backups.mkdir(exist_ok=True)
     name = _archives.archive_name(home.backups, stamp)
-    return home.backup(home.now + hours * 3600, name=name)
+    path = home.backup(home.now + hours * 3600, name=name)
+    os.utime(path, (home.now, home.now))  # the file itself is not from the future
+    return path
 
 
 def test_a_backup_made_at_another_time_than_its_name_is_uploaded_and_said(home, alerts):
@@ -2122,3 +2125,76 @@ def test_what_a_cut_off_fetch_left_beside_the_archives_is_removed(home, command)
     assert home.cave(*argv)[0] == 0
 
     assert not partial.exists()
+
+
+def test_the_refusal_and_the_fetch_on_purpose_say_both_times(home):
+    home.key()
+    archive = _made_late(home, 3)
+    home.night()
+    named = ("--fetch", "--into", str(home.tmp / "into"), "--name", encrypted_name(archive))
+    both = (
+        "The name says 2026-01-01 04:15 UTC; "
+        "its manifest says the backup was made 2026-01-01 07:15 UTC"
+    )
+
+    code, output = home.cave(*named)
+    assert code == 1
+    assert both in output
+    code, output = home.cave(*named, "--any-time")
+
+    assert code == 0, output
+    assert both in output
+
+
+@pytest.mark.parametrize("manifest", [{}, {"created": "yesterday"}, {"created": 5}])
+def test_a_manifest_without_a_readable_time_is_said_to_have_none(manifest):
+    said = _offsite_test.both_times("20260101T041500Z.age", manifest)
+
+    assert said == (
+        "The name says 2026-01-01 04:15 UTC; its manifest gives no readable time of the backup"
+    )
+
+
+_DIFFERS = "offsite backup time differs from its name"
+
+
+def test_nights_of_a_failing_upload_say_the_differing_time_once(home, alerts, monkeypatch):
+    home.key()
+    _made_late(home, 3)
+    real = home.tools._verb
+
+    def refused(argv, verb, rest, sink, half):
+        if verb == "copyto":
+            return Result(argv, 1, "", "no\n")
+        return real(argv, verb, rest, sink, half)
+
+    monkeypatch.setattr(home.tools, "_verb", refused)
+    for _ in range(4):
+        assert home.night()[0] == 1
+        home.tomorrow()
+    monkeypatch.setattr(home.tools, "_verb", real)
+    home.night()  # uploads; the first test then fails on the time
+    assert len(home.files()) == 1
+    assert headlines(alerts).count(_DIFFERS) == 1
+
+    home.tomorrow()
+    _made_late(home, 3)
+    home.night()
+
+    assert headlines(alerts).count(_DIFFERS) == 2
+
+
+def test_killed_runs_do_not_say_the_differing_time_again(home, alerts, monkeypatch):
+    home.key()
+    _made_late(home, 3)
+    sent = _alerts_to_a_file(home, monkeypatch)
+    home.tools.die_at = "copyto"
+    for _ in range(2):
+        assert _killed_for_good(home) == DIED
+        home.tomorrow()
+    home.tools.die_at = None
+
+    home.night()
+
+    assert len(home.files()) == 1
+    assert sent.read_text().splitlines().count(_DIFFERS) == 1

@@ -124,23 +124,46 @@ def decrypt(ctx: Context, source: Path, into: Path) -> bool:
 def made_at_its_name(name: str, manifest: dict[str, Any]) -> bool:
     """Whether the manifest says the backup was made when the file's name says: without the
     record, the only sign that an older backup was put under a newer name."""
-    named = offsite.stamp(name)
-    try:
-        created = datetime.datetime.fromisoformat(manifest["created"]).timestamp()
-    except (KeyError, TypeError, ValueError):
+    named, created = offsite.stamp(name), _created(manifest)
+    if named is None or created is None:
         return False
-    return named is not None and CREATED_SLACK[0] <= created - named <= CREATED_SLACK[1]
+    return CREATED_SLACK[0] <= created - named <= CREATED_SLACK[1]
 
 
-def check_archive(name: str, path: Path, any_time: bool = False) -> None:
+def _created(manifest: dict[str, Any]) -> float | None:
+    try:
+        return datetime.datetime.fromisoformat(manifest["created"]).timestamp()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def both_times(name: str, manifest: dict[str, Any]) -> str:
+    """The time in the name and the one the manifest gives, so that a difference of hours can be
+    told from one of months."""
+    created = _created(manifest)
+    try:
+        made = None if created is None else offsite.when(created)
+    except (ValueError, OverflowError, OSError):
+        made = None
+    said = (
+        "its manifest gives no readable time of the backup"
+        if made is None
+        else f"its manifest says the backup was made {made}"
+    )
+    return f"The name says {offsite.when(offsite.stamp(name))}; {said}"
+
+
+def check_archive(name: str, path: Path, any_time: bool = False) -> str:
     """The checks ``cave restore`` makes on an archive as a whole, and, unless ``any_time``, that
-    it is the backup ``name`` says."""
+    it is the backup ``name`` says. Returns ``both_times``."""
     archive = _Archive(path)
     if not any_time and not made_at_its_name(name, archive.manifest):
         raise CaveError(
-            f"{name}: {STALE}. Nothing was written. If you know that the clock was corrected "
-            f"while this backup was made, `--fetch --name {name} --any-time` takes it."
+            f"{name}: {STALE}. {both_times(name, archive.manifest)}. Nothing was written. If "
+            "you know that the clock was corrected while this backup was made, "
+            f"`--fetch --name {name} --any-time` takes it."
         )
+    return both_times(name, archive.manifest)
 
 
 def _database_problem(data: Path, archive: _Archive) -> str | None:

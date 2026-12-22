@@ -238,8 +238,7 @@ def _key_change(ctx: Context) -> Iterator[None]:
             yield
     except LockBusy as busy:
         raise CaveError(
-            f"not done: {busy}. A run of cave offsite is under way; try again when it has ended. "
-            "Nothing was changed"
+            f"not done: {busy.holder} is running; try again when it has ended. Nothing was changed"
         ) from busy
 
 
@@ -309,12 +308,13 @@ def _fetch_into(
             "of the key needs the older key: import every key you kept, the current one last. "
             "`--list` shows the other files; `--name` takes one of them."
         )
-    monthly.check_archive(name, plain, any_time)
+    times = monthly.check_archive(name, plain, any_time)
     _place(plain, into, archive.name)
     checked = known is not None and known.sha256 is not None
     ctx.say(
         f"Written {archive}"
         + ("" if checked else " (no checksum of its upload is known on this server)")
+        + (f". {times}" if any_time else "")
         + f". Restore it with `sudo ./cave restore {archive}`."
     )
     return 0
@@ -602,11 +602,7 @@ class _Night:
                 f"{archive.name} was not made at the time its name says (was the clock corrected "
                 f"meanwhile?). To fetch it: `--fetch --name {name} --any-time`."
             )
-            self._say(
-                "offsite backup time differs from its name",
-                "A backup that goes outside the home was not made at the time its name says. "
-                "Fetching it needs --any-time (docs/offsite.md).",
-            )
+            self._tell_time(name)
         os.close(os.open(into, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         # From a file, so that the public key, which a forger of a file would need, is not in
         # the process list.
@@ -759,6 +755,18 @@ class _Night:
             )
             if record.waiting_alerted and before_the_work:
                 self._save()
+
+    def _tell_time(self, name: str) -> None:
+        """Once for each archive, however many nights its upload takes."""
+        if self.record.time_told == name:
+            return
+        if self._say(
+            "offsite backup time differs from its name",
+            "A backup that goes outside the home was not made at the time its name says. "
+            "Fetching it needs --any-time (docs/offsite.md).",
+        ):
+            self.record.time_told = name
+            self._save()  # now: the run may be cut off before its end
 
     def _say(self, headline: str, happened: str) -> bool:
         """Tell the owner; whether it arrived, so that it is tried again if not."""
