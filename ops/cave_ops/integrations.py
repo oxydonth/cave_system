@@ -1,9 +1,10 @@
 """The optional files and integrations of a home, in one table (concept sections 4.2, 4.4, 4.5).
 
 Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
-``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml`` and ``plan.yaml``. Each is one
-row of ``ROWS``: the file a person edits, its applied copy, the validator that judges both, what
-that validator reads beside the file, and, for the five that are Home Assistant integrations, the
+``lamps.yaml``, ``laundry.yaml``, ``parcels.yaml``, ``cameras.yaml``, ``bins.yaml`` and
+``plan.yaml``. Each is one row of ``ROWS``: the file a person edits, its applied copy, the
+validator that judges both, what that validator reads beside the file, and, for the six that are
+Home Assistant integrations, the
 component and the repair issues by which it says that it refused its applied copy. The health
 check, ``update``'s check of a new release, ``restore``'s check of the applied copies, ``apply``,
 ``demo``, ``status`` and the dashboard's arguments each read the rows in order; none of them names
@@ -246,6 +247,22 @@ CAMERAS = Integration(
     generator_flag="--cameras",
     also_untouched=", the cameras' automations",
 )
+BINS = Integration(
+    key="bins",
+    name="bins.yaml",
+    component="cave_bins",
+    edited=lambda paths: paths.bins,
+    applied=lambda paths: paths.bins_applied,
+    # The demo makes its calendar itself (``commands/demo.py``).
+    demo_source=Path("sim") / "demo" / "bins.yaml",
+    validate=_validator("bins", with_heating=False),
+    validation_result=_result("bins"),
+    store_applied=_store("bins"),
+    refusals=("applied_file_invalid",),
+    stay="the bin days stay",
+    note=lambda ctx: cast("str | None", _module("bins").note(ctx)),
+    generator_flag="--bins",
+)
 PLAN = Integration(
     key="plan",
     name="plan.yaml",
@@ -271,6 +288,7 @@ ROWS: tuple[Integration, ...] = (
     LAUNDRY,
     PARCELS,
     CAMERAS,
+    BINS,
     PLAN,
 )
 

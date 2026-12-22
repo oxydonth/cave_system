@@ -20,8 +20,9 @@ home's stack use the same ports and cannot run at the same time.
    (section 13.5), the cooling's ``sim/demo/cooling.yaml`` against the heating (section 14.5)
    the lamps' ``sim/demo/lamps.yaml`` against the heating (section 18.4) and the laundry's
    ``sim/demo/laundry.yaml`` (section 17.4) and the floor plan's ``sim/demo/plan.yaml`` against
-   the heating, the lamps and the laundry
-   (work package 68), and generates the heating dashboard, with its costs view, the door's card,
+   the heating, the lamps and the laundry (work package 68), and the bins' ``sim/demo/bins.yaml``
+   (section 21) with a calendar it writes into the demo's state itself, its dates counted from
+   today; it generates the heating dashboard, with its costs view, the door's card,
    the cooling card, the lamps' tiles, the laundry's card and the plan view, and rule
    B3's automations from them with ``tools/render_dashboard.py``, as ``apply`` does for the home;
 4. starts the stack and runs the first-run setup against the simulators, as ``cave bootstrap``
@@ -41,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime as dt
 import hashlib
 import os
 from pathlib import Path
@@ -263,6 +265,38 @@ def prepare_state(ctx: Context) -> None:
             not target.is_file() or target.read_bytes() != source.read_bytes()
         ):
             target.write_bytes(source.read_bytes())
+    if (paths.root / integrations.BINS.demo_source).is_file():
+        paths.bins_calendar.write_bytes(demo_calendar(dt.date.today()))
+        paths.bins_calendar.chmod(0o600)
+
+
+# The demo's bins (sim/demo/bins.yaml): the title of the entries, the days from today to the
+# first and between two.
+DEMO_COLLECTIONS = (
+    ("Paper", 1, 28),
+    ("Organic bin", 1, 14),
+    ("Recycling bag", 4, 14),
+    ("Residual waste", 8, 14),
+    ("New calendar is out", 252, 0),
+)
+DEMO_DAYS = 270
+
+
+def demo_calendar(today: dt.date) -> bytes:
+    """An invented calendar with dates counted from ``today``, so that the demo's never runs
+    out."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//cave//demo//EN"]
+    for title, first, step in DEMO_COLLECTIONS:
+        for days in range(first, DEMO_DAYS, step or DEMO_DAYS):
+            day = today + dt.timedelta(days=days)
+            lines += [
+                "BEGIN:VEVENT",
+                f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
+                f"SUMMARY:{title} ",
+                "END:VEVENT",
+            ]
+    lines.append("END:VCALENDAR")
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
 
 
 def home_stack_running(ctx: Context) -> bool:

@@ -1,0 +1,381 @@
+"""``cave apply``, ``status`` and "Healthy" with ``cave/bins.yaml`` and its calendar (concept
+sections 4.4, 4.5 and 21), all through the table of the optional integrations.
+
+The validator that ``apply`` runs in a container runs here in the test's own process, with the
+same arguments and standard input. It is the integration's code, which needs Home Assistant to be
+importable, so on the server's Python (3.11, without it) these tests are skipped.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from cave_ops.commands.demo import demo_calendar
+from cave_ops.health import check_health
+from cave_ops.paths import Paths
+
+pytest.importorskip("homeassistant")
+
+from tests.cave_bins import calendars as c
+
+from custom_components.cave_bins import ics, schema, validate
+
+CONTAINER = ["docker", "compose", "run"]
+MODULE = "custom_components.cave_bins.validate"
+HEATING = (
+    "version: 1\nrooms:\n  - id: office\n    name: Office\n    trvs:\n      - entity: climate.a\n"
+)
+TODAY = dt.date.today()
+
+
+class Container:
+    """The one-off containers of ``apply``: the bins' validator run for real, the others
+    answering success."""
+
+    paths: Paths
+
+    def __init__(self, monkeypatch) -> None:
+        self.monkeypatch = monkeypatch
+        self.said: list[str] = []
+        self.generator: tuple[str, ...] = ()
+
+    def host(self, argument: str) -> str:
+        if not argument.startswith("/config/"):
+            return argument
+        return str(self.paths.ha_config / Path(argument).relative_to("/config"))
+
+    def __call__(self, call) -> str:
+        if "/cave/tools/render_dashboard.py" in call.args:
+            self.generator = call.args
+            self.paths.dashboard.write_text("# generated\n")
+        if MODULE not in call.args:
+            return ""
+        arguments = [self.host(arg) for arg in call.args[call.args.index(MODULE) + 1 :]]
+        out = io.StringIO()
+        self.monkeypatch.setattr(sys, "stdin", io.StringIO(call.input_text or ""))
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = validate.main(arguments)
+        assert status == 0 or "--calendar" not in arguments, out.getvalue()
+        self.said.append(out.getvalue())
+        return out.getvalue() if status == 0 else ""
+
+
+@pytest.fixture
+def home(ctx, run_cave, fake_runner, fake_ha, write_token, monkeypatch, container):
+    assert run_cave("init").code == 0
+    write_token()
+    for domain in ("cave_heating", "cave_bins"):
+        fake_ha.services[domain] = ["reload"]
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    ctx.paths.heating.write_text(HEATING)
+    ctx.paths.bins.write_text(c.CONFIG)
+    fake_runner.on(CONTAINER, out=container)
+    container.paths = ctx.paths
+    return ctx.paths
+
+
+@pytest.fixture
+def container(monkeypatch) -> Container:
+    return Container(monkeypatch)
+
+
+def put(path: Path, content: bytes, mode: int = 0o600) -> None:
+    path.write_bytes(content)
+    path.chmod(mode)
+
+
+def dates(paths) -> dict[str, list[str]]:
+    return json.loads(paths.bins_dates.read_text())["bins"]
+
+
+def everything_written(paths, fake_runner, journal, *outputs: str) -> dict[str, str]:
+    """Every place of rule T7 that ``apply`` can write to, but the calendar itself."""
+    places = {
+        str(path): path.read_bytes().decode("utf-8", "replace")
+        for path in paths.data.rglob("*")
+        if path.is_file() and not path.is_symlink() and path != paths.bins_calendar
+    }
+    places["output"] = "\n".join(outputs)
+    places["journal"] = "\n".join(journal)
+    places["arguments"] = "\n".join(
+        " ".join([*call.args, *(call.env or {}).values()]) for call in fake_runner.calls
+    )
+    return places
+
+
+def holding_the_address(places: dict[str, str]) -> list[str]:
+    return [name for name, text in places.items() if any(part in text for part in c.ADDRESS_PARTS)]
+
+
+def test_a_calendar_is_taken_and_nothing_of_the_address_is_kept(
+    home, run_cave, fake_runner, fake_ha, journal, caplog, container
+):
+    caplog.set_level("DEBUG")
+    put(home.bins_calendar, c.usual(TODAY))
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    assert "The calendar holds:" in result.out
+    assert f"  paper: 10 dates, {TODAY + dt.timedelta(days=1)} to " in result.out
+    assert "  garden: no date (seasonal)" in result.out
+    assert dates(home)["paper"][0] == (TODAY + dt.timedelta(days=1)).isoformat()
+    assert set(dates(home)) == {"paper", "organic", "residual"}
+    assert home.bins_applied.read_text() == c.CONFIG
+    assert "/config/cave/.applied/bins.yaml" in container.generator
+    assert ("cave_bins", "reload", {}) in fake_ha.service_calls
+    assert "Applied bins:    updated" in result.out
+    places = everything_written(home, fake_runner, journal, result.out, result.err, caplog.text)
+    assert str(home.bins_dates) in places
+    assert holding_the_address(places) == []
+    # The search finds an address planted in each place.
+    for name in places:
+        assert holding_the_address(places | {name: f"x {c.STREET} x"}) == [name]
+    # The calendar goes in on standard input, never as an argument.
+    (call,) = [call for call in fake_runner.calls if "--calendar" in call.args]
+    assert base64.b64decode(call.input_text) == c.usual(TODAY)
+
+
+def test_the_dates_are_drawn_and_a_second_apply_changes_nothing(home, run_cave, fake_runner):
+    put(home.bins_calendar, c.usual(TODAY))
+    assert run_cave("apply").code == 0
+    before = home.bins_dates.stat().st_mtime_ns
+    result = run_cave("apply")
+    assert "Applied bins:    unchanged" in result.out
+    assert home.bins_dates.stat().st_mtime_ns == before
+    generator = [call.args for call in fake_runner.calls if "--bins" in call.args]
+    assert generator[-1][generator[-1].index("--bins") + 1] == "/config/cave/.applied/bins.yaml"
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o700])
+def test_a_wider_mode_of_the_calendar_is_tightened(home, run_cave, mode):
+    put(home.bins_calendar, c.usual(TODAY), mode)
+    result = run_cave("apply")
+    assert stat.S_IMODE(home.bins_calendar.stat().st_mode) == 0o600
+    assert "its mode is now 0600" in result.out
+
+
+def good(today: dt.date = TODAY) -> bytes:
+    return c.usual(today)
+
+
+BAD = {
+    "lacks a bin": c.plain({"Paper": [TODAY + dt.timedelta(days=3)]}),
+    "past only": c.usual(TODAY - dt.timedelta(days=800)),
+    "empty": b"",
+    "a web page": f"<!DOCTYPE html><p>{c.ADDRESS}</p>".encode(),
+    "cut off": good()[:-200],
+    "not UTF-8": good().replace(b"VERSION:2.0", b"X:\xff " + c.STREET.encode()),
+    "too large": good() + b" " * ics.MAX_BYTES,
+    "too many entries": c.calendar(*(c.event(TODAY, "Paper") for _ in range(2001))),
+    "a long line": good().replace(b"VERSION:2.0", b"X:" + c.STREET.encode() * 1000),
+}
+
+
+@pytest.mark.parametrize("name", [*BAD, "a link", "a directory"])
+def test_a_bad_calendar_warns_keeps_the_dates_and_applies_the_rest(
+    home, run_cave, fake_runner, journal, caplog, name, tmp_path
+):
+    caplog.set_level("DEBUG")
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    kept = home.bins_dates.read_bytes()
+    home.heating.write_text(
+        HEATING + "  - id: hall\n    name: Hall\n    trvs:\n      - entity: climate.b\n"
+    )
+    home.bins_calendar.unlink()
+    if name == "a link":
+        elsewhere = tmp_path / "elsewhere.ics"
+        elsewhere.write_bytes(good())
+        home.bins_calendar.symlink_to(elsewhere)
+    elif name == "a directory":
+        home.bins_calendar.mkdir()
+    else:
+        put(home.bins_calendar, BAD[name])
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    assert "The dates stay as they were" in result.err
+    assert home.bins_dates.read_bytes() == kept
+    assert "hall" in home.heating_applied.read_text()
+    places = everything_written(home, fake_runner, journal, result.out, result.err, caplog.text)
+    if name == "a link":
+        assert os.path.islink(home.bins_calendar)
+    assert holding_the_address(places) == []
+
+
+def test_a_broken_bins_yaml_changes_nothing_and_quotes_nothing(
+    home, run_cave, fake_runner, journal, caplog
+):
+    put(home.bins_calendar, good())
+    home.bins.write_text(f"version: 1\nbins: [{c.STREET}\n")
+    fake_runner.on(
+        CONTAINER,
+        sequence=[(0, "", ""), (1, "", "the file is not valid YAML (line 3, column 1)\n")],
+    )
+    result = run_cave("apply")
+    assert result.code == 1
+    assert not home.bins_applied.exists()
+    assert not home.bins_dates.exists()
+    places = everything_written(home, fake_runner, journal, result.out, result.err, caplog.text)
+    del places[str(home.bins)]  # the person's own file
+    assert holding_the_address(places) == []
+
+
+def test_without_a_calendar_a_changed_file_says_that_it_is_needed(home, run_cave):
+    said = "a changed `match` or a new bin needs the calendar again"
+    assert said in run_cave("apply").out
+    assert not home.bins_dates.exists()
+    assert said not in run_cave("apply").out
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    kept = home.bins_dates.read_bytes()
+    home.bins_calendar.unlink()
+    assert said not in run_cave("apply").out
+    home.bins.write_text(c.CONFIG.replace("name: paper", "name: Paper"))
+    assert said in run_cave("apply").out
+    assert home.bins_dates.read_bytes() == kept
+
+
+def test_a_corrected_match_gives_the_bin_its_dates_with_the_same_calendar(home, run_cave):
+    put(home.bins_calendar, good())
+    home.bins.write_text(c.CONFIG.replace("match: Paper", "match: Papier\n    seasonal: true"))
+    result = run_cave("apply")
+    assert "paper: no date" in result.out
+    assert "paper" not in dates(home)
+    # Its entries are told by their dates, never their words.
+    assert f"  {TODAY + dt.timedelta(days=1)}\n" in result.out
+    assert "Paper" not in result.out
+    home.bins.write_text(c.CONFIG)
+    assert "Applied bins:    updated" in run_cave("apply").out
+    assert "paper" in dates(home)
+
+
+def test_a_later_calendar_keeps_the_dates_until_it_begins_and_one_ending_earlier_is_said(
+    home, run_cave, fake_ha
+):
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    later = TODAY + dt.timedelta(days=21)
+    put(home.bins_calendar, c.usual(later, weeks=12))
+    reloads = fake_ha.service_calls.count(("cave_bins", "reload", {}))
+    result = run_cave("apply")
+    # Only the dates changed, and Home Assistant is told.
+    assert "Applied bins:    updated" in result.out
+    assert fake_ha.service_calls.count(("cave_bins", "reload", {})) == reloads + 1
+    assert "earlier than the dates before it" in result.out
+    paper = dates(home)["paper"]
+    assert paper[:2] == [
+        (TODAY + dt.timedelta(days=1)).isoformat(),
+        (later + dt.timedelta(days=1)).isoformat(),
+    ]
+
+
+def test_an_entry_far_ahead_is_reported_and_not_taken(home, run_cave):
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    kept = home.bins_dates.read_bytes()
+    far = dt.date(2099, 1, 2)
+    put(
+        home.bins_calendar,
+        good().replace(
+            b"END:VCALENDAR", "\r\n".join([*c.event(far, "Paper"), "END:VCALENDAR"]).encode()
+        ),
+    )
+    result = run_cave("apply")
+    assert "  2099-01-02\n" in result.out
+    assert home.bins_dates.read_bytes() == kept
+
+
+def test_without_the_file_both_applied_files_are_removed(home, run_cave, fake_ha):
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    home.bins.unlink()
+    result = run_cave("apply")
+    assert "Applied bins:    removed" in result.out
+    assert not home.bins_applied.exists()
+    assert not home.bins_dates.exists()
+
+
+def test_a_home_without_bins_reads_no_calendar(home, run_cave, fake_runner):
+    home.bins.unlink()
+    put(home.bins_calendar, good(), 0o644)
+    assert run_cave("apply").code == 0
+    assert not [call for call in fake_runner.calls if MODULE in call.args]
+    assert stat.S_IMODE(home.bins_calendar.stat().st_mode) == 0o644
+
+
+def test_the_check_of_a_release_reads_no_calendar(ctx, home, run_cave, fake_runner):
+    from cave_ops.integrations import BINS
+
+    put(home.bins_calendar, good())
+    assert run_cave("apply").code == 0
+    before = len(fake_runner.calls)
+    home.bins_calendar.write_bytes(b"broken")
+    result, _ = BINS.validation_result(ctx)
+    assert result.ok
+    (call,) = fake_runner.calls[before:]
+    assert MODULE in call.args
+    assert "--calendar" not in call.args
+    assert call.input_text is None
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ({"state": "2030-01-02", "attributes": {"last_date": "2030-09-30"}}, "until 2030-09-30"),
+        ({"state": "unknown", "attributes": {"last_date": None}}, "no dates left"),
+    ],
+)
+def test_status_says_until_when_the_dates_reach(home, run_cave, fake_runner, fake_ha, state, said):
+    assert run_cave("apply").code == 0
+    fake_ha.states["sensor.cave_bins"] = state
+    fake_runner.on(["git"], out="v1\n")
+    fake_runner.on(["docker"])
+    (line,) = [line for line in run_cave("status").out.splitlines() if "bins.yaml" in line]
+    assert said in line
+
+
+def test_healthy_asks_for_cave_bins_only_with_its_applied_copy(
+    ctx, fake_runner, fake_ha, write_token
+):
+    fake_runner.on(["docker", "compose", "config", "--services"], out="homeassistant\n")
+    fake_runner.on(
+        ["docker", "compose", "ps"],
+        out='{"Service": "homeassistant", "State": "running", "Health": "healthy"}\n',
+    )
+    write_token()
+    assert check_health(ctx).healthy
+    ctx.paths.bins_applied.parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.bins_applied.write_text(c.CONFIG)
+    assert check_health(ctx).problems == (
+        "Home Assistant has not set up cave_bins: it has no config entry of it",
+    )
+    fake_ha.components.append("cave_bins")
+    assert check_health(ctx).healthy
+    fake_ha.issues.add(("cave_bins", "applied_file_invalid"))
+    assert not check_health(ctx).healthy
+
+
+@pytest.mark.parametrize("today", [dt.date(2030, 1, 31), dt.date(2030, 12, 25)])
+def test_the_demos_calendar_is_taken_with_two_bins_tomorrow(repo_root, today):
+    config = schema.load_file(repo_root / "sim" / "demo" / "bins.yaml")
+    found = ics.read(demo_calendar(today), config, today, dt.UTC)
+    tomorrow = today + dt.timedelta(days=1)
+    assert [item.id for item in config.bins if tomorrow in found.dates[item.id]] == [
+        "paper",
+        "organic",
+    ]
+    assert found.unknown == ()
+    assert found.last > today + dt.timedelta(days=250)
