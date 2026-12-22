@@ -279,3 +279,21 @@ def test_a_clock_set_back_holds_no_value_for_longer() -> None:
     assert snapshot.offer(first, start) == (True, None)
     assert snapshot.offer(second, start + SEC) == (False, start + WRITE_AFTER)
     assert snapshot.offer(second, start - timedelta(hours=1)) == (True, None)
+
+
+async def test_the_recorder_keeps_none_of_what_the_mould_sensor_measures_and_computes(
+    home: FakeHome, bedsit: FakeThermostat
+) -> None:
+    """V3: the level, ``high_since``, ``protection`` and ``outdoor_assumed`` stay recorded."""
+    for entity_id in (RISK, BATH):
+        state = home.state(entity_id)
+        assert state.state_info is not None
+        left_out = state.state_info["unrecorded_attributes"] & set(state.attributes)
+        assert left_out - {"options"} == {
+            "dew_point",
+            "surface_humidity",
+            "surface_temperature",
+            "temperature",
+            "humidity",
+            "outdoor",
+        }
