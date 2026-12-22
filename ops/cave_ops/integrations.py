@@ -8,7 +8,9 @@ by which it says that it refused its applied copy. The health check, ``update``'
 release, ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the
 dashboard's arguments each read the rows in order; none of them names a file. A new optional
 integration is a row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in
-``paths.py`` and its module (``validate``, ``validation_result``, ``store_applied``).
+``paths.py`` and its module (``validate``, ``validation_result``, ``store_applied``). The
+validators' modules are imported when a row first uses them, not here: the health check, which the
+watch runs, reads this table, and the validators are not the watch's code.
 
 The order of ``ROWS`` is the order in which every command does its steps: validations, stores
 and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
@@ -22,10 +24,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
-from . import cooling, costs, garage, lamps, laundry, plan
 from .paths import CONTAINER_CONFIG, Paths
 from .runner import Result
 
@@ -36,6 +38,39 @@ Verdict = tuple[Result, tuple[str, ...]]
 Others = Mapping[str, bytes | None]
 """The edited bytes of the files a validator needs (``Integration.needs``), by row key; ``None``
 for a file the home does not have."""
+
+
+def _module(name: str) -> Any:
+    """The module of a row's validator, imported when it is first used. The health check, which
+    ``cave watch`` runs, reads this table; the validators are not the watch's code
+    (``tests/server/scope.py`` follows imports), so the table does not import them."""
+    return import_module(f"{__package__}.{name}")
+
+
+def _validator(
+    name: str, *, with_heating: bool
+) -> Callable[[Context, bytes, str, bytes, Others], Verdict]:
+    """The row's ``validate``: the module's ``validate(ctx, content, [heating,] label, *needs)``,
+    with the edited bytes of the files in ``needs``, in their order, after the label."""
+
+    def validate(
+        ctx: Context, content: bytes, label: str, heating: bytes, others: Others
+    ) -> Verdict:
+        module = _module(name)
+        if with_heating:
+            return cast(Verdict, module.validate(ctx, content, heating, label, *others.values()))
+        return cast(Verdict, module.validate(ctx, content, label, *others.values()))
+
+    return validate
+
+
+def _result(name: str) -> Callable[[Context], Verdict]:
+    return lambda ctx: cast(Verdict, _module(name).validation_result(ctx))
+
+
+def _store(name: str) -> Callable[[Context, bytes | None], bool]:
+    return lambda ctx, content: cast(bool, _module(name).store_applied(ctx, content))
+
 
 HEATING_VALIDATOR = "validator"
 """What ``update`` calls the heating's validator; every row's is ``"<key> validator"``."""
@@ -102,11 +137,9 @@ COSTS = Integration(
     edited=lambda paths: paths.costs,
     applied=lambda paths: paths.costs_applied,
     demo_source=Path("sim") / "demo" / "costs.yaml",
-    validate=lambda ctx, content, label, heating, others: costs.validate(
-        ctx, content, heating, label, others["cooling"]
-    ),
-    validation_result=costs.validation_result,
-    store_applied=costs.store_applied,
+    validate=_validator("costs", with_heating=True),
+    validation_result=_result("costs"),
+    store_applied=_store("costs"),
     needs=("cooling",),
     refusals=("applied_file_invalid",),
     generator_flag="--costs",
@@ -118,9 +151,9 @@ GARAGE = Integration(
     edited=lambda paths: paths.garage,
     applied=lambda paths: paths.garage_applied,
     demo_source=Path("sim") / "demo" / "garage.yaml",
-    validate=lambda ctx, content, label, heating, others: garage.validate(ctx, content, label),
-    validation_result=garage.validation_result,
-    store_applied=garage.store_applied,
+    validate=_validator("garage", with_heating=False),
+    validation_result=_result("garage"),
+    store_applied=_store("garage"),
     refusals=("applied_file_invalid",),
     generator_flag="--garage",
 )
@@ -131,11 +164,9 @@ COOLING = Integration(
     edited=lambda paths: paths.cooling,
     applied=lambda paths: paths.cooling_applied,
     demo_source=Path("sim") / "demo" / "cooling.yaml",
-    validate=lambda ctx, content, label, heating, others: cooling.validate(
-        ctx, content, heating, label
-    ),
-    validation_result=cooling.validation_result,
-    store_applied=cooling.store_applied,
+    validate=_validator("cooling", with_heating=True),
+    validation_result=_result("cooling"),
+    store_applied=_store("cooling"),
     refusals=("applied_file_invalid",),
     generator_flag="--cooling",
 )
@@ -147,11 +178,9 @@ LAMPS = Integration(
     applied=lambda paths: paths.lamps_applied,
     demo_source=Path("sim") / "demo" / "lamps.yaml",
     # Against the garage door applied with it: its relay is no lamp.
-    validate=lambda ctx, content, label, heating, others: lamps.validate(
-        ctx, content, heating, label, others["garage"]
-    ),
-    validation_result=lamps.validation_result,
-    store_applied=lamps.store_applied,
+    validate=_validator("lamps", with_heating=True),
+    validation_result=_result("lamps"),
+    store_applied=_store("lamps"),
     needs=("garage",),
     stay="the lamps stay",
     generator_flag="--lamps",
@@ -164,9 +193,9 @@ LAUNDRY = Integration(
     edited=lambda paths: paths.laundry,
     applied=lambda paths: paths.laundry_applied,
     demo_source=Path("sim") / "demo" / "laundry.yaml",
-    validate=lambda ctx, content, label, heating, others: laundry.validate(ctx, content, label),
-    validation_result=laundry.validation_result,
-    store_applied=laundry.store_applied,
+    validate=_validator("laundry", with_heating=False),
+    validation_result=_result("laundry"),
+    store_applied=_store("laundry"),
     refusals=("applied_file_invalid",),
     stay="the machines stay",
     generator_flag="--laundry",
@@ -179,11 +208,9 @@ PLAN = Integration(
     applied=lambda paths: paths.plan_applied,
     demo_source=Path("sim") / "demo" / "plan.yaml",
     # It places the heating's rooms and the lamps.
-    validate=lambda ctx, content, label, heating, others: plan.validate(
-        ctx, content, heating, label, others["lamps"]
-    ),
-    validation_result=plan.validation_result,
-    store_applied=plan.store_applied,
+    validate=_validator("plan", with_heating=True),
+    validation_result=_result("plan"),
+    store_applied=_store("plan"),
     needs=("lamps",),
     stay="the plan's rooms stay",
     generator_flag="--plan",

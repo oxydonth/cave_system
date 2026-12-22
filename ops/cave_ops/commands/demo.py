@@ -72,6 +72,13 @@ PROJECT = "cave-demo"
 HOME_PROJECT = "cave"  # the name in compose.yaml
 OVERLAY = "compose.sim.yaml"
 HEATING = Path("sim") / "demo" / "heating.yaml"
+# The demo's file of each optional row, by the names the tests know (`integrations.ROWS` holds them).
+COSTS = integrations.COSTS.demo_source
+GARAGE = integrations.GARAGE.demo_source
+COOLING = integrations.COOLING.demo_source
+LAMPS = integrations.LAMPS.demo_source
+LAUNDRY = integrations.LAUNDRY.demo_source
+PLAN = integrations.PLAN.demo_source
 # The invented picture of the demo's floor plan, served by Home Assistant from /config/www as
 # /local/cave-demo-plan.svg (sim/demo/plan.yaml names it).
 PLAN_PICTURE = Path("sim") / "demo" / "plan.svg"
