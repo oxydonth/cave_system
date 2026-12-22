@@ -92,6 +92,14 @@ flowchart LR
   wp29["WP29 Cooling costs"] --> wp77["WP77 What the machines cost"]
   wp55 --> wp77
   wp73 --> wp77
+  wp76 --> wp82["WP82 The TV"]
+  wp79["WP79 The dashboard in the household's language"] --> wp82
+  wp72 --> wp83["WP83 Official weather warnings"]
+  wp73 --> wp83
+  wp76 --> wp83
+  wp76 --> wp84["WP84 The month in numbers"]
+  wp77 --> wp84
+  wp79 --> wp84
 ```
 
 | # | Work package | Depends on | Implementer | Reviewer | Why this level |
@@ -172,6 +180,9 @@ flowchart LR
 | 79 | The dashboard in the household's language | 72, 73, 74, 76, 77 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard showing anything else, then a second language whose change must survive a restore and a server that is not up yet, and a guard that finds a forgotten word in every branch. In three steps. Planned |
 | 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
 | 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
+| 82 | The TV | 70, 73, 76, 79 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card. On and the playlist wait for a measurement. Planned |
+| 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
+| 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
 
@@ -3363,6 +3374,356 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which a lamp can go on in an empty home or stay on.
 
 **Decided by the owner on 22 December 2026:** an arrival does nothing to a lamp; it stays on until its `off_at`. No question is open.
+
+### WP82 — The TV
+
+**State:** planned on 22 December 2026; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+
+**Waits for:** work packages 70, 73 and 76, and step 1 of 79 (the table of the dashboard's texts); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on or a stranger's text can reach a card.
+
+**Decided by the owner on 22 December 2026:** a tile; off with "Good night" and "Everything off"; a relaxing playlist when somebody comes home and a lamp that follows a film, both as options that are off; messages on the TV only if they can be done well, which they cannot today (below).
+
+**Open question for the owner,** for step 2 only: whether Google may learn when somebody comes home, because the TV's YouTube starts then. Until he decides, the option stays off.
+
+**Background.** The TV, here a TCL C727 with Android TV 11, is reached by two of Home Assistant's own integrations on the home network. Read in their sources at the pinned version (`androidtvremote2` 0.3.3, `PyChromecast` 14.1.1), and tried on the real TV:
+
+| | `androidtv_remote`, called **the TV** below | `cast` |
+|---|---|---|
+| On or off | Right | No measure: it said `off` while the TV showed its own TV app |
+| What is playing | Only the app in front | Title, app, `playing` or `paused`, in apps that report it |
+| Volume | A level to read, one step up or down | Can be set, unless the device reports a fixed volume |
+| Who may control it | Whoever was paired with a code from the screen | Everybody on the home network |
+
+- **On and off are one key.** Home Assistant sends `POWER`, which toggles, as long as its own state says the opposite. Two quick presses of "off" can switch the TV on again.
+- **After an off the TV leaves the network,** unless "Screenless Service" is on (step 2's gate): first measured after 20 to 30 seconds, then, with networked standby and quick start on, within 10. Both integrations are then `unavailable`, and wake-on-LAN has no effect. Home Assistant leaves out a call to an unavailable entity without an error.
+- **An off can get lost:** one sent while the connection was just being made, after the TV's start, did nothing and gave no error. The entity went `unavailable` and `on` again within the same second.
+- **The TV's own volume** read 0.95 of its scale when it was measured, so nothing may be started before the volume is set.
+- **Through `cast` the server itself would start a playlist on the internet:** `PyChromecast` sends it to `www.youtube.com/api/lounge`, which Google does not document. Through `androidtv_remote` the server hands the TV a link on the home network and the TV opens it, so this package does that.
+
+**Messages on the TV: not built.** Neither integration can show a text over a running picture; what `cast` shows or speaks ends what is playing. An overlay needs another maker's app with the right to draw over all others: "Notifications for Android TV", for which Home Assistant has an integration, takes messages from everybody on the network (port 7676, no password). The documentation of Home Assistant's own phone app names no TV. The phones and the wall tell the same already.
+
+**Not part of it either:** switching the TV off when nobody is home, a full remote control, and any history of what was watched.
+
+#### Step 1: the tile, and off
+
+**Goal.** The start view and the wall say whether the TV is on, what is playing and how loud, with play, pause, louder, quieter and off. "Good night" and "Everything off" switch it off.
+
+**Deliverables**
+
+- **The file** `cave/tv.yaml` in the state directory, optional, a row of the table in `ops/cave_ops/integrations.py`, version 1, each error named by its field: `name`; `tv`, the `media_player` of `androidtv_remote`; `cast`, that of `cast`, optional. Refused are any other field, one entity for both, one of the system's own and one that `heating.yaml` names.
+- **The helper** `input_button.cave_tv_off` in a package, and one generated automation, `cave_tv_off`, in a file of its own beside the lamps'. No integration of its own.
+- **The tile** (F3, F4). On the heating dashboard a markdown card shows F3's lines, since a tile card shows one entity and the title is on `cast`. Under it, only while the TV is `on`, stands Home Assistant's tile card with the feature `media-player-playback`, with the fixed `controls` `volume_down`, `media_play`, `media_pause` and `volume_up`. The feature's default and the dialog behind a tap have a power key past F1, so neither is used. The wall card's closed list gains the same four services, only on the entity `tv`, and `input_button.press` on the new helper.
+- **Two exceptions that hold in every home:** the recorder leaves out the domains `media_player` and `remote` (F5), and "Device unavailable" a device with an entity of `cast` or `androidtv_remote`, unless it has the label "Cave watch". The template finds it through the entity's config entry (`config_entry_id`, then `config_entry_attr` for the `domain`; an entity without a config entry is skipped first, since `config_entry_attr` raises an error on none and would break the whole sensor): `integration_entities` knows only entities loaded since the last start, and after a restart with the TV off there are none. The guide says that this silences every Cast speaker too.
+- **The documents:** a concept section at its end with the rules, the file, the helper and the automation as a contract (also in the contract lists); sections 4.2, 4.4, 4.5, 6 and 10, and B10 in 18.3; a guide: both integrations, the code, which entity is which.
+
+**Rules**
+
+- **F1 One way to switch off.** The three buttons start the one automation, mode `single` with `max_exceeded: silent`, so that a second press logs no warning. If the TV is `on`, it calls `media_player.turn_off` and reads the state 5 seconds later. Only if that is `on` it calls once more, and never a third time; 5 seconds after that the run ends. It reads at a fixed moment and does not wait for "no longer `on`", because a lost off shows `unavailable` for an instant. The 5 seconds are more than the 2 the state needs, since a second key too early would switch the TV on again. A press during the run does nothing.
+- **F2 Only a press acts,** as in B12. A TV that is `off` or `unavailable` is left alone, and nothing is made up for later. The lamps keep their own automations (B10), so a TV that fails holds back no lamp.
+- **F3 What the tile says.** Only the TV's own state decides between on and off:
+
+  | The TV | The tile |
+  |---|---|
+  | `on`, and `cast` is `playing`, `paused` or `buffering` | The title and the app |
+  | `on` otherwise | The app in front, if the table of names has it, else "On" |
+  | `off` | "Off" |
+  | `unavailable`, `unknown` or missing | "Off", and under it "Not reachable. Switch it on with its own remote control." |
+
+  Without "Screenless Service" the last line is the normal state after a switch-off. It is no fault: no message, no banner. The guide says what it can hide: a running TV that has lost the Wi-Fi, and a lost pairing. If a reconnect ends in a TLS error, `androidtvremote2` stops trying and Home Assistant asks for a new pairing under Settings.
+- **F4 A title is a stranger's text.** It comes from a video's maker, and anybody on the network can cast one. It arrives at run time, so the escaping of names, which the generator does, does not cover it. On the heating dashboard a Jinja macro folds its white space, cuts it at 80 characters and escapes it, for Markdown and HTML; the wall card cuts it and shows it as text. Neither shows a picture: the browser would fetch it from wherever the title or `cast` says.
+- **F5 What somebody watches is nobody's business.** No history of either entity is kept, and nothing of it is logged or sent. The automations' last traces hold a state each, as for the lamps (B8).
+- **F6 It decides nothing.** The TV never counts as somebody being home, for the heating or anything else. The router may know it as a device too: the guide says never to list that under `presence`.
+- **F7 It may fail.** Nothing waits for the TV: not the heating, a lamp, a message, `apply`, an update or the health check.
+
+**Acceptance**
+
+- The tests use a stand-in that behaves as measured: `POWER` toggles, the state follows 2 seconds later, and both entities are `unavailable` 10 seconds after an off. The tests of the buttons also run with 5 seconds, with a change from `on` straight to `unavailable`, and with a TV that stays `off` and reachable. No test loads the two integrations, so nothing joins `uv.lock`.
+- Each button alone, all three within a second, one pressed ten times in 2 seconds: exactly one `POWER`, and the TV is off, also when the state follows only after 4 seconds. A first `POWER` that is lost, with the entity `unavailable` for an instant: exactly two, and the TV is off. All of them lost: two and no more. With the TV off, unavailable or missing, and at a start, a reload and a restored helper: none.
+- Every row of F3 on both cards, in both languages. A title with `<img src=…>`, `![](…)`, a link, a template, quotes, line breaks and 5,000 characters is shown as text and cut, and the browser requests nothing because of it.
+- A TV that changes between `off` and `unavailable` every minute for a night gives no message, no banner and no recorder row.
+- Home Assistant restarted while the TV is off, so that `androidtv_remote` cannot be set up, and left so for three days: no message, no banner, `cave status` healthy, an update not held up, and the tile as in F3.
+- A test fails on any service in the automation but `media_player.turn_off`, on one of the wall card outside its list, and on any use of the file's entities by the heating, the garage door, the cooling or the lamps.
+- A home without `tv.yaml` has no tile, no automation and unchanged golden files, and a press of the helper changes nothing.
+- Both dashboards in the real browser at phone and tablet size; the pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist** (results stay private): on and off seen on the tile; each button; play, pause and volume in each app he uses, also with a soundbar; after a night off, the tile says "On" again without a new pairing; and what `cast` calls each app and whether it says `playing` and `paused`, which step 3 needs.
+
+**Paths:**
+- **Own:** the module `tv` in `tools/` and in `ops/cave_ops/`, the helper's package, their tests, a guide under `docs/`.
+- **Shared:** `ops/cave_ops/integrations.py` and `paths.py`; `tools/render_dashboard.py` with its table of texts and golden files; the wall card; `homeassistant/configuration.yaml` (the recorder, the card's version); `homeassistant/packages/cave_notifications.yaml`; `sim/demo/`; `tests/docs/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `CLAUDE.md` and this file.
+
+#### Step 2: on, and the playlist when somebody comes home
+
+**Goal.** When the home was empty and somebody comes home in the evening, the TV goes on and plays a quiet playlist, if the household switched the option on.
+
+**Not planned further here** until the gate is passed and the owner has answered the question in the head. The rules F8 to F12 are drafted in this plan's pull request.
+
+**The gate.** Each point is measured on the real TV, and its result is written down here. Without point 1 the step is not built.
+
+1. **The TV can be woken.** Passed when, after an off by step 1's way, the TV is `off` and not `unavailable` after an hour and the next morning, and `media_player.turn_on` brings the picture, five times out of five.
+   - **Failed on 22 December 2026** with the two settings that the [manual of the C725, C727 and P725](https://commercial.appliancesonline.com.au/manuals/ak/a/f/8/6/af8662aa75c8645b09ded45940ca92b20834a604_50P725_TCL_User_Manual.pdf) asks for: Networked standby (Settings > Network & Internet) and Quick Start (Settings > Device Preferences). "Screenless Service", a third switch in the Quick Start menu, was off.
+   - **Promising, not yet passed, on the same day** with "Screenless Service" on as well, after the TV was shut down fully once: after `remote.turn_off` it stayed `off` and answered a ping for the 40 seconds measured, and after `remote.turn_on` it was `on` within a second. Home Assistant's documentation names this switch for TCL, and an owner of one [reports](https://github.com/home-assistant/core/issues/107649) that it solved this; for others Networked standby was enough, or helped for minutes only. The offs that are measured are short ones: by the manual a TV that was shut down fully cannot be woken.
+   - **Still to be measured:** after an hour, after a night off, and five times out of five.
+   - **Only if the night fails: an off by the key `SLEEP`** instead of `POWER`. It goes through `remote.send_command` on the `remote` entity, which `tv.yaml` does not name and F1's test forbids. If only this passes, step 2 adds that entity to the file and changes F1 and its test.
+2. **The link plays.** `media_player.play_media` with the type `url` and `https://www.youtube.com/watch?v=<video>&list=<playlist>` starts the video by itself, and the second one follows. Home Assistant documents a single video only. **Not measured yet.**
+3. **Nothing stands in the way:** YouTube's question "Who's watching?", behind which a link can get lost, or advertisements, about which the system can do nothing without YouTube Premium. **Not measured yet.**
+4. **The volume** can be set through `cast` before anything plays, and the TV's own level shows it. The TV's level read 0.95, so this decides whether an arrival is quiet or very loud. To be measured: whether `cast` takes a volume while the TV is still `off`, what can be heard between the start and the new level, and how long that takes. **Not measured yet.**
+
+**What it costs:** more standby power; no figure for the C727 was found, and TCL gives the later [C735](https://support-downloads.tcl.com/file/Manual/Product+Information+Sheet/01BTMKY5243S5WXDESEZFL6XKHL7UUMWKH/Fiche_1138052.pdf) 2.0 W in networked standby and 0.5 W otherwise.
+
+**If point 1 fails for good,** the step is dropped; a streaming stick that wakes the TV over HDMI is not worth buying for this alone.
+
+#### Step 3: a lamp follows the film
+
+**Waits for:** step 1's checklist, which has to show that `cast` says `playing` and `paused` in the apps meant. It does not need step 2.
+
+**Goal.** A lamp goes off when a film starts, and on again at a pause or the end.
+
+**Deliverables:** the optional field `film_lamp` with `lamp` (an id of `lamps.yaml`, which the validator gets beside the file) and `apps` (at least one name, as `cast` shows it); the automation `cave_tv_film_lamp`; a rule in concept section 18.3 that points here, and B1, since one more rule switches a lamp on; the guide.
+
+**Rule F13.** When `cast` becomes `playing` in one of the `apps` while the TV and the lamp are `on`, the lamp goes off. The same run then waits for the first of these:
+
+| First comes | The lamp |
+|---|---|
+| `cast` is `paused`, `idle` or `off` for 3 seconds, or the TV goes `off` | On again, if somebody is home as B9 has it |
+| Anything else changes the lamp; "Good night" or "Everything off"; the home becomes away; the `off_at` of the lamp's `dusk` | Is left alone |
+| `cast` or the TV is `unavailable` for 3 seconds; 5 hours | Stays off |
+
+A lamp that was off when the film began is never switched on. A restart or a reload ends the run, and the lamp stays off.
+
+**Acceptance**
+
+- Every row of F13; a pause of one second, buffering, and play and pause ten times in a minute; the next video of a list; an app that is not named; a lamp that was off.
+- "Good night" during a film: the TV and the lamp are off and stay off, whichever is slower.
+- A file without the field changes nothing, byte for byte. The pipeline and the server rehearsal are green.
+
+**The owner's checklist:** one film with a pause, in each app named.
+
+**Paths:** step 1's module and guide, `ops/cave_ops/integrations.py`, `docs/concept.md`, `docs/lamps.md` and this file.
+
+### WP83 — Official weather warnings
+
+**State:** planned on 22 December 2026 and revised the same day after its review; not started. One pull request.
+
+**Waits for:** work packages 72 (the pattern of the integration), 73 (the messages' language) and 76 (`sensor.cave_open_windows`).
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of where the region can escape.
+
+**Decided on 22 December 2026:** the warnings of the German weather service (DWD) on phone and dashboard, with a hint for this home; no frost warning for a cold room indoors; level 3 and 4 may send at night; slippery roads of level 1 only on the dashboard; no second message when a window is opened later.
+
+**Goal.** Before severe weather one message says what comes, when, and which window to close. The dashboard shows every warning.
+
+**Background.** The source is Home Assistant's own `dwd_weather_warnings` with the municipality's warn cell ID. Every 15 minutes the DWD learns that ID and the home's public IP address. A device tracker instead would send the phone's exact position and is refused (U10). Its source at 2026.12.2 with `dwdwfsapi` 1.2.0, to be checked again by the builder:
+
+- Two sensors, current and advance. Their attributes hold `last_update` and per warning the event code, level, start, end and German texts.
+- "Current" holds every firm warning, also tomorrow's; "advance" the advance information on possible severe weather.
+- No message ID, no reference to an earlier warning and no mark of a cancellation or a test is passed on.
+- By the DWD's profile a cancellation is a message whose end equals its start; whether the service lists them is not known.
+- A failed request makes both sensors unavailable. A warning without an end (by the profile only coast, sea and lake ones) makes its sensor fail: it keeps its old state and looks available.
+- The region is in the entry's title, the device's name, the entity IDs, the attributes and the integration's diagnostics download.
+
+**Deliverables**
+
+- **The file** `cave/dwd.yaml` in the state directory, a row of the table in `ops/cave_ops/integrations.py`, version 1. Its one key is optional: `recipients`, as the airing reminder's; without it the helper's one phone. Levels and hours are constants.
+- **The integration** `cave_dwd`, built as `cave_parcels` is, reading and decision in pure modules. It finds the DWD's sensors through the entity registry.
+- **The entity** `sensor.cave_weather_warnings`: the highest level of the firm warnings in force or ahead, 0 for none. Attributes: `warnings` (`kind`, `level`, `advance`, `start`, `end`, `text`), not recorded; `service` (`ok`, `unreachable`, `missing`) and `as_of` (U7).
+- **The actions** `cave_dwd.reload` and `cave_dwd.test`, for administrators. `test` (`kind`, `level`, `advance`) sends such a warning's message at once, with the windows as they are, "Test" in the title and an id of its own.
+- **The dashboard:** on the start view and as a chip on the wall one line per kind ("Storm, level 3, today 18:00 to 23:00") for advance information, level 2 and above, and level 1 of `ice` and `heat`; under `storm`, `thunderstorm` and `rain` the open windows, live. "More" shows all warnings with the DWD's text and "Source: Deutscher Wetterdienst", as its licence (CC BY 4.0) asks.
+- **`script.cave_notify_clear`** gets the optional field `notify_service`, so that a message ends on every recipient's phone.
+- **The recorder** leaves out `sensor.dwd_current` and `sensor.dwd_advance` (the guide's names), which change at every poll.
+- **A pin for `dwdwfsapi`,** as for the other client libraries, for the tests.
+- **The documents:** a new concept section at the end, a contract (also in the contract lists); R1's internet uses; sections 4.2, 4.4, 4.5, 6 and 10; the page of all messages; a guide: the DWD's integration with an invented example ID, names without the place for its entry, device and entities, and never to share its diagnostics download.
+
+**Rules: which warnings count**
+
+- **U1 The kind comes from the event code,** by a table in the code:
+
+  | Kind | Event codes | Message from level |
+  |---|---|---|
+  | `storm` | 51 to 56 | 2 |
+  | `thunderstorm` | 31 to 49, 90 to 96 | 2 |
+  | `rain` | 61 to 66 | 2 |
+  | `ice` | 84 to 87 | 2 |
+  | `frost` | 22, 82 | 2 (severe frost) |
+  | `heat` | 247, 248 | 1 |
+  | `snow`, `thaw` | 70 to 76; 88, 89 | 3 |
+  | `other` | every other code, such as fog and UV | 3 |
+
+- **U2 No warning is** a test code (98, 99), an entry without a readable start or end, one whose end is not after its start, one whose headline begins with "AUFHEBUNG", and a level outside 1 to 4.
+
+**Rules: from a warning to a message**
+
+- **U3 The event.** Only warnings that reach their kind's level in U1 take part. Those of one kind are one event if they overlap or lie at most 6 hours apart, 24 hours for `heat` and `frost`. A stored event (U6) takes part in this with its times. Per event the system knows the level it has sent: none, advance, or 1 to 4, in this order.
+- **U4 What is due.** Of an event's warnings that have not ended, those above the sent level are new. The message gives the highest level among them, their earliest start and their latest end; if the highest level begins later than the rest, also from when. It is due 6 hours before that earliest start, or at once if that has passed: a day ahead a hint about windows is worth nothing. Advance information counts as the level "advance", is due at once, and is new only while nothing was sent for the event. So an update, a split or a lower level sends nothing.
+- **U5 The night** is from 22:00 to 07:00. From 21:00 on, every firm warning that falls due before 07:00 is sent. In the night U4 looks at warnings of level 3 and 4 only, and sends them when they fall due. Everything else, and all advance information, waits until 07:00 and is sent if it has not ended.
+- **U6 The end and the store.** When a message is sent, the event is stored: kind, sent level, start and last known end. Each good read brings the end up to date. When it has passed, or two good reads in a row hold no warning of the event, the message is removed from phone and interface, without a new one. The stored event stays until the hours of U3 have passed after its last known end, also after a cancellation. It is written before the message is sent, so a stop between the two never repeats it. A kind has one id and tag, so a newer message replaces the older.
+- **U7 Without the service.** A good read is one that brings a newer `last_update` from both sensors; `as_of` is the older of the two.
+  - Until the next good read the known warnings are shown, sent and ended by the system's own clock.
+  - After 3 hours the state is unknown, unless a known firm warning still holds, and the dashboard says since when nothing is known, never "no warnings". No message says so.
+  - After a restart nothing is judged before Home Assistant has finished starting and a good read came. Until then the state is unknown, and only the ends of sent messages are acted on, from the store.
+
+**Example,** a storm; the tests replay it:
+
+| When | The DWD says | What happens |
+|---|---|---|
+| Monday 10:00 | Advance: Tuesday 12:00 to 23:00 | Sent at once |
+| Tuesday 05:30 | Level 1 from 08:00 to 14:00, level 2 from 14:00 to 20:00 | Level 1 takes no part. Level 2 is due at 08:00 |
+| 08:00 | | Sent: level 2, 14:00 to 20:00, with the open windows |
+| 10:00 | Level 2 now from 13:00 to 23:00 | Only the dashboard changes |
+| 16:00 | Also level 3, Wednesday 04:00 to 06:00 | 5 hours after the first: the same event. Due at 22:00 |
+| 21:00 | | Sent: level 3, 04:00 to 06:00 |
+| Wednesday 02:10 | Level 4 instead of 3 | Sent at once |
+| 06:00 | Nothing more | The message is removed; the event is kept until 12:00 |
+| 09:00 | Level 2 from 10:00 to 12:00 | Same event, lower level: only the dashboard |
+
+**Rules: what is said**
+
+- **U8 The message,** from the tables of work package 73 in both languages: kind, level in words, times in local time, and one hint. "Storm, severe weather, today 18:00 to 23:00. Close the window in Room A. A window in Room B may be open."
+  - For `storm`, `thunderstorm` and `rain` the hint names the windows open when it is sent: "close" for a contact, "may be open" for a detection or a guess. With none it says that no open window is known, never that all are closed; without the entity, to check them.
+  - The others have a fixed hint, such as shut windows and blinds by day for `heat`.
+  - It holds no text of the DWD and no place, because it passes the phone makers' push services and lies on a locked screen. It is sent, home or away, without saying which.
+- **U9 The DWD's text** is shown on "More" only, in German and marked as such: folded to one line, cut at 500 characters, and escaped so that no Markdown, HTML, link or template in it works.
+- **U10 A wrong set-up** is a repair issue that names no region: no DWD entry or more than one, one with a device tracker or a name instead of an ID, a disabled sensor. `service` is then `missing` and nothing is read. Sensors under other names than the guide's are read, but raise one too.
+- **U11 It only tells.** It calls `script.cave_notify` and `script.cave_notify_clear` and nothing else, and nothing that switches reads it.
+- **U12 The region stays on the server,** in Home Assistant's own entry. Except for what the DWD's text itself says in `text`, it is in no file, store, log line, message, repair issue, attribute or diagnostics of `cave_dwd`, and in no output of `cave`.
+
+**Limits, stated in the guide.** A warning arrives up to 15 minutes late, and the phone's silent mode still holds: this does not replace a warning app. Advance information sends nothing once a firm message of the event was sent, even if it is of a higher level.
+
+**Acceptance.** All with invented warnings and an invented region; no test, demo or rehearsal contacts the DWD.
+
+- Through the real integration, with answers in the service's format: every code of U1, an unknown one, and every level, firm and in advance, give the right line and message or none. A test code, a cancellation and an "AUFHEBUNG" that lies ahead give none, and the good warning beside each is shown.
+- On the pure reader: an unreadable start or end and a level outside 1 to 4. Through the real integration, a missing end leads to U7, not to old data that looks fresh.
+- The example, step by step. Besides: levels 3, 2, 3 give one message, 2, 3, 4 three; a split into two and back and a cancellation issued again none; five hot days one; two storms 7 hours apart two; at 23:30 a new level 2 for 01:00 waits and is dropped if it ended before 07:00; at 02:00 a new level 3 for 20:00 is sent at 14:00. The days of the clock change are right.
+- Each case of U8's windows gives its sentence in both languages. A window opened after the message sends nothing and appears on the dashboard.
+- A text of 10,000 characters with Markdown, HTML, a link and Jinja is cut and plain in the real browser.
+- The service away for an hour, a day and during a warning: no message about it, never a false 0, nothing sent twice on its return. After a restart without it a sent message still ends on time.
+- Each case of U10 gives its repair issue until corrected. A restart, a reload and a stop after storing repeat nothing. The end clears both of two phones, also when one fails.
+- `cave_dwd.test` works for every kind and changes neither store nor entity. Any call but U11's two fails a test.
+- A search for the region, planted in the DWD's entry, names and attributes but in no text, finds it in no place of U12, logs at debug level.
+- A home without `dwd.yaml` has no entity, no chip and unchanged golden files, also with the DWD's integration set up.
+- The pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist** (results stay private): the set-up by the guide; `cave_dwd.test` with a window open; the first real warning compared with the DWD's page; whether a heat warning arrives in the first hot spell; after a year, the number of messages for thunderstorms and gusts of level 2.
+
+**Paths:**
+- **Own:** `cave_dwd` below `custom_components/`, its tests, the module `dwd` in `ops/cave_ops/`, a guide under `docs/`.
+- **Shared:** `integrations.py`, `paths.py`, `state.py` and `versioncheck.py` in `ops/cave_ops/`; `compose.yaml`; `pyproject.toml`, `uv.lock`, `.github/dependabot.yml`; `homeassistant/configuration.yaml`; `homeassistant/packages/cave_notifications.yaml`; the copies of `stored.py`, `texts.py` and `language.py` with their tests; `tools/render_dashboard.py` with its golden files; the wall card; `tests/docs/`; `CLAUDE.md`, the concept, the page of all messages, `docs/dashboard-and-notifications.md`, `docs/operations.md` and this file.
+- From step 1 of work package 79 on, new dashboard texts go into its table.
+
+### WP84 — The month in numbers
+
+**State:** planned on 22 December 2026 and revised the same day after its review; not started. Two pull requests. Step 1 goes first: part of what it keeps is lost every day until it runs.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who reads every comparison of two periods.
+
+**Decided by the owner on 22 December 2026:** a dashboard of the month, with an entry of its own in the sidebar, against the month before and the same month a year earlier; the runs of each machine too; no summary, no message, no mail.
+
+**Background: what exists and what is lost**
+
+| Figure | Where it is today | Kept |
+|---|---|---|
+| Heat demand, temperature, humidity, outdoor temperature | Hourly statistics of the sensors | For good |
+| kWh and euros of the devices in `costs.yaml` and the cooling, the allocators' units | The costs' own storage (K10) | For good |
+| **Runs of a machine** | The history of its sensor | **Lost** after 90 days |
+| **Days with a mould risk** | `sensor.cave_<room>_mould_risk`, a word, so without statistics | **Lost** after 90 days, after 30 with work package 78 |
+| **Openings from a contact or a thermostat** | The history of their entities | **Lost** after 90 days |
+| **Openings guessed from the room sensor** | Attribute `rooms` of `sensor.cave_open_windows`, not recorded | **Lost** at once |
+| **Hours not known, and when the system was not running** | The insights' last 21 days | **Lost** after that |
+
+The last row spoils the good ones too: at a start Home Assistant compiles the statistics it missed from the last value before the stop, so an outage looks like a steady temperature (read in 2026.12.2; its statistics job, run over a gap, does so).
+
+#### Step 1: the book of days
+
+**Waits for:** work packages 76 (`sensor.cave_open_windows`) and 77 (the euros of a run). Not for 78.
+
+**Goal.** The system keeps what nothing else keeps. Nothing is shown yet.
+
+**Deliverables**
+
+- **The book**, a store of its own of `cave_heating` (`.storage/cave_heating.days`), kept while `insights:` is configured, with its rules as a pure module. The insights count two more figures for it: the mould risk and the openings.
+- **The runs**, a store of its own of `cave_laundry` (`.storage/cave_laundry.runs`).
+- **The documents:** concept sections 5.8 and 17.3 (the rules), 17.4 (the store, a contract) and 11 (what is kept for how long).
+
+**Rules**
+
+- **Y1 One entry per completed local day,** with the time the system was running, and per room: the time it called for heat; the openings by source (`contact`, `guess`, `detection`) and, from contacts, the time open; the time the mould risk was `high`, and whether M7's condition (high for `high_for` without a break) held at any moment. Each with its time known, as in I4; without `mould:` the risk is missing, not zero. Watched rooms and `other_rooms` are in it too.
+- **Y2 An opening** is a change from closed to open of the source that decides for the room in `sensor.cave_open_windows`. It counts on its first day. One that begins within 5 minutes of the last closing continues it, and so does a window still open after its source was silent or Home Assistant stopped. In a `guess_shared` group a guess that begins while another room of the group has one, or within `guess_shared_hold` after it, is the same opening and not counted again (W16a).
+- **Y3 Written once a day,** and made whole at every start with the days that the insights still keep and the book lacks. From days before the book began it takes only the heat demand and the time running; windows and mould begin with it. A day in the book never changes and is never deleted, also when its room leaves the file.
+- **Y4 Compact.** One line of numbers per day and room, and a room's last name once. Home Assistant's store writer indents: measured with it, a year of 15 rooms is 340 KB so, and 1.4 MB with named fields.
+- **Y5 Only calendar days.** With a shortened `insights_day` (the demo) nothing is written.
+- **Y6 Every run that ended,** done or stopped, once: the machine, the moment it finished, which gives its local day and tells it from every other run, minutes, kWh and euros, each of the last two missing where not known. The last run, which `cave_laundry` stores anyway, is added at a start if it is missing. Never deleted.
+- **Y7 Quiet.** No entity, no message, no row in the recorder. The openings tell when somebody was home, so the diagnostics download leaves the book out.
+
+**Acceptance**
+
+- Simulated days with every source, a stop over midnight, a crash, the 23 and the 25 hour day and the turn of the year give the entries expected by hand; a figure of which nothing is known is missing, not zero.
+- A door that swings for 4 minutes is one opening; a contact unavailable while open and a restart with an open window add none; a guess that W5 keeps silent counts; one that starts in two rooms of a group counts once, and again after the hold.
+- A shower of 40 minutes marks no mould day; a risk from 23:00 to 01:30 marks the second day.
+- The write at a day's end fails: the next start adds the day, once. An unreadable book or list of runs is set aside and reported as every store is (`stored.py`), and all else goes on.
+- A run over midnight belongs to the day it finished; one shorter than `min_run` is none; a restart, also one between a run's end and its write, neither loses nor doubles it.
+- A year of 15 rooms in Home Assistant's store is at most 500 KB.
+- The release before starts with the new files beside it, and the way back up fills in the heat demand. The weekly summary and all entities are unchanged.
+- `make check`, the pipeline and the server rehearsal are green.
+
+**Paths:** `insights.py`, `builtin_features.py`, `runtime.py`, `diagnostics.py` and a new module in `custom_components/cave_heating/`; `runtime.py` and a new module in `custom_components/cave_laundry/`; both READMEs and tests; `docs/concept.md`, this file. (78 changes the heating's `runtime.py` too; whichever merges second rebases.)
+
+#### Step 2: the dashboard
+
+**Waits for:** step 1, issue #253 (the pattern of a third generated dashboard) and step 1 of work package 79 (the table of texts).
+
+**Goal.** One page shows a month, how it differs from another one, and what it does not know.
+
+**One card of our own, fed by three services.** Home Assistant's cards cannot do it: their date selection needs the `energy` integration, which this system leaves out, and none shows a second month or an outage. The arithmetic is in Python; the card only draws.
+
+**Deliverables**
+
+- **Three services** that change nothing, return an answer and are open to every user, as `cave_costs.calculate` is: `cave_heating.month` (weather, heat demand, climate, mould, windows), `cave_costs.month` (heating units and euros, devices, cooling) and `cave_laundry.month` (runs), each with `month: "2026-11"`. Each answers for the month and the two it is compared with: per figure the value, the days counted, and the difference or why there is none.
+- **The card** `cave-month-card.js`, in the look of the wall card, for a phone first: the month with arrows to earlier ones, a switch to the year before once there is data for it, and the parts
+  - weather: mean, lowest and highest outdoor temperature, degree-days;
+  - heating: hours of heat demand, all rooms and each; units and euros with their kind; a bar per day, the outdoor temperature as a line, unknown days hatched;
+  - rooms: temperature and humidity (mean, lowest, highest), days with a mould risk;
+  - windows: how often per room, and how long where a contact tells;
+  - measured devices, dearest first, and the cooling;
+  - machines: runs, with their kWh and euros. A part of its own, since nothing links a machine to a device of `costs.yaml`.
+
+  A part without a source is not there. A tap on a room opens its page; a link leads to "Costs".
+- **The dashboard** `/cave-month`, generated as `month.yaml` by the pattern of #253, a panel view with an entry in the sidebar. Every home has the entry; without `insights:` the page says what is missing.
+- **Its title** is "Trends", fixed in `configuration.yaml`; it reads in both languages.
+- **The documents:** concept sections 5.2, 15.9 and 17.4 (the services) and 4.5 (the third file), all contracts; 5.8, 6, 10 (what the card may call); `docs/dashboard-and-notifications.md` with what each comparison can and cannot say, and that a new sensor needs the old one's entity ID to keep its past.
+- **The demo** gets a book and runs of three invented months, relative to today.
+
+**Rules**
+
+- **Y8 Which days.** Months and days are the home's local ones. A month that is over counts whole. The running month counts up to yesterday, and the others stop at the same day of the month, or at their last; the card names both ranges. On the 1st the card opens the month before.
+- **Y9 A day counts** for a figure when three quarters of it are known, as S1 has it. For temperature and humidity the system must have been running that long by the book, and the sensor have statistics for as many hours; the card says that before the book began an outage cannot be seen. An energy counter goes on during an outage and K8 books it afterwards, so all its days count, but a range with a held hour has no difference. Runs count from the day their store began. Heat demand comes from the book, not from the statistics, which do not know the hours missing.
+- **Y10 Nothing is filled in.** A sum holds what was measured and is never scaled up. Beside a figure with days missing stands "26 of 30 days".
+- **Y11 Differences are per day.** Compared is the mean per counted day, so that a month of 28 days, or one with a gap, is not "less". There is a difference only when both sides have at least 7 counted days and three quarters of their range. Amounts differ in percent, but not against zero; temperature and humidity in °C and points.
+- **Y12 Weather explains and corrects nothing.** Degree-days are the sum of 20 °C minus the day's mean over the days whose mean is below 15 °C (VDI 3807, as in 15.4). They stand beside the heating ("18 % more degree-days") and adjust none of its figures: hours of heat demand are no energy (I4), and estimated units are themselves made from the outdoor temperature.
+- **Y13 The costs view stays right.** `cave_costs.month` calls the functions behind the costs' entities (`figure`, the days of K7, `period_sums`), so a month that is over shows the figure of "last month" to the cent. A month without readings at its edges, and the running one, are the sum of K7's days, *estimated*. Every euro has its kind and its reservation (K2), a difference has the weaker kind, and raw units are never compared with rated ones.
+- **Y14 Windows say what their source can.** How often from every source, how long only from a contact. Rooms with different sources are not added up. A `guess_shared` group is one line with all its names, since the guess cannot tell whose window it was.
+- **Y15 Light on the server.** An answer reads the hourly statistics of its three ranges and no others, one query at a time; the costs and the laundry answer from their own storage. A month before the first data or after the running one is refused.
+- **Y16 Two languages.** The services return numbers, days, names and words of a fixed list; the costs' reservations come from their `texts.py` (N14). The card has a text for each word in both languages and takes its language as the wall card does (N12).
+
+**Not part of it:** bills, a forecast, the calculator, a year's view, an export, targets, "good" and "bad" colours, and any message.
+
+**Acceptance**
+
+- Invented months, each difference worked out by hand: February against January; the running month on the 1st, 2nd and 31st; both clock changes; a leap year; the turn of the year; a gap of 10 days; the first month of all; a room added, taken out and renamed. A constant 1 kWh a day gives no difference in any pair.
+- An outage of 20 hours within one day, compiled by the real recorder, takes its day out of the temperatures, and the statistics' steady line is in no mean.
+- For a month that is over, every euro and kWh equals the matching "last month" entity, with a bill, a price, a rough scale, no price and a held hour.
+- With two years of invented hourly statistics, an answer reads only the rows of its three ranges and sensors (counted).
+- A user who is no administrator gets the answer. The card's test allows these three services, navigation below `/cave-heating`, and nothing else; every name is escaped.
+- In a real browser at 360 pixels and at the tablet's size, in both languages: no word cut off, no scrolling sideways, a month without data, a service that fails. Pictures are in the pull request.
+- Without `insights:` the note; without `costs.yaml` or `laundry.yaml` the page without that part. An update from the release before, a rollback and a restore on a new machine have the page, or the placeholder until `apply`, never an error.
+- `make check`, the pipeline, the server rehearsal and the ARM64 run, where they start, are green.
+
+**The owner's checklist** (results stay private): the last month against the costs view; the month on the phone after the 1st.
+
+**Paths:**
+- **Own:** `cave-month-card.js` in `homeassistant/www/`, a pure module for the month in each of `cave_heating`, `cave_costs` and `cave_laundry` below `custom_components/`, their tests.
+- **Shared:** `services.py`, `services.yaml` and `runtime.py` of the three integrations; the heating's `manifest.json` (`recorder` in `after_dependencies`); `homeassistant/configuration.yaml` (the card and the dashboard); `tools/render_dashboard.py`, its table of texts and golden files; in `ops/cave_ops/` what #253 touches (`dashboard.py`, `paths.py`, `state.py`, and in `commands/` `_update_dashboard.py`, `init.py`, `apply.py`, `demo.py`), with its tests; `tests/tools/test_cards.py`, `tests/e2e/`, `tests/server/`; `sim/demo/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, the READMEs and this file.
 
 ### WP79 — The dashboard in the household's language
 
