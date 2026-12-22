@@ -3,7 +3,7 @@
 A feature of ``cave_heating`` (the insights, the window reminder, the holiday mode, the mould
 guard, ...) is one class that implements :class:`Feature`, and one line in the list the controller
 keeps (``HeatingRuntime._features``). The controller calls each hook of each feature through one
-guarded helper, ``HeatingRuntime._hook``: an error in one feature's hook is logged once until the
+guarded helper, ``HeatingRuntime.hook``: an error in one feature's hook is logged once until the
 hook works again, shown under ``failing`` in the diagnostics, and replaced by that hook's
 first-start value, so that it cannot stop the timer, the state file, the other features or the
 start of the integration. What a feature needs of the controller is :class:`FeatureHost`.
