@@ -94,6 +94,14 @@ def test_a_closed_contact_ends_what_the_detection_saw() -> None:
     assert windows.at(30, bath=OPEN) == [("bath", "contact")]
 
 
+def test_an_opening_the_silent_contact_saw_is_not_counted_again_by_the_detection() -> None:
+    windows = Windows()
+    windows.at(0, bath=("detection", False))
+    windows.at(1, bath=CLOSED)
+    windows.at(10, bath=OPEN)
+    assert windows.at(30, bath=("detection", True)) == []
+
+
 def guess(is_open: bool) -> tuple[str, bool]:
     return ("guess", is_open)
 
@@ -129,6 +137,11 @@ def test_the_memory_of_the_openings_outlasts_a_restart() -> None:
     restored = Openings()
     restored.restore(windows.rules.to_dict())
     assert restored.observe(T0 + 60 * MIN, {"bath": OPEN}, (), HOLD) == []
+    shut = Windows()
+    shut.at(0, bath=CLOSED)
+    reopened = Openings()
+    reopened.restore(shut.rules.to_dict())
+    assert reopened.observe(T0 + 60 * MIN, {"bath": OPEN}, (), HOLD) == [("bath", "contact")]
     restored.restore({"bath": "nonsense", "hall": {"open": {"contact": "yes"}}})
     assert restored.rooms["hall"].open == {}
 

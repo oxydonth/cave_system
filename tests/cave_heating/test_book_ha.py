@@ -151,6 +151,42 @@ async def test_an_unavailable_contact_and_a_restart_with_an_open_window_add_no_o
     assert entry(hass_storage, "2026-12-02", "hall").contact == 1
 
 
+async def test_a_window_opened_while_home_assistant_was_stopped_counts(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    await started(home, freezer, "2026-12-02 10:00")
+    await until(home, freezer, "2026-12-02 11:00")
+    await stop(hass)
+    home.set(CONTACT, "on")
+    await start_again(hass, freezer, "2026-12-02 12:00")
+    await until(home, freezer, "2026-12-03 00:05")
+    assert entry(hass_storage, "2026-12-02", "hall").contact == 1
+
+
+async def test_the_time_open_is_told_by_contacts_only(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    home.set(DETECTION, "off")
+    hall = room("hall", HALL, windows=[CONTACT], window_detection=[DETECTION])
+    cfg = heating(rooms=[hall], window_reminder={"detection": True})
+    await started(home, freezer, "2026-12-02 10:00", cfg)
+    await contact(home, freezer, "2026-12-02 11:00", "unavailable")
+    home.set(DETECTION, "on")
+    await home.settle()
+    await until(home, freezer, "2026-12-02 12:00")
+    home.set(DETECTION, "off")
+    await home.settle()
+    await until(home, freezer, "2026-12-03 00:05")
+    day = entry(hass_storage, "2026-12-02", "hall")
+    assert day.contact_open == 0
+    assert day.contact_known == 3600, "only while the contact spoke"
+
+
 # --- Y3: stops, crashes, a write that fails ---------------------------------------------------
 
 
@@ -202,12 +238,12 @@ async def test_a_write_that_fails_is_made_up_at_the_next_start_once(
     monkeypatch.setattr(book.store_of_days, "async_delay_save", lambda *_args: None)
     await contact(home, freezer, "2026-12-02 11:00", "on")
     await contact(home, freezer, "2026-12-02 11:10", "off")
-    await until(home, freezer, "2026-12-03 00:05")
+    await until(home, freezer, "2026-12-04 00:05")
     assert days(hass_storage) == {}
     await stop(hass)
-    await start_again(hass, freezer, "2026-12-03 01:00")
-    await until(home, freezer, "2026-12-03 02:00")
-    assert list(days(hass_storage)) == ["2026-12-02"]
+    await start_again(hass, freezer, "2026-12-04 01:00")
+    await until(home, freezer, "2026-12-04 02:00")
+    assert list(days(hass_storage)) == ["2026-12-02", "2026-12-03"]
     assert days(hass_storage)["2026-12-02"]["run"] == 14 * 3600
     assert entry(hass_storage, "2026-12-02", "hall").contact == 1
 
@@ -455,6 +491,35 @@ async def test_a_guess_the_reminder_keeps_silent_counts_once_in_its_group(
     office = entry(hass_storage, "2026-12-02", "office")
     assert (bed.guess, office.guess) == (1, 0)
     assert bed.contact_open is None, "how long only from a contact"
+
+
+async def test_a_guess_says_nothing_to_the_book_until_it_could_see_a_window(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """After a restart the guess has forgotten its opening: until it has heard enough, the
+    window is not taken for closed, which would let the same opening count again."""
+    await guessed(hass, home, freezer, hass_storage)
+    await stop(hass)
+    await start_again(hass, freezer, "2026-12-03 00:10")
+
+    def open_now() -> bool | None:
+        value: bool | None = home.runtime().insights.tracks["bed.openings"].value
+        return value
+
+    async def air(minutes: int) -> None:
+        for _ in range(minutes):
+            for name in ("bed", "office"):
+                home.set(f"sensor.{name}_temperature", "20.0", unit_of_measurement="°C")
+                home.set(f"sensor.{name}_humidity", "40.0", unit_of_measurement="%")
+            await home.advance(freezer, MIN)
+
+    await air(2)
+    assert open_now() is None
+    await air(10)
+    assert open_now() is False
 
 
 # --- Y7: quiet --------------------------------------------------------------------------------

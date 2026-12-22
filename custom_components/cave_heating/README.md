@@ -369,6 +369,7 @@ calendar (`holiday.calendar`) that Home Assistant does not have: holidays alread
 in effect, and the dashboard's holiday works as before. `stored_state_unreadable` names every part
 of what the integration keeps in `.storage` that it could not read at a start (the state file
 `cave_heating.state` as a whole, or one part of it such as a room, the insights or the pre-heat,
+the book of days or one of its days,
 the records of hidden thermostats, the link losses): each starts from its first-start value, the
 rest as stored, and the file is kept unchanged beside it as `<file>.unreadable-<UTC time>` (at most
 three per file), which the notice names (concept section 11, "Stored state the code cannot
@@ -537,6 +538,19 @@ temperature and stays on for the window mode's minutes set in the FRITZ!Box: it 
 often, not how long. The state is rounded to a tenth of an hour and updated every minute, so a
 day's change in the statistics can differ from its figure in `days` by a few minutes; `days` is
 the figure.
+
+## The book of days
+
+While `insights` is configured, every completed local day is also written into
+`.storage/cave_heating.days`, for good (concept section 5.8, rules Y1 to Y5 and Y7): the time the
+system was running and, per room (the watched rooms and `other_rooms` too), the time it called for
+heat, how often a window was opened and by which source, how long by its contacts, and how long the
+mould risk was high. What is not known is left out, never written as zero. Days from before the book
+began hold the heat demand and the time running only. A day is never changed or deleted, also when
+its room leaves the file; a start adds the days that the insights still keep and the book lacks.
+With a shortened `insights_day` nothing is written. There is no entity and no message, and the
+diagnostics download leaves it out, since the openings tell when somebody was home. It is in every
+backup. Nothing shows it yet (work package 84, step 2).
 
 ## The learning pre-heat
 
