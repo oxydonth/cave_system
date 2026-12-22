@@ -68,6 +68,9 @@
       },
       "link_losses": {
         "default": "mdi:lan-disconnect"
+      },
+      "open_windows": {
+        "default": "mdi:window-open-variant"
       }
     }
   }

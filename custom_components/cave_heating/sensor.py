@@ -28,7 +28,15 @@ from .logic import Reason
 from .mould import Level
 from .preheat import ROUNDING
 from .preheat import State as PreheatState
-from .runtime import HOLIDAY, MOULD_RISK, OUTDOOR_TEMPERATURE, PREHEAT, SEASON, WATCHED_ROOMS
+from .runtime import (
+    HOLIDAY,
+    MOULD_RISK,
+    OPEN_WINDOWS,
+    OUTDOOR_TEMPERATURE,
+    PREHEAT,
+    SEASON,
+    WATCHED_ROOMS,
+)
 from .summer import Season
 from .week import Week, week_from_schedule
 
@@ -78,6 +86,8 @@ async def async_setup_entry(
             entities.append(HolidaySensor(runtime))
         if WATCHED_ROOMS in keys:
             entities.append(WatchedRoomsSensor(runtime))
+        if OPEN_WINDOWS in keys:
+            entities.append(OpenWindowsSensor(runtime))
         runtime.home_extras |= keys
         async_add_entities(entities)
 
@@ -387,6 +397,28 @@ class WatchedRoomsSensor(_HomeExtra):
                 for room in self.runtime.watched.values()
             ]
         }
+
+
+class OpenWindowsSensor(_HomeExtra):
+    """``sensor.cave_open_windows``: the number of rooms with an open window, in the attribute
+    ``rooms`` each one's ``id``, ``name`` and ``source`` (``contact``, ``guess``, ``detection``),
+    and in ``watched`` the rooms whose sources have a value now (concept section 5.2, rule B14).
+    The lists are not recorded."""
+
+    _key = OPEN_WINDOWS
+    _attr_translation_key = OPEN_WINDOWS
+    _unrecorded_attributes = frozenset({"rooms", "watched"})
+
+    @property
+    def native_value(self) -> int:
+        """The number of rooms with an open window."""
+        return len(self.runtime.open_windows()[0])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """``rooms`` and ``watched``."""
+        opened, watched = self.runtime.open_windows()
+        return {"rooms": opened, "watched": watched}
 
 
 class InsightSensor(RoomEntity, SensorEntity):

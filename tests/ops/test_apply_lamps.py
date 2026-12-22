@@ -87,7 +87,8 @@ def test_valid_lamps_are_applied_against_the_new_heating_and_the_automations_rel
     assert result.code == 0, result.err
     assert "custom_components.cave_heating.validate" in seen[0]
     validator = seen[1]
-    assert validator[-4:-1] == (VALIDATOR, validator[-3], "--heating")
+    assert validator[-5:-2] == (VALIDATOR, validator[-4], "--heating")
+    assert validator[-1] == "--no-laundry"
     assert validator[validator.index("--workdir") + 1] == "/config"
     # Validated against the heating file being applied, not the old applied copy.
     assert seen[2] == (LAMPS, HEATING)
@@ -263,8 +264,9 @@ def test_in_a_home_with_a_garage_door_the_lamps_are_validated_against_it(
 
     assert result.code == 0, result.err
     validator = next(args for args in seen if VALIDATOR in args)
-    assert validator[-4] == "--heating"
-    assert validator[-2] == "--garage"
+    assert validator[-5] == "--heating"
+    assert validator[-3] == "--garage"
+    assert validator[-1] == "--no-laundry"
     staged = seen[seen.index(validator) + 1]
     assert staged == (LAMPS, HEATING, GARAGE)
 
@@ -301,7 +303,42 @@ def test_without_a_garage_door_the_validator_gets_no_garage(
 
     validator = next(args for args in seen if VALIDATOR in args)
     assert "--garage" not in validator
-    assert validator[-2] == "--heating"
+    assert "--laundry" not in validator
+    assert validator[-3] == "--heating"
+    assert validator[-1] == "--no-laundry"
+
+
+LAUNDRY = """\
+version: 1
+phones: notify.mobile_app_phone
+machines:
+  - id: washing_machine
+    name: Washing machine
+    kind: washing_machine
+    switch: switch.washing_plug
+    power: sensor.washing_plug_power
+"""
+
+
+def test_in_a_home_with_a_laundry_the_lamps_are_validated_against_it(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    """A machine's plug is no lamp (rule L1): the validator gets the laundry.yaml being applied
+    with the lamps."""
+    write_token()
+    fake_ha.services["cave_laundry"] = ["reload"]
+    home.laundry.write_text(LAUNDRY)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert validator[-2] == "--laundry"
+    assert "--no-laundry" not in validator
+    staged = seen[seen.index(validator) + 1]
+    assert staged == (LAMPS, HEATING, LAUNDRY)
 
 
 # --------------------------------------------------- what Home Assistant's include would read

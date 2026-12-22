@@ -1,0 +1,12 @@
+# The two helpers behind the buttons "Everything off" and "Good night" (work package 76, concept
+# section 18.3, rules B10 to B16). A press does nothing by itself: the automations that
+# tools/render_dashboard.py makes from the applied cave/lamps.yaml switch the lamps, and only the
+# dashboards of a home with lamps show the buttons. A home without lamps.yaml has the two helpers
+# and nothing that reads them.
+input_button:
+  cave_everything_off:
+    name: "Cave: everything off"
+    icon: mdi:lightbulb-group-off
+  cave_good_night:
+    name: "Cave: good night"
+    icon: mdi:weather-night

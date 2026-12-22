@@ -5,13 +5,16 @@ Usage as the validator, inside the Home Assistant container (where PyYAML is ins
 ``./cave apply``, the update's check of a new release and ``cave restore`` run it::
 
     python /cave/tools/lamps.py /config/cave/lamps.yaml --heating /config/cave/heating.yaml \
-        [--garage /config/cave/garage.yaml]
+        [--garage /config/cave/garage.yaml] [--laundry /config/cave/laundry.yaml | --no-laundry]
 
 The rooms a lamp may name are those of the ``heating.yaml`` given with ``--heating``, the one it is
 applied with. In a home with a garage door, ``--garage`` names the ``garage.yaml`` applied with it:
 its ``relay`` and ``contact`` (concept section 13.5) are refused as a lamp, because a lamp's tile
 toggles its entity at a tap, and the relay is a push on the door opener's button past every rule
-of section 13. Exit status 0 means the file is valid; one line on standard output says so. Exit
+of section 13. In a home with a laundry, ``--laundry`` names the ``laundry.yaml`` applied with it:
+a lamp that is a machine's ``switch`` is refused, because a machine's plug is never switched (rules
+L1 and B10); ``--no-laundry`` says that there is none. Exit status 0 means the file is valid; one
+line on standard output says so. Exit
 status 1 means it is not valid or cannot be read: standard error gets one line saying so, followed
 by every problem found, one complete sentence per line, each naming the lamp and the field. Exit
 status 2 means the command was called wrongly.
@@ -32,6 +35,8 @@ The file, version 1::
       - event: event.sbbt_104cus_53b4_button_1  # a button's event entity
         press: press                   # the kind of press
         lamp: living_room_lamp         # the id of the lamp it toggles
+    good_night:                        # optional (rules B10 to B16): the button "Good night"
+      stays_on: [living_room_lamp]     # optional: lamps that "Good night" leaves alone
 
 Rule B3 (concept section 18.3) becomes two automations, ``away_automations()``: one switches off
 every lamp that is on once each time the home becomes away (``binary_sensor.cave_home_occupied``
@@ -51,7 +56,12 @@ Rule B9 (decided on 20 December 2026) becomes one automation per lamp with ``dus
 after the remote's (``dusk_automations()``): Home Assistant's own ``sun`` trigger switches the
 lamp on at sunset plus ``minutes_from_sunset`` while someone is home, the occupancy sensor's change
 from ``off`` to ``on`` does the same between that moment and ``off_at``, and the ``time`` trigger
-switches it off at ``off_at``. Only these edges act, so a hand change in between holds. Nothing
+switches it off at ``off_at``. Only these edges act, so a hand change in between holds.
+
+Rules B10 to B16 (work package 76) become the automation "everything off" while the file has a
+lamp, and "good night" while it also has ``good_night`` (``button_automations()``): a press of
+``input_button.cave_everything_off`` or ``input_button.cave_good_night`` switches off the lamps
+that are on, those of ``stays_on`` left out of "good night". Nothing
 here imports Home Assistant or ``cave_heating``, which never reads this file.
 """
 
@@ -73,7 +83,8 @@ EXIT_USAGE: Final = 2
 LAMP_ID: Final = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 ENTITY_ID: Final = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 LAMP_DOMAINS: Final = ("switch", "light")
-TOP_KEYS: Final = frozenset({"version", "lamps", "remote"})
+TOP_KEYS: Final = frozenset({"version", "lamps", "remote", "good_night"})
+GOOD_NIGHT_KEYS: Final = frozenset({"stays_on"})
 LAMP_KEYS: Final = frozenset({"id", "name", "entity", "room", "off_when_away", "dusk"})
 DUSK_KEYS: Final = frozenset({"minutes_from_sunset", "off_at"})
 DUSK_MINUTES: Final = 180
@@ -122,6 +133,11 @@ DUSK_ID_PREFIX: Final = "cave_lamp_dusk_"
 """A lamp's dusk automation has the id ``cave_lamp_dusk_<lamp id>``: lamp ids are unique."""
 HOME_MODES_HOME: Final = ("auto", "off")
 """The home modes in which the dusk rule takes the home as not sent away (rule B9)."""
+EVERYTHING_OFF_BUTTON: Final = "input_button.cave_everything_off"
+GOOD_NIGHT_BUTTON: Final = "input_button.cave_good_night"
+"""The two helpers of packages/cave_lamps.yaml whose press the buttons of the dashboards send."""
+EVERYTHING_OFF_ID: Final = "cave_lamps_everything_off"
+GOOD_NIGHT_ID: Final = "cave_lamps_good_night"
 REPORT_SECONDS: Final = 5
 """How long a toggle waits for the plug to report its new state, so that a press queued behind
 it toggles from that state and not from the one before."""
@@ -309,6 +325,24 @@ def load_garage(path: Path) -> Mapping[str, str]:
         raise LampsError([f"{path}: {error}" for error in err.errors]) from None
 
 
+def laundry_of(data: object) -> Mapping[str, str]:
+    """The machines' plugs that no lamp may name, from a parsed ``laundry.yaml``: the id of each
+    machine by its ``switch``. ``cave_laundry``'s own validator judges that file, which ``cave
+    apply`` runs too. A machine without ``switch`` gives nothing here, so that a lamp that is its
+    plug is not seen (docs/lamps.md says so)."""
+    machines = data.get("machines") if isinstance(data, Mapping) else None
+    return {
+        machine["switch"]: str(machine.get("id", "?"))
+        for machine in (machines if isinstance(machines, list) else [])
+        if isinstance(machine, Mapping) and isinstance(machine.get("switch"), str)
+    }
+
+
+def load_laundry(path: Path) -> Mapping[str, str]:
+    """The plugs of the ``laundry.yaml`` at ``path`` that no lamp may name."""
+    return laundry_of(read_file(path))
+
+
 # ---------------------------------------------------------------------------------------------
 # Validating the lamps' file
 # ---------------------------------------------------------------------------------------------
@@ -409,6 +443,16 @@ class Lamps:
     heating: Heating
     remote: tuple[ButtonMapping, ...] = ()
     """The mappings of ``remote`` in the order of the file; none without the key."""
+    stays_on: frozenset[str] | None = None
+    """The ids of the lamps that "Good night" leaves alone; ``None`` without ``good_night``."""
+
+    @property
+    def good_night(self) -> tuple[Lamp, ...]:
+        """The lamps "Good night" switches (rule B10): none without ``good_night``, else all but
+        ``stays_on``. "Everything off" switches all of ``lamps``."""
+        if self.stays_on is None:
+            return ()
+        return tuple(lamp for lamp in self.lamps if lamp.id not in self.stays_on)
 
     def in_room(self, room_id: str) -> tuple[Lamp, ...]:
         """The lamps that name ``room_id``, in the order of the file."""
@@ -465,6 +509,7 @@ def _lamp(
     raw: object,
     heating: Heating,
     garage: Mapping[str, str],
+    laundry: Mapping[str, str],
 ) -> Lamp | None:
     if not isinstance(raw, Mapping):
         problems.errors.append(
@@ -497,6 +542,13 @@ def _lamp(
             f"\"{entity}\" is the garage door's {garage[entity]} in garage.yaml: a lamp's tile "
             "switches its entity at a tap, which for the relay is a push on the opener's button "
             "past every rule of the garage door (concept section 13)",
+        )
+    elif isinstance(entity, str) and entity in laundry:
+        problems.add(
+            where,
+            "entity",
+            f'"{entity}" is the switch of the machine "{laundry[entity]}" in laundry.yaml: a '
+            "machine's plug is no lamp and is never switched (concept section 17, rule L1)",
         )
     elif not isinstance(entity, str) or not ENTITY_ID.fullmatch(entity):
         problems.add(
@@ -715,9 +767,54 @@ def _remote(
     return tuple(mappings)
 
 
-def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
+def _good_night(problems: _Problems, raw: object, raw_lamps: object) -> frozenset[str]:
+    """The key ``good_night`` (rules B10 to B16): a mapping, empty for every default, with
+    ``stays_on``, a list of ids of lamps of this file."""
+    if not isinstance(raw, Mapping):
+        problems.add(
+            "",
+            "good_night",
+            f'must be a mapping, "good_night: {{}}" for every default, but is {_describe(raw)}',
+        )
+        return frozenset()
+    for key in raw:
+        if key not in GOOD_NIGHT_KEYS:
+            problems.add(
+                "",
+                f"good_night.{key}",
+                f"is not a known field; the known fields are: {', '.join(GOOD_NIGHT_KEYS)}",
+            )
+    stays = raw.get("stays_on", [])
+    if not isinstance(stays, list):
+        problems.add(
+            "", "good_night.stays_on", f"must be a list of lamp ids, but is {_describe(stays)}"
+        )
+        return frozenset()
+    named = sorted(
+        lamp["id"]
+        for lamp in (raw_lamps if isinstance(raw_lamps, list) else [])
+        if isinstance(lamp, Mapping) and isinstance(lamp.get("id"), str)
+    )
+    for index, lamp_id in enumerate(stays):
+        if not isinstance(lamp_id, str) or lamp_id not in named:
+            known = ", ".join(f'"{name}"' for name in named) or "none"
+            problems.add(
+                "",
+                f"good_night.stays_on[{index}]",
+                f"{_describe(lamp_id)} is not a lamp of this file; its lamps are: {known}",
+            )
+    return frozenset(lamp_id for lamp_id in stays if isinstance(lamp_id, str))
+
+
+def parse(
+    data: object,
+    heating: Heating,
+    garage: Mapping[str, str] | None = None,
+    laundry: Mapping[str, str] | None = None,
+) -> Lamps:
     """Validate a parsed ``lamps.yaml`` against the heating's rooms and, in a home with a garage
-    door, its entities (``garage_of``). Raises ``LampsError`` with every problem found."""
+    door or a laundry, their entities (``garage_of``, ``laundry_of``). Raises ``LampsError`` with
+    every problem found."""
     if data is None:
         raise LampsError(['the file is empty; it needs at least "version: 1" and "lamps"'])
     if not isinstance(data, Mapping):
@@ -742,7 +839,7 @@ def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = Non
         problems.add("", "lamps", f"must be a list of lamps, but is {_describe(raw_lamps)}")
     else:
         for index, raw in enumerate(raw_lamps):
-            lamp = _lamp(problems, index, raw, heating, garage or {})
+            lamp = _lamp(problems, index, raw, heating, garage or {}, laundry or {})
             if lamp is not None:
                 lamps.append((index, lamp))
     ids: dict[str, int] = {}
@@ -757,6 +854,9 @@ def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = Non
             problems.add(where, "entity", f'"{lamp.entity}" is already lamp "{owner}"\'s entity')
         entities.setdefault(lamp.entity, lamp.id)
     remote = _remote(problems, data.get("remote"), [lamp for _, lamp in lamps], raw_lamps)
+    stays_on = (
+        _good_night(problems, data["good_night"], raw_lamps) if "good_night" in data else None
+    )
     if problems.errors:
         raise LampsError(problems.errors)
     return Lamps(
@@ -764,15 +864,21 @@ def parse(data: object, heating: Heating, garage: Mapping[str, str] | None = Non
         lamps=tuple(lamp for _, lamp in lamps),
         heating=heating,
         remote=remote,
+        stays_on=stays_on,
     )
 
 
-def load(path: Path, heating: Heating, garage: Mapping[str, str] | None = None) -> Lamps:
-    """Read and validate a ``lamps.yaml`` against the heating's rooms and the garage door's
-    entities."""
+def load(
+    path: Path,
+    heating: Heating,
+    garage: Mapping[str, str] | None = None,
+    laundry: Mapping[str, str] | None = None,
+) -> Lamps:
+    """Read and validate a ``lamps.yaml`` against the heating's rooms, the garage door's entities
+    and the machines' plugs."""
     data = read_file(path)
     try:
-        return parse(data, heating, garage)
+        return parse(data, heating, garage, laundry)
     except LampsError as err:
         raise LampsError([f"{path}: {error}" for error in err.errors]) from None
 
@@ -842,9 +948,79 @@ def _off(lamp: Lamp) -> dict[str, Any]:
 
 def automations(lamps: Lamps) -> list[dict[str, Any]]:
     """B3's automations, then one per mapping of the remote (B4, B5), then one per lamp with
-    ``dusk`` (B9), in a fixed order with stable ids; none for a file without a lamp that B3
-    switches, without a mapping and without ``dusk``."""
-    return away_automations(lamps) + remote_automations(lamps) + dusk_automations(lamps)
+    ``dusk`` (B9), then those of the buttons (B10 to B16), in a fixed order with stable ids; none
+    for a file without a lamp."""
+    return (
+        away_automations(lamps)
+        + remote_automations(lamps)
+        + dusk_automations(lamps)
+        + button_automations(lamps)
+    )
+
+
+def button_automation(
+    automation_id: str, button: str, alias: str, description: str, lamps: Sequence[Lamp]
+) -> dict[str, Any]:
+    """A press of ``button`` switches off each of ``lamps`` that is on (rules B10 to B12).
+
+    Home Assistant's ``button.pressed`` trigger fires for a press, also the helper's first, and
+    never for its restored state (a start, a reload) or a change from ``unavailable``. The mode
+    ``queued`` carries out a second press after the first, which waits until the plugs report
+    (at most ``REPORT_SECONDS``), so that the second finds them off and calls nothing. A lamp
+    that is not ``on``, as one whose plug is unavailable, gets no call.
+    """
+    # One lamp to a line: the text of the file stays readable with any number of them.
+    reported = "\n  and ".join(f"not is_state('{lamp.entity}', 'on')" for lamp in lamps)
+    return {
+        "id": automation_id,
+        "alias": alias,
+        "description": f"{description} {MADE}",
+        "mode": "queued",
+        "triggers": [{"trigger": "button.pressed", "target": {"entity_id": button}}],
+        "actions": [
+            *(
+                {
+                    "alias": f"{lamp.name}: off if it is on",
+                    "if": [_state(lamp.entity, "on")],
+                    "then": [_off(lamp)],
+                }
+                for lamp in lamps
+            ),
+            {
+                "alias": "Until the plugs report it",
+                "wait_template": f"{{{{ {reported} }}}}",
+                "timeout": {"seconds": REPORT_SECONDS},
+                "continue_on_timeout": True,
+            },
+        ],
+    }
+
+
+def button_automations(lamps: Lamps) -> list[dict[str, Any]]:
+    """The automations of "Everything off" and "Good night" (rules B10 to B16); each only while
+    it has a lamp to switch."""
+    found: list[dict[str, Any]] = []
+    if lamps.lamps:
+        found.append(
+            button_automation(
+                EVERYTHING_OFF_ID,
+                EVERYTHING_OFF_BUTTON,
+                "Cave: everything off",
+                "B10: a press switches every lamp that is on off.",
+                lamps.lamps,
+            )
+        )
+    if lamps.good_night:
+        found.append(
+            button_automation(
+                GOOD_NIGHT_ID,
+                GOOD_NIGHT_BUTTON,
+                "Cave: good night",
+                "B10: a press switches off the lamps that are on, but those meant to stay on.",
+                lamps.good_night,
+            )
+        )
+    return found
 
 
 def away_automations(lamps: Lamps) -> list[dict[str, Any]]:
@@ -1156,6 +1332,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the garage.yaml it is applied with, in a home with a garage door: its relay and "
         "contact are no lamp",
     )
+    washing = parser.add_mutually_exclusive_group()
+    washing.add_argument(
+        "--laundry",
+        type=Path,
+        help="the laundry.yaml it is applied with, in a home with a laundry: a machine's switch "
+        "is no lamp",
+    )
+    washing.add_argument("--no-laundry", action="store_true", help="there is no laundry.yaml")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -1163,7 +1347,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     path: Path = args.file
     try:
         garage = load_garage(args.garage) if args.garage is not None else None
-        lamps = parse(read_file(path), load_heating(args.heating), garage)
+        laundry = load_laundry(args.laundry) if args.laundry is not None else None
+        lamps = parse(read_file(path), load_heating(args.heating), garage, laundry)
     except LampsError as err:
         count = len(err.errors)
         sys.stderr.write(f"{path} is not valid ({count} problem{'s' if count != 1 else ''}):\n")
@@ -1182,9 +1367,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     lit = len(lamps.at_dusk)
     dusk = f" {lit} switched on at dusk while someone is home." if lit else ""
+    night = (
+        f" Good night leaves {count - len(lamps.good_night)} on."
+        if lamps.stays_on is not None
+        else ""
+    )
     sys.stdout.write(
         f"{path} is valid: version {lamps.version}, {count} lamp{'s' if count != 1 else ''} "
-        f"({names}), {switched} switched off when the home is away.{remote}{dusk}\n"
+        f"({names}), {switched} switched off when the home is away.{remote}{dusk}{night}\n"
     )
     return EXIT_VALID
 

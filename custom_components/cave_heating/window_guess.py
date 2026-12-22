@@ -304,6 +304,22 @@ class WindowGuess:
         """The sensors the guess reads."""
         return {sensor.entity_id for track in self.tracks.values() for sensor in track.sensors()}
 
+    def opened(self, room_id: str) -> bool:
+        """Whether the room has a guessed opening now, notified or not (section 5.2)."""
+        track = self.tracks.get(room_id)
+        return track is not None and track.opening is not None
+
+    def judges(self, room_id: str) -> bool:
+        """Whether the room's guess has readings to go on: begun, not broken or stale (W17), and
+        both sensors known (section 5.2, ``watched``)."""
+        track = self.tracks.get(room_id)
+        return (
+            track is not None
+            and track.begun is not None
+            and not track.broken
+            and track.dew_point() is not None
+        )
+
     # --- The readings (W14, W17) -----------------------------------------------------------------
 
     def observe(

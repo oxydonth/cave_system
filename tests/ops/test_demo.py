@@ -536,7 +536,8 @@ def test_the_demos_lamps_are_validated_against_its_heating_stored_and_generated(
     assert (demo_data / "homeassistant" / "cave" / "lamps.yaml").read_bytes() == demo_lamps
     validations = fake_runner.matching(*VALIDATE)
     lamps = next(call for call in validations if "/cave/tools/lamps.py" in call.args)
-    assert lamps.args[-2] == "--heating"
+    assert lamps.args[-3] == "--heating"
+    assert lamps.args[-1] == "--no-laundry"
     (generate,) = fake_runner.matching(*GENERATE)
     assert generate.args[-4:] == (
         "--lamps",

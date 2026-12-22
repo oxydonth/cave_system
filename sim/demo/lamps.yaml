@@ -15,3 +15,6 @@ lamps:
   - id: wintergarten_lampe
     name: Wintergarten Lampe
     entity: switch.wintergarten_lampe
+# "Everything off" switches both lamps off; "Good night" leaves the winter garden's on.
+good_night:
+  stays_on: [wintergarten_lampe]
