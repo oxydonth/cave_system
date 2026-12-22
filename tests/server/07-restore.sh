@@ -11,8 +11,8 @@
 #    restore is there again) and starts the stack.
 # 3. A restore killed after it has put the state and .env in place, before it starts the stack;
 #    then `restore --undo`, which puts the .env from before back: it must be the service user's.
-#    Then a restore that ends with the stack not healthy (it waits one second for it): its marker
-#    stays, `cave status` offers the undo, and `restore --undo` puts the state from before back.
+#    Then a restore that ends with the stack not healthy (it looks once, right after the start): its
+#    marker stays, `cave status` offers the undo, and `restore --undo` puts the state from before back.
 # 4. A restore onto a new state directory (--data): .env then names it, and the stack runs from it.
 #    The rest of the rehearsal runs on that directory.
 
@@ -208,8 +208,10 @@ check "cave status exits 0" exits 0 cave status
 check "the service user can apply" exits 0 cave apply
 
 alerts_before_unhealthy=$(alert_count)
-step "sudo ./cave restore the archive, waiting one second for healthy (it ends not healthy)" \
-  vm "cd /opt/cave && sudo ./cave restore /var/backups/cave/$(recall archive-2) --timeout 1 > ~/restore-unhealthy.log 2>&1; echo \"exit status \$?\" >> ~/restore-unhealthy.log; cat ~/restore-unhealthy.log"
+# --timeout 0: one look right after the start, while Home Assistant's container is still starting.
+# Any longer wait looks again five seconds later, when a fast machine is healthy already.
+step "sudo ./cave restore the archive without waiting for healthy (it ends not healthy)" \
+  vm "cd /opt/cave && sudo ./cave restore /var/backups/cave/$(recall archive-2) --timeout 0 > ~/restore-unhealthy.log 2>&1; echo \"exit status \$?\" >> ~/restore-unhealthy.log; cat ~/restore-unhealthy.log"
 check "the restore exits 1" contains '^exit status 1$' log restore-unhealthy.log
 check "it says the stack is not healthy and offers the undo" \
   contains '^Restored .* The stack is not healthy: .* `sudo \./cave restore --undo` puts the state from before the restore back' \
