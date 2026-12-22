@@ -570,6 +570,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 | cooling validator | der Kühlungsdatei |
 | lamps validator | der Lampendatei |
 | laundry validator | der Wäschedatei |
+| parcels validator | der Paketdatei |
 | plan validator | der Grundrissdatei |
 | CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
 | {cause}. .env is read as a regular file, as {override} is: put the file itself in its place, then run `sudo ./cave backup` | Die .env ist keine normale Datei. Lege die Datei selbst an ihre Stelle und starte dann `sudo ./cave backup` |

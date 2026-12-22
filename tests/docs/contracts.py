@@ -1,8 +1,8 @@
 """The contracts of the concept against the code, as a table (work package 52, area 2).
 
-The concept calls nine of its sections contracts: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5 and
-15.9. This script reads the names those sections give and the names the code has, and prints
-which are on both sides and which on one only. Run it from the repository root:
+The concept calls these sections contracts: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9 and
+19.4 among others. This script reads the names those sections give and the names the code has,
+and prints which are on both sides and which on one only. Run it from the repository root:
 
     uv run python tests/docs/contracts.py            the counts, and the names on one side only
     uv run python tests/docs/contracts.py --all      every name
@@ -20,7 +20,8 @@ column of its tables:
 * a name in capitals: ``CAVE_...``, ``TZ`` or ``COMPOSE_PROFILES`` in any contract section, which
   is a variable of ``.env`` or the identifier of a notification's action;
 * a key of ``heating.yaml`` (5.1), ``garage.yaml`` (13.5), ``cooling.yaml`` (14.5) or
-  ``costs.yaml`` (15.9), read up to the paragraph "**The entities**" of its section: a key of a
+  ``costs.yaml`` (15.9) or
+  ``parcels.yaml`` (19.4), read up to the paragraph "**The entities**" of its section: a key of a
   ``yaml`` block, the first column of a table headed "Key", and a code span that is one lower-case
   word (``open_check``, ``timing:``). A word without an underscore (``delay``, ``off``), the name
   of a Home Assistant domain and the name of an integration cannot be told from a value, so
@@ -41,12 +42,12 @@ blocks have it.
 * the names in capitals of ``.env.example``, the Compose files, ``scripts/``, ``wmbusmeters/``
   and ``homeassistant/``, and of the strings (not the documentation strings) of the Python code
   in ``ops/``, ``tools/``, ``cave`` and ``custom_components/``;
-* the keys the four schema modules accept: every module-level name that ends in ``KEYS``, and
+* the keys the schema modules accept: every module-level name that ends in ``KEYS``, and
   the fields of a data class that a module turns into a set of keys with ``fields(...)``;
 * the entity IDs written in the Python code named above (the dashboard generator's among them,
   which uses entities and makes none: the last column says where a name was read), the helpers
   and scripts of the packages in ``homeassistant/packages``, and, unless ``--no-run`` is given,
-  the entities the five integrations register when they run in Home Assistant's test harness on
+  the entities the integrations register when they run in Home Assistant's test harness on
   the demo home with every optional block of ``heating.yaml`` added: ``cave_heating`` composes
   its IDs at run time, so reading its code does not give them;
 * the keys of each integration's ``services.yaml``.
@@ -70,19 +71,21 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CONCEPT = Path("docs", "concept.md")
 
-CONTRACT_SECTIONS = ("4.1", "4.2", "4.4", "4.5", "5.1", "5.2", "13.5", "14.5", "15.9")
+CONTRACT_SECTIONS = ("4.1", "4.2", "4.4", "4.5", "5.1", "5.2", "13.5", "14.5", "15.9", "19.4")
 # The configuration file a section describes, and the integration whose schema reads it.
 FILES = {
     "5.1": "heating.yaml",
     "13.5": "garage.yaml",
     "14.5": "cooling.yaml",
     "15.9": "costs.yaml",
+    "19.4": "parcels.yaml",
 }
 INTEGRATIONS = {
     "cave_heating": "heating.yaml",
     "cave_garage": "garage.yaml",
     "cave_cooling": "cooling.yaml",
     "cave_costs": "costs.yaml",
+    "cave_parcels": "parcels.yaml",
     "cave_update": None,
 }
 SERVICES_SECTION = "4.1"
@@ -508,7 +511,7 @@ RUN_PROOF = {
 
 
 def registered_entities(root: Path = ROOT) -> list[Name]:
-    """The entities the five integrations register for the demo home with every optional block,
+    """The entities the integrations register for the demo home with every optional block,
     run in Home Assistant's test harness. Needs the development environment (``make setup``)."""
     import asyncio
     import logging

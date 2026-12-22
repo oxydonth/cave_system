@@ -7,15 +7,18 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--garage /config/cave/.applied/garage.yaml] \\
         [--cooling /config/cave/.applied/cooling.yaml] \\
         [--lamps /config/cave/.applied/lamps.yaml] [--automations /config/cave/.automations] \\
-        [--laundry /config/cave/.applied/laundry.yaml] [--plan /config/cave/.applied/plan.yaml]
+        [--laundry /config/cave/.applied/laundry.yaml] \\
+        [--parcels /config/cave/.applied/parcels.yaml] \\
+        [--plan /config/cave/.applied/plan.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
 work package 68. Its first tab, the start view (path ``rooms``, title "Home"), shows only what
 matters at a glance: a banner while something needs attention, who is home with the home mode and
 "Leaving now" and "Back home", every room on one line (an open window shown on it), the lamps'
 tiles with ``--lamps`` and under them, with a remote, what each of its buttons does (B7), the
-garage door (``--garage``), each cooled room (``--cooling``) and each machine (``--laundry``) only
-while they have something to say, and one entry to "More". The "More" view (``more``) has the rest,
+garage door (``--garage``), each cooled room (``--cooling``), each machine (``--laundry``) and
+the parcels (``--parcels``) only while they have something to say, and one entry to "More". The
+"More" view (``more``) has the rest,
 each section as it was: the ways to maintenance and to the insights, the home's settings (the away
 temperature, the outdoor temperature while ``outdoor_temperature`` is configured, the season while
 ``summer`` is, the switches of the window-open reminder and the pre-heat, the holiday's card), the
@@ -140,7 +143,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
     "custom:cave-wall-card": frozenset(
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
-        | {"maintenance_path"}
+        | {"maintenance_path", "parcels"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -198,7 +201,8 @@ ALLOWED_BUTTON_OPTIONS = frozenset(
 # source/_dashboards/conditional.markdown on 7 December 2026). `entity` is the documented key.
 ALLOWED_CONDITION_OPTIONS: dict[str, frozenset[str]] = {
     "state": frozenset({"condition", "entity", "state", "state_not"}),
-    "numeric_state": frozenset({"condition", "entity", "above", "below"}),
+    # `attribute` compares an attribute instead of the state (the frontend's condition check).
+    "numeric_state": frozenset({"condition", "entity", "attribute", "above", "below"}),
     "or": frozenset({"condition", "conditions"}),
 }
 
@@ -1641,6 +1645,119 @@ def _laundry_section(laundry: Laundry) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Expected parcels (concept section 19)
+# ---------------------------------------------------------------------------------------------
+
+PARCELS = "sensor.cave_parcels"
+# The version of parcels.yaml this generator reads; the file holds nothing the cards show.
+PARCELS_VERSION = 1
+
+
+def load_parcels(path: Path) -> bool:
+    """Read a ``parcels.yaml``: a home with parcels. The mailbox it names is not read."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {type(err).__name__}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    if not isinstance(data, Mapping) or data.get("version") != PARCELS_VERSION:
+        raise DashboardError(f"{path}: not a parcels.yaml of version {PARCELS_VERSION}")
+    return True
+
+
+# The words of one parcel of the list, and the list's line: its day and window, or its status.
+# A day with a `day_latest` ("1-2 Werktage") is said as "by" the last one.
+_PARCEL_MACROS = """\
+{%- set carriers = {'dhl': 'DHL', 'hermes': 'Hermes', 'dpd': 'DPD', 'ups': 'UPS',
+                    'amazon': 'Amazon'} -%}
+{%- macro when(p) -%}
+{%- set last = p.day_latest or p.day -%}
+{%- if p.status == 'ready_for_pickup' %}ready for pickup
+{%- elif p.status == 'not_delivered' %}could not be delivered
+{%- elif p.status == 'delivered' %}delivered
+{%- elif p.overdue %}overdue
+{%- elif not last %}on its way
+{%- else -%}
+{%- if p.day_latest %}by {% endif -%}
+{%- if last == now().date().isoformat() %}today
+{%- elif last == (now() + timedelta(days=1)).date().isoformat() %}tomorrow
+{%- else %}{{ (last | as_datetime).strftime('%a %d.%m.') }}
+{%- endif -%}
+{%- if p['from'] and p.until %} {{ p['from'] }}\u2013{{ p.until }}
+{%- elif p.until %} by {{ p.until }}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+"""
+
+
+def parcels_summary_template() -> str:
+    """The start view's card: the number of parcels and the next arrival."""
+    return (
+        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        "{%- set n = states('sensor.cave_parcels') | int(0) -%}\n"
+        "{%- set today = now().date().isoformat() -%}\n"
+        "{%- set found = namespace(today=none, shop=none, later=none) -%}\n"
+        "{%- for p in list\n"
+        "      if p.status not in ['delivered', 'not_delivered'] and not p.overdue -%}\n"
+        "{%- if p.status == 'ready_for_pickup' -%}\n"
+        "{%- set found.shop = found.shop or p -%}\n"
+        "{%- elif (p.day_latest or p.day or '') >= today -%}\n"
+        "{%- if p.day <= today -%}{%- set found.today = found.today or p -%}\n"
+        "{%- else -%}{%- set found.later = found.later or p -%}{%- endif -%}\n"
+        "{%- endif -%}\n"
+        "{%- endfor -%}\n"
+        "{%- set next = found.today or found.shop or found.later -%}\n"
+        "**{% if n %}{{ n }} parcel{{ 's' if n > 1 }}{% else %}Parcel delivered{% endif %}**"
+        " \u203a\n"
+        "\n"
+        "{% if next %}{{ carriers[next.carrier] }} {{ when(next) }}"
+        "{% elif n %}On its way{% endif %}\n"
+    )
+
+
+def parcels_list_template() -> str:
+    """The list on "More": every parcel, and the mailbox unreachable for a day."""
+    return (
+        _PARCEL_MACROS + "{%- set list = state_attr('sensor.cave_parcels', 'parcels') or [] -%}\n"
+        "{%- set since = state_attr('sensor.cave_parcels', 'mailbox_since') -%}\n"
+        "{%- for p in list %}\n"
+        "- **{{ carriers[p.carrier] }}**: {{ when(p) }}\n"
+        "{%- else %}\n"
+        "No parcel is expected.\n"
+        "{%- endfor %}\n"
+        "{%- if since and as_timestamp(now()) - as_timestamp(since) > 86400 %}\n"
+        "\n"
+        "The mailbox has not been reachable for more than a day, so the list may be out of date.\n"
+        "{%- endif %}\n"
+    )
+
+
+def parcels_status() -> Card:
+    """The start view's card, only while a parcel is expected or was delivered today."""
+    return {
+        "type": "markdown",
+        "content": parcels_summary_template(),
+        "tap_action": _navigate(MORE_PATH),
+        "visibility": [
+            {"condition": "numeric_state", "entity": PARCELS, "attribute": "listed", "above": 0}
+        ],
+    }
+
+
+def _parcels_section() -> dict[str, Any]:
+    return _section(
+        [
+            {"type": "heading", "heading": "Parcels", "icon": "mdi:package-variant-closed"},
+            {"type": "markdown", "content": parcels_list_template()},
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 # Cooling (concept section 14)
 # ---------------------------------------------------------------------------------------------
 
@@ -2893,6 +3010,7 @@ def more_words(
     garage: Garage | None,
     cooling: Cooling | None,
     laundry: Laundry | None,
+    parcels: bool = False,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
@@ -2907,6 +3025,8 @@ def more_words(
         parts.append("cooling")
     if laundry is not None:
         parts.append("laundry")
+    if parcels:
+        parts.append("parcels")
     if home.rooms or home.watched_rooms:
         parts.append("temperatures")
     parts.append("maintenance")
@@ -2922,6 +3042,7 @@ def _start_view(
     cooling: Cooling | None,
     lamps: lamp_file.Lamps | None,
     laundry: Laundry | None,
+    parcels: bool = False,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
@@ -2931,7 +3052,9 @@ def _start_view(
         to_say.append(garage_status(garage))
     to_say.extend(cooling_status(room) for room in (cooling.rooms if cooling else ()))
     to_say.extend(laundry_status(machine) for machine in (laundry.machines if laundry else ()))
-    more = _link("More", more_words(home, garage, cooling, laundry), MORE_PATH)
+    if parcels:
+        to_say.append(parcels_status())
+    more = _link("More", more_words(home, garage, cooling, laundry, parcels), MORE_PATH)
     # Under the lamps' tiles, what the remote's buttons do (rule B7).
     lit = [*lamp_cards(lamps.lamps if lamps is not None else ()), *remote_cards(lamps)]
     return {
@@ -2953,6 +3076,7 @@ def _more_view(
     garage: Garage | None,
     cooling: Cooling | None,
     laundry: Laundry | None,
+    parcels: bool = False,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -2988,6 +3112,7 @@ def _more_view(
             *([_garage_section(garage)] if garage is not None else []),
             *(_cooling_section(room) for room in (cooling.rooms if cooling else ())),
             *([_laundry_section(laundry)] if laundry is not None else []),
+            *([_parcels_section()] if parcels else []),
             *([_section(graph)] if graph else []),
         ],
     }
@@ -3091,7 +3216,10 @@ def _outdoor(home: Home) -> dict[str, str]:
 
 
 def wall_card(
-    home: Home, lamps: lamp_file.Lamps | None = None, laundry: Laundry | None = None
+    home: Home,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+    parcels: bool = False,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -3136,15 +3264,20 @@ def wall_card(
     }
     if home.rooms:
         found["home_mode"] = HOME_MODE
+    if parcels:
+        found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     return found
 
 
 def wall_dashboard(
-    home: Home, lamps: lamp_file.Lamps | None = None, laundry: Laundry | None = None
+    home: Home,
+    lamps: lamp_file.Lamps | None = None,
+    laundry: Laundry | None = None,
+    parcels: bool = False,
 ) -> dict[str, Any]:
     """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry)
+        card = wall_card(home, lamps, laundry, parcels)
     else:
         card = {
             "type": "markdown",
@@ -3327,22 +3460,23 @@ def build_dashboard(
     lamps: lamp_file.Lamps | None = None,
     laundry: Laundry | None = None,
     plan: plan_file.Plan | None = None,
+    parcels: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
-    laundry's card, with ``plan`` the plan view.
+    laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
     room's page, which its line opens and whose back arrow leads to the start view.
     """
-    views: list[dict[str, Any]] = [_start_view(home, garage, cooling, lamps, laundry)]
+    views: list[dict[str, Any]] = [_start_view(home, garage, cooling, lamps, laundry, parcels)]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry))
+    views.append(_more_view(home, garage, cooling, laundry, parcels))
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
@@ -3562,6 +3696,7 @@ def render_file(
     lamps: Path | None = None,
     laundry: Path | None = None,
     plan: Path | None = None,
+    parcels: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``) and return the dashboard text."""
@@ -3572,7 +3707,9 @@ def render_file(
     lit = load_lamps(lamps, source, garage) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
     placed = load_plan(plan, source, lamps, laundry) if plan is not None else None
-    return render(build_dashboard(home, cost_view, door, cooled, lit, machines, placed))
+    mail = load_parcels(parcels) if parcels is not None else False
+    dashboard = build_dashboard(home, cost_view, door, cooled, lit, machines, placed, mail)
+    return render(dashboard)
 
 
 def render_wall_file(
@@ -3580,11 +3717,13 @@ def render_wall_file(
     garage: Path | None = None,
     lamps: Path | None = None,
     laundry: Path | None = None,
+    parcels: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage) if lamps is not None else None
     machines = load_laundry(laundry) if laundry is not None else None
-    return render(wall_dashboard(load_home(source), lit, machines), WALL_HEADER)
+    mail = load_parcels(parcels) if parcels is not None else False
+    return render(wall_dashboard(load_home(source), lit, machines, mail), WALL_HEADER)
 
 
 def automation_files(
@@ -3689,6 +3828,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied laundry.yaml: adds the laundry's card (concept section 17)",
     )
     parser.add_argument(
+        "--parcels",
+        type=Path,
+        help="the applied parcels.yaml: adds the parcels' cards (concept section 19)",
+    )
+    parser.add_argument(
         "--plan",
         type=Path,
         help="the applied plan.yaml: adds the plan view, the floor plan card",
@@ -3713,6 +3857,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             lamps,
             cast(Path | None, args.laundry),
             cast(Path | None, args.plan),
+            cast(Path | None, args.parcels),
         )
         files = (
             automation_files(source, lamps, cast(Path | None, args.garage))
@@ -3728,6 +3873,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.garage),
                 lamps,
                 cast(Path | None, args.laundry),
+                cast(Path | None, args.parcels),
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
             _write_atomically(args.output, text)

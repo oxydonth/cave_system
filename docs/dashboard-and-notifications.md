@@ -45,6 +45,7 @@ rooms view before:
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13): a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
 | Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
+| Parcels | Only with parcels (`cave/parcels.yaml`, concept section 19, [parcels.md](parcels.md)): the heading "Parcels" and a line per parcel with its carrier and its day and time window, or its status, and a note when the mailbox has been unreachable for more than a day |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
 **Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
@@ -62,6 +63,7 @@ nothing else changed, and no entity, setting or notification:
 | The home's section: the away temperature, the season, the switches, the holiday | "More", "Home" |
 | Mould risk, week plan | "More" |
 | Garage door, cooling, laundry | "More", complete; on the start view a line only while each has something to say |
+| Parcels (work package 72) | "More", complete; on the start view a card only while a parcel is expected or was delivered today |
 | The Maintenance and Insights tabs | Subviews with the same addresses, reached from "More" (and maintenance from the banner) |
 | The rooms' pages | Unchanged |
 
@@ -114,6 +116,10 @@ done or stopped machine idle and removes its notification, and a text with each 
 since when, and for a run that ended its minutes and energy. Nothing on the card switches a plug:
 the plugs' switches are not on it, and the only action is the press of "Emptied". A home without
 `laundry.yaml` has no such card.
+
+**The parcels' cards.** Only with `cave/parcels.yaml` (concept section 19, [parcels.md](parcels.md)):
+on the start view, only while a parcel is expected or was delivered today, a card with the number
+of parcels and the next arrival (a tap opens "More"); on "More" the list. Both are built-in cards.
 
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
 `remote`, concept section 18.4, rule B7,
@@ -350,7 +356,7 @@ switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
 |---|---|
-| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it) |
+| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it), and, with `cave/parcels.yaml`, one chip for the parcels while one is expected or was delivered today, with the number and the next arrival ("2 Pakete · Hermes heute 14:00–16:00"; a tap opens "More") |
 | Top middle | Time and date |
 | Top right | A chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |

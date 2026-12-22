@@ -3,9 +3,9 @@
 Home Assistant's version appears in three places that must agree: ``homeassistant`` in
 ``uv.lock``, the image tag of the ``homeassistant`` service in ``compose.yaml`` and the hassfest
 image tag in ``.github/workflows/ci.yml``. And the client libraries of Home Assistant's MQTT,
-FRITZ!, Supervisor, Shelly, Met.no, Midea and BTHome integrations, ``paho-mqtt``,
+FRITZ!, Supervisor, Shelly, Met.no, Midea, BTHome and IMAP integrations, ``paho-mqtt``,
 ``pyfritzhome``, ``aiohasupervisor``, ``aioshelly``, ``pymetno``, ``midea-local`` and
-``bthome-ble``, and those of the
+``bthome-ble`` and ``aioimaplib``, and those of the
 integrations the Shelly integration needs that are pinned by hand (Bluetooth's ``bleak`` and
 ``dbus-fast``, camera's and stream's ``pyturbojpeg`` and ``numpy``: ``CLIENT_LIBRARIES``), must
 be locked at exactly the
@@ -50,6 +50,7 @@ CLIENT_LIBRARIES = {
     "pymetno": "met",
     "midea-local": "midea",
     "bthome-ble": "bthome",
+    "aioimaplib": "imap",
     # What the Shelly integration needs besides its own client and the test library's extras do
     # not pin: of its dependency Bluetooth, and of the camera platform it sets up for every
     # device (camera, with stream). See pyproject.toml.

@@ -100,7 +100,7 @@ def lamps(count: int = 3) -> lamp_file.Lamps:
 
 
 def wall_config(count: int = 3) -> dict[str, Any]:
-    return wall_card(home(), lamps(count), parse_laundry(yaml.safe_load(LAUNDRY)))
+    return wall_card(home(), lamps(count), parse_laundry(yaml.safe_load(LAUNDRY)), parcels=True)
 
 
 def plan_config() -> dict[str, Any]:
