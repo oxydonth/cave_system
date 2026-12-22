@@ -109,6 +109,81 @@ def test_a_widening_of_what_a_card_may_do_is_refused(added: str, said: str) -> N
     assert any(said in problem for problem in found), found
 
 
+#: Ways past the check that a review found, and their like: each has to be refused on its line.
+BYPASSES = [
+    'this._h["callService"]("lock", "unlock", {})',
+    "this._h['callService'](x)",
+    "this._h[`callService`](x)",
+    'this._h?.["callService"](x)',
+    'this._h["call" + "Service"](x)',
+    "this._h[name](x)",
+    'this._h["callWS"]({type: "config/auth/list"})',
+    'this._h["connection"].x()',
+    'this._h["auth"]',
+    'this._h["fetchWithAuth"](x)',
+    "this._h.services",
+    "this._h?.callService(x)",
+    "const h2 = this._h",
+    "send(this._h)",
+    "const {_h} = this",
+    'const {["call" + "Service"]: c} = x',
+    "el.hass.states",
+    "el.setAttribute('onclick', x)",
+    "el.setAttribute(`onclick`, x)",
+    "el.setAttribute(name, x)",
+    "el.setAttribute(\n  'onclick', x)",
+    "el.setAttributeNS(null, 'onclick', x)",
+    "el.onclick = x",
+    "el.onerror ||= x",
+    'el["onclick"] = x',
+    'el["innerHTML"] = x',
+    "el.innerHTML += x",
+    "const w = window",
+    'w["fetch"](x)',
+    "const {fetch: f} = window",
+    "send(window)",
+    "window.top.x()",
+    "const d = e.target.ownerDocument.defaultView",
+    'this.ownerDocument.defaultView["fetch"](x)',
+    "e.view.x()",
+    "const h = history",
+    "const l = location",
+    "with (x) {}",
+    'Reflect.get(this._h, "x")',
+    "Object.assign(el, {onclick: x})",
+    'this._may["lock.unlock"] = ["lock.x"]',
+    "this._may[`${a}.${b}`] = x",
+    "this._may.x = y",
+    "this._may = {}",
+    "const m = this._may",
+    'this._call?.("lock", "unlock", {})',
+    "const c = this._call",
+    'this._call.bind(this)("lock", "unlock", {})',
+    'setTimeout("x()", 1)',
+    'this.dispatchEvent(new CustomEvent("hass-action", {detail: x}))',
+    "this.dispatchEvent(new CustomEvent(name, {detail: x}))",
+    'this.dispatchEvent(new Event("ll-rebuild"))[x]',
+    "const E = CustomEvent",
+    'customElements.get("hui-button-card")',
+    'x.\\u0066etch("y")',
+]
+
+
+@pytest.mark.parametrize("added", BYPASSES)
+def test_a_way_around_the_allow_list_is_refused_on_its_line(added: str) -> None:
+    text = source(WALL) + f"\n{added};\n"
+    first = len(source(WALL).splitlines()) + 2
+    found = card_check.problems(WALL, text)
+    on_it = [f"{WALL}:{line}: " for line in (first, first + 1)]
+    assert any(problem.startswith(tuple(on_it)) for problem in found), found
+
+
+def test_hass_is_not_passed_on_by_its_setter() -> None:
+    text = source(WALL).replace("this._h = h;", "this._h = h; keep(h);")
+    found = card_check.problems(WALL, text)
+    assert any("only be kept" in problem for problem in found), found
+
+
 @pytest.mark.parametrize(
     ("old", "new", "said"),
     [
@@ -119,6 +194,7 @@ def test_a_widening_of_what_a_card_may_do_is_refused(added: str, said: str) -> N
         ),
         ("if (!PATH.test(path)) return;", "", "`_go` must check"),
         (r"PATH = /^\/cave-heating(", r"PATH = /^\/(", "own pages"),
+        ("if (!this._may[", "if (false && !this._may[", "`_call` must check"),
     ],
 )
 def test_a_weakened_guard_is_refused(old: str, new: str, said: str) -> None:

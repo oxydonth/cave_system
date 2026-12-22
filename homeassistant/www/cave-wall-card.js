@@ -127,7 +127,7 @@ class CaveWallCard extends HTMLElement {
     }
     for (const l of c.lamps || []) take("homeassistant.toggle", l.entity, /^(switch|light)\./);
     if (c.home_mode) take("select.select_option", c.home_mode, /^select\.cave_home_mode$/);
-    this._may = may; this._c = c; this._sel = 0; this._hist = {}; this._local = null; this._pending = null; this._sig = {};
+    this._may = may; this._c = c; this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
     this._build(); if (this.isConnected) { this._watch(); this._load(); this._draw(); }
   }
@@ -179,12 +179,12 @@ class CaveWallCard extends HTMLElement {
     this.$(".w").addEventListener("keydown", e => { if (e.key === "Escape") this.$(".ask").classList.remove("open"); });
     this._full();
   }
-  _put(key, el, html) { if (this._sig[key] !== html) { this._sig[key] = html; el.innerHTML = html; } }
+  _put(el, html) { if (el._sig !== html) { el._sig = html; el.innerHTML = html; } }   // remembered on the element: a new one is filled
 
   _tick() {
     const d = new Date(); if (this._min !== d.getMinutes()) { this._min = d.getMinutes(); if (!this._down) this._draw(); }
     const locale = this._lang === "de" ? "de-DE" : "en-GB";
-    this._put("clock", this.$(".clock"), `${d.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}<small>${d.toLocaleDateString(locale, {weekday: "long", day: "numeric", month: "long"})}</small>`);
+    this._put(this.$(".clock"), `${d.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}<small>${d.toLocaleDateString(locale, {weekday: "long", day: "numeric", month: "long"})}</small>`);
   }
   async _load() {
     if (!this._h || this._busy || !this.isConnected) return; this._busy = true;
@@ -225,9 +225,9 @@ class CaveWallCard extends HTMLElement {
       else if (k) sub = k.state === "off" ? this._t("off") : `${this._t("target")} ${this._fmt(num(k.attributes.temperature))} · ${this._reason(k)}`;
       if ((r.windows || []).some(w => this._st(w)?.state === "on") && k?.attributes.reason !== "window") sub = this._t("window");
       if (r.mould && this._st(r.mould)?.state === "high") sub = this._t("highRisk");
-      this._put("s" + i, el.querySelector(".sub"), esc(sub));
-      this._put("t" + i, el.querySelector(".tv"), `${this._fmt(this._n(r.temperature))}°`); this._put("h" + i, el.querySelector(".hv"), `${this._fmt(this._n(r.humidity), 0)} %`);
-      this._put("g" + i, el.querySelector("svg"), this._plot(r.temperature, "#ff8a4c"));
+      this._put(el.querySelector(".sub"), esc(sub));
+      this._put(el.querySelector(".tv"), `${this._fmt(this._n(r.temperature))}°`); this._put(el.querySelector(".hv"), `${this._fmt(this._n(r.humidity), 0)} %`);
+      this._put(el.querySelector("svg"), this._plot(r.temperature, "#ff8a4c"));
     });
     this._disc(); this._acts();
   }
@@ -258,13 +258,13 @@ class CaveWallCard extends HTMLElement {
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
       const word = v ? this._t(s.state) : this._t("unreachable");
       return `<button class="chip glass ${cls}" data-more="${esc(m.entity)}"><ha-icon icon="${esc(m.icon)}"></ha-icon>${esc(m.name)} ${esc(word)}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}</button>`; });
-    this._put("people", this.$(".people"), people.concat(machines, this._parcels()).join(""));
+    this._put(this.$(".people"), people.concat(machines, this._parcels()).join(""));
     const warn = (c.alerts || []).filter(a => ALERTS[a.kind] && (this._n(a.entity) || 0) > 0)
       .map(a => `<button class="chip glass warn" data-go="${esc(c.maintenance_path)}"><ha-icon icon="${ALERTS[a.kind]}"></ha-icon>${esc(this._t(a.kind))}</button>`).join("");
     const w = this._st(c.weather), weather = w && WEATHER[w.state] ? `<button class="chip glass wx" data-more="${esc(c.weather)}"><ha-icon icon="${WEATHER[w.state]}"></ha-icon>${esc(this._t(w.state))} ${esc(this._fmt(num(w.attributes.temperature)))} °C</button>` : "";
     const h = this._n(c.outdoor_humidity);
     const outdoor = c.outdoor_temperature ? `<button class="chip glass wx out" data-more="${esc(c.outdoor_temperature)}"><ha-icon icon="mdi:thermometer"></ha-icon>${esc(this._t("outside"))} ${esc(this._fmt(this._n(c.outdoor_temperature)))} °C${h === null ? "" : ` · ${esc(this._fmt(h, 0))} %`}</button>` : "";
-    this._put("info", this.$(".info"), warn + weather + outdoor);
+    this._put(this.$(".info"), warn + weather + outdoor);
   }
   _range(k) { return [k.attributes.min_temp ?? 8, k.attributes.max_temp ?? 28]; }
   _target(k) { return this._local ?? num(k.attributes.temperature); }
@@ -276,7 +276,7 @@ class CaveWallCard extends HTMLElement {
     const title = r.page ? `<button class="t" data-go="${esc(r.page)}" aria-label="${esc(r.name)}: ${esc(this._t("page"))}">${esc(r.name)}</button>` : `<div class="t">${esc(r.name)}</div>`;
     const graph = `<div class="graph"><h4>${esc(this._t("temperature"))} <span class="r1"></span></h4><svg class="g1" viewBox="0 0 100 30" preserveAspectRatio="none"></svg><h4><span class="hn"></span><span class="r2"></span></h4>
       <svg class="g2" viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="ax"><span>${esc(this._t("dayAgo"))}</span><span>${esc(this._t("nowShort"))}</span></div></div>`;
-    this._put("disc", disc, `<!--${this._sel}-->` + (ring ? `<svg viewBox="0 0 400 400" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ff5f3c"/><stop offset="1" stop-color="#ffb45c"/></linearGradient></defs>
+    this._put(disc, `<!--${this._sel}-->` + (ring ? `<svg viewBox="0 0 400 400" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ff5f3c"/><stop offset="1" stop-color="#ffb45c"/></linearGradient></defs>
         <path d="${arc(A0, A0 + SWEEP)}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="20" stroke-linecap="round"/>
         <path class="lit-arc" fill="none" stroke="url(#g)" stroke-width="20" stroke-linecap="round"/><path class="cur" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
         ${kind === "heat" ? `<g class="dot"><circle r="15" fill="#fff"/><circle r="7" fill="#ff7a45"/></g>` : ""}</svg>
@@ -287,7 +287,7 @@ class CaveWallCard extends HTMLElement {
     const big = v => { const [a, b] = this._fmt(v).split(this._lang === "de" ? "," : "."); this._text(".b1", a); this._text(".b2", b === undefined ? "" : `${this._lang === "de" ? "," : "."}${b} °C`); };
     if (!ring) {
       big(now); this._text(".r1", this._span(r.temperature, "°C")); this._text(".r2", this._span(r.humidity, "%")); this._text(".hn", `${this._t("airHumidity")} ${this._fmt(this._n(r.humidity), 0)} %`);
-      this._put("g1", this.$(".g1"), `<!--${this._sel}-->` + this._plot(r.temperature, "#ff8a4c")); this._put("g2", this.$(".g2"), `<!--${this._sel}-->` + this._plot(r.humidity, "#5cc8ff", 30, 8));
+      this._put(this.$(".g1"), `<!--${this._sel}-->` + this._plot(r.temperature, "#ff8a4c")); this._put(this.$(".g2"), `<!--${this._sel}-->` + this._plot(r.humidity, "#5cc8ff", 30, 8));
       return;
     }
     const [lo, hi] = this._range(k), t = this._target(k), at = v => A0 + SWEEP * Math.min(1, Math.max(0, (v - lo) / (hi - lo))), off = kind === "off", a = at(t ?? lo);
@@ -311,7 +311,7 @@ class CaveWallCard extends HTMLElement {
       else { const away = m.state === "away"; act(`data-mode="${away ? "auto" : "away"}"`, away ? "mdi:home-import-outline" : "mdi:home-export-outline", this._t(away ? "back" : "leaving"), this._t(away ? "lowered" : "lower")); }
     }
     act(`data-go="${esc(c.settings_path)}"`, "mdi:cog", this._t("settings"));
-    this._put("acts", this.$(".acts"), out.join(""));
+    this._put(this.$(".acts"), out.join(""));
   }
 
   // The one way to a service: a fixed list of services, each only on entities of this card's configuration.

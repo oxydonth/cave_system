@@ -703,3 +703,35 @@ def test_nothing_is_cut_off_and_every_target_is_large_enough(
     )
     assert outside == []
     quiet(card)
+
+
+def graphs(card: cards.Card) -> list[bool]:
+    """Whether each of the dial's two graphs has a line."""
+    drawn: list[bool] = card.js("all('.g1, .g2').map(e => e.innerHTML.includes('<path'))")
+    return drawn
+
+
+@pytest.mark.parametrize("watched", ["one watched room", "a thermostat that goes away"])
+def test_the_dials_graphs_are_drawn_again_in_a_home_of_one_or_two_rooms(
+    browser: Browser, watched: str
+) -> None:
+    """The dial's frame is built anew each time; its graphs are to be filled each time."""
+    config = cards.wall_config()
+    heated, other = config["rooms"][0], config["rooms"][-1]
+    two = watched == "one watched room"
+    config["rooms"] = [heated, other] if two else [heated]
+    card = cards.open_card(browser, "wall", config)
+    card.wait(300)
+    for _ in range(2):
+        if two:
+            card.page.locator("cave-wall-card [data-room='1']").click()
+        else:
+            card.js("e => { S(e, 'unavailable'); push(); }", heated["climate"])
+        card.wait(200)
+        assert graphs(card) == [True, True]
+        if two:
+            card.page.locator("cave-wall-card [data-room='0']").click()
+        else:
+            card.js("e => { S(e, 'heat', {temperature: 18}); push(); }", heated["climate"])
+        card.wait(200)
+    quiet(card)

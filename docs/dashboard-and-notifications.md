@@ -479,7 +479,9 @@ If you installed your own cards through the UI or the websocket API before this 
    files in `www/`. Your old resource entries stay in Home Assistant's storage, unused.
 
 `www/cave` belongs to the release's cards, which are mounted there: `./cave apply` refuses while
-your own `www/cave` holds anything, and names the first entry. Move it elsewhere in `www/`.
+your own `www/cave` holds anything (a Mac's `.DS_Store` aside), and names the first entry. Move it
+elsewhere in `www/`. If `www/cave` is a **file** of yours, move it away before you update: the
+cards cannot be mounted on a file, so the new release would not start.
 
 ### Why a custom card, and what it may do
 
@@ -499,8 +501,11 @@ do is fixed and checked:
 - no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
   escaped.
 
-`tests/tools/test_cards.py` reads the files and fails on a line that breaks these rules; the tests
-under `tests/e2e/` run the cards in a browser. Each card is listed in `configuration.yaml` with the
+`tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things
+it knows: it allows the few forms the cards use (a member named by an expression, `window`,
+`location`, `hass`, the list of services, events) and refuses every other. It reads text, so it
+is a net for mistakes beside the review of every change to a card, not a sandbox: code written to
+get past it can. The tests under `tests/e2e/` run the cards in a browser. Each card is listed in `configuration.yaml` with the
 first 12 digits of its SHA-256, so a changed file is loaded anew; the same test keeps them in step.
 `resource_mode: yaml` is read when Home Assistant starts; the cards' files change only with a
 release, which recreates the container.

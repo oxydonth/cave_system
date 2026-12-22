@@ -17,6 +17,7 @@
 #    The rest of the rehearsal runs on that directory.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/cards.sh"
 part restore
 
 NEW=/var/lib/cave-restored
@@ -99,6 +100,8 @@ step "sudo ./cave restore the archive" \
 check "it restored into /var/lib/cave, because .env names it, and the stack is healthy" \
   contains "^Restored $(recall archive-2) \(taken .* with $(recall tag2)\) into /var/lib/cave\. .*The stack is healthy\.\$" \
   log restore-1.log
+check "Home Assistant serves the release's cards again after the restore, at the listed addresses" \
+  wait_until 180 5 the_cards_are_served /opt/cave
 check "it chose the state directory from CAVE_DATA in .env and said so" \
   contains '^Restoring into /var/lib/cave \(CAVE_DATA in /opt/cave/\.env\)\.$' log restore-1.log
 check "the file written after the backup is gone" vm "sudo test ! -e ${AFTER_THE_BACKUP}"
