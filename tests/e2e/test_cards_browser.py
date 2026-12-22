@@ -394,6 +394,8 @@ def test_a_call_outside_the_list_never_reaches_home_assistant(
         ("wall", "c.rooms[0].climate = 'climate.other'"),
         ("wall", "c.rooms[0].resume = 'button.restart'"),
         ("wall", "c.home_mode = 'select.other'"),
+        ("wall", "c.everything_off = 'input_button.other'"),
+        ("wall", "c.good_night = {button: 'input_button.other'}"),
         ("plan", "c.floors[0].lamps[0].entity = 'lock.front_door'"),
         ("plan", "c.floors[1].rooms[0].switch.entity = 'switch.guest'"),
         ("plan", "delete c.floors"),
@@ -746,3 +748,30 @@ def test_the_buttons_and_lines_cover_nothing(browser: Browser, size: tuple[int, 
     del plain["everything_off"]
     before = cards.open_card(browser, "wall", plain, size=size, touch=size[0] < 1000)
     assert card.js(BOXES, ".disc") == before.js(BOXES, ".disc")
+
+
+# A tap on the middle and near each edge of a button lands on it: nothing lies over it.
+COVERED = """q => all(q).filter(b => getComputedStyle(b).visibility !== 'hidden').flatMap(b => {
+  const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  return [[x, y], [r.left + 3, y], [r.right - 3, y], [x, r.top + 3], [x, r.bottom - 3]]
+    .filter(p => !b.contains(card.shadowRoot.elementFromPoint(...p)))
+    .map(p => [b.textContent.trim() || b.dataset.step, Math.round(r.width), Math.round(r.height),
+      ...p.map(Math.round)]); })"""
+
+
+@pytest.mark.parametrize("count", [3, 4, 6])
+@pytest.mark.parametrize("size", [(1280, 800), (1280, 752), (1024, 640)], ids=str)
+def test_every_lamp_and_every_button_of_the_dial_can_be_tapped(
+    browser: Browser, size: tuple[int, int], count: int
+) -> None:
+    config = cards.wall_config(count, good_night=True)
+    card = cards.open_card(browser, "wall", config, size=size, touch=True)
+    climate = config["rooms"][0]["climate"]
+    card.js(
+        """e => { S(e, 'heat', {temperature: 18, current_temperature: 21, min_temp: 8,
+          max_temp: 28, reason: 'override'}); push(); }""",
+        climate,
+    )
+    assert card.js("all('[data-lamp]').length") == count
+    assert card.js("all('.disc button').length") >= 7  # title, minus, plus, presets, resume
+    assert card.js(COVERED, "[data-lamp], .disc button") == []

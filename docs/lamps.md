@@ -476,7 +476,8 @@ and apply. `stays_on` takes the `id`s of lamps of the file; a wrong one is refus
   but leaves the lamps of `stays_on` as they are.
 - They switch nothing on, and nothing but the lamps: not the heating, not the cooling, not the
   garage door. A lamp whose plug cannot be reached is left alone and is not switched off later
-  (rule B3 still acts when the home becomes away). No message goes to a phone.
+  (rule B3 still acts when the home becomes away). A lamp whose switch-on is still under way when
+  you press, as at dusk in the seconds before its plug reports it, can still come on. No message goes to a phone.
 - **Under the buttons**, without a tap, one line names the lamps that are on (those of `stays_on`
   marked "stays on") and those that cannot be reached. With `good_night` a second line names the
   open windows: "Window open" from a window contact, "Maybe open" from a thermostat's detection or
