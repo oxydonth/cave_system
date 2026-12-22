@@ -10,6 +10,9 @@ The rule for the release that would be installed is tested beside it."""
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -282,3 +285,77 @@ def test_the_release_that_would_be_installed_skips_failed_ones_unless_forced(
 def test_there_is_no_release_to_install_when_none_is_newer():
     assert releases.installable([], ()) is None
     assert releases.installable([], (), force=True) is None
+
+
+# ------------------------------------------- loaded before the checkout can change under a command
+LATER = """
+import importlib
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+importlib.import_module(sys.argv[2])
+# The checkout is replaced by another release: its validators' modules, written against helpers
+# that the running code does not have (this release's code is in memory, the other's on disk).
+for name in ("costs", "garage", "cooling", "lamps", "laundry", "plan"):
+    path = os.path.join(sys.argv[1], "cave_ops", name + ".py")
+    open(path, "w").write("from .heating import a_helper_of_the_other_release\\n")
+from cave_ops import integrations
+try:
+    for name in ("costs", "garage", "cooling", "lamps", "laundry", "plan"):
+        integrations._module(name)
+except ImportError as error:
+    print("late:", error)
+else:
+    print("loaded")
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "outcome"),
+    [
+        ("cave_ops.commands.restore", "loaded"),
+        ("cave_ops.commands.update", "loaded"),
+        ("cave_ops.integrations", "late:"),  # the control: a command that did not load them
+    ],
+)
+def test_the_validators_are_loaded_before_a_checkout_can_replace_them(
+    command: str, outcome: str, repo_root: Path, tmp_path: Path
+):
+    """``restore`` and ``update`` (also ``update --request``, which waits for the lock while
+    another update switches the checkout) may be running when a checkout replaces ``cave_ops``
+    under them. A validator's module imported only then would be the other release's, written
+    against helpers this one lacks: ``restore`` over an interrupted update ends with an
+    ImportError, the state restored and nothing running."""
+    copy = tmp_path / "ops"
+    shutil.copytree(repo_root / "ops", copy, ignore=shutil.ignore_patterns("__pycache__"))
+    done = subprocess.run(
+        [sys.executable, "-c", LATER, str(copy), command],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith(outcome), done.stdout
+
+
+# ---------------------------------------------------------------------------- apply's refusal
+@pytest.mark.parametrize(
+    ("row", "untouched"),
+    [
+        ("lamps", "the dashboard, the lamps' automations and Home Assistant"),
+        ("laundry", "the dashboard and Home Assistant"),
+    ],
+)
+def test_apply_names_what_a_refused_file_leaves_as_it_was(
+    row: str, untouched: str, server: Any, run_cave: Any, write_token: Any
+):
+    """The lamps' file also leaves the lamps' automations alone (``Integration.also_untouched``)."""
+    write_token()
+    (server.data / "homeassistant" / "cave" / f"{row}.yaml").write_text("version: 1\n")
+    server.stack.fail[f"validate_{row}"] = 1
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert f"Nothing was changed: the applied copies, {untouched} are as they were." in result.err

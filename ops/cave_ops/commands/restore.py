@@ -55,6 +55,9 @@ from ._update_state import BEFORE_SWITCH, Switch, complete_undo, now
 from ._update_state import load as load_update_record
 from ._update_state import save as save_update_record
 
+# Before the checkout can change under this process (see `load_validators`).
+integrations.load_validators()
+
 HELP = "Restore the state and .env from a backup archive (also onto a new server)"
 
 TITLE = "cave restore"

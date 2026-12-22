@@ -102,6 +102,9 @@ from . import _update_precheck as precheck
 from . import _update_state as state
 from ._common import require_initialised
 
+# Before the checkout can change under this process (see `load_validators`).
+integrations.load_validators()
+
 HELP = "Install the newest release: validate it first, then switch with a snapshot and roll back"
 
 TITLE = "cave update"

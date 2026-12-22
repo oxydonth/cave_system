@@ -47,6 +47,18 @@ def _module(name: str) -> Any:
     return import_module(f"{__package__}.{name}")
 
 
+def load_validators() -> None:
+    """Import the validators' modules of every row now. The commands that can replace their own
+    checkout (``update`` and ``restore``, also the one that rolls back) call this when they are
+    imported, as they imported the modules before this table: a module loaded after the checkout
+    changed would be the other release's, written against other helpers of ``cave_ops``."""
+    for name in _MODULES:
+        _module(name)
+
+
+_MODULES = ("costs", "garage", "cooling", "lamps", "laundry", "plan")
+
+
 def _validator(
     name: str, *, with_heating: bool
 ) -> Callable[[Context, bytes, str, bytes, Others], Verdict]:
@@ -185,6 +197,7 @@ LAMPS = Integration(
     stay="the lamps stay",
     generator_flag="--lamps",
     also_untouched=", the lamps' automations",
+    
 )
 LAUNDRY = Integration(
     key="laundry",
