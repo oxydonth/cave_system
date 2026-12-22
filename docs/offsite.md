@@ -21,7 +21,8 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
   are those of the file's time stamp (UTC). Files with other names are never touched.
 * Where in doubt, more is kept, because the server's clock can be wrong: a file dated ahead of the
   clock is kept and counts for no day or month (the run says so), and on a night whose file is more
-  than 45 days newer than the one before it, nothing is deleted. Such a file, like any other
+  than 45 days newer than the one before it, nothing is deleted. (So a home that uploads
+  less often than every 45 days never deletes.) Such a file, like any other
   you do not want, you can delete at the provider by hand.
 * Once a month, and after the first upload, the newest file is downloaded, decrypted and unpacked
   into a private directory, with the checks of `cave restore`: the archive's contents, Home
@@ -190,7 +191,8 @@ Three such nights in a row are reported.
 | `offsite upload works again` | It arrived. | Nothing. |
 | `offsite test failed` | The newest copy could not be proven good; the message names the reason. | See the reason. `sudo ./cave offsite --check` after you fixed it. Keep the local archives meanwhile. |
 | `offsite test passes again` | The next test passed. | Nothing. |
-| `offsite cannot write its record` | The run could not save what it did, most likely a full disk. | `df -h /var/lib /var/lib/cave`, free space, then `sudo ./cave offsite`. |
+| `offsite cannot write its record` | The run could not save what it did, most likely a full disk. | `df -h /var/lib /var/lib/cave`, free space, then `sudo ./cave offsite`. A file uploaded meanwhile is not in the record and is never deleted by the command: delete old ones at the provider by hand. |
+| `offsite backup time differs from its name` | The clock was wrong or corrected while the backup was made. It is uploaded; `--fetch` takes it only with `--any-time`. | Check the server's clock. |
 | `the backup outside the home does not run` | `cave watch`: no run for more than three days. | `systemctl status cave-offsite.timer`, and the unit's journal. |
 | `no test of the backup outside the home for 40 days` | `cave watch`: the monthly test did not finish. | `sudo ./cave offsite --check` says why. |
 
@@ -224,6 +226,9 @@ one from before that day (step 6).
 the restore puts it back and starts the stack with it. Plug in a USB coordinator or stick, and set
 up Bluetooth first where the old server had it, as
 [Onto a new server](operations.md#onto-a-new-server), step 3, says.
+If you do not know whether it had one, the archive shows it: fetch it first (steps 4 to 6), look
+with `sudo tar -tzf /var/backups/cave/cave-backup-….tar.gz | grep compose.override`, and prepare
+before step 7.
 
 **4. Set up the offsite tools and the access.**
 
@@ -250,7 +255,10 @@ sudo ./cave offsite --fetch --from <remote>:<bucket>/<folder> --name 20260101T02
 
 The names are the times the backups were made (UTC). Without `--name`, `--fetch` takes the newest
 one that is not dated ahead of the clock. It writes the archive into `/var/backups/cave`
-(`--into DIR` elsewhere). It refuses a file whose backup was not made at the time the name says.
+(`--into DIR` elsewhere). It refuses a file whose backup was not made at the time the name says
+(from 5 minutes before to 2 hours after). Where you know why, for example because the server's clock
+was corrected while the backup was made (the night's run says so when it uploads such a file), add
+`--any-time` to `--name`; never use it to get past a file you cannot explain.
 If it says that no key opens the file, you have not read in the key of that time; a file that is
 damaged says the same, so try the next older one.
 
@@ -306,6 +314,8 @@ the tools, if nothing else of yours uses them.
 
 ## Limits
 
+* Without the record (a new machine), an older backup put under a newer name is noticed only by the
+  time it was made: one made within about two hours of the name's time cannot be told apart.
 * A server that was taken over holds the access and can delete or overwrite what that access
   allows. Old versions at the provider (B2: the 14 days above) are what protects the copies then,
   as far as the access cannot remove them: a key without `deleteFiles` cannot, a "Read and Write"

@@ -196,7 +196,8 @@ def kept(names: Iterable[str], days: int, months: int, now: float) -> set[str]:
     every = list(names)
     ahead = {name for name in every if in_the_future(name, now)}
     newest_first = sorted(set(every) - ahead, key=order, reverse=True)
-    times = [stamp(name) or 0.0 for name in sorted(every, key=order, reverse=True)]
+    # A name dated ahead does not count here: it would hold off every deletion for good.
+    times = [stamp(name) or 0.0 for name in newest_first]
     if len(times) > 1 and times[0] - times[1] > _GAP:
         return set(every)
     result = set(ahead)

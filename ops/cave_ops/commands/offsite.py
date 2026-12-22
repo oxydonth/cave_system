@@ -44,6 +44,7 @@ import errno
 import getpass
 import grp
 import hashlib
+import json
 import os
 import shutil
 import tarfile
@@ -100,6 +101,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--name", help="with --fetch: this file instead of the newest one")
     parser.add_argument(
+        "--any-time",
+        action="store_true",
+        help="with --fetch --name: take the file although its backup was not made at the time "
+        "its name says",
+    )
+    parser.add_argument(
         "--into",
         metavar="DIR",
         help="with --fetch: where the archive is written (default: CAVE_BACKUP_DIR)",
@@ -109,6 +116,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(ctx: Context, args: argparse.Namespace) -> int:
     if not args.fetch and (args.name or args.into):
         raise CaveError("--name and --into belong to --fetch")
+    if args.any_time and not (args.fetch and args.name):
+        raise CaveError("--any-time belongs to --fetch with --name")
     if args.source and not (args.fetch or args.list):
         raise CaveError("--from belongs to --fetch and --list")
     # Everything this command makes is 0600 (directories 0700) from the moment it exists.
@@ -147,7 +156,8 @@ def _new_key(ctx: Context) -> int:
             "--new-key shows the key, so it runs only in a terminal: not in a pipe, a script or "
             "a unit, whose output is kept. Nothing was made."
         )
-    secret = keys.new(ctx)
+    with _key_change(ctx):
+        secret = keys.new(ctx)
     ctx.say("The new key. Put this line into your password manager NOW; it is not shown again:")
     ctx.say("")
     ctx.say(f"    {secret}")
@@ -162,7 +172,10 @@ def _new_key(ctx: Context) -> int:
 
 def _confirm_key(ctx: Context) -> int:
     typed = _read_secret(ctx, "The last six characters of the key in your password manager: ")
-    if not keys.confirm(ctx, typed):
+    # Read first: the lock is not held while somebody types.
+    with _key_change(ctx):
+        confirmed = keys.confirm(ctx, typed)
+    if not confirmed:
         ctx.warn("These are not the last six characters of the current key. Nothing changed.")
         return 1
     ctx.say("Confirmed: the next run uploads.")
@@ -170,7 +183,9 @@ def _confirm_key(ctx: Context) -> int:
 
 
 def _import_key(ctx: Context) -> int:
-    recipient = keys.import_secret(ctx, _read_secret(ctx, "Paste the key (it is not shown): "))
+    secret = _read_secret(ctx, "Paste the key (it is not shown): ")
+    with _key_change(ctx):
+        recipient = keys.import_secret(ctx, secret)
     ctx.say(f"Stored. Its public key is {recipient}; new files are encrypted for it.")
     return 0
 
@@ -215,6 +230,19 @@ def _locked(ctx: Context) -> Iterator[None]:
         yield
 
 
+@contextlib.contextmanager
+def _key_change(ctx: Context) -> Iterator[None]:
+    """The keys change only while no run uses them: a run removes keys no file needs."""
+    try:
+        with _locked(ctx):
+            yield
+    except LockBusy as busy:
+        raise CaveError(
+            f"not done: {busy}. A run of cave offsite is under way; try again when it has ended. "
+            "Nothing was changed"
+        ) from busy
+
+
 def _fetch(ctx: Context, args: argparse.Namespace) -> int:
     target = _source(ctx, args)
     if args.name is not None and not offsite.is_final(args.name):
@@ -223,7 +251,7 @@ def _fetch(ctx: Context, args: argparse.Namespace) -> int:
     try:
         with _locked(ctx):
             try:
-                return _fetch_into(ctx, target, args.name, into)
+                return _fetch_into(ctx, target, args.name, into, args.any_time)
             finally:
                 monthly.clear_work(ctx)
     except LockBusy as busy:
@@ -239,7 +267,9 @@ def _remove_partials(directory: Path) -> None:
                 os.unlink(directory / name)
 
 
-def _fetch_into(ctx: Context, target: offsite.Target, wanted: str | None, into: Path) -> int:
+def _fetch_into(
+    ctx: Context, target: offsite.Target, wanted: str | None, into: Path, any_time: bool
+) -> int:
     monthly.clear_work(ctx)
     _remove_partials(into)
     provider.check_config(ctx, target)
@@ -265,7 +295,9 @@ def _fetch_into(ctx: Context, target: offsite.Target, wanted: str | None, into: 
     ):
         raise CaveError(f"too little free space in {work} or {into} for {name}")
     record = offsite.read(ctx.host)
-    known = record.files.get(name) if record is not None else None
+    # The record is of one place: a file of that name elsewhere is another file.
+    here = record is not None and record.target == str(target)
+    known = record.files.get(name) if record is not None and here else None
     encrypted, plain = work / "file.age", work / "archive.tar.gz"
     ctx.say(f"Downloading {name} ({size / 2**20:.1f} MiB) ...")
     sha256 = monthly.download(ctx, target, name, encrypted, size)
@@ -277,7 +309,7 @@ def _fetch_into(ctx: Context, target: offsite.Target, wanted: str | None, into: 
             "of the key needs the older key: import every key you kept, the current one last. "
             "`--list` shows the other files; `--name` takes one of them."
         )
-    monthly.check_archive(name, plain)
+    monthly.check_archive(name, plain, any_time)
     _place(plain, into, archive.name)
     checked = known is not None and known.sha256 is not None
     ctx.say(
@@ -552,10 +584,29 @@ class _Night:
     def _encrypt(self, archive: Path, into: Path, recipient: str) -> offsite.File:
         """``archive`` encrypted into ``into``, which ``cave-offsite`` may read and no more."""
         try:
+            unpacked, manifest = 0, None
             with tarfile.open(archive, "r:gz") as opened:
-                unpacked = sum(member.size for member in opened if member.isreg())
+                for member in opened:
+                    if not member.isreg():
+                        continue
+                    unpacked += member.size
+                    if member.name == "manifest.json" and (handle := opened.extractfile(member)):
+                        with contextlib.suppress(ValueError):
+                            manifest = json.loads(handle.read())
         except (tarfile.TarError, EOFError) as error:
             raise CaveError(f"{archive.name} cannot be read as an archive: {error}") from error
+        name = _upload_name(archive)
+        if isinstance(manifest, dict) and not monthly.made_at_its_name(name, manifest):
+            # Uploaded all the same: it may well be good. But `--fetch` will ask for more.
+            self.ctx.warn(
+                f"{archive.name} was not made at the time its name says (was the clock corrected "
+                f"meanwhile?). To fetch it: `--fetch --name {name} --any-time`."
+            )
+            self._say(
+                "offsite backup time differs from its name",
+                "A backup that goes outside the home was not made at the time its name says. "
+                "Fetching it needs --any-time (docs/offsite.md).",
+            )
         os.close(os.open(into, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         # From a file, so that the public key, which a forger of a file would need, is not in
         # the process list.

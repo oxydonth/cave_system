@@ -20,6 +20,7 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .. import offsite
 from ..context import Context
@@ -120,22 +121,26 @@ def decrypt(ctx: Context, source: Path, into: Path) -> bool:
     return result.ok
 
 
-def made_at_its_name(name: str, archive: _Archive) -> bool:
+def made_at_its_name(name: str, manifest: dict[str, Any]) -> bool:
     """Whether the manifest says the backup was made when the file's name says: without the
     record, the only sign that an older backup was put under a newer name."""
     named = offsite.stamp(name)
     try:
-        created = datetime.datetime.fromisoformat(archive.manifest["created"]).timestamp()
+        created = datetime.datetime.fromisoformat(manifest["created"]).timestamp()
     except (KeyError, TypeError, ValueError):
         return False
     return named is not None and CREATED_SLACK[0] <= created - named <= CREATED_SLACK[1]
 
 
-def check_archive(name: str, path: Path) -> None:
-    """The checks ``cave restore`` makes on an archive as a whole, and that it is the backup
-    ``name`` says."""
-    if not made_at_its_name(name, _Archive(path)):
-        raise CaveError(f"{name}: {STALE}")
+def check_archive(name: str, path: Path, any_time: bool = False) -> None:
+    """The checks ``cave restore`` makes on an archive as a whole, and, unless ``any_time``, that
+    it is the backup ``name`` says."""
+    archive = _Archive(path)
+    if not any_time and not made_at_its_name(name, archive.manifest):
+        raise CaveError(
+            f"{name}: {STALE}. Nothing was written. If you know that the clock was corrected "
+            f"while this backup was made, `--fetch --name {name} --any-time` takes it."
+        )
 
 
 def _database_problem(data: Path, archive: _Archive) -> str | None:
@@ -258,7 +263,7 @@ def _test(
         archive.extract(data, archive.owners(info.st_uid, info.st_gid))
     except (CaveError, tarfile.TarError, EOFError, ValueError, KeyError, TypeError, AttributeError):
         return Outcome(FAILED, NOT_A_BACKUP, name)
-    if not made_at_its_name(name, archive):
+    if not made_at_its_name(name, archive.manifest):
         return Outcome(FAILED, STALE, name)
     done = Outcome(PASSED, None, name, sha256, archive.size)
     problem = _database_problem(data, archive)

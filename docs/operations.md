@@ -215,7 +215,7 @@ The title is `<server>: <what happened>`:
 |---|---|---|
 | `the stack is stopped`, `the stack is not healthy`, `Docker does not answer` | `cave watch`, after 15 minutes | `sudo -u cave ./cave status`; see [Nothing is running](#nothing-is-running) or [The running stack is not healthy](#the-running-stack-is-not-healthy). |
 | `an update was interrupted` | `cave watch`, after 15 minutes | See [Interrupted updates](#interrupted-updates). |
-| `offsite upload waiting`, `offsite test failed`, `offsite upload works again`, `offsite test passes again`, `offsite cannot write its record` | `cave offsite`, at once | [What you are told](offsite.md#what-you-are-told). |
+| `offsite upload waiting`, `offsite test failed`, `offsite upload works again`, `offsite test passes again`, `offsite cannot write its record`, `offsite backup time differs from its name` | `cave offsite`, at once | [What you are told](offsite.md#what-you-are-told). |
 | `the backup outside the home does not run`, `no test of the backup outside the home for 40 days`, and their all-clears | `cave watch` | [What you are told](offsite.md#what-you-are-told). |
 | `a restore stopped half-way` | `cave watch`, after 15 minutes | See [A restore that cannot finish](#a-restore-that-cannot-finish). |
 | `healthy again` | `cave watch` | Nothing. |

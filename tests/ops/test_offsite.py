@@ -1564,9 +1564,9 @@ def test_a_directory_that_is_not_the_commands_own_is_refused(home, which):
     elsewhere = home.tmp / "elsewhere"
     elsewhere.mkdir()
     if which == "private":
+        shutil.rmtree(offsite.private(home.ctx.host))  # the import of the key made it
         offsite.private(home.ctx.host).symlink_to(elsewhere)
     elif which == "writable":
-        offsite.private(home.ctx.host).mkdir()
         offsite.private(home.ctx.host).chmod(0o777)
     else:
         cave = home.ctx.paths.data / ".cave"
@@ -1973,3 +1973,152 @@ def test_rclone_gets_nothing_from_the_terminal(home):
 
     assert home.tools.inputs
     assert set(home.tools.inputs) == {""}
+
+
+# ------------------------------------------------------------------------- retention, once more
+def test_after_a_night_with_a_clock_far_ahead_the_files_stay_bounded(home, monkeypatch):
+    monkeypatch.setattr(_offsite_test, "run_test", lambda *args: None)
+    home.key()
+    start = home.now
+    home.now = start + 3650 * DAY
+    wrong = encrypted_name(_only(home, home.now))
+    assert home.night()[0] == 0
+
+    for night in range(60):
+        home.now = start + night * DAY
+        _only(home, home.now)
+        assert home.night()[0] == 0
+
+    assert wrong in home.files()
+    # Seven days, the newest of January and of February or March (all within the seven or one
+    # more), and the file from the future.
+    assert len(home.files()) <= 7 + 3 + 1
+
+
+def test_a_name_dated_ahead_is_kept_whatever_the_counts_say():
+    names = _names("20260101", "20260102", "20990101")
+    now = offsite.stamp(names[1])
+    assert now is not None
+
+    assert offsite.kept(names, 1, 1, now) == set(_names("20260102", "20990101"))
+
+
+# ----------------------------------------------------------------------------- the keys' lock
+@pytest.mark.parametrize("command", ["--new-key", "--confirm-key", "--import-key"])
+def test_a_key_is_not_changed_while_a_run_is_under_way(home, monkeypatch, command):
+    from cave_ops.lock import Lock
+
+    secret = home.key()
+    keys = home.ctx.host / offsite.KEYS_BELOW
+
+    def everything() -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in keys.iterdir()}
+
+    before, made = everything(), home.tools.keys_made
+    monkeypatch.setattr("cave_ops.commands.offsite._is_terminal", lambda ctx: True)
+    typed = secret_of(9) if command == "--import-key" else secret[-6:]
+
+    with Lock(offsite.lock_path(home.ctx.host), "offsite"):
+        code, output = home.cave(command, stdin=typed + "\n")
+
+    assert code == 1
+    assert "try again when it has ended" in output
+    assert everything() == before
+    assert home.tools.keys_made == made
+
+
+def test_a_fetch_waits_for_no_run_and_downloads_nothing_beside_one(home):
+    from cave_ops.lock import Lock
+
+    _uploaded(home)
+    home.tools.rclone_calls.clear()
+
+    with Lock(offsite.lock_path(home.ctx.host), "offsite"):
+        code, output = home.cave("--fetch", "--into", str(home.tmp / "into"))
+
+    assert code == 1
+    assert "Not run" in output
+    assert home.tools.rclone_calls == []
+
+
+# ------------------------------------------------------------------- a time that does not match
+def _made_late(home: Home, hours: float) -> Path:
+    """An archive whose manifest says it was made ``hours`` after the time in its name."""
+    stamp = datetime.datetime.fromtimestamp(home.now, datetime.UTC)
+    home.backups.mkdir(exist_ok=True)
+    name = _archives.archive_name(home.backups, stamp)
+    return home.backup(home.now + hours * 3600, name=name)
+
+
+def test_a_backup_made_at_another_time_than_its_name_is_uploaded_and_said(home, alerts):
+    home.key()
+    archive = _made_late(home, 3)
+
+    _code, output = home.night()
+
+    assert home.files() == [encrypted_name(archive)]
+    assert "--any-time" in output
+    assert "offsite backup time differs from its name" in headlines(alerts)
+
+
+def test_such_a_file_is_fetched_only_by_name_and_on_purpose(home):
+    home.key()
+    archive = _made_late(home, 3)
+    home.night()
+    into = home.tmp / "into"
+    named = ("--fetch", "--into", str(into), "--name", encrypted_name(archive))
+
+    for argv in (("--fetch", "--into", str(into)), named):
+        code, output = home.cave(*argv)
+        assert code == 1
+        assert _offsite_test.STALE in output
+        assert os.listdir(into) == []
+    code, output = home.cave("--fetch", "--into", str(into), "--any-time")
+    assert code == 1
+    assert "--any-time belongs to --fetch with --name" in output
+
+    code, output = home.cave(*named, "--any-time")
+
+    assert code == 0, output
+    assert os.listdir(into) == [archive.name]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "good"), [(-301, False), (-300, True), (7200, True), (7201, False)]
+)
+def test_the_limits_of_the_time_a_backup_may_differ_from_its_name(seconds, good):
+    named = offsite.stamp("20260101T040000Z.age")
+    assert named is not None
+    created = datetime.datetime.fromtimestamp(named + seconds, datetime.UTC).isoformat()
+
+    assert _offsite_test.made_at_its_name("20260101T040000Z.age", {"created": created}) is good
+
+
+def test_a_fetch_from_another_place_is_not_held_to_this_places_record(home):
+    name = _uploaded(home)
+    (home.provider / "other").mkdir()
+    shutil.copy(home.box / name, home.provider / "other" / name)
+    record = home.record()
+    record.files[name].sha256 = "0" * 64
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+    into = str(home.tmp / "into")
+
+    assert home.cave("--fetch", "--into", into)[0] == 1
+    code, output = home.cave("--fetch", "--from", "remote:other", "--into", into)
+
+    assert code == 0, output
+    assert "no checksum of its upload is known" in output
+
+
+@pytest.mark.parametrize("command", ["fetch", "night"])
+def test_what_a_cut_off_fetch_left_beside_the_archives_is_removed(home, command):
+    _uploaded(home)
+    into = home.backups if command == "night" else home.tmp / "into"
+    into.mkdir(exist_ok=True)
+    partial = into / ".cave-offsite-fetch-cave-backup-20250101T000000Z.tar.gz"
+    partial.write_text("half")
+    argv = () if command == "night" else ("--fetch", "--into", str(into))
+
+    assert home.cave(*argv)[0] == 0
+
+    assert not partial.exists()
