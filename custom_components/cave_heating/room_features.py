@@ -7,7 +7,6 @@ Each holds what ``runtime.py`` once held for it. ``runtime.py`` lists them in
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -45,8 +44,6 @@ _CORRECTION_HOLDS: Final = {
     Reason.WARMUP: Hold.HOLIDAY,
     Reason.PREHEAT: Hold.PREHEAT,
 }
-
-_LOGGER = logging.getLogger(__package__)
 
 
 def _basis(room: RoomRuntime) -> Basis | None:
@@ -125,13 +122,13 @@ class PreheatFeature(Feature[Preheat]):
         keeps what it had and the next try is at the next checkpoint."""
         if self.instance is None:
             return
-        try:
-            saved, mark = self.instance.to_dict(), self.instance.mark()
-        except Exception:  # the heating goes on
-            _LOGGER.exception("Taking the pre-heat's state for the state file failed")
-        else:
-            self.saved = saved
-            self.mark = mark
+        instance = self.instance
+
+        def take() -> None:
+            self.saved, self.mark = instance.to_dict(), instance.mark()
+
+        # A hook of its own name, which the success of ``store`` does not clear.
+        self.host.hook(self, "its checkpoint", take, lambda: None)
         self.checkpoint = now
 
     def store(self) -> Any:
@@ -143,9 +140,8 @@ class PreheatFeature(Feature[Preheat]):
             return
         try:
             self.instance.stop(now)
-        except Exception:  # what was recorded is still taken
-            _LOGGER.exception("Stopping the pre-heat failed")
-        self._take(now)
+        finally:  # what was recorded is still taken
+            self._take(now)
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         preheat = self.instance
@@ -165,31 +161,25 @@ class PreheatFeature(Feature[Preheat]):
     ) -> bool:
         """Whether pre-heat runs for the room now (P2, P3): the schedule's state and its
         ``next_event`` as they are now, never from the recorder. A failing pre-heat leaves the
-        room on its plain schedule."""
+        room on its plain schedule, by the fallback of the controller's guard."""
         preheat = self.instance
         if preheat is None or room.config.id not in preheat.rooms:
             return False
-        try:
-            return preheat.plan(
-                room.config.id,
-                now,
-                Situation(
-                    schedule=schedule.state if schedule else None,
-                    next_comfort=moment(schedule.attributes.get("next_event"))
-                    if schedule
-                    else None,
-                    temperature=room.temperature,
-                    basis=_basis(room),
-                    comfort=room.state.comfort,
-                    summer=self.host.home_mode is HomeMode.OFF,
-                    away=held_back,
-                    room_off=room.state.mode is RoomMode.OFF,
-                    override=isinstance(room.state.hand, Override),
-                ),
-            )
-        except Exception:  # the room runs its plain schedule
-            _LOGGER.exception("The pre-heat of room %s failed", room.config.id)
-            return False
+        return preheat.plan(
+            room.config.id,
+            now,
+            Situation(
+                schedule=schedule.state if schedule else None,
+                next_comfort=moment(schedule.attributes.get("next_event")) if schedule else None,
+                temperature=room.temperature,
+                basis=_basis(room),
+                comfort=room.state.comfort,
+                summer=self.host.home_mode is HomeMode.OFF,
+                away=held_back,
+                room_off=room.state.mode is RoomMode.OFF,
+                override=isinstance(room.state.hand, Override),
+            ),
+        )
 
     def room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
         """Feed what the room does after its decision to its warm-ups (P4, P5). Nothing is
@@ -204,37 +194,28 @@ class PreheatFeature(Feature[Preheat]):
         )
         statuses = [driver.status(now) for driver in room.drivers]
         schedule = host.hass.states.get(room.config.schedule) if room.config.schedule else None
-        try:
-            preheat.observe(
-                room.config.id,
-                now,
-                Observation(
-                    reason=decision.reason.value,
-                    temperature=room.temperature,
-                    basis=_basis(room),
-                    comfort=room.state.comfort,
-                    window_open=window_open,
-                    thermostats_ok=not any(status in _PREHEAT_SPOILING for status in statuses),
-                    confirmed=decision.heating
-                    and all(
-                        status is Status.OK and driver.matches()
-                        for status, driver in zip(statuses, room.drivers, strict=True)
-                    ),
-                    home_mode=host.home_mode.value,
-                    outdoor=host.outdoor,
-                    schedule_on=schedule is not None and schedule.state == "on",
+        preheat.observe(
+            room.config.id,
+            now,
+            Observation(
+                reason=decision.reason.value,
+                temperature=room.temperature,
+                basis=_basis(room),
+                comfort=room.state.comfort,
+                window_open=window_open,
+                thermostats_ok=not any(status in _PREHEAT_SPOILING for status in statuses),
+                confirmed=decision.heating
+                and all(
+                    status is Status.OK and driver.matches()
+                    for status, driver in zip(statuses, room.drivers, strict=True)
                 ),
-            )
-        except Exception:  # the heating goes on
-            _LOGGER.exception("Recording the pre-heat of room %s failed", room.config.id)
+                home_mode=host.home_mode.value,
+                outdoor=host.outdoor,
+                schedule_on=schedule is not None and schedule.state == "on",
+            ),
+        )
 
     def after_rooms(self, now: datetime, away: bool) -> None:
-        try:
-            self._step(now)
-        except Exception:  # the pre-heat must not stop the heating
-            _LOGGER.exception("The pre-heat failed")
-
-    def _step(self, now: datetime) -> None:
         """Every day P8's check; what the pre-heat tells (P9); its checkpoints (P11)."""
         preheat = self.instance
         if preheat is None or not self.host.started:
@@ -345,8 +326,8 @@ class CorrectionFeature(Feature[None]):
     ) -> float:
         """What the room's sensor correction adds to the target sent to its thermostats.
 
-        A failure is logged once, adds nothing and shows as the state ``failed`` while it lasts:
-        the room's heating goes on without it."""
+        A failure adds nothing and shows as the state ``failed`` while it lasts: the room's
+        heating goes on without it, and the controller's guard logs it once."""
         correction, host = room.correction, self.host
         if correction is None:
             return 0.0
@@ -365,11 +346,10 @@ class CorrectionFeature(Feature[None]):
                 reported=host.sensor_last_report(entity) if entity and sensor is not None else None,
                 unavailable=state is None or state.state in UNAVAILABLE_STATES,
             )
-        except Exception:  # the correction must not stop the heating
-            if not room.correction_failed:
-                _LOGGER.exception("The sensor correction of %s failed", room.config.id)
+        except Exception as err:  # the controller's guard logs it, and nothing is added
             room.correction_failed = True
-            return 0.0
+            err.add_note(f"The sensor correction of {room.config.id} failed")
+            raise
         room.correction_failed = False
         return applied
 
