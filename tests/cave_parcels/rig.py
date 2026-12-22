@@ -162,4 +162,3 @@ class Home:
 
     def noon(self) -> datetime:
         return dt_util.as_utc(m.SENT)
-

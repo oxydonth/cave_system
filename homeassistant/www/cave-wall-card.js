@@ -5,6 +5,7 @@
 const TEXT = {
   en: {comfort: "Comfort", eco: "Eco", boost: "Boost", override: "By hand", away: "Away", window: "Window open",
     room_off: "Off", summer: "Summer", mould: "Mould protection", holiday: "Holiday", warmup: "Warming up", preheat: "Pre-heating",
+    parcel: "parcel", parcels: "parcels", parcelDone: "Parcel delivered", onWay: "on the way", today: "today", tomorrow: "tomorrow", by: "by", pickup: "ready for pickup",
     running: "running", done: "done", stopped: "interrupted", idle: "off",
     "clear-night": "Clear", cloudy: "Cloudy", fog: "Fog", hail: "Hail", lightning: "Thunderstorm", "lightning-rainy": "Thunderstorm",
     partlycloudy: "Partly cloudy", pouring: "Heavy rain", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny",
@@ -20,6 +21,7 @@ const TEXT = {
     off_off: "Off", unit: "°C", page: "Open the room's page"},
   de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
+    parcel: "Paket", parcels: "Pakete", parcelDone: "Paket zugestellt", onWay: "unterwegs", today: "heute", tomorrow: "morgen", by: "bis", pickup: "abholbereit",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
     "clear-night": "Klar", cloudy: "Bewölkt", fog: "Nebel", hail: "Hagel", lightning: "Gewitter", "lightning-rainy": "Gewitter",
     partlycloudy: "Leicht bewölkt", pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
@@ -40,6 +42,7 @@ const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy
   sunny: "mdi:weather-sunny", windy: "mdi:weather-windy", "windy-variant": "mdi:weather-windy-variant", exceptional: "mdi:alert"};
 const ALERTS = {problems: "mdi:alert", windows: "mdi:window-open", humidity: "mdi:water-alert", battery: "mdi:battery-alert", unavailable: "mdi:lan-disconnect"};
 const MACHINE = ["running", "done", "stopped", "idle"];
+const CARRIERS = {dhl: "DHL", hermes: "Hermes", dpd: "DPD", ups: "UPS", amazon: "Amazon"};
 const REASONS = ["comfort", "eco", "boost", "override", "away", "window", "room_off", "summer", "mould", "holiday", "warmup", "preheat"];
 const PRESETS = [["comfort", "mdi:sofa"], ["eco", "mdi:leaf"], ["boost", "mdi:rocket-launch"]];
 const HOURS = 24, IDLE_MS = 120000, A0 = 135, SWEEP = 270, R = 174;
@@ -69,7 +72,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .clock{font-size:2.5em;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}.clock small{font-size:.38em;color:var(--ink2);margin-left:.7em;font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:.6em;align-items:center}.chips.r{justify-content:flex-end}
 .chip{display:inline-flex;align-items:center;gap:.45em;height:2.5em;padding:0 1em;border-radius:1.3em;white-space:nowrap;font-weight:500}
-.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
+.chip.pk{white-space:normal;height:auto;min-height:2.5em;text-align:left;max-width:100%}.chip.pk ha-icon{flex:none}.chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
 .people .chip{padding:0 .75em}.chip.run{border-color:#ffb45c}.chip.run ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.chip.run ha-icon{animation:none}}
 .chip.warn{background:#6d1f2c;border-color:#ff7b86}.chip.warn ha-icon{color:#ffb3ba}
 .main{display:grid;grid-template-columns:1fr 30em 1fr;gap:1.1em;min-height:0}
@@ -229,6 +232,23 @@ class CaveWallCard extends HTMLElement {
     this._disc(); this._acts();
   }
   _reason(k) { const r = k.attributes.reason; return REASONS.includes(r) ? this._t(r) : ""; }
+  // One chip while a parcel is expected or was delivered today (concept section 19.4): their number and the next arrival.
+  _parcels() {
+    const s = this._c.parcels && this._st(this._c.parcels.entity), list = s?.attributes.parcels;
+    if (!list?.length) return [];
+    const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };
+    const n = num(s.state) || 0, next = list.find(p => p.status !== "delivered" && !p.overdue && (p.status === "ready_for_pickup" || (p.day_latest || p.day) >= day(0)));
+    let when = "";
+    if (next?.status === "ready_for_pickup") when = this._t("pickup");
+    else if (next) {
+      const last = next.day_latest || next.day;
+      const date = last === day(0) ? this._t("today") : last === day(1) ? this._t("tomorrow") : new Date(`${last}T12:00`).toLocaleDateString(this._lang === "de" ? "de-DE" : "en-GB", {weekday: "short", day: "numeric", month: "numeric"});
+      when = [next.day_latest ? this._t("by") : "", date, next.from && next.until ? `${next.from}–${next.until}` : next.until ? `${this._t("by")} ${next.until}` : ""].filter(Boolean).join(" ");
+    }
+    const head = n ? `${n} ${this._t(n === 1 ? "parcel" : "parcels")}` : this._t("parcelDone");
+    const tail = next ? `${CARRIERS[next.carrier] || next.carrier} ${when}` : n ? this._t("onWay") : "";
+    return [`<button class="chip glass pk" data-go="${esc(this._c.parcels.path)}"><ha-icon icon="mdi:package-variant-closed"></ha-icon><span>${esc(head)}${tail ? ` · ${esc(tail)}` : ""}</span></button>`];
+  }
   _chips() {
     const c = this._c;
     const people = (c.people || []).map(p => { const s = this._st(p.entity), on = s && (s.state === "home" || s.state === "on");
@@ -238,7 +258,7 @@ class CaveWallCard extends HTMLElement {
       const s = this._st(m.entity), v = s && MACHINE.includes(s.state), cls = !v ? "off" : {running: "run", done: "on", stopped: "warn", idle: "off"}[s.state];
       const word = v ? this._t(s.state) : this._t("unreachable");
       return `<button class="chip glass ${cls}" data-more="${esc(m.entity)}"><ha-icon icon="${esc(m.icon)}"></ha-icon>${esc(m.name)} ${esc(word)}${v && s.state === "running" && s.attributes.started ? ` · ${esc(this._since(s.attributes.started))}` : ""}</button>`; });
-    this._put("people", this.$(".people"), people.concat(machines).join(""));
+    this._put("people", this.$(".people"), people.concat(machines, this._parcels()).join(""));
     const warn = (c.alerts || []).filter(a => ALERTS[a.kind] && (this._n(a.entity) || 0) > 0)
       .map(a => `<button class="chip glass warn" data-go="${esc(c.maintenance_path)}"><ha-icon icon="${ALERTS[a.kind]}"></ha-icon>${esc(this._t(a.kind))}</button>`).join("");
     const w = this._st(c.weather), weather = w && WEATHER[w.state] ? `<button class="chip glass wx" data-more="${esc(c.weather)}"><ha-icon icon="${WEATHER[w.state]}"></ha-icon>${esc(this._t(w.state))} ${esc(this._fmt(num(w.attributes.temperature)))} °C</button>` : "";

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Iterator
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -535,6 +536,103 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
     card.js("q => sr(q).click()", selector)
     assert card.js("events") == ["sensor.cave_laundry_dryer"]
     assert card.calls() == []
+
+
+# ----------------------------------------------------------------- expected parcels (WP72)
+
+
+def _parcel(carrier: str, status: str = "announced", days: int | None = 0, **more: Any) -> Any:
+    """One line of sensor.cave_parcels, ``days`` from today."""
+    day = None if days is None else (date.today() + timedelta(days=days)).isoformat()
+    base = {"carrier": carrier, "status": status, "day": day, "day_latest": None}
+    return base | {"from": None, "until": None, "overdue": False} | more
+
+
+def _show(card: cards.Card, waiting: int, lines: list[Any]) -> None:
+    card.js(
+        "([n, l]) => { S('sensor.cave_parcels', n, {parcels: l, listed: l.length}); push(); }",
+        [str(waiting), lines],
+    )
+    card.wait(100)
+
+
+FIVE = [
+    _parcel("hermes", "out_for_delivery", **{"from": "14:00", "until": "16:00"}),
+    _parcel("dhl", days=1),
+    _parcel("dpd", days=2, day_latest="2099-01-01"),
+    _parcel("ups", days=None),
+    _parcel("amazon", "delivered"),
+]
+
+
+@pytest.mark.parametrize(
+    ("waiting", "lines", "words"),
+    [
+        (2, FIVE[:2], "2 parcels · Hermes today 14:00–16:00"),  # noqa: RUF001
+        (1, [_parcel("dhl", days=1)], "1 parcel · DHL tomorrow"),
+        (1, [_parcel("ups", days=0, until="12:00")], "1 parcel · UPS today by 12:00"),
+        (1, [_parcel("hermes", "ready_for_pickup", None)], "1 parcel · Hermes ready for pickup"),
+        (1, [_parcel("dpd", days=None)], "1 parcel · on the way"),
+        (1, [_parcel("dpd", days=-1, overdue=True)], "1 parcel · on the way"),
+        (
+            2,
+            [_parcel("dpd", days=-1, overdue=True), _parcel("dhl", days=1)],
+            "2 parcels · DHL tomorrow",
+        ),
+        (0, [_parcel("dhl", "delivered")], "Parcel delivered"),
+    ],
+)
+def test_the_parcel_chip(browser: Browser, waiting: int, lines: list[Any], words: str) -> None:
+    card = wall(browser)
+    _show(card, waiting, lines)
+    assert card.text(".chip.pk") == words
+    quiet(card)
+
+
+def test_no_parcel_no_chip(browser: Browser) -> None:
+    card = wall(browser)
+    assert card.js("all('.chip.pk').length") == 0
+    _show(card, 0, [])
+    assert card.js("all('.chip.pk').length") == 0
+
+
+def test_the_parcel_chip_in_german_and_it_opens_the_list(browser: Browser) -> None:
+    card = wall(browser)
+    card.js("language = 'de'")
+    _show(card, 2, FIVE[:2])
+    assert card.text(".chip.pk") == "2 Pakete · Hermes heute 14:00–16:00"  # noqa: RUF001
+    card.js("sr('.chip.pk').click()")
+    assert card.js("location.pathname") == "/cave-heating/more"
+    assert card.calls() == []
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("count", [0, 1, 5])
+def test_the_parcel_chip_fits_every_screen(
+    browser: Browser, size: tuple[int, int], count: int
+) -> None:
+    card = wall(browser, size=size, touch=size[0] < 1000)
+    card.js("language = 'de'")
+    _show(card, count, FIVE[:count])
+    assert card.js("all('.chip.pk').length") == (1 if count else 0)
+    outside = card.js(
+        """(() => { const c = card.getBoundingClientRect(); return all('.chip.pk, .chip.pk span')
+          .filter(e => { const r = e.getBoundingClientRect(); return r.left < c.left - 1
+            || r.right > c.right + 1 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth; })
+          .map(e => e.textContent); })()"""
+    )
+    assert outside == []
+    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    quiet(card)
+
+
+def test_a_parcels_text_with_markup_is_shown_as_text(browser: Browser) -> None:
+    card = wall(browser)
+    _show(card, 1, [_parcel(MARKUP, days=0, **{"from": MARKUP, "until": MARKUP})])
+    assert card.js("all('img, b img, script').length") == 0
+    assert card.js("window.pwned === undefined")
+    assert MARKUP in card.text(".chip.pk")
+    quiet(card)
 
 
 # ----------------------------------------------------------------- the plan
