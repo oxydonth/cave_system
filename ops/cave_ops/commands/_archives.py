@@ -40,6 +40,7 @@ from typing import Any
 
 from .. import nofollow
 from ..errors import CaveError
+from ..texts import msg
 from ._server import safe_link_target, touches_reserved
 
 DEFAULT_DIR = "/var/backups/cave"
@@ -370,7 +371,8 @@ def add_env(archive: tarfile.TarFile, path: Path, top: Path, spool: Path) -> Non
 
 def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | None:
     """Add the checkout's ``compose.override.yaml`` (``path``) as ``OVERRIDE``; return ``file``
-    or ``link`` for what was added, ``None`` when there is none, or why it was left out.
+    or ``link`` for what was added, ``None`` when there is none, or why it was left out (a
+    ``Text``).
 
     A regular file is read only through a descriptor opened without following a link, so that
     root never archives what a link in the checkout points to. A symbolic link is archived as a
@@ -383,24 +385,24 @@ def add_override(archive: tarfile.TarFile, path: Path, spool: Path) -> str | Non
     if stat.S_ISLNK(info.st_mode):
         link = os.readlink(path)
         if not safe_link_target(link):
-            return f"left out: it is a symbolic link to {link}, which is absolute or contains '..'"
+            return msg("override.unsafe_link", link=link)
         entry = _info(OVERRIDE, info, tarfile.SYMTYPE)
         entry.linkname = link
         archive.addfile(entry)
         return "link"
     if not stat.S_ISREG(info.st_mode):
-        return "left out: it is neither a regular file nor a symbolic link"
+        return msg("override.not_regular")
     try:
         fd = os.open(path, _READ)
     except OSError as error:
         if error.errno in (errno.ELOOP, errno.EMLINK):
-            return "left out: it was replaced by a symbolic link while it was read"
+            return msg("override.replaced")
         raise
     copy = spool / "override"
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            return "left out: it is neither a regular file nor a symbolic link"
+            return msg("override.not_regular")
         os.set_blocking(fd, True)
         _copy_from(fd, copy)
     finally:

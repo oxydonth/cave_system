@@ -35,6 +35,7 @@ from pathlib import Path
 from types import TracebackType
 
 from .errors import CaveError
+from .texts import Text, msg
 
 PATIENCE = 2.0
 """Seconds a command keeps trying to take a lock that is held, before it gives up. Covers an
@@ -56,7 +57,8 @@ class LockBusy(CaveError):
     """Another ``cave`` command holds the lock."""
 
     def __init__(self, holder: str) -> None:
-        super().__init__(f"{holder} is running; try again when it has finished")
+        self.text = msg("lock.busy", holder=holder_text(holder))
+        super().__init__(str(self.text))
         self.holder = holder
 
 
@@ -84,6 +86,23 @@ def holder_words(holder: str | None) -> str:
         if text.startswith(f"{name} (pid "):
             return words
     return "another command"
+
+
+_HOLDER_KEYS = {
+    "a backup": "backup",
+    "a restore": "restore",
+    "apply": "apply",
+    "bootstrap": "bootstrap",
+    "another update": "update",
+    "a configuration check": "check",
+    "the release check": "release_check",
+    "another command": "other",
+}
+
+
+def holder_text(holder: str | None) -> Text:
+    """The holder as a message names it: in English as the lock file says it."""
+    return msg(f"lock.holder.{_HOLDER_KEYS[holder_words(holder)]}", raw=str(holder))
 
 
 def _euid() -> int:

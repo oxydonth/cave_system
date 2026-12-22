@@ -4,7 +4,8 @@ A call to ``script.cave_notify`` over Home Assistant's REST API; if that script 
 yet, ``persistent_notification.create``. Always also a line in the system journal.
 
 ``script.cave_notify`` is called with the fields ``title`` and ``message``; the script of the
-notifications package must accept exactly these.
+notifications package must accept exactly these. Both are sent in the household's language
+(``language``, ``texts``); the journal's line is English.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .errors import CaveError
+from .language import message_language
+from .texts import Text
 
 if TYPE_CHECKING:
     from .context import Context
@@ -33,7 +36,7 @@ class Notification:
         return self.via is not None
 
 
-def notify(ctx: Context, title: str, message: str) -> Notification:
+def notify(ctx: Context, title: Text, message: Text) -> Notification:
     """Tell the owner. Never raises: a Home Assistant that is down must not break the caller.
 
     The journal line is written first and always. Without a script token, or when Home
@@ -44,8 +47,11 @@ def notify(ctx: Context, title: str, message: str) -> Notification:
         client = ctx.ha()
         if client is None:
             return Notification(None, "no script token yet; only the journal has the message")
-        data = {"title": title, "message": message}
-        if client.has_service(SCRIPT_DOMAIN, SCRIPT_SERVICE):
+        script = client.has_service(SCRIPT_DOMAIN, SCRIPT_SERVICE)
+        # Asked only once Home Assistant has answered: one that is down is not waited for twice.
+        language = message_language(ctx)
+        data = {"title": title.render(language), "message": message.render(language)}
+        if script:
             client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, data)
             return Notification("script")
         client.call_service("persistent_notification", "create", data)

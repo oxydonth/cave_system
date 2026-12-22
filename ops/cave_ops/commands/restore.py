@@ -50,6 +50,7 @@ from ..heating import validation_result
 from ..notify import notify
 from ..paths import Paths, default_data_dir
 from ..records import Stopped, clear_stopped, note_stopped, stopped
+from ..texts import Text, join, msg, when
 from . import _archives, _releases, _server
 from ._update_state import BEFORE_SWITCH, Switch, complete_undo, now
 from ._update_state import load as load_update_record
@@ -60,7 +61,7 @@ integrations.load_validators()
 
 HELP = "Restore the state and .env from a backup archive (also onto a new server)"
 
-TITLE = "cave restore"
+TITLE = msg("title.restore")
 OPERATIONS = "docs/operations.md"
 FREE_SPACE = (
     "old archives in CAVE_BACKUP_DIR, but not the one being restored nor the one you would "
@@ -534,15 +535,12 @@ def _restore(
         ) from error
     _server.remove(staging)
     _server.sync()
-    abandoned = ""
+    abandoned: str = ""
     if switch is not None:
-        abandoned = (
-            f" The interrupted update to {switch.to_release} was abandoned: {switch.from_label} "
-            "is checked out."
-        )
+        abandoned = msg("restore.abandoned", release=switch.to_release, previous=switch.from_label)
 
     env_file = ctx.paths.env_file
-    env_kept = ""
+    env_kept: str = ""
     content: bytes | None = None
     if _server.mode_of(env_file) and series.get("env_backup") is None:
         try:
@@ -551,7 +549,7 @@ def _restore(
             # Checked as a regular file before anything changed (`_env_here`); one that is no
             # longer one now is replaced without a copy, which the message says, rather than
             # stopping with the state half restored.
-            env_kept = f" No copy of the .env from before was kept ({error})."
+            env_kept = msg("restore.env_not_kept", cause=str(error))
     if content is not None:
         # A copy, and .env itself is then replaced in one step: there is always a .env, which
         # names the state directory for a repeat or --undo after a kill.
@@ -620,36 +618,29 @@ def _restore(
         _server.give_to_checkout_owner(ctx, tools)
     rejected, checked = _check_applied(ctx)
 
-    done = (
-        f"Restored {archive.path.name} (taken {archive.manifest.get('created')} with "
-        f"{archive.manifest.get('release')}) into {data}."
-    )
-    done += abandoned
-    done += env_kept
+    parts: list[str] = [
+        msg(
+            "restore.done",
+            archive=archive.path.name,
+            created=when(archive.manifest.get("created")),
+            release=archive.manifest.get("release"),
+            data=data,
+        ),
+        abandoned,
+        env_kept,
+    ]
     if previous.expanduser().resolve() != data:
-        done += (
-            f" The state directory changed from {previous} to {data}, so the host's files that "
-            "name it (cave-update-request.path) now differ from the checkout's: "
-            "`sudo /opt/cave/scripts/provision-host.sh` makes them agree."
-        )
+        parts.append(msg("restore.data_moved", before=previous, data=data))
     if ignored:
-        done += (
-            " Variables in the archive's .env that cave does not know were left out: "
-            + ", ".join(ignored)
-            + "."
-        )
+        parts.append(msg("restore.ignored", names=", ".join(ignored)))
     # Settings from the archive that decide where root writes later: say them, to be checked.
     steering = [f"{name}={values[name]}" for name in STEERING if values.get(name)]
     if steering:
-        done += " From the archive's .env, check: " + ", ".join(steering) + "."
+        parts.append(msg("restore.steering", settings=", ".join(steering)))
     if url_changed:
-        done += (
-            f" {alert.VARIABLE} is now the archive's ("
-            + ("set" if values.get(alert.VARIABLE) else "empty: no alerts")
-            + "); check it in .env."
-        )
-    done += override
-    done += checked
+        key = "restore.url_set" if values.get(alert.VARIABLE) else "restore.url_empty"
+        parts.append(msg(key, variable=alert.VARIABLE))
+    done = join([*parts, override, checked])
     set_aside = aside if current else None
     if rejected:
         alert.warn_owner(
@@ -661,9 +652,8 @@ def _restore(
             "it describes does not run until it is fixed and applied.",
         )
     if args.no_start:
-        message = (
-            f"{done}{_kept_sentence(set_aside, undoable=False)} Not started (--no-start): run "
-            "`sudo -u cave ./cave up` when ready."
+        message = msg(
+            "restore.not_started", done=done, kept=_kept_sentence(set_aside, undoable=False)
         )
         if rejected:
             ctx.warn(message)
@@ -680,13 +670,7 @@ def _kept_sentence(aside: Path | None, *, undoable: bool) -> str:
     all is well, unless ``--undo`` still needs it (a restore that ended not healthy)."""
     if aside is None:
         return ""
-    if undoable:
-        return (
-            f" The state before the restore is kept in {aside}, from where `--undo` puts it "
-            "back: keep it until the stack is healthy and the next `cave update` has forgotten "
-            "the restore."
-        )
-    return f" The state before the restore is kept in {aside}; remove it when all is well."
+    return msg("restore.kept_undoable" if undoable else "restore.kept", aside=aside)
 
 
 def _to_checkout_owner(ctx: Context, path: Path) -> None:
@@ -708,15 +692,9 @@ def _restore_override(
     member = archive.override
     if member is None:
         if series.get("override_backup") or series.get("override_added"):
-            return (
-                f" The archive holds no {OVERRIDE}: the one an earlier attempt of this restore "
-                "put in place stays; `--undo` puts the one from before back."
-            )
+            return msg("restore.override_stays", file=OVERRIDE)
         if os.path.lexists(here):
-            return (
-                f" The archive holds no {OVERRIDE} (it was taken without one, or by an earlier "
-                "release): the one here was left as it is."
-            )
+            return msg("restore.override_left", file=OVERRIDE)
         return ""
     kept = series.get("override_backup")
     if kept is None and not series.get("override_added"):
@@ -744,15 +722,15 @@ def _restore_override(
         os.symlink(member.linkname, temporary)
         _to_checkout_owner(ctx, temporary)
         os.replace(temporary, here)
-        what = f"a symbolic link to {member.linkname}"
+        what = msg("restore.override_link", target=member.linkname)
     else:
         _server.write_atomic(here, archive.override_bytes, (member.mode & 0o666) | 0o600)
         _to_checkout_owner(ctx, here)
-        what = "a file"
-    text = f" {OVERRIDE} is the archive's ({what})"
+        what = msg("restore.override_file")
+    text = [msg("restore.override_from", file=OVERRIDE, what=what)]
     if kept:
-        text += f"; the one from before is kept as {kept}"
-    return text + ": check that the devices it names are those of this server."
+        text.append(msg("restore.override_kept", name=kept))
+    return join([*text, msg("restore.override_check")])
 
 
 def _undo_override(ctx: Context, series: dict[str, Any]) -> None:
@@ -792,37 +770,33 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
             checks.append((row.name, row.validator, partial(row.validation_result, ctx)))
     ctx.say("Checking the applied copies with this release's validators ...")
     rejected: list[tuple[str, str]] = []
-    unchecked: list[str] = []
+    unchecked: list[Text] = []
     for name, what, check in checks:
         result, messages = check()
         if result.ok:
             continue
         why = could_not_run(result, what)
         if why is not None:
-            unchecked.append(f"{name} ({why})")
+            unchecked.append(msg("restore.unchecked_entry", name=name, why=why))
             continue
         ctx.warn(f"The applied {name} from the archive is not accepted by this release:")
         for line in messages:
             ctx.warn(f"  {line}")
         rejected.append((name, integrations.edited_file(what) or what))
-    text = ""
+    text: list[str] = []
     if rejected:
-        names = ", ".join(f"the applied {name}" for name, _ in rejected)
+        names = join((msg("restore.applied_name", name=name) for name, _ in rejected), ", ")
         edited = ", ".join(edited for _, edited in rejected)
-        text += (
-            f" This release's validator REJECTS {names} (the messages above): until {edited} is "
-            "fixed and `sudo -u cave ./cave apply` run, what it describes does not run. Or "
-            "restore another archive, for example one taken with this release."
-        )
+        text.append(msg("restore.rejected", names=names, edited=edited))
     elif not unchecked:
-        text += " The applied copies pass this release's validators."
+        text.append(msg("restore.validated"))
     if unchecked:
-        text += f" Not checked, because the validator could not run: {', '.join(unchecked)}."
-    return bool(rejected), text
+        text.append(msg("restore.unchecked", files=join(unchecked, ", ")))
+    return bool(rejected), join(text)
 
 
 def _start(
-    ctx: Context, args: argparse.Namespace, marker: Path, done: str, kept: Path | None = None
+    ctx: Context, args: argparse.Namespace, marker: Path, done: Text, kept: Path | None = None
 ) -> int:
     """Start the stack for a restore or an undo whose state is in place.
 
@@ -837,10 +811,7 @@ def _start(
     radio.prepare(ctx)
     started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
     if not started.ok:
-        message = (
-            f"{done} But the stack could not be started: {started.output.strip()[-300:]}. The "
-            "next `cave update` (at boot, or `sudo ./cave update --recover`) tries again."
-        )
+        message = msg("restore.start_failed", done=done, cause=started.output.strip()[-300:])
         ctx.warn(message)
         notify(ctx, TITLE, message)
         alert.warn_owner(
@@ -859,12 +830,14 @@ def _start(
         marker.unlink(missing_ok=True)
     else:
         undoable = _server.restore_unconfirmed(ctx) is not None
-    message = f"{done}{_kept_sentence(kept, undoable=undoable)} The stack is {health.describe()}."
+    message = msg(
+        "restore.stack_is",
+        done=done,
+        kept=_kept_sentence(kept, undoable=undoable),
+        state=health.describe(),
+    )
     if undoable:
-        message += (
-            " `sudo ./cave restore --undo` puts the state from before the restore back; once the "
-            "stack is healthy, the next `cave update` forgets the restore."
-        )
+        message = join([message, msg("restore.undo_hint")])
     (ctx.say if health.healthy else ctx.warn)(message)
     notify(ctx, TITLE, message)
     if not health.healthy:
@@ -908,21 +881,16 @@ def _unpack_failed(
     decided by what ran, not by the record alone), is not started
     either: the restore changed nothing, so it stays as it was, record and all."""
     pending = load_update_record(ctx).switch
-    head = f"The restore failed while unpacking: {error}. Nothing was restored."
+    head = msg("unpack.head", cause=str(error))
     if pending is not None and args.no_start:
-        message = (
-            f"{head} The update to {pending.to_release} is still interrupted; with --no-start its "
-            "way back, which starts the stack, was not run. `sudo ./cave update --recover` "
-            "finishes it; the next start of the server does too."
-        )
+        message = msg("unpack.update_pending", head=head, release=pending.to_release)
     elif pending is not None:
         from .update import _Update
 
         recover = argparse.Namespace(force=False, auto=False, recover=True, timeout=args.timeout)
         status = _Update(ctx, recover).finish_interrupted()
-        message = (
-            f"{head} The interrupted update to {pending.to_release} was finished instead (exit "
-            f"status {status}, see its own message)."
+        message = msg(
+            "unpack.update_finished", head=head, release=pending.to_release, status=status
         )
     elif (was_running or owed_start is not None) and args.no_start:
         note_stopped(
@@ -932,29 +900,18 @@ def _unpack_failed(
         )
         if owed_start is not None:
             owed_start.unlink(missing_ok=True)
-        waiting = (
-            " It holds the complete state of the restore before this one, which had not been "
-            "started yet."
-            if owed_start is not None
-            else ""
-        )
-        message = (
-            f"{head} The stack was not started again (--no-start).{waiting} `sudo -u cave ./cave "
-            "up` starts it."
-        )
+        waiting: str = msg("unpack.waiting") if owed_start is not None else ""
+        message = msg("unpack.no_start", head=head, waiting=waiting)
     elif was_running and owed_start is None and stopped_before is not None:
-        message = (
-            f"{head} The stack was not started: it had been stopped on purpose before the restore "
-            f"({stopped_before.what}), and stays so. `sudo -u cave ./cave up` starts it."
-        )
+        message = msg("unpack.stays_stopped", head=head, what=stopped_before.what)
     elif was_running:
         clear_stopped(ctx.paths, ctx.wall())
         radio.prepare(ctx)
         started = ctx.compose("up", "--detach", "--force-recreate", timeout=900.0)
         message = (
-            f"{head} The stack was started again unchanged."
+            msg("unpack.restarted", head=head)
             if started.ok
-            else f"{head} The stack could NOT be started again: {started.output.strip()[-300:]}"
+            else msg("unpack.not_restarted", head=head, cause=started.output.strip()[-300:])
         )
         if owed_start is not None and started.ok:
             # As at the end of a restore: its marker stays until the stack is healthy, so that
@@ -963,18 +920,11 @@ def _unpack_failed(
             health = wait_healthy(ctx, timeout=args.timeout)
             if health.healthy:
                 owed_start.unlink(missing_ok=True)
-            message = (
-                f"{head} The stack was started on the state of the restore before this one, "
-                f"which had not been started yet. The stack is {health.describe()}."
-            )
+            message = msg("unpack.earlier_started", head=head, state=health.describe())
             if _server.restore_unconfirmed(ctx) is not None:
-                message += (
-                    " `sudo ./cave restore --undo` puts the state from before that restore back."
-                )
+                message = join([message, msg("unpack.undo_hint")])
         elif owed_start is not None:
-            message += (
-                ". The next `cave update` (at boot, or `sudo ./cave update --recover`) tries again."
-            )
+            message = msg("unpack.retry", message=message)
     else:
         message = head
     ctx.warn(message)
@@ -1062,22 +1012,18 @@ def _keep(ops: Path, series: dict[str, Any] | None) -> str:
     """The sentence that names the one directory that must not be deleted during a series."""
     if not series or not series.get("aside"):
         return ""
-    return (
-        f"Do not delete {ops / series['aside']}: it holds the only copy of the state from before, "
-        "which `--undo` needs."
-    )
+    return msg("repeat.keep", directory=ops / series["aside"])
 
 
 def _repeat_failed(ctx: Context, error: BaseException, ops: Path, series: dict[str, Any]) -> int:
     """A repeat of a restore that stopped half-way failed before it moved anything. The state is
     still half restored: keep the marker, do not start the stack, say so."""
-    message = (
-        f"The restore failed while unpacking: {error}. The state is still half restored from the "
-        "earlier attempt, so the stack was NOT started and update and backup still wait. Free "
-        f"space if that was the cause ({FREE_SPACE}) and run it again, restore another archive, "
-        "or put the state from before back with "
-        f"`sudo ./cave restore --undo`. {_keep(ops, series)} See {OPERATIONS}, 'A restore that "
-        "cannot finish'."
+    message = msg(
+        "repeat.failed",
+        cause=str(error),
+        free_space=msg("repeat.free_space"),
+        keep=_keep(ops, series),
+        operations=OPERATIONS,
     )
     ctx.warn(message)
     notify(ctx, TITLE, message)
@@ -1218,20 +1164,11 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
         _server.remove(aside)
         _server.remove(ops / "restore-staging")
         if complete_state and series.get("was_started"):
-            message = (
-                f"The restore of {series['archive']} had put the state in place and started the "
-                f"stack, which was not healthy at its end; it was undone: {data} holds the state "
-                "from before."
-            )
+            message = msg("undo.started_unhealthy", archive=series["archive"], data=data)
         elif complete_state:
-            message = (
-                f"The restore of {series['archive']} had put the state in place but did not start "
-                f"the stack; it was undone: {data} holds the state from before."
-            )
+            message = msg("undo.not_started", archive=series["archive"], data=data)
         else:
-            message = (
-                f"The restore that stopped half-way was undone: {data} holds the state from before."
-            )
+            message = msg("undo.half_way", data=data)
         if isinstance(superseded, dict):
             # That state is the one the interrupted update left: finish the update's way back,
             # which puts its snapshot and the release from before it back together.
@@ -1241,10 +1178,11 @@ def undo(ctx: Context, args: argparse.Namespace) -> int:
                 force=False, auto=False, recover=True, timeout=args.timeout
             )
             status = _Update(ctx, recover).finish_interrupted()
-            message += (
-                f" The restore had superseded the interrupted update to "
-                f"{superseded.get('to_release')}; that update was put back in flight and its way "
-                f"back finished (exit status {status}, see its own message)."
+            message = msg(
+                "undo.superseded",
+                message=message,
+                release=superseded.get("to_release"),
+                status=status,
             )
             (ctx.say if status in (1, 2) else ctx.warn)(message)
             notify(ctx, TITLE, message)

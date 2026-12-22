@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import integrations
 from .errors import CaveError
+from .texts import Text, join, msg
 
 if TYPE_CHECKING:
     from .context import Context
@@ -60,8 +61,8 @@ HEATING_REFUSALS = ("applied_file_invalid", "reload_invalid")
 # not healthy as well (the owner's decision of 14 December 2026), and what that means for the home,
 # which the message says. The optional integrations raise none: they are asked about only while
 # their applied copy exists.
-MISSING: dict[str, tuple[str, str]] = {
-    HEATING_COMPONENT: ("applied_file_missing", "the heating runs no room"),
+MISSING: dict[str, tuple[str, Text]] = {
+    HEATING_COMPONENT: ("applied_file_missing", msg("health.no_room")),
 }
 
 
@@ -96,8 +97,10 @@ class Health:
     problems: tuple[str, ...] = ()
     running: int | None = None
 
-    def describe(self) -> str:
-        return "healthy" if self.healthy else "not healthy: " + "; ".join(self.problems)
+    def describe(self) -> Text:
+        if self.healthy:
+            return msg("healthy")
+        return msg("unhealthy", problems=join(self.problems, "; "))
 
     @property
     def stopped(self) -> bool:
@@ -136,31 +139,35 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
 
     expected = ctx.compose("config", "--services", timeout=DOCKER_TIMEOUT)
     if not expected.ok:
-        return Health(False, (f"docker compose config failed: {expected.output.strip()}",))
+        return Health(False, (msg("health.compose_config", cause=expected.output.strip()),))
     services = [line.strip() for line in expected.stdout.splitlines() if line.strip()]
 
     listing = ctx.compose("ps", "--all", "--format", "json", timeout=DOCKER_TIMEOUT)
     if not listing.ok:
-        return Health(False, (f"docker compose ps failed: {listing.output.strip()}",))
+        return Health(False, (msg("health.compose_ps", cause=listing.output.strip()),))
     try:
         containers = {item.get("Service"): item for item in parse_compose_ps(listing.stdout)}
     except ValueError:
-        return Health(False, ("docker compose ps gave output that is not JSON",))
+        return Health(False, (msg("health.compose_json"),))
 
     running = 0
     for service in services:
         container = containers.get(service)
         if container is None:
-            problems.append(f"{service}: no container")
+            problems.append(msg("health.no_container", service=service))
             continue
         state = container.get("State", "")
         health = container.get("Health", "")
         if state != "running":
-            problems.append(f"{service}: {state or 'not running'}")
+            problems.append(
+                msg("health.state", service=service, state=state)
+                if state
+                else msg("health.not_running", service=service)
+            )
             continue
         running += 1
         if health not in ("", "healthy"):
-            problems.append(f"{service}: health check {health}")
+            problems.append(msg("health.check", service=service, health=health))
 
     if not problems and api:
         problems.extend(_check_api(ctx))
@@ -174,14 +181,13 @@ def _check_api(ctx: Context) -> list[str]:
             return []
         config = client.config()
     except CaveError as error:
-        return [f"Home Assistant API: {error}"]
-    problems = []
+        return [msg("health.api", cause=str(error))]
+    problems: list[str] = []
     if config.get("state") != "RUNNING":
-        problems.append(
-            f"Home Assistant is {config.get('state', 'in an unknown state')}, not RUNNING"
-        )
+        current = config.get("state", msg("health.unknown_state"))
+        problems.append(msg("health.starting", state=current))
     if config.get("recovery_mode") or config.get("safe_mode"):
-        problems.append("Home Assistant is in recovery or safe mode: its configuration is broken")
+        problems.append(msg("health.recovery"))
     if problems:
         return problems  # its integrations' entries say nothing more while it starts or recovers
     domains = [HEATING_COMPONENT]
@@ -195,7 +201,10 @@ def _check_api(ctx: Context) -> list[str]:
         try:
             entries = client.config_entries(domain)
         except CaveError as error:
-            return [*problems, f"Home Assistant API: {error}"]  # the next would fail the same way
+            return [
+                *problems,
+                msg("health.api", cause=str(error)),
+            ]  # the next would fail the same way
         problem = _entries_problem(domain, [entry["state"] for entry in entries])
         if problem is None:
             loaded.append(domain)
@@ -205,7 +214,7 @@ def _check_api(ctx: Context) -> list[str]:
         try:
             issues = client.repair_issues()
         except CaveError as error:
-            return [*problems, f"Home Assistant API: {error}"]
+            return [*problems, msg("health.api", cause=str(error))]
         problems.extend(copy_problems(loaded, issues))
     return problems
 
@@ -213,31 +222,27 @@ def _check_api(ctx: Context) -> list[str]:
 def _entries_problem(domain: str, states: list[str]) -> str | None:
     """What is wrong with an integration whose config entries are in ``states``, or ``None``."""
     if not states:
-        return f"Home Assistant has not set up {domain}: it has no config entry of it"
+        return msg("health.no_entry", domain=domain)
     wrong = sorted({state for state in states if state != ENTRY_LOADED})
     if not wrong:
         return None
-    return f"Home Assistant's config entry of {domain} is {', '.join(wrong)}, not {ENTRY_LOADED}"
+    return msg("health.entry_state", domain=domain, states=", ".join(wrong), loaded=ENTRY_LOADED)
 
 
 def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[str]:
     """One problem for each of ``domains`` that misses or refused its applied copy, by the repair
     ``issues`` (``(domain, issue_id)`` pairs) Home Assistant has open."""
-    problems = []
+    problems: list[str] = []
     refused, names = refusals(), applied_names()
     for domain in domains:
         name = f"cave/.applied/{names[domain]}"
         missing = MISSING.get(domain)
         if missing is not None and (domain, missing[0]) in issues:
             problems.append(
-                f"{domain} has no applied file {name}, so {missing[1]}: run "
-                "`sudo -u cave ./cave apply`, or restore the file from a backup"
+                msg("health.copy_missing", domain=domain, name=name, consequence=missing[1])
             )
         elif any((domain, issue_id) in issues for issue_id in refused[domain]):
-            problems.append(
-                f"{domain} refused its applied file {name}: "
-                "Home Assistant's repair notice of it says why"
-            )
+            problems.append(msg("health.copy_refused", domain=domain, name=name))
     return problems
 
 

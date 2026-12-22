@@ -32,6 +32,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..runner import Result
+from ..texts import msg
 from . import _record_names
 
 OPS_DIR = "ops"
@@ -292,11 +293,7 @@ def device_of(path: Path) -> int:
 
 
 RESTORE_MARKER = "restore.json"
-RESTORE_WAY_OUT = (
-    "Run the same `sudo ./cave restore` again, restore another archive, or put the state from "
-    "before back with `sudo ./cave restore --undo` (docs/operations.md, 'A restore that cannot "
-    "finish')."
-)
+RESTORE_WAY_OUT = msg("restore.way_out")
 
 
 def read_restore_marker(marker: Path) -> dict[str, Any] | None:
@@ -378,6 +375,12 @@ def restore_start_owed(ctx: Context) -> str | None:
         return None
     what = "the undo of the restore of" if series.get("undone") else "the restore of"
     return f"{what} {series.get('archive', 'an archive')}"
+
+
+def restore_start_owed_archive(ctx: Context) -> str:
+    """The archive of the restore whose start is owed (``restore_start_owed``)."""
+    series = _restore_marker(ctx)
+    return str((series or {}).get("archive", "an archive"))
 
 
 def restore_start_owed_after_undo(ctx: Context) -> bool:
