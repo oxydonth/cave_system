@@ -1120,11 +1120,20 @@ def parse_request(taken: Taken, now: float, memory: Memory) -> Request:
     if user is not None and (not isinstance(user, str) or _HEX32.fullmatch(user) is None):
         raise Refused("its user was neither null nor a Home Assistant user id", **known)
     if kind == "install":
-        if memory.install is not None and now - memory.install < INSTALL_SPACING:
+        last = memory.install
+        if (
+            last is not None
+            and not records.ahead_of_clock(last, now)
+            and now - last < INSTALL_SPACING
+        ):
             raise Refused(
                 "it came less than 5 minutes after the last install the server accepted", **known
             )
-    elif memory.check_ended is not None and now - memory.check_ended < CHECK_SPACING:
+    elif (
+        memory.check_ended is not None
+        and not records.ahead_of_clock(memory.check_ended, now)
+        and now - memory.check_ended < CHECK_SPACING
+    ):
         raise Refused("it came less than a minute after the last check ended", **known)
     return Request(kind, release, request_id, requested_at, user)
 

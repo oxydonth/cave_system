@@ -161,17 +161,17 @@ def test_a_healthy_server_is_quiet_for_days(server, receiver, watch, host):
     host.debian()
     host.ran(-6 * 3600.0)
     for day in range(6):
-        host.ran(day * 86400.0 + 3600.0)
+        host.ran(day * 86400.0)
         if day == 2:
-            host.reboot_required(day * 86400.0 + 3600.0)
+            host.reboot_required(day * 86400.0)
         if day == 3:
             host.rebooted(day * 86400.0)
         result = hourly(watch, day * DAY, (day + 1) * DAY - HOUR)
 
     assert os_alerts(receiver) == []
     assert os_line(result.out) == (
-        f"OS updates: switched on; last run {os_updates.when(START + 5 * 86400.0 + 3600.0)} "
-        "(22 h ago); no reboot pending."
+        f"OS updates: switched on; last run {os_updates.when(START + 5 * 86400.0)} "
+        "(23 h ago); no reboot pending."
     )
 
 

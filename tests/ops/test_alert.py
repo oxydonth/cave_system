@@ -201,7 +201,7 @@ def test_a_warning_delivered_while_the_stack_is_down_counts_as_the_incident_s_al
         ctx, "update", "update failed, act now", "Nothing runs.", STOPPED, about_the_stack=True
     )
 
-    memory = alert.load_memory(ctx.paths)
+    memory = alert.load_memory(ctx.paths, ctx.wall())
     assert memory.alerted == 1_800_000_000.0
     assert memory.what == "cave update: update failed, act now"
 
@@ -218,7 +218,7 @@ def test_a_warning_while_the_stack_is_healthy_is_no_incident_alert(ctx, alert_en
         about_the_stack=True,
     )
 
-    assert alert.load_memory(ctx.paths).alerted is None
+    assert alert.load_memory(ctx.paths, ctx.wall()).alerted is None
 
 
 def test_an_undelivered_warning_is_no_incident_alert(ctx, alert_endpoint):
@@ -229,7 +229,7 @@ def test_an_undelivered_warning_is_no_incident_alert(ctx, alert_endpoint):
         ctx, "update", "update failed, act now", "Nothing runs.", STOPPED, about_the_stack=True
     )
 
-    assert alert.load_memory(ctx.paths).alerted is None
+    assert alert.load_memory(ctx.paths, ctx.wall()).alerted is None
 
 
 def test_a_send_that_cannot_start_its_thread_does_not_raise(ctx, monkeypatch):
