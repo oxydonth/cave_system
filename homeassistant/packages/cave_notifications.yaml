@@ -24,7 +24,9 @@
 # created as always. Without the field the helper decides, as before; a field that is given and
 # is empty, or is not a text naming a notify action, is logged and ignored, never replaced by the helper's. The
 # airing reminder of cave_heating (concept section 5.14) calls the script once for each recipient
-# of its `recipients`.
+# of its `recipients`. script.cave_notify_clear has the same field, under the same rule: the
+# clear then goes to that action instead of to the helper's. cave_laundry clears its messages on
+# each of its `recipients` that way (concept section 17.4).
 #
 # Tags. A caller may also give the script a tag (its field `tag`), which goes along, under `data`,
 # only to the phone app, as the buttons do: a later notification with the same tag replaces the
@@ -692,7 +694,7 @@ script:
               message: "{{ message | default('', true) }}"
               actions: "{{ actions if actions is defined and actions is list else [] }}"
               tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
-              notify_service: >-
+              notify_service: &named_recipient >-
                 {% if notify_service is not defined or notify_service is none %}{% elif
                 notify_service is string and notify_service | trim | length > 0
                 %}{{ '.invalid' if notify_service | trim in ['None', 'none']
@@ -703,8 +705,9 @@ script:
     icon: mdi:bell-remove
     description: >-
       Removes a notification of script.cave_notify: the persistent notification by its
-      notification_id, and, when input_text.cave_notify_service names the Home Assistant phone
-      app's notify action, the copy on the phone by its tag. Any other notify action gets nothing.
+      notification_id, and, when input_text.cave_notify_service (or notify_service) names the
+      Home Assistant phone app's notify action, the copy on the phone by its tag. Any other
+      notify action gets nothing.
     mode: queued
     max: 20
     fields:
@@ -721,6 +724,15 @@ script:
         required: false
         selector:
           text:
+      notify_service:
+        description: >-
+          Optional. The notify action whose phone loses the copy, instead of the one in
+          input_text.cave_notify_service, with or without the `notify.` prefix. Absent: the
+          helper's. Given but empty or not a notify action: logged and ignored.
+        example: notify.mobile_app_pixel_8
+        required: false
+        selector:
+          text:
     sequence:
       - if: "{{ notification_id is defined and notification_id | string | length > 0 }}"
         then:
@@ -734,6 +746,7 @@ script:
           - event: cave_notify_clear
             event_data:
               tag: "{{ tag | string }}"
+              notify_service: *named_recipient
 
 # ---- The automations -----------------------------------------------------------------------
 automation:
@@ -768,8 +781,8 @@ automation:
         event_type: cave_notify_clear
         id: clear
     variables:
-      # A copy may name its own notify action (the script's field `notify_service`); without one
-      # the helper decides. A clear carries none.
+      # A copy or a clear may name its own notify action (the scripts' field `notify_service`);
+      # without one the helper decides.
       override: >-
         {% set own = trigger.event.data.get('notify_service') %}
         {{ own | string | trim if own is not none else '' }}
@@ -804,8 +817,9 @@ automation:
                         else '' }}
     actions:
       - if: >-
-          {{ trigger.id == 'copy' and action_name == ''
-             and (override != '' or given not in ['', 'unknown', 'unavailable']) }}
+          {{ action_name == ''
+             and (override != ''
+                  or (trigger.id == 'copy' and given not in ['', 'unknown', 'unavailable'])) }}
         then:
           - action: system_log.write
             data:
@@ -814,8 +828,9 @@ automation:
               message: >-
                 {{ 'The notify_service of a notification' if override != ''
                 else 'input_text.cave_notify_service' }} is "{{ given }}", which is not a
-                notify action such as notify.mobile_app_pixel_8. Only the persistent notification
-                was created.
+                notify action such as notify.mobile_app_pixel_8. {{ 'Only the persistent
+                notification was created.' if trigger.id == 'copy'
+                else 'Nothing was removed from a phone.' }}
       - if: "{{ trigger.id == 'copy' and action_name != '' }}"
         then:
           - action: "{{ action_name }}"

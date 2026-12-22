@@ -131,9 +131,21 @@ machines:
 ```
 
 Each phone gets each message once, with its "Emptied" button; pressing it on one phone empties the
-machine for all. The other phones keep their copy of the message, though: its button then does
-nothing, and the copy stays until it is swiped away. The list replaces the helper's phone, so name
-that one too if it should still be told. Apply it with `./cave apply`.
+machine for all. The list replaces the helper's phone, so name that one too if it should still be
+told. Apply it with `./cave apply`.
+
+With `recipients`, the message also goes from every listed phone once the machine is no longer
+done: "Emptied" pressed on any phone or on the card, the machine starting its next run, or the 12
+hours running out. A reminder, or the next message of the same machine, replaces the one on the
+phone instead of adding to it. This works with the Home Assistant app
+(`notify.mobile_app_...`) only; another notify action is sent nothing. A phone that cannot be
+reached does not hold back the others. The app's own documentation says removing may need the app
+to have been used recently, on iPhones for every notification and on Android for those not marked
+critical, as these are not; so a copy can stay, and its button then does nothing. The warning
+about an overloaded plug is not removed. A phone or a machine taken out of the file keeps what it
+has.
+
+Without `recipients` the helper's phone keeps its copy until it is swiped away.
 
 The messages are in the language of the helper **Notify: message language** (English or Deutsch), see
 [Heating dashboard and notifications](dashboard-and-notifications.md).
@@ -178,9 +190,9 @@ program's end, seen up to a refresh late; the checklist compares it with the rea
 
 - When a machine is done, the notification says so; press "Emptied" on the phone or on the card
   once it is emptied. Without that, the machine becomes idle at its next run, or after 12 hours.
-  Each removes the notification from Home Assistant; the copy on the phone stays until you swipe
-  it away, as every notification of the system but the window reminder's does, and its button
-  then does nothing.
+  Each removes the notification from Home Assistant, and, with `recipients`, from the listed
+  phones ([Who is told](#who-is-told)). Without `recipients` the copy on the phone stays until you
+  swipe it away, and its button then does nothing.
 - With `remind_after: "00:30:00"` under a machine, a done machine reminds you every 30 minutes,
   three times at most.
 - "may have stopped before its program ended": the plug was switched off, or could not be reached
