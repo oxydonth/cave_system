@@ -9,11 +9,15 @@ import re
 import pytest
 
 from cave_ops.commands import _update_button as button
-from cave_ops.commands import _update_state, restore
+from cave_ops.commands import _update_state, restore, update
+from cave_ops.errors import CaveError
 from cave_ops.lock import Lock
+from cave_ops.runner import Result
+from cave_ops.texts import GERMAN, msg
 
+from .docker_answers import answer
 from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
-from .test_restore_start_owed import _disk_full, _start_owed
+from .test_restore_start_owed import _cut_while_moving_in, _disk_full, _start_owed
 from .test_update_dashboard import with_new_generator
 
 NEW = "v2026.11.15.1"
@@ -230,3 +234,103 @@ def test_an_owed_start(server, run_cave, phone, backups, killed):  # noqa: F811
     _, message = phone()[-1]
     assert_german(message)
     assert archive.name in message
+
+
+# ------------------------------------------------------------------- what Docker and Git answer
+@pytest.mark.parametrize(
+    ("field", "value", "said"),
+    [("Health", None, "health check None"), ("State", 5, "homeassistant: 5")],
+)
+def test_an_odd_answer_of_docker_about_the_new_release(
+    server, run_cave, phone, monkeypatch, field, value, said
+):
+    server.release(NEW)
+    answer(server.stack, monkeypatch, field, value, {NEW})
+
+    assert run_cave("update", "--timeout", "30").code == 2
+
+    reason = server.record()["failed"][NEW]["reason"]
+    assert reason.startswith(f"{NEW} did not become healthy")
+    assert said in reason
+    assert_german(only(phone)[1])
+
+
+def test_an_odd_answer_of_docker_about_both_releases(server, run_cave, phone, monkeypatch):
+    server.release(NEW)
+    odd: set[str] = set()
+    answer(server.stack, monkeypatch, "Health", None, odd)
+    server.stack.before["down"] = lambda release: odd.update({NEW, OLD})
+
+    assert run_cave("update", "--timeout", "30").code == 3
+
+    record = server.record()
+    assert (record["last_result"]["status"], record["switch"]) == (3, None)
+    assert "health check None" in record["last_result"]["message"]
+    assert_german(phone()[-1][1])
+
+
+# ----------------------------------------------------- cave's own causes keep their translation
+CAUSE = "kein einzelnes JSON-Objekt"
+
+
+def own_error(*args, **kwargs):
+    raise CaveError(msg("record.not_object"))
+
+
+def test_a_snapshot_that_cannot_be_put_back_says_why_in_german(
+    server, run_cave, phone, monkeypatch
+):
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    monkeypatch.setattr(_update_state, "restore_snapshot", own_error)
+
+    run_cave("update", "--timeout", "30")
+
+    assert CAUSE in phone()[-1][1]
+
+
+def test_an_unexpected_end_of_the_switch_says_why_in_german(server, run_cave, phone, monkeypatch):
+    server.release(NEW)
+    monkeypatch.setattr(update._Update, "do_switch", own_error)
+
+    run_cave("update")
+
+    assert CAUSE in phone()[-1][1]
+
+
+def test_a_repeated_restore_that_fails_says_why_in_german(
+    server,
+    run_cave,
+    backups,  # noqa: F811
+    monkeypatch,
+    killed,
+):
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _cut_while_moving_in(server, run_cave, archive, monkeypatch, killed)
+    monkeypatch.setattr(restore._server, "extract", own_error)
+    # The stack is stopped, so no phone is reached: what is handed to ``notify`` is read.
+    sent = []
+    monkeypatch.setattr(restore, "notify", lambda ctx, title, message: sent.append(message))
+
+    assert run_cave("restore", str(archive)).code == 1
+
+    [message] = sent
+    assert CAUSE in message.render(GERMAN)
+
+
+def test_a_checkout_that_fails_without_a_word(server, run_cave, phone, monkeypatch):
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    real = update._server.git
+
+    def silent(ctx, *args, **kwargs):
+        if args[0] in ("checkout", "reset") and args[-1] == server.commit_of(OLD):
+            return Result(args, 128, "", "")
+        return real(ctx, *args, **kwargs)
+
+    monkeypatch.setattr(update._server, "git", silent)
+
+    run_cave("update", "--timeout", "30")
+
+    assert "Exit-Status 128" in phone()[-1][1]

@@ -20,7 +20,8 @@ from cave_ops.integrations import ROWS
 from cave_ops.language import ENTITY, message_language
 from cave_ops.lock import _HOLDER_KEYS, HOLDER_WORDS, LockBusy, holder_text
 from cave_ops.notify import notify
-from cave_ops.texts import ENGLISH, GERMAN, TEXTS, join, msg, render, when
+from cave_ops.runner import Result, tail
+from cave_ops.texts import ENGLISH, GERMAN, TEXTS, join, msg, render, when, word
 
 # Keys that the code builds from a value: each is checked against that value's source below.
 BUILT_PREFIXES = ("lock.holder.", "button.problem.", "docker.", "what.", "phase.")
@@ -130,6 +131,8 @@ def test_every_built_key_is_in_the_table():
             _update_state.SWITCHING,
             _update_state.ROLLING_BACK,
         },
+        "docker.": {"unhealthy", "starting", "exited", "restarting", "paused", "created"}
+        | {"dead", "removing"},
         "what.": {"validator", "check_config", *(row.validator for row in ROWS)},
     }
     built["lock.holder."] = {_HOLDER_KEYS[words] for words in built["lock.holder."]} | {"other"}
@@ -150,6 +153,39 @@ def test_a_missing_language_value_or_key_never_raises():
     assert render("backup.busy", "Klingonisch", {"busy": "x"}) == "No backup was made: x."
     assert render("backup.busy", GERMAN, {}) == "Keine Sicherung: ."
     assert render("no.such.key", GERMAN, {"a": "b"}) == "no.such.key b"
+
+
+def test_a_value_of_any_type_never_raises():
+    class Odd:
+        def __str__(self):
+            raise RuntimeError("no words")
+
+        def __format__(self, spec):
+            raise RuntimeError("no words")
+
+    for value in (None, 5, 1.5, ["a"], {"a": 1}, b"x", Odd()):
+        for message in (
+            msg("backup.busy", busy=value),
+            msg("health.check", service=value, health=word("docker", value)),
+            join([value, word("phase", value)], "; "),
+            table.quoted(value),
+            when(value),
+        ):
+            assert isinstance(str(message), str)
+            assert isinstance(message.render(GERMAN), str)
+    assert word("docker", None).render(GERMAN) == "None"
+    assert msg("health.state", service="a", state=table.Text(lambda _: 5)) == "a: 5"
+
+
+def test_a_program_that_prints_nothing_has_its_exit_status_in_german():
+    silent = tail(Result(("git",), 128, "", ""))
+    assert (
+        silent,
+        msg("reason.stop_failed", cause=silent).render(GERMAN).count("Exit-Status"),
+    ) == (
+        "exit status 128",
+        1,
+    )
 
 
 def test_german_writes_numbers_times_and_nested_messages():

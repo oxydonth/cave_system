@@ -278,7 +278,7 @@ _add(
     "Not updated: {holder} held the lock for {minutes:.0f} minutes, so {release} was not "
     "installed. Nothing was changed; press Install again.",
     "Nicht aktualisiert: {minutes:.0f} Minuten lang lief {holder}, deshalb wurde {release} nicht "
-    "installiert. Nichts wurde geändert; Tippe noch einmal auf Installieren.",
+    "installiert. Nichts wurde geändert. Tippe noch einmal auf Installieren.",
 )
 _add("update.note", " Note: {notes}.", " Hinweis: {notes}.")
 _add(
@@ -1416,6 +1416,13 @@ _add(
 )
 
 
+_add(
+    "error.added_unlisted",
+    "the files {release} added could not be listed: {cause}",
+    "die Dateien, die {release} hinzugefügt hat, ließen sich nicht auflisten: {cause}",
+)
+
+
 class Text(str):
     """A message: the string is its English text, ``render`` writes it in any language.
 
@@ -1435,15 +1442,24 @@ class Text(str):
         return str, (str.__str__(self),)
 
 
+def _plain(value: object) -> str:
+    """``str(value)``, or a question mark for a value that cannot say what it is."""
+    try:
+        return str(value)
+    except Exception:
+        return "?"
+
+
 def _written(value: object, language: str, spec: str) -> str:
     """A value as ``language`` writes it: a ``Text`` in that language, a number with that
-    language's decimal sign, anything else as it is."""
-    if isinstance(value, Text):
-        return value.render(language)
+    language's decimal sign, anything else as it is. Never raises, whatever the value is: a
+    message about a failure must not fail itself (``render``)."""
     try:
+        if isinstance(value, Text):
+            return str(value.render(language))
         written = format(value, spec)
-    except (TypeError, ValueError):
-        return str(value)
+    except Exception:
+        return _plain(value)
     if language == GERMAN and isinstance(value, float):
         return written.replace(".", ",")
     return written
@@ -1468,18 +1484,20 @@ def render(key: str, language: str, values: Mapping[str, object]) -> str:
 
 def word(prefix: str, raw: str) -> Text:
     """A word of Docker's or of ``cave``'s own records: as it is in English, in another language
-    that of the key ``<prefix>.<raw>``; a word without a key stays as it is."""
-    key = f"{prefix}.{raw}"
+    that of the key ``<prefix>.<raw>``; a word without a key stays as it is. ``raw`` comes from
+    outside and may be of any type."""
+    written = _plain(raw)
+    key = f"{prefix}.{written}"
     return Text(
         lambda language: (
-            raw if language == ENGLISH or key not in TEXTS else render(key, language, {})
+            written if language == ENGLISH or key not in TEXTS else render(key, language, {})
         )
     )
 
 
 def quoted(text: object) -> Text:
     """Output of git, Docker, the system or a validator, or a name: the same in every language."""
-    return Text(lambda language: str(text))
+    return Text(lambda language: _plain(text))
 
 
 def english_only(text: str) -> Text:
@@ -1501,7 +1519,7 @@ def join(parts: Iterable[str], separator: str = "") -> Text:
 def when(value: object) -> Text:
     """A time as ``cave`` records it (ISO 8601, or ``YYYY-MM-DD HH:MM UTC``): as it is in
     English, as ``22.12.2026, 14:03 UTC`` in German; anything else as it is."""
-    raw = str(value)
+    raw = _plain(value)
 
     def write(language: str) -> str:
         if language != GERMAN:

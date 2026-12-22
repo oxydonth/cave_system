@@ -1038,7 +1038,7 @@ def _repeat_failed(ctx: Context, error: BaseException, ops: Path, series: dict[s
     still half restored: keep the marker, do not start the stack, say so."""
     message = msg(
         "repeat.failed",
-        cause=str(error),
+        cause=worded(error),
         free_space=FREE_SPACE,
         keep=_keep(ops, series),
         operations=OPERATIONS,

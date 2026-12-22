@@ -236,12 +236,13 @@ def check_out_exactly(
     if not done.ok:
         done = git(ctx, "reset", "--hard", commit)
     if not done.ok:
-        return done.output.strip()[-300:] or f"exit status {done.returncode}", [], []
+        return done.output.strip()[-300:] or msg("check.status", status=done.returncode), [], []
     if not remove_added:
         return None, [], []
     added = git(ctx, "diff", "--name-only", "--diff-filter=A", "-z", commit, other)
     if not added.ok:
-        listed = f"the files {other} added could not be listed: {added.output.strip()[-300:]}"
+        cause = added.output.strip()[-300:]
+        listed = msg("error.added_unlisted", release=other, cause=cause)
         return listed, [], []
     present = [
         name

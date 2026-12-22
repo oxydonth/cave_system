@@ -94,7 +94,7 @@ from ..pull import pull
 from ..records import clear_stopped, stopped
 from ..runner import Result
 from ..runner import tail as _tail
-from ..texts import Text, join, msg, quoted, when, word
+from ..texts import Text, join, msg, when, word
 from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
@@ -1435,7 +1435,7 @@ class _Update:
             # An unexpected error, Ctrl-C or SIGTERM: still never leave the stack stopped.
             reason = msg(
                 "reason.exception" if isinstance(error, Exception) else "reason.stopped_run",
-                cause=quoted(f"{type(error).__name__}: {worded(error)}"),
+                cause=join([f"{type(error).__name__}: ", worded(error)]),
             )
         if reason is not None:
             if switch.phase == state.BEFORE_SWITCH:
@@ -1614,7 +1614,7 @@ class _Update:
                     msg(
                         "rollback.put_back_failed",
                         snapshot=switch.snapshot,
-                        cause=str(error),
+                        cause=worded(error),
                         release=switch.to_release,
                     )
                 )

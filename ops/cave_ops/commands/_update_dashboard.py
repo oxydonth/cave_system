@@ -71,7 +71,7 @@ from .. import dashboard, lamps, nofollow, records
 from ..context import Context
 from ..errors import CaveError, worded
 from ..notify import notify
-from ..texts import Text, msg, quoted
+from ..texts import Text, join, msg
 from . import _server
 
 STAMP_FILE = "dashboard.json"
@@ -244,7 +244,7 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
         ctx.say(f"Regenerating the heating dashboard with the generator of {label} ...")
         made = dashboard.regenerate(ctx, timeout=TIMEOUT)
     except Exception as error:  # whatever goes wrong here, the update's outcome stands
-        reason = quoted(f"{type(error).__name__}: {worded(error)}")
+        reason = join([f"{type(error).__name__}: ", worded(error)])
         return _failed(ctx, title, commit, label, reason)
     if not made.ok:
         result = made.result
