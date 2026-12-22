@@ -868,8 +868,8 @@ notify too, though its window is shut. List such rooms as a group, by the ids of
 While one room of the group has sent a notification of the guess, and for `guess_shared_hold`
 (20 minutes, 1 minute to 2 hours) after that opening ended, an opening that begins in another room
 of the group is followed but not notified. If it closes in that time nothing is ever sent for it; if
-its window is still open when nothing holds it any more, it is notified then, with the numbers as
-they are at that moment. The checks above (outdoor temperature, home mode, room, switch) are judged
+its window is still open when nothing holds it any more, it is notified then, with the fall as
+it is then: the level minus the lowest median since the opening began. The checks above (outdoor temperature, home mode, room, switch) are judged
 for it only at that moment: if they hold it back then, nothing is sent for it, ever, but a short
 time in which they did, while it waited, loses nothing. A second window opened in the group while
 the first is open, or within the hold, is therefore told late, and not at all when it is closed in

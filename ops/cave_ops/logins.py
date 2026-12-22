@@ -91,7 +91,8 @@ def resolve(env: Mapping[str, str], extra: tuple[Login, ...] = ()) -> list[tuple
             )
         if any(user == name for name, _ in logins):
             raise CaveError(
-                f"CAVE_MQTT_USER={user} is the login of another client; choose another name in .env"
+                f"CAVE_MQTT_USER={user} is the login of another client; Home Assistant's login is "
+                f"fixed at {HOME_ASSISTANT_USER}: set CAVE_MQTT_USER={HOME_ASSISTANT_USER} in .env"
             )
         logins.append((user, password))
     return logins

@@ -1,0 +1,269 @@
+"""The interface of the heating's features and its one guarded helper (work package 57, the
+architecture review's findings F1.1, F3.1 and F5.2).
+
+A feature is one class and one line of ``HeatingRuntime._features``. Every hook of every feature
+is called through ``HeatingRuntime.hook``: an error in one feature's hook is logged once, shown
+under ``failing`` in the diagnostics and replaced by the hook's first-start value, and it stops
+neither the timer, the state file, the other features nor the start of the integration. The
+tests add a probe feature the way a new feature is added (one line), and make it fail in each
+hook.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from typing import Any, Final
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+
+from custom_components.cave_heating import runtime
+from custom_components.cave_heating.builtin_features import MouldFeature
+from custom_components.cave_heating.const import STORAGE_KEY
+from custom_components.cave_heating.features import Feature
+from custom_components.cave_heating.schema import HeatingConfig
+from tests.cave_heating.fakes import FakeHome
+from tests.cave_heating.test_stored_state_ha import every_feature, thermostats
+
+# The hook, and how the diagnostics name it after the feature: "the probe: <this>".
+HOOKS: Final = {
+    "configure": "its configuration",
+    "next_moments": "the next moment",
+    "store": "its part of the state file",
+    "started": "its start",
+    "before_rooms": "its evaluation",
+    "after_rooms": "its evaluation after the rooms",
+    "stopping": "its stop",
+}
+MOMENT: Final = timedelta(minutes=10)
+
+
+class Probe(Feature[object]):
+    """A feature a test adds: it records its hooks and raises in the ones in ``broken``."""
+
+    name = "the probe"
+    key = "probe"
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host)
+        self.broken = broken
+        self.calls: list[str] = []
+
+    def _call(self, hook: str) -> None:
+        self.calls.append(hook)
+        if hook in self.broken:
+            raise RuntimeError("a feature nothing foresaw")
+
+    def configure(self, config: HeatingConfig, now: datetime) -> None:
+        self._call("configure")
+
+    def next_moments(self, now: datetime) -> Iterable[datetime | None]:
+        self._call("next_moments")
+        return [now + MOMENT]
+
+    def store(self) -> Any:
+        self._call("store")
+        return {"calls": len(self.calls)}
+
+    def started(self, now: datetime) -> None:
+        self._call("started")
+
+    def before_rooms(self, now: datetime, away: bool) -> None:
+        self._call("before_rooms")
+
+    def after_rooms(self, now: datetime, away: bool) -> None:
+        self._call("after_rooms")
+
+    def step_failed(self, now: datetime) -> None:
+        self.calls.append("step_failed")
+
+    def step_ok(self, now: datetime) -> None:
+        self.calls.append("step_ok")
+
+    def stopping(self, now: datetime) -> None:
+        self._call("stopping")
+
+
+@pytest.fixture
+def probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Add a probe to every controller built: the one line a new feature costs. The test sets
+    ``broken`` (the hooks that raise) before it starts the home."""
+    made: dict[str, Any] = {"broken": set(), "probe": None}
+    original = runtime.HeatingRuntime.__init__
+
+    def init(self: runtime.HeatingRuntime, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        made["probe"] = Probe(self, made["broken"])
+        self._features.append(made["probe"])
+
+    monkeypatch.setattr(runtime.HeatingRuntime, "__init__", init)
+    return made
+
+
+async def boost(hass: HomeAssistant) -> None:
+    await hass.services.async_call(
+        "climate",
+        "set_preset_mode",
+        {"entity_id": "climate.cave_bedroom", "preset_mode": "boost"},
+        blocking=True,
+    )
+
+
+async def test_a_feature_added_by_one_line_takes_part_in_every_hook(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    probe: dict[str, Any],
+) -> None:
+    """Configured, started, asked for its moments (they arm the timer), stepped before and after
+    the rooms, stored and stopped, with nothing else of ``runtime.py`` changed."""
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    feature: Probe = probe["probe"]
+    assert entry.state is ConfigEntryState.LOADED
+    for hook in ("configure", "started", "before_rooms", "after_rooms", "next_moments"):
+        assert hook in feature.calls, hook
+    assert "step_ok" in feature.calls
+    assert "step_failed" not in feature.calls
+    before = feature.calls.count("before_rooms")
+    await home.advance(freezer, MOMENT + timedelta(seconds=1))
+    assert feature.calls.count("before_rooms") > before, "its moment armed the timer"
+    controller = home.runtime()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "stopping" in feature.calls
+    assert hass_storage[STORAGE_KEY]["data"]["probe"]["calls"] > 0
+    assert controller.diagnostics()["failing"] == {}
+
+
+@pytest.mark.parametrize("broken", [*HOOKS, "every hook"])
+async def test_a_feature_raising_in_a_hook_stops_nothing_and_is_reported_once(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    probe: dict[str, Any],
+    broken: str,
+) -> None:
+    """The integration starts; the timer is armed for the other features (a boost ends on time);
+    the state file is written with every other part; the error is logged once however often the
+    hook is called, and shown under ``failing``."""
+    hooks = set(HOOKS) if broken == "every hook" else {broken}
+    probe["broken"].update(hooks)
+    await thermostats(home)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        controller = home.runtime()
+        rooms = (home.state("climate.cave_living_room"), home.state("climate.cave_bedroom"))
+        assert [state.state for state in rooms] == ["heat", "heat"]
+        await boost(hass)
+        assert home.state("climate.cave_bedroom").attributes["reason"] == "boost"
+        await home.advance(freezer, timedelta(minutes=29))
+        assert home.state("climate.cave_bedroom").attributes["reason"] == "boost"
+        await home.advance(freezer, timedelta(minutes=2))
+        assert home.state("climate.cave_bedroom").attributes["reason"] != "boost", "the timer"
+        await hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": "number.cave_bedroom_eco_temperature", "value": 16.5},
+            blocking=True,
+        )
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["rooms"]["bedroom"]["eco_temperature"] == 16.5, "the state file is written"
+    assert "mould" in saved, "and with the other features' parts"
+    assert ("probe" in saved) == ("store" not in hooks), "only the failing part is left out"
+    failing = controller.diagnostics()["failing"]
+    assert failing == {f"the probe: {HOOKS[hook]}": "RuntimeError" for hook in hooks}
+    for hook in hooks:
+        said = [r for r in caplog.records if f"the probe: {HOOKS[hook]} failed" in r.message]
+        assert len(said) == 1, f"{hook} is logged once, not at every call"
+
+
+async def test_a_hook_that_works_again_is_cleared_and_reported_again_if_it_fails_again(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    probe: dict[str, Any],
+) -> None:
+    probe["broken"].add("next_moments")
+    await thermostats(home)
+    name = "the probe: the next moment"
+    with caplog.at_level(logging.ERROR):
+        await home.start(every_feature())
+        await home.advance(freezer, timedelta(minutes=6))
+        assert home.runtime().diagnostics()["failing"] == {name: "RuntimeError"}
+        probe["broken"].clear()
+        await home.advance(freezer, timedelta(minutes=6))
+        assert home.runtime().diagnostics()["failing"] == {}
+        probe["broken"].add("next_moments")
+        await home.advance(freezer, timedelta(minutes=11))
+    said = [r for r in caplog.records if f"{name} failed" in r.message]
+    assert len(said) == 2, "once for each time it began to fail"
+
+
+@pytest.mark.parametrize("broken", ["before_rooms", "after_rooms"])
+async def test_a_step_that_fails_tells_the_feature_and_never_that_it_went_well(
+    hass: HomeAssistant, home: FakeHome, probe: dict[str, Any], broken: str
+) -> None:
+    """``step_failed`` once its hook raised, and no ``step_ok`` for that evaluation, also when
+    the evaluation's other hook of the feature went well (the holiday's retry relies on it)."""
+    probe["broken"].add(broken)
+    await thermostats(home)
+    await home.start(every_feature())
+    calls = probe["probe"].calls
+    assert "step_failed" in calls
+    assert calls.index("step_failed") > calls.index(broken)
+    assert "step_ok" not in calls
+
+
+async def test_a_step_that_works_tells_the_feature_so_once_the_rooms_are_decided(
+    hass: HomeAssistant, home: FakeHome, probe: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    await home.start(every_feature())
+    calls = probe["probe"].calls
+    assert calls.index("step_ok") > calls.index("after_rooms")
+
+
+async def test_a_feature_that_cannot_be_created_leaves_the_others_and_keeps_its_stored_part(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real feature: the mould guard raises while it is created at the start; the holiday mode,
+    the reminder, the insights and the rooms are as without the error, and what the file held of
+    the guard is written back for the next start, not lost."""
+    await thermostats(home)
+    held = {"switch": False}
+    hass_storage[STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"home": {}, "rooms": {}, "mould": held},
+    }
+
+    def broken(self: MouldFeature, *args: Any) -> None:
+        raise RuntimeError("a feature nothing foresaw")
+
+    monkeypatch.setattr(MouldFeature, "create", broken)
+    entry = await home.start(every_feature())
+    controller = home.runtime()
+    assert entry.state is ConfigEntryState.LOADED
+    assert controller.mould is None
+    assert controller.holiday is not None
+    assert controller.window_reminder is not None
+    assert controller.insights is not None
+    assert controller.diagnostics()["failing"] == {
+        "the mould guard: its configuration": "RuntimeError"
+    }
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert hass_storage[STORAGE_KEY]["data"]["mould"] == held
