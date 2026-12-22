@@ -237,12 +237,15 @@ machine without a battery, a Raspberry Pi or a mini PC, the guard does nothing. 
 line `battery guard: …` says what the guard sees: on a mini PC or a Pi it should not say `On
 battery`; if it does, read [operations.md](operations.md#a-server-with-a-battery) before you go on.
 
-Bluetooth it leaves alone. Its last part, `[8/8] Bluetooth`, says `adapter hci0 (USB 8087:0a2a): left alone` on a
+Bluetooth it leaves alone. Its last part, `[9/9] Bluetooth`, says `adapter hci0 (USB 8087:0a2a): left alone` on a
 machine with a Bluetooth adapter and `no adapter: nothing to do` on one without, and installs
 nothing for it: Bluetooth is set up only for [Bluetooth room
 sensors](bluetooth-sensors.md#2-bluetooth-on-the-server), when you run the script with
 `--bluetooth`. It installs the command `cave-bluetooth` on every server, which says what the
 machine has of Bluetooth.
+
+Nothing of [a backup outside the home](offsite.md) is set up either: that is the option `--offsite`,
+now or later.
 
 ```sh
 sudo /opt/cave/scripts/provision-host.sh
