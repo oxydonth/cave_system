@@ -1,27 +1,35 @@
-# The floor plan of the demo home (work package 68): its four rooms and two lamps placed on an
-# invented picture, sim/demo/plan.svg, which `./cave demo` copies to the demo's /config/www, where
-# Home Assistant serves it as /local/cave-demo-plan.svg. `./cave demo` validates this file against
-# sim/demo/heating.yaml and sim/demo/lamps.yaml and stores it as the demo's applied copy; the
-# dashboard then has the Plan tab. Positions are in percent of the picture's width and height.
-version: 1
-picture: cave-demo-plan.svg
-rooms:
-  - id: living_room
-    x: 27
-    y: 30
-  - id: bedroom
-    x: 75
-    y: 30
-  - id: bathroom
-    x: 80
-    y: 78
-  - id: hall
-    x: 40
-    y: 78
-lamps:
-  - id: wohnzimmer_lampe
-    x: 12
-    y: 52
-  - id: wintergarten_lampe
-    x: 12
-    y: 90
+# The floor plan of the demo home (work package 70): three of its rooms, a shape that is not the
+# household's, a lamp and a machine, in an invented geometry. `./cave demo` validates this file
+# against sim/demo/heating.yaml, lamps.yaml and laundry.yaml and stores it as the demo's applied
+# copy; the dashboard then has the Plan tab. The coordinates are those of view_box.
+version: 2
+floors:
+  - id: ground
+    name: Ground floor
+    view_box: [0, 0, 1000, 700]
+    rooms:
+      - id: living_room
+        shape: {rect: [20, 20, 560, 380]}
+        label_box: [20, 20, 560, 250]
+      - id: bedroom
+        shape: {rect: [580, 20, 400, 380]}
+        label_box: [580, 20, 400, 250]
+      - id: hall
+        shape: {polygon: [[20, 400], [700, 400], [700, 680], [260, 680], [260, 520], [20, 520]]}
+        label_box: [260, 420, 440, 240]
+    outside:
+      - shape: {rect: [700, 400, 280, 280]}
+        label: Neighbour
+    lamps:
+      - id: wohnzimmer_lampe
+        at: [120, 340]
+    machines:
+      - id: washing_machine
+        at: [120, 450]
+    labels:
+      - at: [30, 600]
+        text: Entrance
+    arrows:
+      - points: [[130, 640], [250, 640]]
+    walls_open:
+      - [[580, 300], [580, 390]]

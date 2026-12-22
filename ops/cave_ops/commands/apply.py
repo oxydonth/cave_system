@@ -70,7 +70,9 @@ things is in, and a non-zero status when something still needs the person's atte
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .. import dashboard, integrations, nofollow, radio
 from ..context import Context
@@ -176,6 +178,17 @@ def reloaded(domain: str) -> str:
     return f"{domain} reloaded"
 
 
+def _hidden_by_the_cards(directory: Path) -> Path | None:
+    """What the mount of the release's cards at ``www/cave`` would hide: a file, a link or anything
+    else where the directory should be, or the first entry in it."""
+    if not os.path.lexists(directory):
+        return None
+    if directory.is_symlink() or not directory.is_dir():
+        return directory
+    entries = sorted(directory.iterdir())
+    return entries[0] if entries else None
+
+
 def run(ctx: Context, args: argparse.Namespace) -> int:
     require_initialised(ctx)
     try:
@@ -202,6 +215,15 @@ def _apply(ctx: Context) -> int:
     paths = ctx.paths
     if not paths.heating.is_file():
         raise CaveError(f"{paths.heating} does not exist; run `./cave init` first")
+    hidden = _hidden_by_the_cards(paths.own_www)
+    if hidden is not None:
+        ctx.warn(
+            f"{hidden} is in {paths.own_www}, which the release's own cards are mounted over, so "
+            "Home Assistant would not show it. Move it elsewhere in www/ (or remove it), then run "
+            "`./cave apply` again."
+        )
+        ctx.warn("Nothing was changed.")
+        return 1
     # Each file is read once: the bytes that are validated are the bytes that are stored. Only a
     # regular file reached without following a link is read (`nofollow`); anything else is an
     # OSError, which `run` reports.

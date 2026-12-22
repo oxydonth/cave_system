@@ -112,7 +112,21 @@ cave_update:
 
 # The heating dashboard, in YAML mode, generated from the applied heating.yaml by `./cave apply`
 # (concept sections 4.5 and 6). `./cave init` writes a placeholder until then.
+# The system's own two cards (work package 70, concept sections 4.2 and 6): their files are the
+# release's homeassistant/www, mounted read-only at /config/www/cave (compose.yaml), and this list
+# is all there is to register. It is part of this file, not one that is generated, so that it is
+# there before Home Assistant reads it, also at the first start of a release that `cave update` of
+# an older one switches to, and goes back with the release on a rollback. Home Assistant reads it
+# at start. The part after `v=` is the first 12 hex digits of the file's SHA-256, so that a changed
+# card is fetched anew; tests/tools/test_cards.py holds the two together. With `resource_mode:
+# yaml` the resources added in the UI are not used any more.
 lovelace:
+  resource_mode: yaml
+  resources:
+    - url: /local/cave/cave-wall-card.js?v=ac18e1840678
+      type: module
+    - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
+      type: module
   dashboards:
     cave-heating:
       mode: yaml
@@ -120,6 +134,14 @@ lovelace:
       icon: mdi:radiator
       show_in_sidebar: true
       filename: dashboards/heating.yaml
+    # The wall tablet's screen, generated beside the heating dashboard. Not in the sidebar: the
+    # tablet opens it by its address, /cave-wall.
+    cave-wall:
+      mode: yaml
+      title: Wall
+      icon: mdi:tablet-dashboard
+      show_in_sidebar: false
+      filename: dashboards/wall.yaml
 
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
