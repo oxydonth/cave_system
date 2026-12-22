@@ -189,6 +189,22 @@ async def test_the_mailbox_unreachable_at_the_start(home: Home) -> None:
     assert (home.state, home.attributes["mailbox"]) == ("0", "unreachable")
 
 
+async def test_a_first_start_that_failed_is_still_a_first_start(
+    home: Home, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.server.folder = [
+        raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(40)
+    ]
+    home.server.down = True
+    await home.start()
+    home.server.down = False
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(home.hass)
+    await home.settle()
+    assert home.state == "30"
+    assert "older ones are not" in caplog.text
+
+
 async def test_the_sensor_unavailable_and_back(home: Home) -> None:
     await home.start()
     home.set_count("unavailable")
