@@ -291,8 +291,8 @@ then this page. The messages of the `cave` command are not here yet.
 | Not recorded: {why}. {message} | Nicht gespeichert: {why}. {message} |
 | {name}: {reason}. Confirm or correct it on the costs view. | {name}: {reason}. Bitte in der Kostenansicht bestätigen oder korrigieren. |
 | {name}: a reference date lies between this reading and the one before. Enter the reference-date value, the one the display shows after "M". | {name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Bitte den Stichtagswert eingeben (den das Display nach „M“ zeigt). |
-| {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Bitte im Formular der Kostenansicht eingeben: [Eingeben]({path}). |
-| Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]({path}). {lines} | Bitte den aktuellen Wert jedes Heizkostenverteilers ablesen (der Wert ohne Buchstaben, zwei Sekunden sichtbar) und in der Kostenansicht eingeben: [Werte eingeben]({path}). {lines} |
+| {name}: the reading after the reference date ({days}) needs the reference-date value, the one the display shows after "M". Enter it with the form on the costs view: [Enter it]\({path}). | {name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das Display nach „M“ zeigt). Bitte im Formular der Kostenansicht eingeben: [Eingeben]\({path}). |
+| Note the current value of each allocator (the value without a letter, shown for two seconds) and enter it on the costs view: [Enter the readings]\({path}). {lines} | Bitte den aktuellen Wert jedes Heizkostenverteilers ablesen (der Wert ohne Buchstaben, zwei Sekunden sichtbar) und in der Kostenansicht eingeben: [Werte eingeben]\({path}). {lines} |
 | - {name} | - {name} |
 | - {name} (last read on {day}) | - {name} (zuletzt am {day}) |
 | "{reply}" is not a number | „{reply}“ ist keine Zahl |

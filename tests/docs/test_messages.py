@@ -64,7 +64,8 @@ def package_table() -> Mapping[str, Mapping[str, str]]:
 
 
 def cell(text: str) -> str:
-    return " ".join(text.split()).replace("|", "\\|")
+    # "](" escaped, or a text with a link in it would be a link of the page.
+    return " ".join(text.split()).replace("|", "\\|").replace("](", "]\\(")
 
 
 def section(title: str, table: Mapping[str, Mapping[str, str]]) -> str:

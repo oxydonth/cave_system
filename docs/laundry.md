@@ -119,9 +119,15 @@ every notification does. To tell more than one phone, list their notify actions 
 the machines:
 
 ```yaml
+version: 1
 recipients:
   - notify.mobile_app_first_phone
   - notify.mobile_app_second_phone
+machines:
+  - id: dryer
+    name: Trockner
+    power: sensor.trockner_power
+    max_power: 3680
 ```
 
 Each phone gets each message once, with its "Emptied" button; pressing it on one phone empties the

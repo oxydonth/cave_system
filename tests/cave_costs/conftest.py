@@ -38,7 +38,8 @@ def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[N
     original = CostsRuntime._say
 
     def say(runtime: CostsRuntime, sentence: str) -> str:
-        if not isinstance(sentence, Said):
+        # "clear_notification" is the phone app's command, not a text anyone reads.
+        if not isinstance(sentence, Said) and sentence != "clear_notification":
             found.append(sentence)
         return original(runtime, sentence)
 
