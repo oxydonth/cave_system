@@ -28,7 +28,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .. import nofollow
+from .. import integrations, nofollow
 from ..context import Context
 from ..errors import CaveError
 from ..health import check_health
@@ -156,15 +156,11 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _button_lines(ctx)
 
     _line(ctx, "heating.yaml", _heating(ctx))
-    lamps = _lamps(ctx)
-    if lamps is not None:
-        _line(ctx, "lamps.yaml", lamps)
-    laundry = _laundry(ctx)
-    if laundry is not None:
-        _line(ctx, "laundry.yaml", laundry)
-    plan = _plan(ctx)
-    if plan is not None:
-        _line(ctx, "plan.yaml", plan)
+    for row in integrations.ROWS:
+        if row.stay is not None:
+            line = _optional(ctx, row.edited(ctx.paths), row.applied(ctx.paths), row.stay)
+            if line is not None:
+                _line(ctx, row.name, line)
     _line(ctx, "Last backup", _last_backup(ctx))
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
@@ -258,22 +254,6 @@ def _heating(ctx: Context) -> str:
     if edited_bytes == applied_bytes:
         return "applied, no changes since"
     return "CHANGED since the last `./cave apply`; the changes are not in effect until it runs"
-
-
-def _lamps(ctx: Context) -> str | None:
-    """The lamps' file (concept section 18.4) as ``_heating`` says the heating's; ``None`` in a
-    home that has neither the file nor its applied copy, whose status has no line for it."""
-    return _optional(ctx, ctx.paths.lamps, ctx.paths.lamps_applied, "the lamps stay")
-
-
-def _laundry(ctx: Context) -> str | None:
-    """The laundry's file (concept section 17.4), as ``_lamps`` says the lamps'."""
-    return _optional(ctx, ctx.paths.laundry, ctx.paths.laundry_applied, "the machines stay")
-
-
-def _plan(ctx: Context) -> str | None:
-    """The floor plan (concept section 4.5), as ``_lamps`` says the lamps'."""
-    return _optional(ctx, ctx.paths.plan, ctx.paths.plan_applied, "the plan's rooms stay")
 
 
 def _optional(ctx: Context, edited: Path, applied: Path, stay: str) -> str | None:

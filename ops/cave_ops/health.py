@@ -11,9 +11,9 @@ applied ``cave/.applied/costs.yaml`` exists), the same for ``cave_costs``, while
 configured (the applied ``cave/.applied/garage.yaml`` exists), for ``cave_garage``, while
 cooling is configured (the applied ``cave/.applied/cooling.yaml`` exists), for ``cave_cooling``,
 and while laundry is configured (the applied ``cave/.applied/laundry.yaml`` exists), for
-``cave_laundry``.
+``cave_laundry``: every row of ``integrations.ROWS`` with a component, in order.
 Of those integrations whose entries are loaded, none may have refused its applied copy: none may
-have one of the repair issues in ``REFUSALS`` (``POST /api/template`` with
+have one of the repair issues in ``refusals()`` (``POST /api/template`` with
 ``ha.REPAIR_ISSUES_TEMPLATE``, ``HAClient.repair_issues``), and ``cave_heating`` may not miss its
 applied copy: it may not have the repair issue in ``MISSING``.
 
@@ -44,26 +44,18 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from . import integrations
 from .errors import CaveError
 
 if TYPE_CHECKING:
     from .context import Context
 
 HEATING_COMPONENT = "cave_heating"
-COSTS_COMPONENT = "cave_costs"
-GARAGE_COMPONENT = "cave_garage"
-COOLING_COMPONENT = "cave_cooling"
-LAUNDRY_COMPONENT = "cave_laundry"
 ENTRY_LOADED = "loaded"  # the one state of a config entry whose set-up succeeded
-# The repair issues by which each integration says that it refused its applied copy (concept
-# section 4.5, "Healthy"), and the applied copy's name in ``cave/.applied/``.
-REFUSALS: dict[str, tuple[str, ...]] = {
-    HEATING_COMPONENT: ("applied_file_invalid", "reload_invalid"),
-    COSTS_COMPONENT: ("applied_file_invalid",),
-    GARAGE_COMPONENT: ("applied_file_invalid",),
-    COOLING_COMPONENT: ("applied_file_invalid",),
-    LAUNDRY_COMPONENT: ("applied_file_invalid",),
-}
+# The repair issues by which ``cave_heating`` says that it refused its applied copy (concept
+# section 4.5, "Healthy"); those of the optional integrations are in their rows of
+# ``integrations.ROWS``, which ``refusals`` adds.
+HEATING_REFUSALS = ("applied_file_invalid", "reload_invalid")
 # The repair issue by which ``cave_heating`` says that its applied copy does not exist, which is
 # not healthy as well (the owner's decision of 14 December 2026), and what that means for the home,
 # which the message says. The optional integrations raise none: they are asked about only while
@@ -71,13 +63,24 @@ REFUSALS: dict[str, tuple[str, ...]] = {
 MISSING: dict[str, tuple[str, str]] = {
     HEATING_COMPONENT: ("applied_file_missing", "the heating runs no room"),
 }
-APPLIED_NAMES = {
-    HEATING_COMPONENT: "heating.yaml",
-    COSTS_COMPONENT: "costs.yaml",
-    GARAGE_COMPONENT: "garage.yaml",
-    COOLING_COMPONENT: "cooling.yaml",
-    LAUNDRY_COMPONENT: "laundry.yaml",
-}
+
+
+def refusals() -> dict[str, tuple[str, ...]]:
+    """The repair issues by which each integration says that it refused its applied copy."""
+    return {
+        HEATING_COMPONENT: HEATING_REFUSALS,
+        **{row.component: row.refusals for row in integrations.components() if row.component},
+    }
+
+
+def applied_names() -> dict[str, str]:
+    """The name of each integration's applied copy in ``cave/.applied/``."""
+    return {
+        HEATING_COMPONENT: "heating.yaml",
+        **{row.component: row.name for row in integrations.components() if row.component},
+    }
+
+
 DOCKER_TIMEOUT = 60.0  # seconds for each Docker question; a hung daemon is "not healthy"
 
 
@@ -182,14 +185,11 @@ def _check_api(ctx: Context) -> list[str]:
     if problems:
         return problems  # its integrations' entries say nothing more while it starts or recovers
     domains = [HEATING_COMPONENT]
-    if ctx.paths.costs_applied.is_file():
-        domains.append(COSTS_COMPONENT)
-    if ctx.paths.garage_applied.is_file():
-        domains.append(GARAGE_COMPONENT)
-    if ctx.paths.cooling_applied.is_file():
-        domains.append(COOLING_COMPONENT)
-    if ctx.paths.laundry_applied.is_file():
-        domains.append(LAUNDRY_COMPONENT)
+    domains.extend(
+        row.component
+        for row in integrations.components()
+        if row.component and row.applied(ctx.paths).is_file()
+    )
     loaded = []
     for domain in domains:
         try:
@@ -224,15 +224,16 @@ def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[str]
     """One problem for each of ``domains`` that misses or refused its applied copy, by the repair
     ``issues`` (``(domain, issue_id)`` pairs) Home Assistant has open."""
     problems = []
+    refused, names = refusals(), applied_names()
     for domain in domains:
-        name = f"cave/.applied/{APPLIED_NAMES[domain]}"
+        name = f"cave/.applied/{names[domain]}"
         missing = MISSING.get(domain)
         if missing is not None and (domain, missing[0]) in issues:
             problems.append(
                 f"{domain} has no applied file {name}, so {missing[1]}: run "
                 "`sudo -u cave ./cave apply`, or restore the file from a backup"
             )
-        elif any((domain, issue_id) in issues for issue_id in REFUSALS[domain]):
+        elif any((domain, issue_id) in issues for issue_id in refused[domain]):
             problems.append(
                 f"{domain} refused its applied file {name}: "
                 "Home Assistant's repair notice of it says why"

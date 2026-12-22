@@ -37,10 +37,11 @@ import os
 import stat
 import tarfile
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, plan, radio
+from .. import alert, integrations, logins, nofollow, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
 from ..errors import CaveError
@@ -775,7 +776,7 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
     journal; a validator that could not run at all (Docker, a release without it) is said, and
     counts as no rejection: the start, and "healthy", tell the rest. A state without the applied
     heating copy is checked for nothing: "healthy" names that itself."""
-    from .update import EDITED_FILES, could_not_run
+    from .update import could_not_run
 
     paths = ctx.paths
     if not paths.heating_applied.is_file():
@@ -783,18 +784,9 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
     checks: list[tuple[str, str, Any]] = [
         ("heating.yaml", "validator", lambda: validation_result(ctx, paths.heating_applied))
     ]
-    if paths.costs_applied.is_file():
-        checks.append(("costs.yaml", "costs validator", lambda: costs.validation_result(ctx)))
-    if paths.garage_applied.is_file():
-        checks.append(("garage.yaml", "garage validator", lambda: garage.validation_result(ctx)))
-    if paths.cooling_applied.is_file():
-        checks.append(("cooling.yaml", "cooling validator", lambda: cooling.validation_result(ctx)))
-    if paths.lamps_applied.is_file():
-        checks.append(("lamps.yaml", "lamps validator", lambda: lamps.validation_result(ctx)))
-    if paths.laundry_applied.is_file():
-        checks.append(("laundry.yaml", "laundry validator", lambda: laundry.validation_result(ctx)))
-    if paths.plan_applied.is_file():
-        checks.append(("plan.yaml", "plan validator", lambda: plan.validation_result(ctx)))
+    for row in integrations.ROWS:
+        if row.applied(paths).is_file():
+            checks.append((row.name, row.validator, partial(row.validation_result, ctx)))
     ctx.say("Checking the applied copies with this release's validators ...")
     rejected: list[tuple[str, str]] = []
     unchecked: list[str] = []
@@ -809,7 +801,7 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
         ctx.warn(f"The applied {name} from the archive is not accepted by this release:")
         for line in messages:
             ctx.warn(f"  {line}")
-        rejected.append((name, EDITED_FILES[what]))
+        rejected.append((name, integrations.edited_file(what) or what))
     text = ""
     if rejected:
         names = ", ".join(f"the applied {name}" for name, _ in rejected)

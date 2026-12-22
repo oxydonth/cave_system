@@ -22,19 +22,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import nofollow
+from . import integrations, nofollow
 from .container import DEFAULT_TIMEOUT, run_in_homeassistant
 from .paths import (
     APPLIED_IN_CONTAINER,
     AUTOMATIONS_IN_CONTAINER,
-    COOLING_APPLIED_IN_CONTAINER,
-    COSTS_APPLIED_IN_CONTAINER,
     DASHBOARD_IN_CONTAINER,
-    GARAGE_APPLIED_IN_CONTAINER,
     GENERATOR,
-    LAMPS_APPLIED_IN_CONTAINER,
-    LAUNDRY_APPLIED_IN_CONTAINER,
-    PLAN_APPLIED_IN_CONTAINER,
     Paths,
 )
 from .runner import Result
@@ -60,18 +54,9 @@ class Regenerated:
 def generator_arguments(paths: Paths) -> list[str]:
     """The generator and its files, as the container sees them, for the applied copies there are."""
     arguments = [GENERATOR, APPLIED_IN_CONTAINER, DASHBOARD_IN_CONTAINER]
-    if paths.costs_applied.is_file():
-        arguments += ["--costs", COSTS_APPLIED_IN_CONTAINER]
-    if paths.garage_applied.is_file():
-        arguments += ["--garage", GARAGE_APPLIED_IN_CONTAINER]
-    if paths.cooling_applied.is_file():
-        arguments += ["--cooling", COOLING_APPLIED_IN_CONTAINER]
-    if paths.lamps_applied.is_file():
-        arguments += ["--lamps", LAMPS_APPLIED_IN_CONTAINER]
-    if paths.laundry_applied.is_file():
-        arguments += ["--laundry", LAUNDRY_APPLIED_IN_CONTAINER]
-    if paths.plan_applied.is_file():
-        arguments += ["--plan", PLAN_APPLIED_IN_CONTAINER]
+    for row in integrations.ROWS:
+        if row.generator_flag is not None and row.applied(paths).is_file():
+            arguments += [row.generator_flag, row.applied_in_container]
     # Always: without lamps the generator removes what it made for them, and makes no directory.
     return [*arguments, "--automations", AUTOMATIONS_IN_CONTAINER]
 

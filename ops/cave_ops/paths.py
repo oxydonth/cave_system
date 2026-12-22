@@ -22,11 +22,7 @@ CONTAINER_TOOLS = "/cave/tools"
 GENERATOR = f"{CONTAINER_TOOLS}/render_dashboard.py"
 APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/heating.yaml"
 COSTS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/costs.yaml"
-GARAGE_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/garage.yaml"
-COOLING_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/cooling.yaml"
-LAMPS_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/lamps.yaml"
-LAUNDRY_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/laundry.yaml"
-PLAN_APPLIED_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.applied/plan.yaml"
+# The other applied copies are `Integration.applied_in_container` (`integrations.py`).
 DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
 # The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
