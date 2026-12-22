@@ -32,17 +32,21 @@ boot_id() {
 }
 
 # start_update_and_cut_power_when POINT: the nightly update starts; the power goes the moment the
-# machine reports POINT (when.sh). With "starting", first the update is frozen where it is
-# (SIGSTOP to its unit), so that it cannot finish before the cut however long what follows takes;
+# machine reports POINT (when.sh). With "starting" (Home Assistant runs in a new container),
+# first the update is frozen where it is (SIGSTOP to its unit), so that it cannot finish before the cut however long what follows takes;
 # then a marker is written into the state and flushed to the disk (the way back has to take it
 # away again), and the update's journal so far is kept.
 start_update_and_cut_power_when() {
+  local old=""
+  if [ "$1" = starting ]; then
+    old=$(vm "sudo docker inspect --format '{{.Id}}' cave-homeassistant-1") && [ -n "${old}" ] || return 1
+  fi
   vm 'sudo systemctl start --no-block cave-update.service' || return 1
   if [ "$1" = starting ]; then
     # While the update is busy with its checks: who holds the lock, as cave status says it.
     sleep 5
     cave status > "${REHEARSAL_DIR}/status-during-update.txt" 2>&1
-    vm "sudo bash when.sh starting ${DATA} > /dev/null &&
+    vm "sudo bash when.sh starting ${DATA} ${old} > /dev/null &&
         sudo systemctl kill --signal=STOP cave-update.service &&
         sudo grep -q '\"phase\": \"switching\"' ${DATA}/.cave/ops/update.json &&
         sudo touch ${MARKER} && sync && echo now" |

@@ -318,8 +318,8 @@ unit_outcome() {
   vm "echo \$(systemctl show -p Result --value $1) \$(systemctl show -p ExecMainStatus --value $1)"
 }
 
-# run_the_watch: start the watch as its timer does, and print what the journal holds of it since
-# then, however many lines that is (systemd adds lines of its own after the watch's). A run that
+# run_the_watch: start the watch as its timer does, and print what that run of it wrote to the
+# journal (selected by the unit's InvocationID), however many lines that is. A run that
 # found the lock held (the release check takes it every 15 minutes) is skipped and has nothing to
 # say, so the watch is started again, for at most WATCH_DEADLINE seconds: more than the release
 # check's unit may run (TimeoutStartSec=2min).
@@ -327,8 +327,9 @@ run_the_watch() {
   local started=${SECONDS} out status
   while true; do
     # shellcheck disable=SC2016 # the command expands in the machine
-    out=$(vm 'since=$(date +%s); sudo systemctl start cave-watch.service; status=$?
-      sudo journalctl -u cave-watch.service --since @$since --no-pager -o cat; exit $status')
+    out=$(vm 'sudo systemctl start cave-watch.service; status=$?
+      run=$(systemctl show -p InvocationID --value cave-watch.service)
+      sudo journalctl _SYSTEMD_INVOCATION_ID=$run --no-pager -o cat; exit $status')
     status=$?
     printf '%s\n' "${out}"
     grep -q ' is at work: nothing to say until it has finished\.$' <<< "${out}" || return "${status}"
@@ -336,7 +337,6 @@ run_the_watch() {
       echo "--- every run was skipped for $(duration $((SECONDS - started)))"
       return 1
     fi
-    # Also more than a second, so that the next look at the journal does not find this run again.
     sleep 5
   done
 }

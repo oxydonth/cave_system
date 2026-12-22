@@ -350,22 +350,22 @@ def test_the_guard_stops_the_rehearsal_when_a_nightly_timer_has_no_next_run(tmp_
     assert output == "cave-backup.timer has no next run\n"
 
 
-# Stand-ins for the machine: `vm` runs the command here, with a journal of "time line" lines and a
-# unit whose n-th start writes the file run-n into it, followed by systemd's own lines.
+# Stand-ins for the machine: `vm` runs the command here, with a journal of "invocation line" lines
+# and a unit whose n-th start is invocation n and writes the file run-n.
 MACHINE = r"""
 vm() { bash -c "$STUBS
 $1"; }
 export STUBS='
 sudo() { "$@"; }
 systemctl() {
-  n=$(($(cat n 2>/dev/null || echo 0) + 1)); echo $n > n
-  now=$(command date +%s)
-  { cat run-$n 2>/dev/null; echo Deactivated; echo Finished; echo Consumed; echo more; } |
-    while read -r line; do echo "$now $line"; done >> journal
+  n=$(cat n 2>/dev/null || echo 0)
+  if [ "$1" = show ]; then echo "$n"; return; fi
+  n=$((n + 1)); echo $n > n
+  while read -r line; do echo "$n $line"; done < run-$n >> journal
 }
 journalctl() {
-  while [ "$1" != --since ]; do shift; done
-  while read -r at line; do [ "$at" -ge "${2#@}" ] && echo "$line"; done < journal
+  case "$1" in _SYSTEMD_INVOCATION_ID=*) ;; *) echo "no invocation asked for" >&2; return 2 ;; esac
+  while read -r run line; do if [ "$run" = "${1#*=}" ]; then echo "$line"; fi; done < journal
 }'
 sleep() { command sleep 1.1; }
 """
@@ -374,7 +374,7 @@ SKIPPED = "release check (pid 7, since now) is at work: nothing to say until it 
 
 
 def watch(tmp_path: Path, deadline: int, *runs: str) -> subprocess.CompletedProcess[str]:
-    (tmp_path / "journal").write_text("1 The stack is healthy.\n")
+    (tmp_path / "journal").write_text("0 The stack is healthy.\n")
     for number, text in enumerate(runs, 1):
         (tmp_path / f"run-{number}").write_text(text + "\n")
     return subprocess.run(
@@ -386,8 +386,8 @@ def watch(tmp_path: Path, deadline: int, *runs: str) -> subprocess.CompletedProc
     )
 
 
-def test_the_watch_s_line_is_found_however_many_lines_systemd_adds(tmp_path):
-    done = watch(tmp_path, 30, "The stack is healthy.")
+def test_the_watch_s_line_is_found_however_many_lines_follow_it(tmp_path):
+    done = watch(tmp_path, 30, "The stack is healthy." + "\nmore" * 20)
 
     assert done.returncode == 0
     assert done.stdout.splitlines()[0] == "The stack is healthy."
