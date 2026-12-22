@@ -618,6 +618,8 @@ def test_a_machine_switched_off_is_idle_after_two_refreshes_and_reminds_no_more(
     ended = _finished(rig)
     rig.power(ended + 5 * MIN, 0.0)
     rig.at(ended + 5 * MIN + TWICE - 1)
+    # Woken before that (another machine's timer, for one): one refresh is not enough.
+    assert rig.logic.tick(ended + 5 * MIN + TWICE - 1) == []
     assert rig.state == "done"
     assert rig.dismissed() == []
     rig.at(ended + 5 * MIN + TWICE)
@@ -723,6 +725,18 @@ def test_a_new_run_starts_over() -> None:
     rig.at(ended + 3 * 3600)
     assert rig.state == "done"
     assert len(rig.notifications()) == 2
+
+
+def test_the_run_after_a_machine_was_switched_off_starts_over() -> None:
+    rig = _off()
+    ended = _finished(rig)
+    rig.power(ended + MIN, 0.0)
+    rig.at(ended + 10 * MIN)
+    assert rig.state == "idle"
+    rig.power(ended + 20 * MIN, 200.0)
+    rig.power(ended + 50 * MIN, 0.0)  # switches itself off at its end
+    rig.at(ended + 3 * 3600)
+    assert rig.state == "done"
 
 
 def _restarted(rig: Rig, at: float, data: dict[str, object] | None = None) -> Rig:
