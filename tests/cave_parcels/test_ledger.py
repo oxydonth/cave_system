@@ -13,6 +13,7 @@ from custom_components.cave_parcels.ledger import (
     Record,
     apply,
     lines,
+    make_room,
     pairs,
     sweep,
     waiting,
@@ -60,6 +61,7 @@ class Book:
     def add(self, *reports: Report) -> None:
         for one in reports:
             apply(self.records, one)
+            make_room(self.records, one.sent.astimezone(ZONE).date(), 3, ZONE)
 
     def shown(self, today: int = 0, forget: int = 3) -> list[Line]:
         sweep(self.records, on(today), forget, ZONE)
@@ -390,16 +392,45 @@ def test_a_pair_dropped_as_overdue_does_not_come_back_as_amazon() -> None:
     assert book.shown(4) == []
 
 
-def test_a_full_list_takes_no_new_parcel_and_keeps_the_known_ones() -> None:
+def fill(book: Book, count: int, **more: object) -> None:
+    for index in range(count):
+        book.add(report(number=f"f{index}", **more))  # type: ignore[arg-type]
+
+
+def listed(book: Book) -> set[str]:
+    return {number for (_, number), record in book.records.items() if record.left is None}
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({"status": "delivered"}, {"day": -1}),
+        ({"day": -1}, {"day": 9}),
+        ({"day": 9}, {"day": 8}),
+        ({"day": 8}, {}),
+        ({}, {"day": 1}),
+        ({"sent": at(0, 1), "day": 0}, {"sent": at(0, 2), "day": 0}),
+    ],
+    ids=["delivered", "overdue", "farthest", "far before undated", "undated", "oldest"],
+)
+def test_who_gives_way_first(first: dict[str, Any], second: dict[str, Any]) -> None:
+    for order in ((first, "first", second, "second"), (second, "second", first, "first")):
+        book = Book()
+        fill(book, MAX_LISTED - 1, sent=at(0, 8), day=0)
+        book.add(report(number=order[1], **order[0]))  # type: ignore[arg-type]
+        book.add(report(number=order[3], **order[2]))  # type: ignore[arg-type]
+        assert "second" in listed(book)
+        assert "first" not in listed(book)
+        assert len(listed(book)) == MAX_LISTED
+
+
+def test_one_that_gave_way_comes_back_with_its_next_message() -> None:
     book = Book()
-    assert apply(book.records, report(number="known"))
-    for index in range(MAX_LISTED - 1):
-        assert apply(book.records, report(number=f"f{index}", sent=at(0, 10)))
-    assert not apply(book.records, report(number="one too many", sent=at(0, 11)))
-    assert len(book.shown()) == MAX_LISTED
-    assert ("dhl", "known") in book.records
-    assert apply(book.records, report(number="known", sent=at(0, 12), status="delivered"))
-    assert book.records["dhl", "known"].status == "delivered"
+    fill(book, MAX_LISTED, day=0)
+    book.add(report(number="late", day=9))
+    assert ("dhl", "late") not in book.records
+    book.add(report(number="late", sent=at(9), status="out_for_delivery", day=9))
+    assert "late" in listed(book)
 
 
 def test_the_kept_ones_are_capped_and_the_youngest_go_first() -> None:
@@ -413,3 +444,17 @@ def test_the_kept_ones_are_capped_and_the_youngest_go_first() -> None:
     kept = [record for record in book.records.values() if record.left is not None]
     assert len(kept) == MAX_KEPT
     assert ("dhl", "known") in book.records
+
+
+def test_a_record_keeps_what_decides_later() -> None:
+    book = Book()
+    book.add(report(day=1, ahead=True), report(sent=at(0, 10), status="not_delivered"))
+    book.add(report(sent=at(0, 11), day=1, ahead=True))
+    (record,) = book.records.values()
+    assert (record.ahead, record.listed, record.dated, record.cleared) == (
+        True,
+        True,
+        at(0, 11),
+        at(0, 10),
+    )
+    assert Record.from_dict(record.to_dict()) == record

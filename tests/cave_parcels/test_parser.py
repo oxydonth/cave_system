@@ -308,3 +308,15 @@ def test_workdays_the_wrong_way_round_give_no_day() -> None:
     report = parse(wrong.sender, wrong.subject, wrong.text, wrong.sent, m.ZONE)
     assert report
     assert (report.day, report.day_latest) == (None, None)
+
+
+@pytest.mark.parametrize(("ahead", "taken"), [(21, True), (22, False)])
+def test_a_day_further_than_three_weeks_ahead_is_not_taken(ahead: int, taken: bool) -> None:
+    day = TODAY + timedelta(days=ahead)
+    weekday = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][
+        day.weekday()
+    ]
+    mail = m.DHL_ANNOUNCED.changed("Dienstag, den 14.04.", f"{weekday}, den {day:%d.%m.}")
+    report = parse(mail.sender, mail.subject, mail.text, mail.sent, m.ZONE)
+    assert report
+    assert report.day == (day if taken else None)

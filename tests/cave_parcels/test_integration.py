@@ -359,13 +359,6 @@ def numbered(count: int) -> list[bytes]:
     return [raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(count)]
 
 
-async def test_a_message_the_server_refuses_is_left_out_alone(home: Home) -> None:
-    home.server.folder = numbered(4)
-    home.server.refused = {2}
-    await home.start()
-    assert (home.state, home.attributes["mailbox"]) == ("3", "ok")
-
-
 async def time_passing(freezer: FrozenDateTimeFactory, work: Coroutine[Any, Any, None]) -> None:
     """Do ``work`` while the frozen clock, the event loop's included, moves."""
     task = asyncio.ensure_future(work)

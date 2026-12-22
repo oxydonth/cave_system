@@ -61,7 +61,7 @@ FORBIDDEN_CODE = (
     r"\bsubscribe",
     r"\bcallApi\b",
     r"\bfetchWithAuth\b",
-    r"(?<![\w$])open\(",
+    r"(?<![\w$])open\b",
     r"\b(Audio|RTCPeerConnection|cookieStore|srcset)\b",
     r"\bauth\b",
     # Ways to another object, or to a member by a name that is not written out.
@@ -142,7 +142,8 @@ FORBIDDEN_TEXT = (
     r"url\((?!#)",
     r"<\s*(script|iframe|img|a|link|object|embed|form|meta|base)\b",
     r"[\s/]on[a-z]+\s*=",
-    r"<\s*(video|audio|source)\b[^>]*\ssrc\s*=",
+    r"<\s*(video|audio|source|image)\b",
+    r"\btype\s*=\s*[\"']?image\b",
     r"\bsrcset\b",
 )
 # Each card's services, all through its one `_call`.

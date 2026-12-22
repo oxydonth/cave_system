@@ -43,7 +43,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .ledger import Key, Line, Record, apply, lines, sweep
+from .ledger import Key, Line, Record, apply, lines, make_room, sweep
 from .reader import HASHES_KEPT, Stuck, Unreachable, read_new
 from .schema import ConfigError, ParcelsConfig, load_file
 from .stored import async_load, read_part
@@ -61,8 +61,10 @@ EVERY: Final = timedelta(hours=1)
 RETRY: Final = 300.0
 # How long one action of the IMAP integration may take before the mailbox does not answer.
 CALL_TIMEOUT: Final = 120.0
-# How many steps one message may fail, while others are answered, before it is left out.
+# How many steps one message may fail, while others are answered, before it is left out, and
+# for how long it then is.
 STRIKES: Final = 3
+SKIP_FOR: Final = timedelta(days=1)
 
 MAILBOX_OK: Final = "ok"
 MAILBOX_UNREACHABLE: Final = "unreachable"
@@ -160,7 +162,7 @@ class ParcelsRuntime:
         self._count: int | None = None if read_again else part("count", _count, None)
         # Failed tries of a message by its number, and the messages left out after them.
         self._strikes: dict[int, int] = {}
-        self._skip: set[int] = set()
+        self._skip: dict[int, datetime] = {}
         self.unreachable_since: datetime | None = part("mailbox_since", _moment, None)
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -305,9 +307,9 @@ class ParcelsRuntime:
                     IMAP_DOMAIN, service, data, blocking=True, return_response=True
                 )
         except ServiceValidationError as err:
-            # The server answered and refused this message alone.
-            if err.translation_key in ("invalid_part_index", "fetch_failed"):
-                raise ValueError("the message cannot be fetched") from None
+            # A refusal of a message (``fetch_failed``) may pass, so it counts like no answer.
+            if err.translation_key == "invalid_part_index":
+                raise ValueError("the message has no such part") from None
             raise Unreachable from err
         except TimeoutError as err:
             raise Unreachable from err
@@ -333,6 +335,9 @@ class ParcelsRuntime:
         if self._count is not None and count < self._count:  # the numbers moved
             self._strikes.clear()
             self._skip.clear()
+        for number, since in list(self._skip.items()):
+            if dt_util.utcnow() - since >= SKIP_FOR:
+                del self._skip[number]
         try:
             read = await read_new(
                 count,
@@ -343,14 +348,16 @@ class ParcelsRuntime:
                 now=dt_util.utcnow(),
                 zone=self._zone(),
                 previous=self._count,
-                skip=self._skip,
+                skip=self._skip.keys(),
+                doubted=self._strikes.keys(),
             )
         except Unreachable as err:
             if isinstance(err, Stuck):
                 tries = self._strikes[err.number] = self._strikes.get(err.number, 0) + 1
                 if tries >= STRIKES:
                     _LOGGER.warning("A message cannot be fetched and is left out")
-                    self._skip.add(err.number)
+                    self._skip[err.number] = dt_util.utcnow()
+                    del self._strikes[err.number]
             _LOGGER.debug("The mailbox does not answer (%s)", type(err.__cause__).__name__)
             self._unreachable()
             self._unsub_retry = async_call_later(self.hass, RETRY, self._on_time)
@@ -359,9 +366,14 @@ class ParcelsRuntime:
             _LOGGER.warning("The mailbox holds more new messages than are read; older ones are not")
         # Nothing of a step is kept before all of it succeeded.
         records = dict(self.records)
-        taken = [apply(records, report) for report in read.reports]
-        if not all(taken):
-            _LOGGER.warning("The list of parcels is full; further parcels are left out")
+        full = False
+        today = self._today().date()
+        for report in read.reports:
+            apply(records, report)
+            if not make_room(records, today, self.config.forget_after, self._zone()):
+                full = True
+        if full:
+            _LOGGER.warning("The list of parcels is full; some are left out")
         sweep(records, self._today().date(), self.config.forget_after, self._zone())
         self.records = records
         self._hashes = [*self._hashes, *read.hashes][-HASHES_KEPT:]

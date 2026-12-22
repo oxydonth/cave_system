@@ -30,9 +30,9 @@ from .parser import (
 WITHOUT_DAY: Final = timedelta(days=10)
 # A parcel that left is kept, not shown, this long (P8).
 KEPT: Final = timedelta(days=30)
-# The most records in the list, and the most kept after they left it (P8). A full list takes no
-# further number, so that a flood of messages pushes out no parcel that is already known.
-MAX_LISTED: Final = 40
+# The most records in the list, and the most kept after they left it (P8). Over the first limit
+# records give way in the order of ``_gives_way``.
+MAX_LISTED: Final = 100
 MAX_KEPT: Final = 200
 # An Amazon record and a carrier's one are a pair only when first reported this close (P7).
 PAIR_WITHIN: Final = timedelta(days=3)
@@ -58,6 +58,7 @@ class Record:
     dated: datetime | None = None  # the message that gave the days
     cleared: datetime | None = None  # the last message that made the days before it wrong
     ahead: bool = False  # the last message was dated ahead: any that arrives later counts
+    listed: bool = False  # it was in the list at some time
 
     @property
     def key(self) -> Key:
@@ -83,6 +84,7 @@ class Record:
             "dated": None if self.dated is None else self.dated.isoformat(),
             "cleared": None if self.cleared is None else self.cleared.isoformat(),
             "ahead": self.ahead,
+            "listed": self.listed,
         }
 
     @classmethod
@@ -120,6 +122,7 @@ class Record:
             dated=None if data["dated"] is None else moment(data["dated"]),
             cleared=None if data["cleared"] is None else moment(data["cleared"]),
             ahead=bool(data["ahead"]),
+            listed=bool(data["listed"]),
         )
 
 
@@ -176,19 +179,16 @@ def _with_report(record: Record, report: Report) -> Record:
     return changed
 
 
-def apply(records: dict[Key, Record], report: Report) -> bool:
-    """Add what one message says. An older message than the record's last changes nothing.
-    ``False`` when the list is full and the message's number is a new one."""
+def apply(records: dict[Key, Record], report: Report) -> None:
+    """Add what one message says. An older message than the record's last changes nothing."""
     key = (report.carrier, report.number)
     record = records.get(key)
     if record is None:
-        if sum(one.left is None for one in records.values()) >= MAX_LISTED:
-            return False
         first = Record(report.carrier, report.number, report.status, report.sent, report.sent)
         records[key] = _with_report(first, report)
-        return True
+        return
     if report.sent < record.last and not record.ahead:
-        return True
+        return
     if record.left is None:
         records[key] = _with_report(record, report)
     elif record.status == DELIVERED and not record.ahead:
@@ -197,7 +197,51 @@ def apply(records: dict[Key, Record], report: Report) -> bool:
         records[key] = replace(record, status=DELIVERED, last=report.sent)
     else:
         records[key] = replace(_with_report(record, report), left=None)
-    return True
+
+
+def _leaves(record: Record, today: date, forget_after: int, zone: tzinfo) -> bool:
+    """Whether a listed record leaves the list today (P8)."""
+    reported = record.last.astimezone(zone).date()
+    last_day = record.last_day
+    if record.status == DELIVERED:
+        return today > reported
+    if last_day is not None and record.status != READY_FOR_PICKUP:
+        return today > last_day + timedelta(days=forget_after)
+    return today > reported + WITHOUT_DAY
+
+
+def _gives_way(record: Record, today: date) -> tuple[int, int, float]:
+    """How soon a record leaves a list that is too long: the greatest goes first. Delivered
+    ones, then overdue ones, then those expected after tomorrow (the farthest first), then those
+    without a day, and last those expected by tomorrow; among equals the oldest last message."""
+    age = -record.last.timestamp()
+    last_day = record.last_day
+    if record.status == DELIVERED:
+        return (4, 0, age)
+    if record.status in (ANNOUNCED, OUT_FOR_DELIVERY) and last_day and last_day < today:
+        return (3, -last_day.toordinal(), age)
+    if last_day is None:
+        return (1, 0, age)
+    far = last_day > today + timedelta(days=1)
+    return (2 if far else 0, last_day.toordinal(), age)
+
+
+def make_room(records: dict[Key, Record], today: date, forget_after: int, zone: tzinfo) -> bool:
+    """Keep the list within ``MAX_LISTED``, after each message. What leaves today anyway takes
+    no room. A record that gives way is dropped, so that its next message brings it back.
+    ``False`` when one had to."""
+    live = [
+        record
+        for record in records.values()
+        if record.left is None and not _leaves(record, today, forget_after, zone)
+    ]
+    for record in live:
+        records[record.key] = replace(record, listed=True)
+    live.sort(key=lambda record: _gives_way(record, today), reverse=True)
+    over = live[: max(0, len(live) - MAX_LISTED)]
+    for record in over:
+        del records[record.key]
+    return not over
 
 
 def sweep(records: dict[Key, Record], today: date, forget_after: int, zone: tzinfo) -> None:
@@ -207,15 +251,7 @@ def sweep(records: dict[Key, Record], today: date, forget_after: int, zone: tzin
             if today > record.left + KEPT:
                 del records[key]
             continue
-        reported = record.last.astimezone(zone).date()
-        last_day = record.last_day
-        if record.status == DELIVERED:
-            gone = today > reported
-        elif last_day is not None and record.status != READY_FOR_PICKUP:
-            gone = today > last_day + timedelta(days=forget_after)
-        else:
-            gone = today > reported + WITHOUT_DAY
-        if gone:
+        if _leaves(record, today, forget_after, zone):
             records[key] = replace(record, left=today)
     kept = sorted(
         (record for record in records.values() if record.left is not None),
@@ -298,9 +334,16 @@ def lines(records: Mapping[Key, Record], today: date) -> list[Line]:
     halves = {carrier: amazon for amazon, carrier in paired.items()}
     shown: list[Line] = []
     for key, record in records.items():
-        # Amazon's half is shown with its carrier's record only, also once that one left.
-        if key in paired or record.left is not None:
+        if record.left is not None:
             continue
+        if key in paired:  # Amazon's half, shown with its carrier's record
+            carrier = records[paired[key]]
+            # Also once that one left, unless it was never shown, or Amazon says something
+            # newer about a parcel that was not delivered.
+            if carrier.left is None or (
+                carrier.listed and (carrier.status == DELIVERED or record.last <= carrier.last)
+            ):
+                continue
         half = halves.get(key)
         shown.append(_line(record, None if half is None else records[half], today))
     return sorted(shown, key=_order)

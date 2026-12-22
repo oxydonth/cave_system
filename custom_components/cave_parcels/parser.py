@@ -49,6 +49,8 @@ MAX_SOURCE: Final = 2 * 1024 * 1024
 MAX_SUBJECT: Final = 400
 # A day further from its message than this is not a delivery's day.
 MAX_DAYS_AWAY: Final = 60
+# And no delivery is announced further ahead than this: a later day is not taken.
+MAX_DAYS_AHEAD: Final = 21
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,7 +150,7 @@ def _day(sent: date, day: str, month: str, year: str | None, weekday: str | None
     if not found:
         return None
     nearest = min(found, key=lambda value: abs((value - sent).days))
-    if abs((nearest - sent).days) > MAX_DAYS_AWAY:
+    if not -MAX_DAYS_AWAY <= (nearest - sent).days <= MAX_DAYS_AHEAD:
         return None
     if weekday and nearest.weekday() != _WEEKDAYS[weekday.lower()]:
         return None

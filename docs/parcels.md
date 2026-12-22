@@ -105,7 +105,7 @@ After the first apply the integration reads at most the newest 30 messages of th
   are kept in Home Assistant's `.storage/cave_parcels` (and so in the backups).
 - An Amazon order sent in two parcels is one entry. When the carrier comes on another day than
   Amazon expected, one parcel can be two lines until the next message.
-- The list holds at most 40 parcels; a flood of forged messages can fill it until they expire.
+- The list holds at most 100 parcels. A flood of forged messages can push parcels out of it; each comes back with its carrier's next message. A day more than 21 days ahead is not shown.
 - Public holidays are not known: a "1-2 Werktage" date can be a day early.
 - A wording a carrier changes is left alone, so the parcel is missing or has no day. Report it with
   invented values only; a real message never goes into the repository.

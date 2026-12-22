@@ -33,6 +33,8 @@ FIRST_LIMIT: Final = 30
 LATER_LIMIT: Final = 200
 KNOWN_IN_A_ROW: Final = 3
 HASHES_KEPT: Final = 250
+# How many other messages are asked for before the mailbox counts as not answering.
+PROBES: Final = 3
 # A message dated further ahead than this is not read: it would hide every later one.
 AHEAD: Final = timedelta(days=2)
 
@@ -140,6 +142,15 @@ async def _answers(fetch: Fetch, number: int) -> bool:
     return True
 
 
+async def _another_answers(fetch: Fetch, count: int, suspects: AbstractSet[int]) -> bool:
+    """Whether one of up to three other messages is answered: the newest ones and the first."""
+    others = dict.fromkeys((count, count - 1, 1, count - 2, 2))
+    for other in [n for n in others if 0 < n <= count and n not in suspects][:PROBES]:
+        if await _answers(fetch, other):
+            return True
+    return False
+
+
 async def read_new(
     count: int,
     known: frozenset[str],
@@ -151,13 +162,15 @@ async def read_new(
     zone: tzinfo,
     previous: int | None = None,
     skip: AbstractSet[int] = frozenset(),
+    doubted: AbstractSet[int] = frozenset(),
 ) -> Read:
     """Read from message ``count``, the newest, back to the first three known in a row.
 
     ``previous`` is the folder's size at the last step that succeeded. Known messages end the
     step only once as many messages were passed as the folder grew since then, so that old
     messages sent again hide none that arrived before them; after a folder shrank, how much is
-    new is not known, and the step reads up to its limit. ``skip`` are messages left out.
+    new is not known, and the step reads up to its limit. ``skip`` are messages left out, and
+    ``doubted`` ones that did not answer before: they are no proof that the mailbox does not.
     """
     limit = FIRST_LIMIT if first_start else LATER_LIMIT
     least = 0 if previous is None else limit if count < previous else count - previous
@@ -187,8 +200,7 @@ async def read_new(
                 found.append((key, report))
             seen.add(key)
         except Unreachable as err:
-            other = next((n for n in range(1, count + 1) if n != number and n not in skip), None)
-            if other is not None and await _answers(fetch, other):
+            if await _another_answers(fetch, count, {number, *skip, *doubted}):
                 raise Stuck(number) from err
             raise
         except Exception as err:  # this message alone; its words are never logged (P4)
