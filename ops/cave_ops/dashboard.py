@@ -61,14 +61,18 @@ def generator_arguments(paths: Paths) -> list[str]:
     return [*arguments, "--automations", AUTOMATIONS_IN_CONTAINER]
 
 
-def _content(ctx: Context) -> tuple[bytes, int] | None:
-    """The dashboard file's bytes and mode: the generator writes it when either is not what it
-    makes. ``None`` when it cannot be read, is not there or is not a regular file (it is read
-    without following a link, ``nofollow``)."""
-    try:
-        return nofollow.read_bytes_and_mode(ctx.paths.dashboard, ctx.paths.data)
-    except OSError:
-        return None
+def _content(ctx: Context) -> tuple[tuple[bytes, int] | None, ...]:
+    """The bytes and mode of each file the generator writes into ``dashboards/`` (the heating's
+    and the wall's): it writes a file when either is not what it makes. ``None`` for one that
+    cannot be read, is not there or is not a regular file (read without following a link,
+    ``nofollow``)."""
+    found: list[tuple[bytes, int] | None] = []
+    for path in (ctx.paths.dashboard, ctx.paths.wall_dashboard):
+        try:
+            found.append(nofollow.read_bytes_and_mode(path, ctx.paths.data))
+        except OSError:
+            found.append(None)
+    return tuple(found)
 
 
 def regenerate(ctx: Context, *, timeout: float | None = DEFAULT_TIMEOUT) -> Regenerated:
