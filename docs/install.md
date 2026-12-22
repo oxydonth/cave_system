@@ -244,6 +244,9 @@ sensors](bluetooth-sensors.md#2-bluetooth-on-the-server), when you run the scrip
 `--bluetooth`. It installs the command `cave-bluetooth` on every server, which says what the
 machine has of Bluetooth.
 
+Nothing of [a backup outside the home](offsite.md) is set up either: that is the option `--offsite`,
+now or later.
+
 ```sh
 sudo /opt/cave/scripts/provision-host.sh
 systemctl list-timers 'cave-*'       # cave-backup, cave-power-guard, cave-release-check, cave-update and cave-watch
