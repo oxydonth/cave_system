@@ -1,7 +1,8 @@
 """The keys of ``cave offsite``: ``age`` identities in ``/etc/cave/offsite`` (``offsite.KEYS_BELOW``
 below ``Context.host``), root's, mode 0600, in no backup.
 
-``<public key>.key`` is one identity; ``state.json`` names the current one, which new files are
+``<digest of the public key>.key`` is one identity, with the public key in a comment, so that
+neither half is in a program's arguments; ``state.json`` names the current one, which new files are
 encrypted for, and whether the owner has confirmed that it is written down. An older key stays
 until no file at the provider may need it (``commands/offsite.py``). The secret part is read by
 ``age`` from its file only: it is never an argument of a program, never logged, and printed once,
@@ -10,6 +11,7 @@ by ``--new-key``, to a terminal.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,6 +24,7 @@ from ..errors import CaveError
 
 _SECRET = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
 _STATE = "state.json"
+_COMMENT = "# public key: "
 SUFFIX = ".key"
 
 
@@ -65,7 +68,18 @@ def _not_root(ctx: Context) -> CaveError:
 
 
 def identity(ctx: Context, recipient: str) -> Path:
-    return directory(ctx) / f"{recipient}{SUFFIX}"
+    name = hashlib.sha256(recipient.encode()).hexdigest()[:32]
+    return directory(ctx) / f"{name}{SUFFIX}"
+
+
+def _recipient(path: Path) -> str | None:
+    try:
+        with open(path, encoding="ascii") as handle:
+            line = handle.readline().strip()
+    except (OSError, ValueError):
+        return None
+    found = line.removeprefix(_COMMENT)
+    return found if line.startswith(_COMMENT) and offsite.RECIPIENT.fullmatch(found) else None
 
 
 def identities(ctx: Context) -> dict[str, Path]:
@@ -77,11 +91,11 @@ def identities(ctx: Context) -> dict[str, Path]:
         return {}
     except PermissionError as error:
         raise _not_root(ctx) from error
-    return {
-        name.removesuffix(SUFFIX): keys / name
-        for name in names
-        if name.endswith(SUFFIX) and offsite.RECIPIENT.fullmatch(name.removesuffix(SUFFIX))
-    }
+    found = {}
+    for name in names:
+        if name.endswith(SUFFIX) and (recipient := _recipient(keys / name)) is not None:
+            found[recipient] = keys / name
+    return found
 
 
 def _set_current(ctx: Context, recipient: str, confirmed: bool) -> None:
@@ -125,6 +139,7 @@ def _store(ctx: Context, secret: str, confirmed: bool) -> str:
         recipient = made.stdout.strip()
         if not made.ok or not offsite.RECIPIENT.fullmatch(recipient):
             raise CaveError("age-keygen does not accept that key. Nothing was stored.")
+        records.write_atomic(staged, f"{_COMMENT}{recipient}\n{secret}\n".encode(), 0o600)
         os.replace(staged, identity(ctx, recipient))
     finally:
         staged.unlink(missing_ok=True)

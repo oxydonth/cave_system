@@ -84,7 +84,8 @@ def _run(
 ) -> Result:
     argv = command(ctx, *args)
     if sink is None:
-        result = ctx.runner.run(argv, cwd=spool(ctx), timeout=timeout)
+        # No standard input: run by hand, it must not read the terminal's.
+        result = ctx.runner.run(argv, cwd=spool(ctx), timeout=timeout, input_text="")
     else:
         result = ctx.runner.run(argv, cwd=spool(ctx), timeout=timeout, sink=sink)
     if result.returncode == 127:

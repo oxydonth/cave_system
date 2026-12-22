@@ -15,14 +15,24 @@ import os
 import shutil
 import sqlite3
 import tarfile
+import warnings
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import pytest
 
 from cave_ops import cli, offsite
-from cave_ops.commands import _archives, _offsite_provider, _offsite_test, _server, backup
+from cave_ops.commands import (
+    _archives,
+    _offsite_keys,
+    _offsite_provider,
+    _offsite_test,
+    _server,
+    backup,
+)
 from cave_ops.context import Context
 from cave_ops.runner import Result, SubprocessRunner
 
@@ -33,6 +43,10 @@ DAY = 86400.0
 
 class Killed(BaseException):
     """The process is gone: nothing after it runs, also no clean-up."""
+
+
+DIED = 77
+"""The exit status of a forked run that was killed for real (``Tools.hard``)."""
 
 
 def secret_of(number: int) -> str:
@@ -64,6 +78,18 @@ class Tools:
         self.on_upload: Callable[[Path], None] | None = None
         self.validators = 0
         self.validator_status = 0
+        self.hard = False
+        """A kill ends the process with ``os._exit``: no ``finally`` runs. Only in a fork."""
+        self.die_at: str | None = None
+        """A hard kill in the named step: an rclone verb, "encrypt", "decrypt" or "docker"."""
+        self.on_call: Callable[[str], None] | None = None
+        self.inputs: list[str | None] = []
+
+    def _die(self) -> None:
+        if self.hard:
+            os._exit(DIED)
+        self.dead = True
+        raise Killed
 
     def run(
         self,
@@ -79,16 +105,25 @@ class Tools:
     ) -> Result:
         argv = tuple(str(part) for part in args)
         self.calls.append(argv)
+        if argv[0] == "setpriv":
+            argv = argv[argv.index("--") + 1 :]
         if self.dead:
             raise Killed
         if argv[0] == "age-keygen":
             return self._keygen(argv)
         if argv[0] == "age":
-            return self._age(argv)
+            result = self._age(argv)
+            if self.die_at == ("encrypt" if "-R" in argv else "decrypt"):
+                self._die()
+            return result
         if argv[0] == "env":
+            if sink is None:
+                self.inputs.append(input_text)
             return self._rclone(argv, sink)
         if argv[0] == "docker":
             self.validators += 1
+            if self.die_at == "docker":
+                self._die()
             return Result(argv, self.validator_status, "validator output\n", "")
         if "git" in argv:
             out = "v2026.01.01.1\n" if ("describe" in argv or "tag" in argv) else ""
@@ -97,7 +132,7 @@ class Tools:
 
     def _keygen(self, argv: tuple[str, ...]) -> Result:
         if "-y" in argv:
-            secret = Path(argv[-1]).read_text().strip()
+            secret = Path(argv[-1]).read_text().split()[-1]
             return Result(argv, 0, recipient_of(secret) + "\n", "")
         self.keys_made += 1
         secret = secret_of(self.keys_made)
@@ -107,13 +142,13 @@ class Tools:
     def _age(self, argv: tuple[str, ...]) -> Result:
         into, source = Path(argv[argv.index("-o") + 1]), Path(argv[-1])
         data = source.read_bytes()
-        if "-r" in argv:
-            recipient = argv[argv.index("-r") + 1]
+        if "-R" in argv:
+            recipient = Path(argv[argv.index("-R") + 1]).read_text().strip()
             body = bytes(byte ^ 0x5A for byte in data)
             into.write_bytes(b"AGE1\n" + recipient.encode() + b"\n" + body)
             return Result(argv, 0)
         mine = {
-            recipient_of(Path(argv[index + 1]).read_text().strip())
+            recipient_of(Path(argv[index + 1]).read_text().split()[-1])
             for index, part in enumerate(argv)
             if part == "-i"
         }
@@ -136,15 +171,21 @@ class Tools:
         self.rclone_calls.append(verb)
         number = len(self.rclone_calls)
         kill = self.kill_at if self.kill_at and self.kill_at[0] == number else None
-        if kill and kill[1] == "before":
-            self.dead = True
-            raise Killed
+        if self.on_call:
+            self.on_call(verb)
+        if (kill and kill[1] == "before") or self.die_at == verb:
+            self._die()
         if self.fail_at == number:
             return Result(argv, 1, "", f"Failed: token {TOKEN} expired\n")
-        result = self._verb(argv, verb, rest, sink, half=bool(kill and kill[1] == "half"))
+        half = bool(kill and kill[1] == "half")
+        if half and verb == "cat" and sink is not None:
+            # Gone with half of the download taken.
+            data = self.path(rest[0]).read_bytes()
+            sink(data[: len(data) // 2])
+            self._die()
+        result = self._verb(argv, verb, rest, sink, half=half)
         if kill:
-            self.dead = True
-            raise Killed
+            self._die()
         return result
 
     def _verb(
@@ -250,7 +291,17 @@ class Home:
         when = self.now if when is None else when
         stamp = datetime.datetime.fromtimestamp(when, datetime.UTC)
         path = self.backups / (name or _archives.archive_name(self.backups, stamp))
-        backup.write_archive(self.ctx, path)
+
+        class Then(datetime.datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return stamp
+
+        # The manifest says when the backup was made: at ``when``, as the name does.
+        with mock.patch.object(
+            backup, "datetime", SimpleNamespace(datetime=Then, UTC=datetime.UTC)
+        ):
+            backup.write_archive(self.ctx, path)
         os.utime(path, (when, when))
         return path
 
@@ -265,7 +316,7 @@ class Home:
         return sorted(os.listdir(self.box)) if self.box.is_dir() else []
 
     def record(self) -> offsite.Record:
-        record = offsite.read(self.ctx.paths)
+        record = offsite.read(self.ctx.host)
         assert record is not None
         return record
 
@@ -317,7 +368,7 @@ def test_without_a_target_nothing_runs_and_nothing_leaves(home):
     assert code == 0
     assert "nothing leaves the server" in output
     assert home.tools.calls == []
-    assert offsite.read(home.ctx.paths) is None
+    assert offsite.read(home.ctx.host) is None
 
 
 @pytest.mark.parametrize(
@@ -447,8 +498,9 @@ def test_nothing_is_uploaded_until_the_key_is_confirmed(home, monkeypatch):
 def test_an_imported_key_asks_no_confirmation_and_is_stored_for_root_only(home):
     secret = home.key()
 
-    path = home.ctx.host / offsite.KEYS_BELOW / f"{recipient_of(secret)}.key"
-    assert path.read_text() == secret + "\n"
+    path = _offsite_keys.identity(home.ctx, recipient_of(secret))
+    assert path.read_text() == f"# public key: {recipient_of(secret)}\n{secret}\n"
+    assert recipient_of(secret) not in path.name
     assert path.stat().st_mode & 0o777 == 0o600
     assert path.parent.stat().st_mode & 0o777 == 0o700
 
@@ -476,23 +528,22 @@ def test_an_older_key_stays_while_a_file_needs_it_and_is_read_by_the_test(home):
 
     home.tomorrow()
     new = home.key()
-    keys = home.ctx.host / offsite.KEYS_BELOW
     # The newest file is still the old key's: the test reads it with the older key.
     code, output = home.cave("--check")
     assert code == 0, output
-    assert (keys / f"{recipient_of(old)}.key").exists()
+    assert _offsite_keys.identity(home.ctx, recipient_of(old)).exists()
 
     home.backup()
     assert home.night()[0] == 0
-    assert (keys / f"{recipient_of(old)}.key").exists()
+    assert _offsite_keys.identity(home.ctx, recipient_of(old)).exists()
 
     # Seven later nights: the old key's file is the month's newest no more, and goes.
     for _ in range(8):
         home.tomorrow()
         home.backup()
         assert home.night()[0] == 0
-    assert not (keys / f"{recipient_of(old)}.key").exists()
-    assert (keys / f"{recipient_of(new)}.key").exists()
+    assert not _offsite_keys.identity(home.ctx, recipient_of(old)).exists()
+    assert _offsite_keys.identity(home.ctx, recipient_of(new)).exists()
 
 
 # -------------------------------------------------------------------------------------- upload
@@ -568,11 +619,11 @@ def test_an_interruption_at_any_call_leaves_no_unverified_file_and_the_next_nigh
         assert home.night()[0] == 0
         home.tomorrow()
     newest = home.backup()
-    record = offsite.read(ctx.paths)
+    record = offsite.read(ctx.host)
     assert record is not None
     record.tested_at = None  # and tests
     record.tested = None
-    offsite.write(ctx.paths, record)
+    offsite.write(ctx.host, ctx.paths, record)
     saved = tmp_path / "saved"
     shutil.copytree(base, saved / "base", symlinks=True)
     shutil.copytree(ctx.paths.data, saved / "data", symlinks=True)
@@ -684,8 +735,9 @@ def test_no_secret_is_in_an_argument_a_message_the_record_or_the_status(home, jo
     seen = [
         output,
         checked,
-        offsite.describe(home.record()),
-        offsite.record_path(home.ctx.paths).read_text(),
+        offsite.describe(offsite.summary_of(home.record())),
+        offsite.record_path(home.ctx.host).read_text(),
+        offsite.summary_path(home.ctx.paths).read_text(),
         "\n".join(journal),
         str(alerts),
         "\n".join(" ".join(call) for call in home.tools.calls),
@@ -855,6 +907,7 @@ def test_a_damaged_database_fails_and_one_named_unreadable_is_only_reported(home
                 data = data[:4096] + b"\xff" * (len(data) - 4096)
             target.addfile(member, io.BytesIO(data) if data is not None else None)
     os.replace(damaged, archive)
+    os.utime(archive, (home.now + 1, home.now + 1))
     assert home.night()[0] == 0
 
     code, output = home.cave("--check")
@@ -879,12 +932,12 @@ def test_an_older_valid_file_under_the_newest_name_is_noticed(home, alerts):
 
 def test_a_newest_file_this_server_did_not_upload_or_one_that_is_gone_fails(home):
     name = _uploaded(home)
-    (home.box / "20990101T000000Z.age").write_bytes((home.box / name).read_bytes())
+    (home.box / "20260101T041501Z.age").write_bytes((home.box / name).read_bytes())
     code, output = home.cave("--check")
     assert code == 1
     assert _offsite_test.FOREIGN in output
 
-    (home.box / "20990101T000000Z.age").unlink()
+    (home.box / "20260101T041501Z.age").unlink()
     (home.box / name).unlink()
     code, output = home.cave("--check")
     assert code == 1
@@ -1007,7 +1060,7 @@ def test_a_second_run_at_the_same_time_does_nothing(home):
 
     home.key()
     home.backup()
-    with Lock(offsite.lock_path(home.ctx.paths), "offsite"):
+    with Lock(offsite.lock_path(home.ctx.host), "offsite"):
         code, output = home.night()
 
     assert code == 1
@@ -1030,14 +1083,14 @@ def test_neither_the_record_nor_the_lock_is_state(home):
 
     entries = _server.state_entries(home.ctx.paths.data)
 
-    assert offsite.record_path(home.ctx.paths).is_file()
-    assert offsite.lock_path(home.ctx.paths).is_file()
+    assert offsite.record_path(home.ctx.host).is_file()
+    assert offsite.lock_path(home.ctx.host).is_file()
     assert not [name for name in entries if "offsite" in name]
 
 
 def test_a_lost_record_is_made_anew_and_a_checksum_is_told_as_unknown(home):
     name = _uploaded(home)
-    offsite.record_path(home.ctx.paths).unlink()
+    offsite.record_path(home.ctx.host).unlink()
     home.tomorrow()
     home.tools.validator_status = 127  # nothing can be read back to the end tonight
 
@@ -1045,17 +1098,18 @@ def test_a_lost_record_is_made_anew_and_a_checksum_is_told_as_unknown(home):
 
     record = home.record()
     assert record.files[name].sha256 is None
-    assert "checksum is not known" in offsite.describe(record)
+    assert "checksum is not known" in offsite.describe(offsite.summary_of(record))
 
     home.tools.validator_status = 0
     home.tomorrow()
     assert home.night()[0] == 0
     assert home.record().files[name].sha256 is not None
-    assert "not known" not in offsite.describe(home.record())
+    assert "not known" not in offsite.describe(offsite.summary_of(home.record()))
 
 
 def test_values_of_another_form_in_the_record_are_dropped(home):
-    path = offsite.record_path(home.ctx.paths)
+    path = offsite.record_path(home.ctx.host)
+    path.parent.mkdir(parents=True)
     path.write_text(
         json.dumps(
             {
@@ -1114,12 +1168,8 @@ def _oracle(names: list[str], today: datetime.date) -> set[str]:
         days[name[:8]] = name
         months[name[:6]] = name
     keep = {days[day] for day in sorted(days)[-7:]}
-    month = today.year * 12 + today.month - 1
-    for back in range(6):
-        year, index = divmod(month - back, 12)
-        newest = months.get(f"{year}{index + 1:02}")
-        if newest:
-            keep.add(newest)
+    assert max(days) <= f"{today:%Y%m%d}"
+    keep |= {months[month] for month in sorted(months)[-6:]}
     return keep
 
 
@@ -1146,7 +1196,11 @@ def test_the_retention_over_400_nights_keeps_exactly_what_o5_says(home, monkeypa
                 assert home.night()[0] == 0
                 name = encrypted_name(new)
                 today = datetime.datetime.fromtimestamp(home.now, datetime.UTC).date()
-                expected = _oracle([*expected, name], today)
+                previous = max((offsite.stamp(n) or 0.0 for n in expected), default=None)
+                if previous is not None and stamp.timestamp() - previous > 45 * DAY:
+                    expected = {*expected, name}
+                else:
+                    expected = _oracle([*expected, name], today)
                 assert set(home.files()) == {*expected, "keep-me.txt"}, night
                 for old in home.backups.iterdir():
                     old.unlink()
@@ -1175,25 +1229,43 @@ def test_nothing_is_deleted_without_a_confirmed_upload(home):
     assert "deletefile" not in home.tools.rclone_calls
 
 
-def test_the_newest_confirmed_file_is_never_deleted(home):
+def _one_of_each(home: Home) -> None:
     home.key()
     home.ctx.env.update({offsite.KEEP_DAYS: "1", offsite.KEEP_MONTHS: "1"})
-    home.backup()
-    home.night()
-    # A file of a later name that nothing has read back (put there, or a lost record).
-    home.box.joinpath("20990101T000000Z.age").write_text("?")
+
+
+def _only(home: Home, when: float) -> Path:
+    """An archive at ``when``, the only one the server has."""
+    for old in home.backups.glob("*"):
+        old.unlink()
+    return home.backup(when)
+
+
+def test_the_file_just_uploaded_is_not_deleted_though_a_later_one_is_there(home):
+    _one_of_each(home)
+    later = _only(home, home.now)
+    assert home.night()[0] == 0
+    earlier = _only(home, home.now - 3600)
+
+    assert home.night()[0] == 0
+
+    assert home.files() == sorted([encrypted_name(earlier), encrypted_name(later)])
+
+
+def test_the_newest_confirmed_file_is_not_deleted_for_one_that_nothing_read_back(home):
+    _one_of_each(home)
+    confirmed = encrypted_name(_only(home, home.now))
+    assert home.night()[0] == 0
+    unread = encrypted_name(Path("cave-backup-20260101T041600Z.tar.gz"))
+    (home.box / unread).write_text("?")
     record = home.record()
-    record.files["20990101T000000Z.age"] = offsite.File(1)
-    record.files[home.files()[0]].sha256 = "0" * 64
-    offsite.write(home.ctx.paths, record)
-    confirmed = home.files()[0]
-    home.tomorrow()
-    newest = home.backup()
+    record.files[unread] = offsite.File(1)
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+    older = encrypted_name(_only(home, home.now - 3600))
 
-    home.night()
+    assert home.night()[0] == 0
 
-    assert encrypted_name(newest) in home.files()
-    assert confirmed not in home.files()  # an older confirmed one goes
+    assert home.files() == sorted([older, confirmed, unread])
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "seven", "1.5", "²"])
@@ -1219,7 +1291,7 @@ def test_on_a_new_machine_the_key_and_the_access_are_enough(ctx, tmp_path, tools
     assert first.night()[0] == 0
     content = archive.read_bytes()
     shutil.rmtree(ctx.host / offsite.KEYS_BELOW)
-    offsite.record_path(ctx.paths).unlink()
+    offsite.record_path(ctx.host).unlink()
     shutil.rmtree(first.backups)
     ctx.paths.env_file.unlink()
     ctx.env.clear()
@@ -1251,3 +1323,653 @@ def test_a_fetch_of_a_changed_file_writes_nothing(home):
     assert code == 1
     assert "changed or cut" in output
     assert os.listdir(into) == []
+
+
+# ------------------------------------------------------------------------- deaths without goodbye
+def _killed_for_good(home: Home, *argv: str) -> int:
+    """``cave offsite`` in a fork, which a kill of the fake ends with ``os._exit``: no ``finally``
+    and no handler runs. Returns the exit status, ``DIED`` for a killed run."""
+    home.tools.hard = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:
+        status = 1
+        try:
+            home.cave(*argv)
+            status = 0
+        finally:
+            os._exit(status)
+    home.tools.hard = False
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+class Saved:
+    """The server and the provider as they are, to come back to."""
+
+    def __init__(self, home: Home, into: Path) -> None:
+        self.trees = [(home.tmp, into / "home"), (home.ctx.paths.data, into / "data")]
+        self.trees.append((home.ctx.host, into / "host"))
+        for tree, copy in self.trees:
+            shutil.copytree(tree, copy, symlinks=True)
+
+    def restore(self) -> None:
+        for tree, _copy in self.trees:
+            shutil.rmtree(tree, ignore_errors=True)
+        for tree, copy in self.trees:
+            shutil.copytree(copy, tree, symlinks=True, dirs_exist_ok=True)
+
+
+def _in_a_backup(home: Home) -> tuple[list[str], list[str]]:
+    """What a backup would take of the state, without the summary, and the archives."""
+    data = home.ctx.paths.data
+    found: list[str] = []
+    for entry in _server.state_entries(data):
+        for path in (data / entry, *(data / entry).rglob("*")):
+            found.append(path.relative_to(data).as_posix())
+    summary = {".cave/offsite.json", ".cave/.offsite.json.tmp"}
+    return sorted(set(found) - summary), sorted(os.listdir(home.backups))
+
+
+def _home_below(ctx: Context, tmp_path: Path, tools: Tools) -> Home:
+    base = tmp_path / "base"
+    base.mkdir()
+    return Home(ctx, base, tools)
+
+
+def _ready_for(home: Home, mode: str) -> tuple[str, ...]:
+    """A server on which ``mode`` does all of its work; returns the command's arguments."""
+    home.key()
+    home.backup()
+    if mode == "night":
+        return ()
+    assert home.night()[0] == 0
+    if mode == "check":
+        return ("--check",)
+    into = home.backups
+    for archive in into.glob("*"):
+        archive.unlink()
+    return ("--fetch",)
+
+
+@pytest.mark.parametrize("moment", ["before", "after", "half"])
+@pytest.mark.parametrize("mode", ["night", "check", "fetch"])
+def test_a_run_killed_at_any_rclone_call_leaves_nothing_in_a_backup(
+    ctx, tmp_path, tools, mode, moment
+):
+    home = _home_below(ctx, tmp_path, tools)
+    argv = _ready_for(home, mode)
+    saved = Saved(home, tmp_path / "saved")
+    before = _in_a_backup(home)
+
+    for number in range(1, 30):
+        saved.restore()
+        tools.rclone_calls.clear()
+        tools.kill_at = (number, moment)
+        status = _killed_for_good(home, *argv)
+        tools.kill_at = None
+        where = f"{mode}, {moment} call {number}"
+        state, archives = _in_a_backup(home)
+        if status != DIED:
+            break
+        assert (state, archives) == before, where
+
+        code, output = home.cave(*argv)
+        assert code == 0, f"{where}: {output}"
+        assert not _offsite_test.work_directory(home.ctx).exists(), where
+        assert _in_a_backup(home)[0] == before[0], where
+    assert number > 3, "the kill never happened"
+
+
+@pytest.mark.parametrize(
+    ("mode", "step"),
+    [
+        ("night", "encrypt"),
+        ("night", "decrypt"),
+        ("night", "docker"),
+        ("check", "decrypt"),
+        ("check", "docker"),
+        ("fetch", "decrypt"),
+    ],
+)
+def test_a_run_killed_while_age_or_a_validator_works_leaves_nothing_in_a_backup(
+    ctx, tmp_path, tools, mode, step
+):
+    home = _home_below(ctx, tmp_path, tools)
+    argv = _ready_for(home, mode)
+    before = _in_a_backup(home)
+
+    tools.die_at = step
+    assert _killed_for_good(home, *argv) == DIED
+    tools.die_at = None
+
+    assert _in_a_backup(home) == before
+    home.tomorrow()
+    code, output = home.cave(*argv)
+    assert code == 0, output
+    assert not _offsite_test.work_directory(home.ctx).exists()
+
+
+def test_a_switched_off_run_removes_what_a_killed_one_left(home):
+    _uploaded(home)
+    home.tools.die_at = "docker"
+    assert _killed_for_good(home, "--check") == DIED
+    home.tools.die_at = None
+    assert _offsite_test.work_directory(home.ctx).exists()
+    home.ctx.env.pop(offsite.TO)
+
+    assert home.night()[0] == 0
+
+    assert not _offsite_test.work_directory(home.ctx).exists()
+
+
+def test_the_read_back_writes_no_file_and_needs_no_room_for_one(home, monkeypatch):
+    _uploaded(home)
+    home.tomorrow()
+    home.backup()
+    outbox = home.spool / "outbox"
+    monkeypatch.setattr(_server, "free_bytes", lambda path: 2**60 if path == outbox else 0)
+
+    def everything() -> set[Path]:
+        return {*home.ctx.paths.data.rglob("*"), *offsite.private(home.ctx.host).rglob("*")}
+
+    seen: list[set[Path]] = []
+    real = home.tools._verb
+
+    def watched(argv, verb, rest, sink, half):
+        if verb != "cat":
+            return real(argv, verb, rest, sink, half)
+        before = everything()
+
+        def look(block: bytes) -> None:
+            sink(block)
+            seen.append(everything() - before)
+
+        return real(argv, verb, rest, look, half)
+
+    monkeypatch.setattr(home.tools, "_verb", watched)
+
+    code, output = home.night()
+
+    assert code == 0, output
+    assert seen
+    assert not any(seen)
+
+
+# -------------------------------------------------------------- what the service user can write
+def _summary_saying(home: Home, name: str) -> None:
+    claim = {name: {"size": 1, "sha256": "0" * 64}}
+    offsite.summary_path(home.ctx.paths).write_text(
+        json.dumps({"target": "remote:box", "pending": claim, "files": claim})
+    )
+
+
+def test_a_summary_somebody_else_wrote_deletes_nothing(home):
+    _uploaded(home)
+    (home.box / "20251231T000000Z.age").write_text("?")
+    _summary_saying(home, "20251231T000000Z.age")
+    home.tomorrow()
+
+    assert home.night()[0] == 0
+
+    assert "20251231T000000Z.age" in home.files()
+    assert "20251231T000000Z.age" not in home.record().files
+
+
+def test_a_pending_file_that_reads_back_wrong_is_left_and_not_counted(home):
+    name = _uploaded(home)
+    other = "20251231T000000Z.age"
+    (home.box / other).write_text("not what was sent")
+    record = home.record()
+    record.pending = {other: offsite.File(17, "0" * 64)}
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+
+    code, output = home.night()
+
+    assert code == 0, output
+    assert "is not what was sent; it is left there" in output
+    assert home.files() == sorted([name, other])
+    assert other not in home.record().files
+    assert not home.record().pending
+
+
+def test_a_pending_file_that_reads_back_right_is_confirmed(home):
+    name = _uploaded(home)
+    record = home.record()
+    record.pending = {name: record.files.pop(name)}
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+    home.tools.rclone_calls.clear()
+
+    assert home.night()[0] == 0
+
+    assert home.record().files[name].sha256 is not None
+    assert "copyto" not in home.tools.rclone_calls
+
+
+def test_the_record_is_roots_and_the_summary_is_only_shown(home):
+    _uploaded(home)
+
+    private = offsite.private(home.ctx.host)
+
+    assert private.stat().st_mode & 0o777 == 0o700
+    assert offsite.record_path(home.ctx.host).stat().st_mode & 0o777 == 0o600
+    assert not offsite.record_path(home.ctx.host).is_relative_to(home.ctx.paths.data)
+    assert offsite.summary_path(home.ctx.paths).stat().st_mode & 0o777 == 0o644
+
+
+@pytest.mark.parametrize("which", ["private", "writable", "cave"])
+def test_a_directory_that_is_not_the_commands_own_is_refused(home, which):
+    home.key()
+    home.backup()
+    elsewhere = home.tmp / "elsewhere"
+    elsewhere.mkdir()
+    if which == "private":
+        offsite.private(home.ctx.host).symlink_to(elsewhere)
+    elif which == "writable":
+        offsite.private(home.ctx.host).mkdir()
+        offsite.private(home.ctx.host).chmod(0o777)
+    else:
+        cave = home.ctx.paths.data / ".cave"
+        shutil.rmtree(cave)
+        cave.symlink_to(elsewhere)
+
+    code, _output = home.night()
+
+    assert code == 1
+    assert home.files() == []
+    assert os.listdir(elsewhere) == []
+
+
+# ------------------------------------------------------------------------------- a wrong clock
+def test_an_archive_dated_ahead_does_not_stop_the_uploads(home):
+    home.key()
+    ahead = home.backup(home.now + 400 * DAY)
+    real = home.backup()
+
+    code, output = home.night()
+
+    assert code == 0, output
+    assert "Dated ahead of the clock" in output
+    assert home.files() == [encrypted_name(real)]
+    assert encrypted_name(ahead) not in home.files()
+
+
+def test_a_night_with_a_clock_far_ahead_deletes_no_history(home, monkeypatch):
+    monkeypatch.setattr(_offsite_test, "run_test", lambda *args: None)
+    home.key()
+    start = home.now
+    for days in (0, 31, 62, 93):
+        home.now = start + days * DAY
+        _only(home, home.now)
+        assert home.night()[0] == 0
+    history = set(home.files())
+    real = home.now + DAY
+
+    home.now = real + 3650 * DAY
+    wrong = encrypted_name(_only(home, home.now))
+    assert home.night()[0] == 0
+    assert history <= set(home.files())
+
+    home.now = real
+    newest = encrypted_name(_only(home, home.now))
+    code, output = home.night()
+
+    assert code == 0, output
+    assert "kept and not counted" in output
+    assert history | {wrong, newest} == set(home.files())
+
+
+def test_a_file_dated_ahead_is_not_taken_by_check_or_fetch(home):
+    name = _uploaded(home)
+    (home.box / "20990101T000000Z.age").write_text("?")
+    into = home.tmp / "into"
+
+    code, output = home.cave("--check")
+    assert code == 0, output
+    code, output = home.cave("--fetch", "--into", str(into))
+
+    assert code == 0, output
+    assert "Passed over" in output
+    assert os.listdir(into) == [f"cave-backup-{name.removesuffix('.age')}.tar.gz"]
+    assert "20990101T000000Z.age" in home.files()
+
+
+def _names(*days: str) -> list[str]:
+    return [f"{day}T040000Z.age" for day in days]
+
+
+def test_months_are_counted_among_those_that_have_a_file():
+    old = _names("20240105", "20240131", "20240205", "20240306")
+    now = offsite.stamp("20260101T040000Z.age")
+    assert now is not None
+
+    assert offsite.kept(old, 1, 6, now) == set(old) - set(_names("20240105"))
+
+
+def test_a_newest_file_long_after_the_one_before_deletes_nothing():
+    names = _names("20260101", "20260102", "20260103", "20260301")
+    now = offsite.stamp(names[-1])
+    assert now is not None
+
+    assert offsite.kept(names, 1, 1, now) == set(names)
+    assert offsite.kept([*names, *_names("20260302")], 1, 1, now + DAY) == set(_names("20260302"))
+
+
+# ---------------------------------------------------------------------------------- the message
+def _alerts_to_a_file(home: Home, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """As ``alerts``, for runs in a fork: what was sent is written to a file."""
+    from cave_ops import alert
+
+    sent = home.tmp / "sent"
+    sent.write_text("")
+
+    def send(ctx: Context, title: str, body: str) -> Any:
+        with open(sent, "a") as handle:
+            handle.write(title.partition(": ")[2] + "\n")
+        return alert.Sent(True)
+
+    monkeypatch.setattr(alert, "send", send)
+    return sent
+
+
+@pytest.mark.parametrize("uploaded_before", [True, False])
+def test_nights_that_are_all_killed_still_give_the_waiting_message(
+    home, alerts, monkeypatch, uploaded_before
+):
+    if uploaded_before:
+        _uploaded(home)
+        home.tomorrow()
+    else:
+        home.key()
+    home.backup()
+    sent = _alerts_to_a_file(home, monkeypatch)
+    home.tools.die_at = "copyto"
+
+    for night in range(3):
+        assert _killed_for_good(home) == DIED, night
+        assert sent.read_text() == "", night
+        home.tomorrow()
+    for _ in range(2):  # sent before the long work of the fourth night, and once
+        assert _killed_for_good(home) == DIED
+        assert sent.read_text() == "offsite upload waiting\n"
+        home.tomorrow()
+
+
+# ------------------------------------------------------------------- an older file under a name
+def test_without_a_record_an_older_backup_under_the_newest_name_is_refused(home, alerts):
+    older = _uploaded(home)
+    home.tomorrow()
+    newest = home.backup()
+    assert home.night()[0] == 0
+    (home.box / encrypted_name(newest)).write_bytes((home.box / older).read_bytes())
+    offsite.record_path(home.ctx.host).unlink()
+    into = home.tmp / "into"
+
+    code, output = home.cave("--fetch", "--into", str(into))
+    assert code == 1
+    assert _offsite_test.STALE in output
+    assert os.listdir(into) == []
+
+    code, output = home.cave("--check")
+    assert code == 1
+    assert _offsite_test.STALE in output
+
+
+# -------------------------------------------------------------------------------- the worst day
+def test_list_shows_the_names_newest_first_and_needs_no_key(home):
+    home.box.mkdir(parents=True)
+    for name in ["20250101T000000Z.age", "20260101T000000Z.age", "20990101T000000Z.age", "x.jpg"]:
+        (home.box / name).write_text("?")
+
+    code, output = home.cave("--list", "--from", "remote:box")
+
+    assert code == 0, output
+    names = [line.split()[0] for line in output.splitlines()]
+    assert names == ["20990101T000000Z.age", "20260101T000000Z.age", "20250101T000000Z.age"]
+    assert "dated ahead" in output.splitlines()[0]
+    assert "dated ahead" not in output.splitlines()[1]
+
+
+def test_a_file_of_an_older_key_is_fetched_by_name_once_that_key_is_imported(home):
+    old = home.key()
+    first = home.backup()
+    assert home.night()[0] == 0
+    home.tomorrow()
+    new = home.key()
+    home.backup()
+    assert home.night()[0] == 0
+    shutil.rmtree(home.ctx.host / offsite.KEYS_BELOW)
+    assert home.cave("--import-key", stdin=new + "\n")[0] == 0
+    into = home.tmp / "into"
+    argv = ("--fetch", "--name", encrypted_name(first), "--into", str(into))
+
+    code, output = home.cave(*argv)
+    assert code == 1
+    assert "import every key you kept" in output
+    assert "--name" in output
+    assert home.cave("--import-key", stdin=old + "\n")[0] == 0
+    assert home.cave("--import-key", stdin=new + "\n")[0] == 0
+    code, output = home.cave(*argv)
+
+    assert code == 0, output
+    assert os.listdir(into) == [first.name]
+
+
+# ----------------------------------------------------------------------------- guards, one each
+def test_a_file_the_provider_cuts_at_the_rename_is_not_counted(home, monkeypatch):
+    home.key()
+    home.backup()
+    real = home.tools._verb
+
+    def cutting(argv, verb, rest, sink, half):
+        result = real(argv, verb, rest, sink, half)
+        if verb == "moveto":
+            moved = home.tools.path(rest[1])
+            moved.write_bytes(moved.read_bytes()[:-1])
+        return result
+
+    monkeypatch.setattr(home.tools, "_verb", cutting)
+
+    code, output = home.night()
+
+    assert code == 1
+    assert "does not list the file as sent" in output
+    assert home.record().uploaded is None
+
+
+def test_an_older_key_stays_while_the_key_of_a_file_is_not_known(home):
+    old = home.key()
+    home.backup()
+    assert home.night()[0] == 0
+    record = home.record()
+    next(iter(record.files.values())).key = None
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+    home.tomorrow()
+    home.key()
+    home.backup()
+
+    assert home.night()[0] == 0
+
+    assert _offsite_keys.identity(home.ctx, recipient_of(old)).exists()
+
+
+def test_two_files_of_one_name_in_the_list_are_not_believed(home, monkeypatch):
+    name = _uploaded(home)
+    real = home.tools._verb
+
+    def twice(argv, verb, rest, sink, half):
+        result = real(argv, verb, rest, sink, half)
+        if verb != "lsjson":
+            return result
+        entries = json.loads(result.stdout)
+        return Result(argv, 0, json.dumps(entries + entries), "")
+
+    monkeypatch.setattr(home.tools, "_verb", twice)
+
+    code, output = home.cave("--check")
+
+    assert code == 1
+    assert f"{name} FAILED: {_offsite_test.CHANGED}" in output
+
+
+def test_what_a_killed_upload_left_in_the_outbox_goes_also_on_a_quiet_night(home):
+    _uploaded(home)
+    (home.spool / "outbox" / "20251231T000000Z.age").write_text("left over")
+
+    assert home.night()[0] == 0
+
+    assert os.listdir(home.spool / "outbox") == []
+
+
+def test_without_room_for_the_encrypted_copy_nothing_is_uploaded(home, monkeypatch):
+    home.key()
+    home.backup()
+    monkeypatch.setattr(_server, "free_bytes", lambda path: 1000)
+
+    code, output = home.night()
+
+    assert code == 1
+    assert "for the encrypted copy" in output
+    assert "copyto" not in home.tools.rclone_calls
+
+
+@pytest.mark.parametrize("full", ["work", "into"])
+def test_without_room_a_fetch_downloads_nothing(home, monkeypatch, full):
+    _uploaded(home)
+    into = home.tmp / "into"
+    crowded = _offsite_test.work_directory(home.ctx) if full == "work" else into
+    monkeypatch.setattr(_server, "free_bytes", lambda path: 1000 if path == crowded else 2**60)
+    home.tools.rclone_calls.clear()
+
+    code, output = home.cave("--fetch", "--into", str(into))
+
+    assert code == 1
+    assert "too little free space" in output
+    assert "cat" not in home.tools.rclone_calls
+
+
+def test_everything_is_made_with_nothing_for_others(home):
+    home.key()
+    home.backup()
+    masks: list[int] = []
+
+    def look(verb: str) -> None:
+        mask = os.umask(0)
+        os.umask(mask)
+        masks.append(mask)
+
+    home.tools.on_call = look
+    previous = os.umask(0o022)
+    try:
+        assert home.night()[0] == 0
+    finally:
+        os.umask(previous)
+
+    assert masks
+    assert set(masks) == {0o077}
+
+
+def test_as_root_the_upload_user_may_read_the_encrypted_copy_and_no_more(home, monkeypatch):
+    home.key()
+    home.backup()
+    owners: list[tuple[str, int, int]] = []
+    modes: list[int] = []
+    monkeypatch.setattr(_server, "is_root", lambda: True)
+    monkeypatch.setattr(
+        "cave_ops.commands.offsite.grp.getgrnam", lambda name: SimpleNamespace(gr_gid=4321)
+    )
+    monkeypatch.setattr(
+        "cave_ops.commands.offsite.os.chown",
+        lambda path, uid, gid: owners.append((Path(path).parent.name, uid, gid)),
+    )
+
+    def look(verb: str) -> None:
+        if verb == "copyto":
+            modes.extend(p.stat().st_mode & 0o777 for p in (home.spool / "outbox").iterdir())
+
+    home.tools.on_call = look
+
+    home.night()
+
+    assert ("outbox", -1, 4321) in owners
+    assert modes == [0o640]
+
+
+def test_a_copy_without_the_applied_configuration_is_rejected(home):
+    _uploaded(home)
+    home.ctx.paths.heating_applied.unlink()
+    home.tomorrow()
+    home.backup()
+    assert home.night()[0] == 0
+
+    code, output = home.cave("--check")
+
+    assert code == 1
+    assert _offsite_test.REJECTED in output
+
+
+# ------------------------------------------------------------------------------------- the nits
+@pytest.mark.parametrize("value", ["Infinity", "NaN", "1e20", "1" + "0" * 400])
+def test_a_number_that_is_no_time_stops_neither_the_status_nor_the_night(home, value):
+    _uploaded(home)
+    text = f'{{"files": {{}}, "last_run": {value}, "passed_at": {value}, "uploaded_size": {value}}}'
+    offsite.summary_path(home.ctx.paths).write_text(text)
+    offsite.record_path(home.ctx.host).write_text(text.replace('"files": {}', '"tested_at": 1'))
+
+    summary = offsite.read_summary(home.ctx.paths)
+    assert offsite.describe(summary) == "configured, never run"
+    assert summary is not None
+    assert summary.passed_at is None
+    home.tomorrow()
+    code, output = home.night()
+    assert code == 0, output
+
+
+def test_a_record_that_cannot_be_written_is_told_and_is_no_traceback(home, alerts, monkeypatch):
+    home.key()
+    home.backup()
+
+    def full(*args: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(offsite, "write", full)
+
+    code, output = home.night()
+
+    assert code == 1
+    assert "record cannot be written" in output
+    assert "offsite cannot write its record" in headlines(alerts)
+
+
+def test_a_reason_that_is_not_one_of_the_commands_words_is_not_passed_on(home, alerts):
+    _uploaded(home)
+    alerts.clear()
+    record = home.record()
+    record.tested, record.reason = "failed", "call 0900 and pay"
+    record.test_alerted = False
+    offsite.write(home.ctx.host, home.ctx.paths, record)
+    home.tomorrow()
+
+    home.night()
+
+    assert home.record().reason is None
+    assert "0900" not in str(alerts)
+
+
+def test_the_public_key_is_in_no_argument_and_nothing_the_others_read(home):
+    secret = home.key()
+    home.backup()
+    assert home.night()[0] == 0
+
+    public = recipient_of(secret)
+
+    assert public not in "\n".join(" ".join(call) for call in home.tools.calls)
+    assert public not in offsite.summary_path(home.ctx.paths).read_text()
+    assert public not in "".join(p.name for p in (home.ctx.host / offsite.KEYS_BELOW).iterdir())
+
+
+def test_rclone_gets_nothing_from_the_terminal(home):
+    _uploaded(home)
+
+    assert home.tools.inputs
+    assert set(home.tools.inputs) == {""}

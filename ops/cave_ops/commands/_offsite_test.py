@@ -1,56 +1,61 @@
-"""Reading a file back from the provider: the download into a file of root's own, the decryption,
-and the monthly test (docs/offsite.md).
+"""Reading a file back from the provider: the hash of what comes, the download into root's work
+directory, the decryption, and the monthly test (docs/offsite.md).
 
 A downloaded file is untrusted until its SHA-256 is the one kept at its upload. The archive in it
-is unpacked only by the code of ``cave restore``, with its checks, into a private directory in
-``CAVE_DATA/.cave/ops``, which no backup holds; this release's validators then read that copy,
-never the live ``cave/``. What this returns as a reason is fixed words only: it goes into a
-message, an alert and ``cave status``.
+is unpacked only by the code of ``cave restore``, with its checks, into root's work directory
+(``offsite.PRIVATE_BELOW``), outside ``CAVE_DATA`` and ``CAVE_BACKUP_DIR``, so that no backup can
+hold it; this release's validators then read that copy, never the live ``cave/``. What this
+returns as a reason is fixed words only: it goes into a message, an alert and ``cave status``.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import os
 import sqlite3
 import tarfile
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import offsite
 from ..context import Context
 from ..errors import CaveError
+from ..offsite import (
+    BAD_DATABASE,
+    CHANGED,
+    FOREIGN,
+    MISSING,
+    NO_AGE,
+    NO_DOWNLOAD,
+    NO_HA_DATABASE,
+    NO_SPACE,
+    NOT_A_BACKUP,
+    NOT_CHECKED,
+    NOT_UNPACKED,
+    REJECTED,
+    STALE,
+    UNDECRYPTABLE,
+)
 from ..paths import Paths
 from . import _offsite_keys as keys
 from . import _offsite_provider as provider
 from . import _server
 from .restore import _Archive, run_validators
 
-WORK = "offsite"
-"""The private directory of the test, in ``CAVE_DATA/.cave/ops``."""
 MARGIN = 256 * 1024 * 1024
 UNPACKED_GUESS = 8
 """Times the encrypted size, where the size of the unpacked archive is not known."""
 AGE_TIMEOUT = 3600.0
+CREATED_SLACK = (-300.0, 2 * 3600.0)
+"""How long before and after the time in its name a backup's manifest may say it was made:
+``cave backup`` names the archive, then writes it."""
 HA_DATABASE = "homeassistant/home-assistant_v2.db"
 
 PASSED, FAILED, UNFINISHED = "passed", "failed", "unfinished"
-
-CHANGED = "the file at the provider is not the one that was uploaded (changed or cut)"
-FOREIGN = "the newest file at the provider is not one this server uploaded"
-MISSING = "the newest uploaded file is no longer at the provider"
-NO_DOWNLOAD = "the file could not be downloaded"
-NO_SPACE = "too little free space for the test"
-NO_AGE = "the file could not be decrypted: age did not run to its end"
-UNDECRYPTABLE = "no key on this server opens the file, or it is damaged"
-NOT_A_BACKUP = "what is in the file is not a backup that cave restore accepts"
-NO_HA_DATABASE = "Home Assistant's database is not in the backup as a readable copy"
-BAD_DATABASE = "a database in the backup fails SQLite's integrity check"
-REJECTED = "this release's validators do not accept the home's files in the backup"
-NOT_CHECKED = "a validator could not run"
-NOT_UNPACKED = "the backup could not be unpacked (a full disk?)"
 
 
 @dataclass(frozen=True)
@@ -66,26 +71,37 @@ class Changed(CaveError):
     """What came is not of the size the provider's list said."""
 
 
-def download(ctx: Context, target: offsite.Target, name: str, into: Path, size: int) -> str:
-    """Download ``name`` into the new file ``into`` (0600), at most ``size`` bytes of it; return
-    the SHA-256 of what came. Block by block: nothing is held in memory whole."""
+def receive(
+    ctx: Context,
+    target: offsite.Target,
+    name: str,
+    size: int,
+    write: Callable[[bytes], object] = len,
+) -> str:
+    """``name`` as it comes from the provider, block by block and at most ``size`` bytes of it:
+    handed to ``write`` (by default nowhere: no file) and hashed. Returns the SHA-256."""
     digest = hashlib.sha256()
     written = 0
-    fd = os.open(into, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "wb") as handle:
 
-        def sink(block: bytes) -> None:
-            nonlocal written
-            written += len(block)
-            if written > size:
-                raise Changed(CHANGED)
-            digest.update(block)
-            handle.write(block)
+    def sink(block: bytes) -> None:
+        nonlocal written
+        written += len(block)
+        if written > size:
+            raise Changed(CHANGED)
+        digest.update(block)
+        write(block)
 
-        provider.download(ctx, target, name, sink)
+    provider.download(ctx, target, name, sink)
     if written != size:
         raise Changed(CHANGED)
     return digest.hexdigest()
+
+
+def download(ctx: Context, target: offsite.Target, name: str, into: Path, size: int) -> str:
+    """``receive`` into the new file ``into`` (0600), in root's work directory."""
+    fd = os.open(into, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        return receive(ctx, target, name, size, handle.write)
 
 
 def decrypt(ctx: Context, source: Path, into: Path) -> bool:
@@ -104,9 +120,22 @@ def decrypt(ctx: Context, source: Path, into: Path) -> bool:
     return result.ok
 
 
-def check_archive(path: Path) -> None:
-    """The checks ``cave restore`` makes on an archive as a whole."""
-    _Archive(path)
+def made_at_its_name(name: str, archive: _Archive) -> bool:
+    """Whether the manifest says the backup was made when the file's name says: without the
+    record, the only sign that an older backup was put under a newer name."""
+    named = offsite.stamp(name)
+    try:
+        created = datetime.datetime.fromisoformat(archive.manifest["created"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return named is not None and CREATED_SLACK[0] <= created - named <= CREATED_SLACK[1]
+
+
+def check_archive(name: str, path: Path) -> None:
+    """The checks ``cave restore`` makes on an archive as a whole, and that it is the backup
+    ``name`` says."""
+    if not made_at_its_name(name, _Archive(path)):
+        raise CaveError(f"{name}: {STALE}")
 
 
 def _database_problem(data: Path, archive: _Archive) -> str | None:
@@ -134,8 +163,33 @@ def _database_problem(data: Path, archive: _Archive) -> str | None:
     return None
 
 
+def private_directory(ctx: Context) -> Path:
+    """Root's directory of the record, the lock and the work (``offsite.PRIVATE_BELOW``), after
+    making sure that it is a directory of this user's own that no other can write."""
+    path = offsite.private(ctx.host)
+    try:
+        return _server.require_own_directory(path, create=0o700)
+    except OSError as error:
+        raise CaveError(
+            f"cannot use {path} ({error.strerror}): run it with sudo; `sudo "
+            "/opt/cave/scripts/provision-host.sh --offsite` makes it"
+        ) from error
+
+
 def work_directory(ctx: Context) -> Path:
-    return _server.ops_dir(ctx) / WORK
+    return offsite.private(ctx.host) / "work"
+
+
+def clear_work(ctx: Context) -> None:
+    """Remove what an earlier run that was cut off left in the work directory."""
+    _server.remove(work_directory(ctx))
+
+
+def fresh_work(ctx: Context) -> Path:
+    clear_work(ctx)
+    work = work_directory(ctx)
+    work.mkdir(mode=0o700)
+    return work
 
 
 def run_test(
@@ -143,10 +197,11 @@ def run_test(
     target: offsite.Target,
     record: offsite.Record,
     listing: dict[str, int | None],
+    now: float,
 ) -> Outcome | None:
     """The monthly test of the newest file; ``None`` when there is nothing to test yet."""
     names = set(record.files) | {name for name in listing if offsite.is_final(name)}
-    name = offsite.newest_name(names)
+    name = offsite.newest_name(names, now)
     if name is None:
         return None
     entry = record.files.get(name)
@@ -157,16 +212,12 @@ def run_test(
     size = listing[name]
     if size is None or size != entry.size:
         return Outcome(FAILED, CHANGED, name)
-    _server.require_own_ops(ctx)
-    work = work_directory(ctx)
-    _server.remove(work)
     try:
-        work.mkdir(mode=0o700, parents=True)
-        return _test(ctx, target, name, entry, size, work)
+        return _test(ctx, target, name, entry, size, fresh_work(ctx))
     except OSError:
         return Outcome(UNFINISHED, NOT_UNPACKED, name)
     finally:
-        _server.remove(work)
+        clear_work(ctx)
 
 
 def _test(
@@ -207,6 +258,8 @@ def _test(
         archive.extract(data, archive.owners(info.st_uid, info.st_gid))
     except (CaveError, tarfile.TarError, EOFError, ValueError, KeyError, TypeError, AttributeError):
         return Outcome(FAILED, NOT_A_BACKUP, name)
+    if not made_at_its_name(name, archive):
+        return Outcome(FAILED, STALE, name)
     done = Outcome(PASSED, None, name, sha256, archive.size)
     problem = _database_problem(data, archive)
     if problem is not None:

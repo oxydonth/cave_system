@@ -406,7 +406,7 @@ NOT_STATE = (
     "watch.json",
     "dashboard.json",
     "offsite.json",
-    "offsite.lock",
+    ".offsite.json.tmp",
     "update",
     CHECK_DIR,
 )

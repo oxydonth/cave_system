@@ -87,8 +87,8 @@ step "provision the host with --offsite" \
 check "age and rclone are Debian's" vm 'dpkg -s age rclone > /dev/null && age --version && rclone version'
 check "the upload user is in no group but its own" equals cave-offsite vm 'id -nG cave-offsite'
 check "its directories and the keys' are as docs/offsite.md says" \
-  equals "root:cave-offsite 750 cave-offsite:cave-offsite 700 root:cave-offsite 750 root:root 700" \
-  vm "sudo stat -c '%U:%G %a' /var/lib/cave-offsite /var/lib/cave-offsite/config /var/lib/cave-offsite/outbox /etc/cave/offsite | xargs"
+  equals "root:cave-offsite 750 cave-offsite:cave-offsite 700 root:cave-offsite 750 root:root 700 root:root 700" \
+  vm "sudo stat -c '%U:%G %a' /var/lib/cave-offsite /var/lib/cave-offsite/config /var/lib/cave-offsite/outbox /var/lib/cave-offsite/private /etc/cave/offsite | xargs"
 check "the timer is enabled" equals enabled vm 'systemctl is-enabled cave-offsite.timer'
 check "a run without --offsite keeps it up to date" \
   contains 'cave-offsite\.timer: up to date' vm 'sudo /opt/cave/scripts/provision-host.sh'
@@ -112,12 +112,16 @@ check "one encrypted file of the command's own name is at the provider" \
 check "it is an age file" equals "age-encryption.org/v1" \
   vm "sudo head -n 1 ${PROVIDER}/box/$(recall offsite-name)"
 check "nothing waits in the outbox, and no test directory is left" \
-  vm 'test -z "$(sudo ls -A /var/lib/cave-offsite/outbox)" && sudo test ! -e '"$(state_dir)"'/.cave/ops/offsite'
+  vm 'test -z "$(sudo ls -A /var/lib/cave-offsite/outbox)" && sudo test ! -e /var/lib/cave-offsite/private/work'
+check "the record is root's, mode 600" equals "root 600" \
+  vm "sudo stat -c '%U %a' /var/lib/cave-offsite/private/record.json"
 check "the upload user can read neither .env, the archive, nor the keys" \
-  as_the_upload_user "! test -r /opt/cave/.env && ! test -r /var/backups/cave/$(recall offsite-archive) && ! ls /var/backups/cave 2> /dev/null && ! ls /etc/cave/offsite 2> /dev/null"
+  as_the_upload_user "! test -r /opt/cave/.env && ! test -r /var/backups/cave/$(recall offsite-archive) && ! ls /var/backups/cave 2> /dev/null && ! ls /etc/cave/offsite 2> /dev/null && ! ls /var/lib/cave-offsite/private 2> /dev/null"
 check "the journal does not hold the key" equals 0 lines_of_the_journal_with_the_key
 check "cave status has a line about it" contains '^Offsite: +last confirmed upload ' cave status
 check "a night that worked sends no alert" equals "${alerts_before}" alert_count
+check "--list shows that file" \
+  contains "^$(recall offsite-name) " sudo_cave offsite --list
 check "cave offsite --check reads it back and passes" exits 0 sudo_cave offsite --check
 
 step "change one byte of the file at the provider" change_a_byte

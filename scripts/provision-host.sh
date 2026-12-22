@@ -577,6 +577,8 @@ offsite_step() {
   ensure_directory "$OFFSITE_DIR" root "$OFFSITE_USER" 0750
   ensure_directory "$OFFSITE_DIR/config" "$OFFSITE_USER" "$OFFSITE_USER" 0700
   ensure_directory "$OFFSITE_DIR/outbox" root "$OFFSITE_USER" 0750
+  # Root's own: the record, the lock and a download while it is checked.
+  ensure_directory "$OFFSITE_DIR/private" root root 0700
   ensure_directory /etc/cave root root 0700
   ensure_directory "$OFFSITE_KEYS" root root 0700
   say "  next: docs/offsite.md (the provider in rclone's settings, the key, CAVE_OFFSITE_TO)"

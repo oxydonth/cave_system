@@ -17,16 +17,21 @@ It is off until you set it up, and nothing leaves the server while `CAVE_OFFSITE
   is a file that was read back whole. An archive that is there already is not sent again.
 * After a confirmed upload, and only then, older files are deleted: what stays is the newest of
   each of the last `CAVE_OFFSITE_KEEP_DAYS` days that have a file (default 7) and the newest of
-  each of the last `CAVE_OFFSITE_KEEP_MONTHS` months (default 6, the running one included). Days
-  and months are those of the file's time stamp (UTC). Files with other names are never touched.
+  each of the last `CAVE_OFFSITE_KEEP_MONTHS` months that have one (default 6). Days and months
+  are those of the file's time stamp (UTC). Files with other names are never touched.
+* Where in doubt, more is kept, because the server's clock can be wrong: a file dated ahead of the
+  clock is kept and counts for no day or month (the run says so), and on a night whose file is more
+  than 45 days newer than the one before it, nothing is deleted. Such a file, like any other
+  you do not want, you can delete at the provider by hand.
 * Once a month, and after the first upload, the newest file is downloaded, decrypted and unpacked
   into a private directory, with the checks of `cave restore`: the archive's contents, Home
   Assistant's database (SQLite's integrity check), and this release's validators on the applied
   configuration. The running system is not touched.
 
 `sudo ./cave offsite` does the night's run by hand, `sudo ./cave offsite --check` tests the newest
-file at once, and `sudo -u cave ./cave status` shows one line (`Offsite:`) with the last confirmed
-upload and the last test.
+file at once, `sudo ./cave offsite --list` shows the names at the provider, the newest first, and
+`sudo -u cave ./cave status` shows one line (`Offsite:`) with the last confirmed upload and the
+last test.
 
 ## What you need
 
@@ -55,8 +60,13 @@ Who can read what:
 
 | | runs as | can read |
 |---|---|---|
-| `cave offsite` | root | the archives, `.env`, the keys |
+| `cave offsite` | root | the archives, `.env`, the keys, its own `/var/lib/cave-offsite/private` |
 | `rclone`, the only part that talks to the internet | `cave-offsite` | its own settings and the encrypted file it is sending, nothing of the above |
+
+What decides about deleting or accepting a file (the checksums, which key a file was made for) is
+in a record in `/var/lib/cave-offsite/private`, which only root can write. `cave status` and
+`cave watch`, which run as the service user, read a summary of it in `CAVE_DATA/.cave/offsite.json`,
+which nothing reads back to decide anything.
 
 One exception to check: an archive in `CAVE_BACKUP_COPY_TO` on a mounted share whose files every
 user may read would be readable for `cave-offsite` too. Mount such a share readable by root and
@@ -158,8 +168,11 @@ count **about 40 times the size of one archive**: 300 MiB archives need about 12
 archives about 40 GiB. A provider without old versions needs about 13 times. `cave status` shows
 the archive's size.
 
-On the server: the upload needs room for a second copy of one archive, and the monthly test for
-two more and the unpacked state. A step for which there is not enough room is refused and said.
+On the server: the upload needs room for one more copy of an archive (below
+`/var/lib/cave-offsite`). The read-back writes no file. The monthly test needs room there for two
+more copies of the archive and the unpacked state; `--fetch` needs two copies there and one where
+the archive is written. A step for which there is not enough room is refused and said. What a run
+that was cut off left there, the next run removes; none of it is ever in a backup.
 
 Every upload is downloaded once to be checked, and the monthly test downloads one file more:
 count that if your provider or your connection charges for traffic.
@@ -173,12 +186,17 @@ Three such nights in a row are reported.
 
 | Message | Meaning | What to do |
 |---|---|---|
-| `offsite upload waiting` | A new archive has waited on three nights without a confirmed upload. | `journalctl -u cave-offsite.service` says why: the access, the space at the provider, the line. |
+| `offsite upload waiting` | A new archive has waited on three nights without a confirmed upload. Where each of those runs was cut off, the message goes out at the start of the next one. | `journalctl -u cave-offsite.service` says why: the access, the space at the provider, the line. |
 | `offsite upload works again` | It arrived. | Nothing. |
 | `offsite test failed` | The newest copy could not be proven good; the message names the reason. | See the reason. `sudo ./cave offsite --check` after you fixed it. Keep the local archives meanwhile. |
 | `offsite test passes again` | The next test passed. | Nothing. |
+| `offsite cannot write its record` | The run could not save what it did, most likely a full disk. | `df -h /var/lib /var/lib/cave`, free space, then `sudo ./cave offsite`. |
 | `the backup outside the home does not run` | `cave watch`: no run for more than three days. | `systemctl status cave-offsite.timer`, and the unit's journal. |
 | `no test of the backup outside the home for 40 days` | `cave watch`: the monthly test did not finish. | `sudo ./cave offsite --check` says why. |
+
+The messages go to `CAVE_ALERT_URL`, and those of `cave watch` go nowhere else, so set it
+([Alerts without Home Assistant](operations.md#alerts-without-home-assistant)); without it, this
+command notifies through Home Assistant only.
 
 A night with no new archive says nothing here: that there is no backup is `cave watch`'s own
 message ([Alerts without Home Assistant](operations.md#alerts-without-home-assistant)). A failed
@@ -190,26 +208,67 @@ state directory) and found files at the provider that it has not read back since
 
 ## After a loss: restore on a new machine
 
-You need: the key and the access to the provider, both from your password manager.
+You need the access to the provider and every key you kept, all from your password manager. Go in
+this order.
 
-1. Follow [install.md](install.md) up to the clone, but do **not** run `./cave init`
-   ([Onto a new server](operations.md#onto-a-new-server)).
-2. `sudo /opt/cave/scripts/provision-host.sh --offsite`
-3. Tell rclone about your storage as in [step 2](#2-tell-rclone-about-your-storage) above, with the
-   same names. Where the old server is stolen, make a new access at the provider and revoke the
-   old one.
-4. `cd /opt/cave && sudo ./cave offsite --import-key`, and paste the key at the prompt.
-5. `sudo ./cave offsite --fetch --from <remote>:<bucket>/<folder>` downloads the newest file,
-   decrypts it and writes the archive into `/var/backups/cave`. `--name 20260101T023000Z.age`
-   takes another file, `--into DIR` writes elsewhere.
-6. `sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz`, then go on with step 5 of
-   [Onto a new server](operations.md#onto-a-new-server).
+**1. After a theft, shut the thief out first.** The old disk holds the access and the current key,
+so whoever has it can read the copies and, with the access, put files of their own there that open
+with your key and look like backups. At the provider, **revoke the old access** and make a new one
+before you fetch anything. Note the day of the theft: **do not simply take the newest file**, take
+one from before that day (step 6).
 
-The keys and rclone's settings are not part of any backup. The restored `.env` holds
-`CAVE_OFFSITE_TO`, so the next night the server uploads again; after a theft, first make a new
-key (`--new-key`, `--confirm-key`), and change the passwords the old disk held.
+**2. Install the new machine** as [install.md](install.md) says up to the clone, and do **not** run
+`./cave init` ([Onto a new server](operations.md#onto-a-new-server), step 1).
 
-Try steps 4 and 5 once on a spare machine or a virtual one before you need them.
+**3. Prepare the hardware, before the restore**, if the old server had a `compose.override.yaml`:
+the restore puts it back and starts the stack with it. Plug in a USB coordinator or stick, and set
+up Bluetooth first where the old server had it, as
+[Onto a new server](operations.md#onto-a-new-server), step 3, says.
+
+**4. Set up the offsite tools and the access.**
+
+```sh
+sudo /opt/cave/scripts/provision-host.sh --offsite
+```
+
+Then tell rclone about your storage as in [step 2](#2-tell-rclone-about-your-storage) above, with
+the same remote name, and the new access after a theft.
+
+**5. Read in every key you kept**, the older ones first and the **current one last**, one call for
+each; new files are encrypted for the one read in last:
+
+```sh
+cd /opt/cave && sudo ./cave offsite --import-key
+```
+
+**6. Choose the file.** `.env` comes with the restore, so say where from:
+
+```sh
+sudo ./cave offsite --list --from <remote>:<bucket>/<folder>
+sudo ./cave offsite --fetch --from <remote>:<bucket>/<folder> --name 20260101T023000Z.age
+```
+
+The names are the times the backups were made (UTC). Without `--name`, `--fetch` takes the newest
+one that is not dated ahead of the clock. It writes the archive into `/var/backups/cave`
+(`--into DIR` elsewhere). It refuses a file whose backup was not made at the time the name says.
+If it says that no key opens the file, you have not read in the key of that time; a file that is
+damaged says the same, so try the next older one.
+
+**7. Restore it**, and finish as [Onto a new server](operations.md#onto-a-new-server), steps 4 to 6:
+
+```sh
+sudo ./cave restore /var/backups/cave/cave-backup-….tar.gz
+sudo -u cave ./cave init
+```
+
+The restored `.env` holds `CAVE_OFFSITE_TO`, so from the next 04:15 the server uploads again.
+
+**8. After a theft**, before that night: make a new key (`sudo ./cave offsite --new-key`, then
+`--confirm-key`), change the passwords the old disk held, and delete at the provider, by hand,
+every file that was made there after the theft.
+
+The keys and rclone's settings are not part of any backup. Try steps 4 to 6 once on a spare
+machine or a virtual one before you need them.
 
 ## When something is lost
 
@@ -219,7 +278,31 @@ Try steps 4 and 5 once on a spare machine or a virtual one before you need them.
   encrypted for it. The old files can then only be read with the old key, which the server keeps
   as long as one of them needs it; once the server is gone too, they are lost.
 * **The server is stolen**: its disk holds the key and the access. Revoke the access at the
-  provider first. Whoever has the disk has the archives on it anyway.
+  provider first ([After a loss](#after-a-loss-restore-on-a-new-machine)). Whoever has the disk
+  has the archives on it anyway.
+
+## Switching it off
+
+Emptying `CAVE_OFFSITE_TO` stops anything from leaving the server. The timer, the key and the
+access stay, and while the timer's unit file is there, `provision-host.sh` keeps enabling it. To
+remove it all:
+
+```sh
+sudo systemctl disable --now cave-offsite.timer
+sudo rm /etc/systemd/system/cave-offsite.service /etc/systemd/system/cave-offsite.timer
+sudo systemctl daemon-reload
+```
+
+Then empty `CAVE_OFFSITE_TO` in `/opt/cave/.env`, and remove the access and the keys from the disk:
+
+```sh
+sudo rm -rf /etc/cave/offsite /var/lib/cave-offsite
+sudo userdel cave-offsite
+```
+
+At the provider, revoke the access. The copies stay there until you delete them; keep the keys in
+your password manager for as long as you keep any copy. `sudo apt-get remove age rclone` removes
+the tools, if nothing else of yours uses them.
 
 ## Limits
 

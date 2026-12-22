@@ -116,7 +116,7 @@ def test_a_night_and_the_day_after_the_fire(server, run_cave, ctx, provider, tmp
     [sent] = provider.iterdir()
     assert sent.name.endswith(".age")
     assert sent.read_bytes().startswith(b"age-encryption.org/v1\n")
-    record = offsite.read(ctx.paths)
+    record = offsite.read(ctx.host)
     assert record is not None
     assert record.tested == "passed", night.out
     assert run_cave("offsite", "--check").code == 0

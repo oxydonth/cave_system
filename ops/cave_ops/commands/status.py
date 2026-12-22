@@ -167,7 +167,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _line(ctx, "Last backup", _last_backup(ctx))
     if offsite.configured(ctx.env):
         # It does not change the exit status: the command and `cave watch` alert.
-        _line(ctx, "Offsite", offsite.describe(offsite.read(ctx.paths)))
+        _line(ctx, "Offsite", offsite.describe(offsite.read_summary(ctx.paths)))
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)
     if files is not None:

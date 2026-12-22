@@ -502,9 +502,25 @@ def _watch_offsite(
         return
     if memory.offsite_watching is None or afresh:
         memory.offsite_watching = now
-    record = offsite.read(ctx.paths) or offsite.Record()
+    try:
+        _offsite_conditions(ctx, memory, health, now, unwritable)
+    except Exception as error:  # never at the expense of the stack's watch
+        ctx.warn(f"The backup outside the home could not be looked at: {error!r}.")
+
+
+def _offsite_conditions(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    record = offsite.read_summary(ctx.paths) or offsite.Summary()
     trusted = unwritable is None
     since = memory.offsite_watching if trusted else None
+
+    def believed(value: float | None) -> float | None:
+        # A time ahead of the clock is a wrong clock's: it would never be overdue, and it would
+        # end every alert again.
+        return value if value is not None and value <= now + offsite.FUTURE else None
+
+    last_run, passed_at = believed(record.last_run), believed(record.passed_at)
 
     def overdue(last: float | None, limit: float) -> bool:
         start = max((value for value in (last, since) if value is not None), default=None)
@@ -519,9 +535,9 @@ def _watch_offsite(
             "`cave offsite` has not finished a run for three nights: nothing new leaves the home. "
             "`journalctl -u cave-offsite.service` says why.",
         )
-        if overdue(record.last_run, OFFSITE_NOT_RUN)
+        if overdue(last_run, OFFSITE_NOT_RUN)
         else None,
-        lambda alerted: record.last_run is not None and record.last_run > alerted,
+        lambda alerted: last_run is not None and last_run > alerted,
         ("the backup outside the home runs again", "`cave offsite` has run again."),
         health,
         now,
@@ -536,9 +552,9 @@ def _watch_offsite(
             "No test of the copy outside the home has succeeded for 40 days: it is not shown "
             "that it can be read back. `sudo ./cave offsite --check` tests it now.",
         )
-        if overdue(record.passed_at, OFFSITE_NOT_TESTED)
+        if overdue(passed_at, OFFSITE_NOT_TESTED)
         else None,
-        lambda alerted: record.passed_at is not None and record.passed_at > alerted,
+        lambda alerted: passed_at is not None and passed_at > alerted,
         (
             "the backup outside the home was tested again",
             "A test of the copy outside the home has succeeded.",
