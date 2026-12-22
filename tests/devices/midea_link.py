@@ -213,10 +213,9 @@ class ConnectionAttempts:
     async def let_end(self, unit: PortaSplit, handle: Callable[[], Awaitable[None]]) -> None:
         """Return once nothing is under way that only waits for the kernel, before the clock
         moves: nothing is on its way on a connection, what arrived has been served, and an
-        attempt's TCP connection is up (or
-        refused) and, while the unit answers, the attempt has ended. An attempt made while the
-        unit answers nothing (no power, silent Wi-Fi) is left, once connected, to midea-local's
-        timeouts, also after the unit is back.
+        attempt's TCP connection is up (or refused) and, while the unit answers, the attempt has
+        ended. An attempt made while the unit answers nothing (no power, silent Wi-Fi) is left,
+        once connected, to midea-local's timeouts, also after the unit is back.
 
         ``handle`` is what Home Assistant does with what arrived; it can send again, so the link
         is looked at after it."""

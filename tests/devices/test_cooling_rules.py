@@ -445,7 +445,8 @@ async def test_cooling_preset_at_the_remote(cooling: CoolingRig, device: str, ca
     start = ("on", "cool", 23.0, "auto")
     assert rig.received() == [start]
     await rig.remote(preset=case)
-    await rig.advance(2 * HOUR if case == "sleep" else 1 * MIN)
+    # The unit raises its target at exactly two hours; Home Assistant sees it at its next query.
+    await rig.advance(2 * HOUR + 1 * MIN if case == "sleep" else 1 * MIN)
     assert rig.received() == [start], rig.received()
     reported = 25.0 if case == "sleep" else 24.0
     assert rig.state(UNIT).attributes["temperature"] == reported
