@@ -579,6 +579,16 @@ def test_the_check_rejects_a_card_that_exists_but_is_not_on_the_list() -> None:
     assert "`gauge`" in problem
 
 
+@pytest.mark.parametrize("cards", [0, 2])
+def test_the_check_rejects_a_panel_view_without_exactly_one_card(cards: int) -> None:
+    card = {"type": "markdown", "content": "x"}
+    view = {"title": "Wall", "path": "wall", "type": "panel", "cards": [card] * cards}
+
+    (problem,) = check_dashboard({"title": "Wall", "views": [view]})
+
+    assert "exactly one card" in problem
+
+
 def test_the_check_rejects_an_option_the_card_does_not_have() -> None:
     """A misspelt option would show an error card in the browser, so it fails here."""
     dashboard = _dashboard()

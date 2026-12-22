@@ -182,6 +182,18 @@ def test_in_a_home_with_laundry_the_plan_is_validated_against_it(
     assert seen[seen.index(validator) + 1] == (PLAN, HEATING, LAUNDRY)
 
 
+def test_what_finder_leaves_in_the_cards_mount_does_not_stop_apply(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    (home.own_www / ".DS_Store").write_bytes(b"\0")
+    one_offs(fake_runner, home, [0, 0, 0], [])
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+
+
 @pytest.mark.parametrize("what", ["a file", "a directory with a file", "a link"])
 def test_what_the_cards_mount_would_hide_stops_apply_by_its_name(home, run_cave, fake_runner, what):
     """``www/cave`` of the owner's own would be hidden by the release's cards."""
@@ -191,7 +203,9 @@ def test_what_the_cards_mount_would_hide_stops_apply_by_its_name(home, run_cave,
     if what == "a file":
         mount.write_text("mine")
     elif what == "a link":
-        mount.symlink_to(home.data)
+        empty = home.data / "elsewhere"
+        empty.mkdir()
+        mount.symlink_to(empty)
     else:
         mount.mkdir()
         named = mount / "picture.png"

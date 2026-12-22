@@ -187,7 +187,8 @@ def _hidden_by_the_cards(directory: Path) -> Path | None:
         return None
     if directory.is_symlink() or not directory.is_dir():
         return directory
-    entries = sorted(directory.iterdir())
+    # What a Mac's file manager leaves behind is nobody's file.
+    entries = sorted(entry for entry in directory.iterdir() if entry.name != ".DS_Store")
     return entries[0] if entries else None
 
 
