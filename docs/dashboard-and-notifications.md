@@ -44,7 +44,7 @@ rooms view before:
 | Week plan | Only for the rooms whose `schedule` is a schedule helper (`schedule.…`): per room its comfort times, Monday to Sunday, consecutive days with the same times on one line ("Mon–Fri: 06:00–08:00, 17:00–22:00", "Sun: eco all day"), and where to change them. A room without a schedule, or whose schedule is an `input_boolean` or a binary sensor, is left out; without any such room there is no week plan |
 | Garage door | Only with a garage door (`cave/garage.yaml`, concept section 13): a heading with the door's state and its problem as badges; the sentence that opening is for a person who sees the door; **Open**, which asks for confirmation before it opens; **Close** the same way, only with a light barrier in the configuration; the switch for arrival opening, behind a confirmation, only with an arrival rule; **Clear problem**, which asks for confirmation; and a text with the problem and how to clear it ("No problem." otherwise) and why the last command was refused. A tap on the door's badge does nothing, because the dialog it would open has an open button that does not ask. `custom_components/cave_garage/README.md` has the entities and the rules |
 | Cooling | Only with cooling (`cave/cooling.yaml`, concept section 14), one per cooled room in the order of the file: a heading "Cooling: " and the room's name, with the room's problem as a badge; the room's thermostat (`climate.cave_cooling_<room>`) with the cooling target, the deciding temperature and its modes, of which off switches the room's cooling off; a text with the deciding temperature and where it comes from (the room's sensor or the air conditioner's own reading), whether the air conditioner cools and at which target (and the target it shows, when it rounded what it was sent), until when a change made at the air conditioner holds and the compressor rests, and the problem with its messages ("No problem." otherwise); a list with the reason and the resume button. A home without a cooled room has no such section. `custom_components/cave_cooling/README.md` has the entities and the rules |
-| Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy. Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
+| Laundry | Only with laundry (`cave/laundry.yaml`, concept section 17): a heading "Laundry" with each machine's problem as a badge, per machine a tile of its state and a tile **Emptied**, and a text with each machine's state, since when, and for a run that ended its minutes and energy (and euros, with `price_entity`). Nothing on it switches a plug. `custom_components/cave_laundry/README.md` has the entities and the rules |
 | Temperatures, 24 hours | The flat's temperatures over the last 24 hours (below) |
 
 **Where each thing went.** Work package 68 moved, and removed, these parts of the rooms view;
@@ -111,7 +111,8 @@ on "More" after the cooled rooms, the heading "Laundry" with each machine's prob
 (the plug carries more than its limit, L8), per machine a tile of its state
 (`sensor.cave_laundry_<id>`: idle, running, done or stopped) and a tile "Emptied", which makes a
 done or stopped machine idle and removes its notification, and a text with each machine's state,
-since when, and for a run that ended its minutes and energy. Nothing on the card switches a plug:
+since when, and for a run that ended its minutes and energy (and, with `price_entity` in
+`laundry.yaml`, what it cost). Nothing on the card switches a plug:
 the plugs' switches are not on it, and the only action is the press of "Emptied". A home without
 `laundry.yaml` has no such card.
 
@@ -306,6 +307,10 @@ cards only:
   year and last year in kWh, with euros where every hour has a price, the hours held as
   implausible, why there are no euros, and whether the counter is unverified (rule K8); a bar
   chart of the last 31 days from the long-term statistics `cave_costs:<room>_cooling_energy`.
+- **Electricity**, only with `electricity` in `costs.yaml`: a line per measured device, the
+  dearest of this year first, and their sum, for today, yesterday, this month, last month, this
+  year and last year, in kWh with euros where every hour has a price (rules K12 to K16). The
+  contract's basic charge and the cooling are left out.
 - **Calculator**: what changes, for which room, by how much and over which period (`select`,
   number box and dates), the button that calculates, and the answer with its range and what the
   model leaves out, or what readings are missing (rule K9); with `cooling`, also the cooling

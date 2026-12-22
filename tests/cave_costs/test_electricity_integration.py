@@ -121,10 +121,13 @@ async def test_a_home_without_electricity_has_no_entity_and_no_file(
     assert ELECTRICITY_STORAGE_KEY not in hass_storage
 
 
-async def test_the_price_of_this_moment_follows_the_ranges_at_midnight(
+async def test_the_price_of_this_moment_follows_the_ranges_from_midnight(
     hass: HomeAssistant, clock: FrozenDateTimeFactory
 ) -> None:
+    # The costs show their figures anew at every full hour, so also when a range begins.
+    clock.move_to(at(2026, 8, 2, 23, 58))
     await start(hass, costs(prices=RANGES))
+    assert state(hass, PRICE) == "0.3"
     clock.move_to(at(2026, 8, 3, 0, 0))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()

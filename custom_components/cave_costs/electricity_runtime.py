@@ -11,7 +11,8 @@ device's, and the price entity's values.
 
 **The price of this moment**, ``sensor.cave_costs_electricity_price``, is read from the price
 entity or the configured ranges when the sensor is shown, and shown again when the price entity
-changes, at local midnight and at every pass. It is unavailable without a price and while the
+changes and, with every figure of the costs, at every full hour (a range begins at local midnight)
+and at every pass. It is unavailable without a price and while the
 price entity has none; the hourly figures then keep the last price (rule K12).
 """
 
@@ -23,7 +24,6 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
-    async_track_time_change,
     async_track_utc_time_change,
 )
 from homeassistant.helpers.storage import Store
@@ -99,11 +99,6 @@ class DeviceCosts(Metering):
                     self.hass, [settings.price_entity], self._on_price_change
                 )
             )
-        elif settings.prices:
-            # A range begins at local midnight.
-            self._unsubscribe.append(
-                async_track_time_change(self.hass, self._on_midnight, hour=0, minute=0, second=0)
-            )
         self._unsubscribe.append(
             async_track_utc_time_change(self.hass, self._on_hour, minute=SYNC_MINUTE, second=0)
         )
@@ -119,10 +114,6 @@ class DeviceCosts(Metering):
 
     async def _on_hour(self, _now: datetime) -> None:
         await self.async_sync()
-
-    @callback
-    def _on_midnight(self, _now: datetime) -> None:
-        self.owner.refresh()
 
     # --- the figures ------------------------------------------------------------------------------
 
