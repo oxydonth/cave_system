@@ -25,9 +25,10 @@ from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.features import Feature
+from custom_components.cave_heating.room_features import CorrectionFeature
 from custom_components.cave_heating.schema import HeatingConfig
 from tests.cave_heating.fakes import FakeHome
-from tests.cave_heating.test_stored_state_ha import every_feature, thermostats
+from tests.cave_heating.test_stored_state_ha import BED, LIVING, every_feature, thermostats
 
 # The hook, and how the diagnostics name it after the feature: "the probe: <this>".
 HOOKS: Final = {
@@ -499,3 +500,117 @@ async def test_a_feature_raising_in_a_rooms_hook_stops_neither_room_and_is_repor
     name = f"the probe: {ROOM_HOOKS[broken]} of room {BROKEN_ROOM}"
     assert controller.diagnostics()["failing"] == {name: "RuntimeError"}
     assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1
+
+
+class RoomStateProbe(RoomProbe):
+    """A probe of the other hooks of a room: its own key of the room's entry, an offset on the
+    target and a moment of its own."""
+
+    room_keys = ("probe_room",)
+
+    def room_configured(self, room: Any, previous: Any, now: datetime) -> None:
+        self._room("room_configured", room)
+
+    def room_moments(self, room: Any, now: datetime) -> Iterable[datetime | None]:
+        self._room("room_moments", room)
+        return [now + MOMENT]
+
+    def room_store(self, room: Any) -> Mapping[str, Any]:
+        self._room("room_store", room)
+        return {"probe_room": 3}
+
+    def room_target_offset(
+        self, room: Any, decision: Any, sensor: float | None, now: datetime
+    ) -> float:
+        self._room("room_target_offset", room)
+        return 0.5
+
+    def room_hand_settled(self, room: Any, until: datetime) -> None:
+        self._room("room_hand_settled", room)
+
+
+STATE_HOOKS: Final = {
+    "room_configured": "its room",
+    "room_moments": "the next moment",
+    "room_store": "its part of the state file",
+    "room_target_offset": "what it adds to the target",
+    "room_hand_settled": "the change at a thermostat",
+}
+
+
+@pytest.fixture
+def room_state_probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    return adds(monkeypatch, RoomStateProbe)
+
+
+@pytest.mark.parametrize("broken", [None, *STATE_HOOKS])
+async def test_a_feature_raising_in_a_rooms_state_hook_stops_neither_room_and_is_reported(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    room_state_probe: dict[str, Any],
+    broken: str | None,
+) -> None:
+    """With nothing broken the probe takes part in each hook; a hook that raises for one room
+    leaves it working for the other, and the rooms, the timer and the state file as they are."""
+    if broken is not None:
+        room_state_probe["broken"].add(broken)
+    trvs = [await home.thermostat(entity_id, target=15.0) for entity_id in (LIVING, BED)]
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        controller = home.runtime()
+        feature: RoomStateProbe = room_state_probe["probe"]
+        # A change at each thermostat that settles into its room's override.
+        await home.advance(freezer, timedelta(minutes=30))
+        for trv in trvs:
+            trv.turn_dial(19.0)
+        await home.advance(freezer, timedelta(minutes=2))
+        for room_id in ("living_room", "bedroom"):
+            assert controller.rooms[room_id].error is None
+            for hook in STATE_HOOKS:
+                assert (hook, room_id) in feature.rooms
+        before = feature.calls.count("before_rooms")
+        await home.advance(freezer, MOMENT + timedelta(seconds=1))
+        assert feature.calls.count("before_rooms") > before, "the timer is armed"
+        offset = 0.0 if broken == "room_target_offset" else 0.5
+        assert controller.rooms["living_room"].correction_applied == pytest.approx(offset)
+        assert controller.rooms["bedroom"].correction_applied == 0.5
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    rooms = hass_storage[STORAGE_KEY]["data"]["rooms"]
+    assert rooms["bedroom"]["probe_room"] == 3
+    assert ("probe_room" in rooms["living_room"]) == (broken != "room_store")
+    assert rooms["living_room"]["mode"] == "heat", "the rest of the room's entry is written"
+    name = f"the probe: {STATE_HOOKS.get(broken or '')} of room {BROKEN_ROOM}"
+    expected = {} if broken is None else {name: "RuntimeError"}
+    assert controller.diagnostics()["failing"] == expected
+
+
+async def test_a_sensor_correction_that_cannot_be_made_keeps_what_the_file_held(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The room is driven without it, and the next start finds its stored part."""
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    held = hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"]
+
+    def broken(*_args: Any) -> None:
+        raise RuntimeError("a feature nothing foresaw")
+
+    monkeypatch.setattr(CorrectionFeature, "_of", broken)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    controller = home.runtime()
+    assert controller.rooms["living_room"].correction is None
+    assert controller.rooms["living_room"].error is None
+    assert controller.diagnostics()["failing"] == {
+        "the sensor correction: its room of room living_room": "RuntimeError"
+    }
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"] == held

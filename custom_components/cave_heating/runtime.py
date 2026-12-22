@@ -75,8 +75,9 @@ from .const import (
     WATCHED_DEVICE_PREFIX,
 )
 from .const import HOLIDAY as HOLIDAY
+from .const import SENSOR_CORRECTION as SENSOR_CORRECTION
 from .const import WINDOW_REMINDER as WINDOW_REMINDER
-from .correction import CLOSED_ABOVE, Correction, CorrectionState, Hold
+from .correction import Correction, CorrectionState
 from .driver import (
     DEFAULT_STEP,
     PROBLEM_STATUSES,
@@ -125,7 +126,6 @@ from .logic import (
     Override,
     PresenceReadings,
     Preset,
-    Reason,
     RoomMode,
     RoomState,
     ScheduleTracker,
@@ -146,7 +146,7 @@ from .open_windows import report
 from .open_windows import sources as window_sources
 from .preheat import Preheat
 from .room_features import PREHEAT_CHECKPOINT as PREHEAT_CHECKPOINT
-from .room_features import PreheatFeature
+from .room_features import CorrectionFeature, PreheatFeature, correction_hold
 from .schema import (
     ConfigError,
     HeatingConfig,
@@ -162,7 +162,6 @@ from .summer import (
     SummerMode,
 )
 from .texts import say
-from .values import moment as _datetime
 from .values import number as _float
 from .window_guess import WindowGuess
 from .window_reminder import Message, WindowReminder
@@ -229,17 +228,8 @@ HOME_EXTRA_DOMAINS: Final = {
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
-# Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.
-SENSOR_CORRECTION: Final = "sensor_correction"
+# Concept section 5.13: the second attribute of a room's sensor correction.
 SENSOR_CORRECTION_STATE: Final = "sensor_correction_state"
-# What holds a room's correction while its decision row is one of these (section 5.13).
-_CORRECTION_HOLDS: Final = {
-    Reason.BOOST: Hold.BOOST,
-    Reason.AWAY: Hold.AWAY,
-    Reason.HOLIDAY: Hold.HOLIDAY,
-    Reason.WARMUP: Hold.HOLIDAY,
-    Reason.PREHEAT: Hold.PREHEAT,
-}
 # Where the summer mode's notifications go (concept sections 5.7, S9, and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
 # What removes a notification from the UI and, by its tag, from the phone app (section 6).
@@ -481,6 +471,7 @@ class HeatingRuntime:
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
             # The outdoor temperature's days are judged by the summer mode, and the mode that
@@ -497,6 +488,8 @@ class HeatingRuntime:
             self._mould,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
+            # Only rooms' hooks: its place among the others matters to nothing.
+            self._correction,
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
@@ -518,6 +511,11 @@ class HeatingRuntime:
         self.fit_waits_for: dict[str, tuple[str, ...]] = {"home": (), "mould": ()}
         # Work package 49: the thermostats' link losses, set by ``async_setup_entry``.
         self.links: LinkWatch | None = None
+
+    def stored_room(self, room_id: str) -> Mapping[str, Any] | None:
+        """The room's entry of the state file as read at the start."""
+        stored = self._stored_rooms.get(room_id)
+        return stored if isinstance(stored, Mapping) else None
 
     @property
     def started(self) -> bool:
@@ -705,6 +703,26 @@ class HeatingRuntime:
             call = partial(feature.room_decided, room, now, decision)
             self.room_hook(feature, room, "what it takes from the decision", call, _none)
 
+    def _room_target_offset(
+        self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
+    ) -> float:
+        """What the features add to the target sent to the room's thermostats."""
+        return sum(
+            self.room_hook(
+                feature,
+                room,
+                "what it adds to the target",
+                partial(feature.room_target_offset, room, decision, sensor, now),
+                lambda: 0.0,
+            )
+            for feature in self._features
+        )
+
+    def _room_hand_settled(self, room: RoomRuntime, until: datetime) -> None:
+        for feature in self._features:
+            call = partial(feature.room_hand_settled, room, until)
+            self.room_hook(feature, room, "the change at a thermostat", call, _none)
+
     def _step_features(self, now: datetime, away: bool, *, rooms_decided: bool) -> None:
         """The features' hooks of an evaluation, before or after the rooms'. A feature whose
         hook fails is told so once (``step_failed``); at the end of the evaluation the others
@@ -853,16 +871,10 @@ class HeatingRuntime:
             if isinstance(room.state.hand, Override) and room.state.hand.schedule is not None:
                 # A schedule change while Home Assistant was down still ends the override.
                 room.schedule.last = room.state.hand.schedule
-        if room_config.sensor_correction:
-            room.correction = self._correction(room_config, previous)
-            hand = room.state.hand
-            if previous is None and isinstance(hand, Override):
-                # An override cut at the restore keeps the correction giving way until its new
-                # end (issue #188, concept section 5.13).
-                stored = self._stored_rooms.get(room_config.id)
-                kept = stored.get("hand") if isinstance(stored, Mapping) else None
-                until = kept.get("until") if isinstance(kept, Mapping) else None
-                room.correction.follow_cut(_datetime(until), hand.until)
+        now = dt_util.utcnow()
+        for feature in self._features:
+            call = partial(feature.room_configured, room, previous, now)
+            self.room_hook(feature, room, "its room", call, _none)
         for trv in room_config.trvs:
             if trv.external_temperature:
                 old_feed = previous.feeds.get(trv.entity) if previous else None
@@ -876,34 +888,6 @@ class HeatingRuntime:
                 feed.timing = timing
                 room.feeds[trv.entity] = feed
         return room
-
-    def _correction(self, config: RoomConfig, previous: RoomRuntime | None) -> Correction:
-        """A room's sensor correction (section 5.13): kept across a reload that keeps its room
-        sensor, taken from the state file at the start, else from zero."""
-        timing = self.config.timing
-        kept = previous.correction if previous is not None else None
-        if (
-            kept is not None
-            and previous is not None
-            and previous.config.temperature_sensor == config.temperature_sensor
-        ):
-            kept.max_offset = config.sensor_correction_max
-            kept.offset = max(-kept.max_offset, min(kept.max_offset, kept.offset))
-            kept.interval = timing.sensor_correction_interval
-            return kept
-
-        def new() -> Correction:
-            return Correction(config.sensor_correction_max, timing.sensor_correction_interval)
-
-        stored = self._stored_rooms.get(config.id)
-        if previous is None and isinstance(stored, Mapping):
-            now, data = dt_util.utcnow(), stored.get(SENSOR_CORRECTION)
-            return self.restored_part(
-                f"room {config.id}: the sensor correction",
-                new,
-                lambda correction: correction.restore(data, now, timing.sensor_stale),
-            )
-        return new()
 
     @callback
     def apply_config(self, config: HeatingConfig) -> None:
@@ -1907,7 +1891,7 @@ class HeatingRuntime:
         room.decision = decision
         # The room's target stays what the entities show and the costs count; only what is sent
         # to its thermostats carries the sensor correction (section 5.13).
-        room.correction_applied = self._correct(room, decision, sensor, now)
+        room.correction_applied = self._room_target_offset(room, decision, sensor, now)
         want = Want(heat=decision.heating, target=decision.target + room.correction_applied)
         # Nothing is sent while hand changes settle, nor while Home Assistant is still starting
         # and the room's other inputs may not be known yet.
@@ -1943,68 +1927,7 @@ class HeatingRuntime:
 
     # --- Concept section 5.13: the room-sensor correction ---------------------------------------
 
-    def _correct(
-        self, room: RoomRuntime, decision: Decision, sensor: float | None, now: datetime
-    ) -> float:
-        """What the room's sensor correction adds to the target sent to its thermostats.
-
-        A failure is logged once, adds nothing and shows as the state ``failed`` while it lasts:
-        the room's heating goes on without it."""
-        correction = room.correction
-        if correction is None:
-            return 0.0
-        try:
-            hand = room.state.hand
-            entity = room.config.temperature_sensor
-            state = self.hass.states.get(entity) if entity else None
-            applied = correction.update(
-                now,
-                temperature=sensor,
-                target=decision.target,
-                override_until=hand.until if isinstance(hand, Override) else None,
-                hold=self._correction_hold(room, decision, now),
-                limits=room.limits,
-                closed=self._valves_closed(room),
-                reported=self.sensor_last_report(entity) if entity and sensor is not None else None,
-                unavailable=state is None or state.state in UNAVAILABLE_STATES,
-            )
-        except Exception:  # the correction must not stop the heating
-            if not room.correction_failed:
-                _LOGGER.exception("The sensor correction of %s failed", room.config.id)
-            room.correction_failed = True
-            return 0.0
-        room.correction_failed = False
-        return applied
-
-    @staticmethod
-    def _valves_closed(room: RoomRuntime) -> bool:
-        """Whether every thermostat of the room that reports reads at least ``CLOSED_ABOVE``
-        above the target it has, so that its valve is shut (section 5.13)."""
-        readings = [
-            (driver.report.current, driver.report.target)
-            for driver in room.drivers
-            if driver.available and driver.report is not None
-        ]
-        return bool(readings) and all(
-            current is not None and target is not None and current >= target + CLOSED_ABOVE
-            for current, target in readings
-        )
-
-    @staticmethod
-    def _correction_hold(room: RoomRuntime, decision: Decision, now: datetime) -> Hold | None:
-        """Why the room's correction must not move now, if anything (section 5.13)."""
-        if not decision.heating:
-            return Hold.RADIATORS_OFF
-        if (hold := _CORRECTION_HOLDS.get(decision.reason)) is not None:
-            return hold
-        for driver in room.drivers:
-            if (
-                driver.status(now) is not Status.OK
-                or driver.send_due is not None
-                or not driver.matches()
-            ):
-                return Hold.THERMOSTATS
-        return None
+    _correction_hold = staticmethod(correction_hold)
 
     def correction_attributes(self, room: RoomRuntime) -> dict[str, Any]:
         """``sensor_correction`` and ``sensor_correction_state`` of the room's climate entity,
@@ -2507,9 +2430,8 @@ class HeatingRuntime:
                 )
                 # The hand change wins: the correction is zero while its override lasts (5.13).
                 hand = room.state.hand
-                if room.correction is not None and isinstance(hand, Override):
-                    room.correction.give_way(hand.until)
-                    room.correction_applied = 0.0
+                if isinstance(hand, Override):
+                    self._room_hand_settled(room, hand.until)
         for item in room.drivers:
             item.reconcile(now)
 
@@ -2743,6 +2665,10 @@ class HeatingRuntime:
                     retry,
                 )
             )
+        for feature in self._features:
+            for room in self.rooms.values():
+                call = partial(upcoming, partial(feature.room_moments, room, now))
+                deadlines.extend(self.room_hook(feature, room, "the next moment", call, retry))
         for name, moments in parts:
             deadlines.extend(
                 self._guarded(f"{name}: the next moment", partial(upcoming, moments), retry)
@@ -2755,8 +2681,6 @@ class HeatingRuntime:
             moments.append(room.state.hand.until)
         if room.settle is not None:
             moments.append(room.settle.due)
-        if room.correction is not None:
-            moments.append(room.correction.next_deadline())
         moments.append(room.windows.next_deadline(now))
         moments.extend(room.settings_due.values())
         moments.extend(driver.next_deadline(now) for driver in room.drivers)
@@ -2811,6 +2735,10 @@ class HeatingRuntime:
                 return value
         return _ABSENT
 
+    def last_part(self, *where: str) -> Any:
+        """``_last_part``, for a feature that cannot say its part and must not lose it."""
+        return self._last_part(*where)
+
     def _last_parts(self, keys: Sequence[str], *where: str) -> dict[str, Any]:
         """``_last_part`` of each of ``keys`` under ``where``."""
         return {key: self._last_part(*where, key) for key in keys}
@@ -2825,13 +2753,15 @@ class HeatingRuntime:
                 "hand": hand_to_dict(room.state.hand),
                 "window_paused": room.windows.paused,
             }
-            if (correction := room.correction) is not None:
-                entry[SENSOR_CORRECTION] = self.part(
-                    f"room {room_id}: the sensor correction",
-                    correction.to_dict,
-                    "rooms",
-                    room_id,
-                    SENSOR_CORRECTION,
+            for feature in self._features:
+                entry.update(
+                    self.room_hook(
+                        feature,
+                        room,
+                        "its part of the state file",
+                        partial(feature.room_store, room),
+                        partial(self._last_parts, feature.room_keys, "rooms", room_id),
+                    )
                 )
             rooms[room_id] = entry
         home: dict[str, Any] = {
