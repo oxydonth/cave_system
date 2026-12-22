@@ -180,7 +180,7 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
     def reconfigure(
         self, instance: Airing, block: AiringConfig, config: HeatingConfig, now: datetime
     ) -> None:
-        instance.configure(block, self._covered(config))
+        instance.configure(block, self._covered(config), now)
 
     def sensors(self) -> Iterable[str]:
         """The outdoor humidity sensor."""
@@ -239,9 +239,11 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
             else None
         )
         rooms: list[Candidate] = []
+        unknown = 0
         for room_id in self.instance.covered if self.instance is not None else ():
             guarded = guard.rooms.get(room_id) if guard is not None else None
             if guard is None or guarded is None or guarded.risk is None:
+                unknown += 1
                 continue
             rooms.append(
                 Candidate(
@@ -253,7 +255,7 @@ class AiringFeature(OptionalFeature[Airing, AiringConfig]):
                     notified=guard.in_force(room_id),
                 )
             )
-        return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms))
+        return Inputs(outdoor_dew_point(host.outdoor, humidity), tuple(rooms), unknown)
 
 
 class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):

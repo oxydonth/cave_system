@@ -525,15 +525,96 @@ def test_off_nothing_is_sent_the_day_is_not_counted_and_it_is_not_made_up() -> N
     assert len(day.sent) == 1
 
 
-def test_switched_off_while_the_day_waits_it_goes_on_waiting() -> None:
+def test_switched_off_while_the_day_waits_the_wait_ends_and_switching_on_makes_nothing_up() -> None:
     day = Day()
     day.home = False
     day.run(local(7, 55), local(8, 30))
-    day.reminder.switch_on = False
+    assert day.reminder.waiting == DAY
+    day.reminder.turn(False, local(8, 31))
+    assert day.reminder.waiting is None, "no more evaluations are wanted for it"
+    assert day.reminder.last is not None
+    assert day.reminder.last.result == "nobody_home"
+    day.reminder.turn(True, local(9))
     day.home = True
-    assert day.at(local(9)) is None
-    day.reminder.switch_on = True
+    day.run(local(9, 5), local(11, 30))
+    assert day.sent == [], "the same morning, nothing is made up"
+    tomorrow = DAY + timedelta(days=1)
+    day.run(local(7, 55, tomorrow), local(8, 5, tomorrow))
+    assert len(day.sent) == 1
+
+
+def test_a_reload_that_moves_time_to_a_moment_just_past_sends_nothing() -> None:
+    day = Day(time=time(9, 0))
+    day.run(local(6), local(7, 0))
+    day.reminder.configure(AiringConfig(time=time(8, 1)), (), local(8, 2))
+    day.run(local(8, 2), local(11, 30))
+    assert day.sent == []
+
+
+def test_a_reload_before_the_new_time_still_judges_at_it() -> None:
+    day = Day()
+    day.run(local(6), local(6, 30))
+    day.reminder.configure(AiringConfig(time=time(9, 0)), (), local(6, 40))
+    day.run(local(6, 45), local(9, 5))
+    assert [moment for moment, _ in day.sent] == [local(9, 0)]
+
+
+# --- readings of the rooms (A3) -------------------------------------------------------------
+
+
+def with_unknown(outdoor: float | None, unknown: int, *rooms: Candidate) -> Inputs:
+    return Inputs(outdoor, rooms, unknown)
+
+
+def test_no_room_qualifies_and_a_room_has_no_reading_the_day_waits_and_a_return_is_judged() -> None:
+    day = Day()
+    day.readings = with_unknown(0.0, 1)
+    day.run(local(7, 55), local(9))
+    assert day.sent == []
+    assert day.reminder.waiting == DAY
+    assert day.reminder.judged is None
+    assert day.reminder.last is not None
+    assert day.reminder.last.result == "waiting_no_room_reading"
+    day.readings = with_unknown(0.0, 0, room(dew=10.0))
     assert day.at(local(9, 5)) is not None
+
+
+def test_the_outdoor_reading_back_first_and_the_rooms_after_is_not_a_lost_day() -> None:
+    day = Day()
+    day.readings = with_unknown(None, 2)
+    day.run(local(7, 55), local(8, 9))
+    day.readings = with_unknown(0.0, 2)  # the outdoor humidity returned first
+    day.run(local(8, 10), local(8, 12))
+    assert day.reminder.judged is None
+    day.readings = with_unknown(0.0, 0, room(dew=10.0), room("b", 75.0, 9.0))
+    assert day.at(local(8, 15)) is not None
+
+
+def test_only_the_rooms_sensors_missing_at_time_leaves_the_day_waiting() -> None:
+    day = Day()
+    day.readings = with_unknown(0.0, 2)
+    day.run(local(7, 55), local(8, 30))
+    assert day.reminder.waiting == DAY
+    day.readings = with_unknown(0.0, 0, room(dew=10.0))
+    assert day.at(local(8, 35)) is not None
+
+
+def test_a_room_without_a_reading_does_not_hold_back_a_room_that_qualifies() -> None:
+    day = Day()
+    day.readings = with_unknown(0.0, 1, room("a", 80.0, 10.0))
+    assert day.at(local(7, 55)) is None
+    assert day.at(local(8)) is not None
+    assert day.reminder.judged == DAY
+
+
+def test_a_room_that_never_returns_ends_the_day_at_catch_up_until_without_a_message() -> None:
+    day = Day()
+    day.readings = with_unknown(0.0, 1)
+    day.run(local(7, 55), local(11, 30))
+    assert day.sent == []
+    assert day.reminder.waiting is None
+    assert day.reminder.last is not None
+    assert day.reminder.last.result == "no_room_reading"
 
 
 # --- restarts and reloads (A8) ---------------------------------------------------------------
@@ -612,7 +693,7 @@ def test_a_restart_a_day_later_forgets_the_wait() -> None:
 def test_a_reload_that_keeps_the_object_neither_sends_nor_judges_again() -> None:
     day = Day()
     day.run(local(7, 55), local(8, 10))
-    day.reminder.configure(AiringConfig(max_rooms=5), ("a",))
+    day.reminder.configure(AiringConfig(max_rooms=5), ("a",), local(8, 10))
     day.run(local(8, 15), local(23, 0))
     assert len(day.sent) == 1
     assert day.reminder.covered == ("a",)
@@ -621,14 +702,16 @@ def test_a_reload_that_keeps_the_object_neither_sends_nor_judges_again() -> None
 def test_a_reload_before_time_judges_at_time_and_one_after_time_does_not_make_it_up() -> None:
     day = Day()
     day.run(local(6), local(7, 30))
-    day.reminder.configure(AiringConfig(time=time(8, 30), catch_up_until=time(11, 0)), ())
+    day.reminder.configure(
+        AiringConfig(time=time(8, 30), catch_up_until=time(11, 0)), (), local(7, 30)
+    )
     day.run(local(7, 35), local(8, 25))
     assert day.sent == []
     day.run(local(8, 30), local(9))
     assert len(day.sent) == 1
     other = Day()
     other.run(local(6), local(7, 30))
-    other.reminder.configure(AiringConfig(time=time(7, 0)), ())
+    other.reminder.configure(AiringConfig(time=time(7, 0)), (), local(7, 30))
     other.run(local(7, 35), local(11, 30))
     assert other.sent == [], "a time already past is not made up"
 

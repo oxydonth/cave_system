@@ -2,7 +2,7 @@
 # beside the window-open reminder's, after the weather's tiles. Room A has both sensors and is
 # covered by the mould guard, the hallway has none.
 version: 1
-outdoor_temperature: weather.cave_outdoor
+outdoor_temperature: sensor.outdoor_temperature
 outdoor_humidity: sensor.outdoor_humidity
 mould: {}
 window_reminder: {}

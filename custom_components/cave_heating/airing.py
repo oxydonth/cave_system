@@ -43,6 +43,7 @@ NO_ROOM: Final = "no_room"
 HOLIDAY: Final = "holiday"
 NOBODY_HOME: Final = "nobody_home"
 NO_OUTDOOR_READING: Final = "no_outdoor_reading"
+NO_ROOM_READING: Final = "no_room_reading"
 FAILED: Final = "failed"
 WAITING: Final = "waiting_"
 ADVICE: Final = "Open the windows wide for a few minutes."
@@ -85,6 +86,8 @@ class Inputs:
 
     outdoor_dew_point: float | None
     rooms: Sequence[Candidate] = ()
+    #: How many rooms that take part have no known reading (M2) now.
+    unknown_rooms: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,10 +258,13 @@ class Airing:
 
     # --- Configuration, restart and reload (A8) -------------------------------------------------
 
-    def configure(self, config: AiringConfig, covered: tuple[str, ...]) -> None:
-        """Take the configuration in effect; the day's state stays."""
+    def configure(self, config: AiringConfig, covered: tuple[str, ...], now: datetime) -> None:
+        """Take the configuration in effect; the day's state stays. A reload counts as an
+        evaluation seen at ``now``, so that a ``time`` moved to a moment just past is not made
+        up (A8)."""
         self.config = config
         self.covered = covered
+        self._seen = now
 
     def to_dict(self) -> dict[str, Any]:
         """What the state file keeps (A8)."""
@@ -353,6 +359,11 @@ class Airing:
             self._wait(today, NO_OUTDOOR_READING, can_wait)
             return None
         judgement = judge(self.config, inputs)
+        if judgement is None and inputs.unknown_rooms:
+            # A3: no room qualifies, but a room that takes part cannot be judged: not a clean
+            # read, so the day waits as for a missing outdoor reading.
+            self._wait(today, NO_ROOM_READING, can_wait)
+            return None
         if judgement is None:
             self._end(today, NO_ROOM, outdoor=inputs.outdoor_dew_point)
             return None
@@ -388,10 +399,17 @@ class Airing:
         self.last = Last(day, result, rooms, outdoor, inside)
 
     def turn(self, on: bool, now: datetime) -> None:
-        """The switch: turned on, the evaluations it missed while off count as seen, so that a
-        morning that passed meanwhile is not made up (A6)."""
+        """The switch (A6). Turned off, a day that waits stops waiting; turned on, the evaluations
+        missed while off count as seen. So a morning that passed while it was off is not made up,
+        also when it is switched on again the same morning."""
         self.switch_on = on
         self._seen = now
+        if not on and self.waiting is not None:
+            # A day that waited ends: switched on again the same morning it waits no more, and
+            # nothing is made up (A6).
+            self.waiting = None
+            if self.last is not None and self.last.result.startswith(WAITING):
+                self.last = Last(self.last.day, self.last.result.removeprefix(WAITING))
 
     def shown(self) -> dict[str, Any] | None:
         """The switch's attribute ``last``."""

@@ -704,6 +704,90 @@ async def test_an_error_in_the_feature_leaves_the_day_waiting_and_stops_nothing_
     assert len(notes.airing()) == 1
 
 
+# --- the rooms' readings, a retry, and the order of saving and sending ------------------------
+
+
+async def test_the_outdoor_humidity_back_before_the_rooms_does_not_lose_the_day(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """One radio bridge down: every sensor unavailable at 08:00; the outdoor humidity returns
+    first, the rooms' sensors a minute later."""
+    await started(home)
+    for entity in (OUTDOOR_H, TEMPERATURE_A, HUMIDITY_A, TEMPERATURE_B, HUMIDITY_B):
+        home.set(entity, "unavailable")
+    await home.advance(freezer, 2 * HOUR + 5 * MIN)
+    assert notes.airing() == []
+    assert home.state(SWITCH).attributes["last"]["result"] == "waiting_no_outdoor_reading"
+    home.set(OUTDOOR_H, "80", unit_of_measurement="%")
+    await home.advance(freezer, MIN)
+    assert home.state(SWITCH).attributes["last"]["result"] == "waiting_no_room_reading"
+    readings(home)
+    await home.settle()
+    assert len(notes.airing()) == 1
+
+
+async def test_only_the_rooms_sensors_missing_at_time_leaves_the_day_waiting(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    await started(home)
+    for entity in (TEMPERATURE_A, HUMIDITY_A, TEMPERATURE_B, HUMIDITY_B):
+        home.set(entity, "unavailable")
+    await home.advance(freezer, 2 * HOUR + 30 * MIN)  # the outdoor sensors are fresh till 09:00
+    assert notes.airing() == []
+    assert home.state(SWITCH).attributes["last"]["result"] == "waiting_no_room_reading"
+    readings(home)
+    await home.settle()
+    assert len(notes.airing()) == 1
+
+
+async def test_a_failed_evaluation_is_tried_again_after_five_minutes_without_any_report(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    notes: Notes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No sensor reports after 08:00: only the retry of ``step_failed`` brings the next try."""
+    await started(home)
+    await to(home, freezer, 7, 55)
+    broken = {"on": True}
+    real = type(home.runtime()._airing)._read
+
+    def read(self: Any, now: datetime) -> Any:
+        if broken["on"]:
+            raise RuntimeError("misbehaved")
+        return real(self, now)
+
+    monkeypatch.setattr(type(home.runtime()._airing), "_read", read)
+    await home.advance(freezer, 6 * MIN)  # 08:01, no report
+    assert notes.airing() == []
+    assert failing(home)
+    broken["on"] = False
+    await home.advance(freezer, 3 * MIN)
+    assert notes.airing() == [], "not before the retry is due"
+    await home.advance(freezer, 2 * MIN)
+    assert len(notes.airing()) == 1
+
+
+async def test_the_judged_day_is_in_the_state_file_before_the_message_is_sent(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A stop after the message cannot send it again, and one between the two loses it."""
+    seen: list[Any] = []
+
+    async def notify(call: ServiceCall) -> None:
+        if call.data.get("notification_id") == ID:
+            stored = hass_storage.get(STORAGE_KEY, {}).get("data", {})
+            seen.append(stored.get("airing_reminder", {}).get("judged"))
+
+    hass.services.async_register("script", "cave_notify", notify)
+    await started(home)
+    await to(home, freezer, 8, 1)
+    assert seen == ["2026-12-07"]
+
+
 # --- the clocks change ---------------------------------------------------------------------------
 
 

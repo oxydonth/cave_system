@@ -639,7 +639,8 @@ error of the automation "Cave: send a notification copy".
 ### Sending a copy to a second phone
 
 A call may name its own notify action in the field `notify_service`, and the copy then goes
-there instead of to **Notify service**: the same text, the buttons and the tag (the app's notify
+there instead of to **Notify service** (a value that is given and is not a notify action, such as
+an empty text or a number, is logged and ignored; the copy does not go to **Notify service** then): the same text, the buttons and the tag (the app's notify
 action shows them, any other notify action does not), and the persistent notification in the bell
 as always. Empty or left out, **Notify service** decides, which is how every notification went
 before the field existed. As for the helper, only a notify action is called: any other name is
@@ -653,20 +654,21 @@ written to the log as a warning and ignored, and **Notify service** is not used 
     notify_service: notify.mobile_app_pixel_8
 ```
 
-The airing reminder (below) uses it: each action in its `recipients` gets the message. To add a
-second person, find their phone's action under **Developer tools, Actions** by searching for
-`notify.mobile_app`, and add one line to `heating.yaml`, then run `./cave apply`:
+The airing reminder (below) uses it: each action in its `recipients` gets the message. A list
+**replaces** the default phone, so name every phone, the first one too. To add a second person,
+find their phone's action under **Developer tools, Actions** by searching for `notify.mobile_app`,
+list both in `heating.yaml` and run `./cave apply`:
 
 ```yaml
 airing_reminder:
   recipients:
-    - notify.mobile_app_pixel_8
+    - notify.mobile_app_pixel_8        # the first phone, named too
     - notify.mobile_app_second_phone
 ```
 
 With `recipients` empty (the default) the message goes to **Notify service** like every other
-notification, so the first phone needs no line. Listing it as well is fine: it gets the message
-once.
+notification. As soon as the list has an entry, **Notify service** is not used for this message:
+an action left out of the list does not get it.
 
 ### Buttons on the phone
 
@@ -983,7 +985,11 @@ A boost, a temperature set by hand, an open window's pause, a room switched off 
 A room without a thermostat (`watched_rooms`) with a humidity sensor is in the guard and in the
 switch's `rooms` as a heated room is, but the protection never applies to it: nothing can heat it.
 
-**The airing reminder** (only with `airing_reminder:` and `outdoor_humidity:` in `heating.yaml`)
+**The airing reminder** (only with `airing_reminder:` and `outdoor_humidity:` in `heating.yaml`;
+the outdoor temperature and humidity must be measured at the same place, best by one device: a
+humidity read on a warmer wall than the temperature makes the dew point too low, 3 K for a sensor
+3 K warmer, which uses up the default gap of 3 K. If they are not one device, make a template
+sensor that gives the humidity at the temperature of `outdoor_temperature`)
 comes from `cave_heating` through the same script, titled "Airing", once on a morning, when
 someone is home and the outdoor air is drier than a room's, so that airing would dry it and not
 bring moisture in (concept section 5.14; `custom_components/cave_heating/README.md`, "The airing
@@ -1004,7 +1010,7 @@ The next morning's replaces it in the bell and on the phone. A quiet morning is 
 attribute `last` of `switch.cave_airing_reminder` (the dashboard's "More"): `no_room` (airing
 would not have dried a room, or none was damp enough), `holiday`, `nobody_home` (nobody came
 before 11:00), `no_outdoor_reading` (the outdoor temperature or humidity was missing or stale and
-did not return before 11:00), or the same behind `waiting_` while it still tries. To send it to a
+did not return before 11:00), `no_room_reading` (no room qualified and a room's sensors had no reading, until 11:00), or the same behind `waiting_` while it still tries. To send it to a
 second phone, see "Sending a copy to a second phone" above.
 
 **A home with FRITZ! thermostats only** gets from this list: **Low battery**, from each

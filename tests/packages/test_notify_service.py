@@ -79,18 +79,36 @@ async def test_it_works_with_the_helper_empty(
     assert len(phone_b) == 1
 
 
-@pytest.mark.parametrize("empty", ["", "   ", None])
-async def test_an_empty_name_leaves_the_helper_in_charge(
+async def test_an_absent_name_leaves_the_helper_in_charge(
     hass: HomeAssistant,
     shown: Shown,
     phone_a: list[ServiceCall],
     phone_b: list[ServiceCall],
-    empty: str | None,
 ) -> None:
     await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
-    await notify(hass, **PLAIN, notify_service=empty)
-    assert [c.data for c in phone_a] == [PLAIN]
+    await notify(hass, **PLAIN, notify_service=None)
+    await notify(hass, **PLAIN)
+    assert [c.data for c in phone_a] == [PLAIN, PLAIN]
     assert phone_b == []
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "unknown", 123, True, [], {"a": 1}])
+async def test_an_invalid_name_is_refused_with_a_log_line_and_never_the_default_phone(
+    hass: HomeAssistant,
+    shown: Shown,
+    phone_a: list[ServiceCall],
+    caplog: pytest.LogCaptureFixture,
+    bad: Any,
+) -> None:
+    await set_helper(hass, "cave_notify_service", f"notify.{PHONE_A}")
+    await notify(hass, **PLAIN, notify_service=bad)
+    assert phone_a == [], "the helper's phone is not used instead"
+    assert shown.messages == ["Air the rooms"]
+    assert any(
+        "The notify_service of a notification is" in r.getMessage()
+        and "is not a notify action" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 async def test_without_the_field_the_helper_decides_as_before(

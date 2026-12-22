@@ -578,8 +578,9 @@ script:
               actions: "{{ actions if actions is defined and actions is list else [] }}"
               tag: "{{ tag | string if tag is defined and tag is not none else '' }}"
               notify_service: >-
-                {{ notify_service | string | trim
-                   if notify_service is defined and notify_service is not none else '' }}
+                {% if notify_service is not defined or notify_service is none %}{% elif
+                notify_service is string and notify_service | trim | length > 0
+                %}{{ notify_service | trim }}{% else %}.invalid{% endif %}
 
   cave_notify_clear:
     alias: "Cave: remove a notification"
@@ -655,7 +656,7 @@ automation:
       # the helper decides. A clear carries none.
       override: >-
         {% set own = trigger.event.data.get('notify_service') %}
-        {{ own | trim if own is string else '' }}
+        {{ own | string | trim if own is not none else '' }}
       given: >-
         {{ override if override != '' else states('input_text.cave_notify_service') | trim }}
       full: "{{ given if '.' in given else 'notify.' ~ given }}"
@@ -688,7 +689,7 @@ automation:
     actions:
       - if: >-
           {{ trigger.id == 'copy' and action_name == ''
-             and given not in ['', 'unknown', 'unavailable'] }}
+             and (override != '' or given not in ['', 'unknown', 'unavailable']) }}
         then:
           - action: system_log.write
             data:

@@ -2488,13 +2488,25 @@ class HeatingRuntime:
             | ({"uri": button.uri} if button.uri is not None else {})
             for button in message.buttons
         ]
-        for service in recipients or (None,):
-            self.notify(
-                Notification(message.key, message.title, message.message),
-                actions=actions,
-                tag=True,
-                notify_service=service,
-            )
+        text = message.message
+
+        async def send() -> None:
+            # The judged day is written before anything is sent (A8): a stop between the two
+            # loses this morning's message and never sends a second one.
+            try:
+                await self._store.async_save(self._serialize())
+                self._saved = self._serialize()
+            except Exception:  # the message still goes; a stop now could repeat it
+                _LOGGER.exception("The state file could not be written before the airing message")
+            for service in recipients or (None,):
+                self.notify(
+                    Notification(message.key, message.title, text),
+                    actions=actions,
+                    tag=True,
+                    notify_service=service,
+                )
+
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} airing", eager_start=False)
 
     @callback
     def set_airing_reminder(self, on: bool) -> None:
