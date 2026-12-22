@@ -14,8 +14,10 @@ The hooks and where the controller calls them:
   feature creates itself, keeps itself or removes itself, as its block of the file says. The
   first time it exists, ``restore`` fills it from its part of the state file.
 * ``next_moments(now)``: when the feature next needs the controller to evaluate.
-* ``store()``: the feature's part of the state file, or None for nothing.
+* ``store()``: the feature's part of the state file, or None for nothing. ``store_home()``: its
+  keys of the state file's ``home``, which ``home_keys`` names.
 * ``started(now)``: Home Assistant has finished starting.
+* ``read_home(now)``: an evaluation, first of all, before the home's away is worked out.
 * ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
   neither did, for a feature whose moments must not fire again at once after a failure.
@@ -74,6 +76,8 @@ class Feature[T]:
     name: str
     #: The key of the feature's part of the state file, None when it stores nothing.
     key: str | None = None
+    #: The feature's keys of the state file's ``home``, which ``store_home`` writes.
+    home_keys: tuple[str, ...] = ()
 
     def __init__(self, host: FeatureHost, stored: Mapping[str, Any] | None = None) -> None:
         """``stored`` is the feature's part as the state file held it at the start."""
@@ -95,6 +99,10 @@ class Feature[T]:
         """The feature's part of the state file; None writes nothing under its key."""
         return None
 
+    def store_home(self) -> Mapping[str, Any]:
+        """The feature's keys of the state file's ``home``, those of ``home_keys``."""
+        return {}
+
     def sensors(self) -> Iterable[str]:
         """The entities the feature reads in each evaluation. The controller evaluates when one
         changes and judges it by its device's reports (section 5.4); read it with
@@ -108,6 +116,9 @@ class Feature[T]:
 
     def started(self, now: datetime) -> None:
         """Home Assistant has finished starting."""
+
+    def read_home(self, now: datetime) -> None:
+        """An evaluation, first of all: what the home's mode and away are worked out from."""
 
     def before_rooms(self, now: datetime, away: bool) -> None:
         """An evaluation, before the rooms are decided."""

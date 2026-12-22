@@ -12,7 +12,7 @@ hook.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -354,3 +354,84 @@ async def test_a_feature_that_waits_for_a_report_has_the_report_evaluated(
     assert controller._feature_awaits_report() is False
     feature.waiting = True
     assert controller._feature_awaits_report() is True
+
+
+# --- what the home's away is worked out from, and the home's part of the state file -----------
+
+
+class HomeProbe(Probe):
+    """A probe that reads something of the home and keeps keys in the state file's ``home``."""
+
+    home_keys = ("probe_home",)
+
+    def read_home(self, now: datetime) -> None:
+        self._call("read_home")
+
+    def store_home(self) -> Mapping[str, Any]:
+        self._call("store_home")
+        return {"probe_home": 2}
+
+
+def adds(monkeypatch: pytest.MonkeyPatch, kind: type[Probe]) -> dict[str, Any]:
+    """Add a ``kind`` to every controller built, as ``probe`` does, but before the others: what
+    it breaks must not stop those that come after it."""
+    made: dict[str, Any] = {"broken": set(), "probe": None}
+    original = runtime.HeatingRuntime.__init__
+
+    def init(self: runtime.HeatingRuntime, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        made["probe"] = kind(self, made["broken"])
+        self._features.insert(0, made["probe"])
+
+    monkeypatch.setattr(runtime.HeatingRuntime, "__init__", init)
+    return made
+
+
+@pytest.fixture
+def home_probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    return adds(monkeypatch, HomeProbe)
+
+
+async def test_a_feature_reads_the_home_first_and_stores_its_keys_of_it(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    home_probe: dict[str, Any],
+) -> None:
+    await thermostats(home)
+    entry = await home.start(every_feature())
+    calls = home_probe["probe"].calls
+    assert calls.index("read_home") < calls.index("before_rooms")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert hass_storage[STORAGE_KEY]["data"]["home"]["probe_home"] == 2
+
+
+@pytest.mark.parametrize(
+    ("broken", "named"),
+    [("read_home", "its readings"), ("store_home", "its part of the home's state")],
+)
+async def test_a_feature_raising_in_its_part_of_the_home_stops_nothing_and_is_reported(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    home_probe: dict[str, Any],
+    broken: str,
+    named: str,
+) -> None:
+    """The others read and store theirs all the same: the presence is in the state file."""
+    home_probe["broken"].add(broken)
+    await thermostats(home)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        controller = home.runtime()
+        assert home.state("climate.cave_bedroom").state == "heat"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]["home"]
+    assert "presence" in saved
+    assert saved["mode"] == "auto"
+    assert ("probe_home" in saved) == (broken != "store_home")
+    assert controller.diagnostics()["failing"] == {f"the probe: {named}": "RuntimeError"}
+    said = [r for r in caplog.records if f"the probe: {named} failed" in r.message]
+    assert len(said) == 1
