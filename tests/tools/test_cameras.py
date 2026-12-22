@@ -1,5 +1,5 @@
 """The indoor camera's file, what the generator makes of it and what it may do (concept section
-19): the validator's rules, the automations' actions (C6), the dashboard (C1, C8) and a home
+20): the validator's rules, the automations' actions (C6), the dashboard (C1, C8) and a home
 without the file. The automations in a running Home Assistant: tests/packages/test_cameras_ha.py.
 """
 
@@ -235,12 +235,24 @@ def camera_cards(view: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def test_the_start_view_shows_a_camera_only_while_nobody_is_home(tmp_path: Path) -> None:
+def test_the_start_view_shows_a_camera_while_nobody_is_home_or_it_still_watches(
+    tmp_path: Path,
+) -> None:
     found = views(write(tmp_path))
     [card] = camera_cards(found["rooms"])
 
     assert card["visibility"] == [
-        {"condition": "state", "entity": "binary_sensor.cave_home_occupied", "state": "off"}
+        {
+            "condition": "or",
+            "conditions": [
+                {
+                    "condition": "state",
+                    "entity": "binary_sensor.cave_home_occupied",
+                    "state": "off",
+                },
+                {"condition": "state", "entity": CAMERA["detection"], "state": "on"},
+            ],
+        }
     ]
     for path in ("more", "room-hall"):
         [always] = camera_cards(found[path])

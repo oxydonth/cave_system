@@ -2,7 +2,7 @@
 installed, its generator makes the dashboard from the applied copies (``dashboard.regenerate``, as
 ``apply`` does; never from edits that were not applied), so that a release that changes the
 dashboard shows it without a ``./cave apply``. The same run makes the lamps' and cameras'
-automations from the applied ``lamps.yaml`` and ``cameras.yaml`` (concept sections 18.4 and 19.4),
+automations from the applied ``lamps.yaml`` and ``cameras.yaml`` (concept sections 18.4 and 20.4),
 and Home Assistant is told to reload its automations once it is healthy, so that the ones running
 are the release's.
 

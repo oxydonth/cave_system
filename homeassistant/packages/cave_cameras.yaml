@@ -1,4 +1,4 @@
-# The indoor camera's one helper (concept section 19, work package 74): "Camera paused". On means
+# The indoor camera's one helper (concept section 20, work package 74): "Camera paused". On means
 # no detection and no message, for a visitor who stays alone or a pet sitter. It has no `initial`,
 # so it is off the first time and keeps its state across restarts: the camera works after the
 # installation, and the nightly update does not end a pause. The automations that read it are made

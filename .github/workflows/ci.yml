@@ -168,7 +168,8 @@ jobs:
     # (through pytest-homeassistant), the tag of this image, and the image
     # tag in compose.yaml with its digest (the tag's multi-platform index, `docker buildx imagetools
     # inspect`; work package 53). `make versions` (job lint) enforces it. The digest here is the
-    # registry's Docker-Content-Digest for the tag.
+    # registry's Docker-Content-Digest for the tag. A bump also means: read ring, ring-doorbell
+    # and ha-ffmpeg again, on whose code the FFmpeg entry of security/accepted.yaml rests.
     permissions:
       contents: read
       # hassfest's image from ghcr.io, pulled logged in.

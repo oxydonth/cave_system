@@ -1101,7 +1101,7 @@ def remote_cards(lamps: lamp_file.Lamps | None) -> list[Card]:
     return [{"type": "markdown", "content": remote_template(lamps.remote)}]
 
 
-# The indoor camera (work package 74, concept section 19). A tile cannot say "watching", so each
+# The indoor camera (work package 74, concept section 20). A tile cannot say "watching", so each
 # camera is a markdown card that does, in the message language; a tap opens Home Assistant's own
 # live view. Nothing here names a picture: no card asks for one before the tap.
 CAMERAS_HEADING = "Cameras"
@@ -1127,9 +1127,12 @@ CAMERA_TAP_LINE = "\n{{ 'Tippe f\u00fcr das Live-Bild.' if de else 'Tap for the 
 def camera_card(camera: camera_file.Camera) -> Card:
     """One camera: its name, whether its detection is watching, and, with ``live``, a tap to Home
     Assistant's own view of the live picture."""
-    content = CAMERA_LINE.replace(
-        "NAME", json.dumps(markdown_text(camera.name), ensure_ascii=False)
-    ).replace("SWITCH", json.dumps(camera.detection))
+    values = {
+        "NAME": json.dumps(markdown_text(camera.name), ensure_ascii=False),
+        "SWITCH": json.dumps(camera.detection),
+    }
+    # In one pass: a name that holds the other placeholder stays as it is written.
+    content = re.sub("NAME|SWITCH", lambda found: values[found[0]], CAMERA_LINE)
     card: Card = {"type": "markdown", "content": content}
     if camera.live is None:
         return card
@@ -1166,10 +1169,23 @@ def camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
 
 
 def away_camera_cards(cameras: Sequence[camera_file.Camera]) -> list[Card]:
-    """The cameras on the start view: each only while nobody is home (rules C1 and C8)."""
-    away = [{"condition": "state", "entity": OCCUPIED, "state": "off"}]
+    """The cameras on the start view: each while nobody is home, and also while somebody is home
+    as long as its detection is on, so that a camera that could not be switched off is not hidden
+    (rules C3 and C8)."""
     return [
-        camera_card(camera) | {"visibility": [dict(item) for item in away]} for camera in cameras
+        camera_card(camera)
+        | {
+            "visibility": [
+                {
+                    "condition": "or",
+                    "conditions": [
+                        {"condition": "state", "entity": OCCUPIED, "state": "off"},
+                        {"condition": "state", "entity": camera.detection, "state": "on"},
+                    ],
+                }
+            ]
+        }
+        for camera in cameras
     ]
 
 
@@ -4000,7 +4016,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--cameras",
         type=Path,
         help="the applied cameras.yaml: adds a card per camera, and with --automations the "
-        "automations of concept section 19",
+        "automations of concept section 20",
     )
     parser.add_argument(
         "--laundry",

@@ -39,7 +39,7 @@ accepted:
       by running ImageMath's divide or modulo with a -1 operand over a mode "I" image that holds
       INT32_MIN, for example one decoded from a crafted TIFF; it is a denial of service (a
       crash), not code execution (CVSS medium, not known to be exploited). A home may have an
-      indoor camera (concept section 19): the integration ring, its libraries ring-doorbell and
+      indoor camera (concept section 20): the integration ring, its libraries ring-doorbell and
       firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
       no ImageMath (a still picture comes from FFmpeg as JPEG, and Home Assistant scales one with
       TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
@@ -182,20 +182,19 @@ accepted:
       through a filter graph that names that filter (CVSS 4.0 attack vector local). No Python code
       of Home Assistant 2026.12.2 or of a package in its image builds a filter graph that names
       one (searched in the image on 15 December 2026), and the system's own code runs no FFmpeg.
-      A home with a Ring camera (concept section 19) does run it, and only with a Ring
+      A home with a Ring camera (concept section 20) does run it, and only with a Ring
       subscription: for a still picture of the last recording and for an MJPEG stream of it, both
       asked for over Home Assistant's API by somebody signed in or holding the camera's access
       token, the live view's poster being such a still picture. The integration ring (camera.py)
-      gives ha-ffmpeg 3.2.2 the recording's address as
-      Ring answers it and no extra arguments, so the command is `ffmpeg -i <address> -an
-      -frames:v 1 -c:v mjpeg [-s <width>x<height>] -f image2pipe -` or `ffmpeg -i <address> -an
-      -c:v mjpeg -f mpjpeg -`, width and height whole numbers of the request. Neither names a
-      filter graph, the recording's content cannot name one, and the filters FFmpeg inserts on
-      its own (rotation, scaling, pixel format) are none of these (ring, ha-ffmpeg and
+      gives ha-ffmpeg 3.2.2 the recording's address as Ring answers it and passes no extra
+      arguments of its own. For an ordinary recording address the command is `ffmpeg -i <address>
+      -an -frames:v 1 -c:v mjpeg [-s <width>x<height>] -f image2pipe -` or `ffmpeg -i <address> -an
+      -c:v mjpeg -f mpjpeg -`, width and height whole numbers of the request, and then neither
+      names a filter graph. The recording's content cannot name one, and the filters FFmpeg inserts
+      on its own (rotation, scaling, pixel format) are none of these (ring, ha-ffmpeg and
       ring-doorbell 0.9.14 read at these versions on 22 December 2026, and none of them names one
-      of the filters). What remains: neither Home Assistant nor ha-ffmpeg checks the address, so
-      this rests on Ring's servers answering with an ordinary one; whoever can answer in their
-      place decides what FFmpeg is given. The live picture does not pass through FFmpeg. stream
+      of the filters). What remains: this rests on trust in Ring's servers, as everything the
+      integration does with their answers. The live picture does not pass through FFmpeg. stream
       and go2rtc stay out of the configuration (homeassistant/configuration.yaml), and the extra
       arguments of an FFmpeg camera in YAML are not there, configuration.yaml being mounted
       read-only (compose.yaml). Removed once Home Assistant's image brings a fixed FFmpeg.

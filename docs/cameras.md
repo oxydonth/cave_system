@@ -4,7 +4,7 @@ This guide takes an indoor camera from its box to the first message on your phon
 home, a movement in front of the camera is told on the household's phones; while somebody is home,
 the camera's motion detection is switched off; the live picture is one tap away on the dashboard. It
 is optional: a home without `cave/cameras.yaml` has nothing of it, no card and no automation. Why
-the system behaves as it does is in [concept section 19](concept.md#19-the-indoor-camera).
+the system behaves as it does is in [concept section 20](concept.md#20-the-indoor-camera).
 
 **It is no alarm system.** Without power, without internet, or while the camera maker's servers or
 Google's push service are not working, it sees nothing and says nothing, and nothing tells you so.
@@ -99,12 +99,19 @@ camera and has Home Assistant reload. An error names the camera and the field, a
   movement at 14:30." (German with the message language set to German), with a button to the page
   with the camera. The message never says that nobody is home, because a locked phone shows it.
 - **If the detection could not be set**, the system tries again three times and then sends one
-  message naming the camera. Look in Ring's app.
+  message naming the camera. Look in Ring's app. After that last try nothing more is attempted until
+  the next change of presence or of Camera paused, a start, a reload of the automations or the
+  switch coming back.
 - **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
   A movement never counts as somebody being home.
 
 **The limits.**
 
+- **The camera can watch somebody who is at home.** When the phone of the person at home is off or
+  off the Wi-Fi, the router reports it as away, and after the away delay the home counts as empty:
+  detection goes on, and their movement is told on the phone of whoever is out. The same happens to
+  a visitor or a child whose phone is not listed in `presence`. **For visitors, sitters and anybody
+  without a listed phone, switch Camera paused on.**
 - After the last person left, detection begins only after the away delay (30 minutes unless you
   changed it), also when you pressed "Leaving now".
 - A phone that is unavailable for longer than its grace time counts as home. The detection then goes
@@ -124,11 +131,17 @@ Each camera has a card on **More**, and on its room's page, saying what the dete
 **watching**, **not watching**, **paused**, or **not reachable** while the switch says nothing. A tap
 opens the live picture; nothing asks the camera for a picture before that. The start view and the
 [wall dashboard](dashboard-and-notifications.md#the-wall-dashboard) show the camera only while
-nobody is home. The tile **Camera paused** is on More.
+nobody is home, and also while somebody is home as long as its detection is on, so that a camera that
+could not be switched off is not hidden. The tile **Camera paused** is on More.
 
 **Every user of your dashboard can see the live picture, at any time**, also while you are at home:
 Home Assistant has no rights per device. Give accounts only to people you would give that to, and
 close the camera's own cover (or unplug it) when you do not want to be seen.
+
+**Nothing in this system tells the people at home when somebody opens the live view.** Home
+Assistant's Ring integration can also send sound to the camera (two-way audio), behind a preview
+feature of Home Assistant that is off by default: with it on, a user of the dashboard could speak
+into your home.
 
 The live view asks for a still picture as its poster, once or twice. Without a subscription that request fails
 without anything to see; with one, Home Assistant makes each with FFmpeg from Ring's last recording

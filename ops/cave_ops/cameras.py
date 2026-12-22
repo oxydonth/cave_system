@@ -1,6 +1,6 @@
 """The cameras' configuration: validating ``cameras.yaml`` and storing its applied copy.
 
-Concept sections 4.2, 4.5 and 19.4: the edited file is ``cave/cameras.yaml``, optional; the applied
+Concept sections 4.2, 4.5 and 20.4: the edited file is ``cave/cameras.yaml``, optional; the applied
 copy ``cave/.applied/cameras.yaml`` is what the dashboard generator reads, and a home without
 cameras has neither. ``cave_heating`` never reads it. The validator is ``python3
 /cave/tools/cameras.py <file> --heating <heating.yaml>``, beside the generator, run in a one-off

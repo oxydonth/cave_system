@@ -8,7 +8,7 @@ the other has just replaced), and ``apply`` cannot change the applied copy betwe
 check of it against the new release and the restart that follows. When the lock is taken it says
 who holds it and changes nothing.
 
-Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 18.4 and 19.4):
+Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4, 18.4 and 20.4):
 
 1. Validate the edited file, the cost configuration against it when ``cave/costs.yaml`` exists,
    the garage door's configuration when ``cave/garage.yaml`` exists, the cooling's against the

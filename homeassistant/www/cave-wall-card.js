@@ -295,11 +295,10 @@ class CaveWallCard extends HTMLElement {
     (c.lamps || []).forEach((l, i) => { const s = this._st(l.entity), on = s && s.state === "on";
       out.push(`<button class="act glass ${on ? "lit" : ""} ${spans[i] === 2 ? "small" : ""}" style="grid-column:span ${spans[i]}" data-lamp="${esc(l.entity)}" aria-pressed="${!!on}"><i><ha-icon icon="mdi:floor-lamp"></ha-icon></i><span>${esc(l.name)}<small>${esc(on ? this._t("on") : s && s.state === "off" ? this._t("off") : this._t("unreachable"))}</small></span></button>`); });
     const act = (attr, icon, label, small) => out.push(`<button class="act glass" style="grid-column:span 3" ${attr}><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span></button>`);
-    if (this._st(c.occupied)?.state === "off") {   // only while nobody is home; a tap opens the live view, nothing is loaded before
-      const paused = this._st(c.camera_pause)?.state === "on";
-      (c.cameras || []).forEach(k => { const s = this._st(k.detection)?.state;
-        act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); });
-    }
+    const empty = this._st(c.occupied)?.state === "off", paused = this._st(c.camera_pause)?.state === "on";
+    (c.cameras || []).forEach(k => { const s = this._st(k.detection)?.state;
+      if (!empty && s !== "on") return;   // while somebody is home only a camera that still watches; nothing is loaded before a tap
+      act(k.live ? `data-more="${esc(k.live)}"` : "", "mdi:cctv", k.name, this._t(s === "on" ? "watching" : s === "off" ? (paused ? "paused" : "notWatching") : "unreachable")); });
     if (c.home_mode) {
       const go = `data-go="${esc(c.settings_path)}"`;
       if (!m || !["auto", "away", "off"].includes(m.state)) act(go, "mdi:alert-circle-outline", this._t("heating"), this._t("unreachable"));

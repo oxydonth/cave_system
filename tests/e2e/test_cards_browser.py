@@ -553,17 +553,27 @@ def camera_config(**camera: str) -> dict[str, Any]:
     }
 
 
-def test_the_camera_is_on_the_wall_only_while_nobody_is_home(browser: Browser) -> None:
+def test_the_camera_is_on_the_wall_while_nobody_is_home_or_it_still_watches(
+    browser: Browser,
+) -> None:
     card = cards.open_card(browser, "wall", camera_config())
     selector = "[data-more='camera.hall']"
-    for occupied, shown in [("on", 0), ("unknown", 0), ("unavailable", 0), ("off", 1), ("on", 0)]:
+    for occupied, detection, shown in [
+        ("on", "off", 0),
+        ("unknown", "off", 0),
+        ("unavailable", "unavailable", 0),
+        ("off", "off", 1),
+        ("off", "unavailable", 1),
+        ("on", "unavailable", 0),
+        ("on", "on", 1),  # it could not be switched off: not hidden
+    ]:
         card.js(
-            "o => { S('binary_sensor.cave_home_occupied', o); S('switch.hall_detection', 'on'); "
-            "push(); }",
-            occupied,
+            "([o, d]) => { S('binary_sensor.cave_home_occupied', o); "
+            "S('switch.hall_detection', d); push(); }",
+            [occupied, detection],
         )
         card.wait(100)
-        assert card.js("q => all(q).length", selector) == shown, occupied
+        assert card.js("q => all(q).length", selector) == shown, (occupied, detection)
     card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
     card.wait(100)
     assert "watching" in card.text(selector)

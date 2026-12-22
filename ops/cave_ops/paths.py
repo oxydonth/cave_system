@@ -27,7 +27,7 @@ DASHBOARD_IN_CONTAINER = f"{CONTAINER_CONFIG}/dashboards/heating.yaml"
 AUTOMATIONS_IN_CONTAINER = f"{CONTAINER_CONFIG}/cave/.automations"
 # The lamps' validator, beside the generator (concept sections 4.5 and 18.4).
 LAMPS_VALIDATOR = f"{CONTAINER_TOOLS}/lamps.py"
-# The cameras' validator, beside the generator (concept sections 4.5 and 19.4, work package 74).
+# The cameras' validator, beside the generator (concept sections 4.5 and 20.4, work package 74).
 CAMERAS_VALIDATOR = f"{CONTAINER_TOOLS}/cameras.py"
 # The floor plan's validator, beside the generator (concept sections 4.5 and 6, work package 68).
 PLAN_VALIDATOR = f"{CONTAINER_TOOLS}/plan.py"
@@ -140,7 +140,7 @@ class Paths:
 
     @property
     def cameras(self) -> Path:
-        """``cave/cameras.yaml``: the indoor cameras, as edited; optional (concept 19.4)."""
+        """``cave/cameras.yaml``: the indoor cameras, as edited; optional (concept 20.4)."""
         return self.ha_config / "cave" / "cameras.yaml"
 
     @property
@@ -192,7 +192,7 @@ class Paths:
     def automations(self) -> Path:
         """``cave/.automations``: the automations generated from the applied ``lamps.yaml`` and
         ``cameras.yaml``, which only the generator writes and ``configuration.yaml`` includes;
-        missing or empty in a home without either (concept 18.4 and 19.4)."""
+        missing or empty in a home without either (concept 18.4 and 20.4)."""
         return self.ha_config / "cave" / ".automations"
 
     @property

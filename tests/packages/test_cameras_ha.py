@@ -1,4 +1,4 @@
-"""The indoor camera's rules in a running Home Assistant with simulated time (concept section 19.3,
+"""The indoor camera's rules in a running Home Assistant with simulated time (concept section 20.3,
 C1 to C5): the helper of ``packages/cave_cameras.yaml`` and the automations the generator makes,
 with a stand-in detection switch that records every call and a stand-in ``script.cave_notify`` that
 records every message.
@@ -339,6 +339,21 @@ async def test_a_call_left_out_silently_is_found_by_the_later_reading(camera: Ca
     assert camera.calls == [ON, ON]
 
 
+async def test_the_switch_is_read_after_90_seconds_not_before(camera: Camera) -> None:
+    """The contract's number, written out: Ring is asked once a minute, so an earlier reading
+    would still see the state the entity showed by itself."""
+    await home(camera, switch="off")
+    camera.mode = "silent"
+    await camera.occupied("off")
+
+    await camera.passes(seconds=61)
+    await camera.passes(seconds=28)
+    assert camera.calls == [ON]
+    await camera.passes(seconds=2)
+
+    assert camera.calls == [ON, ON]
+
+
 async def test_a_switch_that_never_takes_gives_one_message_to_each_recipient(
     camera: Camera,
 ) -> None:
@@ -405,7 +420,7 @@ async def test_a_movement_is_told_once_after_the_wait(camera: Camera) -> None:
     [message] = camera.sent
     assert message["title"] == "Camera"
     assert message["message"] == f"Hall camera saw a movement at {seen}."
-    assert message["tag"] == message["notification_id"] == "cave_camera_hall"
+    assert message["tag"] == message["notification_id"] == "cave_camera_motion_hall"
     assert message["actions"] == [
         {"action": "URI", "title": "Open live picture", "uri": "/cave-heating/more"}
     ]
@@ -566,6 +581,7 @@ async def test_another_event_type_is_no_movement(camera: Camera) -> None:
         ("off", "off", "not watching", "beobachtet nicht"),
         ("off", "on", "paused", "pausiert"),
         ("unavailable", "off", "not reachable", "nicht erreichbar"),
+        ("unavailable", "on", "not reachable", "nicht erreichbar"),
     ],
 )
 async def test_the_card_says_what_the_detection_does(
@@ -585,3 +601,16 @@ async def test_the_card_says_what_the_detection_does(
         rendered = Template(card["content"], hass).async_render(parse_result=False)
         # The name is shown as written: neither a template nor Markdown.
         assert rendered.strip().splitlines() == [rf"**{{{{ 1 }}}} \*Hall\***: {words}", "", tap]
+
+
+async def test_a_name_that_holds_a_placeholder_does_not_break_the_card(
+    hass: HomeAssistant,
+) -> None:
+    card = camera_card(
+        cameras.Camera(id="hall", name="SWITCH NAME", motion=MOTION, detection=SWITCH)
+    )
+    hass.states.async_set(SWITCH, "on")
+
+    rendered = Template(card["content"], hass).async_render(parse_result=False)
+
+    assert rendered.strip() == "**SWITCH NAME**: watching"

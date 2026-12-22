@@ -30,7 +30,7 @@ ssdp:
 # Left out of `default_config` on purpose, each for a reason:
 #   homeassistant_alerts  fetches https://alerts.home-assistant.io/alerts.json every 3 hours
 #   cloud                 Nabu Casa's cloud service; this system has no vendor cloud (concept 10)
-#   go2rtc, stream        camera streaming on the server. An indoor camera (concept section 19)
+#   go2rtc, stream        camera streaming on the server. An indoor camera (concept section 20)
 #                         needs neither: its live picture goes over WebRTC between the browser and
 #                         the maker's servers
 #   bluetooth, usb        the server has no Bluetooth or USB radio in use, and they log errors on
@@ -65,7 +65,7 @@ recorder:
   # A push stays in the logbook as "Cave: send a notification copy" triggered, and the
   # attention sensors keep their history (tests/packages/test_recorder.py).
   # The domain `camera` is left out: a camera's last recording's address is among its attributes,
-  # and the entity IDs are the owner's, so none is listed (concept section 19, rule C8).
+  # and the entity IDs are the owner's, so none is listed (concept section 20, rule C8).
   exclude:
     domains:
       - camera
@@ -129,7 +129,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=becc38fc3826
+    - url: /local/cave/cave-wall-card.js?v=baaa24aff45d
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module
@@ -152,7 +152,7 @@ lovelace:
 # The files the UI edits. Home Assistant does not create them, so `./cave init` does.
 automation: !include automations.yaml
 # The automations generated from the applied cave/lamps.yaml and cave/cameras.yaml (concept
-# sections 18.4 and 19.4): written only
+# sections 18.4 and 20.4): written only
 # by tools/render_dashboard.py, which `./cave apply` and `cave update` run, never by hand, and
 # read-only in the UI. A home without either file has no file there, or no directory at all, which
 # `!include_dir_merge_list` reads as an empty list: no automation.
