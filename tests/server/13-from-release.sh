@@ -123,6 +123,18 @@ ROOT
 EOF
 }
 
+# Home Assistant serves each of the release's cards at the address the resource list of its
+# configuration.yaml names, with exactly the checkout's bytes (work package 70): the first update
+# of a home, run by the release before it, has the list and the mount before Home Assistant reads it.
+the_cards_are_served() {
+  vm "cd ${DIR} && for file in homeassistant/www/*.js; do
+        url=/local/cave/\${file##*/}?v=\$(sha256sum \$file | cut -c1-12)
+        grep -qF \"url: \$url\" homeassistant/configuration.yaml || exit 1
+        curl -sf http://127.0.0.1:8123\$url | cmp - \$file || exit 1
+        echo served \$url
+      done"
+}
+
 publish_the_commit_under_test() {
   local tag
   tag=$(vm 'sudo bash forge.sh publish r1 published.git') || return 1
@@ -157,6 +169,8 @@ check "it says: Installed the commit under test (was the published release); hea
 check "cave status names the commit under test's release" \
   contains "^Release: +$(recall from-release-tag)\$" in_published status
 check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
+check "Home Assistant serves the cards of the commit under test, at the listed addresses" \
+  wait_until 180 5 the_cards_are_served
 check "the password file still holds every client's login, and no other" \
   equals "cave zigbee2mqtt wmbusmeters healthcheck" password_file_logins
 check "after the update the broker has Home Assistant and the health check, each under its own login" \

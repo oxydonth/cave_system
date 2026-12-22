@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,8 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     assert names == sorted(f"{width}-{shot}.png" for width in check.VIEWPORTS for shot in expected)
     assert {"phone-start.png", "phone-more.png", "phone-plan.png"} <= set(names)
 
+    check_the_cards(stack, api, url, user, password, out, channel)
+
     # The open-window mark on the living room's line on the start view while its simulated window
     # is open, and gone once it is closed (work package 68).
     climate = "climate.cave_living_room"
@@ -118,6 +121,126 @@ def test_dashboard_in_a_browser(stack, e2e_stack: str) -> None:  # type: ignore[
     assert all(path.stat().st_size > 10_000 for path in shots)
     copies = [*report.log_copies, *with_banner.log_copies]
     assert all(path.stat().st_size <= check.LOG_COPY_LIMIT for path in copies)
+
+
+#: What the wall dashboard and the Plan tab have to show of the demo home (work package 70).
+CARD_TEXTS = {
+    "wall": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+    "plan": ("Wohnzimmer", "Schlafzimmer", "switch.wohnzimmer_lampe", "Waschmaschine"),
+}
+LAMP = "switch.wohnzimmer_lampe"
+LIVING_ROOM = "climate.cave_living_room"
+
+
+def check_the_cards(  # type: ignore[no-untyped-def]
+    stack, api, url: str, user: str, password: str, out: Path, channel: str | None
+) -> None:
+    """The wall dashboard and the Plan tab in the real frontend, at three sizes and with every
+    request to another host refused; what they switch and where their taps lead; and both again
+    after the container was made anew."""
+    report = check.card_pages(url, user, password, out, CARD_TEXTS, channel)
+    assert not report.problems, "the cards have problems:\n" + "\n".join(report.problems)
+    assert len(report.screenshots) == len(check.CARD_VIEWPORTS) * len(CARD_TEXTS)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=channel)
+        try:
+            storage = check.login(browser, url, user, password)
+            context = browser.new_context(storage_state=storage, **check.VIEWPORTS["desktop"])
+            _use_the_wall(context.new_page(), api, url)
+            _use_the_plan(context.new_page(), api, url)
+            _see_a_window_on_the_wall(stack, context.new_page(), api, url)
+        finally:
+            browser.close()
+    # Nothing was registered by hand: a container made anew from the same release serves the
+    # same cards. The browser refuses every other host, as with the internet unplugged.
+    _recreate_home_assistant(stack)
+    again = check.card_pages(url, user, password, out, CARD_TEXTS, channel, suffix="-recreated")
+    assert not again.problems, "after recreation:\n" + "\n".join(again.problems)
+
+
+def _attribute(api: Any, entity: str, name: str) -> Any:
+    return api.get_state(entity)["attributes"].get(name)
+
+
+def _until(condition: Any, what: str, timeout: float = 90) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"gave up after {timeout:.0f} s waiting for {what}")
+        time.sleep(1)
+
+
+def _use_the_wall(page: Any, api: Any, url: str) -> None:
+    page.goto(f"{url}/cave-wall/wall", wait_until="domcontentloaded")
+    card = page.locator("cave-wall-card")
+    lamp = card.locator(f'[data-lamp="{LAMP}"]')
+    before = api.get_state(LAMP)["state"]
+    other = "off" if before == "on" else "on"
+    lamp.click()
+    _wait_for_state(api, LAMP, other)
+    lamp.click()
+    _wait_for_state(api, LAMP, before)
+    # The dial's set point reaches the thermostat, and the schedule comes back with its button.
+    target = float(_attribute(api, LIVING_ROOM, "temperature"))
+    card.locator('[data-step="1"]').click()
+    _until(
+        lambda: _attribute(api, LIVING_ROOM, "temperature") == target + 0.5,
+        f"the living room's target {target + 0.5}",
+    )
+    card.locator("[data-resume]").click()
+    _until(
+        lambda: _attribute(api, LIVING_ROOM, "temperature") == target,
+        f"the living room's target {target} again",
+    )
+
+
+def _use_the_plan(page: Any, api: Any, url: str) -> None:
+    page.goto(f"{url}/{check.DASHBOARD}/plan", wait_until="domcontentloaded")
+    card = page.locator("cave-plan-card")
+    lamp = card.locator(f'[data-switch="{LAMP}"]')
+    before = api.get_state(LAMP)["state"]
+    lamp.click()
+    _wait_for_state(api, LAMP, "off" if before == "on" else "on")
+    lamp.click()
+    _wait_for_state(api, LAMP, before)
+    card.locator(f'button.r[data-go="/{check.DASHBOARD}/room-living_room"]').click()
+    page.wait_for_url(f"**/{check.DASHBOARD}/room-living_room")
+
+
+def _see_a_window_on_the_wall(stack, page: Any, api: Any, url: str) -> None:  # type: ignore[no-untyped-def]
+    page.goto(f"{url}/cave-wall/wall", wait_until="domcontentloaded")
+    line = page.locator('cave-wall-card [data-room="0"] .sub')
+    stack.control("POST", f"/api/devices/{WINDOW}/window", {"open": True})
+    try:
+        _wait_for_state(api, CONTACT, "on")
+        _until(lambda: "Window open" in line.text_content(), "the open window on the wall")
+    finally:
+        stack.control("POST", f"/api/devices/{WINDOW}/window", {"open": False})
+    _wait_for_state(api, CONTACT, "off")
+    _until(lambda: "Window open" not in line.text_content(), "the closed window on the wall")
+
+
+def _recreate_home_assistant(stack) -> None:  # type: ignore[no-untyped-def]
+    subprocess.run(
+        [
+            *("docker", "compose", "--env-file", str(stack.env_file), "-p", "cave-demo"),
+            *("-f", "compose.yaml", "-f", "compose.sim.yaml"),
+            *("up", "-d", "--force-recreate", "--no-deps", "--wait", "homeassistant"),
+        ],
+        cwd=stack.root,
+        check=True,
+        timeout=600,
+    )
+    api = stack.api()
+
+    def running() -> bool:
+        try:
+            return bool(api.config().get("state") == "RUNNING")
+        except OSError:
+            return False
+
+    _until(running, "Home Assistant to run again", 300)
+    _wait_for_state(api, CONTACT, "off", 300)
 
 
 #: The demo's Zigbee thermostat at the living room's door (sim/README.md).

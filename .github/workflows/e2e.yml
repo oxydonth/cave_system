@@ -33,8 +33,10 @@ name: End-to-end
 # dashboard in a real browser first (tests/e2e/test_dashboard_browser.py: every view and each
 # room's page, at a desktop and a phone width, the start view's phone layout, the open-window mark
 # while the living room's window is open, and the start view again with its banner while a
-# thermostat is offline), and fails if any card shows an error; its screenshots (phone-start.png,
-# phone-more.png, phone-plan.png and the others) are kept as the artifact dashboard-screenshots
+# thermostat is offline), and fails if any card shows an error; then the release's own two cards on
+# the wall dashboard and the Plan tab at three sizes, with other hosts refused, and again after the
+# Home Assistant container was made anew; its screenshots (phone-start.png, phone-wall.png,
+# phone-plan.png and the others) are kept as the artifact dashboard-screenshots
 # for three days. Should an upload fail (while the repository
 # was private, the account's artifact storage was full), it does not fail the job, and the
 # screenshots are printed into the job log as base64 instead (tests/e2e/print-screenshots.sh says
@@ -360,7 +362,7 @@ jobs:
         # dashboard from a working one, and that the screenshots survive the job log.
         run: |
           uv run --locked pytest tests/e2e/test_dashboard_browser.py \
-            tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider
+            tests/e2e/test_cards_browser.py tests/e2e/test_extract_screenshots.py -v -s -p no:cacheprovider
 
       - name: Upload the screenshots
         id: upload_screenshots

@@ -16,7 +16,7 @@ floors:
         label_box: [580, 20, 400, 250]
       - id: hall
         shape: {polygon: [[20, 400], [700, 400], [700, 680], [260, 680], [260, 520], [20, 520]]}
-        label_box: [260, 420, 440, 240]
+        label_box: [450, 420, 240, 240]
     outside:
       - shape: {rect: [700, 400, 280, 280]}
         label: Neighbour
@@ -25,7 +25,7 @@ floors:
         at: [120, 340]
     machines:
       - id: washing_machine
-        at: [120, 450]
+        at: [340, 560]
     labels:
       - at: [30, 600]
         text: Entrance
