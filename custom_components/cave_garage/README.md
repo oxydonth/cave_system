@@ -115,6 +115,11 @@ shown again. The relay still takes the door's impulse, and the contact stays as 
 | `cave_garage.clear_problem` | What the button does. |
 | `cave_garage.reload` | Reads the applied copy again; an invalid one fails the call and the running configuration stays. A copy that reads the same as what runs changes nothing; any other restarts the door's controller, which is a start: no impulse for one travel time (G6). `./cave apply` calls it on every run in a home with a garage door. |
 
+Both `cave_garage.clear_problem` and `cave_garage.reload` require an administrator (Home
+Assistant enforces it). A call that carries no user, such as the clear-problem button, an
+automation or `./cave apply` with the script token, is allowed, as it is for Home Assistant's own
+administrator-only services.
+
 ## The rules
 
 The rules of concept section 13.3, as this integration keeps them (`logic.py`, tested in

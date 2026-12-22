@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN, SERVICE_RELOAD
 from .runtime import CaveLaundryConfigEntry, applied_file_path, read_applied_file
@@ -17,7 +18,13 @@ from .runtime import CaveLaundryConfigEntry, applied_file_path, read_applied_fil
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload``."""
+    """Register ``reload``.
+
+    ``reload`` changes the applied configuration and requires an administrator: it is registered
+    as an admin service, so a call made by a user who is not an administrator is refused, while a
+    call with no user (``cave apply`` with the script token, or an internal call) is allowed, as
+    Home Assistant allows for its own admin services.
+    """
 
     async def reload(call: ServiceCall) -> None:
         entries: list[CaveLaundryConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
@@ -36,4 +43,4 @@ def async_setup_services(hass: HomeAssistant) -> None:
             return
         await hass.config_entries.async_reload(entry.entry_id)
 
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)

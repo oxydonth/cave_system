@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.service import async_extract_entity_ids
+from homeassistant.helpers.service import async_extract_entity_ids, async_register_admin_service
 
 from .const import DOMAIN, SERVICE_RELOAD, SERVICE_RESUME, climate_entity
 from .runtime import read_applied_file
@@ -31,7 +31,14 @@ def _entry(hass: HomeAssistant) -> CaveCoolingConfigEntry:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload`` and ``resume``."""
+    """Register ``reload`` and ``resume``.
+
+    ``reload`` changes the applied configuration and requires an administrator: it is registered
+    as an admin service, so a call made by a user who is not an administrator is refused, while a
+    call with no user (``cave apply`` with the script token, or an internal call) is allowed, as
+    Home Assistant allows for its own admin services. ``resume`` is comfort control and stays open
+    to any logged-in user.
+    """
 
     async def reload(call: ServiceCall) -> None:
         entry = _entry(hass)
@@ -65,5 +72,5 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for entity_id in sorted(targets):
             runtime.resume(rooms[entity_id])
 
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)
     hass.services.async_register(DOMAIN, SERVICE_RESUME, resume)

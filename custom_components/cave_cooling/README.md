@@ -170,6 +170,11 @@ Switching a room off and on, and setting its target, are Home Assistant's own cl
 `climate.cave_cooling_<room>` (`climate.set_hvac_mode`, `climate.turn_off`, `climate.turn_on`,
 `climate.set_temperature`).
 
+`cave_cooling.reload` changes the applied configuration and requires an administrator (Home
+Assistant enforces it); a call that carries no user, such as `./cave apply` with the script token
+or an internal call, is allowed, as it is for Home Assistant's own administrator-only services.
+`cave_cooling.resume` is comfort control and stays open to any logged-in user.
+
 ## The rules
 
 Concept section 14.3 is the contract; in short, as built:

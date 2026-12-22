@@ -16,6 +16,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .calculator import ALL_CHANGES, Question
@@ -118,7 +119,14 @@ def _local_time(hass: HomeAssistant, value: Any) -> Any:
 
 
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register the services; they refuse while no cost configuration is applied."""
+    """Register the services; they refuse while no cost configuration is applied.
+
+    The services that write or correct the ledger, record the monthly information, or reload the
+    applied configuration require an administrator: they are registered as admin services, so a
+    call made by a user who is not an administrator is refused. A call with no user (an automation
+    or an internal call) is allowed, as Home Assistant allows for its own admin services. The
+    calculator (``calculate``) changes nothing (rule K1) and stays open to any logged-in user.
+    """
 
     async def record(call: ServiceCall) -> ServiceResponse:
         outcome = await _runtime(hass).async_record(
@@ -165,31 +173,34 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for entry in hass.config_entries.async_entries(DOMAIN):
             await hass.config_entries.async_reload(entry.entry_id)
 
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_RECORD_READING,
         record,
         RECORD_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_CORRECT_READING,
         correct,
         CORRECT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_CONFIRM_READING,
         confirm,
         CONFIRM_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_RECORD_MONTHLY_INFORMATION, monthly, MONTHLY_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_RECORD_MONTHLY_INFORMATION, monthly, MONTHLY_SCHEMA
     )
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)
 
     async def calculate(call: ServiceCall) -> ServiceResponse:
         runtime = _runtime(hass)

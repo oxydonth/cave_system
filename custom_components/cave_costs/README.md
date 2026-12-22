@@ -558,6 +558,13 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `cave_costs.reload` | | Reads the applied copy again and builds the entities anew; an invalid copy fails the call and the running configuration stays. |
 | `cave_costs.calculate` | `change` (`comfort_temperature`, `eco_temperature`, `away_temperature`, `comfort_hours`, `away_days`, or `cooling_target` with `cooling`), `amount` (K, hours a day or days; negative is less), optional `room` (default every room; a cooled room for the cooling), `from`, `to` (default the last complete heating season with readings; for the cooling the last complete year with verified counter, else from the checklist's day) | The calculator (rule K9). Returns `status` (answered or refused), `missing`, `period`, `basis`, `units`, `units_range`, `read_units`, `percent`, `percent_range`, `euros`, `euros_range`, `euros_kind`, `not_priced`, `degree_hours`, `degree_hours_changed`, `radiators` (factor, spread, intervals, days per radiator), `excluded`, `caveats`; for `cooling_target` also `change`, `amount`, `unit_of_change`, `room`, `coarse` (true) and `rooms` (per room its `name`, `factor` in kWh per degree-hour, `spread`, `read_kwh` and the change `kwh`), with `basis` `kWh` and the figures in kWh; and shows it in `sensor.cave_costs_calculator`. Changes nothing. |
 
+The services that write or correct the ledger (`record_reading`, `correct_reading`,
+`confirm_reading`), `record_monthly_information` and `reload` require an administrator (Home
+Assistant enforces it); a call that carries no user, such as the form's buttons, an automation or
+`./cave apply` with the script token, is allowed, as it is for Home Assistant's own
+administrator-only services. `cave_costs.calculate` changes nothing (rule K1) and stays open to
+any logged-in user.
+
 ## Exchanges
 
 There is no service to record an exchange: an exchange is part of `costs.yaml` (`exchanges`

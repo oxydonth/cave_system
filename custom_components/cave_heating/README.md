@@ -341,6 +341,12 @@ fixed per brand:
 Setting a temperature or preset, or boosting, is refused with a message while the home mode is
 `off` or the room is switched off.
 
+`cave_heating.reload` changes the applied configuration and requires an administrator (Home
+Assistant enforces it); a call that carries no user, such as `./cave apply` with the script token
+or an internal call, is allowed, as it is for Home Assistant's own administrator-only services.
+The comfort controls (`boost`, `resume_schedule`, `hold`, `release`) stay open to any logged-in
+user, so a non-admin household account keeps everyday heating control.
+
 ## Repair notices
 
 `applied_file_missing`, `applied_file_invalid` (at start-up), `reload_invalid` (on reload),
