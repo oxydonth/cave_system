@@ -160,7 +160,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         if row.stay is not None:
             line = _optional(ctx, row.edited(ctx.paths), row.applied(ctx.paths), row.stay)
             if line is not None:
-                _line(ctx, row.name, line)
+                note = row.note(ctx) if row.note is not None else None
+                _line(ctx, row.name, line if note is None else f"{line}; {note}")
     _line(ctx, "Last backup", _last_backup(ctx))
     _line(ctx, "OS updates", _os_updates(ctx))
     files = _host_files(ctx)

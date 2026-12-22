@@ -122,6 +122,8 @@ class Integration:
     file; ``None``: ``status`` has no line for it."""
     generator_flag: str | None = None
     """The dashboard generator's option that takes the applied copy; ``None``: none does."""
+    note: Callable[[Context], str | None] | None = None
+    """What ``status`` adds to this file's line, if anything."""
     also_untouched: str = ""
     """What else is left as it was when ``apply`` refuses this file, after "the dashboard"."""
 
@@ -217,12 +219,13 @@ PLAN = Integration(
     edited=lambda paths: paths.plan,
     applied=lambda paths: paths.plan_applied,
     demo_source=Path("sim") / "demo" / "plan.yaml",
-    # It places the heating's rooms and the lamps.
+    # It places the heating's rooms, the lamps and the machines.
     validate=_validator("plan", with_heating=True),
     validation_result=_result("plan"),
     store_applied=_store("plan"),
-    needs=("lamps",),
+    needs=("lamps", "laundry"),
     stay="the plan's rooms stay",
+    note=lambda ctx: cast("str | None", _module("plan").note(ctx)),
     generator_flag="--plan",
 )
 
