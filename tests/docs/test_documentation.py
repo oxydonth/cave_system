@@ -1174,11 +1174,18 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
 
     text = DASHBOARD_GUIDE.read_text(encoding="utf-8")
     blocks = [yaml.safe_load(block) for block in yaml_blocks(text)]
-    examples = [block for block in blocks if isinstance(block, dict) and "picture" in block]
+    examples = [block for block in blocks if isinstance(block, dict) and "floors" in block]
     examples.append(yaml.safe_load((ROOT / "homeassistant" / "plan.example.yaml").read_text()))
     assert len(examples) == 2
     for example in examples:
-        rooms = {room["id"]: True for room in example["rooms"]}
-        found = plan.parse(example, lamps.Heating(rooms=rooms), ("reading_lamp",))
-        assert found.image == "/local/floor-plan.png"
-        assert [place.id for place in found.lamps] == ["reading_lamp"]
+        named = {
+            room["id"]: True
+            for floor in example["floors"]
+            for room in floor["rooms"]
+            if "id" in room
+        }
+        found = plan.parse(
+            example, lamps.Heating(rooms=named), ("reading_lamp",), ("dryer",), edited=True
+        )
+        assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
+        assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]

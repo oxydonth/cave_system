@@ -165,6 +165,17 @@ class Paths:
         return self.ha_config / "dashboards" / "heating.yaml"
 
     @property
+    def wall_dashboard(self) -> Path:
+        """``dashboards/wall.yaml``: the wall dashboard, written beside the heating dashboard."""
+        return self.ha_config / "dashboards" / "wall.yaml"
+
+    @property
+    def own_www(self) -> Path:
+        """``www/cave``: where compose.yaml mounts the release's cards. Empty on the host; files of
+        one's own there would be hidden."""
+        return self.ha_config / "www" / "cave"
+
+    @property
     def automations(self) -> Path:
         """``cave/.automations``: the automations generated from the applied ``lamps.yaml``,
         which only the generator writes and ``configuration.yaml`` includes; missing or empty in

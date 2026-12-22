@@ -24,7 +24,11 @@ LAMPS = (
     "version: 1\nlamps:\n  - id: desk\n    name: Desk lamp\n    entity: switch.desk_lamp\n"
     "    room: office\n"
 )
-PLAN = "version: 1\npicture: plan.png\nrooms:\n  - {id: office, x: 20, y: 30}\n"
+PLAN = (
+    "version: 2\nfloors:\n  - id: ground\n    name: Ground\n    view_box: [0, 0, 100, 100]\n"
+    "    rooms:\n      - {id: office, shape: {rect: [0, 0, 50, 50]}}\n"
+)
+LAUNDRY = "version: 1\nmachines:\n  - id: dryer\n    name: Dryer\n"
 
 
 @pytest.fixture
@@ -71,7 +75,9 @@ def test_a_valid_plan_is_validated_against_the_new_heating_and_its_copy_stored(
 
     assert result.code == 0, result.err
     validator = next(args for args in seen if VALIDATOR in args)
-    assert validator[-4:-1] == (VALIDATOR, validator[-3], "--heating")
+    start = validator.index(VALIDATOR)
+    assert validator[start + 2] == "--heating"
+    assert validator[-1] == "--edited"
     assert validator[validator.index("--workdir") + 1] == "/config"
     assert seen[seen.index(validator) + 1] == (PLAN, HEATING)
     generator = next(args for args in seen if GENERATOR in args)
@@ -94,8 +100,7 @@ def test_in_a_home_with_lamps_the_plan_is_validated_against_them(
 
     assert result.code == 0, result.err
     validator = next(args for args in seen if VALIDATOR in args)
-    assert validator[-4] == "--heating"
-    assert validator[-2] == "--lamps"
+    assert validator[-3] == "--lamps"
     assert seen[seen.index(validator) + 1] == (PLAN, HEATING, LAMPS)
     # After the lamps' own validator, which judges their file first.
     lamps_first = next(i for i, args in enumerate(seen) if LAMPS_VALIDATOR in args)
@@ -158,3 +163,80 @@ def test_a_home_without_a_plan_applies_as_before(home, run_cave, fake_runner, fa
     assert "Applied plan" not in result.out
     assert not home.plan_applied.exists()
     assert fake_ha.service_calls == [("cave_heating", "reload", {})]
+
+
+def test_in_a_home_with_laundry_the_plan_is_validated_against_it(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    fake_ha.services["cave_laundry"] = ["reload"]
+    home.laundry.write_text(LAUNDRY)
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0, 0], seen)
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert validator[-3] == "--laundry"
+    assert seen[seen.index(validator) + 1] == (PLAN, HEATING, LAUNDRY)
+
+
+def test_what_finder_leaves_in_the_cards_mount_does_not_stop_apply(
+    home, run_cave, fake_runner, fake_ha, write_token
+):
+    write_token()
+    (home.own_www / ".DS_Store").write_bytes(b"\0")
+    one_offs(fake_runner, home, [0, 0, 0], [])
+
+    result = run_cave("apply")
+
+    assert result.code == 0, result.err
+
+
+@pytest.mark.parametrize("what", ["a file", "a directory with a file", "a link"])
+def test_what_the_cards_mount_would_hide_stops_apply_by_its_name(home, run_cave, fake_runner, what):
+    """``www/cave`` of the owner's own would be hidden by the release's cards."""
+    mount = home.own_www
+    mount.rmdir()
+    named = mount
+    if what == "a file":
+        mount.write_text("mine")
+    elif what == "a link":
+        empty = home.data / "elsewhere"
+        empty.mkdir()
+        mount.symlink_to(empty)
+    else:
+        mount.mkdir()
+        named = mount / "picture.png"
+        named.write_text("mine")
+    before = home.heating_applied.read_bytes() if home.heating_applied.exists() else None
+
+    result = run_cave("apply")
+
+    assert result.code == 1
+    assert str(named) in result.err
+    assert "Nothing was changed" in result.err
+    after = home.heating_applied.read_bytes() if home.heating_applied.exists() else None
+    assert after == before
+    assert not any(GENERATOR in call.args for call in fake_runner.calls)
+
+
+def test_the_check_of_an_applied_copy_takes_an_old_version(
+    ctx, home, run_cave, fake_runner, fake_ha, write_token
+):
+    """Version 1 is refused by `apply` and passes the check of an applied copy, which is what
+    keeps an update from being held back by it."""
+    write_token()
+    seen: list[tuple[str, ...]] = []
+    one_offs(fake_runner, home, [0, 0, 0], seen)
+    assert run_cave("apply").code == 0
+    from cave_ops import plan
+
+    seen.clear()
+    one_offs(fake_runner, home, [0], seen)
+    result, _ = plan.validation_result(ctx)
+
+    assert result.ok
+    validator = next(args for args in seen if VALIDATOR in args)
+    assert "--edited" not in validator
