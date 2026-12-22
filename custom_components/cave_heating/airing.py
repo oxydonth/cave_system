@@ -387,6 +387,12 @@ class Airing:
         self.waiting = None
         self.last = Last(day, result, rooms, outdoor, inside)
 
+    def turn(self, on: bool, now: datetime) -> None:
+        """The switch: turned on, the evaluations it missed while off count as seen, so that a
+        morning that passed meanwhile is not made up (A6)."""
+        self.switch_on = on
+        self._seen = now
+
     def shown(self) -> dict[str, Any] | None:
         """The switch's attribute ``last``."""
         return self.last.to_dict() if self.last else None

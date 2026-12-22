@@ -533,6 +533,19 @@ async def test_a_room_with_its_mould_notification_in_force_is_not_named_and_one_
     assert "Room A" in notes.airing()[1]["message"]
 
 
+async def test_a_notification_the_guard_sends_in_the_same_evaluation_is_already_in_force(
+    home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
+) -> None:
+    """Room B is high from 06:00 and the guard tells of it at 08:00, in the evaluation that
+    judges the morning: the guard is stepped first, so room B is left out."""
+    await started(home, heating(mould={"high_for": "02:00:00"}))
+    await to(home, freezer, 8, 1)
+    assert [d for d in notes.calls if d["notification_id"] == "cave_heating_mould_room_b"]
+    (airing,) = notes.airing()
+    assert "Room B" not in airing["message"]
+    assert "Room A about 74 %" in airing["message"]
+
+
 async def test_when_every_qualifying_room_is_under_a_notification_nothing_is_sent(
     home: FakeHome, freezer: FrozenDateTimeFactory, notes: Notes
 ) -> None:

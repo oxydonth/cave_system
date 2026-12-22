@@ -764,3 +764,12 @@ def test_the_reminder_returns_nothing_but_a_message() -> None:
     sent = day.reminder.step(local(8), home=True, holiday=False, read=day.read)
     assert sent is not None
     assert type(sent).__name__ == "Message"
+
+
+def test_turned_on_after_a_long_silence_the_morning_that_passed_is_not_made_up() -> None:
+    day = Day()
+    day.at(local(6))
+    day.reminder.turn(False, local(6, 1))
+    day.reminder.turn(True, local(9))
+    assert day.at(local(9, 1)) is None
+    assert day.sent == []

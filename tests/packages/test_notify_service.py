@@ -15,7 +15,8 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from pytest_homeassistant.common import async_mock_service
 
-from tests.packages.helpers import Shown, idle, load_package, set_helper
+from tests.cave_heating.fakes import FakeHome
+from tests.packages.helpers import Shown, advance, idle, load_package, set_helper
 
 PHONE_A = "mobile_app_phone_a"
 PHONE_B = "mobile_app_phone_b"
@@ -179,3 +180,65 @@ async def test_a_clear_is_not_redirected(
     await idle(hass)
     assert [c.data for c in phone_a] == [{"message": "clear_notification", "data": {"tag": TAG}}]
     assert phone_b == []
+
+
+# --- the airing reminder through the real package ---------------------------------------------
+
+
+async def airing_home(home: FakeHome, freezer: FrozenDateTimeFactory, **block: Any) -> None:
+    """Two rooms with damp walls and dry air outside, the package, and the reminder due at 04:05
+    local time (the clock of this directory starts at 04:00:30)."""
+    from tests.cave_heating.test_airing_ha import PHONE, PLAN_A, PLAN_B, TRV_A, TRV_B, heating
+    from tests.cave_heating.test_airing_ha import readings as airing_readings
+
+    for plan in (PLAN_A, PLAN_B):
+        home.set(plan, "off")
+    home.set(PHONE, "home")
+    airing_readings(home)
+    await home.thermostat(TRV_A, target=15.0, current=17.0)
+    await home.thermostat(TRV_B, target=15.0, current=17.0)
+    await home.start(heating(airing={"time": "04:05", "catch_up_until": "04:30"} | block))
+    await load_package(home.hass, freezer)
+
+
+async def test_the_airing_reminder_reaches_each_recipient_and_the_button_only_the_phone_app(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    app_a = async_mock_service(hass, "notify", "mobile_app_phone_a")
+    app_b = async_mock_service(hass, "notify", "mobile_app_phone_b")
+    group = async_mock_service(hass, "notify", "family_group")
+    helper = async_mock_service(hass, "notify", "mobile_app_helper_phone")
+    await airing_home(
+        home,
+        freezer,
+        recipients=[
+            "notify.mobile_app_phone_a",
+            "notify.family_group",
+            "notify.mobile_app_phone_b",
+        ],
+    )
+    await set_helper(hass, "cave_notify_service", "notify.mobile_app_helper_phone")
+    await advance(hass, freezer, 6)
+    assert [call.data["title"] for call in app_a + app_b + group] == ["Airing"] * 3
+    button = {"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/room-room_b"}
+    for app in (app_a, app_b):
+        (call,) = app
+        assert call.data["data"] == {"actions": [button], "tag": "cave_heating_airing"}
+    (plain,) = group
+    assert "data" not in plain.data, "another notify action gets the text without the button"
+    assert plain.data["message"] == app_a[0].data["message"]
+    assert helper == [], "named recipients are not also sent to the helper's action"
+    await advance(hass, freezer, 60)
+    assert len(app_a) == len(app_b) == len(group) == 1
+
+
+async def test_without_recipients_the_airing_reminder_goes_where_every_notification_goes(
+    hass: HomeAssistant, home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    helper = async_mock_service(hass, "notify", "mobile_app_helper_phone")
+    await airing_home(home, freezer)
+    await set_helper(hass, "cave_notify_service", "notify.mobile_app_helper_phone")
+    await advance(hass, freezer, 6)
+    (call,) = helper
+    assert call.data["title"] == "Airing"
+    assert call.data["data"]["actions"][0]["title"] == "Open dashboard"

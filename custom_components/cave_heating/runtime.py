@@ -2501,7 +2501,7 @@ class HeatingRuntime:
         """``switch.cave_airing_reminder``: off sends nothing and counts no day (A6)."""
         if self.airing is None:
             return
-        self.airing.switch_on = on
+        self.airing.turn(on, dt_util.utcnow())
         self._evaluate()
 
     @callback
