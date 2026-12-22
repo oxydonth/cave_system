@@ -140,6 +140,11 @@ notification package's "Heating problem" leaves this integration's problem senso
 that stays unavailable is reported as "Device unavailable" by the package, as every device that
 matters.
 
+The optional key `recipients` of the file (a list of `notify.` actions, each once) sends each message to
+those phones instead of the helper's; absent or empty, the helper's. The language is that of
+`input_select.cave_message_language` (English unless it says `Deutsch`); the sentences are in
+`texts.py`.
+
 ## Taking it out
 
 Remove `cave/laundry.yaml` and run `./cave apply`: the applied copy goes, the reload removes every

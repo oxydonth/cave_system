@@ -32,9 +32,11 @@ from typing import Final
 
 from . import outdoor
 from .const import BASE
+from .language import Date, Num, Said
 from .ledger import Ledger, Reading, boundaries, boundary, day_start, number_text, show
 from .money import cents, distribute, euros_text
 from .schema import Bill, CostsConfig, Device, Radiator
+from .texts import say
 
 ROUGH_NOTE: Final = (
     "Rough euros spread the advance payment over the months, rooms and radiators by their "
@@ -184,18 +186,18 @@ def chain(config: CostsConfig, radiator: Radiator, ledger: Ledger, tz: tzinfo) -
         rating = radiator.rating_on(after.device.start)
         if before.value is None or after.value is None:
             missing = before if before.value is None else after
-            problem = (
-                f"the reference-date value of {radiator.name} for "
-                f"{_last_day(missing.at, tz)} has not been entered"
-            )
+            problem = say("no_reference", name=radiator.name, day=Date(_last_day(missing.at, tz)))
             steps.append(Step(before.at, after.at, after.device, None, None, problem))
             continue
         raw = after.value - before.value
         if raw < 0:
-            problem = (
-                f"the readings of {radiator.name} go down from {show(before.value)} to "
-                f"{show(after.value)} between {_local_day(before.at, tz)} and "
-                f"{_local_day(after.at, tz)}; check the readings and exchanges"
+            problem = say(
+                "readings_down",
+                name=radiator.name,
+                before=Num(show(before.value)),
+                after=Num(show(after.value)),
+                first=Date(_local_day(before.at, tz)),
+                last=Date(_local_day(after.at, tz)),
             )
             steps.append(Step(before.at, after.at, after.device, None, None, problem))
             continue
@@ -713,24 +715,35 @@ class BillCheck:
     @property
     def differences(self) -> list[str]:
         """Every difference that counts, in words."""
-        found = [
-            f"bill {self.bill.start} to {self.bill.end}: allocator {line.serial} of "
-            f"{line.radiator} has {show(line.read)} rated units by the readings and "
-            f"{show(line.billed)} on the bill"
+        found: list[str] = [
+            say(
+                "bill_units",
+                start=Date(self.bill.start),
+                end=Date(self.bill.end),
+                serial=line.serial,
+                radiator=line.radiator,
+                read=Num(show(line.read)),
+                billed=Num(show(line.billed)),
+            )
             for line in self.lines
             if line.counts and line.read is not None
         ]
         difference = self.total_difference_cents
         if difference:
             found.append(
-                f"bill {self.bill.start} to {self.bill.end}: the readings make the heating "
-                f"{_euros(self.read_total_cents)} €, the bill {_euros(self.billed_total_cents)} €"
+                say(
+                    "bill_total",
+                    start=Date(self.bill.start),
+                    end=Date(self.bill.end),
+                    read=_euros(self.read_total_cents),
+                    billed=_euros(self.billed_total_cents),
+                )
             )
         return found
 
 
-def _euros(amount: int | None) -> str:
-    return "unknown" if amount is None else euros_text(amount)
+def _euros(amount: int | None) -> Num | str:
+    return say("unknown") if amount is None else Num(euros_text(amount))
 
 
 def check_bill(
@@ -933,12 +946,15 @@ def problems(
         held = ledger.held(radiator.id)
         if held is not None:
             found.append(
-                f"{radiator.name}: the reading {number_text(held.value)} of "
-                f"{_local_day(held.time, tz)} is held as implausible until it is confirmed or "
-                "corrected"
+                say(
+                    "reading_held",
+                    name=radiator.name,
+                    value=Num(number_text(held.value)),
+                    day=Date(_local_day(held.time, tz)),
+                )
             )
         for step in all_chains[radiator.id].steps:
-            if step.problem and "go down" in step.problem:
+            if isinstance(step.problem, Said) and step.problem.key == "readings_down":
                 found.append(step.problem)
     for bill in config.bills:
         found.extend(check_bill(config, bill, all_chains, tz).differences)

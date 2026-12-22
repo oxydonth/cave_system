@@ -68,6 +68,7 @@ from .cooling import (
 from .counters import hour_key, hour_start
 from .schema import ConfigError, CoolingRoom, CostsConfig, cooling_rooms, read_file
 from .stored import async_load, read_part
+from .texts import say
 
 if TYPE_CHECKING:
     from .runtime import CostsRuntime
@@ -387,20 +388,14 @@ class CoolingCosts:
         self.entity_problems.pop("price", None)
         if found is None:
             if self.hass.state is CoreState.running:
-                self.entity_problems["price"] = (
-                    f"The electricity price entity {entity} does not exist; the last price it "
-                    "showed holds until it does"
-                )
+                self.entity_problems["price"] = say("price_missing", entity=entity)
             return False, None
         value = _number(found.state)
         if value is None:
             return False, None
         unit = found.attributes.get("unit_of_measurement")
         if unit is not None and unit not in PRICE_UNITS:
-            self.entity_problems["price"] = (
-                f"The electricity price entity {entity} has the unit {unit}, not EUR/kWh; its "
-                "value is not used, and the hours from now on have no price until it is"
-            )
+            self.entity_problems["price"] = say("price_unit", entity=entity, unit=unit)
             return True, None
         return True, Fraction(str(round(value, 6)))
 
@@ -428,18 +423,15 @@ class CoolingCosts:
         """Why the counter cannot be counted, as its state shows; ``None`` when it can."""
         found = self.hass.states.get(energy)
         if found is None:
-            return f"the energy counter {energy} does not exist"
+            return say("counter_missing", entity=energy)
         state_class = found.attributes.get("state_class")
         unit = found.attributes.get("unit_of_measurement")
         if found.state not in ("unknown", "unavailable") and state_class not in (
             COUNTING_STATE_CLASSES
         ):
-            return (
-                f"the energy counter {energy} has no state class total_increasing, so Home "
-                "Assistant keeps no long-term statistics of it"
-            )
+            return say("counter_class", entity=energy)
         if unit is not None and unit not in ENERGY_UNITS:
-            return f"the energy counter {energy} is in {unit}, not in kWh or Wh"
+            return say("counter_unit", entity=energy, unit=unit)
         return None
 
     async def async_sync(self) -> None:
@@ -509,15 +501,14 @@ class CoolingCosts:
         names = self.names()
         for room in settings.rooms:
             if self.cooled_rooms is None or room.room not in self.cooled_rooms:
-                self.problems.append(
-                    f'Cooling costs: "{room.room}" is not a cooled room of the applied '
-                    "cooling.yaml, so its electricity is not counted"
-                )
+                self.problems.append(say("not_cooled", room=room.room))
                 continue
             reason = self._check_entity(room.energy)
             self._counter_reasons[room.energy] = reason
             if reason is not None:
-                self.problems.append(f"Cooling {names.get(room.room, room.room)}: {reason}")
+                self.problems.append(
+                    say("cooling_reason", name=names.get(room.room, room.room), reason=reason)
+                )
             counted = cooling.count_counters(
                 self.changes.get(room.room, {}),
                 self.counters.get(room.room) or [(room.energy, None)],

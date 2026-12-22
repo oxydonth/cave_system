@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import ATTR_MESSAGES, ATTR_PRESENCE, ATTR_THERMOSTATS
 from .entity import HomeEntity, RoomEntity
+from .language import current, written
 
 if TYPE_CHECKING:
     from .runtime import CaveHeatingConfigEntry, HeatingRuntime, RoomRuntime
@@ -85,7 +86,9 @@ class ProblemSensor(RoomEntity, BinarySensorEntity):
             return {}
         return {
             ATTR_THERMOSTATS: self.runtime.thermostat_statuses(room),
-            ATTR_MESSAGES: self.runtime.problems(room),
+            ATTR_MESSAGES: [
+                written(item, current(self.hass)) for item in self.runtime.problems(room)
+            ],
         }
 
 

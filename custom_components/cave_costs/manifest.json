@@ -1,7 +1,7 @@
 {
   "domain": "cave_costs",
   "name": "Cave Costs",
-  "after_dependencies": ["mqtt", "recorder"],
+  "after_dependencies": ["input_select", "mqtt", "recorder"],
   "codeowners": ["@oxydonth"],
   "config_flow": true,
   "dependencies": [],
