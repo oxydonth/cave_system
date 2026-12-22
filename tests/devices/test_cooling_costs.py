@@ -38,6 +38,7 @@ from custom_components.cave_costs.runtime import CostsRuntime
 from tests.cave_costs.rig import start_costs, write_applied
 from tests.cave_costs.synthetic import config_data
 from tests.devices.capabilities import devices
+from tests.devices.midea_link import ConnectionAttempts
 from tests.devices.test_portasplit import Rig
 
 ENERGY: Final = "sensor.air_conditioner_total_energy_consumption"
@@ -173,8 +174,10 @@ def hour_start_utc(key: int) -> datetime:
 
 
 @pytest.fixture
-def costs_rig(hass: HomeAssistant, freezer: Any, simulated_home: Any) -> CostsRig:
-    return CostsRig(hass, freezer, simulated_home)
+def costs_rig(
+    hass: HomeAssistant, freezer: Any, simulated_home: Any, midea_attempts: ConnectionAttempts
+) -> CostsRig:
+    return CostsRig(hass, freezer, simulated_home, midea_attempts)
 
 
 @pytest.mark.parametrize("device", devices("cooling_costs_outage_priced_on_return"))
