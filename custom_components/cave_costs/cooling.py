@@ -39,7 +39,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from decimal import Decimal
 from fractions import Fraction
 from itertools import pairwise
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from .const import HOME
 from .counters import hour_key, hour_start
@@ -47,7 +47,7 @@ from .language import Num, Stamp
 from .ledger import day_start
 from .model import Kind, weakest
 from .money import cents, distribute, largest_remainder
-from .schema import Cooling, CostsConfig
+from .schema import Cooling, CostsConfig, EnergyPrice
 from .texts import say
 
 HOUR: Final = timedelta(hours=1)
@@ -218,7 +218,18 @@ class PriceTimeline:
         return found
 
 
-def _range_price(cooling: Cooling, instant: datetime, tz: tzinfo) -> Fraction | None:
+class Priced(Protocol):
+    """What prices an hour: the cooling's or the devices' configuration (``prices`` or
+    ``price_entity``)."""
+
+    @property
+    def prices(self) -> tuple[EnergyPrice, ...]: ...
+
+    @property
+    def price_entity(self) -> str | None: ...
+
+
+def _range_price(cooling: Priced, instant: datetime, tz: tzinfo) -> Fraction | None:
     day = instant.astimezone(tz).date()
     for price in cooling.prices:
         if price.covers(day):
@@ -226,7 +237,7 @@ def _range_price(cooling: Cooling, instant: datetime, tz: tzinfo) -> Fraction | 
     return None
 
 
-def hour_price(cooling: Cooling, timeline: PriceTimeline, hour: int, tz: tzinfo) -> Fraction | None:
+def hour_price(cooling: Priced, timeline: PriceTimeline, hour: int, tz: tzinfo) -> Fraction | None:
     """The mean price over the hour, weighted exactly by the time each price held, or ``None``
     when a part of it has no price."""
     start = hour_start(hour)
@@ -291,6 +302,24 @@ class RoomFigures:
     kinds: dict[int, Kind] = field(default_factory=dict)
 
 
+def priced_figures(
+    source: Priced,
+    timeline: PriceTimeline,
+    counted: Sequence[CountedHour],
+    kind_of: Callable[[int], Kind],
+    tz: tzinfo,
+    needed: Callable[[int], bool] = lambda _: False,
+) -> RoomFigures:
+    """The counted hours with each hour's kind, and the price of every hour that needs one: an
+    hour with energy, or one ``needed`` otherwise."""
+    figure = RoomFigures(list(counted))
+    for hour in counted:
+        figure.kinds[hour.hour] = kind_of(hour.hour)
+        if hour.kwh or needed(hour.hour):
+            figure.prices[hour.hour] = hour_price(source, timeline, hour.hour, tz)
+    return figure
+
+
 def room_figures(
     cooling: Cooling,
     timeline: PriceTimeline,
@@ -301,13 +330,14 @@ def room_figures(
     """One room's counted hours with each hour's kind and the price of every hour that needs
     one: an hour with energy, for the figures' euros, and an hour in which the unit cooled, for
     the calculator's euros (concept section 15.7), also when its counter did not move in it."""
-    figure = RoomFigures(list(counted))
-    for hour in counted:
-        figure.kinds[hour.hour] = hour_kind(cooling, hour.hour, tz)
-        record = cooled.get(hour.hour)
-        if hour.kwh or (record is not None and record.cooled):
-            figure.prices[hour.hour] = hour_price(cooling, timeline, hour.hour, tz)
-    return figure
+
+    def needed(hour: int) -> bool:
+        record = cooled.get(hour)
+        return record is not None and record.cooled > 0
+
+    return priced_figures(
+        cooling, timeline, counted, lambda hour: hour_kind(cooling, hour, tz), tz, needed
+    )
 
 
 @dataclass
@@ -319,7 +349,7 @@ class Shown:
 
 
 @dataclass
-class _Sum:
+class Sum:
     kwh: Fraction = Fraction(0)
     euros: Fraction = Fraction(0)
     held: Fraction = Fraction(0)
@@ -329,8 +359,8 @@ class _Sum:
     hours: int = 0
 
 
-def _sum(figures: RoomFigures, first: datetime, last: datetime) -> _Sum:
-    found = _Sum()
+def _sum(figures: RoomFigures, first: datetime, last: datetime) -> Sum:
+    found = Sum()
     low, high = hour_key(first), hour_key(last)
     for hour in figures.hours:
         if not low <= hour.hour < high:
@@ -351,13 +381,13 @@ def _sum(figures: RoomFigures, first: datetime, last: datetime) -> _Sum:
     return found
 
 
-def _local_hour(hour: int, tz: tzinfo) -> str:
+def local_hour(hour: int, tz: tzinfo) -> str:
     return hour_start(hour).astimezone(tz).strftime("%Y-%m-%d %H:00")
 
 
-def _not_priced(cooling: Cooling, unpriced: list[int], tz: tzinfo) -> str:
-    if not cooling.priced:
-        return "no electricity price is configured (cooling.prices or cooling.price_entity)"
+def not_priced(priced: bool, unpriced: list[int], tz: tzinfo, section: str = "cooling") -> str:
+    if not priced:
+        return f"no electricity price is configured ({section}.prices or {section}.price_entity)"
     first = hour_start(min(unpriced)).astimezone(tz).date()
     last = hour_start(max(unpriced)).astimezone(tz).date()
     span = str(first) if first == last else f"{first} to {last}"
@@ -380,6 +410,47 @@ def split_cents(total: int, euros: Sequence[Fraction]) -> list[int]:
     return largest_remainder(total, [share + gap for share in exact])
 
 
+@dataclass
+class PeriodSums:
+    """One period: every scope's sum, the total, and whether every hour of it has a price; the
+    total's cents and each scope's share of them (rule K5), only then."""
+
+    sums: dict[str, Sum]
+    total: Sum
+    priced: bool
+    home_cents: int | None
+    scope_cents: dict[str, int]
+
+
+def period_sums(
+    figures: Mapping[str, RoomFigures],
+    scopes: Sequence[str],
+    configured: bool,
+    begins: datetime,
+    ends: datetime,
+) -> PeriodSums:
+    """The sums of ``scopes`` from ``begins`` to ``ends``; ``configured`` says that a price is
+    configured at all."""
+    sums = {scope: _sum(figures[scope], begins, ends) for scope in scopes}
+    total = Sum()
+    for found in sums.values():
+        total.kwh += found.kwh
+        total.euros += found.euros
+        total.held += found.held
+        total.held_hours += found.held_hours
+        total.unpriced += found.unpriced
+        total.kinds |= found.kinds
+        total.hours += found.hours
+    priced = configured and not total.unpriced
+    home_cents = cents(total.euros) if priced else None
+    scope_cents = (
+        dict(zip(scopes, split_cents(home_cents, [sums[s].euros for s in scopes]), strict=True))
+        if home_cents is not None
+        else {}
+    )
+    return PeriodSums(sums, total, priced, home_cents, scope_cents)
+
+
 def build(
     config: CostsConfig,
     figures: Mapping[str, RoomFigures],
@@ -397,23 +468,9 @@ def build(
     rooms = [room.room for room in cooling.rooms if room.room in figures]
     for period, (first, last, label) in cooling_periods(now, tz).items():
         begins, ends = day_start(first, tz), day_start(last + timedelta(days=1), tz)
-        sums = {room: _sum(figures[room], begins, ends) for room in rooms}
-        total = _Sum()
-        for found in sums.values():
-            total.kwh += found.kwh
-            total.euros += found.euros
-            total.held += found.held
-            total.held_hours += found.held_hours
-            total.unpriced += found.unpriced
-            total.kinds |= found.kinds
-            total.hours += found.hours
-        priced = cooling.priced and not total.unpriced
-        home_cents = cents(total.euros) if priced else None
-        room_cents = (
-            dict(zip(rooms, split_cents(home_cents, [sums[r].euros for r in rooms]), strict=True))
-            if home_cents is not None
-            else {}
-        )
+        counted = period_sums(figures, rooms, cooling.priced, begins, ends)
+        sums, total, priced = counted.sums, counted.total, counted.priced
+        home_cents, room_cents = counted.home_cents, counted.scope_cents
         for scope, found in [(HOME, total), *sums.items()]:
             amount = home_cents if scope == HOME else room_cents.get(scope)
             kind = weakest(found.kinds)
@@ -423,12 +480,12 @@ def build(
                 "euros": amount / 100 if amount is not None else None,
                 "euros_kind": kind.label if kind is not None and amount is not None else None,
                 "not_priced": (
-                    _not_priced(cooling, found.unpriced, tz)
+                    not_priced(cooling.priced, found.unpriced, tz)
                     if found.unpriced or not cooling.priced
                     else None
                 ),
                 "held_kwh": _kwh(found.held) if found.held else None,
-                "held": [_local_hour(h, tz) for h in sorted(found.held_hours)][-MAX_HELD_LISTED:],
+                "held": [local_hour(h, tz) for h in sorted(found.held_hours)][-MAX_HELD_LISTED:],
                 "hours": found.hours,
                 "note": " ".join(
                     part
@@ -840,7 +897,7 @@ def calculate_cooling(
             "no electricity price is configured (cooling.prices or cooling.price_entity)"
         )
     elif unpriced:
-        answer["not_priced"] = _not_priced(cooling, unpriced, tz)
+        answer["not_priced"] = not_priced(cooling.priced, unpriced, tz)
     else:
         answer["euros"] = cents(euros) / 100
         answer["euros_range"] = [cents(euros_low) / 100, cents(euros_high) / 100]
