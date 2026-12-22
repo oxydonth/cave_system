@@ -72,7 +72,7 @@ PROJECT = "cave-demo"
 HOME_PROJECT = "cave"  # the name in compose.yaml
 OVERLAY = "compose.sim.yaml"
 HEATING = Path("sim") / "demo" / "heating.yaml"
-# The demo's file of each optional row, by the names the tests know (`integrations.ROWS` holds them).
+# The demo's file of each optional row, by the names the tests know (`integrations.ROWS`).
 COSTS = integrations.COSTS.demo_source
 GARAGE = integrations.GARAGE.demo_source
 COOLING = integrations.COOLING.demo_source

@@ -19,69 +19,18 @@ from cave_ops import dashboard, health, integrations, logins
 from cave_ops.commands import _releases as releases
 from cave_ops.commands.demo import _apply_row, prepare_state
 from cave_ops.paths import Paths
-from cave_ops.runner import Result
 
+from ..made_up_row import BAD, PUMP, Pump
 from .test_backup import archives
 
 NEW = "v2026.11.15.1"
-PUMP = "version: 1\npump: yes\n"
-BAD = "pump field wrong"
-
-
-class Pump:
-    """The pump's validator: what it was asked, and whether it accepts."""
-
-    def __init__(self, paths: Paths) -> None:
-        self.paths = paths
-        self.asked: list[tuple[str, tuple[str, ...]]] = []
-        self.accepts = True
-
-    def verdict(self, what: str) -> tuple[Result, tuple[str, ...]]:
-        if self.accepts:
-            return Result((what,), 0, "", ""), (f"pump {what} fine",)
-        return Result((what,), 1, BAD, ""), (BAD,)
-
-    def validate(
-        self, ctx: Any, content: bytes, label: str, heating: bytes, others: Any
-    ) -> tuple[Result, tuple[str, ...]]:
-        self.asked.append(("validate", (label, content.decode(), *sorted(others))))
-        return self.verdict("validate")
-
-    def validation_result(self, ctx: Any) -> tuple[Result, tuple[str, ...]]:
-        self.asked.append(("validation_result", (str(ctx.paths.root),)))
-        return self.verdict("check")
-
-    def store_applied(self, ctx: Any, content: bytes | None) -> bool:
-        target = ctx.paths.ha_config / "cave" / ".applied" / "pump.yaml"
-        if content is None:
-            existed = target.exists()
-            target.unlink(missing_ok=True)
-            return existed
-        changed = not target.exists() or target.read_bytes() != content
-        target.write_bytes(content)
-        return changed
 
 
 @pytest.fixture
 def pump(server: Any, monkeypatch: pytest.MonkeyPatch, fake_ha: Any) -> Pump:
     """The table with one more row, and a home that can reload its integration."""
-    fake = Pump(Paths(root=server.root, data=server.data))
-    row = integrations.Integration(
-        key="pump",
-        name="pump.yaml",
-        component="cave_pump",
-        edited=lambda paths: paths.ha_config / "cave" / "pump.yaml",
-        applied=lambda paths: paths.ha_config / "cave" / ".applied" / "pump.yaml",
-        demo_source=Path("sim") / "demo" / "pump.yaml",
-        validate=fake.validate,
-        validation_result=fake.validation_result,
-        store_applied=fake.store_applied,
-        needs=("garage",),
-        refusals=("applied_file_invalid", "pump_broken"),
-        stay="the pump stays",
-        generator_flag="--pump",
-    )
-    monkeypatch.setattr(integrations, "ROWS", (*integrations.ROWS, row))
+    fake = Pump()
+    monkeypatch.setattr(integrations, "ROWS", (*integrations.ROWS, fake.row()))
     fake_ha.services.update(
         {"cave_pump": ["reload"], "cave_heating": ["reload"], "automation": ["reload"]}
     )
