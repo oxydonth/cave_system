@@ -25,7 +25,7 @@ from pytest_homeassistant.components.recorder.common import (
 )
 
 from tests.packages.helpers import START
-from tests.packages.history import load_history, night, recorder_section, rows
+from tests.packages.history import load_history, night, recorded, recorder_section, rows
 from tests.packages.synthetic_day import DAY, Change, day
 from tests.packages.test_history import BEFORE
 from tests.packages.test_recorder import Bus
@@ -112,7 +112,7 @@ async def test_the_rows_without_the_writing_rule_are_beyond_the_limit(
 
 async def size(hass: HomeAssistant, folder: Path) -> int:
     """The bytes of a compact copy of the database, compressed as the backup does it."""
-    await async_wait_recording_done(hass)
+    await recorded(hass)
     source = recorder.get_instance(hass).db_url.removeprefix("sqlite:///")
 
     def measure() -> int:

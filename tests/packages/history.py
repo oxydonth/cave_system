@@ -84,6 +84,13 @@ async def night(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     await async_wait_purge_done(hass, max_number=60)
 
 
+async def recorded(hass: HomeAssistant) -> None:
+    """Everything set so far is committed. Twice: the first wait lets the recorder's thread take
+    the events, and only then is there something a commit is asked for."""
+    await async_wait_recording_done(hass)
+    await async_wait_recording_done(hass)
+
+
 async def rows(hass: HomeAssistant) -> list[tuple[str, str | None, float]]:
     """Every state row: entity, state, when."""
 
@@ -96,7 +103,7 @@ async def rows(hass: HomeAssistant) -> list[tuple[str, str | None, float]]:
                 ).join(States, States.metadata_id == StatesMeta.metadata_id)
             ]
 
-    await async_wait_recording_done(hass)
+    await recorded(hass)
     return sorted(await recorder.get_instance(hass).async_add_executor_job(read), key=repr)
 
 
@@ -112,7 +119,7 @@ async def hourly(hass: HomeAssistant) -> list[tuple[str, float, float | None]]:
                 ).join(Hourly, Hourly.metadata_id == StatisticsMeta.id)
             ]
 
-    await async_wait_recording_done(hass)
+    await recorded(hass)
     return sorted(await recorder.get_instance(hass).async_add_executor_job(read))
 
 
