@@ -27,7 +27,7 @@ from typing import Any, Final
 
 import yaml
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Event, HomeAssistant, State
+from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
@@ -394,6 +394,7 @@ class Rig:
 
         box.homeautoswitch = recording  # type: ignore[method-assign]
 
+    @callback
     def _on_service_call(self, event: Event[Any]) -> None:
         data = event.data
         self.service_calls.append(

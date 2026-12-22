@@ -24,7 +24,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import Event, ServiceCall
+from homeassistant.core import Event, ServiceCall, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -1079,6 +1079,7 @@ async def test_the_sensor_writes_a_moving_start_at_most_every_5_minutes(
     await home.settle()
     written: list[tuple[datetime, str, Any]] = []
 
+    @callback
     def record(event: Event[Any]) -> None:
         if event.data["entity_id"] == sensor(LIVING) and event.data["new_state"] is not None:
             new = event.data["new_state"]
