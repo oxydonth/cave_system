@@ -546,7 +546,8 @@ script:
         description: >-
           Optional. The notify action that gets the copy instead of the one in
           input_text.cave_notify_service, with or without the `notify.` prefix. Absent: the
-          helper's. Given but empty or not a notify action: logged and ignored. The buttons and the tag go along only to notify.mobile_app_...
+          helper's. Given but empty or not a notify action: logged and ignored. The buttons and the
+          tag go along only to notify.mobile_app_...
         example: notify.mobile_app_pixel_8
         required: false
         selector:
@@ -581,7 +582,8 @@ script:
               notify_service: >-
                 {% if notify_service is not defined or notify_service is none %}{% elif
                 notify_service is string and notify_service | trim | length > 0
-                %}{{ '.invalid' if notify_service | trim in ['None', 'none'] else notify_service | trim }}{% else %}.invalid{% endif %}
+                %}{{ '.invalid' if notify_service | trim in ['None', 'none']
+                else notify_service | trim }}{% else %}.invalid{% endif %}
 
   cave_notify_clear:
     alias: "Cave: remove a notification"
