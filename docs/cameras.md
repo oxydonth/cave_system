@@ -1,0 +1,173 @@
+# The indoor camera
+
+This guide takes an indoor camera from its box to the first message on your phone. While nobody is
+home, a movement in front of the camera is told on the household's phones; while somebody is home,
+the camera's motion detection is switched off; the live picture is one tap away on the dashboard. It
+is optional: a home without `cave/cameras.yaml` has nothing of it, no card and no automation. Why
+the system behaves as it does is in [concept section 19](concept.md#19-the-indoor-camera).
+
+**It is no alarm system.** Without power, without internet, or while the camera maker's servers or
+Google's push service are not working, it sees nothing and says nothing, and nothing tells you so.
+Do not rely on it for anyone's safety or for your insurance.
+
+The guide is written for a Ring Indoor Camera (2nd generation). Another camera fits if Home
+Assistant gives it a motion event entity and a switch for its motion detection. Nothing here has
+been tried with a real camera yet: the checklist in part 7 is where that happens, and what is marked
+**not confirmed** you find out there.
+
+## 1. Before you buy, and before you start
+
+- **A cloud account.** The camera works through its maker's servers. It needs the internet, unlike
+  everything else in this system, and its pictures and sound go to the maker.
+- **People.** A camera that sees and hears a room records whoever is in it, also guests. Tell them,
+  and put it where it sees what you mean to watch, not a bed, a bathroom door or a neighbour.
+- **Presence** has to work: the system needs `presence` in `heating.yaml`, and the camera follows
+  it. Watch it for a few days first ([hardware-acceptance.md](hardware-acceptance.md#4-presence-through-the-fritzbox)).
+- **Messages on the phones**: the Home Assistant app, set up as in
+  [sending a copy to the phone](dashboard-and-notifications.md#sending-a-copy-to-the-phone).
+- A Ring subscription is not needed for what this guide describes.
+
+## 2. From the box into Home Assistant
+
+1. Set the camera up with Ring's app, following its own instructions, on your home Wi-Fi.
+2. Give the Ring account a password of its own and two-factor authentication.
+3. In Home Assistant: **Settings**, **Devices & services**, **Add integration**, **Ring**. Enter the
+   account's username and password, then the two-factor code.
+4. Open the camera's device page and note its entity ids. For a camera named "Hall" they are
+   `event.hall_motion`, `switch.hall_motion_detection` and `camera.hall_live_view`.
+
+Home Assistant now holds a login token of your Ring account: see
+[If something leaks](#if-something-leaks).
+
+## 3. Describe it and apply
+
+On the server, as the service user:
+
+```sh
+sudo -u cave editor /var/lib/cave/homeassistant/cave/cameras.yaml
+```
+
+```yaml
+version: 1
+cameras:
+  - id: hall
+    name: Hall
+    motion: event.hall_motion
+    detection: switch.hall_motion_detection
+    live: camera.hall_live_view
+    room: living_room
+wait_for_arrival: 2
+quiet_for: 10
+recipients:
+  - notify.mobile_app_phone_one
+  - notify.mobile_app_phone_two
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `version` | yes | `1` |
+| `cameras` | yes | The list of cameras, which may be empty |
+| `id` | yes, per camera | A lower-case ASCII slug, unique in the file |
+| `name` | yes, per camera | Shown on the dashboard and in the messages |
+| `motion` | yes, per camera | The camera's motion `event` entity |
+| `motion_type` | no | The event type that means motion, default `motion` |
+| `detection` | yes, per camera | The `switch` of the motion detection |
+| `live` | no | The `camera` entity of the live picture; without it there is no tap to a picture and no button in the message |
+| `room` | no | The `id` of a room of `rooms` in `heating.yaml`: the card is also on that room's page |
+| `wait_for_arrival` | no | Whole minutes from 0 to 10, default 2: how long a movement waits for somebody to be recognised as home before it is told |
+| `quiet_for` | no | Whole minutes from 1 to 120, default 10: the least time between two messages of one camera |
+| `recipients` | no | The notify actions that get the messages, one per phone, as for the airing reminder. Without it, the one phone named in the helper **Notify service** |
+
+No entity may be one of the system's own (`cave_...`), be named twice, or be named in
+`heating.yaml`, `garage.yaml`, `lamps.yaml` or `laundry.yaml`. Then:
+
+```sh
+cd /opt/cave
+sudo -u cave ./cave apply
+```
+
+`apply` validates the file, adds the camera's card to the dashboard, writes two automations per
+camera and has Home Assistant reload. An error names the camera and the field, and nothing changes.
+
+## 4. What it does
+
+- **Somebody home:** motion detection off. **Nobody home:** on. The switch is set when presence
+  changes, when you change **Camera paused**, when Home Assistant starts, when the automations are
+  reloaded and when the switch comes back after being unavailable.
+- **A movement while nobody is home** waits `wait_for_arrival` minutes. If somebody is recognised in
+  that time, nothing is sent: that was you coming home. Otherwise each recipient gets "Hall saw a
+  movement at 14:30." (German with the message language set to German), with a button to the page
+  with the camera. The message never says that nobody is home, because a locked phone shows it.
+- **If the detection could not be set**, the system tries again three times and then sends one
+  message naming the camera. Look in Ring's app.
+- **It only looks:** no siren, no lamp, no recording, and it never opens the live picture itself.
+  A movement never counts as somebody being home.
+
+**The limits.**
+
+- After the last person left, detection begins only after the away delay (30 minutes unless you
+  changed it), also when you pressed "Leaving now".
+- A phone that is unavailable for longer than its grace time counts as home. The detection then goes
+  off although the home may be empty. The dashboard says "not watching": look there.
+- **A change by hand does not last.** Switching detection in Ring's app or in Home Assistant holds
+  only until the next of the moments above. That includes a restart, an update, `./cave apply`,
+  saving an automation in Home Assistant, and the switch being gone for a moment, which happens
+  whenever one of the once-a-minute requests to Ring fails. A change made in the first 90 seconds
+  after the system set the switch is undone at once. **To stop it for longer, switch Camera paused
+  on:** detection off and no messages, and it stays so across restarts until you switch it off.
+- A restart of Home Assistant or a reload of the automations in the minutes of a waiting movement
+  loses that movement, and ends the quiet time.
+
+## 5. The dashboard
+
+Each camera has a card on **More**, and on its room's page, saying what the detection does:
+**watching**, **not watching**, **paused**, or **not reachable** while the switch says nothing. A tap
+opens the live picture; nothing asks the camera for a picture before that. The start view and the
+[wall dashboard](dashboard-and-notifications.md#the-wall-dashboard) show the camera only while
+nobody is home. The tile **Camera paused** is on More.
+
+**Every user of your dashboard can see the live picture, at any time**, also while you are at home:
+Home Assistant has no rights per device. Give accounts only to people you would give that to, and
+close the camera's own cover (or unplug it) when you do not want to be seen.
+
+The live view asks for a still picture as its poster, once or twice. Without a subscription that request fails
+without anything to see; with one, Home Assistant makes each with FFmpeg from Ring's last recording
+([security/accepted.yaml](../security/accepted.yaml) says what that means for the known FFmpeg
+findings).
+
+## 6. Taking it out
+
+To pause it, switch **Camera paused** on. To remove it, delete the file and apply; the applied copy,
+the cards and the automations go. The motion detection stays as it was last set, so check it in
+Ring's app. Then delete the Ring integration in Home Assistant and end its login as below.
+
+## 7. The checklist
+
+With the real camera. **Write your results down for yourself only:** when the camera saw something,
+or did not, tells when someone was home. Put no time of day or date of that into an issue.
+
+- [ ] Adding the integration with the two-factor code works, and the three entities are there.
+- [ ] Leave, wait for the away delay, and see in Ring's app that detection is on.
+- [ ] Have someone move in front of it while everybody is away (a guest who is not in `presence`):
+  the message arrives on each phone, and how long it takes.
+- [ ] Come home: no message about yourself. If there is one, raise `wait_for_arrival`.
+- [ ] Within a minute of being recognised, Ring's app shows detection off.
+- [ ] The live picture opens in the browser, in the phone app and on the wall tablet.
+- [ ] Unplug the router's internet connection for a few minutes: the heating works as before, and
+  afterwards the camera comes back by itself.
+- [ ] If you switch on Ring's end-to-end encryption: does the live picture still open? (**not
+  confirmed**)
+- [ ] Sign Home Assistant out in Ring's app once, to see where that is, and log in again.
+
+## If something leaks
+
+Ring's login token lies in Home Assistant's state (`.storage`) and therefore in **every backup**.
+Whoever has it can look and listen into your home from anywhere, without your password and without
+the second factor. If a backup or the server may be in the wrong hands:
+
+1. In Ring's app, sign the device of Home Assistant out (in the Control Center, under the authorized
+   client devices; **not confirmed** for your app's version).
+2. Change the Ring account's password.
+3. In Home Assistant, the Ring integration then asks you to sign in again.
+
+See also [concept section 10](concept.md#10-security-and-privacy).

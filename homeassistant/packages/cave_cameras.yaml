@@ -1,0 +1,10 @@
+# The indoor camera's one helper (concept section 19, work package 74): "Camera paused". On means
+# no detection and no message, for a visitor who stays alone or a pet sitter. It has no `initial`,
+# so it is off the first time and keeps its state across restarts: the camera works after the
+# installation, and the nightly update does not end a pause. The automations that read it are made
+# by tools/render_dashboard.py from the applied cave/cameras.yaml; a home without that file has the
+# helper and nothing that reads it.
+input_boolean:
+  cave_camera_pause:
+    name: Camera paused
+    icon: mdi:cctv-off

@@ -4,9 +4,10 @@ Which one is used is set by the helper **Notify: message language**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
-This page is written from the tables the system reads (`texts.py` of each integration and the
-notification package) and checked against them by `tests/docs/test_messages.py`: change a table,
-then this page. The messages of the `cave` command are not here yet.
+This page is written from the tables the system reads (`texts.py` of each integration, the
+notification package and `tools/cameras.py`) and checked against them by
+`tests/docs/test_messages.py`: change a table, then this page. The messages of the
+`cave` command are not here yet.
 
 ## Notification package
 
@@ -355,3 +356,12 @@ then this page. The messages of the `cave` command are not here yet.
 | {name}: the radio telegrams of the allocator {serial} cannot be decrypted: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht entschlüsseln: {reason} |
 | {name}: the radio telegrams of the allocator {serial} cannot be decoded: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht auslesen: {reason} |
 | {name}: a value received by radio could not be recorded: {reason} | {name}: Ein per Funk empfangener Wert wurde nicht gespeichert: {reason} |
+
+## Indoor camera
+
+| English | Deutsch |
+|---|---|
+| Camera | Kamera |
+| %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
+| %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |
+| Open live picture | Live-Bild öffnen |

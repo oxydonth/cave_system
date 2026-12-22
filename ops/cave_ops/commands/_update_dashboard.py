@@ -1,9 +1,10 @@
 """The update's part in the heating dashboard and the generated automations: after a release is
 installed, its generator makes the dashboard from the applied copies (``dashboard.regenerate``, as
 ``apply`` does; never from edits that were not applied), so that a release that changes the
-dashboard shows it without a ``./cave apply``. The same run makes rule B3's automations from the
-applied ``lamps.yaml`` (concept section 18.4), and Home Assistant is told to reload its
-automations once it is healthy, so that the ones running are the release's.
+dashboard shows it without a ``./cave apply``. The same run makes the lamps' and cameras'
+automations from the applied ``lamps.yaml`` and ``cameras.yaml`` (concept sections 18.4 and 19.4),
+and Home Assistant is told to reload its automations once it is healthy, so that the ones running
+are the release's.
 
 Why reload after the start, rather than generate before it: the dashboard is made after the
 install is recorded, with the release that runs, and the automations come from the same run of
@@ -140,7 +141,7 @@ cannot be read: never a recorded value, so they are owed, and the regeneration s
 def unreadable_note(ctx: Context) -> str:
     """What ``refresh`` and ``apply`` say when ``automations_now`` is ``UNREADABLE``."""
     return (
-        f"The lamps' automations are not known to be loaded: {ctx.paths.lamps_applied} or an "
+        f"The generated automations are not known to be loaded: {ctx.paths.lamps_applied} or an "
         f"entry of {ctx.paths.automations} cannot be read without following a link, or is not a "
         "regular file (a directory there is read by Home Assistant's include too). Only the "
         f"generator writes there; remove what else is there and run `{APPLY}`."
@@ -278,12 +279,14 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
         why = reload_automations(ctx)
         if why is None:
             loaded = now
-            said = f"Home Assistant reloaded its automations, so the lamps' rules of {label} run."
+            said = (
+                f"Home Assistant reloaded its automations, so the generated rules of {label} run."
+            )
             ctx.say(said)
             ctx.journal(f"{title}: {said}")
         else:
             said = (
-                f"The lamps' automations of {label} were written, but Home Assistant could not "
+                f"The generated automations of {label} were written, but Home Assistant could not "
                 f"be told to reload them: {why}. It loads them when it starts; otherwise the next "
                 "run of `cave update` tells it again."
             )

@@ -1,8 +1,8 @@
 """The contracts of the concept against the code, as a table (work package 52, area 2).
 
-The concept calls nine of its sections contracts: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5 and
-15.9. This script reads the names those sections give and the names the code has, and prints
-which are on both sides and which on one only. Run it from the repository root:
+The concept calls these sections contracts, which are read here: 4.1, 4.2, 4.4, 4.5, 5.1, 5.2,
+13.5, 14.5, 15.9 and 19.4. This script reads the names those sections give and the names the
+code has, and prints which are on both sides and which on one only. Run it from the repository root:
 
     uv run python tests/docs/contracts.py            the counts, and the names on one side only
     uv run python tests/docs/contracts.py --all      every name
@@ -70,7 +70,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CONCEPT = Path("docs", "concept.md")
 
-CONTRACT_SECTIONS = ("4.1", "4.2", "4.4", "4.5", "5.1", "5.2", "13.5", "14.5", "15.9")
+CONTRACT_SECTIONS = ("4.1", "4.2", "4.4", "4.5", "5.1", "5.2", "13.5", "14.5", "15.9", "19.4")
 # The configuration file a section describes, and the integration whose schema reads it.
 FILES = {
     "5.1": "heating.yaml",

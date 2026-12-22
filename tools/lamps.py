@@ -1296,7 +1296,7 @@ def _represent_str(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
 _Dumper.add_representer(str, _represent_str)
 
 
-def render_automations(items: Sequence[Mapping[str, Any]]) -> str:
+def render_automations(items: Sequence[Mapping[str, Any]], header: str = AUTOMATIONS_HEADER) -> str:
     """The automations as the text of their file: a list, which Home Assistant's
     ``!include_dir_merge_list`` merges with the other files of the directory."""
     body = yaml.dump(
@@ -1308,7 +1308,7 @@ def render_automations(items: Sequence[Mapping[str, Any]]) -> str:
         indent=2,
         width=10_000,
     )
-    return AUTOMATIONS_HEADER + body
+    return header + body
 
 
 # ---------------------------------------------------------------------------------------------

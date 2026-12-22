@@ -28,6 +28,7 @@ one column; on a wider screen the sections stand side by side. The rooms are in 
 | Who is home | A heading "Who is home" with a row of chips: whether the home counts as occupied ("Detected"), and, if `presence` is set in the file, each entity that says who is home, as a chip with the entity's name and its icon: coloured while the entity is at home, grey while it is away (a `device_tracker` or `person` counts as away only in the state `not_home`; the chip shows no state text). Under it a tile with the home mode (`auto`, `away`, `off`; a tap opens its dialog, which sets it; a chip would be lower than a finger needs), then **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed, the first naming the rooms with `follows_away: false` in `heating.yaml`, which keep their schedule while the home is away; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's dialog sets `auto` again (concept section 5.3) |
 | The rooms | The heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". While one of the room's window contacts is open, its line shows the icon of an open window instead of the thermostat's, straight from the contacts (not after the window pause's delay), so no room's page has to be opened to see it. A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats. A home without rooms says here that no rooms are configured yet |
 | Lamps | Only with lamps: the heading "Lamps", **a tile per lamp**, the button **Everything off** (and **Good night**) with what is on and open under them, and, with a remote, what its buttons do (below) |
+| Cameras | Only with `cameras.yaml`, and **only while nobody is home**: a card per indoor camera with what its detection does, a tap for the live picture (below) |
 | What has something to say | A line for the garage door while it is not closed or has a problem, one per cooled room while it cools or has a problem, and one per machine while it runs, is done or stopped (until "Emptied") or has a problem; a tap opens "More", where each has its full card. The garage door's line never opens the door's dialog, whose open button does not ask |
 | More | One card that says what "More" holds; a tap opens it |
 
@@ -105,6 +106,14 @@ whoever switched it: the dashboard, the phone app, the plug's own button, rule B
 switches the lamps off when nobody is home, or rule B9, which switches a lamp with `dusk` on at
 dusk and off at its time. While the plug cannot be reached the tile shows it
 unavailable and switches nothing. A home without `lamps.yaml` has neither the heading nor a tile.
+
+**The cameras' cards.** Only with `cave/cameras.yaml` (concept section 19,
+[cameras.md](cameras.md)): on "More", the heading "Cameras" with a card per camera saying
+"watching", "not watching", "paused" or "not reachable", the tile "Camera paused" and the sentence
+that it is no alarm system; on the page of the room a camera names, the same; on the start view,
+each camera's card only while nobody is home. A tap on a card opens the live view of the camera's
+`live` entity; no card asks for a picture, still or live, before that. Every user of the dashboard
+can open it, also while somebody is home. A home without `cameras.yaml` has none of this.
 
 **The laundry's card.** Only with `cave/laundry.yaml` (concept section 17, [laundry.md](laundry.md)):
 on "More" after the cooled rooms, the heading "Laundry" with each machine's problem sensor
@@ -364,6 +373,7 @@ switch it off, and a home without rooms gets a note there instead.
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
 | Buttons | "We are leaving" or "Back home" (the home mode; each asks first), "Heating off" or "not reachable" while the mode is `off` or unknown, and "Settings", which opens the start view |
 | Everything off, Good night | With a lamp in `lamps.yaml` ("Good night" with its key `good_night`), and under them what is on and what is open: under the right-hand rooms on a wide screen, under the other buttons on a narrow one ([lamps.md](lamps.md#7-everything-off-and-good-night)) |
+| Cameras | With `cameras.yaml`, and only while nobody is home: a button per camera with what its detection does; a tap opens the live view ([cameras.md](cameras.md)) |
 
 On a touch device in landscape the card covers Home Assistant's header and sidebar;
 `/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. The texts are English or German, by the language of the
@@ -537,6 +547,8 @@ With `cave/lamps.yaml` it validates that file too, before anything is stored, ad
 `Applied lamps:` and has Home Assistant reload its automations as well
 (`Home Assistant:  cave_heating reloaded; automation reloaded`): the same run of the generator
 writes the lamps' automations of rules B3 and B9 ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
+With `cave/cameras.yaml` it validates that file too, adds the line `Applied cameras:` and writes
+the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
 `dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
@@ -590,6 +602,8 @@ which they always add, it writes the automations of rule B3, of the remote's map
 B9 for each lamp with `dusk` from that
 `lamps.yaml` into the directory,
 which only it writes, and without `--lamps` it removes what it wrote there (concept section 18.4).
+With `--cameras /config/cave/.applied/cameras.yaml`, added while there is an applied `cameras.yaml`,
+it adds the cameras' cards and writes their automations there too (concept section 19.4).
 It checks the lamps' file with the rules of `tools/lamps.py`, the validator `apply` runs, and for
 B3 it also reads the rooms' `follows_away`, `watched_rooms` and whether `holiday` is configured.
 Entity IDs of the cave entities (`climate.cave_<room>` and the others of concept section 5.2)
@@ -799,6 +813,7 @@ Nothing has to be set up: the buttons come with the app's notify action.
 | Window open (the window reminder, below), each reminder from a window contact | **Remind me in 15 min**, **Stop reminding**; the last reminder of an opening only the first | See the window reminder below |
 | Heating costs: reading (`cave_costs`, [the costs guide](costs.md)) | **Enter the value**, **Later** | Records the reading, or asks again after three hours |
 | Airing (the airing reminder, below) | **Open dashboard** | Opens the page of the first room it names, with its risk. It changes nothing |
+| Camera: a movement (below), for a camera with a `live` entity | **Open live picture** | Opens the heating dashboard's "More" (`/cave-heating/more`), where the camera's card opens the live view. It changes nothing |
 | Holiday (holiday mode, below) | **Open dashboard** | Opens the start view of the heating dashboard (`/cave-heating/rooms`), whose entry to "More" leads to the holiday card, which moves the end of a late return. It changes nothing |
 
 No other notification carries a button, and no button switches the heating, the cooling or the
@@ -892,6 +907,13 @@ opening; the Shelly unreachable for longer than `unreachable_alert_after`. None 
 button. A problem, and a door left open, are shown again in the bell after a restart without a
 second push. The Shelly's device can also appear under **Device unavailable** after an hour.
 `custom_components/cave_garage/README.md` lists the notification ids.
+
+**Camera** (only with `cave/cameras.yaml`, concept section 19.3): while nobody is home, "Hall saw a
+movement at 14:30.", once somebody has had `wait_for_arrival` to be recognised and has not been, at
+most one per `quiet_for` and camera (C4, C5); and, when a camera's motion detection could not be
+switched, one message naming it (C3). Title "Camera", tags `cave_camera_<id>` and
+`cave_camera_detection_<id>`, to the helper's phone or to each of the file's `recipients`. No
+message says whether anybody is home ([cameras.md](cameras.md#4-what-it-does)).
 
 **Laundry** (only with `cave/laundry.yaml`) notifies through the same script, with the title
 "Laundry", from its integration `cave_laundry` (concept section 17.3): a machine done ("Waschmaschine

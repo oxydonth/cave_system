@@ -143,7 +143,7 @@ def test_an_install_writes_the_new_automations_and_has_them_reloaded_after_its_h
     assert automations(server) == fake_automations(generator, LAMPS)
     # Once, after the new release ran healthy and its install was recorded, with its files there.
     assert seen == [(NEW, None, fake_automations(generator, LAMPS))]
-    said = f"Home Assistant reloaded its automations, so the lamps' rules of {NEW} run."
+    said = f"Home Assistant reloaded its automations, so the generated rules of {NEW} run."
     assert said in result.out
     assert f"cave update: {said}" in journal
     assert stamp(server)["automations"] == lamps.automations_digest(paths(server))
@@ -411,7 +411,7 @@ def test_automations_that_cannot_be_read_stay_owed_and_are_said_each_run(
     for _ in range(2):
         result = run_cave("update", "--recover")
         assert result.code == 0
-        assert "The lamps' automations are not known to be loaded" in result.err
+        assert "The generated automations are not known to be loaded" in result.err
 
     assert reloads(fake_ha) == []
     assert stamp(server)["automations"] == before

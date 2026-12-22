@@ -3,7 +3,7 @@
 Local-first home automation on Home Assistant, heating first. Read [docs/concept.md](docs/concept.md)
 (what and why) and [docs/work-packages.md](docs/work-packages.md) (how it is split and delivered)
 before changing anything. Do not edit either to make your work fit; describe a mismatch in the pull request.
-The exception is a contract change (the names in concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4 and 18.4), which
+The exception is a contract change (the names in concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4, 18.4 and 19.4), which
 updates the concept in the same pull request.
 
 ## Commands
@@ -35,7 +35,7 @@ device matrix; these, the tests that need Docker and the job `e2e` (the stack, t
 - A local pre-push hook on the owner's machine may refuse a push whose new lines contain a private value of the
   owner. Never bypass it (`--no-verify`): remove the value from the commits.
 - The pull request description states what was built, how it was verified, and every deviation.
-  A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4 and 18.4) updates the concept in the same pull request.
+  A change to a contract (concept sections 4.1, 4.2, 4.4, 4.5, 5.1, 5.2, 13.5, 14.5, 15.9, 17.4, 18.4 and 19.4) updates the concept in the same pull request.
 - Done means: acceptance criteria demonstrated, review verdict `VERDICT: APPROVE`, and the branch rebased on the
   current `main` with the pipeline (`ci-ok`) green on its latest commit.
 - The server rehearsal (`.github/workflows/server-rehearsal.yml`, `docs/operations.md`, "The server rehearsal") is

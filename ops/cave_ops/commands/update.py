@@ -8,8 +8,9 @@ Concept section 9, in this order, holding the lock of section 4.5:
    local changes; there must be room for the snapshot. The new release is exported into
    ``CAVE_DATA/.cave/ops/tmp/release``, its images are pulled, and the Home Assistant
    configuration, the applied ``heating.yaml`` and, in a home with costs, a garage door,
-   cooling, lamps, laundry or a floor plan, the applied ``costs.yaml``, ``garage.yaml``,
-   ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml`` are validated by that
+   cooling, lamps, laundry, cameras or a floor plan, the applied ``costs.yaml``, ``garage.yaml``,
+   ``cooling.yaml``, ``lamps.yaml``, ``laundry.yaml``, ``cameras.yaml`` and ``plan.yaml`` are
+   validated by that
    release in its image; Home Assistant's own check on a copy of the state, never on the live
    ``/config`` (``_update_precheck``).
    A failure here costs no downtime. Last, ``_update_plan`` finds out, by content, which
@@ -25,10 +26,10 @@ Concept section 9, in this order, holding the lock of section 4.5:
    previous release, start, wait for healthy. If even that is not healthy, the previous release
    is left running and the message says so.
 5. **After an install,** once it is recorded: the new release's generator makes the heating
-   dashboard and the lamps' automations from the applied copies, and Home Assistant reloads its
-   automations when those changed (``_update_dashboard``). That changes no outcome; a failure is
-   notified once per release. ``--recover`` and a run that finds nothing to install make a
-   dashboard and automations that are owed (a regeneration or reload cut off or failed, a
+   dashboard and the lamps' and cameras' automations from the applied copies, and Home Assistant
+   reloads its automations when those changed (``_update_dashboard``). That changes no outcome; a
+   failure is notified once per release. ``--recover`` and a run that finds nothing to install make
+   a dashboard and automations that are owed (a regeneration or reload cut off or failed, a
    restore).
 
 Every step that changes something is announced in ``CAVE_DATA/.cave/ops/update.json`` first, so

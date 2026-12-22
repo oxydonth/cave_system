@@ -38,11 +38,15 @@ accepted:
       INT32_MIN by -1 raises a hardware divide trap and crashes the process. It is reached only
       by running ImageMath's divide or modulo with a -1 operand over a mode "I" image that holds
       INT32_MIN, for example one decoded from a crafted TIFF; it is a denial of service (a
-      crash), not code execution (CVSS medium, not known to be exploited). This system has no
-      cameras and leaves stream and go2rtc out of the configuration
-      (homeassistant/configuration.yaml); its own code imports no PIL and calls no ImageMath
-      (custom_components, tools, sim, ops). Fixed in pillow 13.1.0; removed once Home Assistant's
-      image brings pillow 13.1.0 or newer.
+      crash), not code execution (CVSS medium, not known to be exploited). A home may have an
+      indoor camera (concept section 19): the integration ring, its libraries ring-doorbell and
+      firebase-messaging, ha-ffmpeg and Home Assistant's camera component import no PIL and call
+      no ImageMath (a still picture comes from FFmpeg as JPEG, and Home Assistant scales one with
+      TurboJPEG), no Python code of the image outside PIL itself names ImageMath (searched in the
+      image on 22 December 2026), stream and go2rtc stay out of the configuration
+      (homeassistant/configuration.yaml), and the system's own code imports no PIL and calls no
+      ImageMath (custom_components, tools, sim, ops). Fixed in pillow 13.1.0; removed once Home
+      Assistant's image brings pillow 13.1.0 or newer.
     date: 2026-12-22
     review: 2027-03-22
   - scanner: grype
@@ -176,14 +180,27 @@ accepted:
       yet. Each is a memory error in one of the video and audio filters drawgraph, v360,
       stereo3d, showfreqs, showvolume, removelogo, waveform, headphone and dctdnoiz, reached only
       through a filter graph that names that filter (CVSS 4.0 attack vector local). No Python code
-      of Home Assistant 2026.12.2 or of a package in its image names any of them (searched in the
-      image on 15 December 2026), the system's own code runs no FFmpeg, and the configuration
-      leaves out stream and go2rtc (homeassistant/configuration.yaml). A filter graph of one's
-      own reaches FFmpeg only through the extra arguments of an FFmpeg camera in YAML, which
-      configuration.yaml does not have and which is mounted read-only (compose.yaml). Removed
-      once Home Assistant's image brings a fixed FFmpeg.
-    date: 2026-12-15
-    review: 2027-03-15
+      of Home Assistant 2026.12.2 or of a package in its image builds a filter graph that names
+      one (searched in the image on 15 December 2026), and the system's own code runs no FFmpeg.
+      A home with a Ring camera (concept section 19) does run it, and only with a Ring
+      subscription: for a still picture of the last recording and for an MJPEG stream of it, both
+      asked for over Home Assistant's API by somebody signed in or holding the camera's access
+      token, the live view's poster being such a still picture. The integration ring (camera.py)
+      gives ha-ffmpeg 3.2.2 the recording's address as
+      Ring answers it and no extra arguments, so the command is `ffmpeg -i <address> -an
+      -frames:v 1 -c:v mjpeg [-s <width>x<height>] -f image2pipe -` or `ffmpeg -i <address> -an
+      -c:v mjpeg -f mpjpeg -`, width and height whole numbers of the request. Neither names a
+      filter graph, the recording's content cannot name one, and the filters FFmpeg inserts on
+      its own (rotation, scaling, pixel format) are none of these (ring, ha-ffmpeg and
+      ring-doorbell 0.9.14 read at these versions on 22 December 2026, and none of them names one
+      of the filters). What remains: neither Home Assistant nor ha-ffmpeg checks the address, so
+      this rests on Ring's servers answering with an ordinary one; whoever can answer in their
+      place decides what FFmpeg is given. The live picture does not pass through FFmpeg. stream
+      and go2rtc stay out of the configuration (homeassistant/configuration.yaml), and the extra
+      arguments of an FFmpeg camera in YAML are not there, configuration.yaml being mounted
+      read-only (compose.yaml). Removed once Home Assistant's image brings a fixed FFmpeg.
+    date: 2026-12-22
+    review: 2027-03-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -199,10 +216,13 @@ accepted:
       the configuration leaves it out (homeassistant/configuration.yaml, without default_config,
       the one integration that depends on it; tests/ops/test_tracked_files.py); in Home Assistant
       2026.12.2 no integration this system loads depends on go2rtc or starts it (searched in the
-      image on 16 December 2026), and the system's own code runs no Go. Removed once Home
+      image on 16 December 2026), also not the camera's: ring depends on ffmpeg alone, camera on
+      http and web_rtc (their manifests, read on 22 December 2026), and the live picture of a
+      Ring camera goes over WebRTC between the browser and Ring. The system's own code runs no
+      Go. Removed once Home
       Assistant's image brings a go2rtc built with the fixed Go.
-    date: 2026-12-16
-    review: 2027-03-16
+    date: 2026-12-22
+    review: 2027-03-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
