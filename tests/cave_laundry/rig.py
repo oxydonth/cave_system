@@ -41,6 +41,7 @@ def machine(
         not in (
             "start_power",
             "stop_power",
+            "off_power",
         )
         else value
         for key, value in thresholds.items()

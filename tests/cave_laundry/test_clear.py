@@ -65,6 +65,26 @@ async def test_every_end_of_done_clears_every_recipients_phone(
     assert [dict(call.data) for call in cleared] == CLEARED
 
 
+async def test_switching_the_machine_off_clears_every_recipients_phone_once(
+    hass: HomeAssistant,
+    home: Home,  # noqa: F811
+) -> None:
+    """With off_power, also across a reload (L7); run_to_done leaves the machine on at 0.5 W."""
+    _, cleared = scripts(hass)
+    await home.start(two_phones(off_power=0.3))
+    await home.run_to_done()
+    await hass.config_entries.async_reload(home.entry().entry_id)
+    await hass.async_block_till_done()
+    await home.power(0.0, then=239)
+    assert home.state(SENSOR) == "done"
+    assert cleared == []
+    await home.tick(1)
+    assert home.state(SENSOR) == "idle"
+    assert [dict(call.data) for call in cleared] == CLEARED
+    await home.tick(13 * 3600)
+    assert len(cleared) == len(CLEARED)
+
+
 async def test_a_reminder_has_the_same_tag_and_each_machine_its_own(
     hass: HomeAssistant,
     home: Home,  # noqa: F811

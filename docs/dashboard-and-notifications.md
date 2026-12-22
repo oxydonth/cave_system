@@ -941,7 +941,7 @@ most three times; a machine that may have stopped before its program ended, beca
 switched off or could not be reached; and a plug that carries more than its limit. The ids are
 `cave_laundry_<id>` and `cave_laundry_<id>_overload`; `custom_components/cave_laundry/README.md`
 has every text. With `recipients`, a done or stopped message leaves those phones once the machine
-is emptied or runs again ([laundry.md](laundry.md#who-is-told)). Its problem sensors are told apart from a heating room's by their integration, as
+is emptied, switched off (with `off_power`) or runs again ([laundry.md](laundry.md#who-is-told)). Its problem sensors are told apart from a heating room's by their integration, as
 the cooling's are. A plug that stays unavailable is reported as **Device unavailable**, like every
 device that matters.
 

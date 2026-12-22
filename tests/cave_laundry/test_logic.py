@@ -592,3 +592,188 @@ def test_the_twelve_hours_and_a_new_start_falling_due_together_start_the_run() -
     assert rig.state == "running"
     assert rig.logic.run.started == ended + HOLD - 30
     assert actions.count(Dismiss("washing_machine")) == 1
+
+
+# --- L4: switched off (off_power) -------------------------------------------------------------
+
+# Two refreshes of the default plug.
+TWICE = 2 * REFRESH
+
+
+def _finished(rig: Rig, on: float = 2.0) -> float:
+    """A run whose machine stays on at ``on`` W; the moment it is told done."""
+    rig.power(T0, 200.0)
+    rig.power(T0 + 30 * MIN, on)
+    rig.at(T0 + 40 * MIN)
+    assert rig.state == "done"
+    return T0 + 40 * MIN
+
+
+def _off(**thresholds: float) -> Rig:
+    return Rig(machine(off_power=1.0, **thresholds))
+
+
+def test_a_machine_switched_off_is_idle_after_two_refreshes_and_reminds_no_more() -> None:
+    rig = _off(remind_after=20 * MIN)
+    ended = _finished(rig)
+    rig.power(ended + 5 * MIN, 0.0)
+    rig.at(ended + 5 * MIN + TWICE - 1)
+    assert rig.state == "done"
+    assert rig.dismissed() == []
+    rig.at(ended + 5 * MIN + TWICE)
+    assert rig.state == "idle"
+    assert rig.logic.since == ended + 5 * MIN + TWICE
+    assert rig.dismissed() == [ended + 5 * MIN + TWICE]
+    rig.at(ended + HOLD + 3600)
+    assert len(rig.notifications()) == 1
+    assert rig.dismissed() == [ended + 5 * MIN + TWICE]
+
+
+def test_a_reading_at_off_power_is_on_and_one_short_dip_does_nothing() -> None:
+    rig = _off()
+    ended = _finished(rig, on=1.0)
+    rig.power(ended + 5 * MIN, 0.0)
+    rig.power(ended + 5 * MIN + TWICE - 1, 1.0)
+    rig.at(ended + 60 * MIN)
+    assert rig.state == "done"
+    # The two refreshes count from the next fall, not from the dip.
+    rig.power(ended + 60 * MIN, 0.0)
+    rig.at(ended + 60 * MIN + TWICE - 1)
+    assert rig.state == "done"
+    rig.at(ended + 60 * MIN + TWICE)
+    assert rig.state == "idle"
+
+
+@pytest.mark.parametrize("on", [0.0, 0.9])
+def test_a_machine_below_off_power_from_the_moment_it_is_done_stays_done(on: float) -> None:
+    rig = _off()
+    ended = _finished(rig, on=on)
+    rig.power(ended + 5 * MIN, 0.0)
+    rig.at(ended + 3 * 3600)
+    assert rig.state == "done"
+    assert rig.dismissed() == []
+
+
+def test_a_machine_on_only_until_it_is_told_done_stays_done() -> None:
+    """A machine that switches itself off within stop_after: nobody was told yet."""
+    rig = _off()
+    rig.power(T0, 200.0)
+    rig.power(T0 + 30 * MIN, 2.0)
+    rig.power(T0 + 35 * MIN, 0.0)
+    rig.at(T0 + 3 * 3600)
+    assert rig.state == "done"
+    assert rig.dismissed() == []
+
+
+def test_switched_on_again_after_done_and_off_is_idle() -> None:
+    rig = _off()
+    ended = _finished(rig, on=0.0)
+    rig.power(ended + 10 * MIN, 2.0)
+    rig.power(ended + 11 * MIN, 0.0)
+    rig.at(ended + 11 * MIN + TWICE)
+    assert rig.state == "idle"
+
+
+def test_an_unknown_reading_is_neither_off_nor_on() -> None:
+    rig = _off()
+    ended = _finished(rig, on=0.0)
+    rig.power(ended + MIN, None)
+    rig.power(ended + 2 * MIN, 0.0)
+    rig.at(ended + 30 * MIN)
+    assert rig.state == "done"  # nothing seen on
+
+    rig = _off()
+    ended = _finished(rig)
+    rig.power(ended + MIN, None)
+    rig.at(ended + 30 * MIN)
+    assert rig.state == "done"  # unknown is not off
+    rig.power(ended + 30 * MIN, 0.0)
+    rig.power(ended + 31 * MIN, None)
+    rig.at(ended + 60 * MIN)
+    assert rig.state == "done"
+    rig.power(ended + 60 * MIN, 0.0)  # the two refreshes begin again
+    rig.at(ended + 60 * MIN + TWICE - 1)
+    assert rig.state == "done"
+    rig.at(ended + 60 * MIN + TWICE)
+    assert rig.state == "idle"
+
+
+def test_a_stopped_machine_that_is_switched_off_is_idle_too() -> None:
+    rig = _off()
+    rig.power(T0, 200.0)
+    rig.switch(T0 + MIN, False)
+    rig.switch(T0 + 2 * MIN, True)
+    rig.power(T0 + 30 * MIN, 2.0)
+    rig.at(T0 + 40 * MIN)
+    assert rig.state == "stopped"
+    rig.power(T0 + 45 * MIN, 0.0)
+    rig.at(T0 + 45 * MIN + TWICE)
+    assert rig.state == "idle"
+
+
+def test_a_new_run_starts_over() -> None:
+    """Neither what was seen on nor a fall under way reaches the next run."""
+    rig = _off()
+    ended = _finished(rig)
+    rig.power(ended + MIN, 0.0)
+    rig.power(ended + 2 * MIN, 200.0)  # the next run, before two refreshes
+    rig.at(ended + 3 * MIN)
+    assert rig.state == "running"
+    rig.power(ended + 30 * MIN, 0.0)  # switches itself off at its end
+    rig.at(ended + 3 * 3600)
+    assert rig.state == "done"
+    assert len(rig.notifications()) == 2
+
+
+def _restarted(rig: Rig, at: float, data: dict[str, object] | None = None) -> Rig:
+    data = rig.logic.stored().to_dict() if data is None else data
+    return Rig(machine(off_power=1.0), stored=StoredMachine.from_dict(data, at), now=at)
+
+
+def test_a_restart_keeps_that_it_was_seen_on_and_begins_the_two_refreshes_again() -> None:
+    rig = _off()
+    ended = _finished(rig)
+    rig.power(ended + MIN, 0.0)
+    again = _restarted(rig, ended + 30 * MIN)
+    again.power(ended + 30 * MIN, 0.0)
+    again.at(ended + 30 * MIN + TWICE - 1)
+    assert again.state == "done"
+    again.at(ended + 30 * MIN + TWICE)
+    assert again.state == "idle"
+
+
+def test_a_restart_does_not_make_up_a_machine_seen_on() -> None:
+    rig = _off()
+    ended = _finished(rig, on=0.0)
+    again = _restarted(rig, ended + MIN)
+    again.power(ended + MIN, 0.0)
+    again.at(ended + 3 * 3600)
+    assert again.state == "done"
+
+
+def test_a_reading_seen_on_is_saved_and_state_stored_without_it_loads() -> None:
+    rig = _off()
+    ended = _finished(rig, on=0.0)
+    saves = rig.saves()
+    rig.power(ended + MIN, 2.0)
+    assert rig.saves() == saves + 1
+    assert _restarted(rig, ended + 2 * MIN).logic.run.seen_on
+
+    data = rig.logic.stored().to_dict()
+    del data["seen_on"]
+    old = _restarted(rig, ended + 2 * MIN, data)
+    old.power(ended + 2 * MIN, 0.0)
+    old.at(ended + 3 * 3600)
+    assert old.state == "done"
+    with pytest.raises(ValueError, match="seen_on"):
+        StoredMachine.from_dict({**data, "seen_on": 1}, ended)
+
+
+def test_without_off_power_switching_off_changes_nothing() -> None:
+    rig = Rig()
+    ended = _finished(rig)
+    rig.power(ended + MIN, 0.0)
+    rig.at(ended + HOLD - 1)
+    assert rig.state == "done"
+    assert rig.dismissed() == []
+    assert not rig.logic.run.seen_on
