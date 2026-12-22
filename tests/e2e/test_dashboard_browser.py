@@ -221,10 +221,16 @@ def _see_a_window_on_the_wall(stack, page: Any, api: Any, url: str) -> None:  # 
 
 
 def _recreate_home_assistant(stack) -> None:  # type: ignore[no-untyped-def]
+    compose = [
+        *("--env-file", str(stack.env_file), "-p", "cave-demo"),
+        *("-f", "compose.yaml", "-f", "compose.sim.yaml"),
+    ]
+    # The new container starts with an empty log: what this one logged is looked at now, since
+    # the job's check of the log at its end no longer sees it.
+    subprocess.run(["tests/e2e/check-ha-log.sh", *compose], cwd=stack.root, check=True, timeout=120)
     subprocess.run(
         [
-            *("docker", "compose", "--env-file", str(stack.env_file), "-p", "cave-demo"),
-            *("-f", "compose.yaml", "-f", "compose.sim.yaml"),
+            *("docker", "compose", *compose),
             *("up", "-d", "--force-recreate", "--no-deps", "--wait", "homeassistant"),
         ],
         cwd=stack.root,
