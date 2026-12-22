@@ -11,6 +11,7 @@ from . import messages as m
 
 TODAY = date(2026, 4, 13)
 TOMORROW = date(2026, 4, 14)
+LATER = date(2026, 4, 15)
 
 
 def read(mail: m.Mail) -> Report | None:
@@ -51,6 +52,23 @@ def told(mail: m.Mail) -> tuple[object, ...]:
         (m.AMAZON_OUT, ("amazon", "out_for_delivery", TODAY, None, time(14), time(16))),
         (m.AMAZON_DELIVERED, ("amazon", "delivered", None, None, None, None)),
         (m.AMAZON_GERMAN, ("amazon", "out_for_delivery", TODAY, None, None, None)),
+        (
+            m.AMAZON_GERMAN_WINDOW,
+            ("amazon", "out_for_delivery", TODAY, None, time(13, 30), time(16, 30)),
+        ),
+        (m.DHL_SOON, ("dhl", "out_for_delivery", TODAY, None, None, None)),
+        (m.DHL_TO_SHOP, ("dhl", "announced", None, None, None, None)),
+        (m.DHL_LATER, ("dhl", "announced", LATER, None, None, None)),
+        (m.HERMES_TO_SHOP, ("hermes", "announced", TOMORROW, None, None, None)),
+        (m.HERMES_AT_THE_DOOR, ("hermes", "delivered", None, None, None, None)),
+        (m.HERMES_NEIGHBOUR, ("hermes", "delivered", None, None, None, None)),
+        (m.HERMES_LATER, ("hermes", "announced", LATER, None, None, None)),
+        (m.DPD_NEXT_DAY, ("dpd", "announced", TOMORROW, None, None, None)),
+        (m.DPD_TO_SHOP, ("dpd", "announced", TOMORROW, date(2026, 4, 15), None, None)),
+        (m.DPD_READY, ("dpd", "ready_for_pickup", None, None, None, None)),
+        (m.UPS_LATER, ("ups", "announced", LATER, None, time(14), time(18))),
+        (m.UPS_LATER_GERMAN, ("ups", "announced", LATER, None, None, None)),
+        (m.UPS_UNCLEAR, ("ups", "announced", None, None, None, None)),
     ],
     ids=lambda value: value.subject if isinstance(value, m.Mail) else "",
 )
@@ -247,6 +265,47 @@ def test_a_moved_delivery_says_so() -> None:
     report = read(mail)
     assert report is not None
     assert (report.status, report.moved) == ("announced", True)
+
+
+@pytest.mark.parametrize(
+    ("mail", "moved"),
+    [
+        (m.DHL_LATER, True),
+        (m.HERMES_LATER, True),
+        (m.UPS_LATER, True),
+        (m.UPS_LATER_GERMAN, True),
+        (m.UPS_UNCLEAR, True),
+        (m.DHL_ANNOUNCED, False),
+        (m.HERMES_TO_SHOP, False),
+        (m.UPS_TOMORROW, False),
+    ],
+    ids=lambda value: value.subject if isinstance(value, m.Mail) else "",
+)
+def test_each_carriers_delay_is_a_moved_delivery(mail: m.Mail, moved: bool) -> None:
+    report = read(mail)
+    assert report is not None
+    assert report.moved is moved
+
+
+def test_important_information_that_names_no_delay_is_left_alone() -> None:
+    mail = m.HERMES_LATER.changed("dauert etwas länger", "ist versichert")
+    assert read(mail.changed("Neuer Zustelltermin am", "Bestellt am")) is None
+
+
+def test_not_today_is_not_today() -> None:
+    mail = m.DHL_LATER.changed("Wir bitten", "Ihre Sendung wird Ihnen heute leider nicht\n")
+    assert told(mail)[:3] == ("dhl", "announced", LATER)
+
+
+@pytest.mark.parametrize("window", ["16:30 - 13:30", "13:30 - 26:30", "13:30", "1:30 - 4:30 pm"])
+def test_a_wrong_german_window_of_amazon_is_unknown(window: str) -> None:
+    mail = m.AMAZON_GERMAN_WINDOW.changed("13:30 - 16:30", window)
+    assert told(mail)[2:] == (TODAY, None, None, None)
+
+
+def test_a_time_after_the_day_that_is_no_window_of_ups() -> None:
+    mail = m.UPS_LATER.changed("14:00 - 18:00", "Office hours 08:00 - 19:00")
+    assert told(mail)[2:] == (LATER, None, None, None)
 
 
 def test_html_is_read_without_tags_styles_and_scripts() -> None:

@@ -69,6 +69,22 @@ DHL_TODAY = Mail(
     _LANGUAGES + "Ihre Amazon Sendung wird Ihnen *heute* durch Ihre Brief- und\n"
     "Paketzustellkraft zugestellt." + _dhl_tail(),
 )
+DHL_SOON = Mail(
+    DHL,
+    "Ihre Beispielshop Sendung wird gleich zugestellt",
+    _LANGUAGES + "Ihre Sendung wird in Kürze zugestellt." + _dhl_tail(),
+)
+DHL_TO_SHOP = Mail(
+    DHL,
+    "Ihre Beispielshop Sendung befindet sich auf dem Weg in eine Filiale",
+    _LANGUAGES + "Ihre Sendung ist unterwegs." + _dhl_tail(),
+)
+DHL_LATER = Mail(
+    DHL,
+    "Es tut uns leid - Ihre Beispielshop Sendung verspätet sich",
+    _LANGUAGES + "Ihr neuer voraussichtlicher Zustelltag ist *Mittwoch, der 15.04.*\n"
+    "Wir bitten um Entschuldigung." + _dhl_tail(),
+)
 DHL_DELIVERED = Mail(
     DHL_DONE,
     "Ihre Amazon Sendung liegt am gewünschten Ablageort",
@@ -90,6 +106,35 @@ HERMES_TODAY = Mail(
     "Voraussichtliche Zustellung am\nMontag, 13.04.2026\nzwischen 14:00 und 16:00 Uhr\n\n...\n"
     "Sendungsnummer " + HERMES_SHORT + "\n",
 )
+HERMES_TO_SHOP = Mail(
+    HERMES,
+    "Deine Sendung wird in Kürze im Paketshop hinterlegt.",
+    "deine Sendung von Beispielshop ist auf dem Weg zum PaketShop Kiosk Muster und liegt in\n"
+    "Kürze zur Abholung bereit.\n\nVoraussichtlich abholbereit am\n\nDienstag, 14.04.2026 ab "
+    "13:00 Uhr\n\n...\nSendungsnummer " + HERMES_NUMBER + "\n\nÖffnungszeiten\n"
+    "Mo. - Sa.\n08:00 - 19:00\n",
+)
+HERMES_AT_THE_DOOR = Mail(
+    HERMES,
+    "Erfolgreiche Haustürzustellung",
+    "deine Sendung von Beispielshop wurde erfolgreich an der Haustür zugestellt.\n\n...\n"
+    "Sendungsnummer " + HERMES_SHORT + "\n",
+)
+HERMES_NEIGHBOUR = Mail(
+    HERMES,
+    "Dein Hermes Paket von Beispielshop liegt bei deinem Nachbarn.",
+    "deine Sendung von Beispielshop wurde zugestellt und liegt ab sofort bei deinem Nachbarn\n"
+    "zur Abholung bereit.\nZustellung beim Nachbarn\nMAX MUSTER\n\n...\n"
+    "Sendungsnummer " + HERMES_SHORT + "\n",
+)
+HERMES_LATER = Mail(
+    HERMES,
+    "Wichtige Information zur Zustellung deiner Hermes Sendung von Beispielshop.",
+    "Deine Sendung von Beispielshop dauert etwas länger. Weitere Informationen folgen.\n\n"
+    "wir schaffen es heute leider nicht. Deine Sendung wird voraussichtlich Mittwoch zugestellt."
+    "\n\nNeuer Zustelltermin am\n\nMittwoch, 15.04.2026\n\n...\n"
+    "Sendungsnummer " + HERMES_NUMBER + "\n",
+)
 HERMES_READY = Mail(
     HERMES,
     "Deine Hermes Sendung liegt im PaketShop zur Abholung bereit.",
@@ -108,6 +153,23 @@ DPD_ANNOUNCED = Mail(
     DPD,
     "Bald ist Ihr DPD Paket da",
     "Ihre Sendung stellen wir in 1-2 Werktagen zu.\n" + _DPD_SENDER + _DPD_FOOTER,
+)
+DPD_NEXT_DAY = Mail(
+    DPD,
+    "Bald ist Ihr DPD Paket da",
+    "Ihre Sendung stellen wir am nächsten Werktag zu.\n" + _DPD_SENDER + _DPD_FOOTER,
+)
+DPD_TO_SHOP = Mail(
+    DPD,
+    "In 1-2 Werktagen stellen wir Ihr DPD Paket zu",
+    "Ihr Paket ist auf dem Weg zum Pickup Paketshop / Station.\n" + _DPD_SENDER + _DPD_FOOTER,
+)
+DPD_READY = Mail(
+    DPD,
+    "Im Pickup Paketshop wartet Ihr DPD Paket auf Sie",
+    "Ihre Sendung haben wir an folgenden Pickup Paketshop zugestellt.\n"
+    + _DPD_SENDER
+    + "Öffnungszeiten:\nMontag\n10:00-18:00\n",
 )
 DPD_TODAY = Mail(
     DPD,
@@ -132,6 +194,24 @@ UPS_TOMORROW = Mail(
     "Your parcel is arriving tomorrow.\nFrom *EXAMPLE SPA*\n...\nEstimated Delivery\n"
     f"Tuesday 14/04/2026\nbetween 09:00 - 13:00\n...\nUPS Standard\n{UPS_OTHER}\n",
 )
+UPS_LATER = Mail(
+    UPS_DONE,
+    "UPS Update: New Scheduled Delivery Date and Estimated Delivery Time",
+    "Your delivery has been rescheduled.\nFrom EXAMPLE LTD\n...\nRescheduled Delivery\n"
+    f"Wednesday 15/04/2026 14:00 - 18:00\n...\nUPS Standard\n{UPS_OTHER}\n",
+)
+UPS_LATER_GERMAN = Mail(
+    UPS,
+    f"UPS - Aktualisierung der geplanten Zustellung, Kontrollnummer {UPS_NUMBER}",
+    "Das planmäßige Zustelldatum wurde geändert.\n\n"
+    "Geplantes Zustelldatum: Mittwoch, 15/04/2026\n...\n"
+    f"Kontrollnummer: {UPS_NUMBER}\n",
+)
+UPS_UNCLEAR = Mail(
+    UPS_DONE,
+    "UPS My Choice - Delivery Status Update",
+    f"Your delivery is being rescheduled.\n...\nUPS Standard\n{UPS_OTHER}\n",
+)
 UPS_DELIVERED = Mail(UPS_DONE, "Your UPS Parcel was delivered", f"Done. {UPS_NUMBER}")
 
 _PROGRESS = "Ordered\nDispatched\nOut for delivery\nDelivered\n"
@@ -154,3 +234,6 @@ AMAZON_OUT = Mail(
 )
 AMAZON_DELIVERED = Mail(UPDATE, "Delivered: ‘Example item...’", _amazon_text("Your package"))
 AMAZON_GERMAN = Mail(AMAZON, "In Zustellung: „Beispielartikel“", _amazon_text("Zustellung heute"))
+AMAZON_GERMAN_WINDOW = Mail(
+    AMAZON, "In Zustellung: „Beispielartikel“", _amazon_text("Zustellung heute 13:30 - 16:30")
+)

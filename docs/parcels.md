@@ -91,7 +91,7 @@ After the first apply the integration reads at most the newest 30 messages of th
 |---|---|---|---|
 | DHL | yes | a weekday and a day, or "heute" | none seen |
 | Hermes | yes | a full date | on the day |
-| DPD | yes | "1-2 Werktage" (shown as "bis"), then "heute" | on the day |
+| DPD | yes | "1-2 Werktage" (shown as "bis") or "am nächsten Werktag", then "heute" | on the day |
 | UPS | yes | a full date | sometimes a window or a latest time |
 | Amazon | an order number | "today", "tomorrow" (also "Zustellung heute") | on the day |
 | GLS | not read yet: there is no example of a current message | | |
@@ -116,8 +116,9 @@ The patterns were written after messages forwarded by hand. They have not been c
 parts of messages that came through a forwarding filter, one per carrier. Until that is done, watch
 after switching it on that each carrier's parcels appear with their day.
 
-Wordings without an example, and so unchecked: DHL ready for pickup and not delivered, Hermes
-delivered, some UPS statuses, Amazon's German "Zustellung heute".
+Wordings without an example, and so unchecked: DHL not delivered, some UPS statuses. DHL's delay,
+"wird gleich zugestellt" and the way into a branch are known from its former sender address only.
+A parcel left with a neighbour counts as delivered.
 
 ## When something is wrong
 
