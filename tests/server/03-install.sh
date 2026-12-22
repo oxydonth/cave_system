@@ -131,7 +131,7 @@ check "the mount points packages and custom_components/cave_heating are not root
   equals "cave cave" vm "sudo stat -c '%U' /var/lib/cave/homeassistant/packages /var/lib/cave/homeassistant/custom_components/cave_heating | xargs"
 check "the watch, run by its unit as the service user, finds the stack healthy" \
   contains 'The stack is healthy\.' \
-  vm 'sudo systemctl start cave-watch.service; sudo journalctl -u cave-watch.service -n 5 --no-pager -o cat'
+  run_the_watch
 check "the watch's journal has no permission problem with Docker" \
   lacks '[Pp]ermission denied' vm 'sudo journalctl -u cave-watch.service --no-pager -o cat'
 # Work package 36: Home Assistant's container as Compose starts it, from compose.yaml alone and
@@ -242,7 +242,7 @@ check "it reboots when an update needs it, at 05:00, also with someone logged in
   equals "true true 05:00" reboot_settings
 check "the watch says the operating system's updates are switched on" \
   contains '^OS updates: switched on; ' \
-  vm 'sudo systemctl start cave-watch.service; sudo journalctl -u cave-watch.service -n 8 --no-pager -o cat'
+  run_the_watch
 check "and alerted nothing about them" \
   lacks 'Alert sent: .*(reboot|OS updates)' vm 'sudo journalctl -u cave-watch.service --no-pager -o cat'
 check "cave status has the line about them" contains '^OS updates: +switched on; ' cave status

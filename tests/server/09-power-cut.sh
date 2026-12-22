@@ -32,16 +32,20 @@ boot_id() {
 }
 
 # start_update_and_cut_power_when POINT: the nightly update starts; the power goes the moment the
-# machine reports POINT (when.sh). With "starting", first a marker is written into the state and
-# flushed to the disk (the way back has to take it away again), and the update's journal so far
-# is kept.
+# machine reports POINT (when.sh). With "starting", first the update is frozen where it is
+# (SIGSTOP to its unit), so that it cannot finish before the cut however long what follows takes;
+# then a marker is written into the state and flushed to the disk (the way back has to take it
+# away again), and the update's journal so far is kept.
 start_update_and_cut_power_when() {
   vm 'sudo systemctl start --no-block cave-update.service' || return 1
   if [ "$1" = starting ]; then
     # While the update is busy with its checks: who holds the lock, as cave status says it.
     sleep 5
     cave status > "${REHEARSAL_DIR}/status-during-update.txt" 2>&1
-    vm "sudo bash when.sh starting ${DATA} > /dev/null && sudo touch ${MARKER} && sync && echo now" |
+    vm "sudo bash when.sh starting ${DATA} > /dev/null &&
+        sudo systemctl kill --signal=STOP cave-update.service &&
+        sudo grep -q '\"phase\": \"switching\"' ${DATA}/.cave/ops/update.json &&
+        sudo touch ${MARKER} && sync && echo now" |
       grep -qx now || return 1
   else
     vm "sudo bash when.sh $1 ${DATA}" | grep -qx now || return 1
