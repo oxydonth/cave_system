@@ -8,13 +8,16 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.recorder import Recorder
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.cave_costs.const import DOMAIN
 from custom_components.cave_costs.cooling_runtime import COOLING_STORAGE_KEY
 from custom_components.cave_costs.electricity_runtime import ELECTRICITY_STORAGE_KEY
+from custom_components.cave_costs.metering import SAVE_DELAY_SECONDS
 from tests.cave_costs.rig import call, start_costs, write_applied
 from tests.cave_costs.synthetic import at, config_data
 from tests.cave_costs.test_cooling_integration import (
@@ -231,3 +234,103 @@ async def test_taking_the_devices_out_removes_their_entities(hass: HomeAssistant
     await settle(hass)
     assert registry.async_get(PRICE) is None
     assert registry.async_get("sensor.cave_costs_dryer_electricity_today") is None
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf", "1e400"])
+async def test_an_infinite_price_at_the_start_stops_nothing(
+    hass: HomeAssistant, value: str
+) -> None:
+    price_state(hass, value)
+    both = costs(cooling=True, price_entity=OWN_PRICE)
+    both["cooling"] = {**COOLING, "price_entity": OWN_PRICE}
+    await plant(hass, TODAY, ENERGY)
+    await start(hass, both)
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert state(hass, PRICE) == "unavailable"
+    assert state(hass, "sensor.cave_costs_dryer_electricity_today") == "2.7"
+    assert state(hass, "sensor.cave_costs_bedroom_cooling_today") == "2.7"
+
+
+@pytest.mark.parametrize("cooled", [False, True])
+async def test_an_infinite_price_while_running_holds_the_last_price(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory, cooled: bool
+) -> None:
+    clock.move_to(at(2026, 8, 2, 7, 30))
+    price_state(hass, "0.25")
+    data = costs(cooled, price_entity=OWN_PRICE)
+    if cooled:  # the devices have no price entity here: only the cooling listens
+        data = costs(cooled)
+        data["cooling"] = {**COOLING, "price_entity": OWN_PRICE}
+    await start(hass, data)
+    for value in ("inf", "-inf", "1e400"):
+        price_state(hass, value)
+        await hass.async_block_till_done()
+        if not cooled:
+            assert state(hass, PRICE) == "unavailable", value
+    clock.move_to(at(2026, 8, 2, 12, 30))
+    await plant(hass, TODAY, ENERGY if cooled else DRYER)
+    await call(hass, "reload")
+    await settle(hass)
+    scope = "bedroom_cooling" if cooled else "dryer_electricity"
+    assert attribute(hass, f"sensor.cave_costs_{scope}_today", "euros") == 0.68  # 2.7 at 0.25
+
+
+LATER = [*TODAY, (at(2026, 8, 2, 12), 104.0)]
+
+
+async def full_hour(hass: HomeAssistant, clock: FrozenDateTimeFactory) -> None:
+    clock.move_to(at(2026, 8, 2, 13, 5))
+    async_fire_time_changed(hass)
+    await settle(hass)
+
+
+async def test_each_hour_reads_the_counters_anew_and_saves_what_it_read(
+    hass: HomeAssistant, clock: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    await start(hass, costs(prices=RANGES))
+
+    async def flush() -> int:
+        clock.tick(SAVE_DELAY_SECONDS + 1)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        stored = hass_storage[ELECTRICITY_STORAGE_KEY]["data"]
+        return len(stored["changes"]["dryer"][DRYER])
+
+    assert await flush() == 3
+    await plant(hass, LATER, DRYER)
+    await full_hour(hass, clock)
+    assert state(hass, "sensor.cave_costs_dryer_electricity_today") == "4.0"
+    assert await flush() == 4
+
+
+async def test_stored_figures_that_cannot_be_read_start_anew(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[ELECTRICITY_STORAGE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": ELECTRICITY_STORAGE_KEY,
+        "data": {"changes": 5},
+    }
+    await start(hass, costs(prices=RANGES))
+    assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.LOADED
+    assert state(hass, "sensor.cave_costs_dryer_electricity_today") == "2.7"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable") is not None
+
+
+async def test_a_counter_that_appears_or_changes_its_unit_is_seen_at_once(
+    hass: HomeAssistant,
+) -> None:
+    await start_costs(hass, costs())
+    await settle(hass)
+
+    def told() -> str:
+        return " ".join(attribute(hass, "binary_sensor.cave_costs_problem", "messages"))
+
+    assert f"{DRYER} does not exist" in told()
+    counter_state(hass, energy=DRYER)
+    await hass.async_block_till_done()
+    assert DRYER not in told()
+    counter_state(hass, energy=DRYER, unit="m³")
+    await hass.async_block_till_done()
+    assert "m³" in told()

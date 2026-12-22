@@ -14,6 +14,7 @@ from custom_components.cave_laundry.language import written
 from custom_components.cave_laundry.logic import (
     MachineLogic,
     Notify,
+    Reason,
     StoredMachine,
     cost,
 )
@@ -326,3 +327,48 @@ async def test_the_card_names_the_euros_where_a_run_has_them(
     # A run without euros says none, not zero.
     hass.states.async_set(SENSOR, "done", {"duration": 31, "energy": 0.9})
     assert card(PRICED).endswith("(31 min, 0.9 kWh)")
+
+
+def test_a_run_whose_plug_could_not_be_reached_says_what_it_cost_too() -> None:
+    rig = priced_rig(0.3)
+    rig.energy(T0, 10.0)
+    rig.power(T0, 200.0)
+    rig.power(T0 + 20 * 60, None)
+    rig.power(T0 + 30 * 60, 200.0)
+    rig.energy(T0 + 40 * 60, 10.96)
+    rig.power(T0 + 40 * 60, 0.5)
+    rig.at(T0 + 70 * 60)
+    assert rig.logic.run.reason is Reason.UNREACHABLE
+    ((_, told),) = rig.notifications()
+    assert "could not be reached" in str(told.message)
+    assert str(told.message).endswith("1.0 kWh, 0.29 €.")
+    assert written(told.message, "de").endswith("1,0 kWh, 0,29 €.")
+
+
+@pytest.mark.parametrize("price", [1e30, -1e30, 100.01, float("inf"), float("nan")])
+def test_an_implausible_price_gives_no_euros_and_the_run_still_ends(price: float) -> None:
+    rig = priced_rig(price)
+    told = run(rig)
+    assert str(told.message) == "Waschmaschine is done: 1 h 12 min, 1.0 kWh."
+    assert rig.state == "done"
+    assert rig.logic.run.euros is None
+    assert rig.logic.run.not_priced == "the price is implausible, beyond 100 EUR/kWh"
+
+
+@pytest.mark.parametrize("fault", ["price", "energy"])
+def test_nothing_in_the_pricing_stops_the_end_of_a_run(fault: str) -> None:
+    def price() -> tuple[float | None, str | None]:
+        if fault == "price":
+            raise RuntimeError("broken")
+        return 0.3, None
+
+    rig = Rig()
+    rig.logic = MachineLogic(rig.config, rig.refresh, format_time=rig.clock, price=price)
+    rig.energy(T0, 0.0)
+    rig.power(T0, 200.0)
+    rig.energy(T0 + 60 * 60, 1e40 if fault == "energy" else 1.0)
+    rig.power(T0 + 72 * 60, 0.5)
+    rig.at(T0 + 100 * 60)
+    assert rig.state == "done"
+    assert len(rig.notifications()) == 1
+    assert rig.logic.run.not_priced == "the run could not be priced"

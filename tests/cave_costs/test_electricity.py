@@ -228,7 +228,7 @@ def test_an_outage_of_a_day_is_counted_in_the_hour_the_counter_returns() -> None
     assert today(shown).state == 30.0
     assert problems == []
     shown, _ = computed(found, changes((at(2026, 3, 15, 8), 73.0, 24)), NOON)
-    assert today(shown).state == 0.0
+    assert today(shown).state is None  # the one hour of the day is held: none was counted
     assert today(shown).attributes["held_kwh"] == 73.0
 
 
@@ -332,3 +332,64 @@ def test_the_price_of_this_moment_by_the_ranges() -> None:
     assert electricity.current_price(found, at(2026, 3, 20, 23, 59), TZ) == Fraction("0.3")
     assert electricity.current_price(found, at(2026, 3, 21, 0, 0), TZ) == Fraction("0.4")
     assert electricity.current_price(settings(), NOON, TZ) is None
+
+
+def two(prices: list[dict[str, str]], **hours: dict[int, Change]) -> dict[tuple[str, str], Any]:
+    found = settings(devices=[DRYER, LAMP], prices=prices)
+    counted = {name: {f"sensor.{name}_energy": value} for name, value in hours.items()}
+    figures = electricity.figures(found, PriceTimeline([]), counted, {}, TZ)
+    return electricity.build(found, figures, NOON, TZ)
+
+
+def test_an_unpriced_hour_of_one_device_leaves_the_others_their_euros() -> None:
+    prices = [{"from": "2026-03-15", "price_per_kwh": "0.30"}]
+    shown = two(
+        prices,
+        dryer=changes((at(2026, 3, 15, 8), 1.0)),
+        lamp=changes((at(2026, 3, 14, 8), 0.05), (at(2026, 3, 15, 8), 0.05)),
+    )
+    dryer, lamp = shown[("dryer", "this_month")], shown[("lamp", "this_month")]
+    home = shown[("home", "this_month")]
+    assert dryer.attributes["euros"] == 0.3
+    assert dryer.attributes["not_priced"] is None
+    assert lamp.attributes["euros"] is None
+    assert home.attributes["euros"] is None
+    for found in (lamp, home):
+        assert found.attributes["not_priced"] == (
+            "no electricity price covers 1 hour(s) with energy, 2026-03-14"
+        )
+
+
+def test_a_period_in_which_no_hour_was_counted_says_nothing() -> None:
+    shown = two(
+        [{"from": "2026-01-01", "price_per_kwh": "0.30"}],
+        dryer=changes((at(2026, 3, 15, 8), 1.0)),
+        lamp={},
+    )
+    for scope in ("home", "dryer", "lamp"):
+        before = shown[(scope, "last_year")]
+        assert before.state is None, scope
+        assert before.attributes["euros"] is None
+        assert before.attributes["kind"] is None
+    assert shown[("lamp", "today")].state is None
+    assert shown[("dryer", "today")].state == 1.0
+    assert shown[("home", "today")].attributes["euros"] == 0.3
+    # An hour that was counted and used nothing is a zero.
+    idle = two([], dryer=changes((at(2026, 3, 15, 8), 0.0)), lamp={})
+    assert idle[("dryer", "today")].state == 0.0
+
+
+def test_an_id_that_only_a_cooled_room_has_is_taken() -> None:
+    section = {"devices": [{**DRYER, "id": "studio"}]}
+    studio = {"rooms": [{**COOLING["rooms"][0], "room": "studio"}]}
+    assert "is the id of a room" in errors(section, cooling=studio)
+    with pytest.raises(ConfigError) as caught:  # a room of cooling.yaml that costs nothing
+        parse(config_data(electricity=section), HEATING_ROOMS, {"studio": "Studio"})
+    assert "is the id of a room" in " ".join(caught.value.errors)
+
+
+def test_a_held_hour_older_than_the_problem_days_is_no_problem_any_more() -> None:
+    held = changes((at(2026, 3, 15, 8), 30.0))
+    for days, expected in ((cooling.PROBLEM_DAYS - 1, 1), (cooling.PROBLEM_DAYS + 1, 0)):
+        _, problems = computed(settings(), held, at(2026, 3, 15, 8) + timedelta(days=days))
+        assert len(problems) == expected, days

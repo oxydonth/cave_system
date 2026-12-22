@@ -147,7 +147,9 @@ ended then reads "Trockner is done: 1 h 12 min, 0.8 kWh, 0.29 €." The price is
 moment the run is told: with a tariff that changes during the run that is an approximation, and
 the costs view's hourly figures are the exact ones. Without a usable price, or when the energy of
 the run is not known, the message says no euros, and the machine's sensor says why in
-`not_priced`. A home without costs can use an entity of its own, or leave the line out.
+`not_priced`; so is a price beyond 100 EUR/kWh either way. A home without costs can use an entity
+of its own, or leave the line out. Before going back to a release without this, remove the line:
+the older one refuses a file that has it.
 
 ## 4. Set the thresholds from the first real cycle
 

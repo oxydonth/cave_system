@@ -308,9 +308,10 @@ cards only:
   implausible, why there are no euros, and whether the counter is unverified (rule K8); a bar
   chart of the last 31 days from the long-term statistics `cave_costs:<room>_cooling_energy`.
 - **Electricity**, only with `electricity` in `costs.yaml`: a line per measured device, the
-  dearest of this year first, and their sum, for today, yesterday, this month, last month, this
-  year and last year, in kWh with euros where every hour has a price (rules K12 to K16). The
-  contract's basic charge and the cooling are left out.
+  dearest of this year first, and their sum, in two tables (today, yesterday, this month; last
+  month, this year, last year), in kWh with euros where every hour has a price, and **-** for a
+  period in which no hour was counted (rules K12 to K16). The contract's basic charge and the
+  cooling are left out.
 - **Calculator**: what changes, for which room, by how much and over which period (`select`,
   number box and dates), the button that calculates, and the answer with its range and what the
   model leaves out, or what readings are missing (rule K9); with `cooling`, also the cooling

@@ -80,7 +80,8 @@ for their measured devices; no other entity of the system, and this one only as 
 
 **What a run cost** (rules K13 to K15). A run that ended, done or stopped, is priced once, at the
 price of the moment it is told (`stop_after` after the program's end), from the energy of the run,
-rounded to cents half up. With a price that changes within the run it is an approximation; the
+rounded to cents half up. A price beyond 100 EUR/kWh either way counts as unusable. An older
+release refuses a file with `price_entity`: remove it before going back. With a price that changes within the run it is an approximation; the
 costs' hourly figures are the exact ones. A later change of the price changes nothing. Without a
 usable price, or without the run's energy, there are no euros: the message is the one without a
 price and the sensor's `not_priced` says why. Without `price_entity` nothing of this happens. The

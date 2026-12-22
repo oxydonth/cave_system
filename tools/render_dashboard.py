@@ -2360,26 +2360,34 @@ ELECTRICITY_TEMPLATE = """\
 {% for id, name in devices -%}
 {% set s = 'sensor.cave_costs_' ~ id ~ '_electricity_this_year' -%}
 {% set e = state_attr(s, 'euros') -%}
-{% if e is none %}{% set ns.euros = false %}{% endif -%}
+{% if e is none and is_number(states(s)) %}{% set ns.euros = false %}{% endif -%}
 {% set ns.rows = ns.rows + [[id, name, e if e is not none else 0, states(s) | float(0)]] -%}
 {% endfor -%}
 {% set ordered = ns.rows | sort(attribute='2' if ns.euros else '3', reverse=true) -%}
-{% set scopes = ordered + [['home', '**Measured devices**']] %}
-| | Today | Yesterday | This month | Last month | This year | Last year |
-|:--|--:|--:|--:|--:|--:|--:|
-{% for row in scopes -%}
-| {{ row[1] }} |
-{%- for period in PERIODS %} {#
+{% set scopes = ordered + [['home', 'Measured devices']] %}
+{% for periods in [
+  EARLIER,
+  LATER] %}
+<table width="100%">
+<tr>{% for period, title in periods %}{#
+#}<th width="33%" align="right">{{ title }}</th>{% endfor %}</tr>
+{%- for row in scopes %}
+<tr><th colspan="3" align="left">{{ row[1] | e }}</th></tr>
+<tr>{% for period, title in periods %}{#
 #}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
-{{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
+<td align="right">{{ (states(s) ~ '\u00a0kWh') if is_number(states(s)) else '-' }}{#
 #}{% set euros = state_attr(s, 'euros') -%}
-{{ (', ' ~ ('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }} |
+{{ ('<br>' ~ ('%.2f' | format(euros)) ~ '\u00a0€') if euros is not none else '' }}</td>{#
+#}{% endfor %}</tr>
 {%- endfor %}
+</table>
+
 {% endfor %}
 {% set s = 'sensor.cave_costs_home_electricity_this_year' -%}
 {% set held = state_attr(s, 'held') or [] -%}
 {% if held %}
-**Held** (not counted, see the problem): {{ held | join(', ') }}.
+**Held** (not counted, see the problem): {% for hour in held %}{% set t = as_datetime(hour) %}{#
+#}{{ t.day }} {{ t.strftime('%B %Y, %H:%M') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
 {% endif -%}
 {% if state_attr(s, 'not_priced') %}
 No euros: {{ state_attr(s, 'not_priced') }}.
@@ -2446,17 +2454,30 @@ def _cooling_costs_section(cooled: Sequence[tuple[str, str]]) -> dict[str, Any]:
     )
 
 
+def _html_rows(rows: Sequence[tuple[str, str]]) -> str:
+    """A Jinja list of ``[id, name]`` pairs, names as they are: for a template that writes HTML
+    and escapes them there (Markdown is not read inside an HTML block)."""
+    items = ",\n".join(
+        f"  [{json.dumps(key)}, {json.dumps(' '.join(name.split()), ensure_ascii=False)}]"
+        for key, name in rows
+    )
+    return f"[\n{items}\n]"
+
+
 def _electricity_section(devices: Sequence[tuple[str, str]]) -> dict[str, Any]:
     """What each measured device used and cost (rules K12 to K16): a line per device, dearest
     first, and their sum, for the cooling's periods."""
-    periods = json.dumps([period for period, _title in COOLING_PERIODS])
+    # A device's name has a row of its own above its figures, and three periods make a table: so
+    # the tables fit a phone's width whatever the devices are called.
+    half = len(COOLING_PERIODS) // 2
+    earlier, later = json.dumps(COOLING_PERIODS[:half]), json.dumps(COOLING_PERIODS[half:])
     return _section(
         [
             {"type": "heading", "heading": "Electricity", "icon": "mdi:flash"},
             {
                 "type": "markdown",
                 "content": _template(
-                    ELECTRICITY_TEMPLATE, DEVICES=_jinja_rows(devices), PERIODS=periods
+                    ELECTRICITY_TEMPLATE, DEVICES=_html_rows(devices), EARLIER=earlier, LATER=later
                 ),
                 "entity_id": [
                     f"sensor.cave_costs_{scope}_electricity_{period}"

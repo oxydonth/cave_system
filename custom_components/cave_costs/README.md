@@ -213,7 +213,8 @@ its default 1.5 and not a key here.
 The hours are counted, held, priced and summed by the cooling's code (`cooling.py`,
 `metering.py`; rule K12), with the same dips, resets, gaps and price changes. A plug's counter
 measures, so every figure is *read* from the start; there is no `verified`. An hour without a price
-gives kWh only, never zero euros (K13). The view's sum is that of the measured devices, not of the
+gives kWh only, never zero euros (K13); it leaves
+its device and the sum without euros, not the other devices. The view's sum is that of the measured devices, not of the
 flat (K16). What is kept is in `.storage/cave_costs.electricity`, a file of its own: the cooling's
 file and version stay as they were, so a release before this one still reads the cooling's history
 (it refuses a `costs.yaml` with `electricity`, so remove that block before going back).
@@ -583,7 +584,7 @@ With `electricity` (rules K12 to K16):
 
 | Entity | Shows |
 |---|---|
-| `sensor.cave_costs_home_electricity_<period>`, `sensor.cave_costs_<id>_electricity_<period>` | All measured devices together, and each one; `<period>` is `today`, `yesterday`, `this_month`, `last_month`, `this_year` or `last_year`. kWh, up to the last full hour; attributes `period`, `kind` (`read`), `euros` and `euros_kind` where a price covers every hour with energy, `not_priced`, `held_kwh`, `held`, `hours`, `note`, and `devices` (all) or `device`. |
+| `sensor.cave_costs_home_electricity_<period>`, `sensor.cave_costs_<id>_electricity_<period>` | All measured devices together, and each one; `<period>` is `today`, `yesterday`, `this_month`, `last_month`, `this_year` or `last_year`. kWh, up to the last full hour, unknown for a period in which no hour was counted (K16); attributes `period`, `kind` (`read`), `euros` and `euros_kind` where a price covers every hour with energy, of that device or, for `home`, of every device, `not_priced`, `held_kwh`, `held`, `hours`, `note`, and `devices` (all) or `device`. |
 | `sensor.cave_costs_electricity_price` | The price of this moment in EUR/kWh, unavailable without one. |
 
 ## Services

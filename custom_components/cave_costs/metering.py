@@ -229,14 +229,14 @@ class Metering(ABC):
             if self.hass.state is CoreState.running:
                 self.entity_problems["price"] = say("price_missing", entity=entity)
             return False, None
-        value = number(found.state)
-        if value is None:
+        value = price_value(found.state)
+        if value is None:  # also an infinite one: no number, so the last price holds
             return False, None
         unit = found.attributes.get("unit_of_measurement")
         if unit is not None and unit not in PRICE_UNITS:
             self.entity_problems["price"] = say("price_unit", entity=entity, unit=unit)
             return True, None
-        return True, Fraction(str(round(value, 6)))
+        return True, value
 
     @callback
     def _log_price(self) -> None:

@@ -25,6 +25,7 @@ from .counters import hour_key, hour_start
 from .language import Num, Stamp
 from .ledger import day_start
 from .model import Kind, weakest
+from .money import cents
 from .schema import DEFAULT_MARGIN, ElectricDevice, Electricity
 from .texts import say
 
@@ -72,7 +73,10 @@ def build(
     tz: tzinfo,
 ) -> dict[tuple[str, str], Shown]:
     """Per device and for all of them together (``home``), each period's kWh with its euros
-    where a price covers every hour of it (rule K13), rounded once and shared by K5."""
+    where a price covers every hour of it with energy (rule K13). Where every device's are, the
+    sum is rounded once and shared by K5; a device with an unpriced hour takes the euros from
+    itself and the sum, not from the others. A period in which no hour was counted has neither a
+    figure nor euros (rule K16)."""
     shown: dict[tuple[str, str], Shown] = {}
     ids = [device.id for device in electricity.devices if device.id in measured]
     names = {device.id: device.name for device in electricity.devices}
@@ -85,8 +89,13 @@ def build(
             day_start(last + timedelta(days=1), tz),
         )
         for scope, found in [(HOME, counted.total), *counted.sums.items()]:
+            counted_any = found.hours > len(found.held_hours)
             amount = counted.home_cents if scope == HOME else counted.scope_cents.get(scope)
-            kind = weakest(found.kinds)
+            if scope != HOME and not counted.priced and electricity.priced and not found.unpriced:
+                amount = cents(found.euros)  # its own: another's hours have no price
+            if not counted_any:
+                amount = None
+            kind = weakest(found.kinds) if counted_any else None
             attributes: dict[str, Any] = {
                 "period": label,
                 "kind": kind.label if kind is not None else None,
@@ -106,15 +115,10 @@ def build(
             }
             if scope == HOME:
                 attributes["devices"] = [names[device] for device in ids]
-                if not counted.priced and electricity.priced and counted.total.unpriced:
-                    attributes["not_priced"] = cooling.not_priced(
-                        True, counted.total.unpriced, tz, "electricity"
-                    )
             else:
                 attributes["device"] = names[scope]
-                if not counted.priced and electricity.priced and not found.unpriced:
-                    attributes["not_priced"] = "another device's hours have no price"
-            shown[(scope, period)] = Shown(round(float(found.kwh), 2), attributes)
+            state = round(float(found.kwh), 2) if counted_any else None
+            shown[(scope, period)] = Shown(state, attributes)
     return shown
 
 

@@ -719,32 +719,40 @@ views:
       content: |
         {% set devices = [
           ["dryer", "Trockner im Keller"],
-          ["reading_lamp", "Leselampe \\| Flur"]
+          ["reading_lamp", "Leselampe | Flur"]
         ] %}
         {% set ns = namespace(rows=[], euros=true) -%}
         {% for id, name in devices -%}
         {% set s = 'sensor.cave_costs_' ~ id ~ '_electricity_this_year' -%}
         {% set e = state_attr(s, 'euros') -%}
-        {% if e is none %}{% set ns.euros = false %}{% endif -%}
+        {% if e is none and is_number(states(s)) %}{% set ns.euros = false %}{% endif -%}
         {% set ns.rows = ns.rows + [[id, name, e if e is not none else 0, states(s) | float(0)]] -%}
         {% endfor -%}
         {% set ordered = ns.rows | sort(attribute='2' if ns.euros else '3', reverse=true) -%}
-        {% set scopes = ordered + [['home', '**Measured devices**']] %}
-        | | Today | Yesterday | This month | Last month | This year | Last year |
-        |:--|--:|--:|--:|--:|--:|--:|
-        {% for row in scopes -%}
-        | {{ row[1] }} |
-        {%- for period in ["today", "yesterday", "this_month", "last_month", "this_year", "last_year"] %} {#
+        {% set scopes = ordered + [['home', 'Measured devices']] %}
+        {% for periods in [
+          [["today", "Today"], ["yesterday", "Yesterday"], ["this_month", "This month"]],
+          [["last_month", "Last month"], ["this_year", "This year"], ["last_year", "Last year"]]] %}
+        <table width="100%">
+        <tr>{% for period, title in periods %}{#
+        #}<th width="33%" align="right">{{ title }}</th>{% endfor %}</tr>
+        {%- for row in scopes %}
+        <tr><th colspan="3" align="left">{{ row[1] | e }}</th></tr>
+        <tr>{% for period, title in periods %}{#
         #}{% set s = 'sensor.cave_costs_' ~ row[0] ~ '_electricity_' ~ period -%}
-        {{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
+        <td align="right">{{ (states(s) ~ ' kWh') if is_number(states(s)) else '-' }}{#
         #}{% set euros = state_attr(s, 'euros') -%}
-        {{ (', ' ~ ('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }} |
+        {{ ('<br>' ~ ('%.2f' | format(euros)) ~ ' €') if euros is not none else '' }}</td>{#
+        #}{% endfor %}</tr>
         {%- endfor %}
+        </table>
+
         {% endfor %}
         {% set s = 'sensor.cave_costs_home_electricity_this_year' -%}
         {% set held = state_attr(s, 'held') or [] -%}
         {% if held %}
-        **Held** (not counted, see the problem): {{ held | join(', ') }}.
+        **Held** (not counted, see the problem): {% for hour in held %}{% set t = as_datetime(hour) %}{#
+        #}{{ t.day }} {{ t.strftime('%B %Y, %H:%M') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
         {% endif -%}
         {% if state_attr(s, 'not_priced') %}
         No euros: {{ state_attr(s, 'not_priced') }}.

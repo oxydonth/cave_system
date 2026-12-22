@@ -43,6 +43,7 @@ every ``refresh`` seconds holds it (concept section 17.2).
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
@@ -54,6 +55,8 @@ from .const import EMPTIED_ACTION
 from .language import Num
 from .schema import MachineConfig
 from .texts import say
+
+_LOGGER = logging.getLogger(__name__)
 
 # A done or stopped machine is idle again this long after its end (L4).
 HOLD: Final = 12 * 3600.0
@@ -203,6 +206,10 @@ def energy_text(kwh: float | None) -> str:
 
 type PriceNow = Callable[[], tuple[float | None, str | None]]
 """The electricity price of this moment in EUR/kWh, or ``None`` and why there is none."""
+
+
+MAX_PRICE: Final = 100.0
+"""EUR/kWh: a price beyond this either way is a fault of its source, not a tariff."""
 
 
 def cost(kwh: float, price: float) -> float:
@@ -546,11 +553,17 @@ class MachineLogic:
         if run.energy is None:
             run.not_priced = "the energy of this run is not known"
             return
-        price, why = self._price()
-        if price is None:
-            run.not_priced = why
-        else:
-            run.euros = cost(run.energy, price)
+        try:
+            price, why = self._price()
+            if price is None:
+                run.not_priced = why
+            elif not abs(price) <= MAX_PRICE:
+                run.not_priced = f"the price is implausible, beyond {MAX_PRICE:.0f} EUR/kWh"
+            else:
+                run.euros = cost(run.energy, price)
+        except Exception:  # Whatever a price or a counter holds, the run must end.
+            _LOGGER.exception("%s: the run could not be priced", self.config.name)
+            run.not_priced = "the run could not be priced"
 
     def _idle(self, now: float) -> list[Action]:
         self.run.phase = Phase.IDLE
