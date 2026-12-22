@@ -95,6 +95,7 @@ flowchart LR
   wp76 --> wp82["WP82 The TV"]
   wp79["WP79 The dashboard in the household's language"] --> wp82
   wp81["WP81 A reminder of the bin day"] --> wp82
+  wp72 --> wp82
   wp72 --> wp83["WP83 Official weather warnings"]
   wp73 --> wp83
   wp76 --> wp83
@@ -181,7 +182,7 @@ flowchart LR
 | 79 | The dashboard in the household's language | 72, 73, 74, 76, 77 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard showing anything else, then a second language whose change must survive a restore and a server that is not up yet, and a guard that finds a forgotten word in every branch. In three steps. Planned |
 | 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
 | 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
-| 82 | The TV | 70, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
+| 82 | The TV | 70, 72, 73, 76, 79, 81 | Sonnet 5.6, medium | Opus 5.6, medium | A tile and an off that is one toggle key, so a second press would switch the TV on; a TV that is off looks like one that is gone and must raise nothing, and a title from outside reaches a card, and a closed list of messages the screen. On and the playlist wait for a measurement. Planned |
 | 83 | Official weather warnings | 72, 73, 76 | Sonnet 5.6, medium | Opus 5.6, medium | Warnings without an identity that are changed, split and extended: one message per event, none missed at night and none twice, and the region they are asked for must stay on the server. Planned |
 | 84 | The month in numbers | 76, 77, 79 | Sonnet 5.6, medium | Opus 5.6, medium | Comparing two months honestly: days missing, a month not over, an outage that the statistics show as a steady value, and costs that must equal the costs view to the cent. Its first step keeps what is lost every day today. Planned |
 
@@ -3381,7 +3382,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 
 **State:** planned on 22 December 2026; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
 
-**Waits for:** work packages 70, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
+**Waits for:** work packages 70, 72, 73 and 76, step 1 of 79 (the table of the dashboard's texts) and step 1 of 81 (the bins' message); step 2 also for its gate, a measurement; step 3 also for 80, which changes the lamps' rules.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which the TV can go on or a stranger's text can reach a card, and of what can appear on the screen.
 
@@ -3448,11 +3449,15 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **F6 It decides nothing.** The TV never counts as somebody being home, for the heating or anything else. The router may know it as a device too: the guide says never to list that under `presence`.
 - **F7 It may fail.** Nothing waits for the TV: not the heating, a lamp, a phone's message, `apply`, an update or the health check.
 - **F14 What the TV shows.** Anyone in the room reads it, so the list is closed:
-  - **Which:** a machine is done, a machine may have stopped, and the bins of the next day. Not the laundry's reminder or overload, and nothing of the garage door, the camera, the windows, the heating, the parcels or the system itself. A new kind is added here first.
-  - **When:** only if the TV is `on` at that moment, checked in the actions just before sending, not when the message is queued. Otherwise it is dropped, never shown later; so is one that comes while the `notify` entity is still `unavailable` after a restart.
+  - **Which:** a machine is done, a machine may have stopped, the bins of the next day, and the parcels expected today (F15). Not the laundry's reminder or overload, and nothing of the garage door, the camera, the windows, the heating or the system itself. A new kind is added here first.
+  - **When** (F15 has its own rule)**:** only if the TV is `on` at that moment, checked in the actions just before sending, not when the message is queued. Otherwise it is dropped, never shown later; so is one that comes while the `notify` entity is still `unavailable` after a restart.
   - **Beside the phones, never instead.** What is sent to them, and when, does not change.
   - **The text** is the phones' own, in the household's language, without buttons: white space folded, `<`, `>` and `&` taken out because the app reads HTML, the title cut at 40 characters and the text at 160, after a whole word and with "…". Only the message of a stopped machine is longer, and what matters stands at its start.
   - **How:** `nfandroidtv.send_message`, top right, for 12 seconds, teal, not interactive. Once: one call per message, whatever the number of phones, and no second try. The mode is `queued`, so two machines at the same time both show.
+- **F15 The parcels expected today** (the owner's wish of 23 December 2026), only with `parcels.yaml` and `notify`. No phone gets a message for them, since the carriers send their own, so nothing goes through `script.cave_notify`. A third automation, `cave_tv_parcels`, reads `sensor.cave_parcels`.
+  - **What:** one message with the parcels whose day is today or that are out for delivery, in the wall chip's words: the number, and each carrier with its time window, "Paket heute: DHL · Hermes 14:00–16:00". Never one that is delivered, late, waiting in a shop or due another day; never a shop, a product or a number, which the sensor does not have (P4).
+  - **When:** as soon as the TV has been `on` for 30 seconds, so its own start screen is gone, and while it is on when that text changes. Between 07:00 and 22:00.
+  - **Once per text and day.** The helper `input_text.cave_tv_parcels` keeps the date and the text shown last, so neither a restart nor the TV going off and on repeats it. A parcel that was delivered shortens the text and gives no message; a new parcel or another window does. While the mailbox is unreachable nothing is shown, since the list may be old.
 
 **Acceptance**
 
@@ -3463,8 +3468,9 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - Home Assistant restarted while the TV is off, so that `androidtv_remote` cannot be set up, and left so for three days: no message, no banner, `cave status` healthy, an update not held up, and the tile as in F3.
 - Each message of F14 with the TV `on`: one call with that text, in both languages, with no phone, one and two; with the TV `off`, `unavailable` or missing: none, also not when it goes on a minute later. Every other message of the system gives none: a test goes through all callers of `script.cave_notify`. Two messages queued and the TV switched off during the first: the second is not sent.
 - With a TV that answers after 10 seconds, refuses, or raises an error, and with the `notify` entity missing: the phones get their message at the same moment and with the same content as without a TV, and the next message is shown.
+- F15: the TV goes on in the morning of a day with two parcels: one message, 30 seconds later; off and on again, and a restart of Home Assistant with the TV on: none. A window that arrives at noon with the TV on: one; with the TV off: at its next start. One of two is delivered: none. The day after, with a new parcel: one. No parcel today, one that is late or in a shop, the mailbox unreachable, 23:00, no `parcels.yaml`: none. No phone gets anything.
 - A machine whose name has markup, line breaks and 200 characters is shown cut and without markup.
-- A test fails on any service in `cave_tv_off` but `media_player.turn_off`, in `cave_tv_message` but `nfandroidtv.send_message`, on one of the wall card outside its list, and on any use of the file's entities by the heating, the garage door, the cooling or the lamps.
+- A test fails on any service in `cave_tv_off` but `media_player.turn_off`, in `cave_tv_message` but `nfandroidtv.send_message`, in `cave_tv_parcels` but that and `input_text.set_value` on its helper, on one of the wall card outside its list, and on any use of the file's entities by the heating, the garage door, the cooling or the lamps.
 - A home without `tv.yaml` has no tile, no automation and unchanged golden files, and a press of the helper changes nothing. One without `notify` has no `cave_tv_message`, and each phone gets what it got.
 - Both dashboards in the real browser at phone and tablet size; the pipeline, the server rehearsal and the ARM64 run are green.
 
