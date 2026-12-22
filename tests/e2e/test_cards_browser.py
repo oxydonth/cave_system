@@ -711,6 +711,82 @@ def test_a_live_picture_that_is_no_camera_is_refused(browser: Browser) -> None:
     assert refused
 
 
+# ----------------------------------------------------------------- the bin days (WP81)
+
+
+def _bins(card: cards.Card, days: int | None, *bins: tuple[str, int | None]) -> None:
+    """``sensor.cave_bins`` with the next collection ``days`` from today."""
+
+    def day(count: int | None) -> str | None:
+        return None if count is None else (date.today() + timedelta(days=count)).isoformat()
+
+    listed = [{"name": name, "date": day(count)} for name, count in bins]
+    card.js(
+        "([s, b]) => { S('sensor.cave_bins', s, {bins: b}); push(); }",
+        [day(days) or "unknown", listed],
+    )
+    card.wait(100)
+
+
+TWO = [("Paper", 1), ("Organic", 1), ("Residual waste", 8)]
+
+
+@pytest.mark.parametrize(
+    ("days", "bins", "english", "german"),
+    [
+        (1, TWO, "Tomorrow: Paper, Organic", "Morgen: Paper, Organic"),
+        (0, [("Paper", 0)], "Today: Paper", "Heute: Paper"),
+        (None, [("Paper", None)], "No bin dates left", "Keine Abholtermine mehr"),
+    ],
+)
+def test_the_bins_chip(
+    browser: Browser,
+    days: int | None,
+    bins: list[tuple[str, int | None]],
+    english: str,
+    german: str,
+) -> None:
+    card = wall(browser)
+    _bins(card, days, *bins)
+    assert card.text(".chip.bins") == english
+    card.js("language = 'de'")
+    _bins(card, days, *bins)
+    assert card.text(".chip.bins") == german
+    card.js("sr('.chip.bins').click()")
+    assert card.js("location.pathname") == "/cave-heating/more"
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_no_collection_today_or_tomorrow_no_chip(browser: Browser) -> None:
+    card = wall(browser)
+    assert card.js("all('.chip.bins').length") == 0
+    _bins(card, 2, ("Paper", 2))
+    assert card.js("all('.chip.bins').length") == 0
+    card.js("S('sensor.cave_bins', 'unavailable'); push()")
+    assert card.js("all('.chip.bins').length") == 0
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_the_bins_chip_fits_every_screen_and_shows_markup_as_text(
+    browser: Browser, size: tuple[int, int]
+) -> None:
+    card = wall(browser, size=size, touch=size[0] < 1000)
+    _bins(card, 1, (MARKUP, 1), ("Residual waste with a long name", 1))
+    assert MARKUP in card.text(".chip.bins")
+    assert card.js("all('img, b img, script').length") == 0
+    outside = card.js(
+        """(() => { const c = card.getBoundingClientRect();
+          return all('.chip.bins, .chip.bins span').filter(e => {
+            const r = e.getBoundingClientRect(); return r.left < c.left - 1
+            || r.right > c.right + 1 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth; })
+          .map(e => e.textContent); })()"""
+    )
+    assert outside == []
+    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    quiet(card)
+
+
 # ----------------------------------------------------------------- the plan
 
 

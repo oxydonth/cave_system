@@ -1,0 +1,17 @@
+# Invented.
+version: 1
+bins:
+  - id: paper
+    name: Paper
+    match: Paper
+  - id: organic
+    name: Organic
+    match: Organic bin
+  - id: residual
+    name: Residual waste
+    match: Residual waste
+  - id: recycling
+    name: Recycling
+    match: [Recycling bag, Recycling bin]
+ignore:
+  - New calendar
