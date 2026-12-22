@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN, SERVICE_CLEAR_PROBLEM, SERVICE_RELOAD
 from .runtime import applied_file_path, read_applied_file
@@ -37,7 +38,13 @@ def _runtime(hass: HomeAssistant) -> GarageRuntime:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register ``reload`` and ``clear_problem``."""
+    """Register ``reload`` and ``clear_problem``.
+
+    Both require an administrator: they are registered as admin services, so a call made by a
+    user who is not an administrator is refused. A call with no user (the button entity, an
+    automation or an internal call) is allowed, as Home Assistant allows for its own admin
+    services.
+    """
 
     async def reload(call: ServiceCall) -> None:
         entry = _entry(hass)
@@ -58,5 +65,5 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def clear_problem(call: ServiceCall) -> None:
         _runtime(hass).clear_problem()
 
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
-    hass.services.async_register(DOMAIN, SERVICE_CLEAR_PROBLEM, clear_problem)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)
+    async_register_admin_service(hass, DOMAIN, SERVICE_CLEAR_PROBLEM, clear_problem)

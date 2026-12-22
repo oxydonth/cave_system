@@ -11,6 +11,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 
 from .const import (
@@ -102,6 +103,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     ``boost`` and ``resume_schedule`` target room thermostats (``climate.cave_<room>``), so a
     room can be chosen by its entity, its device or its area.
+
+    ``reload`` changes the applied configuration and requires an administrator: it is registered
+    as an admin service, so a call made by a user who is not an administrator is refused, while a
+    call with no user (``cave apply`` with the script token, or an internal call) is allowed, as
+    Home Assistant allows for its own admin services. The comfort controls (``hold``, ``release``,
+    ``boost`` and ``resume_schedule``) stay open to any logged-in user.
     """
 
     async def reload(call: ServiceCall) -> None:
@@ -138,7 +145,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for room in _target_rooms(hass, runtime, call):
             runtime.resume_schedule(room)
 
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload)
     hass.services.async_register(DOMAIN, SERVICE_HOLD, hold, schema=HOLD_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE, release, schema=RELEASE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_BOOST, boost, schema=BOOST_SCHEMA)

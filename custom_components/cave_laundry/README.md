@@ -11,6 +11,9 @@ entry itself and reads the applied copy `cave/.applied/laundry.yaml` at its star
 `cave_laundry.reload`, which `./cave apply` calls on every run. A home without the file has no
 entity, no card and no notification of the laundry; an invalid file gives none either, and the
 repair notice `applied_file_invalid` with every problem, which `cave` counts as not healthy.
+`cave_laundry.reload` changes the applied configuration and requires an administrator (Home
+Assistant enforces it); a call that carries no user, such as `./cave apply` with the script token
+or an internal call, is allowed, as it is for Home Assistant's own administrator-only services.
 
 Per machine it follows three entities of the plug, of any make: the power sensor (W, kW or mW),
 the energy counter (kWh, Wh or MWh; optional) and the switch (optional). It reads them and calls

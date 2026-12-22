@@ -10,17 +10,18 @@ from typing import Any
 
 import pytest
 import yaml
+from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components import persistent_notification as pn
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context, Event, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
+from pytest_homeassistant.common import MockUser, async_fire_time_changed, async_mock_service
 
 from custom_components.cave_laundry.const import DOMAIN
 
@@ -404,3 +405,45 @@ async def test_units_are_read_from_milliwatts_and_megawatt_hours(
     assert home.attribute(SENSOR, "power") == 0.4
     assert home.state(SENSOR) == "done"
     assert home.attribute(SENSOR, "energy") == 0.45
+
+
+# --- who may call the reload service (concept section 10) --------------------------------------
+
+
+@pytest.fixture
+async def partner(hass: HomeAssistant, local_auth: Any) -> MockUser:
+    """A user who is not an administrator, as the owner's partner."""
+    group = await hass.auth.async_get_group(GROUP_ID_USER)
+    return MockUser(groups=[group]).add_to_hass(hass)
+
+
+async def test_reload_is_refused_to_a_non_admin(
+    hass: HomeAssistant,
+    home: Home,
+    hass_read_only_user: MockUser,
+    partner: MockUser,
+) -> None:
+    """``reload`` changes the applied configuration, so it needs an administrator. This fails if
+    the admin gate is removed: a non-admin then reloads instead of being refused."""
+    await home.start()
+    for user in (hass_read_only_user, partner):
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN, "reload", blocking=True, context=Context(user_id=user.id)
+            )
+
+
+async def test_reload_is_allowed_to_an_admin(
+    hass: HomeAssistant, home: Home, hass_admin_user: MockUser
+) -> None:
+    await home.start()
+    await hass.services.async_call(
+        DOMAIN, "reload", blocking=True, context=Context(user_id=hass_admin_user.id)
+    )
+
+
+async def test_a_context_less_reload_still_works(hass: HomeAssistant, home: Home) -> None:
+    """A call with no user (``cave apply`` with the script token, or an internal call) is
+    allowed, as Home Assistant allows for its own admin services."""
+    await home.start()
+    await hass.services.async_call(DOMAIN, "reload", blocking=True)
