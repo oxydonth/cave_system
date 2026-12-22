@@ -31,6 +31,7 @@ from .envfile import apply_updates, fresh_values, missing_names, parse_env
 from .errors import CaveError
 from .mosquitto import accepts, password_line
 from .paths import Paths
+from .texts import Text, msg
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ HOME_ASSISTANT_USER = DEFAULT_USER
 HOME_VARIABLES = tuple(login.variable for login in HOME_LOGINS)
 
 
-def home_assistant_user_problem(env: Mapping[str, str]) -> str | None:
+def home_assistant_user_problem(env: Mapping[str, str]) -> Text | None:
     """Why Home Assistant's login would get none of its topics, or ``None``.
 
     The access control list is a tracked file and names Home Assistant's login ``cave``; a home
@@ -65,13 +66,7 @@ def home_assistant_user_problem(env: Mapping[str, str]) -> str | None:
     user = env.get("CAVE_MQTT_USER") or DEFAULT_USER
     if user == HOME_ASSISTANT_USER:
         return None
-    return (
-        f"CAVE_MQTT_USER is {user}, but the broker's access control list (mosquitto/acl) gives "
-        f"Home Assistant's topics to the login {HOME_ASSISTANT_USER} alone, so Home Assistant "
-        f"would get none. Set CAVE_MQTT_USER={HOME_ASSISTANT_USER} in .env, run "
-        "`sudo ./cave update` (it writes the broker's password file), `./cave up` and "
-        "`./cave bootstrap`, which gives Home Assistant's MQTT entry the login of .env."
-    )
+    return msg("logins.wrong_user", user=user, home=HOME_ASSISTANT_USER)
 
 
 def resolve(env: Mapping[str, str], extra: tuple[Login, ...] = ()) -> list[tuple[str, str]]:

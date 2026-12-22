@@ -32,6 +32,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..runner import Result
+from ..texts import Text, msg
 from . import _record_names
 
 OPS_DIR = "ops"
@@ -115,23 +116,23 @@ def expected_owner() -> int:
     return os.geteuid()
 
 
-def own_directory_problem(path: Path) -> str | None:
+def own_directory_problem(path: Path) -> Text | None:
     """What keeps ``path`` from being one of the commands' own directories, or ``None``: it must
     be a directory itself (not a symbolic link), belong to ``expected_owner()`` and not be
     writable by its group or others. ``FileNotFoundError`` when there is nothing."""
     return directory_problem(path.lstat())
 
 
-def directory_problem(info: os.stat_result) -> str | None:
+def directory_problem(info: os.stat_result) -> Text | None:
     """``own_directory_problem`` for what ``os.lstat`` or ``os.fstat`` gave."""
     if stat.S_ISLNK(info.st_mode):
-        return "is a symbolic link"
+        return msg("directory.link")
     if not stat.S_ISDIR(info.st_mode):
-        return "is not a directory"
+        return msg("directory.not_directory")
     if info.st_uid != expected_owner():
-        return f"belongs to uid {info.st_uid}, not to uid {expected_owner()}, who runs this command"
+        return msg("directory.owner", uid=info.st_uid, expected=expected_owner())
     if info.st_mode & 0o022:
-        return f"can be written by its group or others (mode {stat.S_IMODE(info.st_mode):04o})"
+        return msg("directory.writable", mode=f"{stat.S_IMODE(info.st_mode):04o}")
     return None
 
 
@@ -153,23 +154,16 @@ def require_own_descriptor(fd: int, path: Path) -> None:
     _refuse_unless_own(path, directory_problem(os.fstat(fd)))
 
 
-def _refuse_unless_own(path: Path, problem: str | None) -> None:
+def _refuse_unless_own(path: Path, problem: Text | None) -> None:
     if problem is not None:
-        raise CaveError(
-            f"{path} {problem}; cave uses it only as a directory of its own, not writable by its "
-            "group or others. Put it right (or remove it, if nothing in it is needed) and run the "
-            "command again. Nothing was changed."
-        )
+        raise CaveError(msg("error.not_own", path=path, problem=problem))
 
 
 def refuse_a_link(path: Path) -> None:
     """``CaveError`` naming ``path`` when it is a symbolic link: ``.cave``, in which the commands
     keep ``ops``, is used only as the directory itself."""
     if stat.S_ISLNK(mode_of(path)):
-        raise CaveError(
-            f"{path} is a symbolic link; cave uses only the directory itself. Replace the link by "
-            "the directory it points to and run the command again. Nothing was changed."
-        )
+        raise CaveError(msg("error.is_link", path=path))
 
 
 def require_own_ops(ctx: Context, data: Path | None = None) -> None:
@@ -242,12 +236,13 @@ def check_out_exactly(
     if not done.ok:
         done = git(ctx, "reset", "--hard", commit)
     if not done.ok:
-        return done.output.strip()[-300:] or f"exit status {done.returncode}", [], []
+        return done.output.strip()[-300:] or msg("check.status", status=done.returncode), [], []
     if not remove_added:
         return None, [], []
     added = git(ctx, "diff", "--name-only", "--diff-filter=A", "-z", commit, other)
     if not added.ok:
-        listed = f"the files {other} added could not be listed: {added.output.strip()[-300:]}"
+        cause = added.output.strip()[-300:]
+        listed = msg("error.added_unlisted", release=other, cause=cause)
         return listed, [], []
     present = [
         name
@@ -292,11 +287,7 @@ def device_of(path: Path) -> int:
 
 
 RESTORE_MARKER = "restore.json"
-RESTORE_WAY_OUT = (
-    "Run the same `sudo ./cave restore` again, restore another archive, or put the state from "
-    "before back with `sudo ./cave restore --undo` (docs/operations.md, 'A restore that cannot "
-    "finish')."
-)
+RESTORE_WAY_OUT = msg("restore.way_out")
 
 
 def read_restore_marker(marker: Path) -> dict[str, Any] | None:
@@ -322,6 +313,11 @@ def _restore_marker(ctx: Context) -> dict[str, Any] | None:
     return read_restore_marker(ops_dir(ctx) / RESTORE_MARKER)
 
 
+def _archive_of(series: dict[str, Any]) -> str:
+    """The archive a restore marker names, or the words for one that names none."""
+    return str(series["archive"]) if series.get("archive") else msg("an_archive")
+
+
 def restore_in_progress(ctx: Context) -> str | None:
     """The archive of a restore (or ``--undo``) whose state is not in place yet, or ``None``.
 
@@ -333,7 +329,7 @@ def restore_in_progress(ctx: Context) -> str | None:
     series = _restore_marker(ctx)
     if series is None or series.get("start_owed") or series.get("started"):
         return None
-    return str(series.get("archive", "an archive"))
+    return _archive_of(series)
 
 
 def restore_unconfirmed(ctx: Context) -> str | None:
@@ -344,7 +340,7 @@ def restore_unconfirmed(ctx: Context) -> str | None:
     series = _restore_marker(ctx)
     if not series or not series.get("started"):
         return None
-    return str(series.get("archive", "an archive"))
+    return _archive_of(series)
 
 
 def mark_restore_started(ctx: Context) -> None:
@@ -378,6 +374,12 @@ def restore_start_owed(ctx: Context) -> str | None:
         return None
     what = "the undo of the restore of" if series.get("undone") else "the restore of"
     return f"{what} {series.get('archive', 'an archive')}"
+
+
+def restore_start_owed_archive(ctx: Context) -> str:
+    """The archive of the restore whose start is owed (``restore_start_owed``)."""
+    series = _restore_marker(ctx)
+    return _archive_of(series or {})
 
 
 def restore_start_owed_after_undo(ctx: Context) -> bool:
@@ -509,8 +511,8 @@ write_atomic = records.write_atomic
 class UnsafeArchive(CaveError):
     """An archive member that would land outside the target or is of an unexpected kind."""
 
-    def __init__(self, member: str, why: str) -> None:
-        super().__init__(f"refusing archive member {member!r}: {why}")
+    def __init__(self, member: str, why: Text) -> None:
+        super().__init__(msg("archive.refused", member=repr(member), why=why))
 
 
 def safe_link_target(target: str) -> bool:
@@ -539,18 +541,18 @@ def check_member(member: tarfile.TarInfo, prefix: str = "") -> PurePosixPath:
     """
     path = PurePosixPath(member.name)
     if path.is_absolute() or ".." in path.parts or not path.parts:
-        raise UnsafeArchive(member.name, "the path leaves the target directory")
+        raise UnsafeArchive(member.name, msg("archive.leaves"))
     if prefix:
         try:
             path = path.relative_to(prefix)
         except ValueError as error:
-            raise UnsafeArchive(member.name, f"not below {prefix}/") from error
+            raise UnsafeArchive(member.name, msg("archive.not_below", prefix=prefix)) from error
     if not (member.isdir() or member.isreg() or member.issym()):
-        raise UnsafeArchive(member.name, "only directories, files and symbolic links are allowed")
+        raise UnsafeArchive(member.name, msg("archive.kind"))
     if member.issym() and not safe_link_target(member.linkname):
         raise UnsafeArchive(
             member.name,
-            f"the link to {member.linkname!r} is absolute or contains '..'; backups have none",
+            msg("archive.bad_link", target=repr(member.linkname)),
         )
     return path
 
@@ -566,14 +568,14 @@ def check_members(
     links: set[PurePosixPath] = set()
     for path, member in checked:
         if path in seen and path != PurePosixPath("."):
-            raise UnsafeArchive(member.name, "the path occurs twice")
+            raise UnsafeArchive(member.name, msg("archive.twice"))
         seen.add(path)
         if member.issym():
             links.add(path)
     for path, member in checked:
         for parent in path.parents:
             if parent in links:
-                raise UnsafeArchive(member.name, f"it lies below the symbolic link {parent}")
+                raise UnsafeArchive(member.name, msg("archive.below_link", parent=parent))
     return checked
 
 
@@ -636,16 +638,16 @@ def extract(
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         if not _inside(path.parent, target):
-            raise UnsafeArchive(member.name, "its directory resolves outside the target")
+            raise UnsafeArchive(member.name, msg("archive.resolves_outside"))
         if member.isdir():
             if path.is_symlink():
-                raise UnsafeArchive(member.name, "a symbolic link is in the way")
+                raise UnsafeArchive(member.name, msg("archive.link_in_way"))
             path.mkdir(mode=0o700, exist_ok=True)
             directories.append((path, member))
             continue
         source = archive.extractfile(member)
         if source is None:
-            raise UnsafeArchive(member.name, "no content")
+            raise UnsafeArchive(member.name, msg("archive.no_content"))
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         with source, os.fdopen(os.open(path, flags, 0o600), "wb") as handle:
             shutil.copyfileobj(source, handle)
@@ -656,7 +658,7 @@ def extract(
     for path, member in links:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not _inside(path.parent, target):
-            raise UnsafeArchive(member.name, "its directory resolves outside the target")
+            raise UnsafeArchive(member.name, msg("archive.resolves_outside"))
         os.symlink(member.linkname, path)
         if is_root():
             os.lchown(path, *owner_of(member))
@@ -670,7 +672,7 @@ def extract(
             if not _inside(path, target):
                 raise UnsafeArchive(
                     str(path.relative_to(target)),
-                    f"it resolves outside, to {os.path.realpath(path)}",
+                    msg("archive.outside", target=os.path.realpath(path)),
                 )
             real = Path(os.path.realpath(path)).relative_to(os.path.realpath(target))
             lands = PurePosixPath(real.as_posix())
@@ -678,8 +680,7 @@ def extract(
             if place is not None:
                 raise UnsafeArchive(
                     str(path.relative_to(target)),
-                    f"it points into {place}, or at a directory that contains it, which is "
-                    "reserved",
+                    msg("archive.reserved", place=place),
                 )
     for path, member in reversed(directories):
         if is_root():

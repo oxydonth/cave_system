@@ -38,6 +38,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 from .health import Health, check_health
 from .paths import Paths
 from .records import give_to_directory_owner, write_atomic
+from .texts import msg
 
 if TYPE_CHECKING:
     from .context import Context
@@ -192,7 +193,7 @@ def warn_owner(
         try:
             health = check_health(ctx)
         except Exception:  # the stack's state is reported as unknown, the alert still goes out
-            health = Health(False, ("Docker could not be asked",), None)
+            health = Health(False, (msg("health.docker_unasked"),), None)
     title, body = compose(f"cave {command}", headline, happened, health.state())
     sent = send(ctx, title, body)
     if sent.delivered and about_the_stack and not health.healthy:

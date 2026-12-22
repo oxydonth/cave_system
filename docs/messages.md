@@ -4,9 +4,9 @@ Which one is used is set by the helper **Notify: message language**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
-This page is written from the tables the system reads (`texts.py` of each integration and the
-notification package) and checked against them by `tests/docs/test_messages.py`: change a table,
-then this page. The messages of the `cave` command are not here yet.
+This page is written from the tables the system reads (`texts.py` of each integration and of the
+`cave` command, and the notification package) and checked against them by
+`tests/docs/test_messages.py`: change a table, then this page.
 
 ## Notification package
 
@@ -355,3 +355,288 @@ then this page. The messages of the `cave` command are not here yet.
 | {name}: the radio telegrams of the allocator {serial} cannot be decrypted: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht entschlüsseln: {reason} |
 | {name}: the radio telegrams of the allocator {serial} cannot be decoded: {reason} | {name}: Die Funktelegramme von Verteiler {serial} lassen sich nicht auslesen: {reason} |
 | {name}: a value received by radio could not be recorded: {reason} | {name}: Ein per Funk empfangener Wert wurde nicht gespeichert: {reason} |
+
+## The `cave` command
+
+| English | Deutsch |
+|---|---|
+| cave update | cave: Update |
+| cave backup | cave: Sicherung |
+| cave restore | cave: Wiederherstellung |
+| cave offsite | cave: Sicherung außer Haus |
+| no message | keine Meldung |
+| checkout | Arbeitskopie |
+| healthy | in Ordnung |
+| not healthy: {problems} | nicht in Ordnung: {problems} |
+| {holder} is running; try again when it has finished | Gerade läuft {holder}. Versuche es danach noch einmal |
+| a backup | eine Sicherung |
+| a restore | eine Wiederherstellung |
+| apply | `cave apply` |
+| bootstrap | `cave bootstrap` |
+| another update | ein anderes Update |
+| a configuration check | eine Konfigurationsprüfung |
+| the release check | die Update-Suche |
+| another command | ein anderer cave-Befehl |
+| Run the same `sudo ./cave restore` again, restore another archive, or put the state from before back with `sudo ./cave restore --undo` (docs/operations.md, 'A restore that cannot finish'). | Starte dieselbe Wiederherstellung mit `sudo ./cave restore` noch einmal, stelle eine andere Sicherung wieder her oder hole mit `sudo ./cave restore --undo` den Stand von davor zurück (docs/operations.md, 'A restore that cannot finish'). |
+| docker compose config failed: {cause} | `docker compose config` ist fehlgeschlagen: {cause} |
+| docker compose ps failed: {cause} | `docker compose ps` ist fehlgeschlagen: {cause} |
+| docker compose ps gave output that is not JSON | `docker compose ps` lieferte kein JSON |
+| {service}: no container | {service}: kein Container |
+| {service}: {state} | {service}: {state} |
+| {service}: not running | {service}: läuft nicht |
+| {service}: health check {health} | {service}: {health} |
+| Home Assistant API: {cause} | Home-Assistant-API: {cause} |
+| Home Assistant is {state}, not RUNNING | Home Assistant ist noch nicht fertig gestartet (Zustand: {state}) |
+| in an unknown state | unbekannt |
+| Home Assistant is in recovery or safe mode: its configuration is broken | Home Assistant läuft im Wiederherstellungs- oder abgesicherten Modus: Die Konfiguration ist fehlerhaft |
+| Home Assistant has not set up {domain}: it has no config entry of it | Home Assistant hat {domain} nicht eingerichtet: Es gibt keinen Eintrag dafür |
+| Home Assistant's config entry of {domain} is {states}, not loaded | Home Assistant konnte {domain} nicht laden (Zustand: {states}) |
+| {domain} has no applied file {name}, so {consequence}: run `sudo -u cave ./cave apply`, or restore the file from a backup | Für {domain} fehlt die Datei {name}, deshalb {consequence}. Führe `sudo -u cave ./cave apply` aus oder hole die Datei aus einer Sicherung |
+| the heating runs no room | wird kein Raum geheizt |
+| {domain} refused its applied file {name}: Home Assistant's repair notice of it says why | {domain} nimmt die Datei {name} nicht an. Den Grund findest du in Home Assistant unter Reparaturen |
+| CAVE_MQTT_USER is {user}, but the broker's access control list (mosquitto/acl) gives Home Assistant's topics to the login {home} alone, so Home Assistant would get none. Set CAVE_MQTT_USER={home} in .env, run `sudo ./cave update` (it writes the broker's password file), `./cave up` and `./cave bootstrap`, which gives Home Assistant's MQTT entry the login of .env. | CAVE_MQTT_USER ist {user}, die Zugriffsliste des Brokers (mosquitto/acl) gibt die Themen von Home Assistant aber nur dem Login {home}. Home Assistant würde nichts empfangen. Setze in .env CAVE_MQTT_USER={home} und führe dann nacheinander `sudo ./cave update`, `./cave up` und `./cave bootstrap` aus. |
+| {units} missing | es fehlt: {units} |
+| {units} not enabled | {units} nicht aktiviert |
+| {units} failed | {units} fehlgeschlagen |
+| {units} out of date | {units} veraltet |
+| {units} not right (owner, mode, or not a directory) | {units} nicht in Ordnung (Eigentümer, Rechte oder kein Verzeichnis) |
+| {units} {state} | {units} {state} |
+| The Install button in Home Assistant is not set up: {problem}. `{command}` sets it up; until then Home Assistant refuses Install and the check for updates, and the nightly update and `sudo ./cave update` work as before. | Der Installieren-Knopf in Home Assistant ist nicht eingerichtet: {problem}. Führe auf dem Server `{command}` aus. Bis dahin funktionieren der Knopf und die Suche nach Updates nicht; das nächtliche Update und `sudo ./cave update` laufen wie bisher. |
+| No backup was made: the update to {release} was interrupted ({phase}) and the state may be incomplete. `sudo ./cave update --recover` finishes it; the next backup then runs as usual. | Keine Sicherung: Das Update auf {release} wurde unterbrochen ({phase}), der Stand ist vielleicht unvollständig. Führe `sudo ./cave update --recover` aus, um es abzuschließen; danach läuft die nächste Sicherung wie gewohnt. |
+| No backup was made: a restore of {archive} was interrupted and the state may be half restored. {way_out} | Keine Sicherung: Die Wiederherstellung von {archive} wurde unterbrochen, der Stand ist vielleicht nur halb wiederhergestellt. {way_out} |
+| No backup was made: {busy}. | Keine Sicherung: {busy}. |
+| The backup failed: {cause}. No new archive was written; older ones are kept. | Die Sicherung ist fehlgeschlagen: {cause}. Kein neues Archiv; die älteren bleiben erhalten. |
+| Backup {name} written to {directory} ({size:.1f} MiB, {databases} database(s) copied online) | Sicherung {name} in {directory} gespeichert ({size:.1f} MiB, Datenbanken im Betrieb kopiert: {databases}) |
+| ; WARNING: {files} could not be read as a SQLite database (damaged?) and was archived as it is | ; WARNUNG: {files} war nicht als SQLite-Datenbank lesbar (beschädigt?) und wurde unverändert archiviert |
+| ; {file} was left out ({why}) | ; {file} wurde ausgelassen ({why}) |
+| ; {count} symbolic link(s) pointing outside their directory were left out ({links}) | ; ausgelassene symbolische Links, die aus ihrem Verzeichnis hinauszeigen: {count} ({links}) |
+| ; {removed} older archive(s) removed, {keep} kept | ; ältere Archive gelöscht: {removed}, behalten: {keep} |
+| . The copy to CAVE_BACKUP_COPY_TO={directory} FAILED: it is not a directory (not mounted?); nothing was created there | . Die Kopie nach CAVE_BACKUP_COPY_TO={directory} ist FEHLGESCHLAGEN: kein Verzeichnis (nicht eingehängt?); dort wurde nichts angelegt |
+| ; copied to {directory} | ; nach {directory} kopiert |
+| . The copy to {directory} FAILED: {cause} | . Die Kopie nach {directory} ist FEHLGESCHLAGEN: {cause} |
+| it is a symbolic link to {link}, which is absolute or contains '..' | symbolischer Link auf {link}, der absolut ist oder '..' enthält |
+| it is neither a regular file nor a symbolic link | weder eine normale Datei noch ein symbolischer Link |
+| it was replaced by a symbolic link while it was read | sie wurde beim Lesen durch einen symbolischen Link ersetzt |
+| the generator ended with exit status {status}: {detail} | der Generator endete mit Exit-Status {status}: {detail} |
+| The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows the dashboard file as it was, which may lack what {label} changes in it; the heating is not affected. `{apply}` on the server regenerates it; otherwise the next run of `cave update` tries again. | Das Heizungs-Dashboard wurde nicht mit {label} neu erzeugt ({reason}). Home Assistant zeigt es wie bisher, eventuell ohne die Neuerungen von {label}; die Heizung ist nicht betroffen. Führe auf dem Server `{apply}` aus, um es neu zu erzeugen; sonst versucht es das nächste `cave update` wieder. |
+| Not updated: {busy}. Nothing was changed. | Nicht aktualisiert: {busy}. Nichts wurde geändert. |
+| Not updated: {holder} held the lock for {minutes:.0f} minutes, so {release} was not installed. Nothing was changed; press Install again. | Nicht aktualisiert: {minutes:.0f} Minuten lang lief {holder}, deshalb wurde {release} nicht installiert. Nichts wurde geändert. Tippe noch einmal auf Installieren. |
+| Note: {notes}. | Hinweis: {notes}. |
+| (The update record could not be written; `cave status` may be out of date.) | (Das Update-Protokoll konnte nicht geschrieben werden; `cave status` ist vielleicht veraltet.) |
+| Not updating: a restore of {archive} was interrupted, and the state may be half restored. {way_out} Nothing was changed. | Kein Update: Die Wiederherstellung von {archive} wurde unterbrochen, der Stand ist vielleicht nur halb wiederhergestellt. {way_out} Nichts wurde geändert. |
+| Could not fetch releases: {cause}. Nothing was changed; the next run tries again. | Neue Versionen konnten nicht geholt werden: {cause}. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| Could not list the releases: {cause}. | Die Versionen konnten nicht aufgelistet werden: {cause}. |
+| {versions} failed before and was skipped; {chosen} is the newest release that has not failed (`sudo ./cave update --force` tries the newest) | {versions} ist schon einmal fehlgeschlagen und wurde übersprungen; {chosen} ist die neueste Version ohne Fehlschlag (`sudo ./cave update --force` versucht die neueste) |
+| {versions} failed before and were skipped; {chosen} is the newest release that has not failed (`sudo ./cave update --force` tries the newest) | {versions} sind schon einmal fehlgeschlagen und wurden übersprungen; {chosen} ist die neueste Version ohne Fehlschlag (`sudo ./cave update --force` versucht die neueste) |
+| Not updated: Home Assistant asked for {target}, but it is installed already. Nothing was changed. | Nicht aktualisiert: Home Assistant wollte {target}, die Version ist schon installiert. Nichts wurde geändert. |
+| Not updated: Home Assistant asked for {target}, but it failed before ({time}) and is skipped. Nothing was changed; `sudo ./cave update --force` on the server tries it again. | Nicht aktualisiert: Home Assistant wollte {target}, die Version ist aber schon einmal fehlgeschlagen ({time}) und wird übersprungen. Nichts wurde geändert; `sudo ./cave update --force` auf dem Server versucht es erneut. |
+| Not updated: Home Assistant asked for {target}, but it is not a release on main newer than the installed {installed}. Nothing was changed. | Nicht aktualisiert: Home Assistant wollte {target}, das ist aber keine veröffentlichte Version, die neuer ist als die installierte ({installed}). Nichts wurde geändert. |
+| Not updated: Home Assistant asked for {target}, but a newer release, {chosen}, has appeared since the button was shown. Nothing was changed; Home Assistant offers {chosen} now: open its entry again to read its release notes, and press Install again. | Nicht aktualisiert: Home Assistant wollte {target}, inzwischen gibt es aber die neuere Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren. |
+| Not updating to {release}: {cause} | Kein Update auf {release}: {cause} |
+| Not updating to {release}: the running stack is {state}. An unhealthy stack is left alone, because a rollback could only return to it. Nothing was changed. See {operations}, 'The running stack is not healthy'. | Kein Update auf {release}: Das laufende System ist {state}. Solange etwas nicht in Ordnung ist, wird nicht aktualisiert, denn bei einem Fehler ginge es nur in diesen Zustand zurück. Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'. |
+| there is no script token yet (`./cave bootstrap` creates it), so the health check cannot tell a Home Assistant in recovery mode from a working one, and a broken release could pass as healthy | Es gibt noch kein Skript-Token (`./cave bootstrap` legt es an). Die Prüfung kann so ein Home Assistant im Wiederherstellungsmodus nicht von einem funktionierenden unterscheiden, und eine fehlerhafte Version würde vielleicht nicht erkannt |
+| Not updating to {release} automatically: {reason}. Nothing was changed. Run `sudo ./cave update` by hand to update anyway. | Kein automatisches Update auf {release}: {reason}. Nichts wurde geändert. Wenn du trotzdem aktualisieren willst, führe `sudo ./cave update` aus. |
+| Not updating to {release} from Home Assistant: {reason}. Nothing was changed. Run `sudo ./cave update` by hand to update anyway. | Kein Update auf {release} aus Home Assistant: {reason}. Nichts wurde geändert. Wenn du trotzdem aktualisieren willst, führe `sudo ./cave update` aus. |
+| Not updating to {release}: {entries} in {data} is on another file system than the rest of the state, so the snapshot could not be put back by renaming. Nothing was changed. See {operations}, 'One file system'. | Kein Update auf {release}: {entries} in {data} liegt auf einem anderen Dateisystem als die übrigen Daten, der Snapshot ließe sich nicht durch Umbenennen zurückspielen. Nichts wurde geändert. Siehe {operations}, 'One file system'. |
+| Not updating to {release}: the checkout {root} has local changes ({detail}). Nothing was changed. See {operations}, 'Local changes'. | Kein Update auf {release}: Die Arbeitskopie {root} hat lokale Änderungen ({detail}). Nichts wurde geändert. Siehe {operations}, 'Local changes'. |
+| Not updating to {release} now: `cave device-check` holds {thermostats}, and the switch would stop Home Assistant under it. Nothing was changed; the next run tries again. | Jetzt kein Update auf {release}: `cave device-check` prüft gerade {thermostats}, und das Update würde Home Assistant dabei anhalten. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| Not updating to {release}: exporting it failed: {cause}. | Kein Update auf {release}: Der Export ist fehlgeschlagen: {cause}. |
+| Not updating to {release}: its Compose file does not accept this server's .env and compose.override.yaml: {cause}. Nothing was changed. Run `sudo -u cave ./cave init` (it adds variables a release needs), check compose.override.yaml, then `sudo ./cave update`. | Kein Update auf {release}: Die Compose-Datei passt nicht zu .env und compose.override.yaml dieses Servers: {cause}. Nichts wurde geändert. Führe `sudo -u cave ./cave init` aus (es ergänzt fehlende Variablen), prüfe compose.override.yaml und starte dann `sudo ./cave update`. |
+| Not updating to {release}: pulling its images failed: {cause}. Nothing was changed; the next run tries again. | Kein Update auf {release}: Die Images konnten nicht geladen werden: {cause}. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| Not updating to {release}: the snapshot needs about {needed} MiB, but only {free} MiB are free on {data}. Nothing was changed. | Kein Update auf {release}: Für die Kopie der Daten braucht es etwa {needed} MiB, auf {data} sind nur {free} MiB frei. Schaffe Platz; nichts wurde geändert. |
+| Not updating to {release}: the copy of the state for the configuration check could not be made: {cause}. Nothing was changed; the next run tries again. | Kein Update auf {release}: Die Kopie der Daten für die Konfigurationsprüfung ist fehlgeschlagen: {cause}. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| Not updating to {release}: {file} does not exist. Run `sudo -u cave ./cave apply`. Nothing was changed. | Kein Update auf {release}: {file} fehlt. Führe `sudo -u cave ./cave apply` aus. Nichts wurde geändert. |
+| its Home Assistant rejects the configuration | Das Home Assistant der neuen Version lehnt die Konfiguration ab |
+| it does not accept the applied {name} | Die neue Version akzeptiert die angewendete Datei {name} nicht |
+| the {what} is not in this release | die Prüfung {what} ist in dieser Version nicht enthalten |
+| the {what} could not read the file it was given | die Prüfung {what} konnte die übergebene Datei nicht lesen |
+| it timed out | Zeitüberschreitung |
+| Docker could not run the container | Docker konnte den Container nicht starten |
+| the command could not be executed | der Befehl ließ sich nicht ausführen |
+| the command was not found | der Befehl wurde nicht gefunden |
+| exit status {status} | Exit-Status {status} |
+| Not updating to {release}: the {what} could not run ({reason}: {tail}). This says nothing about your configuration. Nothing was changed; the next run tries again. | Kein Update auf {release}: Die Prüfung {what} konnte nicht laufen ({reason}: {tail}). Das sagt nichts über die Konfiguration aus. Nichts wurde geändert; der nächste Lauf versucht es wieder. |
+| Adapt {file} as the messages say, run `sudo -u cave ./cave apply`, then `sudo ./cave update --force`. | Ändere {file} so, wie es die Meldungen sagen, führe `sudo -u cave ./cave apply` aus und dann `sudo ./cave update --force`. |
+| {release} is skipped until a newer release appears or `--force` is given. | {release} wird übersprungen, bis eine neuere Version erscheint oder `--force` angegeben wird. |
+| Not updating to {release}: {rejected}: {detail}. Nothing was changed. {advice} | Kein Update auf {release}: {rejected}: {detail}. Nichts wurde geändert. {advice} |
+| Installed {release} (was {before}); the stack is healthy. | {release} installiert (vorher {before}); alles läuft. |
+| {head} The snapshot of the state from before the update is kept as {snapshot}. | {head} Die Daten von vor dem Update bleiben als {snapshot} erhalten. |
+| {head} Nothing was restarted: the release changes nothing a service runs, so Home Assistant kept running, and no snapshot was needed. | {head} Nichts wurde neu gestartet: Die Version ändert nichts an laufenden Diensten, Home Assistant lief weiter, eine Kopie der Daten war nicht nötig. |
+| {head} Only {services} restarted, the other services kept running: they run nothing the release changes. The snapshot of {services}'s state from before the update is kept as {snapshot}. | {head} Neu gestartet: nur {services}. Die anderen Dienste liefen weiter, an ihnen ändert die Version nichts. Die Daten von {services} von vor dem Update bleiben als {snapshot} erhalten. |
+| the stack could not be stopped: {cause} | Das System ließ sich nicht anhalten: {cause} |
+| the snapshot of the state failed: {cause} | Der Snapshot ist fehlgeschlagen: {cause} |
+| {release} could not be checked out: {cause} | {release} ließ sich nicht bereitstellen: {cause} |
+| {release} could not be started: {cause} | {release} ließ sich nicht starten: {cause} |
+| {release} did not become healthy within {seconds:.0f} s: {problems} | {release} lief nach {seconds:.0f} s noch nicht richtig: {problems} |
+| the update was interrupted ({cause}) | Das Update wurde unterbrochen ({cause}) |
+| an earlier attempt could not start the previous release | Ein früherer Versuch konnte die vorige Version nicht starten |
+| an earlier attempt could not finish the way back | Ein früherer Versuch konnte den Rückweg nicht abschließen |
+| it was interrupted (killed or a power cut) before the snapshot was complete | Es gab einen Abbruch oder Stromausfall, bevor die Kopie der Daten fertig war |
+| it was interrupted (killed or a power cut) during the switch | Es gab einen Abbruch oder Stromausfall während des Wechsels |
+| Update to {release} stopped before the switch: {reason}. | Update auf {release} vor dem Wechsel gestoppt: {reason}. |
+| {head} Nothing was changed: the previous release {previous} is running again and healthy. The next run tries again. | {head} Nichts wurde geändert: Die vorige Version {previous} läuft wieder einwandfrei. Der nächste Lauf versucht es erneut. |
+| Update to {release} failed: {reason}. | Update auf {release} fehlgeschlagen: {reason}. |
+| the previous release {previous} is running and healthy; no state was put back, since the switch had restarted nothing and so changed none | Die vorige Version {previous} läuft einwandfrei; Daten mussten nicht zurückgespielt werden, weil nichts neu gestartet und damit nichts geändert wurde |
+| the previous release {previous} with the state from before the update (snapshot {snapshot}) is running and healthy | Die vorige Version {previous} läuft mit dem Stand von vor dem Update (Snapshot {snapshot}) einwandfrei |
+| {head} Rolled back: {what}. {release} is skipped until a newer release appears or `sudo ./cave update --force` is run. | {head} Zurückgesetzt: {what}. {release} wird übersprungen, bis eine neuere Version erscheint oder `sudo ./cave update --force` ausgeführt wird. |
+| the containers could not be stopped ({cause}), so the snapshot {snapshot} was NOT put back: something might still be writing the state | Die Container ließen sich nicht anhalten ({cause}), deshalb wurde der Snapshot {snapshot} NICHT zurückgespielt: Vielleicht schreibt noch etwas in die Daten |
+| there is no snapshot to put back | Es gibt keinen Snapshot zum Zurückspielen |
+| the snapshot {snapshot} holds none of the state entries, so no state was put back: the state is partly what {release} left behind | Der Snapshot {snapshot} enthält keine Daten, deshalb wurde nichts zurückgespielt: Die Daten sind teils so, wie {release} sie hinterlassen hat |
+| the snapshot {snapshot} could not be put back ({cause}); the state is partly what {release} left behind | Der Snapshot {snapshot} ließ sich nicht zurückspielen ({cause}); die Daten sind teils so, wie {release} sie hinterlassen hat |
+| Update to {release} failed earlier and was rolled back: the previous release {previous} with the state from before the update runs healthy. That could not be recorded then (a full disk?); it is now. Nothing was stopped. | Das Update auf {release} war früher fehlgeschlagen und wurde zurückgesetzt: Die vorige Version {previous} läuft mit dem Stand von vor dem Update einwandfrei. Das ließ sich damals nicht vermerken (Platte voll?), jetzt ist es nachgetragen. Nichts wurde angehalten. |
+| left in place, because they are not the new release's files: {files} | Nicht entfernt, weil es keine Dateien der neuen Version sind: {files} |
+| removed, because they are {release}'s own files, byte for byte (Git gives them back with {release}): {files} | Entfernt, weil es unveränderte Dateien von {release} sind (Git stellt sie mit {release} wieder her): {files} |
+| the previous release {previous} could not be checked out ({cause}); whatever is checked out was started | Die vorige Version {previous} ließ sich nicht bereitstellen ({cause}); gestartet wurde, was gerade ausgecheckt ist |
+| `docker compose up` failed: {cause} | `docker compose up` ist fehlgeschlagen: {cause} |
+| Also: {problems}. | Außerdem: {problems}. |
+| {head} NOTHING IS RUNNING: the previous release {previous} could not be started ({problems}).{also} Home Assistant does not control the heating; the thermostats keep their last setpoint. Act now: see {operations}, 'Nothing is running'. | {head} NICHTS LÄUFT: Die vorige Version {previous} ließ sich nicht starten ({problems}).{also} Home Assistant steuert die Heizung nicht; die Thermostate behalten die zuletzt eingestellte Temperatur. Handle jetzt: siehe {operations}, 'Nothing is running'. |
+| {head} The previous release {previous} was started and left running, but it is NOT healthy: {problems}.{also} See {operations}, 'The rollback is not healthy'. | {head} Die vorige Version {previous} wurde gestartet und läuft, aber NICHT einwandfrei: {problems}.{also} Siehe {operations}, 'The rollback is not healthy'. |
+| {head} The previous release {previous} is running and healthy, but the way back was not clean: {problems}. See {operations}, 'The way back was not clean'. | {head} Die vorige Version {previous} läuft einwandfrei, der Rückweg war aber nicht sauber: {problems}. Siehe {operations}, 'The way back was not clean'. |
+| The way back is tried again at the next start of the server, after the next update run, or now with `sudo ./cave update --recover`; until then no backup is made. | Der Rückweg wird beim nächsten Serverstart, nach dem nächsten Update-Lauf oder sofort mit `sudo ./cave update --recover` erneut versucht; bis dahin gibt es keine Sicherung. |
+| The restore of {archive} had put the state in place but was cut off before it started the stack. | Die Wiederherstellung von {archive} hatte die Daten eingespielt, brach aber vor dem Start ab. |
+| The undo of the restore of {archive} had put the state in place but was cut off before it started the stack. | Das Rückgängigmachen der Wiederherstellung von {archive} hatte die Daten eingespielt, brach aber vor dem Start ab. |
+| {head} The stack was started and is healthy. | {head} Das System wurde gestartet und läuft einwandfrei. |
+| {head} The stack was started but is {state}.{undo} See {operations}, 'The rollback is not healthy'. | {head} Das System wurde gestartet, ist aber {state}.{undo} Siehe {operations}, 'The rollback is not healthy'. |
+| `sudo ./cave restore --undo` puts the state from before the restore back. | `sudo ./cave restore --undo` holt den Stand von vor der Wiederherstellung zurück. |
+| {head} NOTHING IS RUNNING: the stack could not be started ({problems}). The next run tries again; see {operations}, 'Nothing is running'. | {head} NICHTS LÄUFT: Das System ließ sich nicht starten ({problems}). Der nächste Lauf versucht es wieder; siehe {operations}, 'Nothing is running'. |
+| Restored {archive} (taken {created} with {release}) into {data}. | {archive} nach {data} wiederhergestellt (erstellt {created} mit {release}). |
+| The interrupted update to {release} was abandoned: {previous} is checked out. | Das unterbrochene Update auf {release} wurde verworfen: Es gilt wieder {previous}. |
+| No copy of the .env from before was kept ({cause}). | Die bisherige .env wurde nicht aufbewahrt ({cause}). |
+| The state directory changed from {before} to {data}, so the host's files that name it (cave-update-request.path) now differ from the checkout's: `sudo /opt/cave/scripts/provision-host.sh` makes them agree. | Das Datenverzeichnis ist von {before} nach {data} gewechselt. Einige Dateien des Servers nennen noch das alte (cave-update-request.path). Führe `sudo /opt/cave/scripts/provision-host.sh` aus, um sie anzupassen. |
+| Variables in the archive's .env that cave does not know were left out: {names}. | Unbekannte Variablen aus der .env des Archivs wurden ausgelassen: {names}. |
+| From the archive's .env, check: {settings}. | Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}. |
+| {variable} is now the archive's (set); check it in .env. | {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env. |
+| {variable} is now the archive's (empty: no alerts); check it in .env. | {variable} kommt jetzt aus dem Archiv und ist leer: Es gibt keine Alarme. Prüfe den Wert in .env. |
+| The archive holds no {file}: the one an earlier attempt of this restore put in place stays; `--undo` puts the one from before back. | Das Archiv enthält keine {file}: Die von einem früheren Versuch eingesetzte bleibt; `--undo` holt die vorherige zurück. |
+| The archive holds no {file} (it was taken without one, or by an earlier release): the one here was left as it is. | Das Archiv enthält keine {file} (ohne sie oder mit einer älteren Version erstellt): Die vorhandene blieb unverändert. |
+| a symbolic link to {target} | symbolischer Link auf {target} |
+| a file | Datei |
+| {file} is the archive's ({what}) | {file} stammt aus dem Archiv ({what}) |
+| ; the one from before is kept as {name} | ; die vorherige liegt als {name} bereit |
+| : check that the devices it names are those of this server. | . Prüfe, ob die Geräte darin zu diesem Server passen. |
+| This release's validator REJECTS {names} (the messages above): until {edited} is fixed and `sudo -u cave ./cave apply` run, what it describes does not run. Or restore another archive, for example one taken with this release. | Diese Version nimmt {names} NICHT an (Einzelheiten im Terminal und im Journal). Korrigiere {edited} und führe `sudo -u cave ./cave apply` aus; bis dahin läuft nicht, was darin steht. Oder stelle ein anderes Archiv wieder her, zum Beispiel eines von dieser Version. |
+| the applied {name} | die angewendete Datei {name} |
+| The applied copies pass this release's validators. | Die angewendeten Dateien bestehen die Prüfung dieser Version. |
+| {name} ({why}) | {name} ({why}) |
+| Not checked, because the validator could not run: {files}. | Nicht geprüft, weil die Prüfung nicht laufen konnte: {files}. |
+| The state before the restore is kept in {aside}, from where `--undo` puts it back: keep it until the stack is healthy and the next `cave update` has forgotten the restore. | Der vorherige Stand liegt in {aside}; `--undo` holt ihn zurück. Lösche ihn erst, wenn alles läuft und danach ein `cave update` gelaufen ist. |
+| The state before the restore is kept in {aside}; remove it when all is well. | Der vorherige Stand liegt in {aside}. Du kannst ihn löschen, wenn alles läuft. |
+| {done}{kept} Not started (--no-start): run `sudo -u cave ./cave up` when ready. | {done}{kept} Nicht gestartet (--no-start): Führe `sudo -u cave ./cave up` aus, wenn du so weit bist. |
+| {done} But the stack could not be started: {cause}. The next `cave update` (at boot, or `sudo ./cave update --recover`) tries again. | {done} Das System ließ sich aber nicht starten: {cause}. Das nächste `cave update` (beim Serverstart oder `sudo ./cave update --recover`) versucht es wieder. |
+| {done}{kept} The stack is {state}. | {done}{kept} Das System ist {state}. |
+| `sudo ./cave restore --undo` puts the state from before the restore back; once the stack is healthy, the next `cave update` forgets the restore. | `sudo ./cave restore --undo` holt den Stand von vor der Wiederherstellung zurück; sobald alles läuft und das nächste `cave update` gelaufen ist, geht das nicht mehr. |
+| The restore failed while unpacking: {cause}. Nothing was restored. | Die Wiederherstellung ist beim Entpacken fehlgeschlagen: {cause}. Nichts wurde wiederhergestellt. |
+| {head} The update to {release} is still interrupted; with --no-start its way back, which starts the stack, was not run. `sudo ./cave update --recover` finishes it; the next start of the server does too. | {head} Das Update auf {release} ist noch unterbrochen; wegen --no-start wurde der Rückweg, der das System startet, nicht ausgeführt. `sudo ./cave update --recover` holt das nach, ebenso der nächste Serverstart. |
+| {head} The interrupted update to {release} was finished instead (exit status {status}, see its own message). | {head} Stattdessen wurde das unterbrochene Update auf {release} abgeschlossen (Exit-Status {status}, siehe dessen Meldung). |
+| It holds the complete state of the restore before this one, which had not been started yet. | Es liegt der vollständige Stand der vorigen, noch nicht gestarteten Wiederherstellung vor. |
+| {head} The stack was not started again (--no-start).{waiting} `sudo -u cave ./cave up` starts it. | {head} Das System wurde nicht neu gestartet (--no-start).{waiting} `sudo -u cave ./cave up` startet es. |
+| {head} The stack was not started: it had been stopped on purpose before the restore{why}, and stays so. `sudo -u cave ./cave up` starts it. | {head} Das System wurde nicht gestartet: Es war schon vorher absichtlich angehalten{why} und bleibt so. `sudo -u cave ./cave up` startet es. |
+| {head} The stack was started again unchanged. | {head} Das System wurde unverändert wieder gestartet. |
+| {head} The stack could NOT be started again: {cause} | {head} Das System ließ sich NICHT wieder starten: {cause} |
+| {head} The stack was started on the state of the restore before this one, which had not been started yet. The stack is {state}. | {head} Das System wurde mit dem Stand der vorigen, noch nicht gestarteten Wiederherstellung gestartet. Es ist {state}. |
+| `sudo ./cave restore --undo` puts the state from before that restore back. | `sudo ./cave restore --undo` holt den Stand von vor jener Wiederherstellung zurück. |
+| {message}. The next `cave update` (at boot, or `sudo ./cave update --recover`) tries again. | {message}. Das nächste `cave update` (beim Serverstart oder `sudo ./cave update --recover`) versucht es wieder. |
+| The restore failed while unpacking: {cause}. The state is still half restored from the earlier attempt, so the stack was NOT started and update and backup still wait. Free space if that was the cause ({free_space}) and run it again, restore another archive, or put the state from before back with `sudo ./cave restore --undo`. {keep} See {operations}, 'A restore that cannot finish'. | Die Wiederherstellung ist beim Entpacken fehlgeschlagen: {cause}. Der Stand ist vom früheren Versuch noch halb wiederhergestellt, deshalb wurde das System NICHT gestartet; Update und Sicherung warten. Falls der Platz nicht reichte, schaffe welchen ({free_space}) und starte die Wiederherstellung noch einmal, stelle ein anderes Archiv wieder her oder hole mit `sudo ./cave restore --undo` den vorherigen Stand zurück. {keep} Siehe {operations}, 'A restore that cannot finish'. |
+| old archives in CAVE_BACKUP_DIR, but not the one being restored nor the one you would fall back to; unused images with `sudo docker image prune`, without -a, which with the stack stopped would also remove its own images, which `up` would then have to download again | alte Archive in CAVE_BACKUP_DIR, aber nicht das, das du gerade wiederherstellst, und nicht das, auf das du sonst zurückgreifen würdest; unbenutzte Images mit `sudo docker image prune`, ohne -a, das bei angehaltenem System auch dessen Images löschen würde, die `up` dann neu laden müsste |
+| Do not delete {directory}: it holds the only copy of the state from before, which `--undo` needs. | Lösche {directory} nicht: Dort liegt die einzige Kopie des vorherigen Stands, `--undo` braucht sie. |
+| The restore of {archive} had put the state in place and started the stack, which was not healthy at its end; it was undone: {data} holds the state from before. | Die Wiederherstellung von {archive} hatte die Daten eingespielt und das System gestartet, das am Ende nicht einwandfrei lief; sie wurde rückgängig gemacht: In {data} liegt wieder der vorherige Stand. |
+| The restore of {archive} had put the state in place but did not start the stack; it was undone: {data} holds the state from before. | Die Wiederherstellung von {archive} hatte die Daten eingespielt, das System aber nicht gestartet; sie wurde rückgängig gemacht: In {data} liegt wieder der vorherige Stand. |
+| The restore that stopped half-way was undone: {data} holds the state from before. | Die abgebrochene Wiederherstellung wurde rückgängig gemacht: In {data} liegt wieder der vorherige Stand. |
+| {message} The restore had superseded the interrupted update to {release}; that update was put back in flight and its way back finished (exit status {status}, see its own message). | {message} Die Wiederherstellung hatte das unterbrochene Update auf {release} ersetzt; es wurde wieder aufgenommen und sein Rückweg abgeschlossen (Exit-Status {status}, siehe dessen Meldung). |
+| ({note}) | ({note}) |
+| an archive | einem Archiv |
+| Docker could not be asked | Docker ließ sich nicht befragen |
+| the update was interrupted ({cause}) | Das Update wurde abgebrochen |
+| `./cave down` stopped it | mit `./cave down` |
+| `./cave init` created the state, and it has not been started yet | seit `./cave init` noch nie gestartet |
+| the restore of {archive} finished with --no-start | die Wiederherstellung von {archive} endete mit --no-start |
+| the undo of the restore of {archive} finished with --no-start | das Rückgängigmachen der Wiederherstellung von {archive} endete mit --no-start |
+| the restore of {archive} failed while unpacking, run with --no-start | die Wiederherstellung von {archive} mit --no-start ist beim Entpacken fehlgeschlagen |
+| before-switch | vor dem Wechsel |
+| switching | während des Wechsels |
+| rolling-back | beim Zurücksetzen |
+| unhealthy | meldet einen Fehler |
+| starting | startet noch |
+| exited | ist beendet |
+| restarting | startet ständig neu |
+| paused | ist pausiert |
+| created | ist angelegt, aber nicht gestartet |
+| dead | ist abgestürzt |
+| removing | wird entfernt |
+| validator | der Heizungsdatei |
+| check_config | der Home-Assistant-Konfiguration |
+| costs validator | der Kostendatei |
+| garage validator | der Garagendatei |
+| cooling validator | der Kühlungsdatei |
+| lamps validator | der Lampendatei |
+| laundry validator | der Wäschedatei |
+| plan validator | der Grundrissdatei |
+| CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1 | CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein |
+| {cause}. .env is read as a regular file, as {override} is: put the file itself in its place, then run `sudo ./cave backup` | Die .env ist keine normale Datei. Lege die Datei selbst an ihre Stelle und starte dann `sudo ./cave backup` |
+| Home Assistant answered {status}: {message} | Home Assistant antwortete mit {status}: {message} |
+| cannot reach Home Assistant at {url}: {cause} | Home Assistant ist unter {url} nicht erreichbar: {cause} |
+| not JSON: {start} | kein JSON: {start} |
+| {path} answered in an unexpected shape | {path} hat in unerwarteter Form geantwortet |
+| cannot read the script token {path}: {cause}. It must be readable by the user that runs ./cave. | Das Skript-Token {path} lässt sich nicht lesen: {cause}. Der Benutzer, der ./cave ausführt, muss es lesen können. |
+| cannot read the script token {path}: {cause} | Das Skript-Token {path} lässt sich nicht lesen: {cause} |
+| the script token {path} is not a single line of printable characters. Remove it and run `./cave bootstrap` again to create a new one. | Das Skript-Token {path} ist keine einzelne Zeile aus druckbaren Zeichen. Lösche es und führe `./cave bootstrap` noch einmal aus, um ein neues anzulegen. |
+| {path} is a symbolic link or not a directory; a link is not followed | {path} ist ein symbolischer Link oder kein Verzeichnis; einem Link wird nicht gefolgt |
+| {path} is not a regular file: it is a symbolic link, which is not followed | {path} ist keine normale Datei, sondern ein symbolischer Link, dem nicht gefolgt wird |
+| {path} is not a regular file | {path} ist keine normale Datei |
+| {path} is not a regular file: not replaced | {path} ist keine normale Datei und wurde nicht ersetzt |
+| {path} {problem}; cave uses it only as a directory of its own, not writable by its group or others. Put it right (or remove it, if nothing in it is needed) and run the command again. Nothing was changed. | {path} {problem}. cave nutzt es nur als eigenes Verzeichnis, in das weder Gruppe noch andere schreiben können. Bring es in Ordnung (oder lösche es, wenn nichts darin gebraucht wird) und starte den Befehl noch einmal. Nichts wurde geändert. |
+| {path} is a symbolic link; cave uses only the directory itself. Replace the link by the directory it points to and run the command again. Nothing was changed. | {path} ist ein symbolischer Link; cave nutzt nur das Verzeichnis selbst. Ersetze den Link durch das Verzeichnis, auf das er zeigt, und starte den Befehl noch einmal. Nichts wurde geändert. |
+| is a symbolic link | ist ein symbolischer Link |
+| is not a directory | ist kein Verzeichnis |
+| belongs to uid {uid}, not to uid {expected}, who runs this command | gehört uid {uid}, nicht uid {expected}, die diesen Befehl ausführt |
+| can be written by its group or others (mode {mode}) | ist für Gruppe oder andere beschreibbar (Modus {mode}) |
+| the copy of {source} failed SQLite's check: {verdict} | Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict} |
+| `git {command}` failed: {cause} | `git {command}` ist fehlgeschlagen: {cause} |
+| `git {command}` printed nothing | `git {command}` hat nichts ausgegeben |
+| {release} has no compose.yaml | {release} hat keine compose.yaml |
+| {release} could not be checked out: {cause} | {release} ließ sich nicht bereitstellen: {cause} |
+| none of the state entries {entries} exists in {data} | Von den Datenordnern {entries} gibt es in {data} keinen |
+| (none) | (keine) |
+| there is no snapshot {name} in {directory} | Es gibt keinen Snapshot {name} in {directory} |
+| {path} could not be read ({why}) | {path} ließ sich nicht lesen ({why}) |
+| it is not one JSON object | kein einzelnes JSON-Objekt |
+| {place} is not a list of state entries | {place} ist keine Liste von Datenordnern |
+| {place} is not the name of a state entry | {place} ist nicht der Name eines Datenordners |
+| refusing archive member {member}: {why} | Eintrag {member} im Archiv abgelehnt: {why} |
+| the path leaves the target directory | der Pfad führt aus dem Zielverzeichnis hinaus |
+| not below {prefix}/ | liegt nicht unter {prefix}/ |
+| only directories, files and symbolic links are allowed | nur Verzeichnisse, Dateien und symbolische Links sind erlaubt |
+| the link to {target} is absolute or contains '..'; backups have none | der Link auf {target} ist absolut oder enthält '..'; Sicherungen haben keine solchen |
+| the path occurs twice | der Pfad kommt doppelt vor |
+| it lies below the symbolic link {parent} | er liegt unter dem symbolischen Link {parent} |
+| its directory resolves outside the target | sein Verzeichnis führt aus dem Ziel hinaus |
+| a symbolic link is in the way | ein symbolischer Link ist im Weg |
+| no content | kein Inhalt |
+| it resolves outside, to {target} | er führt hinaus, nach {target} |
+| it points into {place}, or at a directory that contains it, which is reserved | er zeigt in {place} oder auf ein Verzeichnis, das es enthält; das ist reserviert |
+| it must be a file or a symbolic link | es muss eine Datei oder ein symbolischer Link sein |
+| .cave must be a directory | .cave muss ein Verzeichnis sein |
+| the commands' own records and lock are never backed up | die eigenen Aufzeichnungen und die Sperre der Befehle werden nie gesichert |
+| {member} in the archive has no content | {member} im Archiv hat keinen Inhalt |
+| {folder} is left from an earlier configuration check and cannot be removed ({cause}) | {folder} stammt von einer früheren Konfigurationsprüfung und lässt sich nicht entfernen ({cause}) |
+| the files {release} added could not be listed: {cause} | die Dateien, die {release} hinzugefügt hat, ließen sich nicht auflisten: {cause} |
+| The test of the backup outside the home failed: {reason}. | Der Test der Sicherung außer Haus ist fehlgeschlagen: {reason}. |
+| The test of the backup outside the home passes again. | Der Test der Sicherung außer Haus ist wieder erfolgreich. |
+| The backup was uploaded to the storage outside the home again. | Die Sicherung wurde wieder zum Speicher außer Haus hochgeladen. |
+| A backup has waited for three nights without a confirmed upload to the storage outside the home. | Eine Sicherung wartet seit drei Nächten auf einen bestätigten Upload zum Speicher außer Haus. |
+| A backup that goes outside the home was not made at the time its name says. Fetching it needs --any-time (docs/offsite.md). | Eine Sicherung, die außer Haus geht, entstand nicht zu der Zeit, die ihr Name nennt. Zum Holen braucht es `--any-time` (docs/offsite.md). |
+| The backup outside the home cannot write its record (a full disk?). | Die Sicherung außer Haus kann ihr Protokoll nicht schreiben (Platte voll?). |
+| the file at the provider is not the one that was uploaded (changed or cut) | die Datei beim Anbieter ist nicht die hochgeladene (verändert oder abgeschnitten) |
+| the newest file at the provider is not one this server uploaded | die neueste Datei beim Anbieter hat nicht dieser Server hochgeladen |
+| the newest uploaded file is no longer at the provider | die zuletzt hochgeladene Datei liegt nicht mehr beim Anbieter |
+| the file could not be downloaded | die Datei ließ sich nicht herunterladen |
+| too little free space for the test | zu wenig freier Platz für den Test |
+| the file could not be decrypted: age did not run to its end | die Datei ließ sich nicht entschlüsseln: age lief nicht bis zum Ende |
+| no key on this server opens the file, or it is damaged | kein Schlüssel auf diesem Server öffnet die Datei, oder sie ist beschädigt |
+| what is in the file is not a backup that cave restore accepts | der Inhalt der Datei ist keine Sicherung, die `cave restore` annimmt |
+| the backup in the file was not made at the time the file's name says (another backup put under this name?) | die Sicherung in der Datei entstand nicht zu der Zeit, die der Dateiname nennt (liegt eine andere Sicherung unter diesem Namen?) |
+| Home Assistant's database is not in the backup as a readable copy | die Datenbank von Home Assistant liegt nicht als lesbare Kopie in der Sicherung |
+| a database in the backup fails SQLite's integrity check | eine Datenbank in der Sicherung besteht die Integritätsprüfung von SQLite nicht |
+| this release's validators do not accept the home's files in the backup | die Prüfungen dieser Version nehmen die Dateien der Wohnung in der Sicherung nicht an |
+| a validator could not run | eine Prüfung konnte nicht laufen |
+| the backup could not be unpacked (a full disk?) | die Sicherung ließ sich nicht entpacken (Platte voll?) |

@@ -43,6 +43,7 @@ from .. import records
 from ..context import Context
 from ..errors import CaveError
 from ..paths import Paths
+from ..texts import Text, msg
 from . import _releases, _server
 from . import _update_plan as planning
 
@@ -341,16 +342,11 @@ class ButtonState:
     def as_json(self) -> dict[str, Any]:
         return {"state": self.state, "concerned": list(self.concerned)}
 
-    def problem(self) -> str:
+    def problem(self) -> Text:
         """What is wrong: the units or directories concerned, and how."""
-        what = {
-            "missing": "missing",
-            "disabled": "not enabled",
-            "failed": "failed",
-            "outdated": "out of date",
-            "directories": "not right (owner, mode, or not a directory)",
-        }.get(self.state, self.state)
-        return f"{', '.join(self.concerned)} {what}"
+        states = ("missing", "disabled", "failed", "outdated", "directories")
+        state = self.state if self.state in states else "other"
+        return msg(f"button.problem.{state}", units=", ".join(self.concerned), state=self.state)
 
     def describe(self, directories: Sequence[tuple[Path, str]] = ()) -> str:
         """The button's state in words, with the command where one helps (``cave status``);
