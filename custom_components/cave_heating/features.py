@@ -21,6 +21,10 @@ The hooks and where the controller calls them:
 * ``before_rooms(now, away)`` and ``after_rooms(now, away)``: an evaluation, before and after
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
   neither did, for a feature whose moments must not fire again at once after a failure.
+* The hooks of one room, inside its evaluation. ``room_preheat(room, now, held_back, schedule)``:
+  whether the room is to be heated to comfort before its schedule says so.
+  ``room_decided(room, now, decision)``: what the room does, after its thermostats were sent.
+  Each is guarded for each room on its own (``HeatingRuntime.room_hook``).
 * ``stopping(now)``: the controller stops, or Home Assistant does.
 * ``sensors()`` and ``awaits_report()``: the sensors the feature reads in each evaluation (a change
   of one is a reason to evaluate, and each is judged by its device's reports as a room sensor is,
@@ -37,6 +41,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from homeassistant.core import State
+
+    from .logic import Decision
+    from .runtime import RoomRuntime
     from .schema import HeatingConfig
 
 
@@ -125,6 +133,16 @@ class Feature[T]:
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         """An evaluation, after the rooms are decided."""
+
+    def room_preheat(
+        self, room: RoomRuntime, now: datetime, held_back: bool, schedule: State | None
+    ) -> bool:
+        """Before a room's decision: whether it is to be heated to comfort early. ``held_back``:
+        the room is away or in a holiday; ``schedule`` is its schedule's state now."""
+        return False
+
+    def room_decided(self, room: RoomRuntime, now: datetime, decision: Decision) -> None:
+        """A room's decision of this evaluation, after its thermostats were sent."""
 
     def step_failed(self, now: datetime) -> None:
         """One of this evaluation's hooks raised."""
