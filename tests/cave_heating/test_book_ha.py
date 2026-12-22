@@ -187,6 +187,161 @@ async def test_the_time_open_is_told_by_contacts_only(
     assert day.contact_known == 3600, "only while the contact spoke"
 
 
+async def with_detection(home: FakeHome, freezer: FrozenDateTimeFactory) -> dict[str, Any]:
+    """A hall with a contact and a thermostat's detection, open from 11:00 by the contact."""
+    home.set(DETECTION, "off")
+    hall = room("hall", HALL, windows=[CONTACT], window_detection=[DETECTION])
+    cfg = heating(rooms=[hall], window_reminder={"detection": True})
+    await started(home, freezer, "2026-12-02 10:00", cfg)
+    await contact(home, freezer, "2026-12-02 11:00", "on")
+    return cfg
+
+
+async def detect(home: FakeHome, freezer: FrozenDateTimeFactory, *moments: str) -> None:
+    """The detection is open for five minutes from each moment."""
+    for moment in moments:
+        await until(home, freezer, f"2026-12-02 {moment}")
+        home.set(DETECTION, "on")
+        await home.settle()
+        await home.advance(freezer, 5 * MIN)
+        home.set(DETECTION, "off")
+        await home.settle()
+
+
+async def test_a_contact_that_stays_silent_after_open_does_not_stop_the_counting(
+    home: FakeHome, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    await with_detection(home, freezer)
+    await contact(home, freezer, "2026-12-02 11:30", "unavailable")
+    await detect(home, freezer, "12:00", "13:00", "14:00")
+    await until(home, freezer, "2026-12-03 00:05")
+    hall = entry(hass_storage, "2026-12-02", "hall")
+    assert (hall.contact, hall.detection) == (1, 3)
+
+
+async def test_a_contact_taken_out_while_open_does_not_stop_the_counting(
+    home: FakeHome, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    await with_detection(home, freezer)
+    hall = room("hall", HALL, window_detection=[DETECTION])
+    await until(home, freezer, "2026-12-02 11:30")
+    await home.reload(heating(rooms=[hall], window_reminder={"detection": True}))
+    assert "contact" not in home.runtime().insights.openings.rooms["hall"].open
+    await detect(home, freezer, "12:00", "13:00")
+    await until(home, freezer, "2026-12-03 00:05")
+    day = entry(hass_storage, "2026-12-02", "hall")
+    assert (day.contact, day.detection) == (1, 2)
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["by a reload", "and a restart"])
+async def test_a_room_whose_source_was_taken_out_and_put_back_starts_anew(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    restarted: bool,
+) -> None:
+    await started(home, freezer, "2026-12-02 10:00")
+    without = heating(rooms=[room("hall", HALL), room("office", OFFICE)])
+    await until(home, freezer, "2026-12-02 11:00")
+    if restarted:
+        await stop(hass)
+        await hass.async_add_executor_job(home.write_applied, without)
+        await start_again(hass, freezer, "2026-12-02 11:10")
+    else:
+        await home.reload(without)
+    home.set(CONTACT, "on")
+    await until(home, freezer, "2026-12-02 12:00")
+    await home.reload(heating())
+    await until(home, freezer, "2026-12-03 00:05")
+    assert entry(hass_storage, "2026-12-02", "hall").contact == 0
+
+
+async def test_a_book_that_fails_counts_nothing_as_known(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await started(home, freezer, "2026-12-02 22:00")
+    await until(home, freezer, "2026-12-02 23:00")
+
+    def broken(*_args: Any) -> None:
+        raise RuntimeError("broken on purpose")
+
+    openings = home.runtime().insights.openings
+    monkeypatch.setattr(openings, "observe", broken)
+    await contact(home, freezer, "2026-12-02 23:10", "on")
+    await until(home, freezer, "2026-12-02 23:50")
+    monkeypatch.undo()
+    await until(home, freezer, "2026-12-03 00:05")
+    hall = entry(hass_storage, "2026-12-02", "hall")
+    assert hall.openings_known is not None
+    assert hall.openings_known <= 85 * 60, "not the time it failed"
+
+
+async def test_while_the_insights_fail_the_book_counts_nothing(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await started(home, freezer, "2026-12-02 22:00")
+    await until(home, freezer, "2026-12-02 23:00")
+
+    def broken(*_args: Any) -> None:
+        raise RuntimeError("broken on purpose")
+
+    insights = home.runtime().insights
+    monkeypatch.setattr(insights, "summarise", broken)
+    await contact(home, freezer, "2026-12-02 23:10", "on")
+    assert insights.tracks["hall.openings"].value is None
+    assert insights.tracks["hall.openings"].tally == {}
+    monkeypatch.undo()
+    await until(home, freezer, "2026-12-03 00:05")
+    hall = entry(hass_storage, "2026-12-02", "hall")
+    assert hall.openings_known is not None
+    assert hall.openings_known < 2 * 3600
+
+
+async def test_the_rooms_of_the_book_have_their_names_from_the_file(
+    home: FakeHome, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    """A heated room, an entry of ``other_rooms`` and a watched room that only the mould guard
+    covers, so that no source of windows names it."""
+    cellar = {"id": "cellar", "name": "Cellar Stairs", "windows": [DETECTION]}
+    attic = {
+        "id": "attic",
+        "name": "Attic Space",
+        "temperature_sensor": TEMPERATURE,
+        "humidity_sensor": HUMIDITY,
+    }
+    cfg = heating(
+        window_reminder={"other_rooms": [cellar]},
+        watched_rooms=[attic],
+        mould={},
+    )
+    home.set(DETECTION, "off")
+    humid(home, "45")
+    await started(home, freezer, "2026-12-02 23:00", cfg)
+    await keep(home, freezer, "2026-12-03 00:05", "45")
+    assert hass_storage[BOOK_KEY]["data"]["rooms"] == {
+        "attic": "Attic Space",
+        "cellar": "Cellar Stairs",
+        "hall": "Hall",
+        "office": "Office",
+    }
+
+
+async def test_a_mould_risk_that_is_not_known_is_missing_not_zero(
+    home: FakeHome, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    await mould_home(home, freezer, "2026-12-02 18:00", "unavailable")
+    await until(home, freezer, "2026-12-03 00:05")
+    bed = entry(hass_storage, "2026-12-02", "bed")
+    assert (bed.mould_high, bed.mould_known, bed.mould_alarm) == (None, None, None)
+
+
 # --- Y3: stops, crashes, a write that fails ---------------------------------------------------
 
 
@@ -340,6 +495,42 @@ async def test_shortened_days_and_a_home_without_insights_have_no_book(
     assert BOOK_KEY not in hass_storage
 
 
+@pytest.mark.parametrize("restarted", [True, False], ids=["with a restart", "without"])
+async def test_a_clock_that_was_ahead_leaves_no_day_that_was_not_over(
+    hass: HomeAssistant,
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    restarted: bool,
+) -> None:
+    await started(home, freezer, "2026-12-01 23:00")
+    await until(home, freezer, "2026-12-02 12:00")
+    freezer.move_to(at("2026-12-07 10:00"))
+    home.set(CONTACT, "off")  # any report brings the controller to the new moment
+    await home.settle()
+    await home.advance(freezer, MIN)
+    assert len(days(hass_storage)) == 6, "written while the clock said 7 December"
+    if restarted:
+        await stop(hass)
+        await start_again(hass, freezer, "2026-12-02 12:30")
+    else:
+        freezer.move_to(at("2026-12-02 12:30"))
+        home.set(CONTACT, "on")
+        await home.settle()
+    await home.advance(freezer, MIN)
+    assert list(days(hass_storage)) == ["2026-12-01"], "the day of the jump is taken out too"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stored_state_unreadable")
+    assert issue is not None, "the file as it was is kept, and said"
+    assert "days that are not over" in str(issue.translation_placeholders)
+    await until(home, freezer, "2026-12-04 00:05")
+    written = days(hass_storage)
+    if restarted:
+        assert written["2026-12-02"]["run"] == 11.5 * 3600
+        assert written["2026-12-03"]["run"] == 24 * 3600
+    else:
+        assert list(written) == ["2026-12-01"], "not known, rather than the days of the jump"
+
+
 # --- an unreadable book -----------------------------------------------------------------------
 
 
@@ -391,9 +582,11 @@ async def keep(home: FakeHome, freezer: FrozenDateTimeFactory, moment: str, humi
         await home.advance(freezer, min(10 * MIN, at(moment) - home.now()))
 
 
-async def mould_home(home: FakeHome, freezer: FrozenDateTimeFactory, start: str) -> None:
+async def mould_home(
+    home: FakeHome, freezer: FrozenDateTimeFactory, start: str, humidity: str = "45"
+) -> None:
     freezer.move_to(at(start))
-    humid(home, "45")
+    humid(home, humidity)
     await home.thermostat(BED, target=21.0, current=19.0)
     cfg = config(
         room("bed", BED, temperature_sensor=TEMPERATURE, humidity_sensor=HUMIDITY),

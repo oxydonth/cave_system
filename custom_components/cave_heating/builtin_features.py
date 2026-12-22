@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .airing import Airing, AiringConfig, Candidate, Inputs, outdoor_dew_point
 from .book import ALARM, CONTACT_OPEN, MOULD_HIGH, OPENINGS, Book
+from .book import MEASURES as BOOK_MEASURES
 from .const import AIRING_REMINDER, DOMAIN, HOLIDAY, MOULD, WINDOW_REMINDER
 from .features import Feature, OptionalFeature
 from .holiday import BUTTONS as HOLIDAY_BUTTONS
@@ -38,9 +39,9 @@ from .insights import (
 from .language import current
 from .logic import HomeMode, contact_of
 from .mould import Level, MouldConfig, MouldGuard
-from .open_windows import CONTACT, GUESS, WindowSource, decided
+from .open_windows import CONTACT, DETECTION, GUESS, WindowSource, decided
 from .open_windows import sources as window_sources
-from .stored import read_part
+from .stored import read_part, report
 from .summer import DayClock
 from .window_guess import WindowGuess, guessed
 from .window_reminder import Conditions, WindowReminder, WindowReminderConfig
@@ -587,7 +588,6 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
         self, instance: Insights, block: InsightsConfig, config: HeatingConfig, now: datetime
     ) -> None:
         instance.configure(self._keys(config))
-        instance.openings.keep({source.id for source in window_sources(config)})
 
     def drop(self, instance: Insights | None, now: datetime) -> None:
         """Nothing is counted and what was stored is forgotten."""
@@ -595,6 +595,22 @@ class InsightsFeature(OptionalFeature[Insights, InsightsConfig]):
         self.checkpoint = None
 
     def settled(self, config: HeatingConfig, now: datetime) -> None:
+        """Also after a restore: a source taken out of the file is forgotten."""
+        if self.instance is not None:
+            self.instance.openings.keep(
+                {
+                    room.id: [
+                        source
+                        for source, has in (
+                            (CONTACT, room.contacts),
+                            (GUESS, room.guess),
+                            (DETECTION, room.detection),
+                        )
+                        if has
+                    ]
+                    for room in window_sources(config)
+                }
+            )
         self.take(now)
 
     def take(self, now: datetime) -> None:
@@ -718,13 +734,21 @@ class BookFeature(Feature[Book]):
 
     def after_rooms(self, now: datetime, away: bool) -> None:
         insights = self.counting.instance
+        if insights is None or not self.host.started:
+            return
         # While the insights fail, nothing is added: the failure is theirs.
-        if insights is None or not self.host.started or self.counting.retry is not None:
+        if self.counting.retry is not None:
+            insights.unknown(BOOK_MEASURES)
             return
         self._observe_mould(insights, now)
         self._observe_windows(insights, now)
         if insights.clock.calendar:  # Y5: a shortened day is no day of the book
-            self._write(insights)
+            self._write(insights, now)
+
+    def step_failed(self, now: datetime) -> None:
+        """What the book's figures hold is not known from now on."""
+        if (insights := self.counting.instance) is not None:
+            insights.unknown(BOOK_MEASURES)
 
     def _observe_mould(self, insights: Insights, now: datetime) -> None:
         """The time high, and whether M7's condition holds now (Y1)."""
@@ -770,12 +794,27 @@ class BookFeature(Feature[Book]):
             return None
         return reading
 
-    def _write(self, insights: Insights) -> None:
+    def _write(self, insights: Insights, now: datetime) -> None:
         """Y3: the completed days the insights keep and the book lacks, written when there is one:
-        once a day, and at a start after a write that failed."""
+        once a day, and at a start after a write that failed. A day that is not over is in
+        neither: a clock that was ahead wrote it, and the file is kept as it was before it is
+        taken out, in case it is the clock that is wrong now."""
         book, config = self.instance, self.host.config
+        if book is None:
+            return
+        start = insights.clock.start_of(now)
+        insights.forget_from(start)
+        copy = None
+        if dropped := book.drop_from(insights.clock.label(start)):
+            copy = report(
+                self.host.hass,
+                DOMAIN,
+                f"{BOOK_KEY}: days that are not over",
+                "dated today or later",
+                key=BOOK_KEY,
+            )
         running = insights.days(key_of(HOME, OFF))
-        if book is None or all(day.label in book.days for day in running):
+        if not dropped and all(day.label in book.days for day in running):
             return
         rooms: dict[str, dict[str, Any]] = {}
         for key in insights.tracks:
@@ -785,9 +824,13 @@ class BookFeature(Feature[Book]):
         names = {room.id: room.name for room in config.watched_rooms}
         names.update({room.id: room.name for room in window_sources(config)})
         names.update({room.id: room.name for room in config.rooms})
-        if book.add(running, rooms, names, heat=HEAT_CALL):
+        if book.add(running, rooms, names, heat=HEAT_CALL) or dropped:
             data = book.to_dict()
-            self.store_of_days.async_delay_save(lambda: data, 0)
+            save = partial(self.store_of_days.async_delay_save, lambda: data, 0)
+            if copy is None:
+                save()
+            else:
+                copy.add_done_callback(lambda _job: save())
 
 
 def _nothing() -> Mapping[str, Any]:

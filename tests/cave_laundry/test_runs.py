@@ -73,6 +73,39 @@ async def test_a_run_that_ended_is_recorded_once_also_across_restarts(
     assert lines(hass_storage) == [run]
 
 
+async def test_a_run_whose_moments_were_ahead_of_the_clock_is_not_listed_twice(
+    hass: HomeAssistant, home: Home, hass_storage: dict[str, Any]
+) -> None:
+    ahead = dt_util.parse_datetime("2026-03-09 09:00:00+00:00")
+    assert ahead is not None
+    moment = ahead.timestamp()
+    machine = {
+        "phase": "done",
+        "started": moment - 3600,
+        "finished": moment,
+        "ended": moment,
+        "energy": 0.9,
+    }
+    line = f"washing_machine,{int(moment)},60,0.900,"
+    for key, data in (
+        (STORAGE_KEY, {"machines": {"washing_machine": machine}}),
+        (RUNS_KEY, {"since": "2026-03-01", "runs": [line]}),
+    ):
+        hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": data}
+    await home.start()  # a week before those moments
+    assert hass_storage[RUNS_KEY]["data"]["runs"] == [line]
+
+
+async def test_a_list_whose_runs_cannot_be_read_begins_today(
+    hass: HomeAssistant, home: Home, hass_storage: dict[str, Any]
+) -> None:
+    data = {"since": "2026-01-01", "runs": "garbled"}
+    hass_storage[RUNS_KEY] = {"version": 1, "minor_version": 1, "key": RUNS_KEY, "data": data}
+    await home.start()
+    await home.run_to_done()
+    assert hass_storage[RUNS_KEY]["data"]["since"] == "2026-03-02"
+
+
 async def test_a_run_shorter_than_min_run_is_none(
     hass: HomeAssistant, home: Home, hass_storage: dict[str, Any]
 ) -> None:

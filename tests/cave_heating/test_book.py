@@ -102,6 +102,43 @@ def test_an_opening_the_silent_contact_saw_is_not_counted_again_by_the_detection
     assert windows.at(30, bath=("detection", True)) == []
 
 
+def detection(is_open: bool) -> tuple[str, bool]:
+    return ("detection", is_open)
+
+
+@pytest.mark.parametrize("held_by", [OPEN, ("guess", True)], ids=["contact", "guess"])
+def test_while_a_source_that_said_open_is_silent_a_lower_ones_own_changes_count(
+    held_by: tuple[str, bool],
+) -> None:
+    windows = Windows()
+    windows.at(0, bath=(held_by[0], False))
+    windows.at(10, bath=held_by)
+    windows.at(20, bath=detection(False))
+    for minute in (30, 50, 70):
+        assert windows.at(minute, bath=detection(True)) == [("bath", "detection")]
+        windows.at(minute + 10, bath=detection(False))
+    assert windows.at(100, bath=held_by) == [], "the silent source's window is still the same"
+
+
+def test_a_detection_that_stays_open_is_not_counted_at_each_drop_out_of_the_contact() -> None:
+    windows = Windows()
+    windows.at(0, bath=detection(False))
+    windows.at(10, bath=detection(True))
+    for minute in (20, 40, 60):
+        windows.at(minute, bath=CLOSED)
+        assert windows.at(minute + 10, bath=detection(True)) == []
+    assert windows.count == [("bath", "detection")]
+
+
+def test_a_source_a_room_no_longer_has_is_forgotten() -> None:
+    windows = Windows()
+    windows.at(0, bath=detection(False), hall=CLOSED)
+    windows.at(10, bath=detection(True), hall=OPEN)
+    windows.rules.keep({"bath": ["contact"]})
+    assert list(windows.rules.rooms) == ["bath"]
+    assert windows.rules.rooms["bath"].open == {}
+
+
 def guess(is_open: bool) -> tuple[str, bool]:
     return ("guess", is_open)
 
@@ -175,6 +212,14 @@ def test_the_tallies_of_a_day_are_kept_with_it_and_begin_anew() -> None:
     again.configure([key])
     again.restore(restored.to_dict())
     assert again.days(key)[0].tally == {"contact": 2, ALARM: 1}
+
+
+def test_the_days_that_are_not_over_are_taken_out_and_no_other() -> None:
+    book = Book()
+    for label in ("2026-03-01", "2026-03-02", "2026-03-03"):
+        book.add([figure(label, 0, 100)], {}, {}, heat=HEAT_CALL)
+    assert book.drop_from("2026-03-02") == ["2026-03-02", "2026-03-03"]
+    assert list(book.days) == ["2026-03-01"]
 
 
 # --- the book ---------------------------------------------------------------------------------

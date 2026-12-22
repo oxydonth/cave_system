@@ -20,7 +20,7 @@ tally per day of what is no duration, and remember which windows are open.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
@@ -324,6 +324,18 @@ class Insights:
             if (track := self.tracks.get(key)) is not None:
                 track.value = value
         return completed
+
+    def unknown(self, measures: Collection[str]) -> None:
+        """What the figures of these measures hold is not known from the last count on."""
+        for key, track in self.tracks.items():
+            if key.rpartition(".")[2] in measures:
+                track.value = None
+
+    def forget_from(self, start: datetime) -> None:
+        """Forget the completed days that begin at ``start``, today's, or later: they are not
+        over, so a clock that was ahead completed them."""
+        for track in self.tracks.values():
+            track.days = [day for day in track.days if day.start < start]
 
     def count_up(self, key: str, name: str) -> None:
         """One more of ``name`` in the running day of a figure (an opening)."""

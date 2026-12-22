@@ -113,19 +113,20 @@ def _restored_runs(hass: HomeAssistant, stored: object) -> tuple[Runs, bool]:
     today = dt_util.now().date().isoformat()
     if stored is None:
         return Runs(today), True
-    since = read_part(
-        hass, DOMAIN, RUNS_KEY, "the day it began", partial(Runs.read_since, stored), lambda: today
-    )
-    runs = Runs(since)
 
-    def lines() -> list[object]:
+    def lines() -> list[object] | None:
         found = stored["runs"] if isinstance(stored, Mapping) else None
         if not isinstance(found, list):
             raise ValueError("the runs are not a list")
         return found
 
-    kept: list[object] = read_part(hass, DOMAIN, RUNS_KEY, "the runs", lines, list)
-    for line in kept:
+    kept = read_part(hass, DOMAIN, RUNS_KEY, "the runs", lines, lambda: None)
+    since = read_part(
+        hass, DOMAIN, RUNS_KEY, "the day it began", partial(Runs.read_since, stored), lambda: today
+    )
+    # Without the runs before, the list does not reach back to the day it began.
+    runs = Runs(today if kept is None else since)
+    for line in kept or ():
         read_part(hass, DOMAIN, RUNS_KEY, "a run", partial(runs.keep, line), lambda: None)
     return runs, False
 
@@ -367,6 +368,10 @@ class LaundryRuntime:
         for machine_id, logic in self.machines.items():
             run = logic.stored()
             if run.phase is Phase.RUNNING or run.started is None or run.finished is None:
+                continue
+            # A start and end that are one moment were both ahead of the clock at this start
+            # (``StoredMachine.from_dict``): the run is in the list under its own end.
+            if run.finished <= run.started:
                 continue
             minutes = round(max(run.finished - run.started, 0.0) / 60)
             record = Run(machine_id, int(run.finished), minutes, run.energy, run.euros)

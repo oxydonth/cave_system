@@ -30,6 +30,8 @@ SOURCES: Final = (CONTACT, GUESS, DETECTION)
 ALARM: Final = "alarm"
 # Y2: an opening that begins this soon after the last closing continues it.
 CONTINUES: Final = timedelta(minutes=5)
+# The measures whose values the book's feature sets.
+MEASURES: Final = (OPENINGS, CONTACT_OPEN, MOULD_HIGH)
 
 
 # --- Y2: what an opening is ---------------------------------------------------------------------
@@ -46,17 +48,24 @@ class _Room:
 
 
 class Openings:
-    """Every room's openings. A source that is silent changes nothing, so a window still open
-    after its source was silent, or after Home Assistant stopped, is the same opening."""
+    """Every room's openings. A source that is silent keeps what it said last, so a window still
+    open after its source was silent, or after Home Assistant stopped, is the same opening. Only a
+    lower source's own change from closed to open counts meanwhile."""
 
     def __init__(self) -> None:
         """Nothing remembered: a window already open when first seen is no change to open."""
         self.rooms: dict[str, _Room] = {}
 
-    def keep(self, rooms: Collection[str]) -> None:
-        """Forget the rooms that no longer have a source."""
-        for room_id in [room_id for room_id in self.rooms if room_id not in rooms]:
-            del self.rooms[room_id]
+    def keep(self, rooms: Mapping[str, Collection[str]]) -> None:
+        """Forget the rooms that have no source any more, and of each room the sources that it
+        no longer has."""
+        for room_id in list(self.rooms):
+            if room_id not in rooms:
+                del self.rooms[room_id]
+                continue
+            seen = self.rooms[room_id].open
+            for source in [source for source in seen if source not in rooms[room_id]]:
+                del seen[source]
 
     def observe(
         self,
@@ -79,13 +88,16 @@ class Openings:
                 continue
             source, is_open = reading
             room = self.rooms.setdefault(room_id, _Room())
-            going_on = any(room.open.values())
+            # This source and those it overrides; a higher one is silent, or it would decide.
+            below = SOURCES[SOURCES.index(source) :]
+            going_on = any(room.open.get(other) for other in below)
             previous = room.open.get(source)
             if not is_open:
-                for lower in SOURCES[SOURCES.index(source) :]:
-                    if lower == source or lower in room.open:
-                        room.open[lower] = False
-                if going_on and not any(room.open.values()):
+                # What a lower source saw is over, and what it says now has not been heard.
+                for lower in below[1:]:
+                    room.open.pop(lower, None)
+                room.open[source] = False
+                if going_on:
                     room.closed_at = now
                 continue
             room.open[source] = True
@@ -225,6 +237,14 @@ class Book:
         """An empty book."""
         self.names: dict[str, str] = {}
         self.days: dict[str, dict[str, Any]] = {}
+
+    def drop_from(self, today: str) -> list[str]:
+        """Take out the days that are not over, today and later: only a clock that was ahead can
+        have written them, and the real days have yet to be counted. Their labels."""
+        dropped = [label for label in self.days if label >= today]
+        for label in dropped:
+            del self.days[label]
+        return dropped
 
     def add(
         self,
