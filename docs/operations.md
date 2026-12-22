@@ -1509,6 +1509,20 @@ rollback or a restore changes nothing in it.
   `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
 - **A home without parcels:** nothing of them is validated, written, generated or reloaded.
 
+## The bin days during updates, backups and restores
+
+Only in a home with `cave/bins.yaml` ([bins.md](bins.md)).
+
+- **What the backup contains.** `cave/bins.yaml`, its applied copy, `cave/.applied/bins-dates.json`,
+  `.storage/cave_bins` (what was sent) and, while you keep it there, `cave/bins.ics`, which holds
+  your address.
+- **The calendar is read by `./cave apply` only.** An update and a restore leave the dates as they
+  are; after a restore they are the archive's.
+- **A refused update** for the bins' configuration says `it does not accept the applied bins.yaml`:
+  fix the named field in `/var/lib/cave/homeassistant/cave/bins.yaml`, run
+  `sudo -u cave ./cave apply`, then `sudo ./cave update --force`.
+- **A home without bin days:** nothing of them is validated, written, generated or reloaded.
+
 ## The garage door during updates, backups and restores
 
 Only in a home with a garage door ([garage-door.md](garage-door.md)).

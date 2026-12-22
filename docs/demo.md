@@ -183,6 +183,10 @@ back: at Home Assistant's next try the lamp is back, on, while nobody is home, a
 switches it off, as it would a lamp that a power cut and "restore last" turned on again
 ([lamps.md](lamps.md#5-what-rule-b3-does-and-what-it-does-not)).
 
+**The bin days.** The demo home has four invented bins (`sim/demo/bins.yaml`), and `./cave demo`
+writes their calendar with dates counted from today, so that there is always a collection tomorrow
+([bins.md](bins.md)).
+
 **The laundry.** The demo home has a washing machine and a dryer, each on a simulated FRITZ! plug
 of the fake FRITZ!Box (concept section 17): **Waschmaschine** (a FRITZ!Smart Energy 200,
 `sensor.waschmaschine_power`, `switch.waschmaschine`) and **Trockner** (a 201). The demo's box
