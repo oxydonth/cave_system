@@ -36,6 +36,12 @@ class Notification:
         return self.via is not None
 
 
+def _written(text: Text, language: str) -> str:
+    """``text`` in ``language``; a plain string, which mypy refuses here, is sent as it is rather
+    than not at all."""
+    return text.render(language) if isinstance(text, Text) else text
+
+
 def notify(ctx: Context, title: Text, message: Text) -> Notification:
     """Tell the owner. Never raises: a Home Assistant that is down must not break the caller.
 
@@ -50,7 +56,7 @@ def notify(ctx: Context, title: Text, message: Text) -> Notification:
         script = client.has_service(SCRIPT_DOMAIN, SCRIPT_SERVICE)
         # Asked only once Home Assistant has answered: one that is down is not waited for twice.
         language = message_language(ctx)
-        data = {"title": title.render(language), "message": message.render(language)}
+        data = {"title": _written(title, language), "message": _written(message, language)}
         if script:
             client.call_service(SCRIPT_DOMAIN, SCRIPT_SERVICE, data)
             return Notification("script")

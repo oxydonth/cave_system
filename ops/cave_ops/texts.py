@@ -1,7 +1,8 @@
 """Every message ``cave`` sends through Home Assistant, in each language (work package 73).
 
-``TEXTS`` maps a message's key to one template per language, with named placeholders; it is the
-table that the page of all messages is made from. ``render`` writes one key in one language.
+``TEXTS`` maps a message's key to one template per language (``en``, ``de``), with named
+placeholders, as the integrations' tables do; it is the table that the page of all messages is
+made from. ``render`` writes one key in one language.
 ``msg``, ``join`` and ``when`` make a ``Text``: a string that reads as the English message
 everywhere (the terminal, the journal, the record of the last update and check, ``cave status``)
 and can still be written in the other language when it is sent (``notify``). A value may itself be
@@ -22,8 +23,8 @@ import datetime
 from collections.abc import Callable, Iterable, Mapping
 from string import Formatter
 
-ENGLISH = "English"
-GERMAN = "Deutsch"
+ENGLISH = "en"
+GERMAN = "de"
 
 TEXTS: dict[str, dict[str, str]] = {}
 

@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from .context import Context
 
 ENTITY = "input_select.cave_message_language"
+GERMAN_OPTION = "Deutsch"
+"""The setting's option for German; its other option is ``English``."""
 TIMEOUT = 3.0
 """Seconds Home Assistant has to answer, after it has just answered for the same message."""
 
@@ -24,7 +26,7 @@ def message_language(ctx: Context) -> str:
     try:
         client = ctx.ha(timeout=TIMEOUT)
         state = client.get_state(ENTITY) if client is not None else None
-        if state is not None and state.get("state") == GERMAN:
+        if state is not None and state.get("state") == GERMAN_OPTION:
             return GERMAN
     except Exception:  # whatever goes wrong, the message is sent, in English
         return ENGLISH
