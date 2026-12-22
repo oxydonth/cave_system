@@ -114,7 +114,9 @@ async def test_three_messages_sent_again_hide_no_real_one(home: Home, reload: bo
     if reload:
         home.server.folder += [dhl(9, None), *again]
         home.set_count()
-        await home.reload()
+        (entry,) = home.hass.config_entries.async_entries("cave_parcels")
+        assert await home.hass.config_entries.async_reload(entry.entry_id)
+        await home.settle()
     else:
         await home.arrive(dhl(9, None), *again)
     assert home.state == "5"
