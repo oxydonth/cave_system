@@ -169,6 +169,7 @@ flowchart LR
 | 76 | Good night and everything off | 64, 70, 73 | Sonnet 5.6, medium | Opus 5.6, medium | Two generated automations beside the lamps' and one new entity of a contract section; the hint about open windows must not claim more than the system knows. Planned |
 | 77 | What the machines cost | 29, 55, 73 | Sonnet 5.6, medium | Opus 5.6, medium | The cooling's counter code used for a second kind of device: a reset, a gap or a price's change must not make money out of nothing, and the laundry must work as before without the costs. Planned |
 | 78 | Less history, and backups that always fit | 73, 75 | Sonnet 5.6, medium | Opus 5.6, medium | A writing rule for three entities of a contract section that must not make the control or a message less exact, what the recorder leaves out in every home, and code that deletes backups: a full place must never cost the only good one. Planned |
+| 79 | The dashboard in the household's language | 73, 74, 78, 80, 81 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard changing by a letter, and then a second language, a change that must never leave half a dashboard, and guards that find a forgotten word. In three steps. Planned |
 | 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
 | 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
 
@@ -3002,7 +3003,7 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 
 **State:** planned on 22 December 2026, revised the same day after its review and the owner's wish for consolidated data; not started.
 
-**Waits for:** the second step of work package 73 (branch `wp/73-cave-messages`: the messages of `cave backup` are keys there) and work package 75 (merged; its retention is used here). Beside work packages 79 to 81 it can be built at once; see "Shared with 79 to 81" under Paths.
+**Waits for:** the second step of work package 73 (branch `wp/73-cave-messages`: the messages of `cave backup` are keys there) and work package 75 (merged; its retention is used here). Beside work packages 80 and 81 it can be built at once, and 79 comes after it; see "Shared with 79 to 81" under Paths.
 
 **Goal.** Home Assistant's database records what somebody reads later and not every flicker of a sensor: 30 days exactly, up to 90 days what changes rarely, and the hourly figures for good. And the archives are rolling: old ones go by a rule, and a place never runs full because of them.
 
@@ -3297,3 +3298,87 @@ Any other key is refused, named by its field. The key is refused without `presen
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which a lamp can go on in an empty home or stay on.
 
 **Open question for the owner:** should a lamp go off at the moment somebody comes home, also in the dark? Recommended: yes, as asked for; a lamp that should greet whoever comes home gets `dusk` as well, and then stays on or goes on (B19).
+
+### WP79 — The dashboard in the household's language
+
+**State:** planned on 22 December 2026; not started.
+
+**Waits for:** work packages 73 (both steps), 74 and 80, and for every other package that changes the dashboard's generator and is already being built (72, 77, 78, 81): the first step moves every text of that file, and a branch beside it would have to be merged by hand line by line. So it is the **last of the four**. From its first step on, a package that adds a card adds its texts to the table, in both languages; the guard (N8) sees to it.
+
+**Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German, wholly and at the same moment.
+
+**Background.** Today the language of the dashboards comes from four places at once:
+
+- `tools/render_dashboard.py` (about 4,100 lines) writes about 60 fixed texts (view titles, headings, tiles, questions before a press) and about 80 text cards, 58 of them templates, in English.
+- A few newer cards already follow `input_select.cave_message_language`: templates with both languages inside, and pairs of tiles of which `visibility` shows one (work packages 74 and 76).
+- The wall card and the plan card (JavaScript) follow the profile of the user who looks.
+- Sentences that the integrations put into attributes and a card prints as they are (the notes, reservations and reasons of the costs and the cooling's costs, the garage door's last refusal) are English, but for those work package 73 made for messages.
+
+A view's title, a heading and a tile's name are fixed in a dashboard's file: they take no template, and the condition `visibility` exists for cards, not for a view's title. So a dashboard cannot be bilingual as a whole; its file has to be in one language.
+
+**The one rule**
+
+- **N1 Who decides what.**
+
+| What one reads | Its language |
+|---|---|
+| Every text the system writes into the two dashboards, in the wall and the plan card, and in an attribute that a card prints | The setting `input_select.cave_message_language`, the same for everybody who looks |
+| The name of an entity on a tile that has no name of its own | Home Assistant's own language, from the integration's translation, at the time the entity was made, or the name the owner gave it |
+| A state, a date or a number that Home Assistant's own cards, graphs and dialogs draw, and the plain words of Home Assistant itself | The profile of the user who looks |
+| Names from the home's files: rooms, lamps, machines, cameras, floors | As the file has them, never translated |
+
+  With all three on German a user sees German throughout. The guide says so in one table and names the three places to set.
+- **N2 One setting, not a second.** It is the messages' setting: a message's button opens the dashboard, and both use the same words. Its name in the package becomes "Language of messages and dashboard"; its entity ID, its options and its meaning for messages stay. Missing, unknown or unavailable means English at the first time and the language last used after that (N4).
+
+**Decided: the generator writes one language, and a change makes the file anew.** Weighed against templates in every card: titles, headings and tiles cannot be templated (above), so each would exist twice behind a condition, which doubles the file and every golden file, sends both languages to every phone, and still leaves the view titles. A second dashboard at an address of its own would break the messages' links, which name one address. The price of the choice is that a change is not seen at once; the language is changed about once in a home's life.
+
+- **N3 The generator** gets `--language en|de` and takes every text from one table, `dashboard_texts.py` beside it: per key one text per language with named placeholders, of the shape of work package 73's tables. A template card is a template in one language only: the generator puts the words in before Home Assistant sees it. The cards with both languages inside and the pairs of tiles become single ones again.
+- **N4 The change.** The dashboard's record (`CAVE_DATA/.cave/dashboard.json`) keeps the language it was made in, and a dashboard in another language than the setting's is **owed**, as one made by another release is (section 4.5).
+  - `./cave apply` asks Home Assistant for the setting and makes the dashboard in it. So does the nightly run of the update at 03:30, also when there is nothing to install and with `CAVE_AUTO_UPDATE=0`. So a change is seen after `./cave apply` at once, and otherwise the next morning.
+  - It is asked once per run, with a short time limit. Home Assistant that is down or gives no answer changes nothing: the language of the record is used, English without one. A restore or an update never turns a German dashboard English because Home Assistant was not up yet.
+  - Home Assistant reads the file again when it is newer; an open page shows it when it is loaded again, the wall tablet's as well.
+  - Until then the dashboard is wholly in the old language, never half: the cards follow the file (N5). "More" shows one line while the setting and the file differ, in the new language: "The dashboard changes to English tonight, or with `./cave apply`." / "Das Dashboard wechselt heute Nacht auf Deutsch, oder mit `./cave apply`."
+- **N5 The wall card and the plan card** get their language from their card's configuration, which the generator writes (`language: de`). Without the key they follow the user's profile as before, so a card made by the release before still works beside the new script.
+- **N6 Numbers and dates in the system's own text cards** are written by the language: "20.5 °C" and "20,5 °C", "2030-01-07" and "07.01.2030", "Mon" and "Mo", "3 h 20 min" and "3 Std. 20 Min.", by a few macros that the generator puts in front of a template that needs them, in one place. A price keeps two decimals. A number inside a form or an entity's row is Home Assistant's (N1).
+- **N7 Sentences in attributes** that a card prints come from the integration's `texts.py` in the setting's language, as the problem sensors' `messages` do since work package 73, and are written anew when the setting changes. Fixed words that mean a state (`billed`, `read`, `estimated`, `scatter`, `late`) stay as they are, since tests, templates and other attributes read them, and the card has a word for each in the table. Nothing may decide by a translated sentence: the builder looks for code, templates and tests that compare one and gives them a key.
+- **N8 No English is left over.** Three guards, like work package 73's:
+  - every key has both languages with the same placeholders, and every key is used;
+  - **a made-up third language** in the tests puts a mark around every text of the table. A dashboard made in it, with every feature on, is gone through, and its templates are rendered in a real Home Assistant with every branch's states: every visible word is marked, or is a name from the home's files, an entity's name or state, a number or a unit. A text written past the table fails, also one a later package adds;
+  - the same for the two JavaScript cards and for the attributes of N7, whose English originals may appear nowhere in a German page.
+- **N9 What stays English:** the terminal, the journal, `cave status`, Home Assistant's log, the alerts to `CAVE_ALERT_URL`, the release notes, the documents, entity IDs and addresses (`/cave-heating/more`), the generated automations' names, and the names of the package's helpers outside the dashboards. Repair notices, services and entity names have both languages already and follow Home Assistant's. The two dashboards' titles in `homeassistant/configuration.yaml` cannot follow a setting and stay: "Heizung" in the sidebar, "Wall" nowhere to be seen.
+
+**In three steps,** each a pull request of its own, in this order; the dashboard is right after each:
+
+1. **The table, English only.** Every text moves into the table and the generator takes `--language`, for which `cave` passes `en`. Nothing changes: **the golden files stay byte for byte**, which is what makes a move of this size reviewable. The first and second guard begin here, the cards with both languages still marked as an exception. This step holds up every other branch of the generator, so it is short and merged fast.
+2. **German, and the change.** The German column, N4 to N6, the guards without exceptions, and the golden files of two homes in German (`every_feature` and `demo_home`); all others stay English only, since the structure does not depend on the language (a test compares the two files with their texts taken out). It touches `ops/` and brings the server rehearsal.
+3. **The attributes** (N7) in the costs, the cooling and the garage door, and what a search finds in the others. Until then the guide says that some notes of the costs are English.
+
+**The owner reads the German** before step 2 and before step 3 is merged, as with work package 73: the page with every message in both languages gets a part with the dashboard's texts, made from the table.
+
+**Deliverables:** the above, and the documents: concept sections 4.5 (the record, the setting's second meaning, the card's key), 5.2 where an attribute's text is named, 6 (the paragraph "Language") and the contract sections 13.5, 14.5 and 15.9 where they quote a sentence; `docs/dashboard-and-notifications.md` with the table of N1 and how to change the language; `docs/operations.md` (when a dashboard is owed); `ops/README.md`.
+
+**Not part of it:** a third language, a language per user or per tablet, translating names, the wording of the messages (work package 73), and any change of what the dashboard shows or where.
+
+**Acceptance**
+
+- Step 1: no golden file changes. A text taken out of the table, put directly into a card, or into a template's rarely used branch, fails a test.
+- Step 2, with a real Home Assistant: a home changed to `Deutsch` shows English until the next run of `cave update --auto` that installs nothing, and German after it, both dashboards and all cards; with `./cave apply` at once; back to English the same way, to the letter the file of before.
+- Home Assistant down, without a token, with the setting missing or `unknown`: a German dashboard stays German at an apply, an update, a restore and a rollback, and an English one English. The record of the release before, without a language, reads as English and is owed only if the setting says otherwise. The release before reads the new record and makes its English dashboard.
+- A second run makes nothing new. A regeneration that fails leaves the old file and is told once, as today.
+- Every template renders in both languages for the same states with the same numbers of lines and the same values, only written differently; a room, lamp or machine whose name has braces, quotes, percent signs or umlauts, or is itself an English word ("Office", "Home"), appears as the file has it.
+- The wall card and the plan card in both languages by the key, and by the profile without it. The longest German words fit a phone 360 pixels wide and the wall tablet: pictures of the start view, "More", a room and the wall in both languages are in the pull request, taken from an invented home.
+- Step 3: a change of the setting writes each attribute anew once, without a message, a new reading or a changed number; every sentence that a costs, cooling or garage card can show is German with `Deutsch`; the long-term statistics and the stored files are untouched.
+- `make check` and the pipeline are green, with step 2 the server rehearsal.
+
+**The owner's checklist:** all three languages on German (the table of N1), `./cave apply`, then each tab, one room and the tablet: nothing English but the names he gave himself.
+
+**Paths:**
+- **Own:** `dashboard_texts.py` in `tools/`, the guards' tests, the German golden files.
+- **Shared:** `tools/render_dashboard.py` with all golden files and template tests, the wall card and the plan card with their version in `homeassistant/configuration.yaml`, `ops/cave_ops/dashboard.py`, `_update_dashboard.py`, `apply`, the notifications package (the setting's name), `texts.py` and the modules that make a sentence in `cave_costs`, `cave_cooling` and `cave_garage` (step 3), their tests, `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `ops/README.md` and this file.
+- **Shared with 78, 80 and 81:** `tools/render_dashboard.py` with the golden files (78 the tile "Last 90 days", 80 the holiday lamps' lines, 81 its card), `homeassistant/configuration.yaml` (78, 81), `docs/concept.md`, `docs/dashboard-and-notifications.md` and this file. All three are merged before step 1.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who reads the German as well.
+
+**Order of the four:** 78, 80 and 81 can be built side by side, each as soon as what it waits for is merged; the order of their merges does not matter, and whichever is later makes its golden files anew. 79 comes after them.
+
+**Open questions for the owner:** none; he reads the German texts before steps 2 and 3 are merged.
