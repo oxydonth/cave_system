@@ -885,8 +885,8 @@ def tree(path: Path) -> dict[str, bytes]:
 def state_tree() -> Callable[[Path], dict[str, bytes]]:
     """``state_tree(data)``: the state entries' files, without the commands' own records: the
     lock, ``.cave/ops``, the record of a stack stopped on purpose, the watch's memory, the record
-    of the heating dashboard and the files Home Assistant and the update exchange
-    (``.cave/update``)."""
+    of the heating dashboard, the record of the backups and the files Home Assistant and the
+    update exchange (``.cave/update``)."""
 
     def read(data: Path) -> dict[str, bytes]:
         records = (
@@ -895,6 +895,7 @@ def state_tree() -> Callable[[Path], dict[str, bytes]]:
             ".cave/stopped.json",
             ".cave/watch.json",
             ".cave/dashboard.json",
+            ".cave/backup.json",
             ".cave/update/",
         )
         return {

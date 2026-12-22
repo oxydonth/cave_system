@@ -66,6 +66,11 @@ Find the start of the message in the left column.
 | `… The way back is tried again at the next start of the server …` | The way back could not finish (the snapshot is not back, or nothing runs). The update stays recorded as in flight. | As the message says; no backups until it is finished. | It repeats by itself at the next boot, after the next nightly run, or now with `sudo ./cave update --recover` once the cause (often Docker, or a full disk) is fixed. |
 | `An update from … was interrupted` / `it was interrupted (killed or a power cut)` | The server lost power or the update was killed during an update. The next run (at boot) finished it. | As the rest of the message says. | See [Interrupted updates](#interrupted-updates). |
 | `Not updated: … is running` / `No backup was made: … is running` | Update, backup and restore never run at the same time; one was still busy. | Unchanged. | Nothing; the next night runs again. |
+| `The backup failed: there is not enough room in the backup directory …` / `… the disk of the backup directory … filled up …` | No new archive. What was needed and what is free is named. Nothing is deleted when deleting everything that may go would not be enough. The alert is `no room for the backup`. | The older archives are there; no fresh backup. | Free space on that disk (`sudo du -sh /var/backups/cave /var/lib/cave`), or set `CAVE_BACKUP_DIR` to a larger one, then `sudo ./cave backup`. |
+| `Backup … written …; to make room … archive(s) were deleted, among them some that would have been kept: … left there` | The disk is too small for all the archives the rules keep. | Backup fine, with less history. | Free space, use a larger disk, or lower `CAVE_BACKUP_KEEP`, `_WEEKS` or `_MONTHS`. |
+| `…; WARNING: room is short in … and none of its newest archives can be read whole, so nothing was deleted there` | Room was needed, and the three newest archives there are damaged. The alert is `no whole backup …`. | Nothing was deleted. | Check the disk (`sudo tar -tzf <archive>`, `journalctl -k`); delete the damaged archives by hand. |
+| `…There is not enough room at the second place …` | The copy was not made; nothing was deleted if deleting would not have been enough. The alert is `no room for the backup copy`. | The archive in `CAVE_BACKUP_DIR` is fine. | Free space at the second place. |
+| `…; WARNING: … is on the server's own disk …` | `CAVE_BACKUP_COPY_TO` is on the same disk as the server's: most likely a drive that is not mounted. | The copy protects against nothing there. | Mount the drive ([Backups](#backups), "The second place"). |
 | `The backup failed: …` | No archive was written; the older ones are kept. Also for a value in `.env` that cannot be used (`The backup failed: CAVE_BACKUP_KEEP=… in .env must be a whole number of at least 1`). | Fine, but without a fresh backup. | Read the reason (often a full disk, or the value in `.env`). Run `sudo ./cave backup` once fixed. |
 | `Backup … written …; … symbolic link(s) pointing outside their directory were left out` | The state contained links that are absolute or contain `..`. A restore refuses such links, so the backup leaves them out to stay restorable; the manifest lists them. | Backup fine. | None of the services makes such links; look at the named ones. |
 | `Backup … written …; WARNING: … could not be read as a SQLite database` | The backup was made, but one database file is damaged (Home Assistant renames a damaged database to `home-assistant_v2.db.corrupt.<time>`). It is archived as it is, and the alert `backup with an unreadable database` goes out. | Backup fine. | If the named file is a `….corrupt.*` file, Home Assistant has replaced it already: delete it to save space, and the next backup sends no alert. Otherwise look at `journalctl -t cave`. |
@@ -242,6 +247,11 @@ The title is `<server>: <what happened>`:
 | `restored stack not started`, `restored stack not healthy` | `cave update` (a restore's owed start), `cave restore` | `sudo -u cave ./cave status`; the boot tries a start that is owed again. A restore whose stack is not healthy can be undone: `sudo ./cave restore --undo`. |
 | `restored copy rejected` | `cave restore` | The row of `This release's validator REJECTS` above. |
 | `backup failed`, `backup copy failed`, `no backup: …` | `cave backup` | The rows of `The backup failed`, `The copy to CAVE_BACKUP_COPY_TO … FAILED` and `No backup was made` above. |
+| `no room for the backup`, `no room for the backup copy` | `cave backup` | The rows of `not enough room` above. |
+| `new backup not whole` | `cave backup` | The disk of the backup directory gave back something else than was written: check it (`journalctl -k`), then `sudo ./cave backup`. |
+| `no whole backup in the backup directory`, `no whole backup at the second place` | `cave backup` | The row of `none of its newest archives can be read whole` above. |
+| `the server's disk is short of room` | `cave watch`, after an hour | `sudo -u cave ./cave status`, line `Free space`; free room on that disk before a backup or update finds none. |
+| `the server's disk has room again` | `cave watch` | Nothing. |
 | `backup with an unreadable database` | `cave backup` | The row of `WARNING: … could not be read as a SQLite database` above. |
 | `restore failed`, `restore failed again`, `restore stopped half-way` | `cave restore` | The rows of `The restore failed while unpacking` above, and [A restore that cannot finish](#a-restore-that-cannot-finish). |
 
@@ -1119,9 +1129,10 @@ override, for a USB coordinator or Bluetooth) into `CAVE_BACKUP_DIR` (default `/
 `cave-backup-YYYYMMDDTHHMMSSZ.tar.gz`, mode 0600, because it holds every password. `.env` must be
 a regular file; a link is not followed, and the backup fails and says so. Nothing is
 stopped: Home Assistant's database (and any other SQLite database in the state) is copied with
-SQLite's own online backup, which gives a consistent copy while Home Assistant writes, and the
-copy is checked before it goes into the archive. A database that cannot be read that way (a
-damaged one) is archived as it is and named in the notification, so that it cannot stop the
+SQLite's `VACUUM INTO`, which gives a consistent copy without the unused pages while Home
+Assistant writes (where that does not work, with SQLite's online backup), and the copy is checked
+before it goes into the archive. A database that cannot be read either way (a damaged one) is
+archived as it is and named in the notification, so that it cannot stop the
 backup of everything else. Other files are copied as they are at that moment. The database
 holds the last 90 days of states, measured numbers for 30 days ([what the database holds](#what-the-database-holds)), the
 home's mode, the holiday mode and, where `presence` is configured, who was at home among them: every archive kept,
@@ -1131,8 +1142,56 @@ read them.
 | `.env` | Meaning |
 |---|---|
 | `CAVE_BACKUP_DIR` | Where the archives go: an absolute path (a `~` would be root's home for the backup and the service user's for `cave watch`). Created if missing. |
-| `CAVE_BACKUP_KEEP` | How many archives are kept (default 14); the oldest by the time they were written are deleted, never the one just written. |
-| `CAVE_BACKUP_COPY_TO` | Optional second directory, for example storage on the FRITZ!Box mounted at `/mnt/fritz`. Each archive is copied there, with the same number kept. It must exist and be mounted: it is never created, so that an unmounted share does not fill the local disk. |
+| `CAVE_BACKUP_KEEP` | The newest archive of each of the last so many days that have one is kept (default 14, at least 1). |
+| `CAVE_BACKUP_KEEP_WEEKS` | And of each of the last so many calendar (ISO) weeks (default 4; 0: none). |
+| `CAVE_BACKUP_KEEP_MONTHS` | And of each of the last so many calendar months (default 3; 0: none). |
+| `CAVE_BACKUP_COPY_TO` | Optional second directory, for example storage on the FRITZ!Box mounted at `/mnt/fritz`. Each archive is copied there, and the same rules apply there for themselves. It must exist and be mounted: it is never created, so that an unmounted share does not fill the local disk. |
+
+### Which archives are kept, and room for new ones
+
+The archives are rolling. With the defaults that is up to about 19 at each place: the last 14
+days, then one a week for four weeks and one a month for three months, of which the newest
+overlap with the days. Days, weeks and months are UTC's, read from the archive's name. Kept in
+any case are the archive just written, every archive whose file was written within the last 7
+days (so that one you fetched is there when you want to restore it) and the newest archive in
+which every database could be read, because a damaged database that lies in the state is in every
+later one. A name dated ahead of the server's clock is kept and counts for no day, week or month,
+and after a gap of more than 45 days between the two newest archives nothing is deleted. Only
+regular files named `cave-backup-<time>.tar.gz` are touched.
+
+A new archive is read back from the disk to its end before it gets its name, and the copy at the
+second place is compared with it; only then are old ones deleted there.
+
+Before writing, `cave backup` removes what a killed backup left (`.cave-backup-*.partial`,
+`.cave-backup-spool-*`) and looks at the free space. In `CAVE_BACKUP_DIR` it asks for the newest
+archive's size and a quarter, what the state has grown since, the largest database and 256 MB; at
+the second place for the new archive's size and 256 MB. If that is not free, it deletes one
+archive at a time until it is: first what the rules above do not keep, then what they keep, the
+oldest first, then those written within the last 7 days, those dated ahead last. It never deletes
+the three newest it keeps, nor the newest in which every database could be read, and deletes
+nothing before one of those three was read through and found whole. If deleting all it may would
+not be enough, it deletes nothing, writes no archive there and says so; the other place is served
+all the same. When something that would have been kept went, the notification and `cave status`
+say how many archives are left and that room was the reason.
+
+`cave status` shows the free space of the state's disk and of both places (`Free space`), and
+`cave watch` alerts once when the disk of the state or of `CAVE_BACKUP_DIR` has had less free
+than twice the state's size and 1 GB for an hour.
+
+**The second place.**
+
+* Two homes must not share one directory for their copies: the archives' names are alike, so each
+  would delete the other's by its own rules.
+* A stick that is not mounted leaves an empty directory on the server's own disk. The copy is made
+  there all the same, and the notification and `cave status` say that it is on the server's own
+  disk (the same file system as the state or `CAVE_BACKUP_DIR`) and protects against nothing
+  there. Copies that were written into the empty mount point are hidden once the stick is mounted,
+  and still take the server's room. To find and remove them, unmount the stick, look into the
+  directory (`sudo ls -l <directory>`), delete the `cave-backup-*.tar.gz` files there you do not
+  need and mount the stick again.
+
+**Going back to an older release.** It keeps `CAVE_BACKUP_KEEP` archives by count (14), so its
+first backup deletes the weekly and monthly ones. Copy what you want to keep elsewhere first.
 
 A backup is only useful somewhere else as well: set `CAVE_BACKUP_COPY_TO`, or copy the newest
 archive from time to time. Both stay in the home. [A backup outside the home](offsite.md) is the
@@ -1146,7 +1205,7 @@ so that every archive can be restored. Its file is read without following a link
 never archives what a link points to outside `/opt/cave`.
 
 Every failure is notified and alerted, also a value in `.env` that cannot be used. `cave status`
-shows the newest archive with its size and age (`Last backup: … 12.3 MiB, 7 h old; 14 kept`), and
+shows the newest archive with its size and age (`Last backup: … 12.3 MiB, 7 h old; 19 kept`), and
 `cave watch` alerts once no backup was made for two nights
 ([Alerts without Home Assistant](#alerts-without-home-assistant)).
 
