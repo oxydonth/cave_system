@@ -52,11 +52,8 @@ def load_validators() -> None:
     checkout (``update`` and ``restore``, also the one that rolls back) call this when they are
     imported, as they imported the modules before this table: a module loaded after the checkout
     changed would be the other release's, written against other helpers of ``cave_ops``."""
-    for name in _MODULES:
-        _module(name)
-
-
-_MODULES = ("costs", "garage", "cooling", "lamps", "laundry", "plan")
+    for row in ROWS:
+        _module(row.key)
 
 
 def _validator(
@@ -94,7 +91,8 @@ class Integration:
     """One optional file of a home, and everything the commands do with it."""
 
     key: str
-    """The row's name: ``costs``. Also the name of the file's keys in ``Others``."""
+    """The row's name: ``costs``. Also the name of the file's keys in ``Others``, and of the
+    module of its validator (``load_validators`` imports it by this name)."""
     name: str
     """The file's name, in ``cave/`` and in ``cave/.applied/``: ``costs.yaml``."""
     component: str | None

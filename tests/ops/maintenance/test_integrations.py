@@ -9,6 +9,7 @@ The rule for the release that would be installed is tested beside it."""
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import shutil
 import subprocess
@@ -296,12 +297,13 @@ sys.path.insert(0, sys.argv[1])
 importlib.import_module(sys.argv[2])
 # The checkout is replaced by another release: its validators' modules, written against helpers
 # that the running code does not have (this release's code is in memory, the other's on disk).
-for name in ("costs", "garage", "cooling", "lamps", "laundry", "plan"):
+from cave_ops import integrations
+names = [row.key for row in integrations.ROWS]
+for name in names:
     path = os.path.join(sys.argv[1], "cave_ops", name + ".py")
     open(path, "w").write("from .heating import a_helper_of_the_other_release\\n")
-from cave_ops import integrations
 try:
-    for name in ("costs", "garage", "cooling", "lamps", "laundry", "plan"):
+    for name in names:
         integrations._module(name)
 except ImportError as error:
     print("late:", error)
@@ -337,6 +339,27 @@ def test_the_validators_are_loaded_before_a_checkout_can_replace_them(
 
     assert done.returncode == 0, done.stderr
     assert done.stdout.startswith(outcome), done.stdout
+
+
+def test_every_row_of_the_table_is_loaded_early_also_a_new_one(monkeypatch: pytest.MonkeyPatch):
+    """The modules come from the table itself, so a row added later cannot be left out."""
+    new = dataclasses.replace(integrations.LAUNDRY, key="pump", name="pump.yaml")
+    rows = (*integrations.ROWS, new)
+    loaded: list[str] = []
+    monkeypatch.setattr(integrations, "ROWS", rows)
+    monkeypatch.setattr(integrations, "_module", loaded.append)
+
+    integrations.load_validators()
+
+    assert loaded == [row.key for row in rows]
+
+
+@pytest.mark.parametrize("row", integrations.ROWS, ids=lambda row: row.key)
+def test_a_rows_key_names_the_module_of_its_validator(row: integrations.Integration):
+    module = integrations._module(row.key)
+    assert callable(module.validate)
+    assert callable(module.validation_result)
+    assert callable(module.store_applied)
 
 
 # ---------------------------------------------------------------------------- apply's refusal

@@ -42,6 +42,8 @@ import os
 import re
 import resource
 import shutil
+import sys
+import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -604,6 +606,8 @@ class Pump:
 def pump(monkeypatch: pytest.MonkeyPatch, fake_ha: FakeHomeAssistant) -> Pump:
     """The table with the pump added as its last row, and a Home Assistant that reloads it."""
     fake = Pump()
+    # Its validator's module, which `update` and `restore` load by the row's key.
+    monkeypatch.setitem(sys.modules, "cave_ops.pump", types.ModuleType("cave_ops.pump"))
     monkeypatch.setattr(integrations, "ROWS", (*integrations.ROWS, fake.row()))
     fake_ha.services.update(
         {"cave_pump": ["reload"], "cave_heating": ["reload"], "automation": ["reload"]}
