@@ -168,6 +168,10 @@ flowchart LR
 | 75 | A backup outside the home | 11 | Sonnet 5.6, medium | Opus 5.6, high | Few moving parts, but everything the home knows and every password leaves the house: only encrypted, and a copy that cannot be restored must be noticed before it is needed. Planned |
 | 76 | Good night and everything off | 64, 70, 73 | Sonnet 5.6, medium | Opus 5.6, medium | Two generated automations beside the lamps' and one new entity of a contract section; the hint about open windows must not claim more than the system knows. Planned |
 | 77 | What the machines cost | 29, 55, 73 | Sonnet 5.6, medium | Opus 5.6, medium | The cooling's counter code used for a second kind of device: a reset, a gap or a price's change must not make money out of nothing, and the laundry must work as before without the costs. Planned |
+| 78 | Less history, and backups that always fit | 73, 75 | Sonnet 5.6, medium | Opus 5.6, medium | A writing rule for three entities of a contract section that must not make the control or a message less exact, what the recorder leaves out in every home, and code that deletes backups: a full place must never cost the only good one. Planned |
+| 79 | The dashboard in the household's language | 72, 73, 74, 76, 77 | Sonnet 5.6, medium | Opus 5.6, medium | Every text of the largest file moves into a table without the dashboard showing anything else, then a second language whose change must survive a restore and a server that is not up yet, and a guard that finds a forgotten word in every branch. In three steps. Planned |
+| 80 | A lived-in look during a holiday | 74 | Sonnet 5.6, medium | Opus 5.6, medium | A few lines of generated automation, but the first rule that switches something on in an empty home: it must end in every case, never begin in the night, and tell nobody that the home is empty. Planned |
+| 81 | A reminder of the bin day | 72, 73 | Sonnet 5.6, medium | Opus 5.6, medium | A small integration with a file of its own, but it reads a city's web form by itself with the home's address: the address may appear nowhere, a changed form or a bad calendar must not cost the dates that are known, and a missed bin is worse than a late message. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
 
@@ -2994,3 +2998,473 @@ The remote stays as it is: a mapping of `remote` still names one lamp (B4). Whet
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium.
 
 **Open question for the owner:** the working price of his electricity contract in euros per kWh, needed only for his file.
+
+### WP78 — Less history, and backups that always fit
+
+**State:** planned on 22 December 2026 and revised the same day after two reviews; not started. Two pull requests, built at the same time by two builders: step 1 the recorder, step 2 the backups. Each block below is complete in itself, and the two share no code.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium; for step 2 with a read of every way in which an archive can be deleted.
+
+**Decided by the owner on 22 December 2026:** 30 days of exact history are enough, with consolidated data from day 30 to day 90; an archive of about 240 MB is fine; no new entity for the target, `climate.cave_<room>` is kept for 90 days instead.
+
+**Open questions for the owner:** none.
+
+**Files both steps touch.** Each changes its own lines only, and whichever merges second rebases:
+
+| File | Step 1 | Step 2 |
+|---|---|---|
+| `docs/concept.md` | 5.2 (V1: how often the three entities are written), 11 (what is recorded and for how long) | 4.2 (the variables, `.cave/backup.json`), 4.4 (`backup`, `status`, `watch`), 4.5 (the watch's alert), 11 (the backups) |
+| `docs/operations.md` | what the database holds and for how long | the section on backups, the message rows |
+| `docs/dashboard-and-notifications.md` | the two places that name 90 days, the History page | nothing |
+| `docs/install.md`, `ops/README.md`, `.env.example`, `init`, `status` | nothing | the variables, the record and the free space |
+| This file | step 1's state | step 2's state |
+
+#### Step 1: what the recorder keeps
+
+**Waits for:** nothing. Work package 73 changes `custom_components/cave_heating/runtime.py` too; whichever merges second rebases.
+
+**Goal.** Home Assistant's database records what somebody reads later and not every flicker of a sensor: numbers exactly for 30 days, what changes rarely for 90, the hourly figures for good.
+
+**Background.** In one home about 235,000 state rows a day made the nightly archive grow from 17 to 143 MB in two weeks. The largest writers are `climate.cave_<room>` and `sensor.cave_<room>_mould_risk`, which write a row for every advertisement of a Bluetooth thermometer (5,000 to 8,000 a day each), then those thermometers' own sensors, the router's throughput, and one `device_tracker` per device in the Wi-Fi.
+
+The recorder at the pinned version (2026.12.2), read in its source; the builder checks it again:
+
+- Every `state_changed` event of a recorded entity is a row, also when only an attribute of `_unrecorded_attributes` changed. Only an entity that is written less often, or not recorded, saves rows.
+- An excluded entity has no history, no logbook line and no long-term statistics.
+- The nightly purge (04:12) deletes states, events and five-minute statistics older than `purge_keep_days`, never hourly statistics, and does not apply the filter to rows written before it.
+- `recorder.purge_entities` deletes the states of the given entities, domains and patterns that are older than its `keep_days`, on the recorder's own thread. It leaves statistics alone, knows no "all except", and refuses a call that names nothing.
+- The file shrinks only at the repack, which the recorder makes after the purge of the second Sunday of each month.
+
+**Measured** with a synthetic day through the real recorder (an invented home with 13 rooms, 6 Bluetooth thermometers, 20 router trackers and 183 other entities, five-minute statistics; gzip level 9): V1 and V3 bring 272,000 rows, 65.9 MB and 18.6 MB compressed a day down to 75,000, 14.6 and 5.3. With V5 the compressed database settles at about 240 MB.
+
+**Deliverables**
+
+- **V1 and V2** in `cave_heating`, in one place that all three entities use.
+- **V3 and V4** in `homeassistant/configuration.yaml`, each setting with its reason beside it, and **V5 and V6** as a package `cave_history.yaml` in `homeassistant/packages/`.
+- **The synthetic day** as a test of the pipeline, with the settings read from `configuration.yaml` and the real entities' writing rule.
+- **The documents** of the table above. The guide says:
+  - how to look up day 60: open History, choose the last 90 days and the room's `climate.cave_<room>`, reason and window. They show to the minute when the target changed, why, when the room called for heat and when a window was open;
+  - what is lost: after 30 days the exact course of every measured number, after 90 every state and the logbook. The hourly mean, lowest and highest value of every sensor with a state class stay for ever;
+  - that a sensor whose value does not change for 30 days (a full battery, a cooling counter in winter) has an empty graph until its next change or a restart, while its hourly statistics go on;
+  - that Developer tools › Statistics lists the sensors of V3 as no longer recorded, which is meant.
+
+**Rules**
+
+- **V1 Numbers alone wait.** `climate.cave_<room>`, `sensor.cave_<room>_temperature` and `sensor.cave_<room>_mould_risk` are written at once when anything but a measured number changes (the mode, the target, the preset, the action, the reason, an end time, the level, `high_since`, `protection`, the availability, or a number that appears or disappears), or when the temperature moved by 0.2 °C or the humidity by 2 % since the last write. Otherwise a changed number is written when 5 minutes have passed since the last write.
+  - Compared are whole tenths, not floats (21.3 − 21.1 is less than 0.2 in floats).
+  - A held value is written by a timer and not by the next reading, so the last value of a quiet room is always shown.
+  - The three show one stored snapshot of the room, as `sensor.cave_<room>_preheat` does since work package 38, because Home Assistant can write an entity by itself.
+  - The mould sensor of a watched room (`WatchedMouldRiskSensor`), which has neither of the other two, follows the same rule alone.
+- **V2 Nothing that decides reads a held value.** The control, the pre-heat, the insights, the window guess, the mould guard and the airing reminder keep working on the runtime's own readings. Two outside readers see held values, which is accepted: the dashboard, and "High humidity" of the notification package, which can come and go up to 5 minutes later.
+- **V3 What is not recorded,** by patterns that are right for any home, in English and in German, because Home Assistant makes an entity's ID from the name in the home's language:
+  - the domain `device_tracker`;
+  - radio quality: `sensor.*_signal_strength`, `sensor.*_signalstarke`, `sensor.*_rssi`, `sensor.*_linkquality`, `sensor.*_bluetooth_signal`, `sensor.*_wi_fi_signal`, `sensor.*_wlan_signal`;
+  - the router's throughput: `sensor.*_throughput` and `sensor.*_durchsatz*`;
+  - of the mould sensor the attributes `dew_point`, `surface_humidity`, `surface_temperature`, `temperature`, `humidity` and `outdoor` (`_unrecorded_attributes`).
+- **V4 What stays recorded:** `person` entities and `binary_sensor.cave_home_occupied`, the rooms' own sensors for temperature and humidity, `sensor.cave_<room>_temperature`, the outdoor temperature, the climate entities, `sensor.cave_<room>_reason` and `_link_losses`, the mould sensor's level, `high_since` and `protection`, the insights, the thermostats, the contacts, the energy counters (the costs read the cooling's hourly statistics, K8), the plugs' power, the laundry, the lamps and the garage door.
+- **V5 Numbers 30 days, the rest 90.** `purge_keep_days` stays at 90. An automation of the package calls `recorder.purge_entities` every night at 04:05, before Home Assistant's own purge, with `keep_days: 30` for every sensor with a `state_class` (found by a template, so a thermometer bought later is among them) and the mould sensors. `climate.cave_<room>` is not among them. A night missed is made up the next; if the automation never runs, everything stays for 90 days, so less is lost and the database is larger.
+- **V6 The existing database** needs no migration. The automation's second call removes, with `keep_days: 0`, the old rows of what V3 leaves out; a test holds its list equal to the filter's. The rest ages out by itself, so the database is above its later size for up to 90 days (at most about 260 MB compressed after up to a month of the old kind). The guide gives the call that thins `climate.cave_*` at once, and what it costs. After a downgrade the older release reads the same database and keeps everything for 90 days again.
+
+**Not part of it:** a shorter time for the thermometers' raw readings (one number in the package), excluding the owner's own entities by name, thinning the hourly statistics.
+
+**Acceptance**
+
+- The synthetic day: at most 80,000 rows, and the compressed database grows by at most 6 MB from one day to the next, of which at most 1.8 MB stay after the thinning. The database is measured once; that the limit breaks with today's settings, without V1 and without each group of V3 is counted in rows through the listener. The pull request states the size after 90 days from the same day repeated (at most 260 MB) and the peak of a database that starts with three weeks of the old kind.
+- The writing rule, with simulated time: a flicker of 0.1 °C and 0.5 % every 10 seconds gives at most one row in 5 minutes per entity; 0.2 °C (from 21.1 to 21.3 as well), 2 %, a new target, reason, level or availability is written at once; the last held value is written after 5 minutes without a further reading; the three entities agree at every moment, also when Home Assistant writes one by itself; a watched room's mould sensor obeys the rule alone.
+- "High humidity" begins and ends at most 5 minutes later than before; the existing tests of everything V2 names pass unchanged.
+- The filter, through Home Assistant's own listener as `tests/packages/test_recorder.py` does it: every entity of V4 is written and none of V3, with English and with German IDs. Every entity in a `history-graph` or statistics card of the golden dashboards is recorded.
+- The thinning against a real recorder with rows of 100 days: afterwards no number and no mould state is older than 30 days; every reason, window, mode, lamp and state of `climate.cave_<room>` of 89 days is there; hourly statistics are untouched; a sensor with a state class that was added since is thinned too. A second run changes nothing.
+- A database of the release before is opened unchanged; the first night removes the excluded rows and keeps their hourly statistics; the release before opens the database after it.
+- `make check`, the pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist:** a room's last 90 days in History after two months, with the target and the reasons still there.
+
+**Paths:**
+- **Own:** the package `cave_history.yaml`, and the synthetic day under `tests/packages/`.
+- **Shared:** `entity.py`, `climate.py`, `sensor.py` and `runtime.py` in `custom_components/cave_heating/`, with their tests; `homeassistant/configuration.yaml` (81: its component's line); `tests/packages/test_recorder.py`; the documents of the table above (79 to 81 as well).
+
+#### Step 2: backups that always fit
+
+**Waits for:** the second step of work package 73 (branch `wp/73-cave-messages`: the messages of `cave backup` are keys there).
+
+**Goal.** The archives are rolling: old ones go by a rule, a place never runs full because of them, and the only good one is never deleted.
+
+**Background.** `cave backup` keeps the newest `CAVE_BACKUP_KEEP` archives by count at `CAVE_BACKUP_DIR` and at `CAVE_BACKUP_COPY_TO`, and looks at no free space. One archive grew from 17 to 143 MB in two weeks; with step 1 it settles at about 240 MB. The outside copies' retention, `kept()` in `ops/cave_ops/offsite.py` (work package 75), is used here.
+
+**Deliverables**
+
+- **The rolling backups** (V7 to V11) in `ops/cave_ops/`.
+- **Two variables in `.env`:** `CAVE_BACKUP_KEEP_WEEKS` (default 4) and `CAVE_BACKUP_KEEP_MONTHS` (default 3), from 0. `CAVE_BACKUP_KEEP` stays, default 14, and counts days from now on, not archives.
+- **The documents** of the table above. The guide says:
+  - that two homes must not share one directory for their copies, since the archives' names are alike;
+  - how to find and remove copies that were written into the empty mount point of a stick that was not there: mounting the stick hides them, and they still take the server's room;
+  - that an older release keeps 14 archives by count, so its first backup after a downgrade deletes the weekly and monthly ones.
+- **The release note:** `CAVE_BACKUP_KEEP` counts days; a home that set 2 to save room keeps at least the last week's archives from now on, and about 12 with the defaults for weeks and months.
+
+**Rules**
+
+- **V7 The archive holds a compact copy.** Each SQLite database is copied with `VACUUM INTO` from the read-only connection instead of the online backup: also one consistent moment without stopping anything, but without the free pages. The check after it stays. A database that cannot be copied so is copied as today; a full disk is no such case but V10, never "archived as it is".
+- **V8 What is kept,** at each of the two places for itself: the newest archive of each of the last `CAVE_BACKUP_KEEP` days that have one, of each of the last `CAVE_BACKUP_KEEP_WEEKS` ISO weeks (with the ISO year) and of each of the last `CAVE_BACKUP_KEEP_MONTHS` calendar months, in UTC, by the time in the name. It is `kept()`, moved to a module both use and given the weeks (0 for the copies outside the home, whose rule does not change), with its care for names dated ahead and for a jump of more than 45 days. Only names of the command's own form are touched.
+  - **Kept in any case:** the archive just written; every archive whose file was written within the last 7 days, so that a fetched old one is there when it is to be restored; and the newest archive whose manifest lists no `unreadable_databases`, since a damaged database that lies in the state is in every later archive. The record of V11 names that one; without a record the archives are read for it, newest first. Otherwise an archive with an unreadable database counts as any other.
+  - **Nothing is deleted before the new archive is whole:** `manifest.json` and `env` are there and the compression reads to its end. It is read through under its `.partial` name and renamed only then; otherwise it is removed, nothing else is deleted, and the alert says so.
+  - **The copy is checked for itself:** after its `fsync` the command drops the file from the page cache (`posix_fadvise`, `DONTNEED`), reads it back and compares its checksum with the source's before the rename.
+- **V9 Room is made before writing,** at each place for itself:
+  - **First the leftovers** of a killed backup, `.cave-backup-*.partial` and `.cave-backup-spool-*`, are removed, under the lock and before anything is measured.
+  - **What is needed.** At `CAVE_BACKUP_DIR` an upper bound: the newest archive's size and a quarter, the bytes the state has grown since it (never less than 0), the largest database (the spool) and 256 MB. The state's size at that archive comes from the record, else from the archive's unpacked size. For the copy: the new archive's real size and 256 MB.
+  - **The sum comes first.** If less is free, the command adds up what it may delete. If that and the free space are not enough, it deletes nothing and V10 applies. Otherwise it deletes one at a time until it fits: first what V8 does not keep, then what V8 keeps, the oldest first, then those written within the last 7 days, and those dated ahead last.
+  - **Never for room:** the three newest archives not dated ahead (fewer where V8 keeps fewer), and the newest without unreadable databases. Nothing is deleted before one of the three was read through and found whole; if none is, the alert says so.
+  - **It is said.** When something that V8 would keep was deleted, the nightly notification and `cave status` say how many archives are left at that place and that room was the reason; the notification names an archive written within the last 7 days that had to go.
+- **V10 When it does not fit,** or the disk fills up while writing, no archive and no partial file is left at that place, and what is there stays. The alert says so in fixed words and names the place by its role, "the backup directory" or "the second place", never its path; how much is needed and free is only in the notification and in `cave status`. The other place is served all the same, as far as there is an archive to copy.
+- **V11 What is watched.**
+  - **A record.** `cave backup` writes `CAVE_DATA/.cave/backup.json` (one more name in `NOT_STATE`, readable by the service user): the size of the state and of its largest database, and per place the number of archives, whether room was the reason, and the newest archive without unreadable databases. `cave status` and `cave watch` read it, so nothing measures the state every five minutes.
+  - **The server's own disk.** `cave status` shows the free space of `CAVE_DATA` and of both places, and the newest archive's size. `cave watch` alerts once when the disk of `CAVE_DATA` or of `CAVE_BACKUP_DIR` has had less free than twice the state's size and 1 GB for an hour without a break, and once more when a quarter more than that is free. Without a record it judges nothing.
+  - **A stick that is not there.** `CAVE_BACKUP_COPY_TO` on the same file system as `CAVE_DATA` or `CAVE_BACKUP_DIR` (its device number) is most likely an empty mount point. The copy is made as today, but the nightly notification and `cave status` say that it is on the server's own disk and protects against nothing there.
+
+**Not part of it:** `restore` reading its archive before it takes the lock, a narrow window that exists today.
+
+**Acceptance**
+
+- The retention over 400 simulated nights, with nights missing, two archives in one night, a change of the ISO year, a clock that is a year ahead for one night and one set back by six hours, and all weeks and months at 0: exactly the files of V8. An archive a year old that was fetched yesterday stays for a week. `cave offsite` keeps exactly what it kept before.
+- 60 nights with a damaged `home-assistant_v2.db.corrupt.*` in the state: the number of archives stays bounded, and the last one from before the damage is still there, also at a place that is too small and without a record.
+- A place that is too small: the archives go oldest first, never below three, and the notification names the number left and a fetched archive that went. **With 16 archives and a foreign file so large that deleting would not help, all 16 are still there** and there is one alert. The foreign file is never touched.
+- A disk that fills up while writing leaves no partial file and every archive that was there after V9, and alerts once. A state that has grown fivefold since the last archive ends in an archive the same night, with a record and without.
+- A new archive that is damaged on the disk is never renamed, deletes nothing and alerts, and the same for the copy alone. A damaged newest archive and one without `env` do not count as whole. A left-over `.partial` and a left-over spool directory are gone before the free space is measured, a test for each.
+- A full second place costs the server's own archive nothing, and a full backup directory costs the second place nothing.
+- The alert's text contains no path, no size and no room. The low-space alert comes after an hour and not after a dip of 50 minutes. A second place on the server's own disk is named.
+- An archive of a database that lost two fifths of its rows is smaller than with the online backup. An archive with the compact copy is restored by this release and by the one before.
+- An `.env` of the release before, with `CAVE_BACKUP_KEEP=14` and without the new variables, works, and the new `.env` works under the release before.
+- `make check`, the pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist:** `cave status` the morning after (the free space of each place); the archive's size after a month.
+
+**Paths:**
+- **Own:** the retention's module in `ops/cave_ops/` with its tests.
+- **Shared:** in `ops/cave_ops/` `offsite.py`, `alert.py` (the watch's memory), the message table `texts.py`, `commands/_archives.py`, `commands/_server.py` and the commands `backup`, `watch` and `offsite`; `status`, `init` and the message table also with 81; `.env.example`; `tests/server/`; the documents of the table above (79 to 81 as well).
+
+### WP81 — A reminder of the bin day
+
+**State:** planned on 22 December 2026 and revised the same day after two reviews; not started. Two pull requests; the builder of step 1 need not read step 2.
+
+**Waits for:** work package 72 (branch `wp/72-parcels`: the pattern of the integration, and the wall card's chips) and both steps of work package 73 (the messages' language).
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of where the address can escape and, in step 2, what a hostile page can do.
+
+**Decided by the owner on 22 December 2026:** the server fetches the calendar by itself (step 2); one message an evening, to one phone, and no second one.
+
+**Open questions for the owner:** none.
+
+#### Step 1: the calendar by hand, the message and the dashboard
+
+**Goal.** The evening before a collection one message names the bins that go out, and the dashboard shows the next collection. The dates come from the city's calendar file, which the owner puts on the server.
+
+**Background.** The calendar files seen, and so the invented test files, have these traits:
+
+- about 60 all-day events (`DTSTART;VALUE=DATE`), one `VEVENT` per collection, none recurring, reaching about nine months ahead;
+- `SUMMARY` is the bin's name in ASCII with a blank at its end, sometimes with an addition after an escaped comma ("Organic bin\, first collection of the seasonal bin");
+- each bin has its own weekday and rhythm, and dates move around public holidays;
+- one event is no collection but the notice that the next calendar is out, two weeks before the last date, on a day that has a real collection too;
+- `LOCATION` holds the home's address in every event. Home Assistant's own calendar integrations would show it to every user, so they are not used.
+
+**Deliverables**
+
+- **The file** `cave/bins.yaml` in the state directory, optional, a row of the table in `ops/cave_ops/integrations.py`, version 1, each error named by its field:
+  - `bins`, required, from 1 to 10: `id`, `name` (shown), `match` (the beginning of its entries, or a list of them) and `seasonal` (default `false`; `true` for a bin that is not collected all year);
+  - `ignore`, optional: a list of beginnings of entries that are no collection. It does nothing else;
+  - `time`, when the message is sent (default `"17:00"`, from 12:00 to 21:00).
+
+  Any other field is refused as unknown, `form` of step 2 included.
+- **The calendar** `cave/bins.ics` beside it, read by `./cave apply` only, never by Home Assistant, `update` or `restore`. The row's `store_applied` gives it to the validator on standard input and writes only dates and bin ids to `cave/.applied/bins-dates.json` (T5). Without `bins.yaml` it removes both.
+- **What `apply` says:** how many dates of which bin the calendar holds, the first and the last, whether it ends earlier than the dates before it, and the date of every unknown entry (T2), never its text. If `bins.yaml` changed and there is no calendar, it says that a changed `match` or a new bin needs the calendar again.
+- **The integration** `cave_bins`, built as `cave_parcels` is, with the reader of the calendar (standard library) and the decision what is due as pure modules. It reads the applied copy and `bins-dates.json` at every start and at `cave_bins.reload` (for administrators), which also notices a change of the dates alone. A missing or unreadable dates file means no dates, not a refused copy. Its store holds only what was sent.
+- **The entity** `sensor.cave_bins`: the date of the next collection from today on (device class `date`), unknown when none is left. Attributes: `bins`, every bin in the file's order with its `name` and next `date` (or none), not recorded; and `last_date`, of any bin.
+- **The dashboard:** on the start view and as a chip on the wall one line while a collection is today or tomorrow ("Tomorrow: paper, organic"); on "More" the next date of every bin and until when the dates reach. Without a date left, all three say so instead of showing nothing. A line of `cave status`, from the entity, says until when the dates reach.
+- **The documents:** a new concept section at the concept's end with the rules, the file and the entity as a contract (also in the contract lists); sections 4.2, 4.4, 4.5 and 10; the page of all messages; a guide with an invented example, which says that `bins.ics` may be deleted once `cave status` shows its dates, and that a message is lost when the server, or the internet at the moment of sending, is down.
+- **The demo** makes its `bins.ics` with dates relative to today, so that it never runs out.
+
+**Rules**
+
+- **T1 Dates come from the calendar only,** never from a rhythm. An all-day date is a local date, never converted between zones; an entry with a time counts on its local day; "tomorrow" is the next date, not 24 hours later. An entry that recurs, has no readable date or lies more than 18 months ahead is not taken and counts as unknown. A cancelled one (`STATUS:CANCELLED`) is none.
+- **T2 The kind is the beginning of the title,** unfolded, unescaped and trimmed, case ignored, followed by the end or something that is no letter. The longest `match` wins, `ignore` wins over `match`, and the validator refuses the same word twice. Two entries of one bin on one day are one. An entry that fits nothing is unknown and is no reminder.
+- **T3 One message an evening** names all bins of the next day in the order of the file: "Tomorrow: paper, organic." It goes through `script.cave_notify` to the phone of its helper. From `time` until 22:00, if this evening's message was not sent and T4 does not hold it back, it is sent, but never before Home Assistant has finished starting. The evening is stored before the message is sent, so a stop between the two loses it and never repeats it; a stored day that lies ahead is dropped. A fixed id and tag let a new message replace the old one.
+- **T4 Not during a holiday.** While `sensor.cave_holiday` is `holiday` no message of this package is sent. The warm-up, the home mode, presence and an unknown holiday hold nothing back.
+- **T5 Only a sound calendar is taken.** It is complete to its `END:VCALENDAR`, is UTF-8, has at most 2 MB, 2,000 entries and 10,000 characters a line, and holds a date from today on for every bin that is not `seasonal`. Its dates replace the stored ones from its own first date on; those before it, from today on, stay, because a new calendar may begin only where the old one ends. Any other calendar, a link included, is a warning that says which condition failed: the dates stay as they were, and `apply` does everything else as always.
+- **T6 The dates run out.** On the first evening with 14 days or fewer until `last_date`, and once more on the evening of `last_date`, a message with an id of its own says what to do: fetch the calendar from the city's page, put it on the server as `cave/bins.ics`, run `./cave apply`. It follows T3's hours and order.
+- **T7 The address stays in `bins.ics`.** The file has mode 0600; `apply` tightens a wider one and says so. No address, title or place of an entry appears in the dates file, the store, a log, message, attribute, diagnostics download, process argument or output. Errors in `bins.yaml` are told as the parcels' are: by field, or by line and column for broken YAML, never with a value.
+
+**Acceptance**
+
+- An invented calendar with all the traits gives exactly its collections; a folded line, `\,` and `\;`, CRLF, an umlaut, a name that begins like another bin's, a word in both `ignore` and `match`, and the notice on a day with a collection each do what T2 says.
+- Two bins on one day are one message, and one bin twice is named once; the days of the clock change and the turn of the year are right.
+- `time` 11:59 and 21:01 are refused. A start, a reload, new dates, a holiday's end and a jump of the clock into the hours of T3 each send the message once, and at 22:00 none; a stop between storing and sending repeats nothing. During `holiday` nothing is sent, during `warmup` and `away` it is.
+- "More" shows a bin's next date also behind ten collections of others.
+- A `match` or `seasonal` corrected with the same calendar gives the bin its dates, also when nothing but the dates file changed; without the calendar `apply` says that it is needed.
+- With a changed `heating.yaml` and a `bins.ics` that lacks a bin, has only past dates, is empty, a web page, cut off, not UTF-8, over each limit or a link, `apply` warns, keeps the dates and applies the heating; `update` and `restore` pass.
+- A calendar that begins in three weeks keeps the dates until then; one without the seasonal bin, and one that ends earlier, is taken, and `apply` says the latter.
+- An entry of a known bin dated 2099 is reported, not taken, and leaves `last_date` as it is.
+- No file ever, the last date passed, and 14 days left: the line, the state and the messages of T6, none of them twice after a restart.
+- With an invented address in `bins.ics`, a search through every place of T7, logs at debug level, finds no part of it, in the good case, with every bad calendar and with a broken `bins.yaml`; the same search finds an address planted in each place.
+- Every text in both languages. A home without `bins.yaml` has no entity, no chip and unchanged golden files. `apply`, `update`, `restore` and `status` know the file through the table.
+- The pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist** (results stay private): `./cave apply` with his file, and the counts compared with it; the first message.
+
+**Paths:**
+- **Own:** `cave_bins` below `custom_components/`, its tests, the module `bins` in `ops/cave_ops/`, a guide under `docs/`.
+- **Shared:** `integrations.py`, `paths.py`, `state.py` and the commands `apply`, `demo` and `status` in `ops/cave_ops/`; `compose.yaml`; `homeassistant/configuration.yaml`; the copies of `stored.py`, `texts.py` and `language.py` with their tests; `tools/render_dashboard.py` with its golden files; the wall card; `sim/demo/`; `tests/docs/`; `docs/concept.md`, `docs/dashboard-and-notifications.md`, `docs/operations.md`, `CLAUDE.md` and this file.
+- **Shared with 78 to 80,** beside which it can be built: `homeassistant/configuration.yaml` and `status` (78), the generator and the wall card (79: from its step 1 on, the texts of a new card go into its table, in both languages; a card merged before it is moved by it), the documents (all).
+
+#### Step 2: the city's form
+
+**Goal.** The server renews the calendar by itself. A home without `form` stays exactly as step 1 left it.
+
+**Background.** Many cities offer no lasting address for the file but a web form that gives it out. This step supports one, which several cities use: the servlet `WasteManagementServlet` of "Athos". Its reader is one module behind one function, so that another kind can follow.
+
+**Deliverables**
+
+- **The field** `form` in `bins.yaml`, optional: `kind` (only `athos`), `url` (`https`, without a user, a query or a fragment), `street`, `house_number` and `addition` (optional).
+- **The dates in the store.** With `form` the integration keeps its own dates, since two sources feed them: the form and `bins-dates.json` (T8). Without it `bins-dates.json` is the truth, as in step 1.
+- **The change mark** in `bins-dates.json`: a random value, which `apply` makes anew when `form`, `ignore` or a bin's `id`, `match` or `seasonal` differs from the applied copy, before it replaces that copy. So a move is noticed and neither the address nor a hash of it is stored.
+- **Attributes** `fetched` (the day of the last calendar taken from the form), `problem` (none, or a word of T11) and `unknown_entries` (how many lie ahead); "More" and `cave status` show the last two when there is something to show.
+- **The documents:** the field, the attributes and the rules in the concept's section; the form in R1's list of internet uses, as optional and with no part in the heating; the guide: to read whether the city allows a program to use its form; that a shift published after the last monthly fetch can be missed; that after a move the old address's dates give reminders until the first calendar for the new one is taken; and that a calendar by hand that T8 refuses is forced by taking `form` out.
+
+**Rules**
+
+- **T8 A new calendar is compared with the stored dates.** Beside T5, the last date of every bin that is not `seasonal` may lie at most 7 days before that bin's last stored date; otherwise nothing changes. After a new change mark the form's calendar is not compared until one was taken. A calendar by hand is always compared, and each content of `bins-dates.json` is judged once, by a fingerprint of its dates in the store, so that an old one never replaces a newer one of the form.
+- **T9 When it asks the city:** at a random minute between 09:00 and 17:00,
+  - with more than 14 days of dates left 25 to 35 days after the last success, and a week after a failed try;
+  - otherwise once a day, and after 14 failures in a row once a week until a try succeeds. A readable calendar is no failure, also when it is still the old one;
+  - after a 403 or 429 not for a week, `apply` included;
+  - never two tries in one day, counted before the try starts and kept across restarts. Only a new change mark starts one try at once, at most three a day.
+- **T10 How it asks.** Five steps as a browser takes them: the first page, asked for with the fixed query `?SubmitAction=wasteDisposalServices` (in the reader's code), which sets the session; the form's hidden fields, which lie in a text of the page's script (`var text = '…'`) and are read as text, never run; the list of the streets of a letter; the address; the calendar. The bounds:
+  - `https` with the certificate checked, and only the scheme, host and port of `url`. Every POST goes to `url` itself, never to an address in the page, and no redirect is followed;
+  - 30 seconds a step, 2 minutes and 2 MB in all, counted after decompression; a new session each time;
+  - pages and calendars are read outside the event loop, in a time that grows only linearly with their size (no backtracking pattern);
+  - a `User-Agent` that is the same in every home, does not pretend to be a browser and names neither this system nor the home;
+  - the street has to be in the city's list, compared without case, and is sent in the list's spelling and the page's declared encoding;
+  - only fields of the known names are sent back, and nothing of a page is shown, stored or logged.
+- **T11 What it says.** A success says nothing. A failed try or a calendar not taken is one word in `problem`: `unreachable` (also a wrong certificate or too slow), `refused` (403 or 429), `form_changed` (also a redirect or too large), `street_unknown`, `not_a_calendar`, `bin_missing` or `ends_earlier`. With `form` the first message of T6 comes at 10 days instead of 14. One more message, by T3's hours and order and with an id of its own, comes once when a calendar taken from the form brings unknown entries ahead that the one before did not have: it names their dates and says to add them to `match` or `ignore`.
+- **T12 The address, now also in `bins.yaml`.** That file, its applied copy and the copy that is validated have mode 0600 as well. The address goes to the host of `url` and nowhere else. T7 holds for the street, the house number and `url`, which names the city; errors name the step and the kind of failure and quote no exception of the HTTP library, and no unknown field's name inside `form`.
+
+**Acceptance**
+
+- T8: a calendar of the form in which only paper ends 8 days earlier leaves the dates as they were; one that ends 7 days earlier and has a moved date is taken. After a changed street one that ends months earlier is taken, and the next is compared again.
+- An old hand file, a newer calendar from the form, `ignore` changed and the form down: the dates stay. So they do at a restart with the old hand file.
+- T9 over 400 simulated days with failures, restarts in the middle of a try and a clock that jumps: never two tries a day, about one a month above 14 days, one a day below, also for weeks while the city still gives out the old calendar, one a week after 14 failures, and none for a week after a 403 and a 429, also after `apply`. A changed street starts one try at once and none at the next restart, also when `bins.yaml` was taken out and put back while Home Assistant was down; a changed `time` starts none.
+- T10 against an invented server on the test machine: the calendar is taken, the first request has the fixed query, and a street with an umlaut and ß arrives in the list's spelling and the page's encoding. A missing field, a changed script, an unknown street, a redirect to another host, another port and `http`, a page of 10 MB, a small one that unpacks to 10 MB, an endless answer and a wrong certificate each end the try with their word and leave the dates; an address in the page never gets the POST. The test hands the reader its own certificate authority; no option of the home weakens the check. A hostile page and a hostile calendar of 2 MB are each read within a time limit while the event loop goes on.
+- A renamed seasonal bin gives one message, the number on "More" and in `cave status`, and no second message at the next fetch.
+- Step 1's search for the address, with the form's address too, in every failure above and with a street as a field's name in `form`. Two addresses with the same calendar give the same store but for the mark. The modes are 0600.
+- Step 1's tests pass unchanged for a home without `form`, except the one that refuses the field. No demo, test or rehearsal contacts a real form.
+- The pipeline, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist:** one fetch through the form, and `cave status` a month later.
+
+**Paths:** step 1's, without the dashboard's start view, the wall card and the demo, and with a module for the form's reader and its tests.
+
+### WP80 — A lived-in look during a holiday
+
+**State:** planned on 22 December 2026; not started.
+
+**Waits for:** work package 74 (branch `wp/74-indoor-camera`, which stands on 70, 73 and 76: the camera's rules C1 to C8 and the generator that writes the lamps' and the cameras' automations). Beside work packages 78 and 81 it can be built at once; it goes before work package 79, which moves every text of the dashboard's generator.
+
+**Goal.** While a holiday is in effect and nobody is home, chosen lamps go on and off in the evening at times that differ from day to day. They are off as soon as the holiday ends or somebody comes home, and at a set time at the latest.
+
+**Background.**
+
+- The lamps' rule B9 switches a lamp on at dusk only while someone is home, B3 switches every lamp off when the home becomes away. Nothing switches a lamp on in an empty home today; this package adds the one exception.
+- `sensor.cave_holiday` is `holiday` from the holiday's start and `warmup` in the hours before the return (H6); `binary_sensor.cave_home_occupied` is the presence. Both exist only with `holiday` and `presence` in `heating.yaml`.
+- **An automation without a stored plan is enough.** Home Assistant's template filter `random` draws from Python's own generator, which each start of the process seeds from the operating system (read at the pinned version: `random.choice`, no seed anywhere). A run whose conditions fail leaves no event, no new state and no logbook line, only a trace in memory (read in `components/automation/entity.py`). So an automation can throw the dice once a minute among its **conditions** without filling the database that work package 78 makes smaller.
+
+**Deliverables**
+
+- **The key `lived_in`** per lamp in `cave/lamps.yaml`, with its validation in `tools/lamps.py` (contract, concept section 18.4).
+- **Two generated automations per such lamp,** in the file of the lamps' automations: `cave_lamp_lived_in_<lamp id>` (the evening) and `cave_lamp_lived_in_end_<lamp id>` (the ends).
+- **Two helpers** in the package `cave_lamps.yaml`: `input_boolean.cave_lived_in_pause` ("Holiday lamps paused") and `input_boolean.cave_lived_in_trial` ("Try the holiday lamps"), both without `initial`, so off the first time and kept across restarts.
+- **The dashboard:** with the holiday's card on "More", only while a lamp has the key: a line per lamp (its name, from when, until when at the latest) and the two helpers' tiles. Nothing on the start view and nothing on the wall dashboard.
+- **The camera's message** gets one more sentence in both languages (B21).
+- **The documents:** concept sections 5.11 (one bullet beside the others), 18.3 (rules B17 to B22, and B1 and B9, which call B9 the one rule that switches a lamp on), 18.4 and 19.3 (C4); a section of `docs/lamps.md` with the lamps that are unfit and the trial; a paragraph in the camera's guide (`cameras.md`); the message in the list of messages (`messages.md`).
+
+**The key**
+
+| Key of `lived_in` | Meaning |
+|---|---|
+| `minutes_from_sunset` | A whole number from −180 to 180, default 0: from then on the lamp may go on. As the key of `dusk`. |
+| `off_at` | Required: a time from `18:00` to `23:59`. Off by then at the latest, every evening. No time after midnight, so no evening runs into the next day. |
+| `spread` | Whole minutes from 10 to 90, default 40: in the last so many minutes before `off_at` the lamp goes off, at a different moment every evening. |
+
+Any other key is refused, named by its field. The key is refused without `presence` and `holiday` in the `heating.yaml` it is applied with, and for a lamp in a room with `follows_away: false`, which guests may be using (section 5.11).
+
+**Rules** (they continue the lamps' B1 to B16)
+
+- **B17 When.** Only while `sensor.cave_holiday` is `holiday` or `warmup`, `binary_sensor.cave_home_occupied` is `off`, and the pause is off. The warm-up counts, because the evening of the return is still an empty home until somebody is there. An entity that is `unavailable` or `unknown` switches nothing on. So a phone that has been gone for longer than its grace time, which the heating counts as home (section 5.4), ends the look until it is back. The home mode is not read: a holiday in summer, with the home mode `off`, counts as well.
+- **B18 How the times come about.** Once a minute, in the evening from the lamp's start to `off_at`, the automation throws the dice:
+  - before the last `spread` minutes, a lamp that is off goes on with a chance of 1 in 20, so on average 20 minutes after its start; one that is on goes off with a chance of 1 in 90 and comes back in the same way, two or three short breaks in a long evening;
+  - in the last `spread` minutes, a lamp that is on goes off with a chance of 1 in the minutes that are left, so evenly spread over them and certainly by the end; one that is off never goes on again.
+  - A drawn switch waits a random 0 to 50 seconds and then asks the conditions of B17 and the evening once more, so nothing happens on the full minute.
+  - Simulated for this plan over 20,000 evenings of five hours: first on between 2 and 45 minutes after the start (10th and 90th percentile), last off between 5 and 52 minutes before `off_at`, on for 72 % of the time, six switches an evening, and never on at `off_at`.
+  - Each lamp throws its own dice. Nothing is remembered: a restart, a reload or an update in the evening goes on with the next minute, and a plug that was gone is caught up. The chances are in the repository, the draws cannot be told from them, and no seed is written anywhere, nor a list of the coming times.
+- **B19 The ends.** The lamp goes off, if it is on, when
+  - `binary_sensor.cave_home_occupied` changes from `off` to `on`, except for a lamp with `dusk` for which B9's conditions hold at that moment: there B9 decides, which would switch it on for whoever comes home;
+  - `sensor.cave_holiday` changes from `holiday` or `warmup` to `off` or `planned`;
+  - the pause is switched on;
+  - it is `off_at`. For an hour after it a lamp still on is switched off every minute it is seen, so an `off_at` missed by a restart or a plug that did not answer is made up. After that hour nothing acts until the next evening: whoever waters the plants without a phone the system knows may switch a lamp on by day.
+
+  The first three act only on a change the running system sees, and only while the look was in effect before it, so they never put out a lamp of somebody who is at home. An arrival in the warm-up changes both entities at once, because it ends the holiday too (H5), in an order nobody can rely on: so "in effect before" also holds for one of the two that changed within the last minute.
+- **B20 Never on in the night.** Outside the evening of B18 nothing switches a lamp on, whatever happens: a start or restart of Home Assistant, a power cut, a reload, the holiday's start at midnight, the pause's end. A plug that comes back on by "restore last" (B2) while the home is away is switched off by B3 as before, and in the evening the dice bring it back.
+- **B21 The camera.** A lamp that is switched is no movement and nobody's presence. But a camera may take the change of light for a movement, and the home is empty then, so C4 would report it. Such a movement is **told all the same, never hidden**: if a lamp with `lived_in` was switched in the 60 seconds before the movement, the message ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet."), and it does not begin the camera's quiet time (`quiet_for`), so that a real movement after it is told too. The sentence says nothing of the holiday and not that nobody is home (C5). The guide says to choose a lamp the camera does not see, and to set the camera to people only where it can.
+- **B22 What stays private.** No message is sent by this package, and none says that a holiday or an empty home is the reason for a lamp. Home Assistant's log gets no line of it above debug. The history of the lamps stays on the server as in B8. The repository holds the rule and invented examples, no lamp, no time and no date of a home; the lamp's evening is in the owner's file only.
+
+**The trial.** `input_boolean.cave_lived_in_trial` lets the owner watch an evening without going away. While it is on, B17 asks neither the holiday nor the presence, and everything else is as in a holiday: the same dice, the same `off_at`. The arrival does not end it, since somebody is home. A lamp with `dusk` follows both rules during the trial. It switches itself off at the latest `off_at` of the file's lamps and, should that be missed, at 12:00; Home Assistant's start checks it too. It ends at once when the home becomes away (the triggers of B3), so that a forgotten trial is not a lamp in an empty home. The pause wins over it.
+
+**Which lamps** (the guide's words, and a line of the checklist): an LED lamp of a few watts that could be left on for an evening without anybody thinking of it. Not: anything that heats or moves (a fan heater, a fan, an iron), a halogen or heat lamp, a lamp near a curtain or bedding or one that could be knocked over, a lamp with a mains adapter (the plug's own rule), and no plug of a machine (B10 refuses it). The system cannot see what is plugged in: a plug whose power, shown on the lamp's page, is above about 25 W is the sign of a wrong choice. The energy is small: 10 W for five hours are 0.05 kWh an evening.
+
+**Not part of it:** an evening away without a holiday, the mornings, shutters or a television, a rule for a lamp that is a dimmer (it goes on as it was last set), an alarm, and any claim that this keeps burglars away.
+
+**Acceptance**
+
+- The generated automations run in a real Home Assistant with simulated time: a holiday over three evenings with a restart in the middle of one, with the dice replaced so that each draw is chosen by the test. The lamp goes on and off exactly where B18 says, and after a restart at 02:00 and at 12:00 it stays off.
+- **The dice themselves** over 2,000 simulated evenings, with sunset from midsummer to midwinter: never on before the start, never on in the last `spread` minutes, always off at `off_at`; the first switch and the last vary by more than 20 minutes between the 10th and the 90th percentile; two lamps with the same key do not switch together. With a midsummer sunset after `off_at` less `spread`, the lamp stays off. Two processes started with the same clock give different evenings.
+- Each end of B19 while the lamp is on; each of B17's entities `unavailable`; an arrival between a draw and its switch: the lamp stays off. An arrival in the warm-up with a lamp that has `dusk` as well: on, once, with no flicker, and one without `dusk` off, whichever of the two entities changes first. The holiday ended by hand with somebody at home: no lamp changes. The holiday's start with a lamp on: B3 switches it off, and the dice bring it on later.
+- The trial with somebody home, its own end, its end after a restart that missed it, and the pause during it.
+- A movement 10 seconds after a lamp's switch is told with the sentence, and a second one 2 minutes later is told as well; one without a switch is told as before; a home without cameras gives the same lamps' file.
+- A quiet minute writes no state, no event and no logbook line (counted through the recorder's listener); an evening writes at most 40 rows per lamp.
+- A file without the key gives, byte for byte, the automations and the dashboard of before. Each refusal of the validator, named by its field.
+- No text of the package, in either language, contains a word for absence, holiday or an empty home in a message, a log line or an automation's trace name that a notification shows; the two helpers' names on the dashboard may say "holiday", since the holiday's card is there too.
+- `make check`, the pipeline and the server rehearsal are green.
+
+**The owner's checklist:** one evening with "Try the holiday lamps": both lamps go on and off, at different moments, and are off at the time in the file; the camera in that room, whether a lamp makes it report; the power of the plug below 25 W; then the trial has switched itself off.
+
+**Paths:**
+- **Shared:** `tools/lamps.py`, the cameras' generator (`cameras.py` beside it, from work package 74; B21), `tools/render_dashboard.py` with the golden files, the package `cave_lamps.yaml` (from work package 76), `ops/cave_ops/lamps.py`, the example of `lamps.yaml`, their tests, `docs/concept.md`, `docs/lamps.md`, the camera's guide, the list of messages, `docs/dashboard-and-notifications.md` and this file.
+- **Shared with 78, 79 and 81:** `tools/render_dashboard.py` with the golden files (78 a tile on each room's page, 81 a card, 79 all of it), and `docs/concept.md`, `docs/dashboard-and-notifications.md` and this file. 78 and 81 can go on beside it, and whichever merges second makes its golden files anew. 79 starts its first step after this one has merged.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which a lamp can go on in an empty home or stay on.
+
+**Open question for the owner:** should a lamp go off at the moment somebody comes home, also in the dark? Recommended: yes, as asked for; a lamp that should greet whoever comes home gets `dusk` as well, and then stays on or goes on (B19).
+
+### WP79 — The dashboard in the household's language
+
+**State:** planned on 22 December 2026 and revised the same day after its review; not started. Three pull requests, one after the other. A builder reads this head and the block of his step.
+
+**Goal.** The heating dashboard and the wall dashboard are in the language the household chose for its messages, English or German.
+
+**Who decides which language:**
+
+| What one reads | Its language |
+|---|---|
+| Every text the system writes into the two dashboards, the wall card and the plan card, and every sentence of an integration that a card prints | The setting `input_select.cave_message_language`, the same for everybody who looks |
+| The name of an entity on a tile without a name of its own | Home Assistant's own language, taken anew whenever the entity is set up, so after a restart; or the name the owner gave it |
+| What Home Assistant's own cards, graphs and dialogs draw: states, dates, numbers | The profile of the user who looks |
+| Names from the home's files (rooms, lamps, machines, cameras, floors) | As the file has them |
+
+**Decided:** the generator writes each dashboard's file in one language, and a change of the setting makes the file anew. View titles, headings and tile names take no template, and Home Assistant renders a template without knowing who looks.
+
+**Order:** 73, 72, 77, 76 and 74 are merged; then step 1 at once; then 80 and 81 add their few texts to the table, as every later package does, in both languages; then steps 2 and 3. (78 does not touch the generator. A package that is merged before step 1 has its texts moved by it.)
+
+**What stays English:** the terminal, the journal, `cave status`, Home Assistant's log, the alerts to `CAVE_ALERT_URL`, the release notes, the documents, entity IDs and addresses, the header comment of the generated files, the generated automations' names, the helpers' names outside the dashboards, the names of the costs' own statistics in the graphs ("... cooling energy"), the unit `units`, and the demo (`cave demo`). The two titles in `homeassistant/configuration.yaml` stay as they are.
+
+**Not part of it:** a third language, a language per user or tablet, the wording of the messages, and any change of what the dashboards show or where.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, who reads the German as well.
+
+**Open questions for the owner:** none. He reads the German before steps 2 and 3 are merged, on the page of all messages (`messages.md`), which gets a part made from the table.
+
+#### Step 1: one table, still in English
+
+**Waits for:** work packages 72, 73, 74, 76 and 77. It moves every text of the generator, so no other branch changes that file beside it: it is built and merged quickly.
+
+**Goal.** Every text the generator writes comes from one table, as a whole sentence, and a guard finds each one that does not. The dashboards show what they showed.
+
+**Background.** `tools/render_dashboard.py` writes about 60 fixed texts and about 80 text cards, most of them templates that Home Assistant renders. In the templates, sentences are broken by the source's layout (`{#` and `#}` inside a sentence) and put together from scraps (`'by '`, `parcel{{ 's' if n > 1 }}`). Scraps cannot be translated.
+
+**Rules**
+
+- **N1 The table.** `dashboard_texts.py` beside the generator, of the shape of the table of the costs (`texts.py` in `custom_components/cave_costs/`): per key a text per language with named placeholders, `{name}`. `de` may be missing until step 2. `--language` chooses the language; without it the generator writes English, so `ops/` does not change.
+- **N2 Whole sentences.** A key is a sentence or a complete label, never a scrap. Singular and plural, and each form of a sentence that depends on a state, are keys of their own.
+- **N3 Placeholders.** The table knows one kind. Where the generator fills a text in, it gives either a value known now or an expression that Home Assistant renders later (the time of a state for `{since}`), wrapped in a helper of N6.
+- **N4 Escaping is a helper's work.** A text gets into the file as a plain YAML value, as the raw text of a template, or as a string inside a Jinja expression, and each place escapes differently: an apostrophe in a Jinja string is an error of the whole card. A helper of the generator puts it in, never a hand. Whether raw text gets a helper of its own or is written as `{{ "..." }}` like a string is the builder's choice. Owner's names are never run through the texts' placeholders: they go in once, as `_template` does it today, with `json.dumps(markdown_text(name))`.
+- **N5 No machine word on a card.** A text card never prints a raw state or attribute word ("running", "unresponsive", "billed", also `unknown` and `unavailable`): each has a word in the table, for now the one shown today, and an unknown one is shown as it comes. The same goes for the laundry card, the banner, the maintenance and battery lists and the calculator. States and attributes themselves do not change.
+- **N6 Closed output.** Whatever a template prints that is not a text of the table goes through one of five helpers: a word (N5), a number, a date or time, a name or identifier shown as it is (an owner's name, a device, an entity ID, a carrier, a serial number, a bill's period), or a sentence from an integration's attribute.
+  - A helper is a Jinja macro with a fixed name, which the generator puts in front of the templates that use it, as it does today with `_PARCEL_MACROS`. The guard knows it by that name. In this step the helpers write numbers, dates and words exactly as today.
+  - **Printed** means: inside `{{ }}`, in the body of a macro, or put into a list or variable that is printed later. Most cards collect lines and print them joined at the end, so the helper stands where the value enters the text. Printing or joining such a variable, or calling such a macro, is then allowed.
+- **N7 The guard** is static. It makes dashboards in a third language made up for the tests, parses each template with Jinja's parser, and requires that every raw text and every string in an output position is marked, and every other output is one of N6's helpers. Entity IDs and keys are exempt by pattern; a short list of plain words (`home`, `monday`) and the sort keys inside a row (the batteries, the electricity) by name. So it reaches every branch without a list of states. Fixed texts are checked in the same run.
+  - **Its inputs** are all golden ones and some of its own, since no golden file has the holiday's card, the cameras' cards with their pause, the question of "Leaving now" for rooms with `follows_away: false` (three forms), the notice for a `plan.yaml` of version 1, or a home without a room with a thermostat. So: one home with everything, and these variants. A later package that adds a card adds its input.
+  - **The mark** begins and ends with a plain sign and holds an apostrophe, a double quote, a backslash, a brace, a percent sign and an umlaut in the middle, where `markdown_text` may escape them. Every template made with it must parse and render: that proves N4 for each text.
+  - Over all inputs together, every key is used. A key's languages have the same placeholders.
+
+**The exceptions,** listed in the guard and removed by the later steps: the cards of work packages 74 and 76 that hold both languages already (step 2) and the helper for sentences from attributes (step 3).
+
+The two JavaScript cards are left as they are until step 2.
+
+**The remote's words** ("Button 1, long press") come from `tools/lamps.py` and also name the generated automations. The dashboard takes them from the table; the automations' names stay as they are.
+
+**Acceptance**
+
+- Everything outside text cards that hold a template or a `{#` break is byte for byte what it was in all golden files: titles, headings, names, questions, plain cards.
+- Those text cards may change in their source. For the same states, the old and the new template **render the same text**, compared in a real Home Assistant for all states of the existing template tests and with the guard's inputs. This is done once, for the pull request, and not kept, since no old template is left after the merge. What stays: the existing template tests pass and the texts they expect are not edited.
+- A text put past the table fails the guard, tried in a title, in the raw text of a branch that no test's state reaches, and in a string of an expression; so do a raw state printed on a card and a key nobody uses.
+- A room whose name has braces, quotes, a percent sign, a backslash or an umlaut, or is called `{name}` like a placeholder, appears as the file has it.
+- The generated automations are unchanged byte for byte.
+- `make check`, the pipeline and the server rehearsal (which any change in `tools/` starts) are green.
+
+**Paths:**
+- **Own:** `dashboard_texts.py` in `tools/` and the guard under `tests/tools/`.
+- **Shared:** `tools/render_dashboard.py`, `tools/lamps.py`, all golden files, the template tests and the others under `tests/tools/` that import a template (`test_weather_header.py` does), concept section 6 (one paragraph: the table, and that a new card brings its texts), and this file.
+
+#### Step 2: German, and the change
+
+**Waits for:** step 1. Texts of 80 and 81 that come later bring their German with them.
+
+**Goal.** With the setting on `Deutsch`, both dashboards are German but for sentences that integrations write (step 3).
+
+**Rules**
+
+- **N8 The setting** is the messages' one, not a second: its name in the package becomes "Language of messages and dashboard". Its entity ID and options stay.
+- **N9 The language stands in the file.** A dashboard that is not English has a second header line, `# Language: de`; an English one has none, so it stays as it is. `cave` reads the language from the existing `heating.yaml`, which the generator writes after `wall.yaml`, so a run cut off between the two stays owed. The language travels with every backup, snapshot and rollback, and `dashboard.json` gets no new key.
+- **N10 When the file is made anew.** `cave` asks Home Assistant for the setting, once per run and with a short time limit. A dashboard in another language than the answer is **owed**, as one of another release is (section 4.5). Without an answer (Home Assistant down, no token, the setting missing, `unknown` or `unavailable`) the language of the existing file is kept, and English is used only without a file.
+  - `./cave apply` makes it at once.
+  - Otherwise the next run of the update's unit does, at 03:30: with `CAVE_AUTO_UPDATE=0` its `cave update --auto` returns without touching the dashboard, and `ExecStopPost`, `cave update --recover`, makes what is owed.
+  - A release installed by a `cave` that does not know `--language` gets an English dashboard first, and the same `--recover` makes it German.
+- **N11 The time in between is mixed, and the guide says so.** Until the next run the dashboards are in the old language, while sentences the integrations write (the problem sensors' `messages`, and with step 3 the others) are in the new one at once. An open page shows the new file when it is loaded again; the guide says how to do that on the wall tablet.
+- **N12 The two JavaScript cards** take the language from their card's configuration (`language: en` or `language: de`), which the generator always writes: left out for English, a user with a German profile would see a German wall. A card without the key, as the release before wrote it, follows the profile as before. The bilingual templates and pairs of tiles of work packages 74 and 76 become single ones from the table.
+- **N13 Numbers and dates** in the text cards are written by N6's helpers in the file's language: "20,5 °C", "07.01.2030", "3 Std. 20 Min.", and the names of months and weekdays from the table, never from `strftime('%B')` or `'%a'`, which give English ones.
+- `{{ how | capitalize }}` in the estimate's card, which writes the rest of a sentence small, gives way to a capital first letter alone, before step 3 brings German nouns.
+
+**Acceptance**
+
+- Every key has both languages. The guard runs without step 2's exceptions. The English golden files change by the `language` line of N12 and by the cards that were bilingual, nothing else. One golden file in German (`every_feature`), kept within yamllint's 120 characters by the same `{#` breaks.
+- In a real Home Assistant, every template renders in German with the values it has in English, for all states of the template tests and with the guard's inputs.
+- Both languages in each JavaScript card's `TEXT` have the same keys, and in a browser each card follows its `language` key, whatever the profile.
+- The word lists of N5 hold every state the integrations' own lists name, so a new state without a German word fails.
+- The setting changed: `./cave apply` makes both dashboards German; without it, the unit's two commands one after the other do, with `CAVE_AUTO_UPDATE` at 1 and at 0. Back to English gives the bytes of before.
+- Each case of N10 without an answer: a German dashboard stays German at an apply, an update, a rollback, and a **restore on a new machine** whose Home Assistant is not up yet. An update from the release before to this one, with `Deutsch` set, ends German.
+- A second run makes nothing. A regeneration that fails leaves the old file and is told once, as today.
+- Pictures of an invented home in the pull request, in both languages: the start view, "More" and a room on a phone 360 pixels wide, and the wall dashboard. No word is cut off.
+- `make check`, the pipeline and the server rehearsal are green.
+
+**The owner's checklist:** the setting, Home Assistant's language and the profile on German, Home Assistant restarted (for the entities' names), `./cave apply`; then each tab, a room and the tablet.
+
+**Paths:**
+- **Shared:** `tools/render_dashboard.py`, `dashboard_texts.py`, the wall card and the plan card with their version in `homeassistant/configuration.yaml`, `ops/cave_ops/dashboard.py`, `ops/cave_ops/commands/_update_dashboard.py`, `ops/cave_ops/commands/apply.py`, the notifications package (the setting's name), their tests and golden files, `tests/server/`, concept sections 4.4, 4.5 and 6, `docs/dashboard-and-notifications.md` (the head's table, how to change the language), `docs/operations.md` (when a dashboard is owed), the page of all messages, `ops/README.md` and this file.
+
+#### Step 3: the integrations' sentences
+
+**Waits for:** step 2.
+
+**Goal.** The sentences that integrations put into attributes and a card prints are in the setting's language too, so nothing English is left on a German dashboard but what the head names.
+
+**Background.** They are the notes, reservations, reasons and gaps of the costs and the cooling's costs (`note`, `caveats`, `how`, `missing`, `not_priced`), the garage door's `last_refusal`, and what a search through the generator's sentence helper (N6) finds besides. The problem sensors' `messages` follow the setting since work package 73.
+
+**Rules**
+
+- **N14 From `texts.py`.** Each such sentence is a key of its integration's `texts.py`, whole, with its values, and is written in the setting's language. The listeners that work package 73 put into the costs, the cooling and the garage door write the attributes anew when the setting changes.
+- **N15 Nothing decides by a sentence.** The builder looks for code, templates, stored files and tests that compare one, and gives them a key. Attributes that are words for a state (`kind`, `basis`, `because`) stay as they are; the card has its word for them (N5).
+
+**Acceptance**
+
+- The guard's last exception is gone: the sentence helper is used only for attributes that a test knows to come from a `texts.py`.
+- Every sentence that a card of the costs, the cooling or the garage door can show is German with `Deutsch`, and to the letter today's with English.
+- A change of the setting writes each attribute once, without a message, a new reading or a changed number. Long-term statistics and stored files are untouched, and the release before reads them.
+- `make check` and the pipeline are green.
+
+**Paths:**
+- **Shared:** `texts.py` and the modules that make a sentence in `custom_components/cave_costs/`, `custom_components/cave_cooling/` and `custom_components/cave_garage/`, their tests, the guard's list, the concept's sections 13.5, 14.5 and 15.9 where they quote a sentence, the page of all messages, `docs/dashboard-and-notifications.md` and this file.
