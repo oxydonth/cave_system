@@ -409,9 +409,22 @@ def listed(book: Book) -> set[str]:
         ({"day": 9}, {"day": 8}),
         ({"day": 8}, {}),
         ({}, {"day": 1}),
+        ({"status": "ready_for_pickup", "day": 0}, {"day": 1}),
+        ({"status": "not_delivered", "day": -1}, {"day": 1}),
+        ({"sent": at(0, 1)}, {"sent": at(0, 2)}),
         ({"sent": at(0, 1), "day": 0}, {"sent": at(0, 2), "day": 0}),
     ],
-    ids=["delivered", "overdue", "farthest", "far before undated", "undated", "oldest"],
+    ids=[
+        "delivered",
+        "overdue",
+        "farthest",
+        "far before undated",
+        "undated",
+        "waiting in a shop",
+        "not delivered",
+        "oldest undated",
+        "oldest",
+    ],
 )
 def test_who_gives_way_first(first: dict[str, Any], second: dict[str, Any]) -> None:
     for order in ((first, "first", second, "second"), (second, "second", first, "first")):

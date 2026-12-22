@@ -213,14 +213,15 @@ def _leaves(record: Record, today: date, forget_after: int, zone: tzinfo) -> boo
 def _gives_way(record: Record, today: date) -> tuple[int, int, float]:
     """How soon a record leaves a list that is too long: the greatest goes first. Delivered
     ones, then overdue ones, then those expected after tomorrow (the farthest first), then those
-    without a day, and last those expected by tomorrow; among equals the oldest last message."""
+    without a day ahead or waiting in a shop, whatever day they still carry, and last those
+    expected by tomorrow; among equals the oldest last message."""
     age = -record.last.timestamp()
     last_day = record.last_day
     if record.status == DELIVERED:
         return (4, 0, age)
     if record.status in (ANNOUNCED, OUT_FOR_DELIVERY) and last_day and last_day < today:
         return (3, -last_day.toordinal(), age)
-    if last_day is None:
+    if last_day is None or last_day < today or record.status == READY_FOR_PICKUP:
         return (1, 0, age)
     far = last_day > today + timedelta(days=1)
     return (2 if far else 0, last_day.toordinal(), age)

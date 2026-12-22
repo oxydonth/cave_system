@@ -63,6 +63,23 @@ async def test_a_flood_keeps_a_real_parcel_out_for_a_day_at_most(
     assert "hermes" in carriers(home)
 
 
+@pytest.mark.parametrize("later", [1, 5, 10])
+async def test_a_flood_that_waits_in_a_shop_keeps_no_parcel_of_today_out(
+    home: Home, freezer: FrozenDateTimeFactory, later: int
+) -> None:
+    def shop(mail: m.Mail, index: int) -> bytes:
+        return raw(mail.changed(m.HERMES_NUMBER, f"H{index:019d}"))
+
+    announced = m.HERMES_ANNOUNCED.changed("Dienstag, 14.04.2026", "Montag, 13.04.2026")
+    await home.start()
+    await home.arrive(*(shop(announced, n) for n in range(100)))
+    await home.arrive(*(shop(m.HERMES_READY, n) for n in range(100)))
+    assert home.attributes["parcels"][0]["status"] == "ready_for_pickup"
+    freezer.tick(timedelta(days=later))
+    await home.arrive(dhl(1, TODAY + timedelta(days=later), m.SENT + timedelta(days=later)))
+    assert "dhl" in carriers(home)
+
+
 async def test_old_messages_take_no_room_from_a_new_one(home: Home) -> None:
     long_ago = m.SENT - timedelta(days=100)
     home.server.folder = [dhl(n, None, long_ago) for n in range(110)]
@@ -167,6 +184,17 @@ async def test_two_refused_messages_the_first_among_them_block_nothing(
     for _ in range(7):
         await retry(home, freezer)
     assert (home.state, home.attributes["mailbox"]) == ("2", "ok")
+
+
+async def test_two_refused_messages_on_top_block_nothing(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    home.server.folder = numbered(6)
+    home.server.refused = {5, 6}
+    await home.start()
+    for _ in range(7):
+        await retry(home, freezer)
+    assert (home.state, home.attributes["mailbox"]) == ("4", "ok")
 
 
 async def left_out(home: Home, freezer: FrozenDateTimeFactory, number: int) -> None:
