@@ -25,6 +25,7 @@
 # `bash -s`.
 
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/cards.sh"
 part from-release
 
 DIR=/opt/cave-published
@@ -157,6 +158,8 @@ check "it says: Installed the commit under test (was the published release); hea
 check "cave status names the commit under test's release" \
   contains "^Release: +$(recall from-release-tag)\$" in_published status
 check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
+check "Home Assistant serves the cards of the commit under test, at the listed addresses" \
+  wait_until 180 5 the_cards_are_served "${DIR}"
 check "the password file still holds every client's login, and no other" \
   equals "cave zigbee2mqtt wmbusmeters healthcheck" password_file_logins
 check "after the update the broker has Home Assistant and the health check, each under its own login" \

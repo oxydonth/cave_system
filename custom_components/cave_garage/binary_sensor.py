@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import PROBLEM_ENTITY
 from .entity import GarageEntity
+from .language import current, written
 
 if TYPE_CHECKING:
     from .runtime import CaveGarageConfigEntry, GarageRuntime
@@ -55,6 +56,6 @@ class GarageProblemSensor(GarageEntity, BinarySensorEntity):
         logic = self.runtime.logic
         since = logic.problem_since
         return {
-            "messages": list(logic.problem),
+            "messages": [written(item, current(self.hass)) for item in logic.problem],
             "since": None if since is None else datetime.fromtimestamp(since, tz=UTC).isoformat(),
         }

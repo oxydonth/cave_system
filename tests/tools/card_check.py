@@ -1,0 +1,395 @@
+"""The allow-list of the system's own cards (work package 70, concept section 10), as a static
+check of ``homeassistant/www``: what a card's JavaScript may not contain, and the few things of
+Home Assistant it may use. The code runs in the owner's browser with his session, so a change that
+widens this list is a change of the contract.
+
+It reads the source in three parts: the code with comments, strings and regular expressions
+blanked (the text of a template literal too, not the code inside ``${...}``), the strings, and the
+source as a whole. Where it can, it refuses a whole form and allows the few uses the cards have
+(computed member access, ``window``, ``location``, the ``hass`` object, ``_may``, events), so that
+a new use needs a new entry here. It is still a reading of the text: a net for mistakes and plain
+additions beside the review, not a sandbox, and code written to get past it can.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+MAX_LINES = 450
+MAX_BYTES = 45_000
+
+# In the code: names that reach outside the card, the page or the list below.
+FORBIDDEN_CODE = (
+    r"\beval\b",
+    r"\bFunction\b",
+    r"\bimport\b",
+    r"\bfetch\b",
+    r"\bXMLHttpRequest\b",
+    r"\bWebSocket\b",
+    r"\bEventSource\b",
+    r"\bsendBeacon\b",
+    r"\bWorker\b",
+    r"\bSharedWorker\b",
+    r"\bimportScripts\b",
+    r"\bcookie\b",
+    r"\blocalStorage\b",
+    r"\bsessionStorage\b",
+    r"\bindexedDB\b",
+    r"\bcaches\b",
+    r"\bpostMessage\b",
+    r"\bnavigator\b",
+    r"\bglobalThis\b",
+    r"\bdocument\b",
+    r"\b(window|self)\s*\[",
+    r"\bwindow\s*\.\s*open\b",
+    r"\blocation\s*\.\s*(assign|replace|reload|href)\b",
+    r"\blocation\s*=[^=]",
+    r"\binsertAdjacentHTML\b",
+    r"\bouterHTML\b",
+    r"\bsrcdoc\b",
+    r"\.\s*src\b",
+    r"\.\s*href\b",
+    r"\bImage\b",
+    r"\bcreateElement\b",
+    r"\bloadCardHelpers\b",
+    r"\bconstructor\b",
+    r"__proto__",
+    r"\bsetHTML",
+    r"\bconnection\b",
+    r"\bsendMessage",
+    r"\bsubscribe",
+    r"\bcallApi\b",
+    r"\bfetchWithAuth\b",
+    r"\bauth\b",
+    # Ways to another object, or to a member by a name that is not written out.
+    r"\bReflect\b",
+    r"\bProxy\b",
+    r"\bObject\b",
+    r"(?<![.\w])(self|top|parent|frames|with)\b",
+    r"\b(ownerDocument|defaultView|getRootNode|composedPath|contentWindow|contentDocument)\b",
+    r"\.\s*(view|hass)\b",
+    r"\\",
+    # Further ways to markup, or to a handler written into an element.
+    r"\.\s*on[a-z]+\s*[-+*|&?]*=(?!=)",
+    r"\b(createContextualFragment|createRange|DOMParser|parseFromString|writeln?)\b",
+    r"\b(setAttributeNS|setAttributeNode|createAttribute|toggleAttribute|setNamedItem)\b",
+)
+# Each use of these names in the code has to be one of the forms beside it.
+ONLY_AS = {
+    "window": r"(?<![.\w])window\.(addEventListener|removeEventListener|dispatchEvent)\(",
+    "history": r"(?<![.\w])history\.pushState\(",
+    "location": r"(?<![.\w])location\.search\b",
+    "customElements": r'(?<![.\w])customElements\.(get|define)\("cave-(wall|plan)-card"',
+    "CustomEvent": r'new CustomEvent\("(hass-more-info|hass-notification|location-changed)",',
+    "_call": r"(\.|\n\s*)_call\(",
+    "_h": r"(!this\._h\b(?!\s*[.\[?(])|this\._h\.(states\[|callWS\(|callService\()"
+    r"|this\._h\?\.locale\b|if \(this\._h\)|&& this\._h \? |this\._h = h;)",
+    "_may": r"(this\._may\[`[^`]*`\]\?\.includes\(|this\._may = (may;|\{\s*\"[^\"]*\": may\};))",
+    "innerHTML": r"(this\.shadowRoot\.innerHTML = |\bel\.innerHTML = html;)",
+}
+# Computed member access, `base[index]`: a number, or one of these (the last name before the
+# bracket, and the index as the code has it, strings blanked).
+INDEXED = {
+    "cave-wall-card.js": frozenset(
+        {
+            ("ALERTS", "a.kind"),
+            ("TEXT", "this._lang"),
+            ("WEATHER", "w.state"),
+            ("]", "key"),
+            ("_hist", "id"),
+            ("_may", "`${domain} ${service}`"),
+            ("cnt", "k"),
+            ("en", "key"),
+            ("end_", "k"),
+            ("may", "key"),
+            ("res", "id"),
+            ("rooms", "this._sel"),
+            ("spans", "i"),
+            ("states", "e"),
+            ("sum", "k"),
+            ("}", "c"),
+            ("}", "s.state"),
+        }
+    ),
+    "cave-plan-card.js": frozenset(
+        {
+            ("TEXT", "this._lang"),
+            ("WEATHER", "w.state"),
+            ("]", "key"),
+            ("_may", "`${domain} ${service}`"),
+            ("_sig", "key"),
+            ("en", "key"),
+            ("polygon", "i"),
+            ("polygon", "j"),
+            ("states", "e"),
+            ("}", "c"),
+        }
+    ),
+}
+# In strings and templates: no address, no resource, no markup that runs or loads.
+FORBIDDEN_TEXT = (
+    r"\bhttps?:",
+    r"\bwss?:",
+    r"\bdata:",
+    r"\bjavascript:",
+    r"(?<![:\w])//[\w-]+\.",
+    r"@import",
+    r"@font-face",
+    r"url\((?!#)",
+    r"<\s*(script|iframe|img|a|link|object|embed|form|meta|base)\b",
+    r"\son[a-z]+\s*=",
+)
+# Each card's services, all through its one `_call`.
+SERVICES = {
+    "cave-wall-card.js": frozenset(
+        {
+            "climate.set_temperature",
+            "climate.set_preset_mode",
+            "button.press",
+            "homeassistant.toggle",
+            "select.select_option",
+        }
+    ),
+    "cave-plan-card.js": frozenset({"homeassistant.toggle"}),
+}
+WEBSOCKET_CALLS = {
+    "cave-wall-card.js": ("history/history_during_period",),
+    "cave-plan-card.js": (),
+}
+ATTRIBUTES_SET = frozenset({"opacity", "d", "transform", "aria-label", "aria-pressed"})
+
+
+@dataclass(frozen=True)
+class Source:
+    """The code with everything but code blanked (same lines), and the strings with their lines."""
+
+    code: str
+    strings: tuple[tuple[int, str], ...]
+
+
+def split(text: str) -> Source:
+    """``text`` in its code and its strings. Blanks keep every line where it was."""
+    code: list[str] = []
+    strings: list[tuple[int, str]] = []
+    # One entry per open template literal: the depth of braces inside its current ``${``.
+    templates: list[int] = []
+    line, i, end = 1, 0, len(text)
+    last = ""  # the last character of code that is not a space: decides what a `/` is
+
+    def blank(piece: str) -> None:
+        nonlocal line
+        code.append("".join(c if c == "\n" else " " for c in piece))
+        line += piece.count("\n")
+
+    def template(start: int) -> int:
+        """Blank the text of a template from ``start`` to its end or its next ``${``."""
+        nonlocal last
+        j = start
+        while j < end and text[j] != "`" and not text.startswith("${", j):
+            j += 2 if text[j] == "\\" else 1
+        strings.append((line, text[start:j]))
+        blank(text[start:j])
+        if text.startswith("${", j):
+            templates.append(0)
+            code.append("${")
+            last = "{"
+            return j + 2
+        code.append("`")
+        last = "`"
+        return j + 1
+
+    while i < end:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = end if j < 0 else j
+            blank(text[i:j])
+            i = j
+        elif text.startswith("/*", i):
+            j = text.index("*/", i + 2) + 2
+            blank(text[i:j])
+            i = j
+        elif c in "\"'":
+            j = i + 1
+            while text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            strings.append((line, text[i + 1 : j]))
+            code.append(c)
+            blank(text[i + 1 : j])
+            code.append(c)
+            i, last = j + 1, c
+        elif c == "`":
+            code.append("`")
+            i = template(i + 1)
+        elif c == "}" and templates and templates[-1] == 0:
+            templates.pop()
+            code.append("}")
+            i = template(i + 1)
+        elif c == "/" and (
+            last in "(,=:[!&|?{};+-*%<>~^" or re.search(r"\breturn\s*$", "".join(code[-12:]))
+        ):
+            j, in_class = i + 1, False
+            while text[j] != "/" or in_class:
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "[":
+                    in_class = True
+                elif text[j] == "]":
+                    in_class = False
+                j += 1
+            code.append("/")
+            blank(text[i + 1 : j])
+            code.append("/")
+            i, last = j + 1, ")"
+        else:
+            if templates and c in "{}":
+                templates[-1] += 1 if c == "{" else -1
+            code.append(c)
+            line += c == "\n"
+            if not c.isspace():
+                last = c
+            i += 1
+    return Source("".join(code), tuple(strings))
+
+
+def _closing(code: str, opening: int) -> int:
+    """The position of the bracket that closes the one at ``opening``."""
+    depth = 0
+    for position in range(opening, len(code)):
+        depth += {"[": 1, "]": -1}.get(code[position], 0)
+        if depth == 0:
+            return position
+    return len(code)
+
+
+def _computed(name: str, code: str) -> list[tuple[int, str]]:
+    """Every member named by an expression that is not allowed, with its position."""
+    found: list[tuple[int, str]] = []
+    for match in re.finditer(r"\[", code):
+        opening = match.start()
+        closing = _closing(code, opening)
+        before = code[:opening].rstrip().removesuffix("?.").rstrip()
+        base = re.search(r"([\w$]+|[\)\]\}\"'`/])$", before)
+        if base is None or base.group() in ("const", "let", "of", "return", "in"):
+            # An array, or a pattern; as a key of an object it would be a computed name.
+            if before.endswith(("{", ",")) and code[closing + 1 :].lstrip().startswith(":"):
+                found.append((opening, "a computed key"))
+            continue
+        index = code[opening + 1 : closing]
+        if not re.fullmatch(r"\s*\d+\s*", index) and (base.group(), index) not in INDEXED[name]:
+            found.append((opening, f"the computed member `{base.group()}[...]`"))
+    return found
+
+
+def problems(name: str, text: str) -> list[str]:
+    """What is wrong with the card file ``name``, each problem with its line."""
+    found: list[str] = []
+    if name not in SERVICES:
+        return [f"{name}: not one of the system's cards ({', '.join(sorted(SERVICES))})"]
+    if len(text.splitlines()) > MAX_LINES or len(text.encode()) > MAX_BYTES:
+        found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
+    source = split(text)
+
+    def at(position: int) -> str:
+        return f"{name}:{source.code.count(chr(10), 0, position) + 1}"
+
+    for pattern in FORBIDDEN_CODE:
+        found += [
+            f"{at(m.start())}: `{m.group()}` is not allowed"
+            for m in re.finditer(pattern, source.code)
+        ]
+    for line, string in source.strings:
+        for pattern in FORBIDDEN_TEXT:
+            if match := re.search(pattern, string, re.IGNORECASE):
+                found.append(f"{name}:{line}: `{match.group().strip()}` in a string is not allowed")
+
+    for position, what in _computed(name, source.code):
+        found.append(f"{at(position)}: {what} is not allowed")
+    for word, form in ONLY_AS.items():
+        # The form is read with its strings (the source as written has the same positions).
+        allowed = [m.span() for m in re.finditer(form, text)]
+        keys = {m.start(1) for m in re.finditer(rf"[{{,]\s*({word})\s*:", source.code)}
+        for m in re.finditer(rf"(?<![\w$]){word}\b", source.code):
+            if m.start() in keys:
+                continue
+            if not any(start <= m.start() and m.end() <= end for start, end in allowed):
+                found.append(f"{at(m.start())}: this use of `{word}` is not allowed")
+    for match in re.finditer(r"\bset hass\(h\) \{", source.code):
+        body, depth = match.end(), 1
+        while depth and body < len(source.code):
+            depth += {"{": 1, "}": -1}.get(source.code[body], 0)
+            body += 1
+        setter = source.code[match.end() : body].replace("this._h = h;", "")
+        if re.search(r"(?<![.\w$])h\b", setter):
+            found.append(f"{at(match.start())}: `hass` may only be kept as `this._h`")
+    for match in re.finditer(r"\bset(Timeout|Interval)\(\s*[\"'`]", source.code):
+        found.append(f"{at(match.start())}: a timer with code in a string is not allowed")
+
+    lines = text.splitlines()
+
+    def literal(position: int) -> str:
+        """The source line of a position in the code, with its strings as written."""
+        return lines[source.code.count("\n", 0, position)]
+
+    # Services: one `callService`, inside `_call`, and `_call` with two literal names.
+    services = list(re.finditer(r"\bcallService\b", source.code))
+    if len(services) != 1:
+        found.append(f"{name}: `callService` occurs {len(services)} times; only `_call` may")
+    seen: set[str] = set()
+    for match in re.finditer(r"\b_call\(", source.code):
+        written = literal(match.start())
+        if re.match(r"\s*_call\(domain, service, data\) \{", written):
+            continue
+        calls = len(re.findall(r"\b_call\(", written))
+        literal_names = re.findall(r'\b_call\("([a-z_]+)", "([a-z_]+)",', written)
+        if len(literal_names) != calls:
+            found.append(f"{at(match.start())}: `_call` needs two literal names")
+        seen |= {f"{domain}.{service}" for domain, service in literal_names}
+    for service in sorted(seen - SERVICES[name]):
+        found.append(f"{name}: the service {service} is not allowed")
+    for service in sorted(SERVICES[name] - seen):
+        found.append(f"{name}: the service {service} is listed and not used")
+    # The services `_may` lets through are those, and no other.
+    listed = set()
+    assigned = [m.start() for m in re.finditer(r"this\._may = ", source.code)]
+    inside = re.search(r"\bsetConfig\(c\) \{.*?\bgetCardSize\(", source.code, re.DOTALL)
+    if len(assigned) != 1 or inside is None or not inside.start() < assigned[0] < inside.end():
+        found.append(f"{name}: `_may` is set once, by `setConfig`")
+    guard = (
+        r"_call\(domain, service, data\) \{\n\s*if \(!this\._may\[`\$\{domain\}\.\$\{service\}`\]"
+        r"\?\.includes\(data\.entity_id\)\) return "
+    )
+    if not re.search(guard, text):
+        found.append(f"{name}: `_call` must check `_may` first")
+    for match in re.finditer(r"this\._may = |const may = \{", source.code):
+        listed |= set(re.findall(r'"([a-z_]+\.[a-z_]+)":', literal(match.start())))
+    if listed != set(SERVICES[name]):
+        found.append(f"{name}: `_may` lists {sorted(listed)}, not {sorted(SERVICES[name])}")
+    # The websocket.
+    calls = [literal(m.start()) for m in re.finditer(r"\bcallWS\(", source.code)]
+    types = tuple(t for c in calls for t in re.findall(r'type: "([^"]+)"', c))
+    if len(calls) != len(WEBSOCKET_CALLS[name]) or types != WEBSOCKET_CALLS[name]:
+        found.append(f"{name}: the websocket calls are {types}, not {WEBSOCKET_CALLS[name]}")
+    # Navigation: one `pushState`, in `_go`, behind the check of the path.
+    pushes = [literal(m.start()) for m in re.finditer(r"\bhistory\s*\.", source.code)]
+    if len(pushes) != 1 or "history.pushState(" not in pushes[0]:
+        found.append(f"{name}: `history` may be used once, by `_go`'s `pushState`")
+    if not re.search(r"_go\(path\) \{[^\n]*\n\s*if \(!PATH\.test\(path\)\) return;", source.code):
+        found.append(f"{name}: `_go` must check the path first")
+    if (
+        r"const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/, PATH = /^\/cave-heating(\/[a-z0-9_-]+)*$/"
+        not in text
+    ):
+        found.append(f"{name}: PATH must allow only the heating dashboard's own pages")
+    # Markup: only the card's own two places set it (ONLY_AS), once each.
+    markup = len(re.findall(r"\binnerHTML\b", source.code))
+    if markup > 2:
+        found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
+    for match in re.finditer(r"\bsetAttribute\b", source.code):
+        written = re.match(r'setAttribute\(\s*"([^"\\]*)"\s*,', text[match.start() :])
+        if written is None:
+            found.append(f"{at(match.start())}: `setAttribute` needs a written-out name")
+        elif written.group(1) not in ATTRIBUTES_SET:
+            found.append(f"{at(match.start())}: setting `{written.group(1)}` is not allowed")
+    return found

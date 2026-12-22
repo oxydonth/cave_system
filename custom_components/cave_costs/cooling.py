@@ -43,10 +43,12 @@ from typing import Any, Final
 
 from .const import HOME
 from .counters import hour_key, hour_start
+from .language import Num, Stamp
 from .ledger import day_start
 from .model import Kind, weakest
 from .money import cents, distribute, largest_remainder
 from .schema import Cooling, CostsConfig
+from .texts import say
 
 HOUR: Final = timedelta(hours=1)
 COOLING_PERIODS: Final = (
@@ -459,12 +461,14 @@ def problems(
             if not hour.held or hour.hour < since:
                 continue
             found.append(
-                f"Cooling {names.get(room, room)}: the energy counter rose by "
-                f"{_kwh(hour.held):.2f} kWh in the hour from {_local_hour(hour.hour, tz)}, more "
-                f"than the unit can draw in {hour.gap} hour(s) (at most {_kwh(hour.bound):.2f} "
-                "kWh); the hour is held and counts nothing. If the counter was misread, correct "
-                "that hour's sum in Developer tools, Statistics (see docs/costs.md); it is then "
-                "counted at the next full hour"
+                say(
+                    "counter_rose",
+                    name=names.get(room, room),
+                    kwh=Num(_kwh(hour.held), ".2f"),
+                    hour=Stamp(hour_start(hour.hour).astimezone(tz).replace(minute=0)),
+                    gap=hour.gap,
+                    bound=Num(_kwh(hour.bound), ".2f"),
+                )
             )
     del config
     return found

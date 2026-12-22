@@ -137,7 +137,7 @@ async def load_package(
     assert await async_setup_component(hass, "system_log", {})
     package = load_yaml_dict(str(PACKAGE))
     config = await merge_packages_config(hass, {}, {"cave_notifications": package}, _fail)
-    for domain in ("input_text", "script", "template", "automation"):
+    for domain in ("input_select", "input_text", "script", "template", "automation"):
         assert await async_setup_component(hass, domain, config), domain
     await idle(hass)
     shown = Shown(hass)

@@ -37,6 +37,7 @@ def _add(key: str, english: str, german: str) -> None:
 _add("title.update", "cave update", "cave: Update")
 _add("title.backup", "cave backup", "cave: Sicherung")
 _add("title.restore", "cave restore", "cave: Wiederherstellung")
+_add("title.offsite", "cave offsite", "cave: Sicherung außer Haus")
 
 # ---------------------------------------------------------------------------------------- shared
 _add("no_message", "no message", "keine Meldung")
@@ -1420,6 +1421,110 @@ _add(
     "error.added_unlisted",
     "the files {release} added could not be listed: {cause}",
     "die Dateien, die {release} hinzugefügt hat, ließen sich nicht auflisten: {cause}",
+)
+
+
+# --------------------------------------------------------------------------------------- offsite
+_add(
+    "offsite.test_failed",
+    "The test of the backup outside the home failed: {reason}.",
+    "Der Test der Sicherung außer Haus ist fehlgeschlagen: {reason}.",
+)
+_add(
+    "offsite.test_passes",
+    "The test of the backup outside the home passes again.",
+    "Der Test der Sicherung außer Haus ist wieder erfolgreich.",
+)
+_add(
+    "offsite.upload_works",
+    "The backup was uploaded to the storage outside the home again.",
+    "Die Sicherung wurde wieder zum Speicher außer Haus hochgeladen.",
+)
+_add(
+    "offsite.upload_waits",
+    "A backup has waited for three nights without a confirmed upload to the storage outside the "
+    "home.",
+    "Eine Sicherung wartet seit drei Nächten auf einen bestätigten Upload zum Speicher außer Haus.",
+)
+_add(
+    "offsite.time_differs",
+    "A backup that goes outside the home was not made at the time its name says. Fetching it "
+    "needs --any-time (docs/offsite.md).",
+    "Eine Sicherung, die außer Haus geht, entstand nicht zu der Zeit, die ihr Name nennt. Zum "
+    "Holen braucht es `--any-time` (docs/offsite.md).",
+)
+_add(
+    "offsite.record_unwritten",
+    "The backup outside the home cannot write its record (a full disk?).",
+    "Die Sicherung außer Haus kann ihr Protokoll nicht schreiben (Platte voll?).",
+)
+_add(
+    "offsite.reason.changed",
+    "the file at the provider is not the one that was uploaded (changed or cut)",
+    "die Datei beim Anbieter ist nicht die hochgeladene (verändert oder abgeschnitten)",
+)
+_add(
+    "offsite.reason.foreign",
+    "the newest file at the provider is not one this server uploaded",
+    "die neueste Datei beim Anbieter hat nicht dieser Server hochgeladen",
+)
+_add(
+    "offsite.reason.missing",
+    "the newest uploaded file is no longer at the provider",
+    "die zuletzt hochgeladene Datei liegt nicht mehr beim Anbieter",
+)
+_add(
+    "offsite.reason.no_download",
+    "the file could not be downloaded",
+    "die Datei ließ sich nicht herunterladen",
+)
+_add(
+    "offsite.reason.no_space",
+    "too little free space for the test",
+    "zu wenig freier Platz für den Test",
+)
+_add(
+    "offsite.reason.no_age",
+    "the file could not be decrypted: age did not run to its end",
+    "die Datei ließ sich nicht entschlüsseln: age lief nicht bis zum Ende",
+)
+_add(
+    "offsite.reason.undecryptable",
+    "no key on this server opens the file, or it is damaged",
+    "kein Schlüssel auf diesem Server öffnet die Datei, oder sie ist beschädigt",
+)
+_add(
+    "offsite.reason.not_a_backup",
+    "what is in the file is not a backup that cave restore accepts",
+    "der Inhalt der Datei ist keine Sicherung, die `cave restore` annimmt",
+)
+_add(
+    "offsite.reason.stale",
+    "the backup in the file was not made at the time the file's name says (another backup put "
+    "under this name?)",
+    "die Sicherung in der Datei entstand nicht zu der Zeit, die der Dateiname nennt (liegt eine "
+    "andere Sicherung unter diesem Namen?)",
+)
+_add(
+    "offsite.reason.no_ha_database",
+    "Home Assistant's database is not in the backup as a readable copy",
+    "die Datenbank von Home Assistant liegt nicht als lesbare Kopie in der Sicherung",
+)
+_add(
+    "offsite.reason.bad_database",
+    "a database in the backup fails SQLite's integrity check",
+    "eine Datenbank in der Sicherung besteht die Integritätsprüfung von SQLite nicht",
+)
+_add(
+    "offsite.reason.rejected",
+    "this release's validators do not accept the home's files in the backup",
+    "die Prüfungen dieser Version nehmen die Dateien der Wohnung in der Sicherung nicht an",
+)
+_add("offsite.reason.not_checked", "a validator could not run", "eine Prüfung konnte nicht laufen")
+_add(
+    "offsite.reason.not_unpacked",
+    "the backup could not be unpacked (a full disk?)",
+    "die Sicherung ließ sich nicht entpacken (Platte voll?)",
 )
 
 

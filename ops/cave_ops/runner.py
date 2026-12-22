@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -64,6 +65,10 @@ class Runner(Protocol):
     write to the terminal (for ``logs`` and long-running ``up``), and the ``Result`` then has
     empty output. A program that cannot be started yields status 127 and a message in
     ``stderr`` rather than an exception. ``check=True`` raises ``CommandError`` on any failure.
+
+    With ``sink``, the standard output is binary and handed to it block by block as it comes, and
+    nothing of it or of the standard error is kept: for a download, so that the program writes
+    into nothing but a pipe. An exception from ``sink`` kills the program and is raised.
     """
 
     def run(
@@ -76,6 +81,7 @@ class Runner(Protocol):
         check: bool = False,
         input_text: str | None = None,
         timeout: float | None = None,
+        sink: Callable[[bytes], None] | None = None,
     ) -> Result: ...
 
 
@@ -92,9 +98,12 @@ class SubprocessRunner:
         check: bool = False,
         input_text: str | None = None,
         timeout: float | None = None,
+        sink: Callable[[bytes], None] | None = None,
     ) -> Result:
         argv = tuple(args)
         full_env = {**os.environ, **env} if env else None
+        if sink is not None:
+            return _stream(argv, sink, cwd, full_env, timeout)
         try:
             # Every program runs from a list of arguments, never through a shell, and is found on
             # PATH (sudo's secure_path, the units' fixed one). The callers pass constants, service
@@ -119,3 +128,44 @@ class SubprocessRunner:
         if check and not result.ok:
             raise CommandError(result)
         return result
+
+
+def _stream(
+    argv: tuple[str, ...],
+    sink: Callable[[bytes], None],
+    cwd: Path | None,
+    env: Mapping[str, str] | None,
+    timeout: float | None,
+) -> Result:
+    try:
+        # As above: a list of arguments, never a shell.
+        process = subprocess.Popen(  # noqa: S603
+            argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+    except FileNotFoundError:
+        return Result(argv, 127, "", f"{argv[0]}: command not found\n")
+    expired = threading.Event()
+
+    def stop() -> None:
+        expired.set()
+        process.kill()
+
+    timer = threading.Timer(timeout, stop) if timeout is not None else None
+    if timer is not None:
+        timer.start()
+    try:
+        assert process.stdout is not None  # noqa: S101 (PIPE was asked for)
+        while block := process.stdout.read(1 << 20):
+            sink(block)
+        status = process.wait()
+    finally:
+        if timer is not None:
+            timer.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        if process.stdout is not None:
+            process.stdout.close()
+    if expired.is_set():
+        return Result(argv, 124, "", f"{argv[0]}: timed out after {timeout} seconds\n")
+    return Result(argv, status)

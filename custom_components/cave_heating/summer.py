@@ -26,7 +26,9 @@ from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
+from .language import Joined, Num
 from .logic import HomeMode
+from .texts import day_label, days, say
 
 ONE_DAY: Final = timedelta(days=1)
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -410,19 +412,25 @@ class Outcome:
     notifications: tuple[Notification, ...] = ()
 
 
-TITLE: Final = "Heating"
+TITLE: Final = say("heating_title")
 
 
-def _means(days: Sequence[Day]) -> str:
-    return ", ".join(f"{day.mean:.1f} °C" for day in days if day.mean is not None)
+def _means(days: Sequence[Day]) -> Joined:
+    return Joined([say("mean", value=Num(day.mean, ".1f")) for day in days if day.mean is not None])
 
 
-def _dated_means(days: Sequence[Day]) -> str:
-    return ", ".join(f"{day.label}: {day.mean:.1f} °C" for day in days if day.mean is not None)
+def _dated_means(days: Sequence[Day]) -> Joined:
+    return Joined(
+        [
+            say("dated_mean", day=day_label(day.label), value=Num(day.mean, ".1f"))
+            for day in days
+            if day.mean is not None
+        ]
+    )
 
 
 def _degrees(value: float) -> str:
-    return f"{value:g} °C"
+    return say("celsius", value=Num(value, "g"))
 
 
 @dataclass(slots=True)
@@ -515,9 +523,7 @@ class SummerMode:
                 Notification(
                     "summer_mode",
                     TITLE,
-                    "The summer mode is no longer configured: the heating is on again (home mode "
-                    "auto), because its off was the summer mode's and nothing else would switch "
-                    "it back. To keep the heating off, set the home mode to off.",
+                    say("summer_unconfigured"),
                 ),
             ),
         )
@@ -598,8 +604,7 @@ class SummerMode:
                 Notification(
                     "outdoor_temperature",
                     TITLE,
-                    f"The outdoor temperature is back: the day {back.label} had a mean of "
-                    f"{back.mean:.1f} °C. The summer mode counts days again.",
+                    say("back", day=day_label(back.label), mean=Num(back.mean, ".1f")),
                 )
             )
         new_mode: HomeMode | None = None
@@ -677,42 +682,36 @@ class SummerMode:
                 return HomeMode.OFF, Notification(
                     "summer_mode",
                     TITLE,
-                    "Summer: the heating is switched off (home mode off). The daily mean outdoor "
-                    f"temperature was at or above {_degrees(config.summer_from)} on "
-                    f"{len(cause)} days in a row ({_means(cause)}). To heat again, set the home "
-                    "mode to auto: it then stays in auto until the season changes.",
+                    say(
+                        "summer_off",
+                        from_=_degrees(config.summer_from),
+                        days=days("row", len(cause)),
+                        means=_means(cause),
+                    ),
                 )
             return None, None
         if self.season is Season.HEATING:
             if forecast:
-                reason = (
-                    "The forecast gives a daily mean outdoor temperature below "
-                    f"{_degrees(config.heating_below)} for today"
-                    f"{' and the next day' if len(cause) > 1 else ''} ({_dated_means(cause)}), so "
-                    f"the heating season begins without waiting for {config.heating_days} "
-                    "measured cold days."
+                reason = say(
+                    "forecast_two" if len(cause) > 1 else "forecast_today",
+                    below=_degrees(config.heating_below),
+                    means=_dated_means(cause),
+                    days=days("cold", config.heating_days),
                 )
             else:
-                reason = (
-                    "The daily mean outdoor temperature was below "
-                    f"{_degrees(config.heating_below)} on {len(cause)} days in a row "
-                    f"({_means(cause)})."
+                reason = say(
+                    "measured_cold",
+                    below=_degrees(config.heating_below),
+                    days=days("row", len(cause)),
+                    means=_means(cause),
                 )
             if own_off:
                 return HomeMode.AUTO, Notification(
-                    "summer_mode",
-                    TITLE,
-                    f"Heating season: the heating is on again (home mode auto). {reason} To keep "
-                    "it off, set the home mode to off: the summer mode never switches an off set "
-                    "by hand to auto.",
+                    "summer_mode", TITLE, say("season_on", reason=reason)
                 )
             if mode is HomeMode.OFF and known_before is not Season.HEATING:
                 return None, Notification(
-                    "heating_season",
-                    TITLE,
-                    f"The heating season begins, but the heating stays off: its home mode off "
-                    f"was set by hand, and the summer mode leaves it. {reason} Set the home mode "
-                    "to auto to heat.",
+                    "heating_season", TITLE, say("season_stays_off", reason=reason)
                 )
             return None, None
         # S7: missing_days missing days in a row make the season unknown.
@@ -720,34 +719,34 @@ class SummerMode:
             return HomeMode.AUTO, Notification(
                 "season_unknown",
                 TITLE,
-                f"No outdoor temperature for {self.missing} days: the season is unknown, and the "
-                "heating is back in auto, as it is whenever an input is missing. The summer mode "
-                "switches nothing off until the outdoor temperature is back for "
-                f"{config.summer_days} warm days.",
+                say(
+                    "unknown_back",
+                    missing=days("past", self.missing),
+                    days=days("warm", config.summer_days),
+                ),
             )
         return None, Notification(
             "season_unknown",
             TITLE,
-            f"No outdoor temperature for {self.missing} days: the season is unknown. The home "
-            f"mode stays {mode.value}; the summer mode sets nothing until the outdoor "
-            "temperature is back.",
+            say(
+                "unknown_stays",
+                missing=days("past", self.missing),
+                mode=say(f"mode_{mode.value}"),
+            ),
         )
 
     def _missing_note(self, items: Sequence[Day | Gap]) -> Notification:
         first = next((item for item in items if isinstance(item, Day) and not item.valid), None)
         if first is None:
-            what = "Whole days passed without an outdoor temperature"
+            what = say("gap")
         else:
-            what = (
-                f"The day {first.label} had an outdoor temperature for {first.hours:.1f} of its "
-                f"{first.length_hours:g} hours, too little for a daily mean"
+            what = say(
+                "short_day",
+                day=day_label(first.label),
+                hours=Num(first.hours, ".1f"),
+                length=Num(first.length_hours, "g"),
             )
-        return Notification(
-            "outdoor_temperature",
-            TITLE,
-            f"{what} (the source was unavailable, or Home Assistant was stopped). A missing day "
-            "never switches the heating off; it ends the counting of warm and cold days.",
-        )
+        return Notification("outdoor_temperature", TITLE, say("missing_day", what=what))
 
     # --- across a restart -------------------------------------------------------------------------
 

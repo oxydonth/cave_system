@@ -20,13 +20,21 @@ from cave_ops.integrations import ROWS
 from cave_ops.language import ENTITY, message_language
 from cave_ops.lock import _HOLDER_KEYS, HOLDER_WORDS, LockBusy, holder_text
 from cave_ops.notify import notify
+from cave_ops.offsite import REASONS
 from cave_ops.runner import Result, tail
 from cave_ops.texts import ENGLISH, GERMAN, TEXTS, join, msg, render, when, word
 
 # Keys that the code builds from a value: each is checked against that value's source below.
-BUILT_PREFIXES = ("lock.holder.", "button.problem.", "docker.", "what.", "phase.")
-# The one f-string key, and the key that is a loop variable over ``restore._STOPPED_NOTES``.
-BUILT_KEYS = {"f'button.problem.{state}'", "key"}
+BUILT_PREFIXES = (
+    "lock.holder.",
+    "button.problem.",
+    "docker.",
+    "what.",
+    "phase.",
+    "offsite.reason.",
+)
+# The two f-string keys, and the key that is a loop variable over ``restore._STOPPED_NOTES``.
+BUILT_KEYS = {"f'button.problem.{state}'", "f'offsite.reason.{name}'", "key"}
 # The German of these leaves out a value that is an English sentence of its own.
 NO_GERMAN = {
     "backup.env_irregular": {("cause", ""), ("override", "")},
@@ -134,11 +142,17 @@ def test_every_built_key_is_in_the_table():
         "docker.": {"unhealthy", "starting", "exited", "restarting", "paused", "created"}
         | {"dead", "removing"},
         "what.": {"validator", "check_config", *(row.validator for row in ROWS)},
+        "offsite.reason.": set(REASONS.values()),
     }
     built["lock.holder."] = {_HOLDER_KEYS[words] for words in built["lock.holder."]} | {"other"}
     for prefix, names in built.items():
         for name in names:
             assert f"{prefix}{name}" in TEXTS, f"{prefix}{name}"
+
+
+def test_a_reason_of_the_offsite_test_reads_in_the_journal_as_it_is_recorded():
+    for sentence, name in REASONS.items():
+        assert TEXTS[f"offsite.reason.{name}"][ENGLISH] == sentence
 
 
 def test_a_lock_holder_without_words_of_its_own_is_another_command(monkeypatch):

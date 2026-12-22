@@ -238,6 +238,14 @@ class Memory:
     host_alerted: float | None = None
     """When the alert that installed units or scripts differ from the checkout's was delivered;
     ``None`` while none was, or once they are the checkout's again."""
+    offsite_watching: float | None = None
+    """When the watch began to look at the backup outside the home without a break as long as
+    ``watch.BACKUP_GAP``, while it is configured: a command that never ran is measured from
+    here."""
+    offsite_run_alerted: float | None = None
+    """When the alert that ``cave offsite`` has not run for three nights was delivered."""
+    offsite_test_alerted: float | None = None
+    """When the alert that no test of the copy succeeded for 40 days was delivered."""
 
 
 def load_memory(paths: Paths) -> Memory:
@@ -264,6 +272,9 @@ def load_memory(paths: Paths) -> Memory:
         number("reboot_alerted"),
         number("os_updates_alerted"),
         number("host_alerted"),
+        number("offsite_watching"),
+        number("offsite_run_alerted"),
+        number("offsite_test_alerted"),
     )
 
 

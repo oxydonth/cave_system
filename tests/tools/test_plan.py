@@ -1,13 +1,13 @@
-"""The floor plan (work package 68): the validator ``tools/plan.py`` and the plan view.
+"""The floor plan (work packages 68 and 70): the validator ``tools/plan.py`` and what the
+generator makes of the file.
 
-The golden home ``plan`` has three invented rooms (one without a thermostat), a lamp and an
-invented picture name; its ``dashboard.yaml`` is compared byte for byte by
-``test_render_dashboard.py``. No real picture or position is in the repository. These tests do
-not use Home Assistant.
+The golden home ``plan`` has invented rooms on two floors (a guest room, a room without a
+thermostat, a room with only a name), lamps, a dryer and a neighbour's shape; its
+``dashboard.yaml`` and ``wall.yaml`` are compared byte for byte by ``test_render_dashboard.py``.
+No real geometry is in the repository. These tests do not use Home Assistant.
 """
 
 import copy
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +24,8 @@ from tools.render_dashboard import DashboardError, check_dashboard, main, render
 GOLDEN = Path(__file__).parent / "golden"
 HOME = GOLDEN / "plan"
 REPO = Path(__file__).parents[2]
+LAMPS = ("desk_lamp", "pantry_lamp")
+MACHINES = ("dryer",)
 
 
 def _data() -> dict[str, Any]:
@@ -35,204 +37,302 @@ def _heating() -> lamp_file.Heating:
     return plan.load_heating(HOME / "heating.yaml")
 
 
-def _errors(data: object, lamps: tuple[str, ...] | None = ("desk_lamp",)) -> list[str]:
+def _parse(data: object, **options: Any) -> plan.Plan:
+    lamps = options.pop("lamps", LAMPS)
+    machines = options.pop("machines", MACHINES)
+    return plan.parse(data, _heating(), lamps, machines, **options)
+
+
+def _errors(data: object, **options: Any) -> list[str]:
     with pytest.raises(plan.PlanError) as raised:
-        plan.parse(data, _heating(), lamps)
+        _parse(data, **options)
     return raised.value.errors
+
+
+def _ground(data: dict[str, Any]) -> dict[str, Any]:
+    floor: dict[str, Any] = data["floors"][0]
+    return floor
 
 
 # --- The validator -------------------------------------------------------------------------------
 
 
 def test_the_golden_plan_is_valid() -> None:
-    found = plan.parse(_data(), _heating(), ("desk_lamp",))
-    assert found.image == "/local/test/floor-plan.svg"
-    assert [place.id for place in found.rooms] == ["kitchen", "study", "pantry"]
-    assert found.rooms[1] == plan.Place("study", 70.5, 30.0)
-    assert [place.id for place in found.lamps] == ["desk_lamp"]
-
-
-def test_a_room_that_is_not_in_heating_yaml_is_refused_by_its_field() -> None:
-    data = _data()
-    data["rooms"][1]["id"] = "attic"
-    assert _errors(data) == [
-        'Room "attic" (rooms[1]), field "id": "attic" is not a room of heating.yaml; its rooms '
-        'are: "kitchen", "study", "pantry".'
+    found = _parse(_data(), edited=True)
+    ground, cellar = found.floors
+    assert [room.id or room.name for room in ground.rooms] == [
+        "kitchen",
+        "study",
+        "pantry",
+        "Store|room",
     ]
-
-
-def test_a_lamp_that_is_not_in_lamps_yaml_is_refused_by_its_field() -> None:
-    data = _data()
-    data["lamps"][0]["id"] = "floor_lamp"
-    assert _errors(data) == [
-        'Lamp "floor_lamp" (lamps[0]), field "id": "floor_lamp" is not a lamp of lamps.yaml; its '
-        'lamps are: "desk_lamp".'
-    ]
-    (message,) = _errors(_data(), lamps=None)
-    assert message.startswith('Field "lamps": the home has no lamps.yaml')
+    assert [lamp.id for lamp in ground.lamps] == ["desk_lamp", "pantry_lamp"]
+    assert [machine.id for machine in ground.machines] == ["dryer"]
+    assert cellar.rooms[0].guest_switch_at == (450, 200)
 
 
 @pytest.mark.parametrize(
-    ("axis", "value"), [("x", -1), ("x", 100.5), ("y", 101), ("y", "50%"), ("x", True), ("y", None)]
-)
-def test_a_position_outside_0_to_100_is_refused_by_its_field(axis: str, value: object) -> None:
-    data = _data()
-    data["rooms"][0][axis] = value
-    (message,) = _errors(data)
-    assert message.startswith(f'Room "kitchen" (rooms[0]), field "{axis}": must be a number from 0')
-    data = _data()
-    data["lamps"][0][axis] = value
-    (message,) = _errors(data)
-    assert message.startswith(f'Lamp "desk_lamp" (lamps[0]), field "{axis}": must be a number')
-
-
-@pytest.mark.parametrize("value", [0, 100, 0.0, 99.9])
-def test_the_edges_are_positions(value: float) -> None:
-    data = _data()
-    data["rooms"][0]["x"] = value
-    assert plan.parse(data, _heating(), ("desk_lamp",)).rooms[0].x == value
-
-
-def test_a_missing_picture_name_is_refused_by_its_field() -> None:
-    data = _data()
-    del data["picture"]
-    (message,) = _errors(data)
-    assert message.startswith('Field "picture": is required')
-
-
-@pytest.mark.parametrize(
-    "picture",
-    ["../secrets.png", "/etc/plan.png", ".hidden.png", "plan.gif", "my plan.png", 5, "a//b.png"],
-)
-def test_a_picture_name_outside_www_or_not_a_picture_is_refused(picture: object) -> None:
-    data = {**_data(), "picture": picture}
-    (message,) = _errors(data)
-    assert message.startswith('Field "picture": must be the name of a picture in /config/www')
-
-
-def test_every_problem_is_named_at_once_and_unknown_fields_too() -> None:
-    data = _data()
-    data["rooms"].append({"id": "kitchen", "x": 1, "y": 1, "z": 3})
-    data["colour"] = "red"
-    assert _errors(data) == [
-        'Field "colour": is not a known field; the known fields are: lamps, picture, rooms, '
-        "version.",
-        'Room "kitchen" (rooms[3]), field "z": is not a known field; the known fields are: id, x, '
-        "y.",
-        'Room "kitchen" (rooms[3]), field "id": is already placed by rooms[0].',
-    ]
-
-
-@pytest.mark.parametrize(
-    ("data", "start"),
+    ("change", "said"),
     [
-        (None, "The file is empty"),
-        ([], "The file must be a mapping"),
-        ({"picture": "a.png"}, 'Field "version": must be a whole number'),
-        ({"version": 2, "picture": "a.png"}, 'Field "version": version 2 is not supported'),
-        ({"version": 1, "picture": "a.png", "rooms": {}}, 'Field "rooms": must be a list'),
-        ({"version": 1, "picture": "a.png", "rooms": ["kitchen"]}, "Rooms[0]: must be a mapping"),
+        (
+            lambda d: _ground(d)["rooms"][0].update(id="attic"),
+            'rooms[0].id": "attic" is not a room',
+        ),
+        (lambda d: _ground(d)["rooms"][1].update(id="kitchen"), "is already placed by"),
+        (
+            lambda d: d["floors"][1]["rooms"][0].update(id="study"),
+            'floor "cellar", field "rooms[0].id"',
+        ),
+        (lambda d: _ground(d)["rooms"][0].update(name="x"), "and not both"),
+        (lambda d: _ground(d)["rooms"][0].pop("id"), "and not both"),
+        (lambda d: d["floors"][1].update(id="ground"), '"ground" is used twice'),
+        (lambda d: _ground(d).update(id="Ground floor"), 'field "id": must be'),
+        (lambda d: _ground(d).update(view_box=[0, 0, 0, 800]), 'view_box": needs a width'),
+        (lambda d: _ground(d).update(view_box=[0, 0, 1000]), 'view_box": must be [x, y'),
+        (lambda d: _ground(d).update(view_box=[0, 0, float("inf"), 800]), 'view_box": must be'),
+        (
+            lambda d: _ground(d)["lamps"][0].update(at=[1051, 10]),
+            'lamps[0].at": [1051, 10] lies outside',
+        ),
+        (lambda d: _ground(d)["lamps"][0].update(at=[1, True]), 'lamps[0].at": must be a point'),
+        (
+            lambda d: _ground(d)["lamps"][0].update(id="attic"),
+            '"attic" is not a lamp of lamps.yaml',
+        ),
+        (lambda d: _ground(d)["lamps"][1].update(id="desk_lamp"), '"desk_lamp" is already placed'),
+        (
+            lambda d: _ground(d)["machines"][0].update(id="washer"),
+            "is not a machine of laundry.yaml",
+        ),
+        (
+            lambda d: _ground(d)["rooms"][1].update(
+                shape={"polygon": [[0, 0], [10, 10], [10, 0], [0, 10]]}
+            ),
+            "cross or touch",
+        ),
+        (
+            lambda d: _ground(d)["rooms"][1].update(
+                shape={"polygon": [[0, 0], [10, 10], [20, 20]]}
+            ),
+            "cross or touch",
+        ),
+        (
+            lambda d: _ground(d)["rooms"][1].update(shape={"polygon": [[0, 0], [10, 10]]}),
+            "at least three points",
+        ),
+        (
+            lambda d: _ground(d)["rooms"][0].update(shape={"rect": [0, 0, -1, 5]}),
+            "a width and a height",
+        ),
+        (
+            lambda d: _ground(d)["rooms"][0].update(shape={"circle": [0, 0]}),
+            'shape": must be {rect',
+        ),
+        (
+            lambda d: _ground(d)["rooms"][0].update(label_box=[900, 0, 200, 100]),
+            'label_box": lies outside',
+        ),
+        (lambda d: _ground(d).update(name="x" * 41), 'name": is 41 characters long'),
+        (lambda d: _ground(d)["labels"][0].update(text="a\nb"), 'labels[0].text": has a control'),
+        (lambda d: _ground(d)["outside"][0].update(label=5), 'outside[0].label": must be a text'),
+        (lambda d: _ground(d).update(colour="red"), 'field "colour": is not a known field'),
+        (lambda d: _ground(d)["rooms"][0].update(climate="climate.x"), 'rooms[0].climate": is not'),
+        (lambda d: _ground(d)["lamps"][0].update(entity="lock.door"), 'lamps[0].entity": is not'),
+        (lambda d: _ground(d)["arrows"][0].update(points=[[1, 1]]), 'arrows[0]": must be'),
+        (lambda d: _ground(d)["walls_open"].append([[1, 1]]), 'walls_open[1]": must be a segment'),
+        (lambda d: d.update(picture="x.png"), 'Field "picture": is not a known field'),
+        (lambda d: d.update(floors=[]), 'Field "floors": is required'),
     ],
 )
-def test_a_file_of_the_wrong_shape_is_refused(data: object, start: str) -> None:
-    (message,) = _errors(data)
-    assert message.startswith(start)
+def test_every_problem_names_its_floor_and_field(change: Any, said: str) -> None:
+    data = _data()
+    change(data)
+    errors = _errors(data)
+    assert any(said.lower() in error.lower() for error in errors), errors
 
 
-def _validate(tmp_path: Path, text: str, *lamps: str) -> subprocess.CompletedProcess[str]:
+def test_every_problem_is_named_at_once() -> None:
+    data = _data()
+    _ground(data)["rooms"][0]["id"] = "attic"
+    _ground(data)["lamps"][0]["id"] = "nothing"
+    data["floors"][1]["name"] = ""
+    assert len(_errors(data)) == 3
+
+
+def test_a_home_without_lamps_or_laundry_places_none() -> None:
+    errors = _errors(_data(), lamps=None, machines=None)
+    assert [e.split(", ", 1)[1] for e in errors] == [
+        'field "lamps": the home has no lamps.yaml, so there is nothing to place; leave it out.',
+        'field "machines": the home has no laundry.yaml, so there is nothing to place; leave it '
+        "out.",
+    ]
+
+
+def _at_the_limits() -> dict[str, Any]:
+    room = {"name": "x" * 40, "shape": {"polygon": []}}
+    points = [[x * 10, 0] for x in range(20)] + [[x * 10, 100] for x in reversed(range(20))]
+    room["shape"]["polygon"] = points
+    floor = {
+        "name": "n",
+        "view_box": [0, 0, 1000, 800],
+        "rooms": [copy.deepcopy(room) for _ in range(plan.MAX_ROOMS)],
+        "labels": [{"at": [1, 1], "text": "t"}] * plan.MAX_MARKS,
+    }
+    floors = [{**copy.deepcopy(floor), "id": f"f{n}"} for n in range(plan.MAX_FLOORS)]
+    return {"version": 2, "floors": floors}
+
+
+def test_the_limits_are_accepted_and_one_more_is_refused() -> None:
+    assert len(_parse(_at_the_limits()).floors) == plan.MAX_FLOORS
+    for change in (
+        lambda d: d["floors"].append({**copy.deepcopy(d["floors"][0]), "id": "more"}),
+        lambda d: _ground(d)["rooms"].append(copy.deepcopy(_ground(d)["rooms"][0])),
+        lambda d: _ground(d)["rooms"][0]["shape"]["polygon"].append([0, 50]),
+        lambda d: _ground(d)["labels"].append({"at": [1, 1], "text": "t"}),
+    ):
+        data = _at_the_limits()
+        change(data)
+        assert "at most" in " ".join(_errors(data))
+
+
+def test_the_margin_around_the_view_box_is_a_twentieth_of_the_longer_side() -> None:
+    data = _data()
+    _ground(data)["lamps"][0]["at"] = [1050, -50]
+    assert _parse(data)
+    _ground(data)["lamps"][0]["at"] = [1050, -51]
+    assert "lies outside" in _errors(data)[0]
+
+
+@pytest.mark.parametrize(
+    ("data", "said"),
+    [
+        (None, "the file is empty"),
+        ([1], "must be a mapping"),
+        ({"version": "2"}, 'Field "version": must be a whole number'),
+        ({"version": 3}, "version 3 is not supported"),
+    ],
+)
+def test_a_file_of_the_wrong_shape_is_refused(data: object, said: str) -> None:
+    assert said.lower() in _errors(data)[0].lower()
+
+
+def test_version_1_is_refused_as_edited_with_a_hint_and_passes_as_an_applied_copy() -> None:
+    """An update's check and restore's judge an applied copy: an old one must not block them."""
+    old = {"version": 1, "picture": "x.png", "rooms": [{"id": "gone", "x": 1, "y": 2}]}
+    (error,) = _errors(old, edited=True)
+    assert "rewrite cave/plan.yaml as version 2" in error
+    assert "./cave apply" in error
+    assert _parse(old).outdated
+
+
+# --- The command ---------------------------------------------------------------------------------
+
+
+def _validate(tmp_path: Path, text: str, *extra: str) -> subprocess.CompletedProcess[str]:
     path = tmp_path / "plan.yaml"
     path.write_text(text)
-    command = [
-        sys.executable,
-        "-I",
-        str(REPO / "tools" / "plan.py"),
-        str(path),
-        "--heating",
-        str(HOME / "heating.yaml"),
-        *lamps,
-    ]
-    # The command is this interpreter running a file of this repository: nothing untrusted.
-    return subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp_path)
+    return subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(REPO / "tools" / "plan.py"),
+            str(path),
+            "--heating",
+            str(HOME / "heating.yaml"),
+            *extra,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_the_command_says_valid_or_names_every_problem(tmp_path: Path) -> None:
-    """Run as cave runs it, with ``python -I`` and the lamps' file beside it: 0 valid, 1 not."""
-    lamps = ["--lamps", str(HOME / "lamps.yaml")]
-    valid = _validate(tmp_path, (HOME / "plan.yaml").read_text(), *lamps)
+    files = ("--lamps", str(HOME / "lamps.yaml"), "--laundry", str(HOME / "laundry.yaml"))
+    valid = _validate(tmp_path, (HOME / "plan.yaml").read_text(), *files, "--edited")
     assert valid.returncode == 0, valid.stderr
-    assert valid.stdout.endswith(
-        "is valid: version 1, the picture /local/test/floor-plan.svg, 3 rooms and 1 lamp placed.\n"
-    )
-    invalid = _validate(tmp_path, "version: 1\nrooms:\n  - {id: attic, x: 1, y: 200}\n", *lamps)
+    assert valid.stdout.endswith("is valid: version 2, 2 floors, 5 rooms, 2 lamps and 1 machine.\n")
+    invalid = _validate(tmp_path, (HOME / "plan.yaml").read_text())
     assert invalid.returncode == 1
-    lines = invalid.stderr.splitlines()
-    assert lines[0].endswith("is not valid (3 problems):")
-    assert lines[1].startswith('Field "picture": is required')
-    assert lines[2].startswith('Room "attic" (rooms[0]), field "id"')
-    assert lines[3].startswith('Room "attic" (rooms[0]), field "y"')
-    broken = _validate(tmp_path, "version: 1\npicture: [\n", *lamps)
-    assert broken.returncode == 1
-    assert "is not valid YAML" in broken.stderr
-
-
-def test_the_command_called_wrongly_says_so(tmp_path: Path) -> None:
+    assert "is not valid (2 problems):" in invalid.stderr
+    old = "version: 1\npicture: x.png\n"
+    assert "not drawn any more" in _validate(tmp_path, old).stdout
+    assert _validate(tmp_path, old, "--edited").returncode == 1
     assert plan.main([str(tmp_path / "plan.yaml")]) == plan.EXIT_USAGE
     assert plan.main(["--help"]) == plan.EXIT_VALID
 
 
-# --- The plan view -------------------------------------------------------------------------------
+# --- What the generator makes of it --------------------------------------------------------------
 
 
-def _dashboard(plan_file: Path | None = HOME / "plan.yaml") -> dict[str, Any]:
-    data: dict[str, Any] = yaml.safe_load(
-        render_file(HOME / "heating.yaml", lamps=HOME / "lamps.yaml", plan=plan_file)
+def _render(plan_file: Path | None = HOME / "plan.yaml", heating: Path | None = None) -> Any:
+    return yaml.safe_load(
+        render_file(
+            heating or HOME / "heating.yaml",
+            lamps=HOME / "lamps.yaml",
+            laundry=HOME / "laundry.yaml",
+            plan=plan_file,
+        )
     )
-    return data
 
 
-def _elements() -> list[dict[str, Any]]:
-    (section,) = view(_dashboard(), "plan")["sections"]
-    (card,) = section["cards"]
-    assert card["type"] == "picture-elements"
-    assert card["image"] == "/local/test/floor-plan.svg"
-    elements: list[dict[str, Any]] = card["elements"]
-    return elements
+def _cards(dashboard: Any) -> list[dict[str, Any]]:
+    (section,) = view(dashboard, "plan")["sections"]
+    cards: list[dict[str, Any]] = section["cards"]
+    return cards
 
 
-def test_each_room_and_lamp_is_where_the_file_puts_it_with_the_start_views_taps() -> None:
-    elements = _elements()
-    assert [(e["type"], e["entity"], e["style"]["left"], e["style"]["top"]) for e in elements] == [
-        ("state-label", "climate.cave_kitchen", "25%", "30%"),
-        ("state-label", "climate.cave_kitchen", "25%", "30%"),
-        ("state-label", "climate.cave_study", "70.5%", "30%"),
-        ("state-label", "climate.cave_study", "70.5%", "30%"),
-        ("state-label", "sensor.pantry_temperature", "25%", "80%"),
-        ("state-icon", "switch.desk_lamp", "85%", "60%"),
-    ]
-    temperature, target = elements[:2]
-    assert (temperature["attribute"], target["attribute"]) == ("current_temperature", "temperature")
-    assert temperature["prefix"] == "Kitchen "
-    start = {
-        card["entity"]: card
-        for section in view(_dashboard(), "rooms")["sections"]
-        for card in section["cards"]
-        if "entity" in card
-    }
-    for element in elements:
-        card = start[element["entity"]]
-        assert element["title"] == card["name"]
-        assert element["tap_action"] == card.get("tap_action", {"action": "more-info"})
-        if "hold_action" in element:
-            assert element["hold_action"] == card["hold_action"]
+def test_every_entity_is_derived_from_the_ids_the_file_names() -> None:
+    card, map_card = _cards(_render())
+    ground, cellar = card["floors"]
+    kitchen, _, pantry, store = ground["rooms"]
+    assert kitchen["climate"] == "climate.cave_kitchen"
+    assert kitchen["temperature"] == "sensor.cave_kitchen_temperature"
+    assert kitchen["humidity"] == "sensor.kitchen_humidity"
+    assert kitchen["page"] == "/cave-heating/room-kitchen"
+    assert pantry["temperature"] == "sensor.pantry_temperature"
+    assert "climate" not in pantry
+    assert "page" not in pantry
+    assert set(store) == {"name", "shape"}
+    assert [lamp["entity"] for lamp in ground["lamps"]] == ["switch.desk_lamp", "light.pantry_lamp"]
+    assert ground["machines"][0]["entity"] == "sensor.cave_laundry_dryer"
+    assert card["outdoor_temperature"] == "sensor.cave_outdoor_temperature"
+    assert card["outdoor_humidity"] == "sensor.garden_humidity"
+    assert card["weather"] == "weather.cave_outdoor"
+    assert map_card["type"] == "map"
+    assert map_card["entities"] == ["device_tracker.phone", "zone.home"]
+    # The guest room alone has a switch: the one that is its schedule.
+    assert cellar["rooms"][0]["switch"] == {"entity": "input_boolean.guest_mode", "at": [450, 200]}
+    assert not any("switch" in room for room in ground["rooms"])
+
+
+def test_a_room_with_a_schedule_helper_has_no_switch(tmp_path: Path) -> None:
+    heating = tmp_path / "heating.yaml"
+    heating.write_text(
+        (HOME / "heating.yaml")
+        .read_text()
+        .replace("input_boolean.guest_mode", "schedule.guest_heating")
+        .replace("device_tracker.phone", "input_boolean.someone_home")
+    )
+    cards = _cards(_render(heating=heating))
+    assert len(cards) == 1  # nobody who can be on a map: no map card
+    assert "switch" not in cards[0]["floors"][1]["rooms"][0]
 
 
 def test_a_home_without_the_file_has_no_plan_view_and_nothing_else_changes() -> None:
-    with_plan, without = _dashboard(), _dashboard(None)
-    assert [v["path"] for v in with_plan["views"] if v["path"] != "plan"] == [
-        v["path"] for v in without["views"]
-    ]
+    with_plan, without = _render(), _render(None)
     assert [v for v in with_plan["views"] if v["path"] != "plan"] == without["views"]
-    assert "picture-elements" not in yaml.safe_dump(without)
+    assert "cave-plan-card" not in yaml.safe_dump(without)
+    assert check_dashboard(with_plan) == []
+
+
+def test_an_applied_plan_of_version_1_shows_what_to_do(tmp_path: Path) -> None:
+    source = tmp_path / "plan.yaml"
+    source.write_text("version: 1\npicture: plan.png\n")
+    (card,) = _cards(_render(source))
+    assert card["type"] == "markdown"
+    assert "version 1" in card["content"]
+    assert "./cave apply" in card["content"]
 
 
 def test_a_plan_the_generator_cannot_use_is_refused_in_one_line(
@@ -240,63 +340,32 @@ def test_a_plan_the_generator_cannot_use_is_refused_in_one_line(
 ) -> None:
     source = tmp_path / "plan.yaml"
     data = _data()
-    data["lamps"][0]["x"] = 120
+    data["floors"][0]["lamps"][0]["at"] = [5000, 0]
     source.write_text(yaml.safe_dump(data))
-    output = tmp_path / "dashboard.yaml"
+    output = tmp_path / "heating.yaml"
     output.write_text("before\n")
     arguments = [str(HOME / "heating.yaml"), str(output), "--lamps", str(HOME / "lamps.yaml")]
+    arguments += ["--laundry", str(HOME / "laundry.yaml")]
 
     assert main([*arguments, "--plan", str(source)]) == 1
 
     error = capsys.readouterr().err
     assert error.count("\n") == 1
-    assert 'field "x": must be a number from 0 to 100' in error
+    assert "lies outside the floor's view_box" in error
     assert output.read_text() == "before\n"
+    assert not output.with_name("wall.yaml").exists()
     with pytest.raises(DashboardError, match=r"has no lamps\.yaml"):
         render_file(HOME / "heating.yaml", plan=HOME / "plan.yaml")
 
 
-def test_the_check_refuses_a_misused_picture_elements_card() -> None:
-    dashboard = _dashboard()
+def test_the_check_holds_the_system_cards_and_the_map_to_their_options() -> None:
+    dashboard = _render()
     index = [v["path"] for v in dashboard["views"]].index("plan")
-    card = dashboard["views"][index]["sections"][0]["cards"][0]
-    assert check_dashboard(dashboard) == []
-    broken = copy.deepcopy(dashboard)
-    bad = broken["views"][index]["sections"][0]["cards"][0]
-    bad["camera_image"] = "camera.door"
-    bad["elements"][0]["state_color"] = True
-    bad["elements"][1]["style"]["position"] = "fixed"
-    bad["elements"].append({"type": "service-button", "service": "lock.unlock"})
-    bad["elements"][2]["style"] = "left: 1%"
-    where = f"views[{index}].sections[0].cards[0]"
-    assert check_dashboard(broken) == [
-        f"{where}: card option `camera_image` is not allowed",
-        f"{where}.elements[0]: element option `state_color` is not allowed",
-        f"{where}.elements[1].style: style option `position` is not allowed",
-        f"{where}.elements[2].style: expected a mapping",
-        f"{where}.elements[6]: element type `service-button` is not allowed",
+    card, map_card = dashboard["views"][index]["sections"][0]["cards"]
+    card["service"] = "lock.unlock"
+    map_card["camera_image"] = "camera.door"
+    where = f"views[{index}].sections[0].cards"
+    assert check_dashboard(dashboard) == [
+        f"{where}[0]: card option `service` is not allowed",
+        f"{where}[1]: card option `camera_image` is not allowed",
     ]
-    card["elements"] = "none"
-    assert check_dashboard(dashboard) == [f"{where}.elements: expected a list of elements"]
-
-
-def test_labels_scale_with_the_screen_and_the_target_is_smaller_than_the_temperature() -> None:
-    """The labels' size follows the screen's width (a phone shows the picture 360 px wide), never a
-    fixed size, the target is smaller than the name and temperature, the lamp's icon scales too."""
-    elements = _elements()
-    temperature, target = elements[0]["style"], elements[1]["style"]
-    icon = elements[-1]["style"]
-
-    def bounds(value: str) -> tuple[int, int]:
-        match = re.fullmatch(r"clamp\((\d+)px, [\d.]+vw, (\d+)px\)", value)
-        assert match, value
-        return int(match[1]), int(match[2])
-
-    for label in (e["style"] for e in elements if e["type"] == "state-label"):
-        assert label["white-space"] == "nowrap"
-        assert "padding" not in label
-        assert bounds(label["font-size"])[1] <= 16
-    low, high = bounds(temperature["font-size"])
-    target_low, target_high = bounds(target["font-size"])
-    assert (target_low, target_high) < (low, high)
-    assert bounds(icon["--mdc-icon-size"])[1] <= 30

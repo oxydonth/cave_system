@@ -25,10 +25,12 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as clock
 from typing import Any, Final
 
+from .language import Joined
 from .mould import TEMPERATURE_RANGE, celsius_text, dew_point, open_room, percent_text
+from .texts import say
 from .window_reminder import Message
 
-TITLE: Final = "Airing"
+TITLE: Final = say("airing_title")
 # A7: one notification, ``cave_heating_airing``, which the next day's replaces.
 KEY: Final = "airing"
 # A2: the dew points are compared with this much tolerance, so that a gap met exactly counts as
@@ -46,7 +48,7 @@ NO_OUTDOOR_READING: Final = "no_outdoor_reading"
 NO_ROOM_READING: Final = "no_room_reading"
 FAILED: Final = "failed"
 WAITING: Final = "waiting_"
-ADVICE: Final = "Open the windows wide for a few minutes."
+ADVICE: Final = say("airing_advice")
 
 
 DEFAULT_TIME: Final = clock(8, 0)
@@ -148,18 +150,24 @@ def judge(config: AiringConfig, inputs: Inputs) -> Judgement | None:
 def message(judgement: Judgement) -> Message:
     """A7: the notification, its numbers rounded as the guard rounds them, with the guard's
     button to the first room's page."""
-    rooms = ", ".join(
-        f"{room.name} about {percent_text(room.surface_humidity)}" for room in judgement.named
+    rooms = Joined(
+        [
+            say("airing_room", name=room.name, surface=percent_text(room.surface_humidity))
+            for room in judgement.named
+        ]
     )
     more = (
         ""
         if not judgement.more
-        else f" {judgement.more} more room{'s are' if judgement.more != 1 else ' is'} damp too."
+        else say(f"airing_more_{'one' if judgement.more == 1 else 'many'}", more=judgement.more)
     )
-    text = (
-        f"Air the rooms this morning, the walls are damp: {rooms} on the coldest spot.{more} "
-        f"Outside the air is drier (dew point {celsius_text(judgement.outdoor_dew_point)} against "
-        f"{celsius_text(judgement.inside_dew_point)} inside at most). {ADVICE}"
+    text = say(
+        "airing",
+        rooms=rooms,
+        more=more,
+        outdoor=celsius_text(judgement.outdoor_dew_point),
+        inside=celsius_text(judgement.inside_dew_point),
+        advice=ADVICE,
     )
     first = judgement.named[0]
     return Message(KEY, TITLE, text, buttons=(open_room(first.id, heated=first.heated),))

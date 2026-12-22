@@ -30,7 +30,9 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
+from .language import Joined, Num
 from .summer import Notification
+from .texts import say
 
 # --- Constants of concept section 5.9 ------------------------------------------------------------
 
@@ -89,7 +91,7 @@ HALF_DAY: Final = DAY_MINUTES // 2
 EPSILON: Final = 1e-6
 
 NOTIFICATION_KEY: Final = "preheat"
-TITLE: Final = "Heating pre-heat"
+TITLE: Final = say("preheat_title")
 # What the state file holds is read only within these bounds (P11): nothing real lies outside
 # them, and arithmetic on what does could leave the range of a float or of ``date`` and fail at
 # every evaluation.
@@ -1669,8 +1671,7 @@ class Preheat:
                     Notification(
                         NOTIFICATION_KEY,
                         TITLE,
-                        f"{room.setup.name}: pre-heat is ready again; its warm-ups predict it "
-                        "once more.",
+                        say("preheat_again", name=room.setup.name),
                     )
                 )
         self._tell_no_heat(now)
@@ -1687,35 +1688,32 @@ class Preheat:
             self._dead() + rate * rise + self.config.margin.total_seconds() / 60,
             self.config.max_lead.total_seconds() / 60,
         )
-        switch = (
-            ""
-            if self.switch_on
-            else " Pre-heat is switched off, so it only shows when it would start; "
-            "switch.cave_preheat switches it on."
-        )
+        switch = "" if self.switch_on else say("preheat_off")
         return Notification(
             NOTIFICATION_KEY,
             TITLE,
-            f"{room.setup.name}: pre-heat has learnt the room from {model.samples} warm-ups, "
-            f"about {rate:.0f} minutes per kelvin. For its usual rise of {rise:.1f} K it starts "
-            f"{lead:.0f} minutes before the comfort period.{switch}",
+            say(
+                "preheat_ready",
+                name=room.setup.name,
+                samples=model.samples,
+                rate=Num(rate, ".0f"),
+                rise=Num(rise, ".1f"),
+                lead=Num(lead, ".0f"),
+                switch=switch,
+            ),
         )
 
     def _doubt_note(self, room: RoomPreheat, doubt: Doubt) -> Notification:
-        why = {
-            Doubt.SCATTER: "its warm-ups scatter too much to predict",
-            Doubt.NOT_REACHED: "more than a third of its recent warm-ups did not reach the "
-            "comfort temperature",
-            Doubt.LATE: "its last three pre-heats each came more than 30 minutes late",
-            Doubt.LOW_LEVEL: f"it settles {self.shortfall(room):.1f} K below its comfort "
-            "temperature, so its radiators cannot bring it near it; a FRITZ! thermostat with a "
-            "room sensor may need its offset set",
-        }[doubt]
+        shortfall = Num(self.shortfall(room), ".1f") if doubt is Doubt.LOW_LEVEL else None
         return Notification(
             NOTIFICATION_KEY,
             TITLE,
-            f"{room.setup.name}: pre-heat is doubtful ({doubt.value}): {why}. The room runs its "
-            "plain schedule meanwhile and goes on learning.",
+            say(
+                "preheat_doubtful",
+                name=room.setup.name,
+                doubt=say(f"doubt_{doubt.value}"),
+                why=say(f"why_{doubt.value}", shortfall=shortfall),
+            ),
         )
 
     def heats_from(self, room: RoomPreheat, today: date) -> int | None:
@@ -1740,11 +1738,16 @@ class Preheat:
                 room.told_end = None
                 continue
             if room.told_end is None:
-                lines.append(f"{room.setup.name}: from {clock(end)}")
+                lines.append(say("from_time", name=room.setup.name, time=clock(end)))
                 room.told_end = end
             elif abs(rel(end, room.told_end)) >= NOTIFY_MOVE:
                 lines.append(
-                    f"{room.setup.name}: now from {clock(end)} (was {clock(room.told_end)})"
+                    say(
+                        "from_time_moved",
+                        name=room.setup.name,
+                        time=clock(end),
+                        before=clock(room.told_end),
+                    )
                 )
                 room.told_end = end
         if lines:
@@ -1752,10 +1755,7 @@ class Preheat:
                 Notification(
                     NOTIFICATION_KEY,
                     TITLE,
-                    "The radiators give no heat early in the morning, as the pre-heat learnt "
-                    "from the warm-ups; it starts no earlier than the time from which they heat. "
-                    + "; ".join(lines)
-                    + ".",
+                    say("no_heat", rooms=Joined(lines, "; ")),
                 )
             )
 

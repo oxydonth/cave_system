@@ -87,6 +87,8 @@ class Context:
     runner: Runner = field(default_factory=SubprocessRunner)
     out: TextIO = field(default_factory=lambda: sys.stdout)
     err: TextIO = field(default_factory=lambda: sys.stderr)
+    stdin: TextIO = field(default_factory=lambda: sys.stdin)
+    """Where a secret is read from, never an argument (``cave offsite --import-key``)."""
     transport: Transport = urllib_transport
     ha_url: str = DEFAULT_URL
     journal: Callable[[str], None] = syslog_journal

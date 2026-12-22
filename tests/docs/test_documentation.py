@@ -481,7 +481,11 @@ def string_constants(path: Path) -> list[str]:
 def garage_texts() -> list[str]:
     import json
 
-    texts = string_constants(GARAGE / "logic.py") + string_constants(GARAGE / "runtime.py")
+    texts = [
+        text
+        for module in ("logic.py", "runtime.py", "texts.py")
+        for text in string_constants(GARAGE / module)
+    ]
 
     def strings(value: object) -> None:
         if isinstance(value, str):
@@ -640,7 +644,11 @@ def test_the_cooling_documents_quote_cave_coolings_messages_as_they_are() -> Non
     """Every message of cooling that the guide, the checklist, the notifications page and the
     operations page quote is one that cave_cooling writes, piece by piece around the parts it
     fills in."""
-    texts = string_constants(COOLING / "logic.py") + string_constants(COOLING / "runtime.py")
+    texts = [
+        text
+        for module in ("logic.py", "runtime.py", "texts.py")
+        for text in string_constants(COOLING / module)
+    ]
     found = 0
     problems: list[str] = []
     for path, bounds in COOLING_DOCUMENTS.items():
@@ -1126,7 +1134,11 @@ def test_the_laundry_documents_name_its_entities_and_quote_its_texts() -> None:
     for path in LAUNDRY_DOCUMENTS:
         named = set(LAUNDRY_ENTITY.findall(path.read_text(encoding="utf-8")))
         assert named <= entities, (path, sorted(named - entities))
-    texts = string_constants(ROOT / "custom_components" / "cave_laundry" / "logic.py")
+    texts = [
+        text
+        for module in ("logic.py", "texts.py")
+        for text in string_constants(ROOT / "custom_components" / "cave_laundry" / module)
+    ]
     readme = (ROOT / "custom_components" / "cave_laundry" / "README.md").read_text("utf-8")
     table = readme[readme.index("## Notifications") : readme.index("The id is")]
     quotes = re.findall(r"\| `([^`]+)`", table)
@@ -1174,11 +1186,18 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
 
     text = DASHBOARD_GUIDE.read_text(encoding="utf-8")
     blocks = [yaml.safe_load(block) for block in yaml_blocks(text)]
-    examples = [block for block in blocks if isinstance(block, dict) and "picture" in block]
+    examples = [block for block in blocks if isinstance(block, dict) and "floors" in block]
     examples.append(yaml.safe_load((ROOT / "homeassistant" / "plan.example.yaml").read_text()))
     assert len(examples) == 2
     for example in examples:
-        rooms = {room["id"]: True for room in example["rooms"]}
-        found = plan.parse(example, lamps.Heating(rooms=rooms), ("reading_lamp",))
-        assert found.image == "/local/floor-plan.png"
-        assert [place.id for place in found.lamps] == ["reading_lamp"]
+        named = {
+            room["id"]: True
+            for floor in example["floors"]
+            for room in floor["rooms"]
+            if "id" in room
+        }
+        found = plan.parse(
+            example, lamps.Heating(rooms=named), ("reading_lamp",), ("dryer",), edited=True
+        )
+        assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
+        assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]

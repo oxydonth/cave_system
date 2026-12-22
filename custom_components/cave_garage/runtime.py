@@ -48,6 +48,7 @@ from .const import (
     SWITCH_STORAGE_KEY,
 )
 from .kinds import accurate, presence, refused_kind
+from .language import SETTING, current, written
 from .logic import (
     Action,
     Contact,
@@ -64,6 +65,7 @@ from .logic import (
     Stored,
 )
 from .schema import ConfigError, GarageConfig, load_file
+from .texts import say
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -128,7 +130,7 @@ def load_stored(path: Path) -> tuple[Stored, bool]:
         except Exception:  # read as a damaged file
             _LOGGER.exception("The garage door's stored state %s cannot be used", path)
     _LOGGER.error("The garage door's stored state %s cannot be read", path)
-    return Stored(problem=("The garage door's stored state could not be read.",)), True
+    return Stored(problem=(say("state_unreadable"),)), True
 
 
 def load_switch(path: Path) -> tuple[bool, bool]:
@@ -207,6 +209,8 @@ class GarageRuntime:
             for entity in config.arrival.conditions:
                 self._feed(entity, hass.states.get(entity), now, live=False)
         self._unsubs.append(async_at_started(hass, self._on_started))
+        # The problem sensor's messages are written in the setting's language.
+        self._unsubs.append(async_track_state_change_event(hass, [SETTING], self._on_language))
         self._unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop)
         self._changed()
 
@@ -251,6 +255,10 @@ class GarageRuntime:
 
     async def _on_started(self, _hass: HomeAssistant) -> None:
         self._apply(self.logic.home_assistant_started(self._now()))
+
+    @callback
+    def _on_language(self, _event: Event[Any]) -> None:
+        self._changed()
 
     @callback
     def _on_change(self, event: Event[Any]) -> None:
@@ -341,7 +349,7 @@ class GarageRuntime:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key=f"refused_{refusal.key}",
-                translation_placeholders=refusal.placeholders,
+                translation_placeholders=self._placeholders(refusal),
             ) from None
         # The relay's off and the check are due from now, whatever the call below takes.
         self._reschedule()
@@ -355,6 +363,14 @@ class GarageRuntime:
                 translation_key="impulse_failed",
                 translation_placeholders={"error": str(error) or type(error).__name__},
             )
+
+    def _placeholders(self, refusal: Refusal) -> dict[str, str]:
+        """A refusal's placeholders, the problem it quotes in the setting's language."""
+        if "messages" not in refusal.placeholders:
+            return refusal.placeholders
+        language = current(self.hass)
+        messages = " ".join(written(item, language) for item in self.logic.problem)
+        return {**refusal.placeholders, "messages": messages}
 
     async def async_set_arrival_opening(self, on: bool) -> None:
         """Switch arrival opening on or off; stored before it takes effect (13.4)."""
@@ -505,31 +521,21 @@ class GarageRuntime:
 
     async def _notify(self, notify: Notify) -> None:
         notification_id = f"{DOMAIN}_{notify.key}"
+        language = current(self.hass)
+        data = {
+            "title": written(NOTIFICATION_TITLE, language),
+            "message": written(notify.message, language),
+            "notification_id": notification_id,
+        }
         try:
             if self.hass.services.has_service("script", NOTIFY_SCRIPT):
                 await self.hass.services.async_call(
-                    "script",
-                    NOTIFY_SCRIPT,
-                    {
-                        "title": NOTIFICATION_TITLE,
-                        "message": notify.message,
-                        "notification_id": notification_id,
-                        "copy": notify.copy,
-                    },
-                    blocking=True,
+                    "script", NOTIFY_SCRIPT, {**data, "copy": notify.copy}, blocking=True
                 )
                 return
         except Exception as err:  # a notification never stops what follows it
             _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
-        await self.hass.services.async_call(
-            "persistent_notification",
-            "create",
-            {
-                "title": NOTIFICATION_TITLE,
-                "message": notify.message,
-                "notification_id": notification_id,
-            },
-        )
+        await self.hass.services.async_call("persistent_notification", "create", data)
 
     # --- time and listeners -------------------------------------------------------------------
 

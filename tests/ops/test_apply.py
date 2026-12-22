@@ -264,7 +264,14 @@ def test_apply_records_the_dashboard_it_made_so_that_the_update_finds_nothing_ow
     record = json.loads((ctx.paths.data / DASHBOARD_RECORD).read_text())
     made = hashlib.sha256(home.dashboard.read_bytes()).hexdigest()
     # No lamps: nothing for Home Assistant to load (concept section 18.4).
-    assert record == {"commit": HEAD, "dashboard": made, "notified": None, "automations": None}
+    assert record == {
+        "commit": HEAD,
+        "dashboard": made,
+        "notified": None,
+        "automations": None,
+        # The fake generator leaves init's placeholder of the wall dashboard.
+        "wall": hashlib.sha256((home.ha_config / "dashboards/wall.yaml").read_bytes()).hexdigest(),
+    }
 
 
 @pytest.mark.parametrize("failed", ["generator", "git"])

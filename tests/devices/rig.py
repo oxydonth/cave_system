@@ -418,6 +418,10 @@ class Rig:
             self.freezer.tick(tick)
             async_fire_time_changed_exact(self.hass)
             await self.hass.async_block_till_done(wait_background_tasks=True)
+            await self.after_step()
+
+    async def after_step(self) -> None:
+        """What a rig waits for before :meth:`advance` moves the clock again."""
 
     def _next_timer(self) -> timedelta | None:
         loop = self.hass.loop

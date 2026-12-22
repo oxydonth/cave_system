@@ -22,7 +22,6 @@ manual flow sets to "Air Conditioner" whatever the unit is called.
 from __future__ import annotations
 
 import asyncio
-import time
 from typing import Any
 from unittest.mock import patch
 
@@ -37,6 +36,7 @@ from cave_sim.home import HomeSpec, PortaSplitSpec, RoomSpec
 from cave_sim.midea.unit import PortaSplit, settings_from_dict
 from cave_sim.testing import SimulatedHomeHandle, async_advance
 from tests.devices.capabilities import PORTASPLIT_COOL, devices
+from tests.devices.midea_link import ConnectionAttempts, without_time
 from tests.devices.test_garage_door import wait_for
 
 CLIMATE = "climate.air_conditioner"
@@ -91,8 +91,15 @@ def portasplit_home(device: str, settings: dict[str, Any] | None = None, **unit:
 class Rig:
     """The simulated unit with Home Assistant's Midea integration set up against it."""
 
-    def __init__(self, hass: HomeAssistant, freezer: Any, simulated_home: Any) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        freezer: Any,
+        simulated_home: Any,
+        attempts: ConnectionAttempts,
+    ) -> None:
         self.hass = hass
+        self.attempts = attempts
         self.freezer = freezer
         self._simulated_home = simulated_home
         self.sim: SimulatedHomeHandle
@@ -121,7 +128,13 @@ class Rig:
         return None if found is None else found.attributes.get(name)
 
     async def serve(self) -> None:
-        """Let the sockets be served: the unit's replies and pushes reach Home Assistant."""
+        """Let the sockets be served: the unit's replies and pushes reach Home Assistant. A
+        connection attempt the unit answers is waited for, without time passing."""
+        await self._serve_once()
+        await self.attempts.let_end(self.unit)
+        await self.hass.async_block_till_done()
+
+    async def _serve_once(self) -> None:
         for _ in range(20):
             await asyncio.sleep(0)
         await self.hass.async_block_till_done()
@@ -147,34 +160,20 @@ class Rig:
         """Wait for a reply without moving time."""
         await wait_for(self.hass, condition, what)
 
-    async def without_time(self, condition: Any, what: str, rounds: int = 1000) -> None:
-        """Serve the sockets until ``condition`` holds, Home Assistant's clock standing still;
-        between rounds the operating system gets 2 ms of real time.
-
-        What one end of a connection on 127.0.0.1 does (a refusal, a close, a reply) reaches the
-        other end once the kernel has delivered it. Linux delivers on the loopback interface
-        before the sender's call returns, so the event loop's next round sees it; macOS queues the
-        packet for the loopback interface's own input thread, so it can come after any number of
-        rounds that take no real time, and :meth:`until` counts the seconds it moves on meanwhile.
-        Here no time passes in ``rounds`` rounds (2 s of real time at least): what needs one of
-        midea-local's timeouts never shows.
-        """
-        for _ in range(rounds):
-            await self.serve()
-            if condition():
-                return
-            # Blocks the event loop on purpose: with the clock frozen nothing falls due meanwhile,
-            # and an await cannot wait in real time (asyncio.sleep runs on the frozen clock).
-            time.sleep(0.002)  # noqa: ASYNC251 - real time for the kernel, see above
-        raise AssertionError(f"{what}: not without time passing")
+    async def without_time(self, condition: Any, what: str) -> None:
+        """Serve the sockets until ``condition`` holds, Home Assistant's clock standing still
+        (``tests/devices/midea_link.py``)."""
+        await without_time(self.serve, condition, what)
 
     async def call(self, domain: str, service: str, data: dict[str, Any]) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
 
 
 @pytest.fixture
-def rig(hass: HomeAssistant, freezer: Any, simulated_home: Any) -> Rig:
-    return Rig(hass, freezer, simulated_home)
+def rig(
+    hass: HomeAssistant, freezer: Any, simulated_home: Any, midea_attempts: ConnectionAttempts
+) -> Rig:
+    return Rig(hass, freezer, simulated_home, midea_attempts)
 
 
 @pytest.mark.parametrize("device", devices("portasplit_entities"))
@@ -303,7 +302,8 @@ async def test_portasplit_unavailable_and_back(rig: Rig, device: str, variant: s
         assert rig.state() == "cool"
         rig.unit.set_network("online")
         await rig.until(lambda: len(rig.unit.connections) == 1, "connected again")
-        assert rig.state() == "cool"
+        # The unit has the new connection; its reply may still be on the way.
+        await rig.without_time(lambda: rig.state() == "cool", "cool again")
         return
 
     noticed = await rig.until(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")

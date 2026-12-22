@@ -31,8 +31,10 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
 
+from .language import Joined, Num
 from .logic import HolidayTarget, restored
 from .summer import Notification
+from .texts import say
 
 # The defaults of the entities (concept section 5.11). 8 °C is the lowest target a FRITZ!Smart
 # Thermo 302 takes in heat mode; lower targets are clamped to it anyway (section 5.5).
@@ -44,30 +46,14 @@ DEFAULT_WAIT: Final = timedelta(hours=2)
 WAIT_MOST: Final = timedelta(hours=24)
 # H7: the notification's id below ``cave_heating_``, and its title.
 KEY: Final = "holiday"
-TITLE: Final = "Holiday"
+TITLE: Final = say("holiday_title")
 # H7: its button on the Home Assistant phone app (section 6), a link to the heating dashboard's
 # start view, whose holiday card moves the end of a holiday or sets one again. It changes nothing.
-BUTTONS: Final = ({"action": "URI", "title": "Open dashboard", "uri": "/cave-heating/rooms"},)
+BUTTONS: Final = ({"action": "URI", "title": say("open_dashboard"), "uri": "/cave-heating/rooms"},)
 # Holidays ended early or told longer ago than this after their end are forgotten (H8).
 FORGET_AFTER: Final = timedelta(days=30)
 # What a restored date may be (H8): anything else cannot be real.
 _YEARS: Final = (2000, 2999)
-# H7: the notification's days and months, in English whatever the host's locale.
-_DAYS: Final = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-_MONTHS: Final = (
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +164,12 @@ def calendar_spans(events: object, title: str | None, zone: tzinfo) -> tuple[Spa
 
 def _day(value: date) -> str:
     """A day as the notification says it (H7): ``Fri 11 Jan``."""
-    return f"{_DAYS[value.weekday()]} {value.day} {_MONTHS[value.month - 1]}"
+    return say(
+        "day_of",
+        weekday=say(f"weekday_{value.weekday()}"),
+        day=value.day,
+        month=say(f"month_{value.month}"),
+    )
 
 
 def _aware(value: object) -> datetime | None:
@@ -379,7 +370,7 @@ class Holiday:
     def when(self, value: datetime) -> str:
         """A moment as the notification says it, in local time: ``Mon 7 Jan, 13:00``."""
         local = value.astimezone(self.zone)
-        return f"{_day(local.date())}, {local:%H:%M}"
+        return say("moment", day=_day(local.date()), time=f"{local:%H:%M}")
 
     def lasts(self, span: Span) -> str:
         """H7: until when the holiday lasts, in local time: ``until Fri 11 Jan, 15:00``. An end
@@ -387,8 +378,8 @@ class Holiday:
         end of Fri 11 Jan``."""
         local = span.end.astimezone(self.zone)
         if local.time() == time():
-            return f"until the end of {_day(local.date() - timedelta(days=1))}"
-        return f"until {self.when(span.end)}"
+            return say("until_end_of", day=_day(local.date() - timedelta(days=1)))
+        return say("until", when=self.when(span.end))
 
     def stamp(self, value: datetime) -> str:
         """A moment as a refusal's message says it in either language, in local time:
@@ -398,22 +389,16 @@ class Holiday:
     def _warmup_note(self, span: Span, home: bool | None) -> Notification:
         """H7: the one message at the start of a holiday's warm-up."""
         if home:
-            message = (
-                "Someone is home as the warm-up for the return begins, so the holiday ends now "
-                "and every room follows its schedule again."
-            )
+            message = say("holiday_home")
         else:
             until = self.when(self.over_at(span))
-            latest = (
-                f"until {until}"
-                if home is None
-                else f"until someone is home, at the latest until {until}"
-            )
-            message = (
-                f"The holiday lasts {self.lasts(span)}. "
-                "The warm-up for the return has begun: every room that is switched on heats to "
-                f"{self.warmup_temperature:g} °C {latest}{self._kept_note()}. Then the rooms "
-                "follow their schedule again."
+            latest = say("until" if home is None else "latest", when=until)
+            message = say(
+                "holiday_warmup",
+                lasts=self.lasts(span),
+                temperature=Num(self.warmup_temperature, "g"),
+                latest=latest,
+                kept=self._kept_note(),
             )
         return Notification(KEY, TITLE, message)
 
@@ -423,9 +408,8 @@ class Holiday:
         names = self.kept
         if not names:
             return ""
-        listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-        keeps = "keeps its schedule" if len(names) == 1 else "keep their schedule"
-        return f", except {listed}, which {keeps}"
+        listed = Joined(names, last=say("list_and"))
+        return say("kept_one" if len(names) == 1 else "kept_many", rooms=listed)
 
     # --- Changes on the dashboard (H1, H9) ------------------------------------------------------
 

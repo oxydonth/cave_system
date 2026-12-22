@@ -14,13 +14,19 @@ Each test also gets its own configuration directory, so the applied ``heating.ya
 writes never leaks into another test.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
+from custom_components.cave_heating import binary_sensor, mould, window_reminder
+from custom_components.cave_heating.language import Said
+from custom_components.cave_heating.summer import Notification
+from custom_components.cave_heating.window_reminder import Button, Message
 from tests.cave_heating.fakes import FakeHome
+from tests.from_tables import watch, watch_german, watch_problems, watch_rendering
 
 
 @pytest.fixture(autouse=True)
@@ -40,3 +46,23 @@ async def home(hass: HomeAssistant) -> FakeHome:
     fake = FakeHome(hass)
     await fake.async_setup()
     return fake
+
+
+@pytest.fixture(autouse=True)
+def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    german = watch_german(monkeypatch, Said)
+    flawed = next(german)
+    found: list[str] = []
+    rendered: set[str] = set()
+    watch_rendering(monkeypatch, window_reminder, Said, rendered)
+    watch_rendering(monkeypatch, mould, Said, rendered)
+    watch(monkeypatch, Notification, ("title", "message"), found, Said, rendered=rendered)
+    # copy=False is what is shown again, with the text it was sent with.
+    watch(monkeypatch, Message, ("title", "message"), found, Said, lambda m: m.copy, rendered)
+    watch(monkeypatch, Button, ("title",), found, Said)
+    watch_problems(monkeypatch, binary_sensor, found, Said)
+    yield
+    next(german, None)
+    assert not found, found
+    assert not flawed, flawed

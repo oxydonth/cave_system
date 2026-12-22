@@ -17,16 +17,18 @@ and sends the messages it gets back (:meth:`MouldGuard.step`) through ``script.c
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
+from .language import ENGLISH, Joined, Said, written
 from .logic import restored, restored_start
+from .texts import celsius, count, percent, say
 from .window_reminder import Button, Message
 
-TITLE: Final = "Mould risk"
+TITLE: Final = say("mould_title")
 # M7: one notification per room, ``cave_heating_mould_<room id>``.
 KEY_PREFIX: Final = "mould_"
 # M7: the alert's button on the phone opens the room's page of the heating dashboard (concept
@@ -72,7 +74,7 @@ DWD_MEANS_1991_2020: Final[Mapping[int, float]] = {
 }
 COLDER_THAN_MEAN: Final = 5.0
 
-ADVICE: Final = "Air the room briefly with the window wide open"
+ADVICE: Final = say("mould_advice")
 
 
 # --- The physics (M4) --------------------------------------------------------------------------
@@ -214,6 +216,7 @@ class RoomGuard:
     high_since: datetime | None = None  # since when the level has been high
     alerted: bool = False  # the notification of M7 was sent, and not yet told over
     text: str | None = None  # its text, shown again after a start (M8)
+    title: str | None = None  # its title, when it was not sent in English
     needs_protection: bool = False  # M9: from high_for of high until low
     # False for a room of ``watched_rooms``: no thermostat, so no protection (M9), and its
     # notification advises warming it by other means (M7).
@@ -224,7 +227,7 @@ def open_room(room_id: str, *, heated: bool = True) -> Button:
     """M7: "Open dashboard", to the room's page with its risk and the protection; for a watched
     room, which has no page, to the start view."""
     return Button(
-        "URI", "Open dashboard", ROOM_PAGE.format(room_id=room_id) if heated else ROOMS_PAGE
+        "URI", say("open_dashboard"), ROOM_PAGE.format(room_id=room_id) if heated else ROOMS_PAGE
     )
 
 
@@ -251,11 +254,11 @@ def _step_down(moment: datetime) -> datetime:
 
 def _celsius(value: float) -> str:
     """A temperature as the texts show it: to a tenth, without a trailing zero."""
-    return f"{round(value, 1) + 0.0:g} °C"
+    return celsius(value)
 
 
 def _percent(value: float) -> str:
-    return f"{round(value):d} %"
+    return percent(value)
 
 
 # The numbers as the guard's texts round them, for the airing reminder's (``airing.py``, A7).
@@ -263,17 +266,17 @@ celsius_text = _celsius
 percent_text = _percent
 
 
-def _duration(delta: timedelta) -> str:
+def _duration(delta: timedelta) -> Joined | Said:
     """``2 hours``, ``1 hour and 5 minutes``, ``3 days``: whole minutes, at most two parts."""
     minutes = max(int(delta.total_seconds() // 60), 0)
     days, rest = divmod(minutes, 24 * 60)
     hours, minutes = divmod(rest, 60)
     parts = [
-        f"{count} {unit}{'s' if count != 1 else ''}"
-        for count, unit in ((days, "day"), (hours, "hour"), (minutes, "minute"))
-        if count
+        count(unit, number)
+        for number, unit in ((days, "day"), (hours, "hour"), (minutes, "minute"))
+        if number
     ]
-    return " and ".join(parts[:2]) if parts else "0 minutes"
+    return Joined(parts[:2], say("and")) if parts else say("no_minutes")
 
 
 class MouldGuard:
@@ -290,6 +293,8 @@ class MouldGuard:
         """No reading known; the protection off and at its first temperature."""
         self.config = config
         self.hold = hold
+        # The language a warning is written in: the kept text is shown again as it was sent.
+        self.language: Callable[[], str] = lambda: ENGLISH
         self.switch_on = False
         self.protection_temperature = PROTECTION_TEMPERATURE
         self.rooms: dict[str, RoomGuard] = {}
@@ -353,6 +358,7 @@ class MouldGuard:
                     "high_since": room.high_since.isoformat() if room.high_since else None,
                     "alerted": room.alerted,
                     "text": room.text,
+                    **({} if room.title is None else {"title": room.title}),
                     "needs_protection": room.needs_protection,
                 }
                 for room_id, room in self.rooms.items()
@@ -403,6 +409,8 @@ class MouldGuard:
             room.alerted = raw.get("alerted") is True
             text = raw.get("text")
             room.text = text if isinstance(text, str) and room.alerted else None
+            title = raw.get("title")
+            room.title = title if isinstance(title, str) and room.alerted else None
             room.needs_protection = (
                 room.heated and raw.get("needs_protection") is True
             ) and room.level in (
@@ -416,7 +424,8 @@ class MouldGuard:
         for room_id, room in self.rooms.items():
             self._lapse(room, now)
             if room.alerted and room.text is not None:
-                self._outbox.append(Message(room_key(room_id), TITLE, room.text, copy=False))
+                title = room.title if room.title is not None else str(TITLE)
+                self._outbox.append(Message(room_key(room_id), title, room.text, copy=False))
 
     # --- The readings (M2 to M6) -------------------------------------------------------------
 
@@ -449,7 +458,7 @@ class MouldGuard:
             room.needs_protection = False
         if room.alerted:
             room.alerted = False
-            room.text = None
+            room.text = room.title = None
             self._outbox.append(Message(room_key(room_id), TITLE, self._over(room, risk)))
 
     def shown(self, room_id: str) -> tuple[str, dict[str, Any]] | None:
@@ -498,11 +507,14 @@ class MouldGuard:
             ):
                 continue
             room.alerted = True
-            room.text = self._high(room, room.risk, now - room.high_since)
+            language = self.language()
+            room.text = written(self._high(room, room.risk, now - room.high_since), language)
+            title = written(TITLE, language)
+            room.title = None if title == TITLE else title
             self._outbox.append(
                 Message(
                     room_key(room_id),
-                    TITLE,
+                    title,
                     room.text,
                     buttons=(open_room(room_id, heated=room.heated),),
                 )
@@ -529,37 +541,32 @@ class MouldGuard:
 
     @staticmethod
     def _outside(risk: Risk) -> str:
-        if risk.outdoor_assumed:
-            return f"an assumed {_celsius(risk.outdoor)} outside"
-        return f"{_celsius(risk.outdoor)} outside"
+        key = "outside_assumed" if risk.outdoor_assumed else "outside_read"
+        return say(key, temperature=_celsius(risk.outdoor))
 
     def _high(self, room: RoomGuard, risk: Risk, lasted: timedelta) -> str:
         warmth = _celsius(self.protection_temperature)
         if not room.heated:
-            what = (
-                f"{ADVICE}, and warm it to at least {warmth} by other means: the heating has no "
-                "thermostat in it."
-            )
+            key = "mould_unheated"
         elif self.switch_on:
-            what = (
-                f"{ADVICE}; the mould protection heats it to at least {warmth} until the risk is "
-                "low."
-            )
+            key = "mould_protecting"
         else:
-            what = f"{ADVICE}, and heat it to at least {warmth}."
-        return (
-            f"{room.name}: risk of mould for {_duration(lasted)}. On the coldest spot of its outer "
-            f"walls the humidity is about {_percent(risk.surface_humidity)} "
-            f"({_celsius(risk.temperature)} and {_percent(risk.humidity)} in the room, dew point "
-            f"{_celsius(risk.dew_point)}, {self._outside(risk)}). {what}"
+            key = "mould_heat"
+        return say(
+            "mould_high",
+            name=room.name,
+            duration=_duration(lasted),
+            surface=_percent(risk.surface_humidity),
+            temperature=_celsius(risk.temperature),
+            humidity=_percent(risk.humidity),
+            dew_point=_celsius(risk.dew_point),
+            outside=self._outside(risk),
+            what=say(key, advice=ADVICE, warmth=warmth),
         )
 
     @staticmethod
     def _over(room: RoomGuard, risk: Risk) -> str:
-        return (
-            f"{room.name}: the risk of mould is over. On the coldest spot of its outer walls the "
-            f"humidity is about {_percent(risk.surface_humidity)} now."
-        )
+        return say("mould_over", name=room.name, surface=_percent(risk.surface_humidity))
 
     def _drain(self) -> list[Message]:
         messages, self._outbox = self._outbox, []

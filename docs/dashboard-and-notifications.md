@@ -341,76 +341,168 @@ says so, or a thermostat's own window detection: that one stays on for the windo
 set in the FRITZ!Box, so it counts how often a window was opened rather than how long.
 `custom_components/cave_heating/README.md`, "The heating insights", has the details.
 
+### The wall dashboard
+
+A home with at least one room (`rooms` or `watched_rooms`) has a second dashboard at `/cave-wall`:
+one card that fills the screen, for a tablet on the wall. `./cave apply` and `cave update` write it
+to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, it has no key to
+switch it off, and a home without rooms gets a note there instead.
+
+| Part | What it shows and does |
+|---|---|
+| Top left | A chip per `presence` entity (its friendly name and "home" or "out"), a chip per machine of `laundry.yaml` (off, running with the time since its start, done, interrupted or not reachable; a tap opens its details, nothing switches it) |
+| Top middle | Time and date |
+| Top right | A chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
+| Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |
+| The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
+| Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
+| Buttons | "We are leaving" or "Back home" (the home mode; each asks first), "Heating off" or "not reachable" while the mode is `off` or unknown, and "Settings", which opens the start view |
+
+On a touch device in landscape the card covers Home Assistant's header and sidebar;
+`/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. The texts are English or German, by the language of the
+user's profile.
+
+**The outdoor values** are those the heating works with: with `outdoor_temperature` in
+`heating.yaml` the card shows `sensor.cave_outdoor_temperature`, which mirrors the named sensor
+or weather entity in °C and is unavailable while the reading is stale, and beside it the entity of
+`outdoor_humidity`, if set, as it reports it (no stale check). Set both from the same place, so
+that the two values belong together. Without `outdoor_temperature` there is no outdoor value. The
+weather chip shows the weather entity `outdoor_temperature` names, else `weather.cave_outdoor`,
+and only while that entity exists.
+
+#### The wall tablet
+
+Open `http://<server>:8123/cave-wall` on the tablet, sign in, and set that address as the start page
+of the browser or of the app. Each user can also choose it as their default dashboard in their
+profile. Nothing else has to be registered on the tablet.
+
 ### The plan view
 
-With `cave/plan.yaml` (work package 68, concept sections 4.2 and 6) the dashboard has the tab
-**Plan**, at `/cave-heating/plan`: your own floor plan, a picture, with a label per room and a
-toggle per lamp where the file puts them. A home without the file has no such tab, and its
-dashboard is the same as without the plan. It replaces a floor plan made by hand in Home
-Assistant's UI from the guide of work package 50: that one is stored in Home Assistant, not
-generated, and can disagree with this dashboard. Keep it until you have compared the two on the
-phone, then delete it by hand (Settings › Dashboards); `cave` never writes to Home Assistant's
-storage.
+With `cave/plan.yaml` (work packages 68 and 70, concept sections 4.2 and 6) the dashboard has the
+tab **Plan**, at `/cave-heating/plan`: your home's floor plan, drawn by the system's own card from
+the geometry you write into the file, with no picture. A home without the file has no such tab.
 
-A heated room has two labels at its point: its name and temperature above it, its target below
-(from `climate.cave_<room>`, as its line on the start view); a tap opens the room's page, holding
-it the thermostat's dialog. A room without a thermostat has its name and temperature; a tap opens
-the sensor's dialog. A lamp is a round lamp icon at its point; a tap switches it, holding it opens
-its dialog, as its tile does. The names are the files' names, as on every other view.
+- A room of `heating.yaml` shows its name, temperature, humidity and, if heated, its target; its
+  fill is warmer the warmer the room (12 to 24 °C). A tap on a heated room opens its page, on a
+  watched room the sensor's details.
+- A lamp is a round button: a tap switches it, holding it opens its details.
+- A machine of `laundry.yaml` is a symbol with its state, as on the wall; a tap opens its details.
+- **Guest mode** is derived, not configured: a room of the plan whose `schedule` in `heating.yaml`
+  is an `input_boolean` gets a "Guest mode" button that toggles exactly that helper
+  (`guest_switch_at` moves it). No other `input_boolean` can be switched from the card.
+- Above the floors: who is home, the outdoor values and the weather, as on the wall. Below the
+  card, Home Assistant's own map card, only if a `presence` entity is a `person` or
+  `device_tracker`; its map tiles come from the internet, everything else does not.
 
-The labels scale with the screen: the name and temperature are `clamp(9px, 2.6vw, 16px)` high (about
-10 px on a phone 412 px wide), the target `clamp(8px, 2.2vw, 13px)`, the lamp icon
-`clamp(18px, 4vw, 30px)`, and a label never wraps. Home Assistant's own label keeps 8 px of padding that no
-style reaches, so the generator trims each label's box with `clip-path`. A label is centred on its
-point and cannot keep itself inside the picture: it takes the room of its text, about 6 % of the
-picture's width per 10 characters on a phone, so keep `x` between about 15 and 85 for a long name
-and `y` between about 8 and 92 (the target label is below the point, the temperature above it).
-
-**The picture** is yours and never goes into the repository. Put it into Home Assistant's
-`www` directory, `CAVE_DATA/homeassistant/www` (`/var/lib/cave/homeassistant/www` on the server,
-`/config/www` in the container), which Home Assistant serves at `/local/`; a picture at
-`www/floor-plan.png` is `picture: floor-plan.png`. PNG, JPEG, SVG and WebP are accepted. Copy it
-with the rights of the service user, for example from your computer
-`scp floor-plan.png <server>:/tmp/` and then on the server
-`sudo install -D -o cave -g cave -m 0644 /tmp/floor-plan.png /var/lib/cave/homeassistant/www/floor-plan.png`.
-Home Assistant serves `/local/` only when `www` existed at its start: after making the directory
-the first time, run `./cave restart homeassistant` once. The picture is in every backup with the
-rest of `CAVE_DATA`.
-
-**The file**, version 1 (`homeassistant/plan.example.yaml` is an example to copy):
+**The file**, version 2 (`homeassistant/plan.example.yaml` is an example to copy). Coordinates are
+numbers in the floor's own units, `x` to the right and `y` down; centimetres work well.
 
 ```yaml
-version: 1
-picture: floor-plan.png     # in CAVE_DATA/homeassistant/www, shown at /local/floor-plan.png
-rooms:                      # optional: a label per room
-  - id: living_room         # a room of rooms or watched_rooms in heating.yaml
-    x: 30                   # from the left edge, in percent of the picture's width
-    y: 40                   # from the top edge, in percent of the picture's height
-lamps:                      # optional, only with cave/lamps.yaml: a toggle per lamp
-  - id: reading_lamp        # a lamp of lamps.yaml
-    x: 55
-    y: 20
+version: 2
+floors:
+  - id: ground                      # a-z, 0-9, _ and -, each once
+    name: Ground floor              # shown above the floor
+    view_box: [0, 0, 1000, 800]     # x, y, width, height of the drawing
+    rooms:
+      - id: living_room             # a room of rooms or watched_rooms in heating.yaml
+        shape: {rect: [20, 20, 500, 400]}
+        label_box: [20, 20, 500, 220]   # optional: where name and values stand
+      - id: hall
+        shape: {polygon: [[520, 20], [760, 20], [760, 420], [520, 420]]}
+      - name: Kitchen               # a room without a thermostat or sensor
+        shape: {rect: [20, 420, 500, 360]}
+    outside:                        # optional: not yours, drawn hatched
+      - {shape: {rect: [760, 20, 220, 400]}, label: Neighbour}
+    lamps:                          # optional, only with cave/lamps.yaml
+      - {id: reading_lamp, at: [260, 320]}
+    machines:                       # optional, only with cave/laundry.yaml
+      - {id: dryer, at: [640, 620]}
+    labels:
+      - {at: [560, 460], text: Entrance}
+    arrows:
+      - {points: [[600, 520], [600, 470]]}
+    walls_open:                     # gaps in a wall
+      - [[520, 100], [520, 220]]
+    curtains:
+      - [[200, 420], [340, 420]]
 ```
 
 | Key | Meaning |
 |---|---|
-| `version` | `1`. Required |
-| `picture` | Required: the picture's name under `www`, letters, digits, `.`, `_`, `-` and `/` for a subdirectory, none of its parts beginning with a dot, ending in `.png`, `.jpg`, `.jpeg`, `.svg` or `.webp` |
-| `rooms` | Optional, a list: per room its `id` (a room of `rooms` or `watched_rooms` in `heating.yaml`, each once) and its point, `x` and `y`, each a number from 0 to 100, in percent of the picture's width and height from its top left corner |
-| `lamps` | Optional, a list: per lamp its `id` (a lamp of `lamps.yaml`, each once) and its point, as for a room. Without `lamps.yaml` the key must be left out |
+| `version` | `2`. Required |
+| `floors` | Required: 1 to 6 floors. The first is drawn large, the others beside it on a wide screen |
+| `id`, `name`, `view_box` | Required per floor. The `view_box` needs a positive width and height; every coordinate of the floor has to lie inside it, or at most 5 % of its longer side outside |
+| `rooms` | Per room either `id` (each once in the file) or `name` (only drawn, with no values), and `shape`: `rect: [x, y, width, height]` or `polygon` with 3 to 40 points that does not cross itself. Optional `label_box`, a rectangle for name and values (default: around the shape; make it smaller to keep place for a lamp), and `guest_switch_at` |
+| `outside` | A `shape` and an optional `label` |
+| `lamps`, `machines` | `id` (a lamp of `lamps.yaml`, a machine of `laundry.yaml`, each once in the file) and `at: [x, y]` |
+| `labels`, `arrows`, `walls_open`, `curtains` | A text at a point; an arrow along at least two points; segments of two points |
 
-No other key is accepted. A room or lamp you leave out is not on the plan. `./cave apply`
-validates the file with `tools/plan.py` against the `heating.yaml` and `lamps.yaml` applied with
-it, before anything is stored, adds the line `Applied plan:` and stores its applied copy
-`cave/.applied/plan.yaml`; an invalid file changes nothing, and each message names the room or
-lamp and the field, for example
-`Room "attic" (rooms[1]), field "id": "attic" is not a room of heating.yaml; its rooms are: "living_room", "kitchen".`
-A room or lamp that you remove from `heating.yaml` or `lamps.yaml` has to leave `plan.yaml` in the
-same `apply`. Removing `cave/plan.yaml` and applying removes the tab. `cave update` validates the
-applied copy with a new release before it installs it, and `cave restore` after it puts one in
-place, as for the other files. To try the positions, change them, `./cave apply`, and open the tab
-again. The validator can also be run by hand in the container:
-`python3 /cave/tools/plan.py /config/cave/plan.yaml --heating /config/cave/heating.yaml --lamps /config/cave/lamps.yaml`.
+Texts have at most 40 characters and no control characters; a `|` in a room's name is a place where
+a narrow room may break it. No other key is accepted. A floor takes at most 40 rooms and 40 of
+each kind of mark. A room, lamp or machine you leave out is not on the plan.
+
+`./cave apply` validates the file with `tools/plan.py` against the `heating.yaml`, `lamps.yaml` and
+`laundry.yaml` applied with it, before anything is stored, adds the line `Applied plan:` and stores
+the applied copy `cave/.applied/plan.yaml`; an invalid file changes nothing, and each message names
+the floor, room or lamp and the field. A room, lamp or machine that you remove from its file has
+to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying removes the tab.
+The file is private to your home: do not commit it anywhere public. To try positions, change them,
+`./cave apply`, and open the tab again.
+
+#### From version 1
+
+Version 1 (a picture and positions in percent) is not drawn any more.
+
+- **After the update** a home with an applied version-1 plan still updates. Its Plan tab says that
+  the plan is not shown and what to do, and `./cave status` says the same on the plan's line.
+- **Until you act, `./cave apply` refuses**, because `cave/plan.yaml` is version 1. Rewrite it as
+  version 2, or move it away (the tab disappears), then `./cave apply`.
+- The picture in `www/` is no longer used and can be deleted. There is no converter.
+
+### Coming from the hand-made cards
+
+If you installed your own cards through the UI or the websocket API before this release:
+
+1. Update. From then on Home Assistant takes the list of card files from the release's
+   `configuration.yaml` and **ignores every resource added in the UI**, also those of other cards
+   you added: their dashboards show "Custom element doesn't exist".
+2. Write `cave/plan.yaml` (version 2) on the server if you want the plan, and run
+   `sudo -u cave ./cave apply`.
+3. The tablet: open `/cave-wall` and set it as the start page. Look at both screens.
+4. When satisfied, delete your own storage dashboards (Settings › Dashboards) and your old card
+   files in `www/`. Your old resource entries stay in Home Assistant's storage, unused.
+
+`www/cave` belongs to the release's cards, which are mounted there: `./cave apply` refuses while
+your own `www/cave` holds anything (a Mac's `.DS_Store` aside), and names the first entry. Move it
+elsewhere in `www/`. If `www/cave` is a **file** of yours, move it away before you update: the
+cards cannot be mounted on a file, so the new release would not start.
+
+### Why a custom card, and what it may do
+
+The built-in cards cannot draw a dial that only its knob moves, or a floor plan from geometry, so
+the release carries two cards of its own, `homeassistant/www/cave-wall-card.js` and
+`cave-plan-card.js`. They are plain JavaScript without a dependency, served from the release (no
+internet, no HACS, no build step), and they run in your browser with your session, so what they may
+do is fixed and checked:
+
+- services: on the wall `climate.set_temperature` and `climate.set_preset_mode` on the rooms'
+  `climate.cave_*`, `button.press` on their resume buttons, `homeassistant.toggle` on the lamps and
+  `select.select_option` on `select.cave_home_mode`; on the plan `homeassistant.toggle` on the
+  lamps and the guest-mode helper. Each only on an entity of the card's own generated
+  configuration;
+- one websocket call, the 24 hours of history of the wall's rooms;
+- navigation only to pages of `/cave-heating`;
+- no `fetch`, WebSocket, `eval`, storage or anything from another host, and every name and state is
+  escaped.
+
+`tests/tools/test_cards.py` reads the files and fails on a line that uses a way to these things
+it knows: it allows the few forms the cards use (a member named by an expression, `window`,
+`location`, `hass`, the list of services, events) and refuses every other. It reads text, so it
+is a net for mistakes beside the review of every change to a card, not a sandbox: code written to
+get past it can. The tests under `tests/e2e/` run the cards in a browser. Each card is listed in `configuration.yaml` with the
+first 12 digits of its SHA-256, so a changed file is loaded anew; the same test keeps them in step.
+`resource_mode: yaml` is read when Home Assistant starts; the cards' files change only with a
+release, which recreates the container.
 
 ### Generating it
 
@@ -437,8 +529,9 @@ With `cave/lamps.yaml` it validates that file too, before anything is stored, ad
 `Applied lamps:` and has Home Assistant reload its automations as well
 (`Home Assistant:  cave_heating reloaded; automation reloaded`): the same run of the generator
 writes the lamps' automations of rules B3 and B9 ([lamps.md](lamps.md#4-describe-the-lamps-and-apply)).
-With `cave/plan.yaml` it validates that file too, after the lamps' file, and adds the line
-`Applied plan:` ([the plan view](#the-plan-view)).
+With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
+adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:
@@ -514,11 +607,12 @@ A regeneration cut off by a power cut is made by the recovery at the next boot. 
 back the dashboard from before the update with the rest of the state.
 [How an update works](operations.md#how-an-update-works), step 5, has the details.
 
-### Built-in cards only
+### Built-in cards, and the release's own two
 
-The dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`, `entities`,
-`history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and the plan's
-`picture-elements` with its elements `state-label` and `state-icon`), so no third-party frontend code is loaded. The generator checks
+The heating dashboard uses Home Assistant's own cards (`heading`, `thermostat`, `tile`,
+`entities`, `history-graph`, `markdown`, the costs' `statistics-graph` and `statistic`, and `map`
+on the plan) and the release's two cards
+([why](#why-a-custom-card-and-what-it-may-do)); no third-party frontend code is loaded. The generator checks
 what it produces against a list of card types, features, badge types and options
 (`ALLOWED_CARD_OPTIONS` and its companions in `tools/render_dashboard.py`), taken from the
 Home Assistant 2026.10 dashboard documentation, and refuses to write anything else. To use
@@ -621,6 +715,20 @@ curl -sS -X POST \
   -d '{"title": "Backup", "message": "The nightly backup finished"}' \
   http://127.0.0.1:8123/api/services/script/cave_notify
 ```
+
+### The language of the messages
+
+The helper **Notify: message language** (Settings, Devices and services, Helpers;
+`input_select.cave_message_language`) is `English` or `Deutsch`. It is read whenever a message is
+made, so a change needs no restart, sends nothing and ends nothing. It covers the titles, texts and
+buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs,
+this package and the `cave` command (the results of an update, a backup and a restore, and the copy
+outside the home), and the `messages` of the problem sensors. A notification that is shown again after a
+restart keeps the words it was sent with; the exception is the garage door's standing problem and its
+alert for a door left open, which are shown in the language set now. Entity names, the dashboard, the
+log, repair issues and the alerts to `CAVE_ALERT_URL` stay as they are; the `cave` command sends
+English when Home Assistant does not tell it the setting. Every message in both languages:
+[messages.md](messages.md).
 
 ### Sending a copy to the phone
 

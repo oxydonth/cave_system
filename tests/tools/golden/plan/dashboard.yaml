@@ -14,6 +14,7 @@ views:
         {% set rooms = [
           ["binary_sensor.cave_kitchen_problem", "Kitchen"],
           ["binary_sensor.cave_study_problem", "Study"],
+          ["binary_sensor.cave_guest_room_problem", "Guest room"],
         ] -%}
         {% set ns = namespace(lines=[]) -%}
         {% for entity, name in rooms -%}
@@ -54,6 +55,7 @@ views:
       entity_id:
       - binary_sensor.cave_kitchen_problem
       - binary_sensor.cave_study_problem
+      - binary_sensor.cave_guest_room_problem
       - sensor.cave_attention_battery
       - sensor.cave_attention_unavailable
       - automation.cave_notify_about_what_needs_attention
@@ -70,6 +72,9 @@ views:
         - condition: state
           entity: binary_sensor.cave_study_problem
           state_not: 'off'
+        - condition: state
+          entity: binary_sensor.cave_guest_room_problem
+          state_not: 'off'
         - condition: numeric_state
           entity: sensor.cave_attention_battery
           above: 0
@@ -85,6 +90,12 @@ views:
         show_state: true
         name:
           type: entity
+      - type: entity
+        entity: device_tracker.phone
+        show_icon: true
+        show_state: true
+        state_content: name
+        color: state
     - type: tile
       entity: select.cave_home_mode
       name: Home mode
@@ -217,6 +228,22 @@ views:
       grid_options:
         columns: full
     - type: tile
+      entity: climate.cave_guest_room
+      name: Guest room
+      state_content:
+      - current_temperature
+      - reason
+      - temperature
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/room-guest_room
+      icon_tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      grid_options:
+        columns: full
+    - type: tile
       entity: sensor.pantry_temperature
       name: Pantry
       grid_options:
@@ -238,13 +265,51 @@ views:
         action: more-info
       double_tap_action:
         action: none
+    - type: tile
+      entity: light.pantry_lamp
+      name: Pantry lamp
+      icon: mdi:lamp
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+      double_tap_action:
+        action: none
   - type: grid
     cards:
+    - type: tile
+      entity: sensor.cave_laundry_dryer
+      name: Dryer
+      icon: mdi:tumble-dryer
+      tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      icon_tap_action:
+        action: navigate
+        navigation_path: /cave-heating/more
+      hold_action:
+        action: none
+      visibility:
+      - condition: or
+        conditions:
+        - condition: state
+          entity: sensor.cave_laundry_dryer
+          state:
+          - running
+          - done
+          - stopped
+        - condition: state
+          entity: binary_sensor.cave_laundry_dryer_problem
+          state: 'on'
+      grid_options:
+        columns: full
     - type: markdown
       content: |
         **More** ›
 
-        Settings, temperatures and maintenance.
+        Settings, laundry, temperatures and maintenance.
       tap_action:
         action: navigate
         navigation_path: /cave-heating/more
@@ -252,132 +317,157 @@ views:
   path: plan
   icon: mdi:floor-plan
   type: sections
+  max_columns: 4
   sections:
   - type: grid
+    column_span: 4
     cards:
-    - type: picture-elements
-      image: /local/test/floor-plan.svg
-      elements:
-      - type: state-label
-        entity: climate.cave_kitchen
-        attribute: current_temperature
-        prefix: 'Kitchen '
-        suffix: ' °C'
-        title: Kitchen
-        tap_action:
-          action: navigate
-          navigation_path: /cave-heating/room-kitchen
-        hold_action:
-          action: more-info
-        style:
-          left: 25%
-          top: 30%
-          transform: translate(-50%, -100%)
-          background-color: var(--card-background-color)
-          color: var(--primary-text-color)
-          border-radius: 8px
-          font-size: clamp(9px, 2.6vw, 16px)
-          line-height: '1.2'
-          white-space: nowrap
-          clip-path: inset(3px 4px round 6px)
-      - type: state-label
-        entity: climate.cave_kitchen
-        attribute: temperature
-        prefix: '→ '
-        suffix: ' °C'
-        title: Kitchen
-        tap_action:
-          action: navigate
-          navigation_path: /cave-heating/room-kitchen
-        hold_action:
-          action: more-info
-        style:
-          left: 25%
-          top: 30%
-          transform: translate(-50%, 0%)
-          background-color: var(--card-background-color)
-          color: var(--primary-text-color)
-          border-radius: 8px
-          font-size: clamp(8px, 2.2vw, 13px)
-          line-height: '1.2'
-          white-space: nowrap
-          clip-path: inset(3px 4px round 6px)
-      - type: state-label
-        entity: climate.cave_study
-        attribute: current_temperature
-        prefix: 'Study '
-        suffix: ' °C'
-        title: Study
-        tap_action:
-          action: navigate
-          navigation_path: /cave-heating/room-study
-        hold_action:
-          action: more-info
-        style:
-          left: 70.5%
-          top: 30%
-          transform: translate(-50%, -100%)
-          background-color: var(--card-background-color)
-          color: var(--primary-text-color)
-          border-radius: 8px
-          font-size: clamp(9px, 2.6vw, 16px)
-          line-height: '1.2'
-          white-space: nowrap
-          clip-path: inset(3px 4px round 6px)
-      - type: state-label
-        entity: climate.cave_study
-        attribute: temperature
-        prefix: '→ '
-        suffix: ' °C'
-        title: Study
-        tap_action:
-          action: navigate
-          navigation_path: /cave-heating/room-study
-        hold_action:
-          action: more-info
-        style:
-          left: 70.5%
-          top: 30%
-          transform: translate(-50%, 0%)
-          background-color: var(--card-background-color)
-          color: var(--primary-text-color)
-          border-radius: 8px
-          font-size: clamp(8px, 2.2vw, 13px)
-          line-height: '1.2'
-          white-space: nowrap
-          clip-path: inset(3px 4px round 6px)
-      - type: state-label
-        entity: sensor.pantry_temperature
-        prefix: 'Pantry '
-        title: Pantry
-        tap_action:
-          action: more-info
-        style:
-          left: 25%
-          top: 80%
-          background-color: var(--card-background-color)
-          color: var(--primary-text-color)
-          border-radius: 8px
-          font-size: clamp(9px, 2.6vw, 16px)
-          line-height: '1.2'
-          white-space: nowrap
-          clip-path: inset(3px 4px round 6px)
-      - type: state-icon
-        entity: switch.desk_lamp
-        icon: mdi:lamp
-        title: Desk lamp
-        tap_action:
-          action: toggle
-        hold_action:
-          action: more-info
-        double_tap_action:
-          action: none
-        style:
-          left: 85%
-          top: 60%
-          background-color: var(--card-background-color)
-          border-radius: 50%
-          --mdc-icon-size: clamp(18px, 4vw, 30px)
+    - type: custom:cave-plan-card
+      floors:
+      - name: Ground floor
+        view_box:
+        - 0
+        - 0
+        - 1000
+        - 800
+        rooms:
+        - name: Kitchen
+          temperature: sensor.cave_kitchen_temperature
+          humidity: sensor.kitchen_humidity
+          climate: climate.cave_kitchen
+          page: /cave-heating/room-kitchen
+          shape:
+            rect:
+            - 20
+            - 20
+            - 400
+            - 300
+          label_box:
+          - 20
+          - 20
+          - 400
+          - 160
+        - name: Study
+          temperature: sensor.cave_study_temperature
+          climate: climate.cave_study
+          page: /cave-heating/room-study
+          shape:
+            polygon:
+            - - 420
+              - 20
+            - - 700
+              - 20
+            - - 700
+              - 320
+            - - 520
+              - 320
+            - - 520
+              - 180
+            - - 420
+              - 180
+        - name: Pantry
+          temperature: sensor.pantry_temperature
+          shape:
+            rect:
+            - 20
+            - 320
+            - 200.5
+            - 160
+        - name: Store|room
+          shape:
+            rect:
+            - 220.5
+            - 320
+            - 199.5
+            - 160
+        outside:
+        - shape:
+            rect:
+            - 700
+            - 20
+            - 280
+            - 300
+          label: Neighbour
+        lamps:
+        - entity: switch.desk_lamp
+          name: Desk lamp
+          at:
+          - 650
+          - 260
+        - entity: light.pantry_lamp
+          name: Pantry lamp
+          at:
+          - 60
+          - 440
+        machines:
+        - entity: sensor.cave_laundry_dryer
+          name: Dryer
+          icon: mdi:tumble-dryer
+          at:
+          - 330
+          - 420
+        labels:
+        - at:
+          - 60
+          - 560
+          text: Entrance
+        arrows:
+        - points:
+          - - 60
+            - 640
+          - - 60
+            - 560
+        walls_open:
+        - - - 420
+            - 40
+          - - 420
+            - 120
+        curtains:
+        - - - 60
+            - 320
+          - - 200
+            - 320
+      - name: Cellar
+        view_box:
+        - 0
+        - 0
+        - 600
+        - 400
+        rooms:
+        - name: Guest room
+          temperature: sensor.cave_guest_room_temperature
+          climate: climate.cave_guest_room
+          page: /cave-heating/room-guest_room
+          switch:
+            entity: input_boolean.guest_mode
+            at:
+            - 450
+            - 200
+          shape:
+            rect:
+            - 20
+            - 20
+            - 560
+            - 360
+          label_box:
+          - 20
+          - 20
+          - 300
+          - 360
+      people:
+      - entity: device_tracker.phone
+      weather: weather.cave_outdoor
+      outdoor_temperature: sensor.cave_outdoor_temperature
+      outdoor_humidity: sensor.garden_humidity
+      grid_options:
+        columns: full
+    - type: map
+      entities:
+      - device_tracker.phone
+      - zone.home
+      default_zoom: 14
+      hours_to_show: 6
+      theme_mode: auto
       grid_options:
         columns: full
 - title: More
@@ -407,6 +497,55 @@ views:
       features:
       - type: numeric-input
         style: buttons
+    - type: tile
+      entity: sensor.cave_outdoor_temperature
+      name:
+        type: entity
+  - type: grid
+    cards:
+    - type: heading
+      heading: Laundry
+      icon: mdi:washing-machine
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_laundry_dryer_problem
+        show_state: true
+    - type: tile
+      entity: sensor.cave_laundry_dryer
+      name: Dryer
+      icon: mdi:tumble-dryer
+      hold_action:
+        action: none
+    - type: tile
+      entity: button.cave_laundry_dryer_emptied
+      name:
+        type: entity
+      icon: mdi:basket-check
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_dryer_emptied
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.cave_laundry_dryer_emptied
+      hold_action:
+        action: none
+    - type: markdown
+      content: |
+        {% set s = states["sensor.cave_laundry_dryer"] -%}
+        - **Dryer**: {{ s.state if s else 'not loaded' }}
+          {%- if s and s.attributes.since %} since
+          {{- ' ' ~ (as_timestamp(s.attributes.since) | timestamp_custom('%H:%M')) }}
+          {%- endif %}
+          {%- if s and s.state in ['done', 'stopped'] and s.attributes.duration is number %}
+          {{- ' (' ~ s.attributes.duration ~ ' min' }}
+          {%- if s.attributes.energy is number %}{{ ', ' ~ s.attributes.energy ~ ' kWh' }}
+          {%- endif %})
+          {%- endif %}
   - type: grid
     cards:
     - type: history-graph
@@ -415,7 +554,9 @@ views:
       entities:
       - sensor.cave_kitchen_temperature
       - sensor.cave_study_temperature
+      - sensor.cave_guest_room_temperature
       - sensor.pantry_temperature
+      - sensor.cave_outdoor_temperature
 - title: Maintenance
   path: maintenance
   icon: mdi:wrench
@@ -490,6 +631,7 @@ views:
         {% set rooms = [
           ["binary_sensor.cave_kitchen_problem", "Kitchen"],
           ["binary_sensor.cave_study_problem", "Study"],
+          ["binary_sensor.cave_guest_room_problem", "Guest room"],
         ] -%}
         {% set ns = namespace(shown=0) -%}
         {% for entity, name in rooms -%}
@@ -515,6 +657,7 @@ views:
       entity_id:
       - binary_sensor.cave_kitchen_problem
       - binary_sensor.cave_study_problem
+      - binary_sensor.cave_guest_room_problem
   - type: grid
     cards:
     - type: heading
@@ -526,6 +669,8 @@ views:
         name: Kitchen
       - entity: sensor.cave_study_link_losses
         name: Study
+      - entity: sensor.cave_guest_room_link_losses
+        name: Guest room
 - title: Kitchen
   path: room-kitchen
   subview: true
@@ -575,6 +720,7 @@ views:
       hours_to_show: 24
       entities:
       - climate.cave_kitchen
+      - sensor.kitchen_humidity
   - type: grid
     cards:
     - type: heading
@@ -743,6 +889,106 @@ views:
             perform_action: cave_heating.boost
             target:
               entity_id: climate.cave_study
+            data:
+              duration: 02:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+- title: Guest room
+  path: room-guest_room
+  subview: true
+  back_path: /cave-heating/rooms
+  type: sections
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Guest room
+      icon: mdi:radiator
+      badges:
+      - type: entity
+        entity: binary_sensor.cave_guest_room_problem
+        show_state: true
+    - type: thermostat
+      entity: climate.cave_guest_room
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-preset-modes
+        style: dropdown
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: sensor.cave_guest_room_reason
+        name:
+          type: entity
+      - entity: number.cave_guest_room_comfort_temperature
+        name:
+          type: entity
+      - entity: number.cave_guest_room_eco_temperature
+        name:
+          type: entity
+      - entity: button.cave_guest_room_resume_schedule
+        name:
+          type: entity
+      - input_boolean.guest_mode
+    - type: history-graph
+      hours_to_show: 24
+      entities:
+      - climate.cave_guest_room
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warm up now
+      icon: mdi:fire
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - type: buttons
+        entities:
+        - entity: climate.cave_guest_room
+          name: 30 min
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
+            data:
+              duration: 00:30:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_guest_room
+          name: 1 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
+            data:
+              duration: 01:00:00
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - entity: climate.cave_guest_room
+          name: 2 h
+          icon: mdi:fire
+          show_name: true
+          show_icon: true
+          tap_action:
+            action: perform-action
+            perform_action: cave_heating.boost
+            target:
+              entity_id: climate.cave_guest_room
             data:
               duration: 02:00:00
           hold_action:
