@@ -34,6 +34,7 @@ import copy
 import datetime
 import json
 import os
+import re
 import stat
 import tarfile
 from dataclasses import asdict
@@ -44,13 +45,13 @@ from typing import Any
 from .. import alert, integrations, logins, nofollow, radio
 from ..context import Context
 from ..envfile import HEADER, NAMES, load_env, parse_env, quote_value, render
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..health import check_health, wait_healthy
 from ..heating import validation_result
 from ..notify import notify
 from ..paths import Paths, default_data_dir
 from ..records import Stopped, clear_stopped, note_stopped, stopped
-from ..texts import Text, join, msg, when
+from ..texts import Text, english_only, join, msg, when
 from . import _archives, _releases, _server
 from ._update_state import BEFORE_SWITCH, Switch, complete_undo, now
 from ._update_state import load as load_update_record
@@ -63,12 +64,7 @@ HELP = "Restore the state and .env from a backup archive (also onto a new server
 
 TITLE = msg("title.restore")
 OPERATIONS = "docs/operations.md"
-FREE_SPACE = (
-    "old archives in CAVE_BACKUP_DIR, but not the one being restored nor the one you would "
-    "fall back to; unused images with `sudo docker image prune`, without -a, which with the "
-    "stack stopped would also remove its own images, which `up` would then have to download "
-    "again"
-)
+FREE_SPACE = msg("repeat.free_space")
 """What a restore may suggest deleting while the stack is stopped, and what not."""
 SPACE_MARGIN = 256 * 1024 * 1024
 
@@ -131,7 +127,7 @@ class _Archive:
             # A file, or a link that can only name a file in the checkout, as `backup` writes it.
             _server.check_member(self.override)
             if not (self.override.isreg() or self.override.issym()):
-                raise _server.UnsafeArchive(OVERRIDE, "it must be a file or a symbolic link")
+                raise _server.UnsafeArchive(OVERRIDE, msg("archive.override_kind"))
         self.data: list[tarfile.TarInfo] = []
         for member in members:
             if member.name in ("manifest.json", "env", OVERRIDE):
@@ -143,11 +139,9 @@ class _Archive:
         for member in self.data:
             parts = PurePosixPath(member.name).parts
             if parts == (".cave",) and not member.isdir():
-                raise _server.UnsafeArchive(f"data/{member.name}", ".cave must be a directory")
+                raise _server.UnsafeArchive(f"data/{member.name}", msg("archive.cave_directory"))
             if parts[:2] in ((".cave", _server.OPS_DIR), (".cave", "lock")):
-                raise _server.UnsafeArchive(
-                    f"data/{member.name}", "the commands' own records and lock are never backed up"
-                )
+                raise _server.UnsafeArchive(f"data/{member.name}", msg("archive.own_records"))
         # The whole archive: no path twice, nothing below a link it creates. extract() checks
         # again where each member really lands.
         _server.check_members(self.data)
@@ -189,7 +183,7 @@ def _renamed(member: tarfile.TarInfo, name: str) -> tarfile.TarInfo:
 def _read_bytes(archive: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
     handle = archive.extractfile(member)
     if handle is None:
-        raise CaveError(f"{member.name} in the archive has no content")
+        raise CaveError(msg("archive.member_empty", member=member.name))
     with handle:
         return handle.read()
 
@@ -431,7 +425,7 @@ def _restore(
                 remove_added=switch.phase != BEFORE_SWITCH,
             )
             if failed is not None:
-                raise CaveError(f"{switch.from_label} could not be checked out: {failed}")
+                raise CaveError(msg("error.checkout", release=switch.from_label, cause=failed))
             if kept:
                 ctx.warn("Left in place, not the update's files: " + ", ".join(kept))
             if removed:
@@ -535,12 +529,12 @@ def _restore(
         ) from error
     _server.remove(staging)
     _server.sync()
-    abandoned: str = ""
+    abandoned = join([])
     if switch is not None:
         abandoned = msg("restore.abandoned", release=switch.to_release, previous=switch.from_label)
 
     env_file = ctx.paths.env_file
-    env_kept: str = ""
+    env_kept = join([])
     content: bytes | None = None
     if _server.mode_of(env_file) and series.get("env_backup") is None:
         try:
@@ -549,7 +543,7 @@ def _restore(
             # Checked as a regular file before anything changed (`_env_here`); one that is no
             # longer one now is replaced without a copy, which the message says, rather than
             # stopping with the state half restored.
-            env_kept = msg("restore.env_not_kept", cause=str(error))
+            env_kept = msg("restore.env_not_kept", cause=worded(error))
     if content is not None:
         # A copy, and .env itself is then replaced in one step: there is always a .env, which
         # names the state directory for a repeat or --undo after a kill.
@@ -618,7 +612,7 @@ def _restore(
         _server.give_to_checkout_owner(ctx, tools)
     rejected, checked = _check_applied(ctx)
 
-    parts: list[str] = [
+    parts: list[Text] = [
         msg(
             "restore.done",
             archive=archive.path.name,
@@ -665,11 +659,11 @@ def _restore(
     return 1 if rejected else status
 
 
-def _kept_sentence(aside: Path | None, *, undoable: bool) -> str:
+def _kept_sentence(aside: Path | None, *, undoable: bool) -> Text:
     """What the restore's message says about the set-aside state from before: to be removed once
     all is well, unless ``--undo`` still needs it (a restore that ended not healthy)."""
     if aside is None:
-        return ""
+        return join([])
     return msg("restore.kept_undoable" if undoable else "restore.kept", aside=aside)
 
 
@@ -682,7 +676,7 @@ def _to_checkout_owner(ctx: Context, path: Path) -> None:
 
 def _restore_override(
     ctx: Context, archive: _Archive, series: dict[str, Any], marker: Path, stamp: str
-) -> str:
+) -> Text:
     """Put the archive's ``compose.override.yaml`` in place by the rules for ``.env``: the one here
     (a file or a link) is first kept as ``compose.override.yaml.before-restore-<time>``, recorded
     in the marker for ``--undo``, and then replaced in one step. A repeat keeps the copy the first
@@ -695,7 +689,7 @@ def _restore_override(
             return msg("restore.override_stays", file=OVERRIDE)
         if os.path.lexists(here):
             return msg("restore.override_left", file=OVERRIDE)
-        return ""
+        return join([])
     kept = series.get("override_backup")
     if kept is None and not series.get("override_added"):
         mode = _server.mode_of(here)
@@ -748,7 +742,7 @@ def _undo_override(ctx: Context, series: dict[str, Any]) -> None:
             here.unlink()
 
 
-def _check_applied(ctx: Context) -> tuple[bool, str]:
+def _check_applied(ctx: Context) -> tuple[bool, Text]:
     """Run the validators that ``apply`` runs before it stores a copy, and ``update`` against a new
     release, on the applied copies the restore put in place, with the release checked out now.
 
@@ -761,7 +755,7 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
 
     paths = ctx.paths
     if not paths.heating_applied.is_file():
-        return False, ""
+        return False, join([])
     checks: list[tuple[str, str, Any]] = [
         ("heating.yaml", "validator", lambda: validation_result(ctx, paths.heating_applied))
     ]
@@ -783,7 +777,7 @@ def _check_applied(ctx: Context) -> tuple[bool, str]:
         for line in messages:
             ctx.warn(f"  {line}")
         rejected.append((name, integrations.edited_file(what) or what))
-    text: list[str] = []
+    text: list[Text] = []
     if rejected:
         names = join((msg("restore.applied_name", name=name) for name, _ in rejected), ", ")
         edited = ", ".join(edited for _, edited in rejected)
@@ -857,6 +851,30 @@ def _start(
     return 0 if health.healthy else 1
 
 
+_STOPPED_NOTES = (
+    ("stopped.down", r"`\./cave down` stopped it"),
+    ("stopped.init", r"`\./cave init` created the state, and it has not been started yet"),
+    ("stopped.restore", r"the restore of (?P<archive>.+) finished with --no-start"),
+    ("stopped.undo", r"the undo of the restore of (?P<archive>.+) finished with --no-start"),
+    (
+        "stopped.unpack",
+        r"the restore of (?P<archive>.+) failed while unpacking, run with --no-start",
+    ),
+)
+"""The notes ``cave`` writes when it stops the stack on purpose (``records.note_stopped``)."""
+
+
+def _stopped_why(what: str) -> Text:
+    """The note in brackets; one that is none of ``cave``'s is left out of another language."""
+    note: Text = english_only(f" ({what})")
+    for key, pattern in _STOPPED_NOTES:
+        found = re.fullmatch(pattern, what)
+        if found:
+            note = msg("stopped.why", note=msg(key, **found.groupdict()))
+            break
+    return note
+
+
 def _unpack_failed(
     ctx: Context,
     args: argparse.Namespace,
@@ -881,7 +899,7 @@ def _unpack_failed(
     decided by what ran, not by the record alone), is not started
     either: the restore changed nothing, so it stays as it was, record and all."""
     pending = load_update_record(ctx).switch
-    head = msg("unpack.head", cause=str(error))
+    head = msg("unpack.head", cause=worded(error))
     if pending is not None and args.no_start:
         message = msg("unpack.update_pending", head=head, release=pending.to_release)
     elif pending is not None:
@@ -900,10 +918,10 @@ def _unpack_failed(
         )
         if owed_start is not None:
             owed_start.unlink(missing_ok=True)
-        waiting: str = msg("unpack.waiting") if owed_start is not None else ""
+        waiting = msg("unpack.waiting") if owed_start is not None else join([])
         message = msg("unpack.no_start", head=head, waiting=waiting)
     elif was_running and owed_start is None and stopped_before is not None:
-        message = msg("unpack.stays_stopped", head=head, what=stopped_before.what)
+        message = msg("unpack.stays_stopped", head=head, why=_stopped_why(stopped_before.what))
     elif was_running:
         clear_stopped(ctx.paths, ctx.wall())
         radio.prepare(ctx)
@@ -943,7 +961,7 @@ def _read_marker(marker: Path) -> dict[str, Any] | None:
     raw = _server.read_restore_marker(marker)
     if raw is None:
         return None
-    raw.setdefault("archive", "an archive")
+    raw.setdefault("archive", msg("an_archive"))
     raw.setdefault("aside", None)
     raw.setdefault("original_entries", [])
     raw.setdefault("env_backup", None)
@@ -1008,10 +1026,10 @@ def _refuse_unusable_marker(ctx: Context) -> None:
         raise CaveError(_OLD_MARKER.format(marker=marker))
 
 
-def _keep(ops: Path, series: dict[str, Any] | None) -> str:
+def _keep(ops: Path, series: dict[str, Any] | None) -> Text:
     """The sentence that names the one directory that must not be deleted during a series."""
     if not series or not series.get("aside"):
-        return ""
+        return join([])
     return msg("repeat.keep", directory=ops / series["aside"])
 
 
@@ -1021,7 +1039,7 @@ def _repeat_failed(ctx: Context, error: BaseException, ops: Path, series: dict[s
     message = msg(
         "repeat.failed",
         cause=str(error),
-        free_space=msg("repeat.free_space"),
+        free_space=FREE_SPACE,
         keep=_keep(ops, series),
         operations=OPERATIONS,
     )

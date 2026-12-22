@@ -83,7 +83,7 @@ from typing import Any
 from .. import alert, integrations, logins, nofollow, radio
 from ..container import run_in_homeassistant
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..ha import read_token
 from ..health import Health, check_health, wait_healthy
 from ..heating import validation_result
@@ -94,7 +94,7 @@ from ..pull import pull
 from ..records import clear_stopped, stopped
 from ..runner import Result
 from ..runner import tail as _tail
-from ..texts import Text, join, msg, when
+from ..texts import Text, join, msg, quoted, when, word
 from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
@@ -238,11 +238,11 @@ def could_not_run(result: Result, what: str) -> Text | None:
     """
     output = result.output
     if "No module named" in output:
-        return msg("check.no_module", what=what)
+        return msg("check.no_module", what=word("what", what))
     if result.returncode == 1 and _FILE_NOT_THERE.search(output):
         # The validator exits 1 also when it cannot find or read the file it was given: then it
         # judged nothing, and the owner must not be told to edit the file.
-        return msg("check.file_unread", what=what)
+        return msg("check.file_unread", what=word("what", what))
     if result.returncode == 1 and "Traceback" not in output:
         return None
     return COULD_NOT_RUN.get(result.returncode, msg("check.status", status=result.returncode))
@@ -1054,7 +1054,7 @@ class _Update:
             newer = self.newer_on_main(installed)
         except CaveError as error:
             return self.not_updated(
-                None, "fetch-failed", msg("update.list_failed", cause=str(error))
+                None, "fetch-failed", msg("update.list_failed", cause=worded(error))
             )
         if self.target is not None:
             self.judged = True
@@ -1137,7 +1137,7 @@ class _Update:
             from_label = self.git_value("describe", "--tags", "--always")
         except CaveError as error:
             return self.not_updated(
-                tag, "refused", msg("update.no_tag", release=tag, cause=str(error))
+                tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
             )
 
         ctx.say(f"Checking the running stack before updating {from_label} to {tag} ...")
@@ -1157,7 +1157,7 @@ class _Update:
             has_token = read_token(ctx.paths) is not None
         except CaveError as error:
             return self.not_updated(
-                tag, "refused", msg("update.no_tag", release=tag, cause=str(error))
+                tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
             )
         if not has_token:
             message = msg("update.no_token")
@@ -1251,10 +1251,10 @@ class _Update:
             with tarfile.open(archive_path) as archive:
                 _server.extract(archive, archive.getmembers(), release_dir)
             if not (release_dir / "compose.yaml").is_file():
-                raise CaveError(f"{tag} has no compose.yaml")
+                raise CaveError(msg("error.no_compose", release=tag))
         except (CaveError, OSError, tarfile.TarError) as error:
             return self.not_updated(
-                tag, "check-failed", msg("update.export_failed", release=tag, cause=str(error))
+                tag, "check-failed", msg("update.export_failed", release=tag, cause=worded(error))
             )
 
         # Compose with the release's own files: COMPOSE_FILE names them (and the local
@@ -1320,7 +1320,7 @@ class _Update:
             return self.not_updated(
                 tag,
                 "check-could-not-run",
-                msg("update.copy_failed", release=tag, cause=str(error)),
+                msg("update.copy_failed", release=tag, cause=worded(error)),
             )
         if not checked.ok:
             return self.check_failed(tag, checked, msg("check.rejects_config"), "check_config")
@@ -1391,7 +1391,7 @@ class _Update:
                 msg(
                     "update.check_could_not_run",
                     release=tag,
-                    what=what,
+                    what=word("what", what),
                     reason=reason,
                     tail=_tail(result),
                 ),
@@ -1433,7 +1433,10 @@ class _Update:
             reason = self.do_switch(switch)
         except (Exception, KeyboardInterrupt, SystemExit) as error:
             # An unexpected error, Ctrl-C or SIGTERM: still never leave the stack stopped.
-            reason = msg("reason.exception", cause=f"{type(error).__name__}: {error}")
+            reason = msg(
+                "reason.exception" if isinstance(error, Exception) else "reason.stopped_run",
+                cause=quoted(f"{type(error).__name__}: {worded(error)}"),
+            )
         if reason is not None:
             if switch.phase == state.BEFORE_SWITCH:
                 return self.restart_previous(reason)
@@ -1500,7 +1503,7 @@ class _Update:
             try:
                 name = state.take_snapshot(ctx, f"{switch.from_label}-to-{tag}", entries)
             except OSError as error:
-                return msg("reason.snapshot_failed", cause=str(error))
+                return msg("reason.snapshot_failed", cause=worded(error))
             switch.snapshot = name
             switch.phase = state.SWITCHING
             state.save(ctx, self.record)
@@ -1720,7 +1723,9 @@ class _Update:
         if started and health.healthy:
             return self.conclude(None, "start-finished", OK, msg("owed.started", head=head))
         if started:
-            undo = msg("owed.undo_hint") if _server.restore_unconfirmed(ctx) is not None else ""
+            undo = (
+                msg("owed.undo_hint") if _server.restore_unconfirmed(ctx) is not None else join([])
+            )
             return self.conclude(
                 None,
                 "start-finished",
@@ -1800,7 +1805,7 @@ class _Update:
         ``retry`` keeps the update in flight, so that the way back is tried again."""
         switch = self._switch()
         listed = join(problems, "; ")
-        also: str = msg("broken.also", problems=listed) if problems else ""
+        also = msg("broken.also", problems=listed) if problems else join([])
         if not started:
             message = msg(
                 "broken.nothing_running",
@@ -1930,11 +1935,11 @@ class _Update:
     def git_lines(self, *args: str) -> list[str]:
         result = _server.git(self.ctx, *args)
         if not result.ok:
-            raise CaveError(f"`git {' '.join(args)}` failed: {_tail(result)}")
+            raise CaveError(msg("error.git_failed", command=" ".join(args), cause=_tail(result)))
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
     def git_value(self, *args: str) -> str:
         lines = self.git_lines(*args)
         if not lines:
-            raise CaveError(f"`git {' '.join(args)}` printed nothing")
+            raise CaveError(msg("error.git_empty", command=" ".join(args)))
         return lines[0]

@@ -31,10 +31,10 @@ from typing import Any
 
 from .. import alert, nofollow
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..lock import LockBusy
 from ..notify import notify
-from ..texts import join, msg
+from ..texts import Text, join, msg, word
 from . import _archives, _releases, _server
 from ._common import require_initialised
 from ._update_state import load as load_update_record
@@ -55,7 +55,7 @@ def settings(ctx: Context) -> tuple[Path, int, Path | None]:
     except ValueError:
         keep = 0
     if keep < 1:
-        raise CaveError(f"CAVE_BACKUP_KEEP={raw_keep} in .env must be a whole number of at least 1")
+        raise CaveError(msg("backup.keep_invalid", value=raw_keep))
     copy_to = ctx.env.get("CAVE_BACKUP_COPY_TO") or None
     return directory, keep, Path(copy_to).expanduser() if copy_to else None
 
@@ -70,7 +70,9 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 # The state may be half switched or half put back: archiving it now would keep a
                 # broken state and, through the retention, push out a good one.
                 message = msg(
-                    "backup.update_interrupted", release=switch.to_release, phase=switch.phase
+                    "backup.update_interrupted",
+                    release=switch.to_release,
+                    phase=word("phase", switch.phase),
                 )
                 ctx.warn(message)
                 notify(ctx, TITLE, message)
@@ -149,8 +151,7 @@ def write_archive(ctx: Context, target: Path) -> dict[str, Any]:
             # Without `env` the archive could not be restored: no archive rather than one that
             # would push a restorable one out through the retention.
             raise CaveError(
-                f"{error}. .env is read as a regular file, as {_archives.OVERRIDE} is: put the "
-                "file itself in its place, then run `sudo ./cave backup`"
+                msg("backup.env_irregular", cause=worded(error), override=_archives.OVERRIDE)
             ) from error
         override = _archives.add_override(archive, ctx.paths.root / _archives.OVERRIDE, spool)
         entries = _server.state_entries(data)
@@ -209,14 +210,14 @@ def _backup(ctx: Context) -> int:
     except (OSError, sqlite3.Error, tarfile.TarError, CaveError) as error:
         if partial is not None:
             partial.unlink(missing_ok=True)
-        message = msg("backup.failed", cause=str(error))
+        message = msg("backup.failed", cause=worded(error))
         ctx.warn(message)
         notify(ctx, TITLE, message)
         _alert(ctx, "backup failed")
         return 1
 
     size = archive.stat().st_size
-    parts = [
+    parts: list[Text] = [
         msg(
             "backup.written",
             name=name,
@@ -257,7 +258,7 @@ def _backup(ctx: Context) -> int:
                 parts.append(msg("backup.copied", directory=copy_to))
             except OSError as error:
                 status = 1
-                parts.append(msg("backup.copy_failed", directory=copy_to, cause=str(error)))
+                parts.append(msg("backup.copy_failed", directory=copy_to, cause=worded(error)))
     message = join([*parts, "."])
     warning = bool(manifest["unreadable_databases"])
     (ctx.say if status == 0 and not warning else ctx.warn)(message)

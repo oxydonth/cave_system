@@ -69,9 +69,9 @@ from pathlib import Path
 
 from .. import dashboard, lamps, nofollow, records
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..notify import notify
-from ..texts import Text, msg
+from ..texts import Text, msg, quoted
 from . import _server
 
 STAMP_FILE = "dashboard.json"
@@ -244,7 +244,8 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
         ctx.say(f"Regenerating the heating dashboard with the generator of {label} ...")
         made = dashboard.regenerate(ctx, timeout=TIMEOUT)
     except Exception as error:  # whatever goes wrong here, the update's outcome stands
-        return _failed(ctx, title, commit, label, f"{type(error).__name__}: {error}")
+        reason = quoted(f"{type(error).__name__}: {worded(error)}")
+        return _failed(ctx, title, commit, label, reason)
     if not made.ok:
         result = made.result
         detail = _tail(result.output) or msg("no_message")
@@ -287,7 +288,7 @@ def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     return note
 
 
-def _failed(ctx: Context, title: Text, commit: str, label: str, reason: str) -> str:
+def _failed(ctx: Context, title: Text, commit: str, label: str, reason: Text) -> str:
     message = msg("dashboard.failed", label=label, reason=reason, apply=APPLY)
     ctx.warn(message)
     try:

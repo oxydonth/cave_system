@@ -46,7 +46,7 @@ _add("unhealthy", "not healthy: {problems}", "nicht in Ordnung: {problems}")
 _add(
     "lock.busy",
     "{holder} is running; try again when it has finished",
-    "Gerade läuft {holder}; danach erneut versuchen",
+    "Gerade läuft {holder}. Versuche es danach noch einmal",
 )
 _add("lock.holder.backup", "a backup", "eine Sicherung")
 _add("lock.holder.restore", "a restore", "eine Wiederherstellung")
@@ -61,8 +61,8 @@ _add(
     "Run the same `sudo ./cave restore` again, restore another archive, or put the state from "
     "before back with `sudo ./cave restore --undo` (docs/operations.md, 'A restore that cannot "
     "finish').",
-    "Denselben Befehl `sudo ./cave restore` erneut ausführen, ein anderes Archiv "
-    "wiederherstellen oder mit `sudo ./cave restore --undo` den vorherigen Stand zurückholen "
+    "Starte dieselbe Wiederherstellung mit `sudo ./cave restore` noch einmal, stelle eine andere "
+    "Sicherung wieder her oder hole mit `sudo ./cave restore --undo` den Stand von davor zurück "
     "(docs/operations.md, 'A restore that cannot finish').",
 )
 
@@ -83,14 +83,22 @@ _add(
     "`docker compose ps` lieferte kein JSON",
 )
 _add("health.no_container", "{service}: no container", "{service}: kein Container")
-_add("health.state", "{service}: {state}", "{service}: {state}")
+_add(
+    "health.state",
+    "{service}: {state}",
+    "{service}: {state}",
+)
 _add("health.not_running", "{service}: not running", "{service}: läuft nicht")
-_add("health.check", "{service}: health check {health}", "{service}: Zustandsprüfung {health}")
+_add(
+    "health.check",
+    "{service}: health check {health}",
+    "{service}: {health}",
+)
 _add("health.api", "Home Assistant API: {cause}", "Home-Assistant-API: {cause}")
 _add(
     "health.starting",
     "Home Assistant is {state}, not RUNNING",
-    "Home Assistant ist im Zustand {state}, nicht RUNNING",
+    "Home Assistant ist noch nicht fertig gestartet (Zustand: {state})",
 )
 _add("health.unknown_state", "in an unknown state", "unbekannt")
 _add(
@@ -106,39 +114,42 @@ _add(
 )
 _add(
     "health.entry_state",
-    "Home Assistant's config entry of {domain} is {states}, not {loaded}",
-    "Der Eintrag von {domain} in Home Assistant steht auf {states}, nicht auf {loaded}",
+    "Home Assistant's config entry of {domain} is {states}, not loaded",
+    "Home Assistant konnte {domain} nicht laden (Zustand: {states})",
 )
 _add(
     "health.copy_missing",
-    "{domain} has no applied file {name}, so {consequence}: run `sudo -u cave ./cave apply`, "
-    "or restore the file from a backup",
-    "{domain} fehlt die angewendete Datei {name}, deshalb {consequence}: "
-    "`sudo -u cave ./cave apply` ausführen oder die Datei aus einer Sicherung holen",
+    "{domain} has no applied file {name}, so {consequence}: run `sudo -u cave ./cave apply`, or "
+    "restore the file from a backup",
+    "Für {domain} fehlt die Datei {name}, deshalb {consequence}. Führe `sudo -u cave ./cave "
+    "apply` aus oder hole die Datei aus einer Sicherung",
 )
 _add("health.no_room", "the heating runs no room", "wird kein Raum geheizt")
 _add(
     "health.copy_refused",
     "{domain} refused its applied file {name}: Home Assistant's repair notice of it says why",
-    "{domain} lehnt die angewendete Datei {name} ab; den Grund nennt der Reparaturhinweis in "
-    "Home Assistant",
+    "{domain} nimmt die Datei {name} nicht an. Den Grund findest du in Home Assistant unter "
+    "Reparaturen",
 )
 
 # -------------------------------------------------------------------------- broker login, button
 _add(
     "logins.wrong_user",
-    "CAVE_MQTT_USER is {user}, but the broker's access control list (mosquitto/acl) gives "
-    "Home Assistant's topics to the login {home} alone, so Home Assistant would get none. Set "
+    "CAVE_MQTT_USER is {user}, but the broker's access control list (mosquitto/acl) gives Home "
+    "Assistant's topics to the login {home} alone, so Home Assistant would get none. Set "
     "CAVE_MQTT_USER={home} in .env, run `sudo ./cave update` (it writes the broker's password "
     "file), `./cave up` and `./cave bootstrap`, which gives Home Assistant's MQTT entry the "
     "login of .env.",
     "CAVE_MQTT_USER ist {user}, die Zugriffsliste des Brokers (mosquitto/acl) gibt die Themen "
-    "von Home Assistant aber nur dem Login {home}. Home Assistant würde nichts empfangen. In "
-    ".env CAVE_MQTT_USER={home} setzen, dann `sudo ./cave update` (schreibt die Passwortdatei "
-    "des Brokers), `./cave up` und `./cave bootstrap` ausführen (das trägt den Login aus .env "
-    "beim MQTT-Eintrag von Home Assistant ein).",
+    "von Home Assistant aber nur dem Login {home}. Home Assistant würde nichts empfangen. Setze "
+    "in .env CAVE_MQTT_USER={home} und führe dann nacheinander `sudo ./cave update`, `./cave up` "
+    "und `./cave bootstrap` aus.",
 )
-_add("button.problem.missing", "{units} missing", "{units} fehlt")
+_add(
+    "button.problem.missing",
+    "{units} missing",
+    "es fehlt: {units}",
+)
 _add("button.problem.disabled", "{units} not enabled", "{units} nicht aktiviert")
 _add("button.problem.failed", "{units} failed", "{units} fehlgeschlagen")
 _add("button.problem.outdated", "{units} out of date", "{units} veraltet")
@@ -151,22 +162,21 @@ _add("button.problem.other", "{units} {state}", "{units} {state}")
 _add(
     "button.not_set_up",
     "The Install button in Home Assistant is not set up: {problem}. `{command}` sets it up; "
-    "until then Home Assistant refuses Install and the check for updates, and the nightly "
-    "update and `sudo ./cave update` work as before.",
-    "Der Installieren-Knopf in Home Assistant ist nicht eingerichtet: {problem}. `{command}` "
-    "richtet ihn ein. Bis dahin lehnt Home Assistant Installieren und die Update-Suche ab; das "
-    "nächtliche Update und `sudo ./cave update` laufen wie bisher.",
+    "until then Home Assistant refuses Install and the check for updates, and the nightly update "
+    "and `sudo ./cave update` work as before.",
+    "Der Installieren-Knopf in Home Assistant ist nicht eingerichtet: {problem}. Führe auf dem "
+    "Server `{command}` aus. Bis dahin funktionieren der Knopf und die Suche nach Updates nicht; "
+    "das nächtliche Update und `sudo ./cave update` laufen wie bisher.",
 )
 
 # ---------------------------------------------------------------------------------------- backup
 _add(
     "backup.update_interrupted",
-    "No backup was made: the update to {release} was interrupted ({phase}) and the state may "
-    "be incomplete. `sudo ./cave update --recover` finishes it; the next backup then runs as "
-    "usual.",
+    "No backup was made: the update to {release} was interrupted ({phase}) and the state may be "
+    "incomplete. `sudo ./cave update --recover` finishes it; the next backup then runs as usual.",
     "Keine Sicherung: Das Update auf {release} wurde unterbrochen ({phase}), der Stand ist "
-    "vielleicht unvollständig. `sudo ./cave update --recover` schließt es ab; danach läuft die "
-    "nächste Sicherung wie gewohnt.",
+    "vielleicht unvollständig. Führe `sudo ./cave update --recover` aus, um es abzuschließen; "
+    "danach läuft die nächste Sicherung wie gewohnt.",
 )
 _add(
     "backup.restore_interrupted",
@@ -247,14 +257,14 @@ _add(
 )
 _add(
     "dashboard.failed",
-    "The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows "
-    "the dashboard file as it was, which may lack what {label} changes in it; the heating is "
-    "not affected. `{apply}` on the server regenerates it; otherwise the next run of "
-    "`cave update` tries again.",
-    "Das Heizungs-Dashboard wurde nicht mit {label} neu erzeugt ({reason}). Home Assistant "
-    "zeigt es wie bisher, eventuell ohne die Neuerungen von {label}; die Heizung ist nicht "
-    "betroffen. `{apply}` auf dem Server erzeugt es neu, sonst versucht es der nächste Lauf "
-    "von `cave update` wieder.",
+    "The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows the "
+    "dashboard file as it was, which may lack what {label} changes in it; the heating is not "
+    "affected. `{apply}` on the server regenerates it; otherwise the next run of `cave update` "
+    "tries again.",
+    "Das Heizungs-Dashboard wurde nicht mit {label} neu erzeugt ({reason}). Home Assistant zeigt "
+    "es wie bisher, eventuell ohne die Neuerungen von {label}; die Heizung ist nicht betroffen. "
+    "Führe auf dem Server `{apply}` aus, um es neu zu erzeugen; sonst versucht es das nächste "
+    "`cave update` wieder.",
 )
 
 # ---------------------------------------------------------------------------------------- update
@@ -267,8 +277,8 @@ _add(
     "update.lock_timeout",
     "Not updated: {holder} held the lock for {minutes:.0f} minutes, so {release} was not "
     "installed. Nothing was changed; press Install again.",
-    "Nicht aktualisiert: {minutes:.0f} Minuten lang lief {holder}, deshalb wurde {release} "
-    "nicht installiert. Nichts wurde geändert; bitte erneut auf Installieren tippen.",
+    "Nicht aktualisiert: {minutes:.0f} Minuten lang lief {holder}, deshalb wurde {release} nicht "
+    "installiert. Nichts wurde geändert; Tippe noch einmal auf Installieren.",
 )
 _add("update.note", " Note: {notes}.", " Hinweis: {notes}.")
 _add(
@@ -326,52 +336,52 @@ _add(
 )
 _add(
     "request.not_listed",
-    "Not updated: Home Assistant asked for {target}, but it is not a release on main newer "
-    "than the installed {installed}. Nothing was changed.",
-    "Nicht aktualisiert: Home Assistant wollte {target}, das ist aber keine Version auf main, "
-    "die neuer ist als die installierte ({installed}). Nichts wurde geändert.",
+    "Not updated: Home Assistant asked for {target}, but it is not a release on main newer than "
+    "the installed {installed}. Nothing was changed.",
+    "Nicht aktualisiert: Home Assistant wollte {target}, das ist aber keine veröffentlichte "
+    "Version, die neuer ist als die installierte ({installed}). Nichts wurde geändert.",
 )
 _add(
     "request.newer",
-    "Not updated: Home Assistant asked for {target}, but a newer release, {chosen}, has "
-    "appeared since the button was shown. Nothing was changed; Home Assistant offers {chosen} "
-    "now: open its entry again to read its release notes, and press Install again.",
+    "Not updated: Home Assistant asked for {target}, but a newer release, {chosen}, has appeared "
+    "since the button was shown. Nothing was changed; Home Assistant offers {chosen} now: open "
+    "its entry again to read its release notes, and press Install again.",
     "Nicht aktualisiert: Home Assistant wollte {target}, inzwischen gibt es aber die neuere "
-    "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: den "
-    "Eintrag erneut öffnen, die Versionshinweise lesen und auf Installieren tippen.",
+    "Version {chosen}. Nichts wurde geändert. Home Assistant bietet jetzt {chosen} an: Öffne den "
+    "Eintrag noch einmal, lies die Versionshinweise und tippe auf Installieren.",
 )
 _add("update.no_tag", "Not updating to {release}: {cause}", "Kein Update auf {release}: {cause}")
 _add(
     "update.stack_unhealthy",
-    "Not updating to {release}: the running stack is {state}. An unhealthy stack is left "
-    "alone, because a rollback could only return to it. Nothing was changed. See "
-    "{operations}, 'The running stack is not healthy'.",
-    "Kein Update auf {release}: Das laufende System ist {state}. Ein gestörtes System bleibt "
-    "unangetastet, weil man nur dorthin zurückkehren könnte. Nichts wurde geändert. Siehe "
-    "{operations}, 'The running stack is not healthy'.",
+    "Not updating to {release}: the running stack is {state}. An unhealthy stack is left alone, "
+    "because a rollback could only return to it. Nothing was changed. See {operations}, 'The "
+    "running stack is not healthy'.",
+    "Kein Update auf {release}: Das laufende System ist {state}. Solange etwas nicht in Ordnung "
+    "ist, wird nicht aktualisiert, denn bei einem Fehler ginge es nur in diesen Zustand zurück. "
+    "Nichts wurde geändert. Siehe {operations}, 'The running stack is not healthy'.",
 )
 _add(
     "update.no_token",
     "there is no script token yet (`./cave bootstrap` creates it), so the health check cannot "
-    "tell a Home Assistant in recovery mode from a working one, and a broken release could "
-    "pass as healthy",
-    "es gibt noch kein Skript-Token (`./cave bootstrap` legt es an); die Prüfung kann so ein "
-    "Home Assistant im Wiederherstellungsmodus nicht von einem funktionierenden "
-    "unterscheiden, und eine defekte Version könnte durchgehen",
+    "tell a Home Assistant in recovery mode from a working one, and a broken release could pass "
+    "as healthy",
+    "Es gibt noch kein Skript-Token (`./cave bootstrap` legt es an). Die Prüfung kann so ein "
+    "Home Assistant im Wiederherstellungsmodus nicht von einem funktionierenden unterscheiden, "
+    "und eine fehlerhafte Version würde vielleicht nicht erkannt",
 )
 _add(
     "update.refused_auto",
-    "Not updating to {release} automatically: {reason}. Nothing was changed. Run "
-    "`sudo ./cave update` by hand to update anyway.",
-    "Kein automatisches Update auf {release}: {reason}. Nichts wurde geändert. Mit "
-    "`sudo ./cave update` von Hand lässt es sich trotzdem installieren.",
+    "Not updating to {release} automatically: {reason}. Nothing was changed. Run `sudo ./cave "
+    "update` by hand to update anyway.",
+    "Kein automatisches Update auf {release}: {reason}. Nichts wurde geändert. Wenn du trotzdem "
+    "aktualisieren willst, führe `sudo ./cave update` aus.",
 )
 _add(
     "update.refused_request",
-    "Not updating to {release} from Home Assistant: {reason}. Nothing was changed. Run "
-    "`sudo ./cave update` by hand to update anyway.",
-    "Kein Update auf {release} aus Home Assistant: {reason}. Nichts wurde geändert. Mit "
-    "`sudo ./cave update` von Hand lässt es sich trotzdem installieren.",
+    "Not updating to {release} from Home Assistant: {reason}. Nothing was changed. Run `sudo "
+    "./cave update` by hand to update anyway.",
+    "Kein Update auf {release} aus Home Assistant: {reason}. Nichts wurde geändert. Wenn du "
+    "trotzdem aktualisieren willst, führe `sudo ./cave update` aus.",
 )
 _add(
     "update.elsewhere",
@@ -393,8 +403,8 @@ _add(
     "update.held",
     "Not updating to {release} now: `cave device-check` holds {thermostats}, and the switch "
     "would stop Home Assistant under it. Nothing was changed; the next run tries again.",
-    "Jetzt kein Update auf {release}: `cave device-check` hält {thermostats} fest, der "
-    "Wechsel würde Home Assistant darunter anhalten. Nichts wurde geändert; der nächste Lauf "
+    "Jetzt kein Update auf {release}: `cave device-check` prüft gerade {thermostats}, und das "
+    "Update würde Home Assistant dabei anhalten. Nichts wurde geändert; der nächste Lauf "
     "versucht es wieder.",
 )
 _add(
@@ -406,12 +416,11 @@ _add(
     "update.compose_config",
     "Not updating to {release}: its Compose file does not accept this server's .env and "
     "compose.override.yaml: {cause}. Nothing was changed. Run `sudo -u cave ./cave init` (it "
-    "adds variables a release needs), check compose.override.yaml, then "
-    "`sudo ./cave update`.",
-    "Kein Update auf {release}: Die Compose-Datei passt nicht zu .env und "
-    "compose.override.yaml dieses Servers: {cause}. Nichts wurde geändert. "
-    "`sudo -u cave ./cave init` ausführen (ergänzt benötigte Variablen), "
-    "compose.override.yaml prüfen, dann `sudo ./cave update`.",
+    "adds variables a release needs), check compose.override.yaml, then `sudo ./cave update`.",
+    "Kein Update auf {release}: Die Compose-Datei passt nicht zu .env und compose.override.yaml "
+    "dieses Servers: {cause}. Nichts wurde geändert. Führe `sudo -u cave ./cave init` aus (es "
+    "ergänzt fehlende Variablen), prüfe compose.override.yaml und starte dann `sudo ./cave "
+    "update`.",
 )
 _add(
     "update.pull_failed",
@@ -422,10 +431,10 @@ _add(
 )
 _add(
     "update.no_space",
-    "Not updating to {release}: the snapshot needs about {needed} MiB, but only {free} MiB "
-    "are free on {data}. Nothing was changed.",
-    "Kein Update auf {release}: Der Snapshot braucht etwa {needed} MiB, auf {data} sind nur "
-    "{free} MiB frei. Nichts wurde geändert.",
+    "Not updating to {release}: the snapshot needs about {needed} MiB, but only {free} MiB are "
+    "free on {data}. Nothing was changed.",
+    "Kein Update auf {release}: Für die Kopie der Daten braucht es etwa {needed} MiB, auf {data} "
+    "sind nur {free} MiB frei. Schaffe Platz; nichts wurde geändert.",
 )
 _add(
     "update.copy_failed",
@@ -436,30 +445,30 @@ _add(
 )
 _add(
     "update.no_applied",
-    "Not updating to {release}: {file} does not exist. Run `sudo -u cave ./cave apply`. "
-    "Nothing was changed.",
-    "Kein Update auf {release}: {file} fehlt. `sudo -u cave ./cave apply` ausführen. Nichts "
+    "Not updating to {release}: {file} does not exist. Run `sudo -u cave ./cave apply`. Nothing "
+    "was changed.",
+    "Kein Update auf {release}: {file} fehlt. Führe `sudo -u cave ./cave apply` aus. Nichts "
     "wurde geändert.",
 )
 _add(
     "check.rejects_config",
     "its Home Assistant rejects the configuration",
-    "das Home Assistant der neuen Version lehnt die Konfiguration ab",
+    "Das Home Assistant der neuen Version lehnt die Konfiguration ab",
 )
 _add(
     "check.rejects_applied",
     "it does not accept the applied {name}",
-    "die neue Version akzeptiert die angewendete Datei {name} nicht",
+    "Die neue Version akzeptiert die angewendete Datei {name} nicht",
 )
 _add(
     "check.no_module",
     "the {what} is not in this release",
-    "die Prüfung ({what}) ist in dieser Version nicht enthalten",
+    "die Prüfung {what} ist in dieser Version nicht enthalten",
 )
 _add(
     "check.file_unread",
     "the {what} could not read the file it was given",
-    "die Prüfung ({what}) konnte die übergebene Datei nicht lesen",
+    "die Prüfung {what} konnte die übergebene Datei nicht lesen",
 )
 _add("check.timeout", "it timed out", "Zeitüberschreitung")
 _add(
@@ -476,17 +485,17 @@ _add("check.not_found", "the command was not found", "der Befehl wurde nicht gef
 _add("check.status", "exit status {status}", "Exit-Status {status}")
 _add(
     "update.check_could_not_run",
-    "Not updating to {release}: the {what} could not run ({reason}: {tail}). This says "
-    "nothing about your configuration. Nothing was changed; the next run tries again.",
-    "Kein Update auf {release}: Die Prüfung ({what}) konnte nicht laufen ({reason}: {tail}). "
-    "Das sagt nichts "
-    "über die Konfiguration aus. Nichts wurde geändert; der nächste Lauf versucht es wieder.",
+    "Not updating to {release}: the {what} could not run ({reason}: {tail}). This says nothing "
+    "about your configuration. Nothing was changed; the next run tries again.",
+    "Kein Update auf {release}: Die Prüfung {what} konnte nicht laufen ({reason}: {tail}). Das "
+    "sagt nichts über die Konfiguration aus. Nichts wurde geändert; der nächste Lauf versucht es "
+    "wieder.",
 )
 _add(
     "update.advice_adapt",
-    "Adapt {file} as the messages say, run `sudo -u cave ./cave apply`, then "
-    "`sudo ./cave update --force`.",
-    "{file} wie in den Meldungen beschrieben anpassen, `sudo -u cave ./cave apply` ausführen, "
+    "Adapt {file} as the messages say, run `sudo -u cave ./cave apply`, then `sudo ./cave update "
+    "--force`.",
+    "Ändere {file} so, wie es die Meldungen sagen, führe `sudo -u cave ./cave apply` aus und "
     "dann `sudo ./cave update --force`.",
 )
 _add(
@@ -508,14 +517,14 @@ _add(
 _add(
     "installed.snapshot",
     "{head} The snapshot of the state from before the update is kept as {snapshot}.",
-    "{head} Der Stand von vor dem Update bleibt als {snapshot} erhalten.",
+    "{head} Die Daten von vor dem Update bleiben als {snapshot} erhalten.",
 )
 _add(
     "installed.nothing_restarted",
-    "{head} Nothing was restarted: the release changes nothing a service runs, so Home "
-    "Assistant kept running, and no snapshot was needed.",
+    "{head} Nothing was restarted: the release changes nothing a service runs, so Home Assistant "
+    "kept running, and no snapshot was needed.",
     "{head} Nichts wurde neu gestartet: Die Version ändert nichts an laufenden Diensten, Home "
-    "Assistant lief weiter, ein Snapshot war nicht nötig.",
+    "Assistant lief weiter, eine Kopie der Daten war nicht nötig.",
 )
 _add(
     "installed.some_restarted",
@@ -523,24 +532,24 @@ _add(
     "release changes. The snapshot of {services}'s state from before the update is kept as "
     "{snapshot}.",
     "{head} Neu gestartet: nur {services}. Die anderen Dienste liefen weiter, an ihnen ändert "
-    "die Version nichts. Der Stand von {services} von vor dem Update bleibt als {snapshot} "
+    "die Version nichts. Die Daten von {services} von vor dem Update bleiben als {snapshot} "
     "erhalten.",
 )
 
 _add(
     "reason.stop_failed",
     "the stack could not be stopped: {cause}",
-    "das System ließ sich nicht anhalten: {cause}",
+    "Das System ließ sich nicht anhalten: {cause}",
 )
 _add(
     "reason.snapshot_failed",
     "the snapshot of the state failed: {cause}",
-    "der Snapshot ist fehlgeschlagen: {cause}",
+    "Der Snapshot ist fehlgeschlagen: {cause}",
 )
 _add(
     "reason.checkout_failed",
     "{release} could not be checked out: {cause}",
-    "{release} ließ sich nicht auschecken: {cause}",
+    "{release} ließ sich nicht bereitstellen: {cause}",
 )
 _add(
     "reason.start_failed",
@@ -555,27 +564,27 @@ _add(
 _add(
     "reason.exception",
     "the update was interrupted ({cause})",
-    "das Update wurde unterbrochen ({cause})",
+    "Das Update wurde unterbrochen ({cause})",
 )
 _add(
     "reason.earlier_start",
     "an earlier attempt could not start the previous release",
-    "ein früherer Versuch konnte die vorige Version nicht starten",
+    "Ein früherer Versuch konnte die vorige Version nicht starten",
 )
 _add(
     "reason.earlier_way_back",
     "an earlier attempt could not finish the way back",
-    "ein früherer Versuch konnte den Rückweg nicht abschließen",
+    "Ein früherer Versuch konnte den Rückweg nicht abschließen",
 )
 _add(
     "reason.killed_before",
     "it was interrupted (killed or a power cut) before the snapshot was complete",
-    "es wurde unterbrochen (Abbruch oder Stromausfall), bevor der Snapshot fertig war",
+    "Es gab einen Abbruch oder Stromausfall, bevor die Kopie der Daten fertig war",
 )
 _add(
     "reason.killed_during",
     "it was interrupted (killed or a power cut) during the switch",
-    "es wurde während des Wechsels unterbrochen (Abbruch oder Stromausfall)",
+    "Es gab einen Abbruch oder Stromausfall während des Wechsels",
 )
 
 _add(
@@ -597,17 +606,17 @@ _add(
 )
 _add(
     "rollback.no_snapshot",
-    "the previous release {previous} is running and healthy; no state was put back, since "
-    "the switch had restarted nothing and so changed none",
-    "die vorige Version {previous} läuft einwandfrei; Daten mussten nicht zurückgespielt "
-    "werden, weil nichts neu gestartet und damit nichts geändert wurde",
+    "the previous release {previous} is running and healthy; no state was put back, since the "
+    "switch had restarted nothing and so changed none",
+    "Die vorige Version {previous} läuft einwandfrei; Daten mussten nicht zurückgespielt werden, "
+    "weil nichts neu gestartet und damit nichts geändert wurde",
 )
 _add(
     "rollback.snapshot",
-    "the previous release {previous} with the state from before the update (snapshot "
-    "{snapshot}) is running and healthy",
-    "die vorige Version {previous} läuft mit dem Stand von vor dem Update (Snapshot "
-    "{snapshot}) einwandfrei",
+    "the previous release {previous} with the state from before the update (snapshot {snapshot}) "
+    "is running and healthy",
+    "Die vorige Version {previous} läuft mit dem Stand von vor dem Update (Snapshot {snapshot}) "
+    "einwandfrei",
 )
 _add(
     "rollback.done",
@@ -618,29 +627,29 @@ _add(
 )
 _add(
     "rollback.not_put_back",
-    "the containers could not be stopped ({cause}), so the snapshot {snapshot} was NOT put "
-    "back: something might still be writing the state",
-    "die Container ließen sich nicht anhalten ({cause}), deshalb wurde der Snapshot "
-    "{snapshot} NICHT zurückgespielt: Vielleicht schreibt noch etwas in die Daten",
+    "the containers could not be stopped ({cause}), so the snapshot {snapshot} was NOT put back: "
+    "something might still be writing the state",
+    "Die Container ließen sich nicht anhalten ({cause}), deshalb wurde der Snapshot {snapshot} "
+    "NICHT zurückgespielt: Vielleicht schreibt noch etwas in die Daten",
 )
 _add(
     "rollback.no_snapshot_there",
     "there is no snapshot to put back",
-    "es gibt keinen Snapshot zum Zurückspielen",
+    "Es gibt keinen Snapshot zum Zurückspielen",
 )
 _add(
     "rollback.empty_snapshot",
     "the snapshot {snapshot} holds none of the state entries, so no state was put back: the "
     "state is partly what {release} left behind",
-    "der Snapshot {snapshot} enthält keine Daten, deshalb wurde nichts zurückgespielt: Die "
-    "Daten sind teils so, wie {release} sie hinterlassen hat",
+    "Der Snapshot {snapshot} enthält keine Daten, deshalb wurde nichts zurückgespielt: Die Daten "
+    "sind teils so, wie {release} sie hinterlassen hat",
 )
 _add(
     "rollback.put_back_failed",
-    "the snapshot {snapshot} could not be put back ({cause}); the state is partly what "
-    "{release} left behind",
-    "der Snapshot {snapshot} ließ sich nicht zurückspielen ({cause}); die Daten sind teils "
-    "so, wie {release} sie hinterlassen hat",
+    "the snapshot {snapshot} could not be put back ({cause}); the state is partly what {release} "
+    "left behind",
+    "Der Snapshot {snapshot} ließ sich nicht zurückspielen ({cause}); die Daten sind teils so, "
+    "wie {release} sie hinterlassen hat",
 )
 _add(
     "rollback.earlier",
@@ -655,20 +664,20 @@ _add(
 _add(
     "way_back.left",
     "left in place, because they are not the new release's files: {files}",
-    "nicht entfernt, weil es keine Dateien der neuen Version sind: {files}",
+    "Nicht entfernt, weil es keine Dateien der neuen Version sind: {files}",
 )
 _add(
     "way_back.removed",
-    "removed, because they are {release}'s own files, byte for byte (Git gives them back "
-    "with {release}): {files}",
-    "entfernt, weil es unveränderte Dateien von {release} sind (Git stellt sie mit {release} "
+    "removed, because they are {release}'s own files, byte for byte (Git gives them back with "
+    "{release}): {files}",
+    "Entfernt, weil es unveränderte Dateien von {release} sind (Git stellt sie mit {release} "
     "wieder her): {files}",
 )
 _add(
     "way_back.checkout_failed",
-    "the previous release {previous} could not be checked out ({cause}); whatever is checked "
-    "out was started",
-    "die vorige Version {previous} ließ sich nicht auschecken ({cause}); gestartet wurde, was "
+    "the previous release {previous} could not be checked out ({cause}); whatever is checked out "
+    "was started",
+    "Die vorige Version {previous} ließ sich nicht bereitstellen ({cause}); gestartet wurde, was "
     "gerade ausgecheckt ist",
 )
 _add(
@@ -680,11 +689,11 @@ _add("broken.also", " Also: {problems}.", " Außerdem: {problems}.")
 _add(
     "broken.nothing_running",
     "{head} NOTHING IS RUNNING: the previous release {previous} could not be started "
-    "({problems}).{also} Home Assistant does not control the heating; the thermostats keep "
-    "their last setpoint. Act now: see {operations}, 'Nothing is running'.",
+    "({problems}).{also} Home Assistant does not control the heating; the thermostats keep their "
+    "last setpoint. Act now: see {operations}, 'Nothing is running'.",
     "{head} NICHTS LÄUFT: Die vorige Version {previous} ließ sich nicht starten "
-    "({problems}).{also} Home Assistant steuert die Heizung nicht; die Thermostate behalten "
-    "ihren letzten Sollwert. Jetzt handeln: siehe {operations}, 'Nothing is running'.",
+    "({problems}).{also} Home Assistant steuert die Heizung nicht; die Thermostate behalten die "
+    "zuletzt eingestellte Temperatur. Handle jetzt: siehe {operations}, 'Nothing is running'.",
 )
 _add(
     "broken.unhealthy",
@@ -756,7 +765,7 @@ _add(
 _add(
     "restore.abandoned",
     " The interrupted update to {release} was abandoned: {previous} is checked out.",
-    " Das unterbrochene Update auf {release} wurde verworfen: {previous} ist ausgecheckt.",
+    " Das unterbrochene Update auf {release} wurde verworfen: Es gilt wieder {previous}.",
 )
 _add(
     "restore.env_not_kept",
@@ -766,11 +775,11 @@ _add(
 _add(
     "restore.data_moved",
     " The state directory changed from {before} to {data}, so the host's files that name it "
-    "(cave-update-request.path) now differ from the checkout's: "
-    "`sudo /opt/cave/scripts/provision-host.sh` makes them agree.",
-    " Das Datenverzeichnis ist von {before} nach {data} gewechselt; die Dateien des Hosts, die "
-    "es nennen (cave-update-request.path), weichen nun ab: "
-    "`sudo /opt/cave/scripts/provision-host.sh` gleicht sie an.",
+    "(cave-update-request.path) now differ from the checkout's: `sudo "
+    "/opt/cave/scripts/provision-host.sh` makes them agree.",
+    " Das Datenverzeichnis ist von {before} nach {data} gewechselt. Einige Dateien des Servers "
+    "nennen noch das alte (cave-update-request.path). Führe `sudo "
+    "/opt/cave/scripts/provision-host.sh` aus, um sie anzupassen.",
 )
 _add(
     "restore.ignored",
@@ -780,17 +789,18 @@ _add(
 _add(
     "restore.steering",
     " From the archive's .env, check: {settings}.",
-    " Aus der .env des Archivs prüfen: {settings}.",
+    " Prüfe diese Werte, sie kommen aus der .env des Archivs: {settings}.",
 )
 _add(
     "restore.url_set",
     " {variable} is now the archive's (set); check it in .env.",
-    " {variable} stammt jetzt aus dem Archiv (gesetzt); bitte in .env prüfen.",
+    " {variable} kommt jetzt aus dem Archiv (gesetzt). Prüfe den Wert in .env.",
 )
 _add(
     "restore.url_empty",
     " {variable} is now the archive's (empty: no alerts); check it in .env.",
-    " {variable} stammt jetzt aus dem Archiv (leer: keine Alarme); bitte in .env prüfen.",
+    " {variable} kommt jetzt aus dem Archiv und ist leer: Es gibt keine Alarme. Prüfe den Wert "
+    "in .env.",
 )
 _add(
     "restore.override_stays",
@@ -821,16 +831,16 @@ _add(
 _add(
     "restore.override_check",
     ": check that the devices it names are those of this server.",
-    ": bitte prüfen, ob die genannten Geräte zu diesem Server passen.",
+    ". Prüfe, ob die Geräte darin zu diesem Server passen.",
 )
 _add(
     "restore.rejected",
-    " This release's validator REJECTS {names} (the messages above): until {edited} is fixed "
-    "and `sudo -u cave ./cave apply` run, what it describes does not run. Or restore another "
+    " This release's validator REJECTS {names} (the messages above): until {edited} is fixed and "
+    "`sudo -u cave ./cave apply` run, what it describes does not run. Or restore another "
     "archive, for example one taken with this release.",
-    " Diese Version LEHNT {names} ab (Meldungen oben): Bis {edited} korrigiert und "
-    "`sudo -u cave ./cave apply` ausgeführt ist, läuft das darin Beschriebene nicht. Oder ein "
-    "anderes Archiv wiederherstellen, etwa eines, das mit dieser Version erstellt wurde.",
+    " Diese Version nimmt {names} NICHT an (Einzelheiten im Terminal und im Journal). Korrigiere "
+    "{edited} und führe `sudo -u cave ./cave apply` aus; bis dahin läuft nicht, was darin steht. "
+    "Oder stelle ein anderes Archiv wieder her, zum Beispiel eines von dieser Version.",
 )
 _add("restore.applied_name", "the applied {name}", "die angewendete Datei {name}")
 _add(
@@ -846,20 +856,21 @@ _add(
 )
 _add(
     "restore.kept_undoable",
-    " The state before the restore is kept in {aside}, from where `--undo` puts it back: keep "
-    "it until the stack is healthy and the next `cave update` has forgotten the restore.",
-    " Der vorherige Stand liegt in {aside}; `--undo` holt ihn von dort zurück. Aufbewahren, "
-    "bis alles läuft und das nächste `cave update` die Wiederherstellung vergessen hat.",
+    " The state before the restore is kept in {aside}, from where `--undo` puts it back: keep it "
+    "until the stack is healthy and the next `cave update` has forgotten the restore.",
+    " Der vorherige Stand liegt in {aside}; `--undo` holt ihn zurück. Lösche ihn erst, wenn "
+    "alles läuft und danach ein `cave update` gelaufen ist.",
 )
 _add(
     "restore.kept",
     " The state before the restore is kept in {aside}; remove it when all is well.",
-    " Der vorherige Stand liegt in {aside}; löschen, wenn alles läuft.",
+    " Der vorherige Stand liegt in {aside}. Du kannst ihn löschen, wenn alles läuft.",
 )
 _add(
     "restore.not_started",
     "{done}{kept} Not started (--no-start): run `sudo -u cave ./cave up` when ready.",
-    "{done}{kept} Nicht gestartet (--no-start): bei Bedarf `sudo -u cave ./cave up` ausführen.",
+    "{done}{kept} Nicht gestartet (--no-start): Führe `sudo -u cave ./cave up` aus, wenn du so "
+    "weit bist.",
 )
 _add(
     "restore.start_failed",
@@ -873,10 +884,10 @@ _add(
 )
 _add(
     "restore.undo_hint",
-    " `sudo ./cave restore --undo` puts the state from before the restore back; once the "
-    "stack is healthy, the next `cave update` forgets the restore.",
-    " `sudo ./cave restore --undo` holt den Stand von vor der Wiederherstellung zurück; "
-    "sobald alles läuft, vergisst das nächste `cave update` die Wiederherstellung.",
+    " `sudo ./cave restore --undo` puts the state from before the restore back; once the stack "
+    "is healthy, the next `cave update` forgets the restore.",
+    " `sudo ./cave restore --undo` holt den Stand von vor der Wiederherstellung zurück; sobald "
+    "alles läuft und das nächste `cave update` gelaufen ist, geht das nicht mehr.",
 )
 _add(
     "unpack.head",
@@ -914,10 +925,10 @@ _add(
 )
 _add(
     "unpack.stays_stopped",
-    "{head} The stack was not started: it had been stopped on purpose before the restore "
-    "({what}), and stays so. `sudo -u cave ./cave up` starts it.",
-    "{head} Das System wurde nicht gestartet: Es war schon vorher absichtlich angehalten "
-    "({what}) und bleibt so. `sudo -u cave ./cave up` startet es.",
+    "{head} The stack was not started: it had been stopped on purpose before the restore{why}, "
+    "and stays so. `sudo -u cave ./cave up` starts it.",
+    "{head} Das System wurde nicht gestartet: Es war schon vorher absichtlich angehalten{why} "
+    "und bleibt so. `sudo -u cave ./cave up` startet es.",
 )
 _add(
     "unpack.restarted",
@@ -950,33 +961,33 @@ _add(
 _add(
     "repeat.failed",
     "The restore failed while unpacking: {cause}. The state is still half restored from the "
-    "earlier attempt, so the stack was NOT started and update and backup still wait. Free "
-    "space if that was the cause ({free_space}) and run it again, restore another archive, or "
-    "put the state from before back with `sudo ./cave restore --undo`. {keep} See "
-    "{operations}, 'A restore that cannot finish'.",
+    "earlier attempt, so the stack was NOT started and update and backup still wait. Free space "
+    "if that was the cause ({free_space}) and run it again, restore another archive, or put the "
+    "state from before back with `sudo ./cave restore --undo`. {keep} See {operations}, 'A "
+    "restore that cannot finish'.",
     "Die Wiederherstellung ist beim Entpacken fehlgeschlagen: {cause}. Der Stand ist vom "
     "früheren Versuch noch halb wiederhergestellt, deshalb wurde das System NICHT gestartet; "
-    "Update und Sicherung warten. Falls Platz fehlte, welchen schaffen ({free_space}) und "
-    "erneut ausführen, ein anderes Archiv wiederherstellen oder mit "
-    "`sudo ./cave restore --undo` den vorherigen Stand zurückholen. {keep} Siehe "
+    "Update und Sicherung warten. Falls der Platz nicht reichte, schaffe welchen ({free_space}) "
+    "und starte die Wiederherstellung noch einmal, stelle ein anderes Archiv wieder her oder "
+    "hole mit `sudo ./cave restore --undo` den vorherigen Stand zurück. {keep} Siehe "
     "{operations}, 'A restore that cannot finish'.",
 )
 _add(
     "repeat.free_space",
-    "old archives in CAVE_BACKUP_DIR, but not the one being restored nor the one you would "
-    "fall back to; unused images with `sudo docker image prune`, without -a, which with the "
-    "stack stopped would also remove its own images, which `up` would then have to download "
-    "again",
-    "alte Archive in CAVE_BACKUP_DIR, aber nicht das gerade verwendete und nicht das für den "
-    "Notfall; unbenutzte Images mit `sudo docker image prune`, ohne -a, das bei angehaltenem "
-    "System auch dessen Images löschen würde, die `up` dann neu laden müsste",
+    "old archives in CAVE_BACKUP_DIR, but not the one being restored nor the one you would fall "
+    "back to; unused images with `sudo docker image prune`, without -a, which with the stack "
+    "stopped would also remove its own images, which `up` would then have to download again",
+    "alte Archive in CAVE_BACKUP_DIR, aber nicht das, das du gerade wiederherstellst, und nicht "
+    "das, auf das du sonst zurückgreifen würdest; unbenutzte Images mit `sudo docker image "
+    "prune`, ohne -a, das bei angehaltenem System auch dessen Images löschen würde, die `up` "
+    "dann neu laden müsste",
 )
 _add(
     "repeat.keep",
-    "Do not delete {directory}: it holds the only copy of the state from before, which "
-    "`--undo` needs.",
-    "{directory} nicht löschen: Dort liegt die einzige Kopie des vorherigen Stands, die "
-    "`--undo` braucht.",
+    "Do not delete {directory}: it holds the only copy of the state from before, which `--undo` "
+    "needs.",
+    "Lösche {directory} nicht: Dort liegt die einzige Kopie des vorherigen Stands, `--undo` "
+    "braucht sie.",
 )
 _add(
     "undo.started_unhealthy",
@@ -1007,6 +1018,401 @@ _add(
     "{message} Die Wiederherstellung hatte das unterbrochene Update auf {release} ersetzt; "
     "es wurde wieder aufgenommen und sein Rückweg abgeschlossen (Exit-Status {status}, siehe "
     "dessen Meldung).",
+)
+
+
+# ----------------------------------------- words, notes and the causes cave itself says
+_add(
+    "stopped.why",
+    " ({note})",
+    " ({note})",
+)
+_add(
+    "an_archive",
+    "an archive",
+    "einem Archiv",
+)
+_add(
+    "health.docker_unasked",
+    "Docker could not be asked",
+    "Docker ließ sich nicht befragen",
+)
+_add(
+    "reason.stopped_run",
+    "the update was interrupted ({cause})",
+    "Das Update wurde abgebrochen",
+)
+_add(
+    "stopped.down",
+    "`./cave down` stopped it",
+    "mit `./cave down`",
+)
+_add(
+    "stopped.init",
+    "`./cave init` created the state, and it has not been started yet",
+    "seit `./cave init` noch nie gestartet",
+)
+_add(
+    "stopped.restore",
+    "the restore of {archive} finished with --no-start",
+    "die Wiederherstellung von {archive} endete mit --no-start",
+)
+_add(
+    "stopped.undo",
+    "the undo of the restore of {archive} finished with --no-start",
+    "das Rückgängigmachen der Wiederherstellung von {archive} endete mit --no-start",
+)
+_add(
+    "stopped.unpack",
+    "the restore of {archive} failed while unpacking, run with --no-start",
+    "die Wiederherstellung von {archive} mit --no-start ist beim Entpacken fehlgeschlagen",
+)
+_add(
+    "phase.before-switch",
+    "before-switch",
+    "vor dem Wechsel",
+)
+_add(
+    "phase.switching",
+    "switching",
+    "während des Wechsels",
+)
+_add(
+    "phase.rolling-back",
+    "rolling-back",
+    "beim Zurücksetzen",
+)
+_add(
+    "docker.unhealthy",
+    "unhealthy",
+    "meldet einen Fehler",
+)
+_add(
+    "docker.starting",
+    "starting",
+    "startet noch",
+)
+_add(
+    "docker.exited",
+    "exited",
+    "ist beendet",
+)
+_add(
+    "docker.restarting",
+    "restarting",
+    "startet ständig neu",
+)
+_add(
+    "docker.paused",
+    "paused",
+    "ist pausiert",
+)
+_add(
+    "docker.created",
+    "created",
+    "ist angelegt, aber nicht gestartet",
+)
+_add(
+    "docker.dead",
+    "dead",
+    "ist abgestürzt",
+)
+_add(
+    "docker.removing",
+    "removing",
+    "wird entfernt",
+)
+_add(
+    "what.validator",
+    "validator",
+    "der Heizungsdatei",
+)
+_add(
+    "what.check_config",
+    "check_config",
+    "der Home-Assistant-Konfiguration",
+)
+_add(
+    "what.costs validator",
+    "costs validator",
+    "der Kostendatei",
+)
+_add(
+    "what.garage validator",
+    "garage validator",
+    "der Garagendatei",
+)
+_add(
+    "what.cooling validator",
+    "cooling validator",
+    "der Kühlungsdatei",
+)
+_add(
+    "what.lamps validator",
+    "lamps validator",
+    "der Lampendatei",
+)
+_add(
+    "what.laundry validator",
+    "laundry validator",
+    "der Wäschedatei",
+)
+_add(
+    "what.plan validator",
+    "plan validator",
+    "der Grundrissdatei",
+)
+_add(
+    "backup.keep_invalid",
+    "CAVE_BACKUP_KEEP={value} in .env must be a whole number of at least 1",
+    "CAVE_BACKUP_KEEP={value} in .env muss eine ganze Zahl ab 1 sein",
+)
+_add(
+    "backup.env_irregular",
+    "{cause}. .env is read as a regular file, as {override} is: put the file itself in its "
+    "place, then run `sudo ./cave backup`",
+    "Die .env ist keine normale Datei. Lege die Datei selbst an ihre Stelle und starte dann "
+    "`sudo ./cave backup`",
+)
+_add(
+    "error.ha_status",
+    "Home Assistant answered {status}: {message}",
+    "Home Assistant antwortete mit {status}: {message}",
+)
+_add(
+    "error.ha_unreachable",
+    "cannot reach Home Assistant at {url}: {cause}",
+    "Home Assistant ist unter {url} nicht erreichbar: {cause}",
+)
+_add(
+    "error.ha_not_json",
+    "not JSON: {start}",
+    "kein JSON: {start}",
+)
+_add(
+    "error.ha_shape",
+    "{path} answered in an unexpected shape",
+    "{path} hat in unerwarteter Form geantwortet",
+)
+_add(
+    "error.token_unreadable",
+    "cannot read the script token {path}: {cause}. It must be readable by the user that runs "
+    "./cave.",
+    "Das Skript-Token {path} lässt sich nicht lesen: {cause}. Der Benutzer, der ./cave ausführt, "
+    "muss es lesen können.",
+)
+_add(
+    "error.token_read",
+    "cannot read the script token {path}: {cause}",
+    "Das Skript-Token {path} lässt sich nicht lesen: {cause}",
+)
+_add(
+    "error.token_form",
+    "the script token {path} is not a single line of printable characters. Remove it and run "
+    "`./cave bootstrap` again to create a new one.",
+    "Das Skript-Token {path} ist keine einzelne Zeile aus druckbaren Zeichen. Lösche es und "
+    "führe `./cave bootstrap` noch einmal aus, um ein neues anzulegen.",
+)
+_add(
+    "error.linked_directory",
+    "{path} is a symbolic link or not a directory; a link is not followed",
+    "{path} ist ein symbolischer Link oder kein Verzeichnis; einem Link wird nicht gefolgt",
+)
+_add(
+    "error.linked_file",
+    "{path} is not a regular file: it is a symbolic link, which is not followed",
+    "{path} ist keine normale Datei, sondern ein symbolischer Link, dem nicht gefolgt wird",
+)
+_add(
+    "error.not_regular",
+    "{path} is not a regular file",
+    "{path} ist keine normale Datei",
+)
+_add(
+    "error.not_replaced",
+    "{path} is not a regular file: not replaced",
+    "{path} ist keine normale Datei und wurde nicht ersetzt",
+)
+_add(
+    "error.not_own",
+    "{path} {problem}; cave uses it only as a directory of its own, not writable by its group or "
+    "others. Put it right (or remove it, if nothing in it is needed) and run the command again. "
+    "Nothing was changed.",
+    "{path} {problem}. cave nutzt es nur als eigenes Verzeichnis, in das weder Gruppe noch "
+    "andere schreiben können. Bring es in Ordnung (oder lösche es, wenn nichts darin gebraucht "
+    "wird) und starte den Befehl noch einmal. Nichts wurde geändert.",
+)
+_add(
+    "error.is_link",
+    "{path} is a symbolic link; cave uses only the directory itself. Replace the link by the "
+    "directory it points to and run the command again. Nothing was changed.",
+    "{path} ist ein symbolischer Link; cave nutzt nur das Verzeichnis selbst. Ersetze den Link "
+    "durch das Verzeichnis, auf das er zeigt, und starte den Befehl noch einmal. Nichts wurde "
+    "geändert.",
+)
+_add(
+    "directory.link",
+    "is a symbolic link",
+    "ist ein symbolischer Link",
+)
+_add(
+    "directory.not_directory",
+    "is not a directory",
+    "ist kein Verzeichnis",
+)
+_add(
+    "directory.owner",
+    "belongs to uid {uid}, not to uid {expected}, who runs this command",
+    "gehört uid {uid}, nicht uid {expected}, die diesen Befehl ausführt",
+)
+_add(
+    "directory.writable",
+    "can be written by its group or others (mode {mode})",
+    "ist für Gruppe oder andere beschreibbar (Modus {mode})",
+)
+_add(
+    "error.sqlite_check",
+    "the copy of {source} failed SQLite's check: {verdict}",
+    "Die Kopie von {source} hat die Prüfung von SQLite nicht bestanden: {verdict}",
+)
+_add(
+    "error.git_failed",
+    "`git {command}` failed: {cause}",
+    "`git {command}` ist fehlgeschlagen: {cause}",
+)
+_add(
+    "error.git_empty",
+    "`git {command}` printed nothing",
+    "`git {command}` hat nichts ausgegeben",
+)
+_add(
+    "error.no_compose",
+    "{release} has no compose.yaml",
+    "{release} hat keine compose.yaml",
+)
+_add(
+    "error.checkout",
+    "{release} could not be checked out: {cause}",
+    "{release} ließ sich nicht bereitstellen: {cause}",
+)
+_add(
+    "error.no_state",
+    "none of the state entries {entries} exists in {data}",
+    "Von den Datenordnern {entries} gibt es in {data} keinen",
+)
+_add(
+    "error.none",
+    "(none)",
+    "(keine)",
+)
+_add(
+    "error.no_snapshot",
+    "there is no snapshot {name} in {directory}",
+    "Es gibt keinen Snapshot {name} in {directory}",
+)
+_add(
+    "error.record_unread",
+    "{path} could not be read ({why})",
+    "{path} ließ sich nicht lesen ({why})",
+)
+_add(
+    "record.not_object",
+    "it is not one JSON object",
+    "kein einzelnes JSON-Objekt",
+)
+_add(
+    "record.not_list",
+    "{place} is not a list of state entries",
+    "{place} ist keine Liste von Datenordnern",
+)
+_add(
+    "record.not_entry",
+    "{place} is not the name of a state entry",
+    "{place} ist nicht der Name eines Datenordners",
+)
+_add(
+    "archive.refused",
+    "refusing archive member {member}: {why}",
+    "Eintrag {member} im Archiv abgelehnt: {why}",
+)
+_add(
+    "archive.leaves",
+    "the path leaves the target directory",
+    "der Pfad führt aus dem Zielverzeichnis hinaus",
+)
+_add(
+    "archive.not_below",
+    "not below {prefix}/",
+    "liegt nicht unter {prefix}/",
+)
+_add(
+    "archive.kind",
+    "only directories, files and symbolic links are allowed",
+    "nur Verzeichnisse, Dateien und symbolische Links sind erlaubt",
+)
+_add(
+    "archive.bad_link",
+    "the link to {target} is absolute or contains '..'; backups have none",
+    "der Link auf {target} ist absolut oder enthält '..'; Sicherungen haben keine solchen",
+)
+_add(
+    "archive.twice",
+    "the path occurs twice",
+    "der Pfad kommt doppelt vor",
+)
+_add(
+    "archive.below_link",
+    "it lies below the symbolic link {parent}",
+    "er liegt unter dem symbolischen Link {parent}",
+)
+_add(
+    "archive.resolves_outside",
+    "its directory resolves outside the target",
+    "sein Verzeichnis führt aus dem Ziel hinaus",
+)
+_add(
+    "archive.link_in_way",
+    "a symbolic link is in the way",
+    "ein symbolischer Link ist im Weg",
+)
+_add(
+    "archive.no_content",
+    "no content",
+    "kein Inhalt",
+)
+_add(
+    "archive.outside",
+    "it resolves outside, to {target}",
+    "er führt hinaus, nach {target}",
+)
+_add(
+    "archive.reserved",
+    "it points into {place}, or at a directory that contains it, which is reserved",
+    "er zeigt in {place} oder auf ein Verzeichnis, das es enthält; das ist reserviert",
+)
+_add(
+    "archive.override_kind",
+    "it must be a file or a symbolic link",
+    "es muss eine Datei oder ein symbolischer Link sein",
+)
+_add("archive.cave_directory", ".cave must be a directory", ".cave muss ein Verzeichnis sein")
+_add(
+    "archive.own_records",
+    "the commands' own records and lock are never backed up",
+    "die eigenen Aufzeichnungen und die Sperre der Befehle werden nie gesichert",
+)
+
+
+_add(
+    "archive.member_empty",
+    "{member} in the archive has no content",
+    "{member} im Archiv hat keinen Inhalt",
+)
+_add(
+    "error.leftover",
+    "{folder} is left from an earlier configuration check and cannot be removed ({cause})",
+    "{folder} stammt von einer früheren Konfigurationsprüfung und lässt sich nicht entfernen "
+    "({cause})",
 )
 
 
@@ -1052,10 +1458,33 @@ def render(key: str, language: str, values: Mapping[str, object]) -> str:
         return " ".join([key, *(_written(value, language, "") for value in values.values())])
     parts: list[str] = []
     for literal, name, spec, _ in Formatter().parse(texts.get(language) or texts[ENGLISH]):
-        parts.append(literal)
+        # A German sentence that ends in a quoted one does not get a second full stop.
+        doubled = language == GERMAN and parts and parts[-1].endswith(".") and literal[:1] == "."
+        parts.append(literal[1:] if doubled else literal)
         if name is not None and name in values:
             parts.append(_written(values[name], language, spec or ""))
     return "".join(parts)
+
+
+def word(prefix: str, raw: str) -> Text:
+    """A word of Docker's or of ``cave``'s own records: as it is in English, in another language
+    that of the key ``<prefix>.<raw>``; a word without a key stays as it is."""
+    key = f"{prefix}.{raw}"
+    return Text(
+        lambda language: (
+            raw if language == ENGLISH or key not in TEXTS else render(key, language, {})
+        )
+    )
+
+
+def quoted(text: object) -> Text:
+    """Output of git, Docker, the system or a validator, or a name: the same in every language."""
+    return Text(lambda language: str(text))
+
+
+def english_only(text: str) -> Text:
+    """``text`` in English, nothing in another language: a note that has no translation."""
+    return Text(lambda language: text if language == ENGLISH else "")
 
 
 def msg(key: str, /, **values: object) -> Text:
@@ -1081,6 +1510,8 @@ def when(value: object) -> Text:
             moment = datetime.datetime.fromisoformat(raw.removesuffix(" UTC"))
         except ValueError:
             return raw
+        if moment.tzinfo is not None:
+            moment = moment.astimezone(datetime.UTC)
         return f"{moment:%d.%m.%Y, %H:%M} UTC"
 
     return Text(write)

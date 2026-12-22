@@ -45,8 +45,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from . import integrations
-from .errors import CaveError
-from .texts import Text, join, msg
+from .errors import CaveError, worded
+from .texts import Text, join, msg, word
 
 if TYPE_CHECKING:
     from .context import Context
@@ -94,7 +94,7 @@ class Health:
     """
 
     healthy: bool
-    problems: tuple[str, ...] = ()
+    problems: tuple[Text, ...] = ()
     running: int | None = None
 
     def describe(self) -> Text:
@@ -135,7 +135,7 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
     ``api=False`` asks Docker only. ``cave bootstrap`` waits that way, because it must be able to
     repair a script token that Home Assistant no longer accepts.
     """
-    problems: list[str] = []
+    problems: list[Text] = []
 
     expected = ctx.compose("config", "--services", timeout=DOCKER_TIMEOUT)
     if not expected.ok:
@@ -160,29 +160,29 @@ def check_health(ctx: Context, *, api: bool = True) -> Health:
         health = container.get("Health", "")
         if state != "running":
             problems.append(
-                msg("health.state", service=service, state=state)
+                msg("health.state", service=service, state=word("docker", state))
                 if state
                 else msg("health.not_running", service=service)
             )
             continue
         running += 1
         if health not in ("", "healthy"):
-            problems.append(msg("health.check", service=service, health=health))
+            problems.append(msg("health.check", service=service, health=word("docker", health)))
 
     if not problems and api:
         problems.extend(_check_api(ctx))
     return Health(not problems, tuple(problems), running)
 
 
-def _check_api(ctx: Context) -> list[str]:
+def _check_api(ctx: Context) -> list[Text]:
     try:
         client = ctx.ha()
         if client is None:
             return []
         config = client.config()
     except CaveError as error:
-        return [msg("health.api", cause=str(error))]
-    problems: list[str] = []
+        return [msg("health.api", cause=worded(error))]
+    problems: list[Text] = []
     if config.get("state") != "RUNNING":
         current = config.get("state", msg("health.unknown_state"))
         problems.append(msg("health.starting", state=current))
@@ -203,7 +203,7 @@ def _check_api(ctx: Context) -> list[str]:
         except CaveError as error:
             return [
                 *problems,
-                msg("health.api", cause=str(error)),
+                msg("health.api", cause=worded(error)),
             ]  # the next would fail the same way
         problem = _entries_problem(domain, [entry["state"] for entry in entries])
         if problem is None:
@@ -214,25 +214,25 @@ def _check_api(ctx: Context) -> list[str]:
         try:
             issues = client.repair_issues()
         except CaveError as error:
-            return [*problems, msg("health.api", cause=str(error))]
+            return [*problems, msg("health.api", cause=worded(error))]
         problems.extend(copy_problems(loaded, issues))
     return problems
 
 
-def _entries_problem(domain: str, states: list[str]) -> str | None:
+def _entries_problem(domain: str, states: list[str]) -> Text | None:
     """What is wrong with an integration whose config entries are in ``states``, or ``None``."""
     if not states:
         return msg("health.no_entry", domain=domain)
     wrong = sorted({state for state in states if state != ENTRY_LOADED})
     if not wrong:
         return None
-    return msg("health.entry_state", domain=domain, states=", ".join(wrong), loaded=ENTRY_LOADED)
+    return msg("health.entry_state", domain=domain, states=", ".join(wrong))
 
 
-def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[str]:
+def copy_problems(domains: list[str], issues: set[tuple[str, str]]) -> list[Text]:
     """One problem for each of ``domains`` that misses or refused its applied copy, by the repair
     ``issues`` (``(domain, issue_id)`` pairs) Home Assistant has open."""
-    problems: list[str] = []
+    problems: list[Text] = []
     refused, names = refusals(), applied_names()
     for domain in domains:
         name = f"cave/.applied/{names[domain]}"

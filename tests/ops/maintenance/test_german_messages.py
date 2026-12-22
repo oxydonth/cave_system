@@ -8,11 +8,19 @@ import re
 
 import pytest
 
+from cave_ops.commands import _update_button as button
+from cave_ops.commands import _update_state, restore
 from cave_ops.lock import Lock
 
+from .test_backup import archives, backups  # noqa: F401  (backups is a fixture)
+from .test_restore_start_owed import _disk_full, _start_owed
+from .test_update_dashboard import with_new_generator
+
 NEW = "v2026.11.15.1"
+OLD = "v2026.11.14.1"
 ENGLISH_WORDS = re.compile(
-    r"\b(the|was|were|is|not|and|nothing|failed|update to|installed|restored|backup|with)\b",
+    r"\b(the|was|were|is|not|and|nothing|failed|update to|installed|restored|backup|with|"
+    r"unhealthy|exited|restarting|stopped|switching|loaded|enabled|out of date)\b",
     re.IGNORECASE,
 )
 
@@ -55,7 +63,9 @@ def test_an_installed_update(server, run_cave, phone, journal):
 
     title, message = only(phone)
     assert title == "cave: Update"
-    assert message.startswith(f"{NEW} installiert (vorher v2026.11.14.1); alles läuft. Der Stand")
+    assert message.startswith(
+        f"{NEW} installiert (vorher v2026.11.14.1); alles läuft. Die Daten von vor"
+    )
     assert server.record()["last_result"]["message"].startswith(f"Installed {NEW}")
     assert any(f"cave update: Installed {NEW}" in line for line in journal)
 
@@ -68,8 +78,8 @@ def test_a_rolled_back_update(server, run_cave, phone):
 
     _, message = only(phone)
     assert message.startswith(f"Update auf {NEW} fehlgeschlagen: {NEW} lief nach 30 s noch")
-    assert "Zustandsprüfung" in message
-    assert "Zurückgesetzt: die vorige Version v2026.11.14.1" in message
+    assert "meldet einen Fehler" in message
+    assert "Die vorige Version v2026.11.14.1" in message
 
 
 def test_a_refused_update(server, run_cave, phone):
@@ -90,10 +100,10 @@ def test_a_rejected_configuration(server, run_cave, phone):
 
     [(_, sent)] = phone()
     # What the validator printed is quoted as it is.
-    message = re.sub(r"heating.yaml is not valid: .*?\.\.", "<quoted>.", sent)
+    message = re.sub(r"heating.yaml is not valid:.*?at least one thermostat\.", "<quoted>.", sent)
     assert_german(message)
     assert (
-        f"Kein Update auf {NEW}: die neue Version akzeptiert die angewendete Datei heating.yaml"
+        f"Kein Update auf {NEW}: Die neue Version akzeptiert die angewendete Datei heating.yaml"
         in message
     )
     assert "`sudo ./cave update --force`" in message
@@ -112,7 +122,7 @@ def test_backups_and_a_busy_lock(server, run_cave, phone, ctx):
     assert "Datenbanken im Betrieb kopiert: " in written
     assert re.search(r"\(\d+,\d MiB", written)
     assert_german(busy)
-    assert busy == "Keine Sicherung: Gerade läuft `cave apply`; danach erneut versuchen."
+    assert busy == "Keine Sicherung: Gerade läuft `cave apply`. Versuche es danach noch einmal."
     assert [title for title, _ in phone()] == ["cave: Sicherung"] * 2
 
 
@@ -131,3 +141,92 @@ def test_a_restore(server, run_cave, phone, ctx):
     assert message.startswith(f"{archive.name} nach {server.data} wiederhergestellt (erstellt ")
     assert re.search(r"\d\d\.\d\d\.\d{4}, \d\d:\d\d UTC", message)
     assert "Das System ist in Ordnung." in message
+
+
+def test_a_broken_update_says_what_is_wrong(server, run_cave, phone):
+    server.release(NEW)
+    server.stack.unhealthy.add(NEW)
+    # Once the new release has run, the previous one does not come back healthy either.
+    server.stack.after["up"] = lambda release: server.stack.unhealthy.add(OLD)
+
+    assert run_cave("update", "--timeout", "30").code == 3
+
+    message = phone()[-1][1]
+    assert_german(message)
+    assert "meldet einen Fehler" in message
+
+
+def test_an_integration_that_did_not_set_up(server, run_cave, phone):
+    server.release(NEW)
+    server.stack.entry_states[NEW] = ["setup_error"]
+
+    assert run_cave("update").code == 2
+
+    _, message = only(phone)
+    assert "Home Assistant konnte cave_heating nicht laden (Zustand: setup_error)" in message
+
+
+def test_a_button_that_is_not_set_up(server, run_cave, phone, monkeypatch, fake_runner):
+    monkeypatch.setattr(button, "has_systemd", lambda: True)
+    fake_runner.on(("systemctl", "show"), out="LoadState=not-found\n")
+
+    run_cave("update")
+
+    [sent] = [message for _, message in phone() if "Installieren-Knopf" in message]
+    assert_german(sent)
+    assert "es fehlt: " in sent
+
+
+def test_a_dashboard_that_was_not_regenerated(server, run_cave, phone):
+    with_new_generator(server)
+    server.stack.fail["dashboard"] = 1
+
+    assert run_cave("update").code == 0
+
+    [sent] = [message for _, message in phone() if "Dashboard" in message]
+    # What the generator printed is quoted as it is, in brackets.
+    assert_german(re.sub(r"\(.*\)", "", sent))
+    assert f"`{'sudo -u cave ./cave apply'}`" in sent
+
+
+def test_a_backup_during_an_interrupted_update_names_the_phase(server, run_cave, phone, ctx):
+    ctx.env["CAVE_BACKUP_DIR"] = str(server.root.parent / "backups")
+    record = _update_state.load(ctx)
+    record.switch = _update_state.Switch(
+        from_commit=server.head(),
+        from_label=OLD,
+        to_release=NEW,
+        to_commit=server.head(),
+        phase=_update_state.ROLLING_BACK,
+    )
+    _update_state.save(ctx, record)
+
+    assert run_cave("backup").code == 1
+
+    _, message = only(phone)
+    assert "beim Zurücksetzen" in message
+
+
+def test_a_failed_unpack(server, run_cave, phone, backups, monkeypatch):  # noqa: F811
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    monkeypatch.setattr(restore._server, "extract", _disk_full)
+
+    assert run_cave("restore", str(archive)).code == 1
+
+    title, message = phone()[-1]
+    assert title == "cave: Wiederherstellung"
+    # The system's own words for the full disk are quoted.
+    assert_german(message.replace("No space left on device", ""))
+
+
+def test_an_owed_start(server, run_cave, phone, backups, killed):  # noqa: F811
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    _start_owed(server, run_cave, archive, killed)
+
+    assert run_cave("update", "--recover").code == 0
+
+    _, message = phone()[-1]
+    assert_german(message)
+    assert archive.name in message

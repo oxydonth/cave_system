@@ -37,9 +37,12 @@ class Notification:
 
 
 def _written(text: Text, language: str) -> str:
-    """``text`` in ``language``; a plain string, which mypy refuses here, is sent as it is rather
-    than not at all."""
-    return text.render(language) if isinstance(text, Text) else text
+    """``text`` in ``language``. Whatever goes wrong while writing it, and a plain string, which
+    mypy refuses here, the English is sent rather than nothing."""
+    try:
+        return text.render(language)
+    except Exception:  # the English sentence is better than no message
+        return str(text)
 
 
 def notify(ctx: Context, title: Text, message: Text) -> Notification:

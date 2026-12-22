@@ -208,7 +208,7 @@ def online_copy(source: Path, target: Path) -> None:
     finally:
         reader.close()
     if verdict != "ok":
-        raise CaveError(f"the copy of {source} failed SQLite's check: {verdict}")
+        raise CaveError(msg("error.sqlite_check", source=source, verdict=verdict))
 
 
 # --------------------------------------------------------------------------------- writing
