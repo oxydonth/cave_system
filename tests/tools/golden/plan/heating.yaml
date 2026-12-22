@@ -1,17 +1,27 @@
-# A home with a floor plan (work package 68): three invented rooms, one without a thermostat,
-# and a lamp, placed on an invented picture by the plan.yaml next to it.
+# A home with a floor plan (work packages 68 and 70): invented rooms (one the guest room, one
+# without a thermostat), two lamps, a dryer, outdoor sensors and a tracked phone, drawn on two
+# floors by the plan.yaml next to it.
 version: 1
+presence: device_tracker.phone
+outdoor_temperature: sensor.garden_temperature
+outdoor_humidity: sensor.garden_humidity
 rooms:
   - id: kitchen
     name: Kitchen
     trvs:
       - entity: climate.kitchen_radiator
+    humidity_sensor: sensor.kitchen_humidity
     windows:
       - binary_sensor.kitchen_window
   - id: study
     name: Study
     trvs:
       - entity: climate.study_radiator
+  - id: guest_room
+    name: Guest room
+    schedule: input_boolean.guest_mode
+    trvs:
+      - entity: climate.guest_radiator
 watched_rooms:
   - id: pantry
     name: Pantry
