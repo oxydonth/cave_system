@@ -37,11 +37,14 @@ def loads(text: str) -> Dates:
 
 
 def merge(
-    old: Mapping[str, Sequence[date]], new: Mapping[str, Sequence[date]], today: date
+    old: Mapping[str, Sequence[date]],
+    new: Mapping[str, Sequence[date]],
+    today: date,
+    first: date,
 ) -> Dates:
-    """A new calendar's dates replace the stored ones from its own first date on; those before
-    it, from today on, stay, because it may begin only where the old one ends (T5)."""
-    first = min(day for days in new.values() for day in days)
+    """A new calendar's dates replace the stored ones from its own ``first`` date on, that of any
+    entry, whether it fits a bin or not; those before it, from today on, stay, because it may
+    begin only where the old one ends (T5)."""
     merged: Dates = {}
     for bin_id in {*old, *new}:
         kept = {day for day in old.get(bin_id, ()) if today <= day < first}

@@ -12,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import asdict, dataclass, fields
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
@@ -23,6 +23,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_change,
+    async_track_time_interval,
 )
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -39,7 +40,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .dates import Dates, last_date, loads
-from .due import COLLECTION, Message, Next, Sent, due, known, next_dates
+from .due import COLLECTION, Message, Next, Sent, drop_ahead, due, known, next_dates
 from .language import Date, Joined, current, written
 from .schema import BinsConfig, ConfigError, load_file
 from .stored import async_load, read_part
@@ -125,7 +126,7 @@ class BinsRuntime:
             read: Callable[[], date | None] = partial(_day, data.get(name))
             return read_part(hass, DOMAIN, STORAGE_KEY, name, read, lambda: None)
 
-        self.sent = Sent(part("evening"), part("running_out"), part("last_day"))
+        self.sent = Sent(**{field.name: part(field.name) for field in fields(Sent)})
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._lock = asyncio.Lock()
@@ -148,6 +149,11 @@ class BinsRuntime:
     def async_start(self) -> None:
         """Follow the clock and the holiday; send only once Home Assistant has started."""
         self._unsubs.append(async_track_time_change(self.hass, self._on_time, second=0))
+        # After the clock was put back, the one above waits until the wall clock has caught up
+        # with what it expected; this one counts seconds that pass and sees the new time.
+        self._unsubs.append(
+            async_track_time_interval(self.hass, self._on_time, timedelta(minutes=1))
+        )
         self._unsubs.append(
             async_track_state_change_event(self.hass, [HOLIDAY_ENTITY], self._on_holiday)
         )
@@ -205,30 +211,39 @@ class BinsRuntime:
         if self._started:
             self.hass.async_create_task(self._send_due(), f"{DOMAIN} messages")
 
+    def _stopped(self) -> bool:
+        # Asked through a method: it changes while the loop below waits.
+        return not self._started
+
     def _holiday(self) -> bool:
         state = self.hass.states.get(HOLIDAY_ENTITY)
         return state is not None and state.state == HOLIDAY_STATE
 
     async def _send_due(self) -> None:
         async with self._lock:
-            if not self._started or self._holiday():
+            if not self._started:
                 return
-            for message in due(self.config, self.dates, dt_util.now(), self.sent):
+            now = dt_util.now()
+            # When first seen, also with nothing due and during a holiday.
+            if (kept := drop_ahead(self.sent, now.date())) != self.sent:
+                await self._save(kept)
+            if self._holiday():
+                return
+            for message in due(self.config, self.dates, now, self.sent):
+                # A reload may have stopped this controller while the one before was sent: what
+                # is left is the new controller's to send.
+                if self._stopped():
+                    return
                 # Stored before it is sent: a stop between the two loses the message and never
                 # repeats it.
-                self.sent = message.sent
-                await self._store.async_save(self._data())
+                await self._save(message.sent)
                 await self._notify(message)
 
-    def _data(self) -> dict[str, str | None]:
-        return {
-            name: None if day is None else day.isoformat()
-            for name, day in (
-                ("evening", self.sent.evening),
-                ("running_out", self.sent.running_out),
-                ("last_day", self.sent.last_day),
-            )
-        }
+    async def _save(self, sent: Sent) -> None:
+        self.sent = sent
+        await self._store.async_save(
+            {name: None if day is None else day.isoformat() for name, day in asdict(sent).items()}
+        )
 
     async def _notify(self, message: Message) -> None:
         """One message to the helper's phone, in the setting's language."""

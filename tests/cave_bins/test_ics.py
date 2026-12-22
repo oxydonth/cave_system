@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from cave_ops.commands.demo import demo_calendar
 from custom_components.cave_bins import ics, schema
 from custom_components.cave_bins.dates import dumps, last_date, loads, merge
 
@@ -187,12 +189,15 @@ def test_only_seasonal_bins_still_need_a_collection_from_today_on() -> None:
 def test_the_dates_before_the_new_calendar_stay_from_today_on() -> None:
     old = {"paper": (D(2030, 2, 1), D(2030, 3, 4), D(2030, 3, 30)), "gone": (D(2030, 3, 5),)}
     new = {"paper": (D(2030, 3, 20), D(2030, 4, 20))}
-    assert merge(old, new, TODAY) == {
+    assert merge(old, new, TODAY, D(2030, 3, 20)) == {
         "paper": (D(2030, 3, 4), D(2030, 3, 20), D(2030, 4, 20)),
         "gone": (D(2030, 3, 5),),
     }
     # The same calendar again changes nothing.
-    assert merge(merge(old, new, TODAY), new, TODAY) == merge(old, new, TODAY)
+    once = merge(old, new, TODAY, D(2030, 3, 20))
+    assert merge(once, new, TODAY, D(2030, 3, 20)) == once
+    # An entry before the first of a bin drops what was stored from its date on.
+    assert merge(old, new, TODAY, D(2030, 3, 4))["paper"] == (D(2030, 3, 20), D(2030, 4, 20))
 
 
 def test_the_dates_file_holds_bin_ids_and_dates_only() -> None:
@@ -203,3 +208,39 @@ def test_the_dates_file_holds_bin_ids_and_dates_only() -> None:
     for broken in ("", "[]", '{"version": 2, "bins": {}}', '{"version": 1, "bins": []}', "{"):
         with pytest.raises(ValueError, match=r".*"):
             loads(broken)
+
+
+@pytest.mark.parametrize(
+    "first", [("Christmas trees",), ("New calendar is out",), ("Paper", "STATUS:CANCELLED")]
+)
+def test_the_first_date_is_that_of_any_entry(first: tuple[str, ...]) -> None:
+    found = read(with_all(c.event(D(2030, 3, 2), *first)))
+    assert found.first == D(2030, 3, 2)
+
+
+def test_a_line_folded_inside_a_character_is_read() -> None:
+    content = with_all(c.event(D(2030, 4, 1), "Paper", "LOCATION:Stra\u00dfe"))
+    folded = content.replace("\u00df".encode(), b"\xc3\r\n \x9f")
+    assert folded != content
+    assert D(2030, 4, 1) in read(folded).dates["paper"]
+
+
+def test_18_months_ahead_is_taken_and_a_day_more_is_not() -> None:
+    found = read(
+        with_all(c.event(D(2031, 9, 1), "Paper"), c.event(D(2031, 9, 2), "Paper")),
+    )
+    assert found.last == D(2031, 9, 1)
+    assert found.unknown == (D(2031, 9, 2),)
+
+
+@pytest.mark.parametrize("today", [D(2030, 1, 31), D(2030, 12, 25)])
+def test_the_demos_calendar_is_taken_with_two_bins_tomorrow(today: date) -> None:
+    config = schema.load_file(Path(__file__).parents[2] / "sim" / "demo" / "bins.yaml")
+    found = ics.read(demo_calendar(today), config, today, UTC)
+    tomorrow = today + timedelta(days=1)
+    assert [item.id for item in config.bins if tomorrow in found.dates[item.id]] == [
+        "paper",
+        "organic",
+    ]
+    assert found.unknown == ()
+    assert found.last > today + timedelta(days=250)

@@ -7,6 +7,7 @@ address leaves this module (T7). Standard library only, and each line is looked 
 from __future__ import annotations
 
 import re
+from codecs import BOM_UTF8
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, tzinfo
 from typing import Final
@@ -37,11 +38,9 @@ class Calendar:
 
     dates: dict[str, tuple[date, ...]]
     unknown: tuple[date, ...]
+    first: date
+    """The first date of any entry, also of one that is no reminder."""
     undated: int = 0
-
-    @property
-    def first(self) -> date:
-        return min(days[0] for days in self.dates.values())
 
     @property
     def last(self) -> date:
@@ -52,25 +51,20 @@ def _lines(content: bytes) -> list[str]:
     """The unfolded lines of a calendar that is complete (T5)."""
     if len(content) > MAX_BYTES:
         raise CalendarError("it is larger than 2 MB")
+    # Unfolded before it is decoded: some programs fold by bytes, also inside a character.
+    parts: list[list[bytes]] = []
+    for raw in content.removeprefix(BOM_UTF8).split(b"\n"):
+        line = raw.removesuffix(b"\r")
+        if line[:1] in (b" ", b"\t") and parts:
+            parts[-1].append(line[1:])
+        elif line:
+            parts.append([line])
     try:
-        text = content.decode("utf-8-sig")
+        joined = [b"".join(of_one).decode("utf-8") for of_one in parts]
     except UnicodeDecodeError:
         raise CalendarError("it is not UTF-8 text") from None
-    lines: list[list[str]] = []
-    lengths: list[int] = []
-    for raw in text.split("\n"):
-        line = raw.removesuffix("\r")
-        if line[:1] in (" ", "\t") and lines:
-            lines[-1].append(line[1:])
-            lengths[-1] += len(line) - 1
-        elif line:
-            lines.append([line])
-            lengths.append(len(line))
-        else:
-            continue
-        if lengths[-1] > MAX_LINE:
-            raise CalendarError("it has a line of more than 10,000 characters")
-    joined = ["".join(parts) for parts in lines]
+    if any(len(line) > MAX_LINE for line in joined):
+        raise CalendarError("it has a line of more than 10,000 characters")
     if not joined or joined[0].strip().upper() != "BEGIN:VCALENDAR":
         raise CalendarError("it is not a calendar file")
     if joined[-1].strip().upper() != "END:VCALENDAR":
@@ -166,10 +160,13 @@ def read(content: bytes, config: BinsConfig, today: date, zone: tzinfo) -> Calen
     dates: dict[str, set[date]] = {}
     unknown: list[date] = []
     undated = 0
+    starts: list[date] = []
     for entry in _entries(_lines(content)):
+        day = _day(*entry["DTSTART"], zone) if "DTSTART" in entry else None
+        if day is not None:
+            starts.append(day)
         if entry.get("STATUS", ("", ""))[1].strip().upper() == "CANCELLED":
             continue
-        day = _day(*entry["DTSTART"], zone) if "DTSTART" in entry else None
         bin_id, ignored = kind(entry.get("SUMMARY", ("", ""))[1], config)
         if ignored:
             continue
@@ -191,5 +188,6 @@ def read(content: bytes, config: BinsConfig, today: date, zone: tzinfo) -> Calen
     return Calendar(
         {bin_id: tuple(sorted(days)) for bin_id, days in dates.items()},
         tuple(sorted(unknown)),
+        min(starts),
         undated,
     )

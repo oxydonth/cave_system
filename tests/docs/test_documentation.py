@@ -1217,3 +1217,17 @@ def test_the_parcels_guides_file_is_valid() -> None:
     (block,) = yaml_blocks(guide)
     assert schema.parse(yaml.safe_load(block)).mailbox == "sensor.parcel_mailbox"
     assert set(re.findall(r"`([a-z.-]+@[a-z.]+)`", guide)) == set(parser.SENDERS)
+
+
+# --- The bin days (work package 81) -------------------------------------------------------------
+
+
+def test_the_bins_guides_file_is_valid() -> None:
+    """The bins.yaml the guide shows passes the validator `./cave apply` runs."""
+    from custom_components.cave_bins import schema
+
+    guide = (ROOT / "docs" / "bins.md").read_text(encoding="utf-8")
+    (block,) = yaml_blocks(guide)
+    found = schema.load_text(block)
+    assert [item.id for item in found.bins] == ["paper", "organic", "garden"]
+    assert found.bins[-1].seasonal

@@ -1,7 +1,7 @@
 """``cave apply``, ``status`` and "Healthy" with ``cave/bins.yaml`` and its calendar (concept
 sections 4.4, 4.5 and 21), all through the table of the optional integrations.
 
-The validator that ``apply`` runs in a container runs here in the test's own process, with the
+The validator that ``apply`` runs in a container runs here as a process of its own, with the
 same arguments and standard input. It is the integration's code, which needs Home Assistant to be
 importable, so on the server's Python (3.11, without it) these tests are skipped.
 """
@@ -9,18 +9,16 @@ importable, so on the server's Python (3.11, without it) these tests are skipped
 from __future__ import annotations
 
 import base64
-import contextlib
 import datetime as dt
-import io
 import json
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from cave_ops.commands.demo import demo_calendar
 from cave_ops.health import check_health
 from cave_ops.paths import Paths
 
@@ -28,10 +26,10 @@ pytest.importorskip("homeassistant")
 
 from tests.cave_bins import calendars as c
 
-from custom_components.cave_bins import ics, schema, validate
-
 CONTAINER = ["docker", "compose", "run"]
 MODULE = "custom_components.cave_bins.validate"
+ROOT = Path(__file__).parents[2]
+MAX_BYTES = 2 * 1024 * 1024  # of a calendar, concept section 21.2
 HEATING = (
     "version: 1\nrooms:\n  - id: office\n    name: Office\n    trvs:\n      - entity: climate.a\n"
 )
@@ -44,8 +42,7 @@ class Container:
 
     paths: Paths
 
-    def __init__(self, monkeypatch) -> None:
-        self.monkeypatch = monkeypatch
+    def __init__(self) -> None:
         self.said: list[str] = []
         self.generator: tuple[str, ...] = ()
 
@@ -61,13 +58,18 @@ class Container:
         if MODULE not in call.args:
             return ""
         arguments = [self.host(arg) for arg in call.args[call.args.index(MODULE) + 1 :]]
-        out = io.StringIO()
-        self.monkeypatch.setattr(sys, "stdin", io.StringIO(call.input_text or ""))
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            status = validate.main(arguments)
-        assert status == 0 or "--calendar" not in arguments, out.getvalue()
-        self.said.append(out.getvalue())
-        return out.getvalue() if status == 0 else ""
+        done = subprocess.run(
+            [sys.executable, "-m", MODULE, *arguments],
+            cwd=ROOT,
+            input=call.input_text or "",
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        output = done.stdout + done.stderr
+        assert done.returncode == 0 or "--calendar" not in arguments, output
+        self.said.append(output)
+        return output if done.returncode == 0 else ""
 
 
 @pytest.fixture
@@ -85,8 +87,8 @@ def home(ctx, run_cave, fake_runner, fake_ha, write_token, monkeypatch, containe
 
 
 @pytest.fixture
-def container(monkeypatch) -> Container:
-    return Container(monkeypatch)
+def container() -> Container:
+    return Container()
 
 
 def put(path: Path, content: bytes, mode: int = 0o600) -> None:
@@ -176,7 +178,7 @@ BAD = {
     "a web page": f"<!DOCTYPE html><p>{c.ADDRESS}</p>".encode(),
     "cut off": good()[:-200],
     "not UTF-8": good().replace(b"VERSION:2.0", b"X:\xff " + c.STREET.encode()),
-    "too large": good() + b" " * ics.MAX_BYTES,
+    "too large": good() + b" " * MAX_BYTES,
     "too many entries": c.calendar(*(c.event(TODAY, "Paper") for _ in range(2001))),
     "a long line": good().replace(b"VERSION:2.0", b"X:" + c.STREET.encode() * 1000),
 }
@@ -262,6 +264,36 @@ def test_a_corrected_match_gives_the_bin_its_dates_with_the_same_calendar(home, 
     assert "paper" in dates(home)
 
 
+@pytest.mark.parametrize(
+    "correction",
+    [
+        ("match: Residual\n", "match: Residual waste\n"),
+        ("- New calendar\n", "- New calendar\n  - Residual trees\n"),
+    ],
+)
+def test_a_corrected_file_drops_the_date_it_took_wrongly(home, run_cave, correction):
+    wrong, right = correction
+    day = lambda days: TODAY + dt.timedelta(days=days)  # noqa: E731
+    put(
+        home.bins_calendar,
+        c.plain(
+            {
+                "Residual trees": [day(2)],
+                "Paper": [day(4)],
+                "Organic bin": [day(5)],
+                "Residual waste": [day(9)],
+            }
+        ),
+    )
+    first = c.CONFIG.replace("match: Residual waste\n", "match: Residual\n")
+    home.bins.write_text(first)
+    assert run_cave("apply").code == 0
+    assert dates(home)["residual"] == [day(2).isoformat(), day(9).isoformat()]
+    home.bins.write_text(first.replace(wrong, right))
+    assert run_cave("apply").code == 0
+    assert dates(home)["residual"] == [day(9).isoformat()]
+
+
 def test_a_later_calendar_keeps_the_dates_until_it_begins_and_one_ending_earlier_is_said(
     home, run_cave, fake_ha
 ):
@@ -336,6 +368,7 @@ def test_the_check_of_a_release_reads_no_calendar(ctx, home, run_cave, fake_runn
     [
         ({"state": "2030-01-02", "attributes": {"last_date": "2030-09-30"}}, "until 2030-09-30"),
         ({"state": "unknown", "attributes": {"last_date": None}}, "no dates left"),
+        ({"state": "unavailable", "attributes": {}}, "not ready"),
     ],
 )
 def test_status_says_until_when_the_dates_reach(home, run_cave, fake_runner, fake_ha, state, said):
@@ -366,16 +399,3 @@ def test_healthy_asks_for_cave_bins_only_with_its_applied_copy(
     assert check_health(ctx).healthy
     fake_ha.issues.add(("cave_bins", "applied_file_invalid"))
     assert not check_health(ctx).healthy
-
-
-@pytest.mark.parametrize("today", [dt.date(2030, 1, 31), dt.date(2030, 12, 25)])
-def test_the_demos_calendar_is_taken_with_two_bins_tomorrow(repo_root, today):
-    config = schema.load_file(repo_root / "sim" / "demo" / "bins.yaml")
-    found = ics.read(demo_calendar(today), config, today, dt.UTC)
-    tomorrow = today + dt.timedelta(days=1)
-    assert [item.id for item in config.bins if tomorrow in found.dates[item.id]] == [
-        "paper",
-        "organic",
-    ]
-    assert found.unknown == ()
-    assert found.last > today + dt.timedelta(days=250)

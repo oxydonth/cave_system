@@ -83,7 +83,11 @@ def take(
     before = last_date({item.id: old.get(item.id, ()) for item in config.bins})
     if before is not None and found.last < before:
         lines.append(f"It ends on {found.last}, earlier than the dates before it ({before}).")
-    return {"taken": True, "lines": lines, "dates": dumps(merge(old, found.dates, today))}
+    return {
+        "taken": True,
+        "lines": lines,
+        "dates": dumps(merge(old, found.dates, today, found.first)),
+    }
 
 
 def _old_dates(path: str | None) -> Dates:

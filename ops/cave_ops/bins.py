@@ -163,6 +163,9 @@ def note(ctx: Context) -> str | None:
     if state is None:
         return None
     last = state.get("attributes", {}).get("last_date")
-    if state.get("state") in ("unknown", "unavailable"):
+    if state.get("state") == "unavailable":
+        # While Home Assistant starts, also with dates that are sound.
+        return "Home Assistant is not ready to say until when the dates reach"
+    if state.get("state") == "unknown":
         return "no dates left: put a new calendar there as cave/bins.ics and run `./cave apply`"
     return f"the dates reach until {last}"

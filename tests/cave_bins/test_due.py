@@ -94,7 +94,9 @@ def test_both_messages_of_one_evening_carry_each_others_marks() -> None:
     last = D(2030, 6, 20)
     found = due.due(BINS, {"paper": (D(2030, 6, 11), last)}, at(D(2030, 6, 10)), due.Sent())
     assert [message.kind for message in found] == ["collection", "running_out"]
-    assert found[1].sent == due.Sent(evening=D(2030, 6, 10), running_out=last)
+    assert found[1].sent == due.Sent(
+        evening=D(2030, 6, 10), running_out=last, running_out_on=D(2030, 6, 10)
+    )
 
 
 def test_no_dates_no_message() -> None:
@@ -114,3 +116,16 @@ def test_every_bin_has_its_next_date_behind_many_of_others() -> None:
         ("residual", None),
         ("garden", None),
     ]
+
+
+def test_what_was_stored_for_an_evening_ahead_is_dropped() -> None:
+    today, later, last = D(2030, 3, 1), D(2030, 3, 9), D(2030, 3, 12)
+    ahead = due.Sent(later, last, last, later, later)
+    assert due.drop_ahead(ahead, today) == due.Sent()
+    kept = due.Sent(today, last, last, today, D(2030, 2, 1))
+    assert due.drop_ahead(kept, today) == kept
+    # So a warning stored by a wrong clock does not use up the real one.
+    found = due.due(
+        BINS, {"paper": (last,)}, at(today), due.Sent(running_out=last, running_out_on=later)
+    )
+    assert [message.kind for message in found] == ["running_out"]

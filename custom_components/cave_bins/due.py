@@ -6,7 +6,7 @@ Pure: no import of Home Assistant, no clock of its own.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Final
 
@@ -52,12 +52,30 @@ def known(config: BinsConfig, dates: Mapping[str, Sequence[date]]) -> dict[str, 
 
 @dataclass(frozen=True, slots=True)
 class Sent:
-    """What was sent: the evening of the last message about a collection, and the last date
-    that each message about the dates running out was for."""
+    """What was sent: the evening of the last message about a collection, and for each message
+    about the dates running out the last date it was for and the evening it was sent."""
 
     evening: date | None = None
     running_out: date | None = None
     last_day: date | None = None
+    running_out_on: date | None = None
+    last_day_on: date | None = None
+
+
+def drop_ahead(sent: Sent, today: date) -> Sent:
+    """``sent`` without what was stored for an evening after ``today``: a clock that was wrong
+    stored it, and it must not stand for that evening when it comes (T3, T6)."""
+
+    def ahead(evening: date | None) -> bool:
+        return evening is not None and evening > today
+
+    if ahead(sent.evening):
+        sent = replace(sent, evening=None)
+    if ahead(sent.running_out_on):
+        sent = replace(sent, running_out=None, running_out_on=None)
+    if ahead(sent.last_day_on):
+        sent = replace(sent, last_day=None, last_day_on=None)
+    return sent
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,21 +99,22 @@ def due(
     today = now.date()
     dates = known(config, dates)
     messages: list[Message] = []
-    # A stored evening that lies ahead was stored by a clock that was wrong.
-    evening = None if sent.evening is not None and sent.evening > today else sent.evening
+    sent = drop_ahead(sent, today)
     tomorrow = today + timedelta(days=1)
     names = tuple(item.name for item in config.bins if tomorrow in dates.get(item.id, ()))
-    if names and evening != today:
-        sent = Sent(today, sent.running_out, sent.last_day)
+    if names and sent.evening != today:
+        sent = replace(sent, evening=today)
         messages.append(Message(COLLECTION, sent, names=names))
     last = last_date(dates)
     if last is None or not 0 <= (last - today).days <= WARN_DAYS:
         return messages
     if last == today:
         if sent.last_day != last:
-            sent = Sent(sent.evening, last, last)
+            sent = replace(
+                sent, running_out=last, running_out_on=today, last_day=last, last_day_on=today
+            )
             messages.append(Message(LAST_DAY, sent, last=last))
     elif sent.running_out != last:
-        sent = Sent(sent.evening, last, sent.last_day)
+        sent = replace(sent, running_out=last, running_out_on=today)
         messages.append(Message(RUNNING_OUT, sent, last=last))
     return messages

@@ -94,3 +94,8 @@ def test_no_error_quotes_a_value_or_an_unusual_field_name(
 def test_a_yaml_error_names_line_and_column() -> None:
     with pytest.raises(schema.ConfigError, match=r"line 2, column"):
         schema.load_text("version: 1\nbins: a: b\n")
+
+
+def test_a_field_written_twice_is_refused_at_its_line() -> None:
+    with pytest.raises(schema.ConfigError, match=r"line 3, column 1"):
+        schema.load_text("version: 1\ntime: '17:00'\ntime: '18:00'\n")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -407,3 +408,88 @@ async def test_no_part_of_the_address_is_in_what_home_assistant_holds(
     # The calendar itself holds every part, so the search would have found one.
     kept = content.decode("utf-8")
     assert all(part in kept for part in ADDRESS_PARTS)
+
+
+@pytest.mark.parametrize(
+    ("dates", "kind"),
+    [
+        ({"paper": (date(2030, 3, 10),), "residual": (FAR,)}, "collection"),
+        ({"paper": (date(2030, 3, 20),)}, "running_out"),
+    ],
+)
+async def test_a_message_sent_by_a_wrong_clock_does_not_use_up_the_real_one(
+    home: Home, dates: dict[str, tuple[date, ...]], kind: str
+) -> None:
+    # The clock is eight days ahead: the message goes out and is stored.
+    await home.start(at(date(2030, 3, 9)), dates=dates)
+    assert [call.data["tag"].endswith("collection") for call in home.sent] == [kind == "collection"]
+    # It is put right, at an hour at which nothing is due. The timer of the clock's minutes now
+    # waits for the wrong clock's next one; the timer of every 60 seconds runs on.
+    home.freezer.move_to(at(EVE, 9))
+    async_fire_time_changed(home.hass, at(EVE, 9), fire_all=True)
+    await home.hass.async_block_till_done()
+    assert len(home.sent) == 1
+    await home.to(at(date(2030, 3, 9)))
+    assert len(home.sent) == 2
+
+
+class SlowScript:
+    """``script.cave_notify`` whose first call waits until it is let go."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.tags: list[str] = []
+        self.called = asyncio.Event()
+        self.go = asyncio.Event()
+        hass.services.async_register("script", "cave_notify", self._call)
+
+    async def _call(self, call: ServiceCall) -> None:
+        self.tags.append(call.data["tag"])
+        if len(self.tags) == 1:
+            self.called.set()
+            await self.go.wait()
+
+
+# The collection of tomorrow and the dates running out, on one evening.
+BOTH = {"paper": (TOMORROW, date(2030, 3, 10))}
+EACH_ONCE = ["cave_bins_calendar", "cave_bins_collection"]
+
+
+async def test_a_reload_while_a_message_is_sent_sends_none_twice(
+    hass: HomeAssistant, home: Home
+) -> None:
+    script = SlowScript(hass)
+    await home.start(at(EVE, 9), dates=BOTH, script=False)
+    home.freezer.move_to(at(EVE))
+    async_fire_time_changed(hass, at(EVE))
+    await script.called.wait()
+    home.write("bins.yaml", CONFIG + 'time: "16:00"\n')
+    await hass.services.async_call("cave_bins", "reload", blocking=True)
+    script.go.set()
+    await hass.async_block_till_done()
+    assert sorted(script.tags) == EACH_ONCE
+
+
+async def test_the_clock_ticking_while_a_message_is_sent_sends_none_twice(
+    hass: HomeAssistant, home: Home
+) -> None:
+    script = SlowScript(hass)
+    await home.start(at(EVE, 9), dates=BOTH, script=False)
+    home.freezer.move_to(at(EVE))
+    async_fire_time_changed(hass, at(EVE))
+    await script.called.wait()
+    home.freezer.move_to(at(EVE, 17, 1))
+    async_fire_time_changed(hass, at(EVE, 17, 1))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    script.go.set()
+    await hass.async_block_till_done()
+    assert sorted(script.tags) == EACH_ONCE
+
+
+async def test_the_bins_are_not_recorded(hass: HomeAssistant, home: Home) -> None:
+    await home.start(at(EVE, 9))
+    state = hass.states.get(BINS)
+    assert state is not None
+    assert state.state_info is not None
+    assert "bins" in state.state_info["unrecorded_attributes"]
+    assert "last_date" not in state.state_info["unrecorded_attributes"]
