@@ -7,6 +7,7 @@ invented messages. The entry's sensor is a state the test writes, as the search 
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -49,10 +50,29 @@ class Server:
     def __init__(self) -> None:
         self.folder: list[bytes] = []
         self.down = False
+        self.refused: set[int] = set()  # the server's NO
+        self.silent: set[int] = set()  # no answer at all
+        self.gate: asyncio.Event | None = None  # fetches wait here
+        self.at_once = 0
+        self.most_at_once = 0
+        self.fetching = asyncio.Event()
         self.commands: list[tuple[str, str]] = []
 
     async def fetch(self, uid: str, parts: str) -> Response:
         self.commands.append((uid, parts))
+        self.at_once += 1
+        self.fetching.set()
+        self.most_at_once = max(self.most_at_once, self.at_once)
+        try:
+            if int(uid) in self.silent:
+                await asyncio.Event().wait()
+            if self.gate is not None:
+                await self.gate.wait()
+            await asyncio.sleep(0)
+        finally:
+            self.at_once -= 1
+        if int(uid) in self.refused:
+            return Response("NO", [b"refused"])
         line = self.folder[int(uid) - 1]
         return Response("OK", [f"{uid} FETCH".encode(), bytearray(line), b")"])
 

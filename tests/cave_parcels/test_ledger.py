@@ -1,8 +1,13 @@
 """The list of parcels: one entry each, pairs, and leaving (concept section 19.3, P6 to P8)."""
 
 from datetime import date, datetime, time, timedelta
+from typing import Any
+
+import pytest
 
 from custom_components.cave_parcels.ledger import (
+    MAX_KEPT,
+    MAX_LISTED,
     Key,
     Line,
     Record,
@@ -323,3 +328,88 @@ def test_a_record_survives_storing() -> None:
     book.add(report("dpd", day=1, day_latest=on(2), start=time(9), until=time(10), amazon=True))
     (record,) = book.records.values()
     assert Record.from_dict(record.to_dict()) == record
+
+
+# --- What a later message made wrong, what arrives after a forged date, and the cap ------------
+
+
+@pytest.mark.parametrize("change", [{"status": "not_delivered"}, {"moved": True}])
+def test_amazons_old_day_is_not_taken_once_the_carrier_cleared_it(change: dict[str, Any]) -> None:
+    book = Book()
+    book.add(amazon(day=0, start=time(14), until=time(16)), via_dhl(day=0))
+    book.add(via_dhl(sent=at(0, 11), **change))
+    (line,) = book.shown()
+    assert (line.day, line.start, line.until) == (None, None, None)
+    # A day Amazon names after that counts again.
+    book.add(amazon(sent=at(0, 12), day=1, start=time(9), until=time(11)))
+    (line,) = book.shown()
+    assert (line.day, line.start) == (on(1), time(9))
+
+
+def test_amazons_older_window_does_not_stand_beside_a_new_day_after_clearing() -> None:
+    book = Book()
+    book.add(amazon(day=1, start=time(14), until=time(16)), via_dhl(day=0))
+    book.add(via_dhl(sent=at(0, 11), status="not_delivered"))
+    book.add(via_dhl(sent=at(0, 12), status="announced", day=1))
+    (line,) = book.shown()
+    assert (line.day, line.start, line.until) == (on(1), None, None)
+
+
+def test_a_message_that_arrives_after_one_dated_ahead_counts() -> None:
+    book = Book()
+    book.add(report(status="delivered", sent=at(0, 12), ahead=True))
+    book.add(report(sent=at(0, 9), status="out_for_delivery", day=0))
+    assert summary(book.shown()) == [("dhl", "out_for_delivery")]
+    # And from then on an older message changes nothing again.
+    book.add(report(sent=at(0, 8), status="delivered"))
+    assert summary(book.shown()) == [("dhl", "out_for_delivery")]
+
+
+def test_one_dated_ahead_that_left_as_delivered_does_not_hide_a_later_one() -> None:
+    book = Book()
+    book.add(report(status="delivered", ahead=True))
+    assert book.shown(1) == []
+    book.add(report(sent=at(1), status="out_for_delivery", day=1))
+    assert summary(book.shown(1)) == [("dhl", "out_for_delivery")]
+
+
+def test_the_amazon_flag_counts_also_from_a_later_message_and_stays() -> None:
+    book = Book()
+    book.add(amazon(), report("dhl", "D"))
+    assert waiting(book.shown()) == 2
+    book.add(report("dhl", "D", sent=at(0, 10), amazon=True))
+    assert waiting(book.shown()) == 1
+    book.add(report("dhl", "D", sent=at(0, 11)))
+    assert waiting(book.shown()) == 1
+
+
+def test_a_pair_dropped_as_overdue_does_not_come_back_as_amazon() -> None:
+    book = Book()
+    book.add(amazon(), via_dhl(day=0))
+    assert summary(book.shown(3)) == [("dhl", "announced")]
+    assert book.shown(4) == []
+
+
+def test_a_full_list_takes_no_new_parcel_and_keeps_the_known_ones() -> None:
+    book = Book()
+    assert apply(book.records, report(number="known"))
+    for index in range(MAX_LISTED - 1):
+        assert apply(book.records, report(number=f"f{index}", sent=at(0, 10)))
+    assert not apply(book.records, report(number="one too many", sent=at(0, 11)))
+    assert len(book.shown()) == MAX_LISTED
+    assert ("dhl", "known") in book.records
+    assert apply(book.records, report(number="known", sent=at(0, 12), status="delivered"))
+    assert book.records["dhl", "known"].status == "delivered"
+
+
+def test_the_kept_ones_are_capped_and_the_youngest_go_first() -> None:
+    book = Book()
+    book.add(report(number="known", status="delivered"))
+    book.shown(1)
+    for day in range(1, 8):
+        for index in range(MAX_LISTED):
+            book.add(report(number=f"{day}-{index}", status="delivered", sent=at(day)))
+        book.shown(day + 1)
+    kept = [record for record in book.records.values() if record.left is not None]
+    assert len(kept) == MAX_KEPT
+    assert ("dhl", "known") in book.records

@@ -1,15 +1,21 @@
 """The integration in Home Assistant, on the pinned IMAP actions (concept section 19)."""
 
+import asyncio
 import logging
+from collections.abc import Coroutine
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+import yaml
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.imap import coordinator
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.cave_parcels.parser import CARRIERS, STATUSES
@@ -347,3 +353,146 @@ async def test_the_mailbox_name_is_in_no_issue(home: Home) -> None:
     assert issues
     assert not any("nowhere" in str(i.translation_placeholders) for i in issues)
     assert SENSOR not in str([i.translation_placeholders for i in issues])
+
+
+def numbered(count: int) -> list[bytes]:
+    return [raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(count)]
+
+
+async def test_a_message_the_server_refuses_is_left_out_alone(home: Home) -> None:
+    home.server.folder = numbered(4)
+    home.server.refused = {2}
+    await home.start()
+    assert (home.state, home.attributes["mailbox"]) == ("3", "ok")
+
+
+async def time_passing(freezer: FrozenDateTimeFactory, work: Coroutine[Any, Any, None]) -> None:
+    """Do ``work`` while the frozen clock, the event loop's included, moves."""
+    task = asyncio.ensure_future(work)
+    for _ in range(100_000):
+        if task.done():
+            break
+        freezer.tick(timedelta(seconds=1))
+        await asyncio.sleep(0)
+    assert task.done()
+    await task
+
+
+async def test_an_action_that_does_not_answer_is_the_mailbox_unreachable(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    home.server.folder = numbered(1)
+    home.server.silent = {1}
+    await time_passing(freezer, home.start())
+    assert (home.state, home.attributes["mailbox"]) == ("0", "unreachable")
+
+
+async def test_a_message_that_never_answers_is_left_out_after_three_steps(
+    home: Home, freezer: FrozenDateTimeFactory
+) -> None:
+    home.server.folder = numbered(3)
+    home.server.silent = {2}
+    await time_passing(freezer, home.start())
+
+    async def retry() -> None:
+        freezer.tick(timedelta(minutes=5, seconds=1))
+        async_fire_time_changed(home.hass)
+        await home.settle()
+
+    for _ in range(3):
+        assert home.state == "0"
+        await time_passing(freezer, retry())
+    assert (home.state, home.attributes["mailbox"]) == ("2", "ok")
+
+
+async def test_steps_never_overlap_and_a_request_during_one_is_not_lost(home: Home) -> None:
+    await home.start()
+    home.server.folder = numbered(1)
+    home.set_count()
+    home.server.gate = asyncio.Event()
+
+    def announce() -> None:
+        home.hass.bus.async_fire("imap_content", {"entry_id": home.entry.entry_id, "uid": "1"})
+
+    announce()
+    async with asyncio.timeout(5):
+        await home.server.fetching.wait()
+    # A second message and its event while the first is still being fetched.
+    home.server.folder = numbered(2)
+    home.set_count()
+    announce()
+    for _ in range(20):
+        await asyncio.sleep(0)
+    home.server.gate.set()
+    await home.settle()
+    assert home.state == "2"
+    assert home.server.most_at_once == 1
+
+
+async def test_one_unreadable_record_reads_the_folder_again(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[DOMAIN] = {
+        "version": 1,
+        "data": {
+            "records": [{"carrier": "nobody"}],
+            "hashes": ["0"],
+            "started": True,
+            "count": 2,
+            "mailbox_since": None,
+        },
+    }
+    home.server.folder = numbered(2)
+    await home.start()
+    assert home.state == "2"
+
+
+async def test_a_full_list_is_said_once_without_content(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    with patch("custom_components.cave_parcels.ledger.MAX_LISTED", 3):
+        home.server.folder = numbered(6)
+        await home.start()
+    assert home.state == "3"
+    said = [r.getMessage() for r in caplog.records if "is full" in r.getMessage()]
+    assert len(said) == 1
+    assert "JJD" not in said[0]
+
+
+async def test_the_list_is_worked_out_once_per_state(home: Home) -> None:
+    await home.start()
+    runtime = home.hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    with patch.object(runtime, "lines", wraps=runtime.lines) as lines:
+        await home.arrive(raw(m.DHL_TODAY))
+    assert lines.call_count == 1
+
+
+def _the_line_and_the_logger_block() -> tuple[str, str]:
+    source = Path(coordinator.__file__).read_text(encoding="utf-8")
+    text = Path("homeassistant/configuration.yaml").read_text(encoding="utf-8")
+    return source, text[text.index("\nlogger:") + 1 :].split("\n\n")[0]
+
+
+async def test_a_mail_too_large_for_an_event_is_not_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The line is Home Assistant's own, with sender and subject; configuration.yaml drops it."""
+    source, block = _the_line_and_the_logger_block()
+    assert '"Custom imap_content event skipped, size (%s) exceeds "' in source
+    logger = logging.getLogger("homeassistant.components.imap.coordinator")
+    before = list(logger.filters)
+    try:
+        assert await async_setup_component(hass, "logger", yaml.safe_load(block))
+        logger.warning(
+            "Custom imap_content event skipped, size (%s) exceeds the maximal event size "
+            "(%s), sender: %s, subject: %s",
+            40000,
+            32168,
+            "someone@example.org",
+            "SECRET",
+        )
+        logger.warning("Authentication failed, retrying")
+    finally:
+        logger.filters[:] = before
+    assert "SECRET" not in caplog.text
+    assert "Authentication failed" in caplog.text

@@ -61,6 +61,8 @@ FORBIDDEN_CODE = (
     r"\bsubscribe",
     r"\bcallApi\b",
     r"\bfetchWithAuth\b",
+    r"(?<![\w$])open\(",
+    r"\b(Audio|RTCPeerConnection|cookieStore|srcset)\b",
     r"\bauth\b",
     # Ways to another object, or to a member by a name that is not written out.
     r"\bReflect\b",
@@ -139,7 +141,9 @@ FORBIDDEN_TEXT = (
     r"@font-face",
     r"url\((?!#)",
     r"<\s*(script|iframe|img|a|link|object|embed|form|meta|base)\b",
-    r"\son[a-z]+\s*=",
+    r"[\s/]on[a-z]+\s*=",
+    r"<\s*(video|audio|source)\b[^>]*\ssrc\s*=",
+    r"\bsrcset\b",
 )
 # Each card's services, all through its one `_call`.
 SERVICES = {
@@ -310,7 +314,8 @@ def problems(name: str, text: str) -> list[str]:
     for word, form in ONLY_AS.items():
         # The form is read with its strings (the source as written has the same positions).
         allowed = [m.span() for m in re.finditer(form, text)]
-        keys = {m.start(1) for m in re.finditer(rf"[{{,]\s*({word})\s*:", source.code)}
+        # The text table has a key `window`; a key of another name renames while unpacking.
+        keys = {m.start(1) for m in re.finditer(r"[{,]\s*(window)\s*:", source.code)}
         for m in re.finditer(rf"(?<![\w$]){word}\b", source.code):
             if m.start() in keys:
                 continue
@@ -369,6 +374,10 @@ def problems(name: str, text: str) -> list[str]:
         found.append(f"{name}: `_may` lists {sorted(listed)}, not {sorted(SERVICES[name])}")
     # The websocket.
     calls = [literal(m.start()) for m in re.finditer(r"\bcallWS\(", source.code)]
+    found += [
+        f"{at(match.start())}: `callWS` may only be called"
+        for match in re.finditer(r"\bcallWS\b(?!\()", source.code)
+    ]
     types = tuple(t for c in calls for t in re.findall(r'type: "([^"]+)"', c))
     if len(calls) != len(WEBSOCKET_CALLS[name]) or types != WEBSOCKET_CALLS[name]:
         found.append(f"{name}: the websocket calls are {types}, not {WEBSOCKET_CALLS[name]}")

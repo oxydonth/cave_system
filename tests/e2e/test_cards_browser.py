@@ -580,6 +580,21 @@ FIVE = [
             "2 parcels · DHL tomorrow",
         ),
         (0, [_parcel("dhl", "delivered")], "Parcel delivered"),
+        (
+            2,
+            [_parcel("dhl", "not_delivered"), _parcel("dpd", days=1)],
+            "2 parcels · DPD tomorrow",
+        ),
+        (
+            2,
+            [_parcel("hermes", "ready_for_pickup", None), _parcel("dhl", "out_for_delivery")],
+            "2 parcels · DHL today",
+        ),
+        (
+            2,
+            [_parcel("hermes", "ready_for_pickup", None), _parcel("dhl", days=1)],
+            "2 parcels · Hermes ready for pickup",
+        ),
     ],
 )
 def test_the_parcel_chip(browser: Browser, waiting: int, lines: list[Any], words: str) -> None:

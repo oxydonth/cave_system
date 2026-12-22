@@ -54,6 +54,10 @@ Then open the entry's **Configure** and check again:
   message arrives; the list then says the mailbox is unreachable, and loses nothing.)
 - message data: none.
 
+The integration fetches each message with a login of its own, and the first start may fetch 30 one
+after another. A provider may slow down or refuse many logins; the list then says the mailbox is
+unreachable and is read again later. A mailbox used only for this keeps the number small.
+
 The system raises a repair notice while the search is not `ALL` or push is on.
 
 **Rename the sensor before you enter it anywhere.** Its default entity ID holds the mailbox's
@@ -101,9 +105,19 @@ After the first apply the integration reads at most the newest 30 messages of th
   are kept in Home Assistant's `.storage/cave_parcels` (and so in the backups).
 - An Amazon order sent in two parcels is one entry. When the carrier comes on another day than
   Amazon expected, one parcel can be two lines until the next message.
+- The list holds at most 40 parcels; a flood of forged messages can fill it until they expire.
 - Public holidays are not known: a "1-2 Werktage" date can be a day early.
 - A wording a carrier changes is left alone, so the parcel is missing or has no day. Report it with
   invented values only; a real message never goes into the repository.
+
+## Still to be checked
+
+The patterns were written after messages forwarded by hand. They have not been checked against the
+parts of messages that came through a forwarding filter, one per carrier. Until that is done, watch
+after switching it on that each carrier's parcels appear with their day.
+
+Wordings without an example, and so unchecked: DHL ready for pickup and not delivered, Hermes
+delivered, some UPS statuses, Amazon's German "Zustellung heute".
 
 ## When something is wrong
 

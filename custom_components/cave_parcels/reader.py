@@ -6,7 +6,9 @@ its sender, date, subject and text, never by its number.
 
 Two failures are told apart. The callables raise ``Unreachable`` when the mailbox does not
 answer: it ends the step, and the caller stores nothing. Anything else that goes wrong with one
-message leaves out that message alone.
+message leaves out that message alone. When the mailbox does not answer for one message but does
+for another, the step ends with ``Stuck``, which names the message, so that the caller can leave
+it out after some tries.
 """
 
 from __future__ import annotations
@@ -18,7 +20,8 @@ import json
 import logging
 import quopri
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Final
 
@@ -39,6 +42,14 @@ FetchPart = Callable[[int, str], Awaitable[Mapping[str, Any]]]
 
 class Unreachable(Exception):
     """The mailbox does not answer."""
+
+
+class Stuck(Unreachable):
+    """The mailbox does not answer for this message, and does for another."""
+
+    def __init__(self, number: int) -> None:
+        super().__init__()
+        self.number = number
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +123,21 @@ async def _judge(
     if report is None and (part := _html_part(message)) is not None:
         # The text part may be a stub; the content is then in the HTML one only (P1).
         report = parse(sender, subject, decode_part(await fetch_part(number, part)), sent, zone)
+    if report is not None and sent > now:
+        # Its days count from the written date; its place among the messages does not (P3).
+        report = replace(report, sent=now, ahead=True)
     return report
+
+
+async def _answers(fetch: Fetch, number: int) -> bool:
+    """Whether the mailbox answers for message ``number``."""
+    try:
+        await fetch(number)
+    except Unreachable:
+        return False
+    except Exception:  # an answer that cannot be read is an answer
+        return True
+    return True
 
 
 async def read_new(
@@ -124,14 +149,28 @@ async def read_new(
     first_start: bool,
     now: datetime,
     zone: tzinfo,
+    previous: int | None = None,
+    skip: AbstractSet[int] = frozenset(),
 ) -> Read:
-    """Read from message ``count``, the newest, back to the first three known in a row."""
+    """Read from message ``count``, the newest, back to the first three known in a row.
+
+    ``previous`` is the folder's size at the last step that succeeded. Known messages end the
+    step only once as many messages were passed as the folder grew since then, so that old
+    messages sent again hide none that arrived before them; after a folder shrank, how much is
+    new is not known, and the step reads up to its limit. ``skip`` are messages left out.
+    """
     limit = FIRST_LIMIT if first_start else LATER_LIMIT
+    least = 0 if previous is None else limit if count < previous else count - previous
     found: list[tuple[str, Report | None]] = []
     seen: set[str] = set()
     in_a_row = 0
     number = count
-    while number > 0 and in_a_row < KNOWN_IN_A_ROW and count - number < limit:
+    while number > 0 and count - number < limit:
+        if in_a_row >= KNOWN_IN_A_ROW and count - number >= least:
+            break
+        if number in skip:
+            number -= 1
+            continue
         try:
             message = await fetch(number)
             key = digest(message)
@@ -147,7 +186,10 @@ async def read_new(
                     _LOGGER.debug("A message was left alone")
                 found.append((key, report))
             seen.add(key)
-        except Unreachable:
+        except Unreachable as err:
+            other = next((n for n in range(1, count + 1) if n != number and n not in skip), None)
+            if other is not None and await _answers(fetch, other):
+                raise Stuck(number) from err
             raise
         except Exception as err:  # this message alone; its words are never logged (P4)
             _LOGGER.debug("A message cannot be read (%s) and is left out", type(err).__name__)
@@ -156,5 +198,5 @@ async def read_new(
     return Read(
         hashes=[key for key, _ in found],
         reports=[report for _, report in found if report is not None],
-        cut_short=number > 0 and in_a_row < KNOWN_IN_A_ROW,
+        cut_short=number > 0 and (in_a_row < KNOWN_IN_A_ROW or count - number < least),
     )

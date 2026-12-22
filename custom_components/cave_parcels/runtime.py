@@ -44,7 +44,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .ledger import Key, Line, Record, apply, lines, sweep
-from .reader import HASHES_KEPT, Unreachable, read_new
+from .reader import HASHES_KEPT, Stuck, Unreachable, read_new
 from .schema import ConfigError, ParcelsConfig, load_file
 from .stored import async_load, read_part
 
@@ -61,6 +61,8 @@ EVERY: Final = timedelta(hours=1)
 RETRY: Final = 300.0
 # How long one action of the IMAP integration may take before the mailbox does not answer.
 CALL_TIMEOUT: Final = 120.0
+# How many steps one message may fail, while others are answered, before it is left out.
+STRIKES: Final = 3
 
 MAILBOX_OK: Final = "ok"
 MAILBOX_UNREACHABLE: Final = "unreachable"
@@ -115,6 +117,12 @@ def _hashes(data: object) -> list[str]:
     return data[-HASHES_KEPT:]
 
 
+def _count(data: object) -> int | None:
+    if data is not None and not isinstance(data, int):
+        raise TypeError("the count is no number")
+    return data
+
+
 def _moment(data: object) -> datetime | None:
     if data is None:
         return None
@@ -143,9 +151,16 @@ class ParcelsRuntime:
                 hass, DOMAIN, STORAGE_KEY, name, partial(read, data[name]), lambda: first
             )
 
-        self.records: dict[Key, Record] = part("records", _records, {})
-        self._hashes: list[str] = part("hashes", _hashes, [])
-        self._started: bool = part("started", bool, False)
+        records: dict[Key, Record] | None = part("records", _records, None)
+        self.records: dict[Key, Record] = records or {}
+        # Without the records, what was read is read again: all of it starts empty together.
+        read_again = records is None
+        self._hashes: list[str] = [] if read_again else part("hashes", _hashes, [])
+        self._started: bool = False if read_again else part("started", bool, False)
+        self._count: int | None = None if read_again else part("count", _count, None)
+        # Failed tries of a message by its number, and the messages left out after them.
+        self._strikes: dict[int, int] = {}
+        self._skip: set[int] = set()
         self.unreachable_since: datetime | None = part("mailbox_since", _moment, None)
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -290,8 +305,9 @@ class ParcelsRuntime:
                     IMAP_DOMAIN, service, data, blocking=True, return_response=True
                 )
         except ServiceValidationError as err:
-            if err.translation_key == "invalid_part_index":
-                raise ValueError("the message has no such part") from None
+            # The server answered and refused this message alone.
+            if err.translation_key in ("invalid_part_index", "fetch_failed"):
+                raise ValueError("the message cannot be fetched") from None
             raise Unreachable from err
         except TimeoutError as err:
             raise Unreachable from err
@@ -314,6 +330,9 @@ class ParcelsRuntime:
                 IMAP_FETCH_PART, {"entry": entry_id, "uid": str(number), "part": part}
             )
 
+        if self._count is not None and count < self._count:  # the numbers moved
+            self._strikes.clear()
+            self._skip.clear()
         try:
             read = await read_new(
                 count,
@@ -323,8 +342,15 @@ class ParcelsRuntime:
                 first_start=not self._started,
                 now=dt_util.utcnow(),
                 zone=self._zone(),
+                previous=self._count,
+                skip=self._skip,
             )
         except Unreachable as err:
+            if isinstance(err, Stuck):
+                tries = self._strikes[err.number] = self._strikes.get(err.number, 0) + 1
+                if tries >= STRIKES:
+                    _LOGGER.warning("A message cannot be fetched and is left out")
+                    self._skip.add(err.number)
             _LOGGER.debug("The mailbox does not answer (%s)", type(err.__cause__).__name__)
             self._unreachable()
             self._unsub_retry = async_call_later(self.hass, RETRY, self._on_time)
@@ -333,12 +359,15 @@ class ParcelsRuntime:
             _LOGGER.warning("The mailbox holds more new messages than are read; older ones are not")
         # Nothing of a step is kept before all of it succeeded.
         records = dict(self.records)
-        for report in read.reports:
-            apply(records, report)
+        taken = [apply(records, report) for report in read.reports]
+        if not all(taken):
+            _LOGGER.warning("The list of parcels is full; further parcels are left out")
         sweep(records, self._today().date(), self.config.forget_after, self._zone())
         self.records = records
         self._hashes = [*self._hashes, *read.hashes][-HASHES_KEPT:]
         self._started = True
+        self._count = count
+        self._strikes.clear()
         self.unreachable_since = None
         self._save()
         self._changed()
@@ -368,6 +397,7 @@ class ParcelsRuntime:
             "records": [record.to_dict() for record in self.records.values()],
             "hashes": self._hashes,
             "started": self._started,
+            "count": self._count,
             "mailbox_since": None if since is None else since.isoformat(),
         }
 

@@ -11,6 +11,7 @@ from custom_components.cave_parcels.parser import Report
 from custom_components.cave_parcels.reader import (
     HASHES_KEPT,
     Read,
+    Stuck,
     Unreachable,
     decode_part,
     read_new,
@@ -43,6 +44,8 @@ class Folder:
         self.fetched: list[int] = []
         self.known: list[str] = []
         self.first_start = True
+        self.previous: int | None = None
+        self.skip: set[int] = set()
 
     async def fetch(self, number: int) -> dict[str, Any]:
         self.fetched.append(number)
@@ -66,8 +69,11 @@ class Folder:
                 first_start=self.first_start,
                 now=NOW,
                 zone=m.ZONE,
+                previous=self.previous,
+                skip=self.skip,
             )
         )
+        self.previous = len(self.messages)
         self.known = [*self.known, *read.hashes][-HASHES_KEPT:]
         self.first_start = False
         return read
@@ -168,9 +174,9 @@ def test_a_message_without_a_readable_date_or_of_a_stranger_is_left_alone(
 
 def test_a_date_without_a_zone_is_utc() -> None:
     folder = Folder(1)
-    folder.messages[0]["date"] = "2026-04-13T23:30:00"
+    folder.messages[0]["date"] = "2026-04-12T23:30:00"
     (report,) = folder.step().reports
-    assert report.sent.isoformat() == "2026-04-13T23:30:00+00:00"
+    assert report.sent.isoformat() == "2026-04-12T23:30:00+00:00"
 
 
 @pytest.mark.parametrize(
@@ -188,3 +194,53 @@ def test_a_part_is_decoded(data: str, encoding: str | None) -> None:
 
 def test_a_part_with_broken_base64_is_empty() -> None:
     assert decode_part({"part_data": "a", "content_transfer_encoding": "base64"}) == ""
+
+
+def test_old_messages_sent_again_hide_none_that_arrived_before_them() -> None:
+    folder = Folder(1, 2, 3, 4)
+    folder.step()
+    folder.messages += [message(5), message(1), message(2), message(3)]
+    assert numbers(folder.step().reports) == [5]
+
+
+def test_after_a_shrunk_folder_known_ones_end_nothing() -> None:
+    folder = Folder(1, 2, 3, 4, 5, 6, 7, 8)
+    folder.step()
+    folder.messages = [message(index) for index in (6, 9, 1, 2, 3)]
+    assert numbers(folder.step().reports) == [9]
+
+
+def test_three_known_end_the_step_only_in_a_row() -> None:
+    folder = Folder(1, 2, 3)
+    folder.step()
+    folder.messages = [message(index) for index in (4, 1, 5, 2, 6, 3)]
+    folder.previous = None
+    assert numbers(folder.step().reports) == [4, 5, 6]
+
+
+def test_a_message_only_that_does_not_answer_is_named() -> None:
+    folder = Folder(1, 2, 3)
+    folder.fails[2] = Unreachable()
+    with pytest.raises(Stuck) as caught:
+        folder.step()
+    assert caught.value.number == 2
+    folder.skip = {2}
+    assert numbers(folder.step().reports) == [1, 3]
+
+
+def test_a_mailbox_that_answers_for_nothing_names_no_message() -> None:
+    folder = Folder(1, 2, 3)
+    folder.fails = {number: Unreachable() for number in (1, 2, 3)}
+    with pytest.raises(Unreachable) as caught:
+        folder.step()
+    assert not isinstance(caught.value, Stuck)
+
+
+def test_a_date_ahead_is_placed_at_the_reading_and_its_days_count_from_it() -> None:
+    folder = Folder(1)
+    sent = NOW + timedelta(days=1)
+    today = m.DHL_TODAY
+    folder.messages[0] |= {"subject": today.subject, "text": today.text, "date": sent.isoformat()}
+    (report,) = folder.step().reports
+    assert (report.sent, report.ahead) == (NOW, True)
+    assert report.day == sent.astimezone(m.ZONE).date()

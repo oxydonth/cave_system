@@ -237,7 +237,10 @@ class CaveWallCard extends HTMLElement {
     const s = this._c.parcels && this._st(this._c.parcels.entity), list = s?.attributes.parcels;
     if (!list?.length) return [];
     const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, "0")).join("-"); };
-    const n = num(s.state) || 0, next = list.find(p => p.status !== "delivered" && !p.overdue && (p.status === "ready_for_pickup" || (p.day_latest || p.day) >= day(0)));
+    const n = num(s.state) || 0, live = list.filter(p => !["delivered", "not_delivered"].includes(p.status) && !p.overdue);
+    const due = p => p.status !== "ready_for_pickup" && (p.day_latest || p.day) >= day(0);
+    // Today's arrival before what waits in a shop, and that before a later day.
+    const next = live.find(p => due(p) && p.day <= day(0)) || live.find(p => p.status === "ready_for_pickup") || live.find(due);
     let when = "";
     if (next?.status === "ready_for_pickup") when = this._t("pickup");
     else if (next) {

@@ -111,6 +111,18 @@ def test_a_widening_of_what_a_card_may_do_is_refused(added: str, said: str) -> N
 
 #: Ways past the check that a review found, and their like: each has to be refused on its line.
 BYPASSES = [
+    "const {_h: q} = this",
+    "const {callWS: f} = q",
+    "const {_may: m} = this",
+    "const {_call: f} = this",
+    'open("x")',
+    "new Audio(x)",
+    "new RTCPeerConnection()",
+    'cookieStore.set("a", "b")',
+    "img.srcset = x",
+    'const h = "<video src=x>"',
+    'const h = "<svg/onload=x>"',
+    'const h = `<img srcset="x">`',
     'this._h["callService"]("lock", "unlock", {})',
     "this._h['callService'](x)",
     "this._h[`callService`](x)",

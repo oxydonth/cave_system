@@ -65,6 +65,7 @@ class Report:
     until: time | None = None
     moved: bool = False  # the delivery moved: the days known before are wrong (P6)
     amazon: bool = False  # a carrier's message that names Amazon as the sender (P7)
+    ahead: bool = False  # dated ahead of its reading: ``sent`` is then the time of reading (P3)
 
 
 # --- Text --------------------------------------------------------------------------------------

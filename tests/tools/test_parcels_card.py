@@ -125,6 +125,15 @@ async def test_the_start_card_says_the_number_and_the_next_arrival(hass: HomeAss
     )
     shop = line("hermes", "ready_for_pickup", None)
     assert rendered(hass, summary, 1, [shop]) == "**1 parcel** \u203a Hermes ready for pickup"
+    failed = line("dhl", "not_delivered")
+    assert rendered(hass, summary, 2, [failed, line("dpd", days=1)]) == (
+        "**2 parcels** \u203a DPD tomorrow"
+    )
+    today = line("dhl", "out_for_delivery")
+    assert rendered(hass, summary, 2, [shop, today]) == "**2 parcels** \u203a DHL today"
+    assert rendered(hass, summary, 2, [shop, line("dhl", days=1)]) == (
+        "**2 parcels** \u203a Hermes ready for pickup"
+    )
     done = line("dhl", "delivered")
     assert rendered(hass, summary, 0, [done]) == "**Parcel delivered** \u203a"
 

@@ -8,10 +8,10 @@ of it is a fixed vocabulary, dates and times (P4); no number of a parcel is show
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -52,7 +52,8 @@ class ParcelsSensor(SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Follow the controller; say so when the entity did not get its ID (concept 19.4)."""
         await super().async_added_to_hass()
-        self.async_on_remove(self.runtime.async_add_listener(self.async_write_ha_state))
+        self._show()
+        self.async_on_remove(self.runtime.async_add_listener(self._changed))
         if self.entity_id == SENSOR_ENTITY:
             ir.async_delete_issue(self.hass, DOMAIN, "entity_id_taken")
             return
@@ -66,17 +67,17 @@ class ParcelsSensor(SensorEntity):
             translation_placeholders={"expected": SENSOR_ENTITY, "actual": self.entity_id},
         )
 
-    @property
-    def native_value(self) -> int:
-        """The parcels not delivered yet."""
-        return waiting(self.runtime.lines())
+    @callback
+    def _changed(self) -> None:
+        self._show()
+        self.async_write_ha_state()
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """The list and the mailbox."""
+    def _show(self) -> None:
+        """Take the number, the list and the mailbox; the list is worked out once."""
         shown = self.runtime.lines()
         since = self.runtime.unreachable_since
-        return {
+        self._attr_native_value = waiting(shown)
+        self._attr_extra_state_attributes = {
             "parcels": [line.to_dict() for line in shown],
             "listed": len(shown),
             "mailbox": self.runtime.mailbox,

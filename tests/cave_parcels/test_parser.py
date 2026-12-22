@@ -1,5 +1,6 @@
 """One message gives at most one report (concept section 19.3, P3 to P5). No Home Assistant."""
 
+import re
 from datetime import date, datetime, time, timedelta
 
 import pytest
@@ -288,3 +289,22 @@ def test_a_message_of_one_megabyte() -> None:
     report = parse(mail.sender, mail.subject, text, mail.sent + timedelta(), m.ZONE)
     assert report is not None
     assert report.status == "out_for_delivery"
+
+
+def test_a_number_inside_a_link_is_not_the_parcels() -> None:
+    mail = m.DPD_ANNOUNCED
+    number = re.search(r"\d{14}", mail.text)
+    assert number
+    linked = mail.changed("Paketnummer", "Paketnummer <https://example.org/99999999999999>")
+    report = parse(linked.sender, linked.subject, linked.text, linked.sent, m.ZONE)
+    assert report
+    assert report.number == number[0]
+
+
+def test_workdays_the_wrong_way_round_give_no_day() -> None:
+    mail = m.DPD_ANNOUNCED
+    assert "1-2 Werktag" in mail.text
+    wrong = mail.changed("1-2 Werktag", "2-1 Werktag")
+    report = parse(wrong.sender, wrong.subject, wrong.text, wrong.sent, m.ZONE)
+    assert report
+    assert (report.day, report.day_latest) == (None, None)

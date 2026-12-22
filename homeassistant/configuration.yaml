@@ -82,6 +82,11 @@ logger:
   logs:
     homeassistant.setup: info
     homeassistant.bootstrap: info
+  filters:
+    # A mail too large for an event is logged with its sender and subject, and a subject names
+    # what somebody ordered (concept section 19.3, P9).
+    homeassistant.components.imap.coordinator:
+      - "^Custom imap_content event skipped"
 
 # The heating integration. The empty entry is on purpose: it reads its own configuration from
 # the applied copy of cave/heating.yaml (concept sections 4.5 and 5.1), and Home Assistant
@@ -131,7 +136,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=790d12af9561
+    - url: /local/cave/cave-wall-card.js?v=43869af20100
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module

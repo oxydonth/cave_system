@@ -30,6 +30,10 @@ from .parser import (
 WITHOUT_DAY: Final = timedelta(days=10)
 # A parcel that left is kept, not shown, this long (P8).
 KEPT: Final = timedelta(days=30)
+# The most records in the list, and the most kept after they left it (P8). A full list takes no
+# further number, so that a flood of messages pushes out no parcel that is already known.
+MAX_LISTED: Final = 40
+MAX_KEPT: Final = 200
 # An Amazon record and a carrier's one are a pair only when first reported this close (P7).
 PAIR_WITHIN: Final = timedelta(days=3)
 
@@ -51,6 +55,9 @@ class Record:
     until: time | None = None
     amazon: bool = False
     left: date | None = None  # the day it left the list; it is kept, not shown
+    dated: datetime | None = None  # the message that gave the days
+    cleared: datetime | None = None  # the last message that made the days before it wrong
+    ahead: bool = False  # the last message was dated ahead: any that arrives later counts
 
     @property
     def key(self) -> Key:
@@ -73,6 +80,9 @@ class Record:
             "until": None if self.until is None else self.until.isoformat(),
             "amazon": self.amazon,
             "left": None if self.left is None else self.left.isoformat(),
+            "dated": None if self.dated is None else self.dated.isoformat(),
+            "cleared": None if self.cleared is None else self.cleared.isoformat(),
+            "ahead": self.ahead,
         }
 
     @classmethod
@@ -87,10 +97,14 @@ class Record:
         def clock(value: Any) -> time | None:
             return None if value is None else time.fromisoformat(value)
 
-        first = datetime.fromisoformat(data["first"])
-        last = datetime.fromisoformat(data["last"])
-        if first.tzinfo is None or last.tzinfo is None:
-            raise ValueError("a moment without a zone")
+        def moment(value: Any) -> datetime:
+            found = datetime.fromisoformat(value)
+            if found.tzinfo is None:
+                raise ValueError("a moment without a zone")
+            return found
+
+        first = moment(data["first"])
+        last = moment(data["last"])
         return cls(
             carrier=data["carrier"],
             number=str(data["number"]),
@@ -103,6 +117,9 @@ class Record:
             until=clock(data["until"]),
             amazon=bool(data["amazon"]),
             left=day(data["left"]),
+            dated=None if data["dated"] is None else moment(data["dated"]),
+            cleared=None if data["cleared"] is None else moment(data["cleared"]),
+            ahead=bool(data["ahead"]),
         )
 
 
@@ -140,7 +157,11 @@ def _with_report(record: Record, report: Report) -> Record:
         status=report.status,
         last=report.sent,
         amazon=record.amazon or report.amazon,
+        ahead=report.ahead,
     )
+    wrong = report.moved or report.status == NOT_DELIVERED
+    if wrong:
+        changed = replace(changed, cleared=report.sent)
     if report.day is not None:
         return replace(
             changed,
@@ -148,30 +169,35 @@ def _with_report(record: Record, report: Report) -> Record:
             day_latest=report.day_latest,
             start=report.start,
             until=report.until,
+            dated=report.sent,
         )
-    if report.moved or report.status == NOT_DELIVERED:
+    if wrong:
         return replace(changed, day=None, day_latest=None, start=None, until=None)
     return changed
 
 
-def apply(records: dict[Key, Record], report: Report) -> None:
-    """Add what one message says. An older message than the record's last changes nothing."""
+def apply(records: dict[Key, Record], report: Report) -> bool:
+    """Add what one message says. An older message than the record's last changes nothing.
+    ``False`` when the list is full and the message's number is a new one."""
     key = (report.carrier, report.number)
     record = records.get(key)
     if record is None:
+        if sum(one.left is None for one in records.values()) >= MAX_LISTED:
+            return False
         first = Record(report.carrier, report.number, report.status, report.sent, report.sent)
         records[key] = _with_report(first, report)
-        return
-    if report.sent < record.last:
-        return
+        return True
+    if report.sent < record.last and not record.ahead:
+        return True
     if record.left is None:
         records[key] = _with_report(record, report)
-    elif record.status == DELIVERED:
+    elif record.status == DELIVERED and not record.ahead:
         records[key] = replace(record, last=report.sent)
     elif report.status == DELIVERED:
         records[key] = replace(record, status=DELIVERED, last=report.sent)
     else:
         records[key] = replace(_with_report(record, report), left=None)
+    return True
 
 
 def sweep(records: dict[Key, Record], today: date, forget_after: int, zone: tzinfo) -> None:
@@ -191,6 +217,12 @@ def sweep(records: dict[Key, Record], today: date, forget_after: int, zone: tzin
             gone = today > reported + WITHOUT_DAY
         if gone:
             records[key] = replace(record, left=today)
+    kept = sorted(
+        (record for record in records.values() if record.left is not None),
+        key=lambda record: (record.left or today, record.first),
+    )
+    for record in kept[MAX_KEPT:]:  # the youngest go first: a flood is younger than what was known
+        del records[record.key]
 
 
 def _contradict(one: Record, other: Record) -> bool:
@@ -227,6 +259,13 @@ def pairs(records: Mapping[Key, Record]) -> dict[Key, Key]:
 
 def _line(record: Record, other: Record | None, today: date) -> Line:
     """One record, or a carrier's record with Amazon's half ``other``."""
+    # Amazon's day and window say nothing once a later message of the carrier made them wrong.
+    if (
+        other is not None
+        and record.cleared is not None
+        and (other.dated is None or other.dated <= record.cleared)
+    ):
+        other = None
     days = record if record.day is not None or other is None else other
     start, until = record.start, record.until
     if start is None and until is None and other is not None and other.day == days.day:
@@ -259,11 +298,8 @@ def lines(records: Mapping[Key, Record], today: date) -> list[Line]:
     halves = {carrier: amazon for amazon, carrier in paired.items()}
     shown: list[Line] = []
     for key, record in records.items():
-        if key in paired:  # Amazon's half is shown with its carrier's record, or alone below
-            carrier = records[paired[key]]
-            if carrier.left is None or carrier.status == DELIVERED:
-                continue
-        if record.left is not None:
+        # Amazon's half is shown with its carrier's record only, also once that one left.
+        if key in paired or record.left is not None:
             continue
         half = halves.get(key)
         shown.append(_line(record, None if half is None else records[half], today))
