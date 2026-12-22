@@ -3220,84 +3220,108 @@ So neither is used. The package reads the file itself and keeps two things of ea
 
 ### WP80 — A lived-in look during a holiday
 
-**State:** planned on 22 December 2026; not started.
+**State:** planned on 22 December 2026 and revised the same day after its review; not started.
 
-**Waits for:** work package 74 (branch `wp/74-indoor-camera`, which stands on 70, 73 and 76: the camera's rules C1 to C8 and the generator that writes the lamps' and the cameras' automations). Beside work packages 78 and 81 it can be built at once; it goes before work package 79, which moves every text of the dashboard's generator.
+**Waits for:** work package 74 (branch `wp/74-indoor-camera`). It can be built beside 78 and 81 and goes before 79.
 
-**Goal.** While a holiday is in effect and nobody is home, chosen lamps go on and off in the evening at times that differ from day to day. They are off as soon as the holiday ends or somebody comes home, and at a set time at the latest.
+**Goal.** While a holiday is in effect and nobody is home, chosen lamps go on and off in the evening at times that differ from day to day, and are off at a set time at the latest.
 
-**Background.**
-
-- The lamps' rule B9 switches a lamp on at dusk only while someone is home, B3 switches every lamp off when the home becomes away. Nothing switches a lamp on in an empty home today; this package adds the one exception.
-- `sensor.cave_holiday` is `holiday` from the holiday's start and `warmup` in the hours before the return (H6); `binary_sensor.cave_home_occupied` is the presence. Both exist only with `holiday` and `presence` in `heating.yaml`.
-- **An automation without a stored plan is enough.** Home Assistant's template filter `random` draws from Python's own generator, which each start of the process seeds from the operating system (read at the pinned version: `random.choice`, no seed anywhere). A run whose conditions fail leaves no event, no new state and no logbook line, only a trace in memory (read in `components/automation/entity.py`). So an automation can throw the dice once a minute among its **conditions** without filling the database that work package 78 makes smaller.
+**Background.** An automation throws the dice once a minute among its **conditions**: a run whose conditions fail writes no event, state or logbook line, and the operating system seeds the filter `random` at each start (read at the pinned version).
 
 **Deliverables**
 
-- **The key `lived_in`** per lamp in `cave/lamps.yaml`, with its validation in `tools/lamps.py` (contract, concept section 18.4).
-- **Two generated automations per such lamp,** in the file of the lamps' automations: `cave_lamp_lived_in_<lamp id>` (the evening) and `cave_lamp_lived_in_end_<lamp id>` (the ends).
-- **Two helpers** in the package `cave_lamps.yaml`: `input_boolean.cave_lived_in_pause` ("Holiday lamps paused") and `input_boolean.cave_lived_in_trial` ("Try the holiday lamps"), both without `initial`, so off the first time and kept across restarts.
-- **The dashboard:** with the holiday's card on "More", only while a lamp has the key: a line per lamp (its name, from when, until when at the latest) and the two helpers' tiles. Nothing on the start view and nothing on the wall dashboard.
-- **The camera's message** gets one more sentence in both languages (B21).
-- **The documents:** concept sections 5.11 (one bullet beside the others), 18.3 (rules B17 to B22, and B1 and B9, which call B9 the one rule that switches a lamp on), 18.4 and 19.3 (C4); a section of `docs/lamps.md` with the lamps that are unfit and the trial; a paragraph in the camera's guide (`cameras.md`); the message in the list of messages (`messages.md`).
+- **The key `lived_in`** per lamp in `cave/lamps.yaml`, with its validation.
+- **Two generated automations per such lamp,** after those of `dusk` in the same file: `cave_lamp_lived_in_<lamp id>` (B18) and `cave_lamp_lived_in_end_<lamp id>` (B19).
+- **The helper** `input_boolean.cave_lived_in_pause` ("Holiday lamps paused") in the package `cave_lamps.yaml`, without `initial`.
+- **The dashboard:** with the holiday's card on "More", only while a lamp has the key, a line per lamp (name, from when, until when) and the helper's tile. Nothing elsewhere.
+- **The documents:** concept sections 4.5 ("Generated automations"), 5.11 (one bullet), 18.3 (B17 to B22, and B1 and B9, by which only B9 switches a lamp on), 18.4 and 19.3 (C4 and C5); `cameras.md` and `messages.md` (B21); a section of `docs/lamps.md` (below).
 
 **The key**
 
 | Key of `lived_in` | Meaning |
 |---|---|
-| `minutes_from_sunset` | A whole number from −180 to 180, default 0: from then on the lamp may go on. As the key of `dusk`. |
-| `off_at` | Required: a time from `18:00` to `23:59`. Off by then at the latest, every evening. No time after midnight, so no evening runs into the next day. |
-| `spread` | Whole minutes from 10 to 90, default 40: in the last so many minutes before `off_at` the lamp goes off, at a different moment every evening. |
+| `minutes_from_sunset` | A whole number from −60 to 180, default 0: from then on the lamp may go on. |
+| `off_at` | Required: a time from `18:00` to `23:59`. Off by then at the latest. |
 
-Any other key is refused, named by its field. The key is refused without `presence` and `holiday` in the `heating.yaml` it is applied with, and for a lamp in a room with `follows_away: false`, which guests may be using (section 5.11).
+The time between the two is the lamp's **evening**. The validator refuses, naming the field, any other key, and `lived_in`
 
-**Rules** (they continue the lamps' B1 to B16)
+- without `presence` and `holiday` in the `heating.yaml` it is applied with;
+- for a lamp with `off_when_away: false` or in a room with `follows_away: false`, which B3 leaves alone;
+- beside a `dusk` whose `off_at` is from 12:00 on and earlier than that of `lived_in` (a fixed minute every evening).
 
-- **B17 When.** Only while `sensor.cave_holiday` is `holiday` or `warmup`, `binary_sensor.cave_home_occupied` is `off`, and the pause is off. The warm-up counts, because the evening of the return is still an empty home until somebody is there. An entity that is `unavailable` or `unknown` switches nothing on. So a phone that has been gone for longer than its grace time, which the heating counts as home (section 5.4), ends the look until it is back. The home mode is not read: a holiday in summer, with the home mode `off`, counts as well.
-- **B18 How the times come about.** Once a minute, in the evening from the lamp's start to `off_at`, the automation throws the dice:
-  - before the last `spread` minutes, a lamp that is off goes on with a chance of 1 in 20, so on average 20 minutes after its start; one that is on goes off with a chance of 1 in 90 and comes back in the same way, two or three short breaks in a long evening;
-  - in the last `spread` minutes, a lamp that is on goes off with a chance of 1 in the minutes that are left, so evenly spread over them and certainly by the end; one that is off never goes on again.
-  - A drawn switch waits a random 0 to 50 seconds and then asks the conditions of B17 and the evening once more, so nothing happens on the full minute.
-  - Simulated for this plan over 20,000 evenings of five hours: first on between 2 and 45 minutes after the start (10th and 90th percentile), last off between 5 and 52 minutes before `off_at`, on for 72 % of the time, six switches an evening, and never on at `off_at`.
-  - Each lamp throws its own dice. Nothing is remembered: a restart, a reload or an update in the evening goes on with the next minute, and a plug that was gone is caught up. The chances are in the repository, the draws cannot be told from them, and no seed is written anywhere, nor a list of the coming times.
-- **B19 The ends.** The lamp goes off, if it is on, when
-  - `binary_sensor.cave_home_occupied` changes from `off` to `on`, except for a lamp with `dusk` for which B9's conditions hold at that moment: there B9 decides, which would switch it on for whoever comes home;
-  - `sensor.cave_holiday` changes from `holiday` or `warmup` to `off` or `planned`;
-  - the pause is switched on;
-  - it is `off_at`. For an hour after it a lamp still on is switched off every minute it is seen, so an `off_at` missed by a restart or a plug that did not answer is made up. After that hour nothing acts until the next evening: whoever waters the plants without a phone the system knows may switch a lamp on by day.
+**Rules**
 
-  The first three act only on a change the running system sees, and only while the look was in effect before it, so they never put out a lamp of somebody who is at home. An arrival in the warm-up changes both entities at once, because it ends the holiday too (H5), in an order nobody can rely on: so "in effect before" also holds for one of the two that changed within the last minute.
-- **B20 Never on in the night.** Outside the evening of B18 nothing switches a lamp on, whatever happens: a start or restart of Home Assistant, a power cut, a reload, the holiday's start at midnight, the pause's end. A plug that comes back on by "restore last" (B2) while the home is away is switched off by B3 as before, and in the evening the dice bring it back.
-- **B21 The camera.** A lamp that is switched is no movement and nobody's presence. But a camera may take the change of light for a movement, and the home is empty then, so C4 would report it. Such a movement is **told all the same, never hidden**: if a lamp with `lived_in` was switched in the 60 seconds before the movement, the message ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet."), and it does not begin the camera's quiet time (`quiet_for`), so that a real movement after it is told too. The sentence says nothing of the holiday and not that nobody is home (C5). The guide says to choose a lamp the camera does not see, and to set the camera to people only where it can.
-- **B22 What stays private.** No message is sent by this package, and none says that a holiday or an empty home is the reason for a lamp. Home Assistant's log gets no line of it above debug. The history of the lamps stays on the server as in B8. The repository holds the rule and invented examples, no lamp, no time and no date of a home; the lamp's evening is in the owner's file only.
+- **B17 When a lamp may go on.** Only while `sensor.cave_holiday` is `holiday` or `warmup`, `binary_sensor.cave_home_occupied` is `off` and the pause is `off`; any other value switches nothing on. The home mode is not read.
+- **B18 The dice.** The first automation has a `time_pattern` trigger every minute, the mode `single` and, as the automation's own and not in its actions, these conditions in this order:
+  1. one template for B17 with `states()`, so that a missing entity is no log line each minute;
+  2. the evening, as `evening_condition()` builds it for `dusk`;
+  3. the lamp is `on` or `off`;
+  4. the draw, here for an `off_at` of 22:30:
 
-**The trial.** `input_boolean.cave_lived_in_trial` lets the owner watch an evening without going away. While it is on, B17 asks neither the holiday nor the presence, and everything else is as in a holiday: the same dice, the same `off_at`. The arrival does not end it, since somebody is home. A lamp with `dusk` follows both rules during the trial. It switches itself off at the latest `off_at` of the file's lamps and, should that be missed, at 12:00; Home Assistant's start checks it too. It ends at once when the home becomes away (the triggers of B3), so that a forgotten trial is not a lamp in an empty home. The pause wins over it.
+     ```jinja
+     {% set left = 22 * 60 + 30 - (now().hour * 60 + now().minute) %}
+     {% if is_state('switch.example_lamp', 'on') %}{{ range(90 if left > 40 else left) | random == 0 }}
+     {% else %}{{ left > 40 and range(20) | random == 0 }}{% endif %}
+     ```
 
-**Which lamps** (the guide's words, and a line of the checklist): an LED lamp of a few watts that could be left on for an evening without anybody thinking of it. Not: anything that heats or moves (a fan heater, a fan, an iron), a halogen or heat lamp, a lamp near a curtain or bedding or one that could be knocked over, a lamp with a mains adapter (the plug's own rule), and no plug of a machine (B10 refuses it). The system cannot see what is plugged in: a plug whose power, shown on the lamp's page, is above about 25 W is the sign of a wrong choice. The energy is small: 10 W for five hours are 0.05 kWh an evening.
+  The action switches a lamp that is `on` off and one that is `off` on. So a lamp goes on some 20 minutes after its evening begins, takes a few breaks, and goes off for good at a random moment of the last 40 minutes. Nothing is remembered.
+- **B19 The ends.** The second automation switches off a lamp that is `on`, in the mode `parallel`. Its conditions, too, are the automation's own: an `or` with one branch per trigger id. Holiday and presence are read with `states()`; a missing, `unavailable` or `unknown` one never prevents a switch-off. The holiday is "over" only as `off` or `planned`.
 
-**Not part of it:** an evening away without a holiday, the mornings, shutters or a television, a rule for a lamp that is a dimmer (it goes on as it was last set), an alarm, and any claim that this keeps burglars away.
+  | Trigger | The lamp goes off if |
+  |---|---|
+  | `time` at `off_at` | the holiday is not over; or presence is not `on`; or the lamp's `last_changed` is older than the presence sensor's (on since before the arrival) |
+  | `time_pattern`, every minute | the time is from `off_at` to 06:00, the holiday is not over and presence is not `on` |
+  | the holiday from `holiday` or `warmup` to `off` or `planned`, `for` 5 seconds | presence is `off` |
+  | the pause from `off` to `on` | the holiday is not over and presence is not `on` |
+  | the start of Home Assistant | presence is `off` and it is not the lamp's evening, whatever the holiday says |
+
+  - The 5 seconds: an arrival in the warm-up also ends the holiday (H5), and the entities are written one after the other.
+  - At the start alone the check is in the actions, after a wait (at most 5 minutes) until lamp and presence are each `on` or `off`.
+  - **An arrival does nothing to a lamp.** One that is on stays on until `off_at`; one that is off stays off unless B9 switches it on, which it does not in the phase `holiday`.
+- **B20 Never on outside the evening,** whatever happens. A plug that comes back on by "restore last" (B2) is switched off by B3 as before.
+- **B21 The camera.** A camera may take the change of light for a movement. It is told all the same, and if a lamp with `lived_in` changed in the 60 seconds before the movement, the message
+  - ends with "A lamp was switched shortly before." ("Kurz davor wurde eine Lampe geschaltet.") and nothing else about it;
+  - has a tag and a `notification_id` of its own, `cave_camera_<camera id>_lamp`, so that it never replaces a real movement's;
+  - does not begin the quiet time (`quiet_for`).
+
+  This is worked out from the event's time and the lamps' `last_changed` in the first action, before `wait_for_arrival`. The generator gives the cameras' automations the lamps of the applied `lamps.yaml`. A movement during the wait is not told by itself, as today (C4).
+- **B22 What stays private.** The package sends no other message and logs nothing itself. The repository, a commit and a pull request hold invented examples only, and nothing about when the look is needed or was tried.
+
+**What the guide says**
+
+- **Which lamps:** an LED lamp of a few watts (more than 25 W at the plug is a wrong choice) that no camera sees. Nothing that heats or moves, no halogen lamp, none near a curtain or bedding or that could be knocked over, none with a mains adapter.
+- **Summer:** an evening of 40 minutes stays dark, one of 60 on about a third of the days. A late `off_at` helps.
+- While the server or the Wi-Fi is down, a lamp stays as it was.
+- In an empty home "Good night" and "Everything off" hold only until the next draw; the pause holds.
+- **Limits with somebody home:** a restart after the arrival can leave a lamp on past `off_at`; a reload of `cave_heating`, a phone that is not recognised or a holiday still in effect can switch one off at `off_at`; and while `cave_heating` does not work, one goes off every minute from then to 06:00.
+- The logbook shows every switch; its trace is gone after five minutes.
+
+**Not part of it:** an evening away without a holiday, the mornings, shutters, a dimmer's brightness.
 
 **Acceptance**
 
-- The generated automations run in a real Home Assistant with simulated time: a holiday over three evenings with a restart in the middle of one, with the dice replaced so that each draw is chosen by the test. The lamp goes on and off exactly where B18 says, and after a restart at 02:00 and at 12:00 it stays off.
-- **The dice themselves** over 2,000 simulated evenings, with sunset from midsummer to midwinter: never on before the start, never on in the last `spread` minutes, always off at `off_at`; the first switch and the last vary by more than 20 minutes between the 10th and the 90th percentile; two lamps with the same key do not switch together. With a midsummer sunset after `off_at` less `spread`, the lamp stays off. Two processes started with the same clock give different evenings.
-- Each end of B19 while the lamp is on; each of B17's entities `unavailable`; an arrival between a draw and its switch: the lamp stays off. An arrival in the warm-up with a lamp that has `dusk` as well: on, once, with no flicker, and one without `dusk` off, whichever of the two entities changes first. The holiday ended by hand with somebody at home: no lamp changes. The holiday's start with a lamp on: B3 switches it off, and the dice bring it on later.
-- The trial with somebody home, its own end, its end after a restart that missed it, and the pause during it.
-- A movement 10 seconds after a lamp's switch is told with the sentence, and a second one 2 minutes later is told as well; one without a switch is told as before; a home without cameras gives the same lamps' file.
-- A quiet minute writes no state, no event and no logbook line (counted through the recorder's listener); an evening writes at most 40 rows per lamp.
-- A file without the key gives, byte for byte, the automations and the dashboard of before. Each refusal of the validator, named by its field.
-- No text of the package, in either language, contains a word for absence, holiday or an empty home in a message, a log line or an automation's trace name that a notification shows; the two helpers' names on the dashboard may say "holiday", since the holiday's card is there too.
+- In a real Home Assistant, over three simulated evenings of a holiday with chosen draws, the lamp goes on and off exactly where B18 says; restarts in the evening, at 02:00 and at 12:00 never light it outside its evening.
+- **The dice:** the generated templates, rendered with a fixed seed over 300 evenings of five hours: never switched on in the last 40 minutes, never on at `off_at`; the first and the last switch each vary by more than 20 minutes from the 10th to the 90th percentile; two lamps with the same key share at most 5 % of the minutes in which one switches. An evening of 40 minutes stays dark.
+- Every row of B19's table, met and not met, with the lamp on. In particular:
+  - the holiday and presence `unavailable`, and missing: a lamp that is off stays off, one that is on goes off at `off_at`;
+  - an arrival in the warm-up, whichever of the two entities changes first: the lamp stays on and goes off at `off_at`; with `dusk` as well there is no flicker;
+  - an ordinary evening with somebody home and the lamp switched on by hand: it stays on past `off_at` and through the night;
+  - the holiday ended from afar with nobody home: off; with somebody home: no lamp changes;
+  - the server off from the evening until 10:00 with the lamp on, the holiday still on or over meanwhile: off after the start, also when the plug and the presence sensor come 2 minutes late;
+  - a plug that does not answer at `off_at` and is back at 03:00.
+- A real movement, and after its quiet time a lamp and a movement 10 seconds later: two messages side by side, the second with the sentence; a movement after it is told too. A lamp that switches only during the wait adds no sentence. A home without cameras gets the same lamps' file.
+- A quiet minute writes no state, event or logbook line (counted through the recorder's listener); an evening writes at most 40 state rows for the lamp's switch and its two automations together.
+- A file without the key gives, byte for byte, the automations and the dashboard of before. Each refusal of the validator names its field.
 - `make check`, the pipeline and the server rehearsal are green.
 
-**The owner's checklist:** one evening with "Try the holiday lamps": both lamps go on and off, at different moments, and are off at the time in the file; the camera in that room, whether a lamp makes it report; the power of the plug below 25 W; then the trial has switched itself off.
+**The owner's checklist** (results stay private): the power of each lamp with the key; a holiday set on the dashboard for one evening out (the heating follows it too), then the lamps' history and what the camera reported.
 
 **Paths:**
-- **Shared:** `tools/lamps.py`, the cameras' generator (`cameras.py` beside it, from work package 74; B21), `tools/render_dashboard.py` with the golden files, the package `cave_lamps.yaml` (from work package 76), `ops/cave_ops/lamps.py`, the example of `lamps.yaml`, their tests, `docs/concept.md`, `docs/lamps.md`, the camera's guide, the list of messages, `docs/dashboard-and-notifications.md` and this file.
-- **Shared with 78, 79 and 81:** `tools/render_dashboard.py` with the golden files (78 a tile on each room's page, 81 a card, 79 all of it), and `docs/concept.md`, `docs/dashboard-and-notifications.md` and this file. 78 and 81 can go on beside it, and whichever merges second makes its golden files anew. 79 starts its first step after this one has merged.
+- **Shared:** `tools/lamps.py`, `cameras.py` beside it, `tools/render_dashboard.py` with the golden files (also 79 and 81; whichever merges second makes them anew), the package `cave_lamps.yaml`, `ops/cave_ops/lamps.py`, the example of `lamps.yaml`, their tests, the documents above, `docs/dashboard-and-notifications.md` and this file.
 
 **Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium, with a read of every way in which a lamp can go on in an empty home or stay on.
 
-**Open question for the owner:** should a lamp go off at the moment somebody comes home, also in the dark? Recommended: yes, as asked for; a lamp that should greet whoever comes home gets `dusk` as well, and then stays on or goes on (B19).
+**Decided by the owner on 22 December 2026:** an arrival does nothing to a lamp; it stays on until its `off_at`. No question is open.
 
 ### WP79 — The dashboard in the household's language
 
