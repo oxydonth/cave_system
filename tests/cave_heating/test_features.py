@@ -435,3 +435,67 @@ async def test_a_feature_raising_in_its_part_of_the_home_stops_nothing_and_is_re
     assert controller.diagnostics()["failing"] == {f"the probe: {named}": "RuntimeError"}
     said = [r for r in caplog.records if f"the probe: {named} failed" in r.message]
     assert len(said) == 1
+
+
+# --- the hooks of one room -------------------------------------------------------------------
+
+BROKEN_ROOM: Final = "living_room"
+
+
+class RoomProbe(Probe):
+    """A probe of the hooks of a room: those in ``broken`` raise in ``BROKEN_ROOM`` alone."""
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host, broken)
+        self.rooms: list[tuple[str, str]] = []
+
+    def _room(self, hook: str, room: Any) -> None:
+        self.rooms.append((hook, room.config.id))
+        if hook in self.broken and room.config.id == BROKEN_ROOM:
+            raise RuntimeError("a feature nothing foresaw")
+
+    def room_preheat(self, room: Any, now: datetime, held_back: bool, schedule: Any) -> bool:
+        self._room("room_preheat", room)
+        return False
+
+    def room_decided(self, room: Any, now: datetime, decision: Any) -> None:
+        self._room("room_decided", room)
+
+
+ROOM_HOOKS: Final = {
+    "room_preheat": "the early heating",
+    "room_decided": "what it takes from the decision",
+}
+
+
+@pytest.fixture
+def room_probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    return adds(monkeypatch, RoomProbe)
+
+
+@pytest.mark.parametrize("broken", [*ROOM_HOOKS])
+async def test_a_feature_raising_in_a_rooms_hook_stops_neither_room_and_is_reported(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    room_probe: dict[str, Any],
+    broken: str,
+) -> None:
+    """Both rooms are decided and driven, the hook is still called for the other room, and the
+    state file is written."""
+    room_probe["broken"].add(broken)
+    await thermostats(home)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(every_feature())
+        assert entry.state is ConfigEntryState.LOADED
+        controller = home.runtime()
+        for room_id in ("living_room", "bedroom"):
+            assert controller.rooms[room_id].error is None
+            assert home.state(f"climate.cave_{room_id}").state == "heat"
+            assert (broken, room_id) in room_probe["probe"].rooms
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert set(hass_storage[STORAGE_KEY]["data"]["rooms"]) == {"living_room", "bedroom"}
+    name = f"the probe: {ROOM_HOOKS[broken]} of room {BROKEN_ROOM}"
+    assert controller.diagnostics()["failing"] == {name: "RuntimeError"}
+    assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1
