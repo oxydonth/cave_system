@@ -3264,7 +3264,7 @@ The recorder at the pinned version (2026.12.2), read in its source; the builder 
 
 **State:** planned on 22 December 2026 and revised the same day after its review; not started.
 
-**Waits for:** work package 74 (branch `wp/74-indoor-camera`). It can be built beside 78 and 81 and goes before 79.
+**Waits for:** work package 74 (branch `wp/74-indoor-camera`). It can be built beside 78 and 81. If step 1 of 79 is merged first, its texts go into the table there.
 
 **Goal.** While a holiday is in effect and nobody is home, chosen lamps go on and off in the evening at times that differ from day to day, and are off at a set time at the latest.
 
