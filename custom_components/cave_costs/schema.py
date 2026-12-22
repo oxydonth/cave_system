@@ -310,6 +310,31 @@ class Cooling:
 
 
 @dataclass(frozen=True, slots=True)
+class ElectricDevice:
+    """A device whose plug's energy counter is counted and priced (rule K12)."""
+
+    id: str
+    name: str
+    energy: str
+    """The plug's ``total_increasing`` counter, a sensor in kWh or Wh."""
+    max_power: Fraction
+    """The most the device draws, in W: the bound of rule K8's plausibility."""
+
+
+@dataclass(frozen=True, slots=True)
+class Electricity:
+    """The measured devices and their electricity price, which is separate from the cooling's."""
+
+    devices: tuple[ElectricDevice, ...]
+    prices: tuple[EnergyPrice, ...] = ()
+    price_entity: str | None = None
+
+    @property
+    def priced(self) -> bool:
+        return bool(self.prices) or self.price_entity is not None
+
+
+@dataclass(frozen=True, slots=True)
 class Reminder:
     """When the readings are asked for (rule K11): a day of each month, or never."""
 
@@ -341,6 +366,7 @@ class CostsConfig:
     max_units_per_day: Fraction = DEFAULT_MAX_UNITS_PER_DAY
     radio: Radio | None = None
     cooling: Cooling | None = None
+    electricity: Electricity | None = None
 
     def radiator(self, radiator_id: str) -> Radiator | None:
         for radiator in self.radiators:
@@ -1191,6 +1217,13 @@ _COOLING_ROOM_KEYS: Final = {"room", "energy", "rated_input", "outdoor_temperatu
 _ENERGY_PRICE_KEYS: Final = {"from", "to", "price_per_kwh"}
 _SENSOR_ID: Final = re.compile(r"^sensor\.[a-z0-9_]+$")
 _MAX_RATED_INPUT: Final = Fraction(20)
+_ELECTRICITY_KEYS: Final = {"devices", "prices", "price_entity"}
+_DEVICE_KEYS: Final = {"id", "name", "energy", "max_power"}
+# In watts: below the first a value in kW was meant, above the second no plug carries it.
+_MIN_DEVICE_POWER: Final = Fraction(10)
+_MAX_DEVICE_POWER: Final = Fraction(20000)
+OWN_PRICE_ENTITY: Final = "sensor.cave_costs_electricity_price"
+"""The price the devices' configuration publishes (concept section 15.9)."""
 _TOP_KEYS: Final = {
     "version",
     "reference_date",
@@ -1204,6 +1237,7 @@ _TOP_KEYS: Final = {
     "readings",
     "radio",
     "cooling",
+    "electricity",
 }
 _RADIO_KEYS: Final = {"driver"}
 
@@ -1450,8 +1484,10 @@ def _cooling_room(
         return CoolingRoom(room, energy, rated, outdoor)
 
 
-def _energy_price(err: _Collector, index: int, value: object) -> EnergyPrice | None:
-    path = f"cooling.prices[{index}]"
+def _energy_price(
+    err: _Collector, index: int, value: object, section: str = "cooling"
+) -> EnergyPrice | None:
+    path = f"{section}.prices[{index}]"
     with err.where(f"electricity price {index + 1} ({path})"):
         data = _mapping(err, "", value)
         if data is None:
@@ -1478,23 +1514,25 @@ def _energy_price(err: _Collector, index: int, value: object) -> EnergyPrice | N
         return EnergyPrice(start, end, price)
 
 
-def _check_energy_prices(err: _Collector, prices: list[tuple[int, EnergyPrice]]) -> None:
+def _check_energy_prices(
+    err: _Collector, prices: list[tuple[int, EnergyPrice]], section: str = "cooling"
+) -> None:
     ordered = sorted(prices, key=lambda item: item[1].start)
     for position, (index, price) in enumerate(ordered):
         if position == 0:
             continue
-        with err.where(f"electricity price {index + 1} (cooling.prices[{index}])"):
+        with err.where(f"electricity price {index + 1} ({section}.prices[{index}])"):
             previous_index, previous = ordered[position - 1]
             if previous.end is None or previous.end >= price.start:
                 err.add(
                     "from",
-                    f"its range overlaps cooling.prices[{previous_index}], which runs "
+                    f"its range overlaps {section}.prices[{previous_index}], which runs "
                     f"{'without end' if previous.end is None else f'to {previous.end}'}",
                 )
             elif previous.end + timedelta(days=1) < price.start:
                 err.add(
                     "from",
-                    f"leaves a gap after cooling.prices[{previous_index}], which ends on "
+                    f"leaves a gap after {section}.prices[{previous_index}], which ends on "
                     f"{previous.end}: no price would apply from "
                     f"{previous.end + timedelta(days=1)} to {price.start - timedelta(days=1)}",
                 )
@@ -1565,6 +1603,121 @@ def _cooling(err: _Collector, value: object, cooled: Mapping[str, str] | None) -
         price_entity,
         verified,
         margin,
+    )
+
+
+def _device(err: _Collector, index: int, value: object) -> ElectricDevice | None:
+    path = f"electricity.devices[{index}]"
+    with err.where(f"device {index + 1} ({path})"):
+        data = _mapping(err, "", value)
+        if data is None:
+            return None
+        _unknown_keys(err, "", data, _DEVICE_KEYS)
+        device_id = _id(err, "id", data.get("id")) if _required(err, data, "", "id") else None
+        name = _text(err, "name", data.get("name")) if _required(err, data, "", "name") else None
+        energy = (
+            _entity(
+                err,
+                "energy",
+                data.get("energy"),
+                _SENSOR_ID,
+                "the plug's energy counter, a sensor such as sensor.dryer_plug_energy",
+            )
+            if _required(err, data, "", "energy")
+            else None
+        )
+        power = (
+            _amount(
+                err,
+                "max_power",
+                data.get("max_power"),
+                what="the most the device draws in W, such as 2300",
+                positive=True,
+            )
+            if _required(err, data, "", "max_power")
+            else None
+        )
+        if power is not None and not _MIN_DEVICE_POWER <= power <= _MAX_DEVICE_POWER:
+            err.add(
+                "max_power",
+                f"must be in W, from {_MIN_DEVICE_POWER} to {_MAX_DEVICE_POWER}, but is "
+                f"{_describe(data['max_power'])} (a value in kW? 2.3 kW is 2300 W)",
+            )
+            power = None
+        if device_id is None or name is None or energy is None or power is None:
+            return None
+        return ElectricDevice(device_id, name, energy, power)
+
+
+def _electricity(
+    err: _Collector,
+    value: object,
+    taken: Mapping[str, str],
+    cooling: Cooling | None,
+) -> Electricity | None:
+    """``taken`` are the ids a device may not take, each with what has it."""
+    data = _mapping(err, "electricity", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "electricity.", data, _ELECTRICITY_KEYS)
+    raw_devices = data.get("devices")
+    if not isinstance(raw_devices, list) or not raw_devices:
+        err.add("electricity.devices", "must list at least one device with its energy counter")
+        raw_devices = []
+    counters = {
+        room.energy: "the cooling's" for room in (cooling.rooms if cooling is not None else ())
+    }
+    devices: list[ElectricDevice] = []
+    for index, raw in enumerate(raw_devices):
+        device = _device(err, index, raw)
+        if device is None:
+            continue
+        if any(other.id == device.id for other in devices):
+            err.add(f"electricity.devices[{index}].id", f'"{device.id}" is another device\'s id')
+            continue
+        if device.id in taken:
+            err.add(
+                f"electricity.devices[{index}].id",
+                f'"{device.id}" is {taken[device.id]}; a device needs an id of its own',
+            )
+            continue
+        if device.energy in counters:
+            err.add(
+                f"electricity.devices[{index}].energy",
+                f"{device.energy} is already {counters[device.energy]} energy counter",
+            )
+            continue
+        counters[device.energy] = "another device's"
+        devices.append(device)
+    prices: list[tuple[int, EnergyPrice]] = []
+    for index, raw in enumerate(_list(err, "electricity.prices", data.get("prices"))):
+        price = _energy_price(err, index, raw, "electricity")
+        if price is not None:
+            prices.append((index, price))
+    _check_energy_prices(err, prices, "electricity")
+    price_entity = None
+    if data.get("price_entity") is not None:
+        price_entity = _entity(
+            err,
+            "electricity.price_entity",
+            data["price_entity"],
+            _ENTITY_ID,
+            "a sensor, number or input_number entity holding the price per kWh in euros",
+        )
+        if price_entity == OWN_PRICE_ENTITY:
+            err.add(
+                "electricity.price_entity",
+                f"{OWN_PRICE_ENTITY} is the price these devices publish, not a price of yours",
+            )
+        if prices:
+            err.add(
+                "electricity.price_entity",
+                "and electricity.prices cannot both be given: the price comes from one of them",
+            )
+    return Electricity(
+        tuple(devices),
+        tuple(price for _, price in sorted(prices, key=lambda item: item[1].start)),
+        price_entity,
     )
 
 
@@ -1701,6 +1854,15 @@ def parse(
 
     radio = _radio(err, data["radio"], radiators) if data.get("radio") is not None else None
     cooling = _cooling(err, data["cooling"], cooled) if data.get("cooling") is not None else None
+    electricity = None
+    if data.get("electricity") is not None:
+        taken = {HOME: "reserved for the whole flat", BASE: "reserved for the base share"}
+        cooled_ids = {room.room for room in cooling.rooms} if cooling is not None else set()
+        for room_id in (*heating, *rooms, *cooled_ids, *(cooled or {})):
+            taken.setdefault(room_id, "the id of a room")
+        for radiator_id in radiator_ids:
+            taken.setdefault(radiator_id, "the id of a radiator")
+        electricity = _electricity(err, data["electricity"], taken, cooling)
 
     if err.errors:
         raise ConfigError(err.errors)
@@ -1724,4 +1886,5 @@ def parse(
         max_units_per_day=max_per_day,
         radio=radio,
         cooling=cooling,
+        electricity=electricity,
     )

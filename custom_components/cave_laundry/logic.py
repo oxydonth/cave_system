@@ -30,6 +30,10 @@ every ``refresh`` seconds holds it (concept section 17.2).
   unknown for longer than ``refresh`` and at least ``MIN_LOSS``, ends as ``stopped``: the
   notification says why. Only a change from a known reading to an unknown one is such a loss: a
   reading that is unknown when the rules start (Home Assistant starting) is not.
+* **K13 to K15, the price.** Where a price entity is named, a run is priced when it ends, at
+  the price of that moment (``PriceNow``); without one, or without its energy, it has no euros
+  and ``not_priced`` says why, and the message is the one without a price. Without a price entity
+  nothing of this happens.
 * **L7 Restarts.** ``stored()`` and ``StoredMachine.from_dict`` keep the phase, the run's start,
   its energy at the start and what the run has seen; L3's waiting begins again after a restart.
 * **L8 The plug's limit.** A power above ``max_power`` for two refreshes raises the problem, with
@@ -42,6 +46,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Any, Final
 
@@ -126,6 +131,8 @@ class StoredMachine:
     finished: float | None = None  # when the run ended: when L3's waiting began
     ended: float | None = None  # when that was decided and told
     energy: float | None = None  # kWh used by the run that ended
+    euros: float | None = None  # what that cost, priced at its end (K14)
+    not_priced: str | None = None  # why it has no euros, where a price is named
     reason: Reason | None = None
     reminders: int = 0
 
@@ -152,6 +159,10 @@ class StoredMachine:
                 if not isinstance(value, bool):
                     raise ValueError(f"{name} is not true or false")
                 setattr(result, name, value)
+            elif name == "not_priced":
+                if value is not None and not isinstance(value, str):
+                    raise ValueError("not_priced is not a text")
+                result.not_priced = value
             elif name == "reminders":
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError("reminders is not a count")
@@ -190,6 +201,17 @@ def energy_text(kwh: float | None) -> str:
     return say("energy_unknown") if kwh is None else say("energy", kwh=Num(kwh, ".1f"))
 
 
+type PriceNow = Callable[[], tuple[float | None, str | None]]
+"""The electricity price of this moment in EUR/kWh, or ``None`` and why there is none."""
+
+
+def cost(kwh: float, price: float) -> float:
+    """What ``kwh`` cost at ``price``, in euros, rounded once to cents, half up (K5)."""
+    euros = Decimal(repr(round(kwh, 6))) * Decimal(repr(round(price, 6)))
+    rounded = float(euros.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return rounded or 0.0  # never "-0.00"
+
+
 def emptied_action(machine_id: str, ended: float) -> str:
     """The phone app's action of the button "Emptied" for the run that ended at ``ended``."""
     return f"{EMPTIED_ACTION}:{machine_id}|{int(ended)}"
@@ -222,6 +244,7 @@ class MachineLogic:
         refresh: float,
         stored: StoredMachine | None = None,
         format_time: Callable[[float], str] = lambda moment: f"{moment:.0f}",
+        price: PriceNow | None = None,
     ) -> None:
         """Start from what was stored; L3's waiting begins anew (L7)."""
         self.config = config
@@ -230,6 +253,7 @@ class MachineLogic:
         self.run = stored if stored is not None else StoredMachine()
         self.live = _Live()
         self._format_time = format_time
+        self._price = price
         run = self.run
         if run.phase is Phase.RUNNING:
             self.live.since = run.started
@@ -505,12 +529,28 @@ class MachineLogic:
             used = run.energy_last - run.energy_start
             energy = used if used >= 0 else None
         run.energy = energy
+        self._price_run(run)
         if run.switched_off:
             run.reason = Reason.SWITCHED_OFF
         elif run.lost_from is not None:
             run.reason = Reason.UNREACHABLE
         run.phase = Phase.STOPPED if run.reason is not None else Phase.DONE
         return [self._done_notification(reminder=False), Save()]
+
+    def _price_run(self, run: StoredMachine) -> None:
+        """K13, K14: a run is priced once, at its end, at the price of that moment; without a
+        price or without its energy it has no euros, never zero, and says why. A home that names
+        no price entity has neither (K15)."""
+        if self._price is None:
+            return
+        if run.energy is None:
+            run.not_priced = "the energy of this run is not known"
+            return
+        price, why = self._price()
+        if price is None:
+            run.not_priced = why
+        else:
+            run.euros = cost(run.energy, price)
 
     def _idle(self, now: float) -> list[Action]:
         self.run.phase = Phase.IDLE
@@ -535,12 +575,13 @@ class MachineLogic:
         name = self.config.name
         ran = duration_text(finished - started)
         energy = energy_text(run.energy)
+        paid = None if run.euros is None else say("cost", euros=Num(run.euros, ".2f"))
         if run.phase is Phase.DONE:
-            message = say("done", name=name, ran=ran, energy=energy)
+            message = say("done", name=name, ran=ran, energy=energy, cost=paid)
             if reminder:
                 message = say("reminder", done=message)
         elif run.reason is Reason.SWITCHED_OFF:
-            message = say("stopped_switched_off", name=name, ran=ran, energy=energy)
+            message = say("stopped_switched_off", name=name, ran=ran, energy=energy, cost=paid)
         else:
             message = say(
                 "stopped_unreachable",
@@ -549,6 +590,7 @@ class MachineLogic:
                 end=self._format_time(run.lost_to or 0.0),
                 ran=ran,
                 energy=energy,
+                cost=paid,
             )
         ended = run.ended or 0.0
         return Notify(self.key, message, ((emptied_action(self.config.id, ended), say("emptied")),))

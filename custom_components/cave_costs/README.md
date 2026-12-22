@@ -28,7 +28,7 @@ the applied copy `cave/.applied/costs.yaml` in Home Assistant's configuration di
   "Healthy"): while it is open, `cave` counts the stack as not healthy.
 
 A stored file it cannot read (`.storage/cave_costs.readings`, `.storage/cave_costs.weights`,
-`.storage/cave_costs.cooling`), or a part of one (the readings, the reminders), starts from its
+`.storage/cave_costs.cooling`, `.storage/cave_costs.electricity`), or a part of one (the readings, the reminders), starts from its
 first-start value: no readings, nothing remembered, nothing counted. It is logged and reported once
 by the repair notice `stored_state_unreadable`, which names it and leaves the stack healthy. The
 file, with its typed-in readings, is kept unchanged beside it as `<file>.unreadable-<UTC time>` (at most
@@ -190,6 +190,38 @@ column "Deutschland", files of 2 November 2026): January to December 0.9, 1.5, 4
 16.4, 18.3, 18.0, 13.8, 9.4, 4.8, 1.8 °C. Degree-days are a month's days times 20 °C minus its
 mean when the mean is below 15 °C, as in VDI 3807 but from monthly means (rule K5); DWD's own
 degree-days of a station replace that for the months entered.
+
+## electricity: the measured devices (rules K12 to K16, concept section 15.9)
+
+```yaml
+electricity:                     # optional: what each device with a metering plug used and cost
+  devices:
+    - id: dryer                  # fixes the entity IDs; different from every room's, radiator's
+                                 # and other device's id, and not home or base
+      name: Trockner
+      energy: sensor.trockner_energy   # the plug's total_increasing counter, kWh or Wh
+      max_power: 3000            # W, the most the device draws: the bound of rule K8
+  prices:                        # as cooling.prices; or price_entity, or neither (kWh only)
+    - {from: 2026-01-01, price_per_kwh: 0.30}
+  # price_entity: sensor.electricity_price   # EUR/kWh
+```
+
+`electricity` has its own `prices` or `price_entity`: `cooling`'s are not shared. A counter is
+named once, the cooling's included. `max_power` is from 10 to 20000 W; the margin of rule K8 is
+its default 1.5 and not a key here.
+
+The hours are counted, held, priced and summed by the cooling's code (`cooling.py`,
+`metering.py`; rule K12), with the same dips, resets, gaps and price changes. A plug's counter
+measures, so every figure is *read* from the start; there is no `verified`. An hour without a price
+gives kWh only, never zero euros (K13). The view's sum is that of the measured devices, not of the
+flat (K16). What is kept is in `.storage/cave_costs.electricity`, a file of its own: the cooling's
+file and version stay as they were, so a release before this one still reads the cooling's history
+(it refuses a `costs.yaml` with `electricity`, so remove that block before going back).
+
+`sensor.cave_costs_electricity_price` is the price of this moment: today's range, or the price
+entity's value. It is unavailable without one, and while the price entity is missing, unavailable,
+not a number or in another unit; the hourly figures keep the last price then. The laundry may name
+it as its `price_entity` (`cave/laundry.yaml`).
 
 ## How the figures are made
 
@@ -546,6 +578,13 @@ Every entity belongs to the device "Heating costs". `<radiator>` and `<room>` ar
 | `sensor.cave_costs_home_cooling_<cooling period>`, `sensor.cave_costs_<room>_cooling_<cooling period>` (`<cooling period>`: `today`, `yesterday`, `this_month`, `last_month`, `this_year`, `last_year`; only with `cooling`, per room of `cooling.rooms` that `cooling.yaml` cools) | The cooling's electricity in kWh (device class `energy`), counted up to the last full hour (rule K8) | `period`, `kind` (unverified or read), `euros` and `euros_kind` where a price covers every hour, `not_priced` (why there are no euros), `held_kwh` and `held` (the held hours, local, the last ten), `hours`, `note`, `rooms` (home) or `room` |
 | `sensor.cave_costs_calculator` | The last answer's change in percent of the units read (kWh for the cooling) | the answer as the service returns it |
 | `select.cave_costs_calculator_room`, `select.cave_costs_calculator_change`, `number.cave_costs_calculator_amount`, `date.cave_costs_calculator_from`, `date.cave_costs_calculator_to`, `button.cave_costs_calculate` | The calculator's inputs and its button | |
+
+With `electricity` (rules K12 to K16):
+
+| Entity | Shows |
+|---|---|
+| `sensor.cave_costs_home_electricity_<period>`, `sensor.cave_costs_<id>_electricity_<period>` | All measured devices together, and each one; `<period>` is `today`, `yesterday`, `this_month`, `last_month`, `this_year` or `last_year`. kWh, up to the last full hour; attributes `period`, `kind` (`read`), `euros` and `euros_kind` where a price covers every hour with energy, `not_priced`, `held_kwh`, `held`, `hours`, `note`, and `devices` (all) or `device`. |
+| `sensor.cave_costs_electricity_price` | The price of this moment in EUR/kWh, unavailable without one. |
 
 ## Services
 

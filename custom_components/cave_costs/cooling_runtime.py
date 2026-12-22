@@ -40,13 +40,13 @@ changed at every pass.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, timedelta, tzinfo
+from collections.abc import Mapping
+from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.core import CoreState, Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_utc_time_change,
@@ -57,7 +57,6 @@ from homeassistant.util import dt as dt_util
 from . import cooling
 from .const import COOLING_APPLIED_PARTS, DOMAIN
 from .cooling import (
-    Change,
     CoolingHours,
     CoolingQuestion,
     CoolingState,
@@ -65,8 +64,9 @@ from .cooling import (
     RoomFigures,
     Shown,
 )
-from .counters import hour_key, hour_start
-from .schema import ConfigError, CoolingRoom, CostsConfig, cooling_rooms, read_file
+from .counters import hour_start
+from .metering import SYNC_MINUTE, Metering, number
+from .schema import ConfigError, CostsConfig, cooling_rooms, read_file
 from .stored import async_load, read_part
 from .texts import say
 
@@ -77,13 +77,6 @@ _LOGGER = logging.getLogger(__name__)
 
 COOLING_STORAGE_KEY: Final = f"{DOMAIN}.cooling"
 COOLING_STORAGE_VERSION: Final = 2
-SAVE_DELAY_SECONDS: Final = 10
-LOOKBACK: Final = timedelta(days=400)
-"""How far back the statistics are read at every pass; older hours come from the storage."""
-SYNC_MINUTE: Final = 5
-ENERGY_UNITS: Final = frozenset({"Wh", "kWh", "MWh"})
-PRICE_UNITS: Final = frozenset({"EUR/kWh", "€/kWh"})
-COUNTING_STATE_CLASSES: Final = frozenset({"total_increasing", "total"})
 
 
 def cooled_climate(room: str) -> str:
@@ -156,46 +149,17 @@ def _energy_of(config: CostsConfig | None) -> dict[str, str]:
     return {room.room: room.energy for room in config.cooling.rooms}
 
 
-def _number(value: Any) -> float | None:
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if number == number else None
-
-
-class CoolingCosts:
+class CoolingCosts(Metering):
     """The cooling's part of the cost integration."""
 
     def __init__(self, hass: HomeAssistant, owner: CostsRuntime, stored: dict[str, Any]) -> None:
-        self.hass = hass
-        self.owner = owner
-        self.store: Store[dict[str, Any]] = _CoolingStore(hass, _energy_of(owner.config))
-        self.changes: dict[str, dict[str, dict[int, Change]]] = {
-            room: {
-                energy: {int(hour): Change.from_json(value) for hour, value in hours.items()}
-                for energy, hours in counters.items()
-            }
-            for room, counters in (stored.get("changes") or {}).items()
-        }
-        self.counters: dict[str, list[tuple[str, int | None]]] = {
-            room: [(str(energy), None if since is None else int(since)) for energy, since in named]
-            for room, named in (stored.get("counters") or {}).items()
-        }
-        self.price_log: list[tuple[float, Fraction | None]] = [
-            (float(since), None if price is None else Fraction(price))
-            for since, price in stored.get("price_log") or []
-        ]
+        super().__init__(hass, owner, stored)
+        self.store = _CoolingStore(hass, _energy_of(owner.config))
         self.hours = CoolingHours.from_json(stored.get("hours"))
         self.cooled_rooms: dict[str, str] | None = None
         self.figures: dict[str, RoomFigures] = {}
         self.shown: dict[tuple[str, str], Shown] = {}
-        self.problems: list[str] = []
-        self.entity_problems: dict[str, str] = {}
-        self._counter_reasons: dict[str, str | None] = {}
         self._written: dict[str, list[tuple[int, Fraction]]] = {}
-        self._unsubscribe: list[Callable[[], None]] = []
-        self._stopped = False
 
     @classmethod
     async def async_load(cls, hass: HomeAssistant, owner: CostsRuntime) -> CoolingCosts:
@@ -219,17 +183,9 @@ class CoolingCosts:
     # --- basics ---------------------------------------------------------------------------------
 
     @property
-    def config(self) -> CostsConfig | None:
-        return self.owner.config
-
-    def stopped(self) -> bool:
-        """Whether a reload has stopped this part (a method, so that it is asked anew after each
-        await)."""
-        return self._stopped
-
-    @property
-    def tz(self) -> tzinfo:
-        return dt_util.get_default_time_zone()
+    def price_entity(self) -> str | None:
+        config = self.config
+        return config.cooling.price_entity if config and config.cooling else None
 
     def rooms(self) -> list[str]:
         """The configured cooled rooms that are rooms of the applied cooling.yaml."""
@@ -243,35 +199,7 @@ class CoolingCosts:
         return dict(self.cooled_rooms or {})
 
     def _to_json(self) -> dict[str, Any]:
-        return {
-            "changes": {
-                room: {
-                    energy: {str(hour): change.to_json() for hour, change in sorted(hours.items())}
-                    for energy, hours in counters.items()
-                }
-                for room, counters in self.changes.items()
-            },
-            "counters": {
-                room: [[energy, since] for energy, since in named]
-                for room, named in self.counters.items()
-            },
-            "price_log": [
-                [since, None if price is None else str(price)] for since, price in self.price_log
-            ],
-            "hours": self.hours.to_json(),
-        }
-
-    @callback
-    def _save(self) -> None:
-        """Save a little later, what is kept then: a burst of changes is serialised once. A part
-        that was stopped (a reload) saves nothing more, so that it never overwrites what the part
-        that replaced it keeps."""
-        if self._stopped:
-            return
-        self.store.async_delay_save(self._to_json, SAVE_DELAY_SECONDS)
-
-    async def async_save_now(self) -> None:
-        await self.store.async_save(self._to_json())
+        return {**super()._to_json(), "hours": self.hours.to_json()}
 
     # --- start and stop -------------------------------------------------------------------------
 
@@ -283,7 +211,7 @@ class CoolingCosts:
             return
         now = dt_util.utcnow()
         rooms = self.rooms()
-        self._name_counters(config.cooling.rooms, now)
+        self._name_counters(((r.room, r.energy) for r in config.cooling.rooms), now)
         self.hours.start(rooms, now, self.owner.outdoor_at)
         for room in rooms:
             self.hours.observe(room, self._cooling_state(room), now, self.owner.outdoor_at)
@@ -320,16 +248,6 @@ class CoolingCosts:
             await self.async_save_now()
         self._stopped = True
 
-    def _name_counters(self, rooms: Iterable[CoolingRoom], now: datetime) -> None:
-        """Note each room's counter, and from the current hour on a counter that replaced the
-        one before (the metering plug after the checklist)."""
-        for room in rooms:
-            named = self.counters.setdefault(room.room, [])
-            if not named:
-                named.append((room.energy, None))
-            elif named[-1][0] != room.energy:
-                named.append((room.energy, hour_key(now)))
-
     async def _on_hour(self, _now: datetime) -> None:
         await self.async_sync()
 
@@ -344,13 +262,13 @@ class CoolingCosts:
             cools, target = before.cooling, before.target
         else:
             cools = climate.attributes.get("cooling") is True
-            target = _number(climate.attributes.get("temperature"))
+            target = number(climate.attributes.get("temperature"))
         outdoor = None
         config = self.config
         settings = config.cooling.room(room) if config and config.cooling else None
         if settings is not None and settings.outdoor:
             found = self.hass.states.get(settings.outdoor)
-            outdoor = _number(found.state) if found is not None else None
+            outdoor = number(found.state) if found is not None else None
         return CoolingState(cools, target, outdoor)
 
     @callback
@@ -365,74 +283,7 @@ class CoolingCosts:
                 self.hours.observe(room, self._cooling_state(room), now, self.owner.outdoor_at)
         self._save()
 
-    @callback
-    def _on_counter_change(self, event: Event[Any]) -> None:
-        """A counter that appears, or changes its state class or unit, turns the problem on or
-        off at once; its energy is counted from the statistics at the next full hour."""
-        energy = event.data.get("entity_id")
-        if not isinstance(energy, str) or energy not in self._counter_reasons:
-            return
-        if self._check_entity(energy) != self._counter_reasons[energy]:
-            self.compute()
-            self.owner.refresh()
-
-    # --- the price entity -----------------------------------------------------------------------
-
-    def _price_now(self) -> tuple[bool, Fraction | None]:
-        """Whether the entity shows something to log, and the price it shows: ``(False, None)``
-        while it has no value (the last price holds), ``(True, None)`` for a value that is not a
-        price in EUR/kWh (pricing stops)."""
-        config = self.config
-        entity = config.cooling.price_entity if config and config.cooling else None
-        found = self.hass.states.get(entity) if entity else None
-        self.entity_problems.pop("price", None)
-        if found is None:
-            if self.hass.state is CoreState.running:
-                self.entity_problems["price"] = say("price_missing", entity=entity)
-            return False, None
-        value = _number(found.state)
-        if value is None:
-            return False, None
-        unit = found.attributes.get("unit_of_measurement")
-        if unit is not None and unit not in PRICE_UNITS:
-            self.entity_problems["price"] = say("price_unit", entity=entity, unit=unit)
-            return True, None
-        return True, Fraction(str(round(value, 6)))
-
-    @callback
-    def _log_price(self) -> None:
-        """Record the price from now on, when it differs from the last one recorded."""
-        shown, price = self._price_now()
-        if not shown or (self.price_log and self.price_log[-1][1] == price):
-            return
-        now = dt_util.utcnow().timestamp()
-        if self.price_log:
-            now = max(now, self.price_log[-1][0])
-        self.price_log.append((now, price))
-        self._save()
-
-    @callback
-    def _on_price_change(self, _event: Event[Any]) -> None:
-        self._log_price()
-        self.compute()
-        self.owner.refresh()
-
     # --- the counter's statistics ---------------------------------------------------------------
-
-    def _check_entity(self, energy: str) -> str | None:
-        """Why the counter cannot be counted, as its state shows; ``None`` when it can."""
-        found = self.hass.states.get(energy)
-        if found is None:
-            return say("counter_missing", entity=energy)
-        state_class = found.attributes.get("state_class")
-        unit = found.attributes.get("unit_of_measurement")
-        if found.state not in ("unknown", "unavailable") and state_class not in (
-            COUNTING_STATE_CLASSES
-        ):
-            return say("counter_class", entity=energy)
-        if unit is not None and unit not in ENERGY_UNITS:
-            return say("counter_unit", entity=energy, unit=unit)
-        return None
 
     async def async_sync(self) -> None:
         """Read the counters' statistics, keep their changes, compute and show the figures."""
@@ -441,52 +292,17 @@ class CoolingCosts:
             return
         if config.cooling.price_entity:
             self._log_price()
-        if "recorder" in self.hass.config.components:
-            from homeassistant.components.recorder import get_instance
-            from homeassistant.components.recorder.statistics import statistics_during_period
-
-            instance = get_instance(self.hass)
-            await instance.async_db_ready
-            since = dt_util.utcnow() - LOOKBACK
-            for room in config.cooling.rooms:
-                if room.room not in self.rooms():
-                    continue
-                for energy in self._counters_to_read(room.room, hour_key(since)):
-                    rows: dict[str, list[Any]] = await instance.async_add_executor_job(
-                        statistics_during_period,
-                        self.hass,
-                        since,
-                        None,
-                        {energy},
-                        "hour",
-                        {"energy": "kWh"},
-                        {"sum"},
-                    )
-                    found = [
-                        (hour_key(datetime.fromtimestamp(row["start"], dt_util.UTC)), row["sum"])
-                        for row in rows.get(energy, [])
-                        if row.get("sum") is not None
-                    ]
-                    stored = self.changes.setdefault(room.room, {}).setdefault(energy, {})
-                    stored.update(cooling.changes_from_rows(found))
-            if self.stopped():  # reloaded while it read the statistics
-                return
+        rooms = self.rooms()
+        await self._async_read_statistics(
+            [room.room for room in config.cooling.rooms if room.room in rooms]
+        )
+        if self.stopped():  # reloaded while it read the statistics
+            return
         self.hours.advance(dt_util.utcnow(), self.owner.outdoor_at)
         self.compute()
         self._save()
         await self.async_write_statistics()
         self.owner.refresh()
-
-    def _counters_to_read(self, room: str, since: int) -> list[str]:
-        """The room's counters whose hours still count within the statistics read."""
-        named = self.counters.get(room, [])
-        return list(
-            dict.fromkeys(
-                energy
-                for index, (energy, _) in enumerate(named)
-                if index + 1 == len(named) or (named[index + 1][1] or 0) > since
-            )
-        )
 
     @callback
     def compute(self) -> None:

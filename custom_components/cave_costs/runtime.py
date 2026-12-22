@@ -65,6 +65,7 @@ from .const import (
 from .cooling import CoolingQuestion
 from .cooling_runtime import CoolingCosts
 from .counters import Counters, Observed, hour_key, hour_start
+from .electricity_runtime import DeviceCosts
 from .entity import plan
 from .estimate import IntervalCache
 from .language import SETTING, Date, Joined, Said, current, restored, to_data, written
@@ -228,6 +229,8 @@ async def async_create_runtime(hass: HomeAssistant, entry: CostsConfigEntry) -> 
     )
     runtime.cooling = await CoolingCosts.async_load(hass, runtime)
     runtime.cooling.compute()
+    runtime.devices = await DeviceCosts.async_load(hass, runtime)
+    runtime.devices.compute()
     runtime.remove_stale_entities()
     runtime.refresh()
     return runtime
@@ -296,6 +299,7 @@ class CostsRuntime:
         self._radio_subscribing = False
         self._radio_shown: list[str] = []
         self.cooling: CoolingCosts | None = None
+        self.devices: DeviceCosts | None = None
 
     # --- basics ---------------------------------------------------------------------------------
 
@@ -357,6 +361,9 @@ class CostsRuntime:
                 problems.extend(self._radio_shown)
             if self.cooling is not None:
                 problems += self.cooling.problems
+            if self.devices is not None:
+                # One price entity may serve both, whose problem is then told once.
+                problems += [p for p in self.devices.problems if p not in problems]
             self.report = report.build(
                 self.config,
                 self.ledger,
@@ -408,6 +415,8 @@ class CostsRuntime:
         self._start_counters()
         if self.cooling is not None:
             self.cooling.start()
+        if self.devices is not None:
+            self.devices.start()
         self._unsubscribe.append(
             async_track_time_interval(self.hass, self._async_tick, REMINDER_CHECK_INTERVAL)
         )
@@ -451,6 +460,8 @@ class CostsRuntime:
             await self.async_rebuild_statistics()
             if self.cooling is not None:
                 await self.cooling.async_sync()
+            if self.devices is not None:
+                await self.devices.async_sync()
             await self._async_tick()
             if self.radio is not None:
                 await self._async_subscribe_radio()
@@ -577,6 +588,8 @@ class CostsRuntime:
         await self._save()
         if self.cooling is not None:
             await self.cooling.async_stop()
+        if self.devices is not None:
+            await self.devices.async_stop()
         if self.config is not None and self.weights_store is not None:
             self.counters.advance(dt_util.utcnow(), self._outdoor_at)
             await self.weights_store.async_save(self.counters.to_json())

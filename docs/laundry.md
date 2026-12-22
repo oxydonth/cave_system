@@ -138,6 +138,17 @@ that one too if it should still be told. Apply it with `./cave apply`.
 The messages are in the language of the helper **Notify: message language** (English or Deutsch), see
 [Heating dashboard and notifications](dashboard-and-notifications.md).
 
+### What a run cost
+
+To have the message and the card name the euros, add the line
+`price_entity: sensor.cave_costs_electricity_price` to the file, outside the machines. That is the price of the costs' measured devices ([costs.md](costs.md#12-what-the-machines-cost));
+or name any `sensor`, `number` or `input_number` of your own with the unit EUR/kWh. A run that
+ended then reads "Trockner is done: 1 h 12 min, 0.8 kWh, 0.29 €." The price is the one of the
+moment the run is told: with a tariff that changes during the run that is an approximation, and
+the costs view's hourly figures are the exact ones. Without a usable price, or when the energy of
+the run is not known, the message says no euros, and the machine's sensor says why in
+`not_priced`. A home without costs can use an entity of its own, or leave the line out.
+
 ## 4. Set the thresholds from the first real cycle
 
 The defaults (concept section 17.4) come from simulated cycles. After the first cycle of each

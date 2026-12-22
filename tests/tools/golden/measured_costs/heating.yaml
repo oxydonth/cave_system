@@ -1,0 +1,38 @@
+# The whole cave/heating.yaml of a home with three FRITZ!Smart Thermo 302 and nothing else: no
+# Zigbee, no room sensor, no window contact. Use your rooms' names and your thermostats' and
+# phone's entity IDs, then run ./cave apply.
+version: 1
+
+# Someone is home while this phone is in the FRITZ!Box's Wi-Fi (FRITZ!Box Tools' tracker; see
+# docs/phone-and-remote.md). Without presence the home is always occupied.
+presence:
+  - device_tracker.phone
+away_delay: "00:30:00"
+away_temperature: 16.0
+
+defaults:
+  comfort_temperature: 21.0
+  eco_temperature: 17.5
+  boost_temperature: 25.0
+  boost_duration: "00:30:00"
+  override_max: "06:00:00"
+
+# One FRITZ!Smart Thermo 302 per room, named in the FRITZ!Box "<Room> Heizung". Each room shows
+# its thermostat's own reading and has no window pause: the thermostat's own window detection,
+# which stays on, closes its valve when a window is opened.
+rooms:
+  - id: living_room
+    name: Wohnzimmer
+    trvs:
+      - entity: climate.wohnzimmer_heizung
+    schedule: schedule.living_room_heating
+  - id: bedroom
+    name: Schlafzimmer
+    trvs:
+      - entity: climate.schlafzimmer_heizung
+    schedule: schedule.bedroom_heating
+  - id: bathroom
+    name: Bad
+    trvs:
+      - entity: climate.bad_heizung
+    schedule: schedule.bathroom_heating

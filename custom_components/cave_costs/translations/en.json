@@ -228,6 +228,45 @@
       },
       "room_cooling_last_year": {
         "name": "{room} cooling energy last year"
+      },
+      "home_electricity_today": {
+        "name": "Measured devices electricity today"
+      },
+      "device_electricity_today": {
+        "name": "{device} electricity today"
+      },
+      "home_electricity_yesterday": {
+        "name": "Measured devices electricity yesterday"
+      },
+      "device_electricity_yesterday": {
+        "name": "{device} electricity yesterday"
+      },
+      "home_electricity_this_month": {
+        "name": "Measured devices electricity this month"
+      },
+      "device_electricity_this_month": {
+        "name": "{device} electricity this month"
+      },
+      "home_electricity_last_month": {
+        "name": "Measured devices electricity last month"
+      },
+      "device_electricity_last_month": {
+        "name": "{device} electricity last month"
+      },
+      "home_electricity_this_year": {
+        "name": "Measured devices electricity this year"
+      },
+      "device_electricity_this_year": {
+        "name": "{device} electricity this year"
+      },
+      "home_electricity_last_year": {
+        "name": "Measured devices electricity last year"
+      },
+      "device_electricity_last_year": {
+        "name": "{device} electricity last year"
+      },
+      "electricity_price": {
+        "name": "Electricity price"
       }
     }
   },

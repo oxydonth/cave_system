@@ -553,3 +553,36 @@ counter is the unit's own; the Midea integration decodes it in one of several fo
 the unit's model, and only the checklist's comparison shows that yours is read right
 ([concept 15.5](concept.md#155-what-the-system-can-know-about-cooling)).
 
+## 12. What the machines cost
+
+A plug that meters a device (the laundry's, a lamp's) has an energy counter. Name it in
+`cave/costs.yaml`, then `./cave apply`; the costs view then has a part **Electricity** with a line
+per device, the dearest first, and their sum, for today, yesterday, this month, last month, this
+year and last year:
+
+```yaml
+electricity:
+  devices:
+    - id: dryer
+      name: Trockner
+      energy: sensor.trockner_energy   # the plug's energy sensor in Home Assistant
+      max_power: 3000                  # W, the most the device can draw
+  prices:
+    - {from: 2026-01-01, price_per_kwh: 0.30}   # your contract's price per kWh
+```
+
+The price is by date ranges, or `price_entity: sensor.electricity_price` (EUR/kWh), and belongs to
+this part alone: the cooling keeps its own. Without one the view shows kilowatt-hours only; an hour
+outside every range has no euros, never zero. The contract's basic charge is not counted, and
+neither is the cooling, which has its own part, so the sum is that of the **measured devices**, not
+the flat's electricity. Figures count full hours, from Home Assistant's hourly statistics of each
+counter, so a new device appears from its first full hour. An hour in which a counter rose by more
+than the device can draw (`max_power` times the hours since it last had a value, times 1.5) is
+held and listed, as in section 11.
+
+**What a run cost.** The laundry's message can name it: see [laundry.md](laundry.md). The last run
+is on the laundry's card; earlier runs are in Home Assistant's history of the machine's sensor.
+
+**Check it once.** Put your contract's working price in, run the dryer once and compare the
+figure with the counter on the plug's own page.
+

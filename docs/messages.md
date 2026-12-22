@@ -238,10 +238,11 @@ then this page. The messages of the `cave` command are not here yet.
 | {hours} h {minutes} min | {hours} Std. {minutes} Min. |
 | {kwh} kWh | {kwh} kWh |
 | energy not known | Verbrauch unbekannt |
-| {name} is done: {ran}, {energy}. | {name} ist fertig: {ran}, {energy}. |
+| , {euros} € | , {euros} € |
+| {name} is done: {ran}, {energy}{cost}. | {name} ist fertig: {ran}, {energy}{cost}. |
 | Reminder: {done} Press “Emptied” once it is emptied. | Erinnerung: {done} Tippe nach dem Ausräumen auf „Ausgeräumt“. |
-| {name} may have stopped before its program ended: its plug was switched off during the run. It ran {ran}, {energy}. | {name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war während des Laufs ausgeschaltet. Laufzeit {ran}, {energy}. |
-| {name} may have stopped before its program ended: its plug could not be reached from {start} to {end}, and a power cut cannot be told from a lost connection. It ran {ran}, {energy}. | {name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von {start} bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit {ran}, {energy}. |
+| {name} may have stopped before its program ended: its plug was switched off during the run. It ran {ran}, {energy}{cost}. | {name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war während des Laufs ausgeschaltet. Laufzeit {ran}, {energy}{cost}. |
+| {name} may have stopped before its program ended: its plug could not be reached from {start} to {end}, and a power cut cannot be told from a lost connection. It ran {ran}, {energy}{cost}. | {name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von {start} bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt sich nicht erkennen. Laufzeit {ran}, {energy}{cost}. |
 | The plug of {name} carries more than its limit of {limit} W{reading} for longer than two refreshes. Replace it by a plug that carries the machine; the system does not switch it off. | Über die Steckdose von {name} läuft seit mehr als zwei Messungen mehr als die erlaubten {limit} W{reading}. Ersetze sie durch eine, die für das Gerät ausreicht; das System schaltet sie nicht ab. |
 | ({watts} W) | ({watts} W) |
 
@@ -333,6 +334,8 @@ then this page. The messages of the `cave` command are not here yet.
 | The electricity price entity {entity} has the unit {unit}, not EUR/kWh; its value is not used, and the hours from now on have no price until it is | Die Strompreis-Entität {entity} hat die Einheit {unit}, nicht EUR/kWh; ihr Wert wird nicht genutzt, die Stunden ab jetzt haben keinen Preis |
 | Cooling costs: "{room}" is not a cooled room of the applied cooling.yaml, so its electricity is not counted | Kühlkosten: „{room}“ ist kein gekühlter Raum in der angewendeten cooling.yaml, der Strom wird nicht gezählt |
 | Cooling {name}: {reason} | Kühlung {name}: {reason} |
+| Electricity {name}: {reason} | Strom {name}: {reason} |
+| Electricity {name}: the energy counter rose by {kwh} kWh in the hour from {hour}, more than the device can draw in {gap} hour(s) (at most {bound} kWh); the hour is held and counts nothing. If the counter was misread, correct that hour's sum in Developer tools, Statistics (see docs/costs.md); it is then counted at the next full hour | Strom {name}: Der Energiezähler ist in der Stunde ab {hour} um {kwh} kWh gestiegen, mehr als das Gerät in {gap} Std. ziehen kann (höchstens {bound} kWh). Die Stunde ist zurückgehalten und zählt nichts. Falls falsch abgelesen wurde, korrigiere die Summe dieser Stunde unter Entwicklerwerkzeuge, Statistiken (siehe docs/costs.md). Sie zählt dann ab der nächsten vollen Stunde |
 | the energy counter {entity} does not exist | der Energiezähler {entity} existiert nicht |
 | the energy counter {entity} has no state class total_increasing, so Home Assistant keeps no long-term statistics of it | der Energiezähler {entity} hat nicht die Zustandsklasse total_increasing, Home Assistant führt keine Langzeitstatistik |
 | the energy counter {entity} is in {unit}, not in kWh or Wh | der Energiezähler {entity} zählt in {unit}, nicht in kWh oder Wh |

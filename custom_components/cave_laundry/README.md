@@ -74,6 +74,19 @@ The validator is `python -m custom_components.cave_laundry.validate cave/laundry
 Each message names the field, for example
 `Field "machines[0].max_power": must be above 100 W and at most 3680 W, but is 5000 W.`
 
+`price_entity` (optional, outside the machines) is a `sensor`, `number` or `input_number` with
+the unit `EUR/kWh`. It may be `sensor.cave_costs_electricity_price`, the price the costs publish
+for their measured devices; no other entity of the system, and this one only as `price_entity`.
+
+**What a run cost** (rules K13 to K15). A run that ended, done or stopped, is priced once, at the
+price of the moment it is told (`stop_after` after the program's end), from the energy of the run,
+rounded to cents half up. With a price that changes within the run it is an approximation; the
+costs' hourly figures are the exact ones. A later change of the price changes nothing. Without a
+usable price, or without the run's energy, there are no euros: the message is the one without a
+price and the sensor's `not_priced` says why. Without `price_entity` nothing of this happens. The
+price is read only at a run's end, so it does not matter which of the two integrations starts
+first.
+
 ## The rules
 
 `logic.py` holds rules L2 to L8 of concept section 17.3 without Home Assistant: every function
@@ -109,7 +122,7 @@ takes the time and the readings. All times count from the readings' changes, nev
 
 | Entity | What it shows |
 |---|---|
-| `sensor.cave_laundry_<id>` | `idle`, `running`, `done`, `stopped`; unknown while idle with an unknown power. Attributes `power`, `started`, `finished`, `duration` (minutes), `energy` (kWh), `since`, `reason` (`switched_off` or `unreachable`). |
+| `sensor.cave_laundry_<id>` | `idle`, `running`, `done`, `stopped`; unknown while idle with an unknown power. Attributes `power`, `started`, `finished`, `duration` (minutes), `energy` (kWh), `since`, `reason` (`switched_off` or `unreachable`); with `price_entity`, `euros` or `not_priced` of a run that ended. |
 | `button.cave_laundry_<id>_emptied` | "Emptied" |
 | `binary_sensor.cave_laundry_<id>_problem` | The plug carries more than `max_power` (L8); attribute `messages`. |
 
@@ -123,7 +136,7 @@ script does not exist:
 
 | When | Text |
 |---|---|
-| Done | `Waschmaschine is done: 1 h 42 min, 0.9 kWh.` (`energy not known` without one) |
+| Done | `Waschmaschine is done: 1 h 42 min, 0.9 kWh.` (`energy not known` without one); with a price `..., 0.9 kWh, 0.29 €.` (German `0,29 €`), as the stopped messages do |
 | A reminder | `Reminder: Waschmaschine is done: 1 h 42 min, 0.9 kWh. Press “Emptied” once it is emptied.` |
 | Switched off | `Waschmaschine may have stopped before its program ended: its plug was switched off during the run. It ran 31 min, 0.3 kWh.` |
 | Not reachable | `Waschmaschine may have stopped before its program ended: its plug could not be reached from 10:20 to 10:27, and a power cut cannot be told from a lost connection. It ran 40 min, energy not known.` |

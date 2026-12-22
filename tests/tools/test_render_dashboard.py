@@ -54,6 +54,7 @@ HOMES = [
     "demo_home",
     "costs",
     "cooling_costs",
+    "measured_costs",
     "weather",
     "insights",
     "preheat",
