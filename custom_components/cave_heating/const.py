@@ -62,3 +62,6 @@ INSIGHTS: Final = "insights"
 MOULD: Final = "mould"
 WINDOW_REMINDER: Final = "window_reminder"
 AIRING_REMINDER: Final = "airing_reminder"
+
+# Concept section 5.13: a room's sensor correction, in its state, the attributes and the file.
+SENSOR_CORRECTION: Final = "sensor_correction"
