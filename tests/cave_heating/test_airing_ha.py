@@ -830,3 +830,31 @@ async def test_the_diagnostics_leave_out_the_days(
         "waiting": "**REDACTED**",
         "last": "**REDACTED**",
     }
+
+
+async def test_the_saved_copy_is_what_was_written_not_a_second_look(
+    home: FakeHome,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_saved`` (what the delayed save compares with) is the data written before the message,
+    so a change made while the write ran is still saved afterwards."""
+    await started(home)
+    controller = home.runtime()
+    real = type(controller)._serialize
+    calls = {"n": 0}
+    written: list[Any] = []
+
+    def serialize(self: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        return {**real(self), "call": calls["n"]}
+
+    async def save(data: Any) -> None:
+        written.append(data)
+
+    monkeypatch.setattr(type(controller), "_serialize", serialize)
+    monkeypatch.setattr(type(controller), "_save_if_changed", lambda self: None)
+    monkeypatch.setattr(controller._store, "async_save", save)
+    await to(home, freezer, 8, 1)
+    assert len(written) == 1
+    assert controller._saved is written[0]

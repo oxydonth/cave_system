@@ -92,7 +92,7 @@ async def test_an_absent_name_leaves_the_helper_in_charge(
     assert phone_b == []
 
 
-@pytest.mark.parametrize("bad", ["", "   ", "unknown", 123, True, [], {"a": 1}])
+@pytest.mark.parametrize("bad", ["", "   ", "unknown", "None", 123, True, [], {"a": 1}])
 async def test_an_invalid_name_is_refused_with_a_log_line_and_never_the_default_phone(
     hass: HomeAssistant,
     shown: Shown,

@@ -21,7 +21,8 @@
 # or without the `notify.` prefix, under the same rule: any other kind of action is refused). The
 # copy then goes there instead of to the helper's action, with the same text, buttons and tag, and
 # the buttons still go along only to `notify.mobile_app_...`; the persistent notification is
-# created as always. Without the field, or with it empty, the helper decides, as before. The
+# created as always. Without the field the helper decides, as before; a field that is given and
+# is empty, or is not a text naming a notify action, is logged and ignored, never replaced by the helper's. The
 # airing reminder of cave_heating (concept section 5.14) calls the script once for each recipient
 # of its `recipients`.
 #
@@ -544,8 +545,8 @@ script:
       notify_service:
         description: >-
           Optional. The notify action that gets the copy instead of the one in
-          input_text.cave_notify_service, with or without the `notify.` prefix. Empty or absent:
-          the helper's. The buttons and the tag go along only to notify.mobile_app_...
+          input_text.cave_notify_service, with or without the `notify.` prefix. Absent: the
+          helper's. Given but empty or not a notify action: logged and ignored. The buttons and the tag go along only to notify.mobile_app_...
         example: notify.mobile_app_pixel_8
         required: false
         selector:
@@ -580,7 +581,7 @@ script:
               notify_service: >-
                 {% if notify_service is not defined or notify_service is none %}{% elif
                 notify_service is string and notify_service | trim | length > 0
-                %}{{ notify_service | trim }}{% else %}.invalid{% endif %}
+                %}{{ '.invalid' if notify_service | trim in ['None', 'none'] else notify_service | trim }}{% else %}.invalid{% endif %}
 
   cave_notify_clear:
     alias: "Cave: remove a notification"

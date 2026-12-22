@@ -2494,8 +2494,9 @@ class HeatingRuntime:
             # The judged day is written before anything is sent (A8): a stop between the two
             # loses this morning's message and never sends a second one.
             try:
-                await self._store.async_save(self._serialize())
-                self._saved = self._serialize()
+                data = self._serialize()
+                await self._store.async_save(data)
+                self._saved = data
             except Exception:  # the message still goes; a stop now could repeat it
                 _LOGGER.exception("The state file could not be written before the airing message")
             for service in recipients or (None,):

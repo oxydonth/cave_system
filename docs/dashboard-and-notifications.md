@@ -642,8 +642,8 @@ A call may name its own notify action in the field `notify_service`, and the cop
 there instead of to **Notify service** (a value that is given and is not a notify action, such as
 an empty text or a number, is logged and ignored; the copy does not go to **Notify service** then): the same text, the buttons and the tag (the app's notify
 action shows them, any other notify action does not), and the persistent notification in the bell
-as always. Empty or left out, **Notify service** decides, which is how every notification went
-before the field existed. As for the helper, only a notify action is called: any other name is
+as always. Left out, **Notify service** decides, which is how every notification went before the
+field existed; given but empty it is refused like any other value that is not a notify action. As for the helper, only a notify action is called: any other name is
 written to the log as a warning and ignored, and **Notify service** is not used in its place.
 
 ```yaml
