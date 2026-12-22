@@ -542,6 +542,49 @@ def test_a_machine_shows_its_state_and_a_tap_only_opens_it(
     assert card.calls() == []
 
 
+def camera_config(**camera: str) -> dict[str, Any]:
+    """The wall's configuration with one made-up camera, as the generator writes it."""
+    return cards.wall_config() | {
+        "occupied": "binary_sensor.cave_home_occupied",
+        "camera_pause": "input_boolean.cave_camera_pause",
+        "cameras": [
+            {"name": MARKUP, "detection": "switch.hall_detection", "live": "camera.hall"} | camera
+        ],
+    }
+
+
+def test_the_camera_is_on_the_wall_only_while_nobody_is_home(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", camera_config())
+    selector = "[data-more='camera.hall']"
+    for occupied, shown in [("on", 0), ("unknown", 0), ("unavailable", 0), ("off", 1), ("on", 0)]:
+        card.js(
+            "o => { S('binary_sensor.cave_home_occupied', o); S('switch.hall_detection', 'on'); "
+            "push(); }",
+            occupied,
+        )
+        card.wait(100)
+        assert card.js("q => all(q).length", selector) == shown, occupied
+    card.js("S('binary_sensor.cave_home_occupied', 'off'); push();")
+    card.wait(100)
+    assert "watching" in card.text(selector)
+    assert MARKUP in card.text(selector)
+    assert card.js("all('img, video, iframe').length") == 0
+    card.js("q => sr(q).click()", selector)
+    assert card.js("events") == ["camera.hall"]
+    assert card.calls() == []
+    quiet(card)
+
+
+def test_a_live_picture_that_is_no_camera_is_refused(browser: Browser) -> None:
+    card = cards.open_card(browser, "wall", None)
+    refused = card.js(
+        """c => { try { document.createElement('cave-wall-card').setConfig(c); return false; }
+          catch (e) { return true; } }""",
+        camera_config(live="lock.front_door"),
+    )
+    assert refused
+
+
 # ----------------------------------------------------------------- the plan
 
 
