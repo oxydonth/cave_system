@@ -1361,6 +1361,8 @@ fine.
   The history shows what a turn draws: ______ W (below `start_power`).
 - [ ] **"Emptied"** on the phone and on the card each make the machine idle and remove the
   notification.
+- [ ] With `recipients` only: **"Emptied"** on one phone removes the message from the other phone
+  too: yes / no; with the other phone's app not used for a day: yes / no.
 - Result: power and energy shown yes / no; refresh ______ s; own switching off yes / no; washing
   machine told ______ min after its end; dryer ______ min; crease protection ignored yes / no.
 

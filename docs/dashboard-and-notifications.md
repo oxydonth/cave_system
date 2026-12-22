@@ -730,8 +730,9 @@ three, and only `action`, `title` and `uri` of each.
 ### Removing a notification from the phone
 
 `script.cave_notify_clear` removes a notification that `script.cave_notify` sent: the one in the
-bell by its `notification_id`, and, when **Notify service** names the Home Assistant app's notify
-action (`notify.mobile_app_...`), the copy on the phone by its `tag`. The app gets the message
+bell by its `notification_id`, and, when **Notify service** (or the field `notify_service`) names
+the Home Assistant app's notify action (`notify.mobile_app_...`), the copy on the phone by its
+`tag`. The app gets the message
 `clear_notification` with the tag, which shows nothing and removes the notification
 ([Clearing](https://companion.home-assistant.io/docs/notifications/notifications-basic/#clearing),
 read on 20 December 2026; on an iPhone the app needs version 2021.5 or later). Any other notify
@@ -742,11 +743,14 @@ never sees the tag either; its copy stays until you swipe it away.
 |---|---|
 | `notification_id` | Optional. The notification to remove from the bell |
 | `tag` | Optional. The tag it was sent with; the phone app removes its copy |
+| `notify_service` | Optional. A notify action, with or without the `notify.` prefix, whose phone loses the copy, instead of the one in **Notify service**; given but no notify action, it is logged and nothing is removed from any phone |
 
 The window reminder and the window guess of `cave_heating` use both scripts: each of their
 notifications carries its id as the tag, so a repeat replaces the last one on the phone, and the
-closing removes it from the phone as well as from the bell (below). The other notifications carry
-no tag, and their copy on the phone stays until you swipe it away.
+closing removes it from the phone as well as from the bell (below). The laundry with `recipients`
+tags its messages and removes them from each listed phone ([laundry.md](laundry.md#who-is-told)).
+The airing reminder's tag only lets the next one replace it. The other notifications carry no tag,
+and their copy on the phone stays until you swipe it away.
 
 ```yaml
 - action: script.cave_notify
@@ -803,7 +807,8 @@ is done: 1 h 42 min, 0.9 kWh."), with the button **Emptied**, and with `remind_a
 most three times; a machine that may have stopped before its program ended, because its plug was
 switched off or could not be reached; and a plug that carries more than its limit. The ids are
 `cave_laundry_<id>` and `cave_laundry_<id>_overload`; `custom_components/cave_laundry/README.md`
-has every text. Its problem sensors are told apart from a heating room's by their integration, as
+has every text. With `recipients`, a done or stopped message leaves those phones once the machine
+is emptied or runs again ([laundry.md](laundry.md#who-is-told)). Its problem sensors are told apart from a heating room's by their integration, as
 the cooling's are. A plug that stays unavailable is reported as **Device unavailable**, like every
 device that matters.
 
