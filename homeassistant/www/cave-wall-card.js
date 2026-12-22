@@ -94,15 +94,15 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .val span{display:block;color:var(--ink2);font-size:.9em}.val ha-icon{--mdc-icon-size:1em;color:var(--cool);vertical-align:-.15em}
 .room.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel),0 0 1.6em rgba(213,107,255,.45)}
 .mid{display:grid;grid-template-rows:1fr auto;gap:.8em;min-height:0}
-.dial{position:relative;min-height:0;display:grid;place-items:center}
-.disc{position:relative;width:30em;height:30em;border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.17),rgba(255,255,255,.04) 65%);border:1px solid rgba(255,255,255,.14);box-shadow:0 0 4em rgba(140,80,255,.35),inset 0 0 3em rgba(0,0,0,.35)}
+.dial{position:relative;min-height:0;display:grid;place-items:center;container-type:size}
+.disc{position:relative;font-size:min(1em,100cqh / 30);width:30em;height:30em;border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.17),rgba(255,255,255,.04) 65%);border:1px solid rgba(255,255,255,.14);box-shadow:0 0 4em rgba(140,80,255,.35),inset 0 0 3em rgba(0,0,0,.35)}
 .disc>svg{position:absolute;inset:0;width:100%;height:100%}
 .knob{position:absolute;width:5.2em;height:5.2em;transform:translate(-50%,-50%);border-radius:50%;touch-action:none;cursor:grab}   /* only the knob drags: a swipe over the ring scrolls */
 .in{position:absolute;inset:0 0 13%;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
 .in button{pointer-events:auto}.in button.t{min-height:44px;text-align:center}.in .t{font-size:1.2em;font-weight:600}.in .s{color:var(--ink2);margin:.15em 0 0}
 .in .big{font-size:4.8em;font-weight:300;line-height:1.05;font-variant-numeric:tabular-nums}.in .big sup{font-size:.35em;vertical-align:1.1em;font-weight:400}
-.pm{display:flex;gap:1.1em;margin:.8em 0 0}.pm button{width:3.4em;height:3.4em;border-radius:50%;border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;background:rgba(255,255,255,.06)}
-.in.g{inset:0}.pre{position:absolute;left:0;right:0;top:82%;display:flex;gap:.45em;justify-content:center}.res{position:absolute;left:0;right:0;top:91.5%;text-align:center}.res button{height:2.2em;padding:0 1em;color:var(--ink2);text-decoration:underline}.pre button{height:2.9em;padding:0 .85em;border-radius:1.45em;display:flex;align-items:center;gap:.35em;border:1px solid var(--line);background:rgba(0,0,0,.25);font-size:.92em}
+.pm{display:flex;gap:1.1em;margin:.8em 0 0}.pm button{width:3.4em;height:3.4em;min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;background:rgba(255,255,255,.06)}
+.in.g{inset:0}.pre{position:absolute;left:0;right:0;bottom:44px;display:flex;gap:.45em;justify-content:center}.res{position:absolute;left:0;right:0;bottom:0;height:44px;text-align:center}.res button{height:2.2em;padding:0 1em;color:var(--ink2);text-decoration:underline}.pre button{height:2.9em;padding:0 .85em;border-radius:1.45em;display:flex;align-items:center;gap:.35em;border:1px solid var(--line);background:rgba(0,0,0,.25);font-size:.92em}
 .pre button.on{background:#a8481c;border-color:var(--warm)}.pre ha-icon{--mdc-icon-size:1.25em}
 .graph{width:19.5em}.graph h4{margin:.55em 0 .1em;font-weight:500;font-size:.95em;display:flex;justify-content:space-between}.graph h4 span{color:var(--ink2)}
 .graph svg{display:block;width:100%;height:4.3em}.graph .ax{display:flex;justify-content:space-between;color:var(--ink2);font-size:.8em}
@@ -119,7 +119,7 @@ button:active{filter:brightness(1.25)}
 .ask p{margin:0 0 1.2em}.ask nav{display:flex;justify-content:flex-end;gap:.7em}.ask button{height:3em;padding:0 1.5em;border-radius:1.5em;background:rgba(255,255,255,.1)}.ask .yes{background:#8a3fd1}
 @media (max-aspect-ratio:1/1),(max-height:500px){.chip{min-height:44px}.pre button{min-height:44px}.pm button{min-width:48px;min-height:48px}
   .w,.w.full{position:relative;inset:auto;height:auto;font-size:min(14px,3vw);overflow:visible;z-index:0}
-  .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.main{row-gap:1.1em}.col,.col.rt,.mid,.night{grid-column:auto;grid-row:auto}.mid,.night{order:-1}.night{width:100%;max-width:30em}.night:not(:empty){margin-top:0}.col{width:100%;grid-auto-rows:6.6em}.room{width:100%}}
+  .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.main{row-gap:1.1em}.col,.col.rt,.mid,.night{grid-column:auto;grid-row:auto}.mid,.night{order:-1}.night{width:100%;max-width:30em}.night:not(:empty){margin-top:0}.col{width:100%;grid-auto-rows:6.6em}.dial{container-type:normal}.disc{font-size:1em}.pre{top:82%;bottom:auto}.res{top:91.5%;bottom:auto;height:auto}.room{width:100%}}
 `;
 
 class CaveWallCard extends HTMLElement {

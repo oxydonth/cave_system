@@ -13,7 +13,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.sensor import DATA_COMPONENT
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import entity_registry as er
 
 from tests.cave_heating.fakes import FakeHome, config, room
 
@@ -231,3 +233,106 @@ async def test_without_guess_true_there_is_no_guess(
     await started(home, guessing(window_reminder={}))
 
     assert home.hass.states.get(SENSOR) is None
+
+
+# --- One source decides (W1, W13) ----------------------------------------------------------------
+
+
+async def test_a_closed_contact_outweighs_the_detection_and_a_silent_one_falls_through(
+    home: FakeHome,
+) -> None:
+    home.set(CONTACT, "off", device_class="window")
+    home.set(DETECTION, "on")
+    cfg = heating(bathroom(window_detection=DETECTION), window_reminder={"detection": True})
+    await started(home, cfg)
+    assert shown(home) == ("0", [], ["Bad"])
+
+    home.set(CONTACT, "unavailable")
+    await home.settle()
+    assert shown(home) == ("1", [("Bad", "detection")], ["Bad"])
+
+
+async def test_an_open_contact_outweighs_a_detection_that_says_closed(home: FakeHome) -> None:
+    home.set(CONTACT, "on", device_class="window")
+    home.set(DETECTION, "off")
+    cfg = heating(bathroom(window_detection=DETECTION), window_reminder={"detection": True})
+    await started(home, cfg)
+
+    assert shown(home) == ("1", [("Bad", "contact")], ["Bad"])
+
+
+async def test_the_guess_decides_before_the_detection_in_both_directions(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    cfg = heating(
+        room(
+            "bathroom",
+            TRV,
+            name="Bad",
+            temperature_sensor="sensor.bad_temperature",
+            humidity_sensor="sensor.bad_humidity",
+            window_detection=DETECTION,
+        ),
+        window_reminder={"guess": True, "detection": True},
+    )
+    home.set(DETECTION, "on")
+    air(home, "bad", 50.0)
+    await started(home, cfg)
+    for _ in range(3):
+        air(home, "bad", 50.0)
+        await home.advance(freezer, 10 * MIN)
+    assert shown(home) == ("0", [], ["Bad"])  # the guess says closed, the detection open
+
+    # Without the humidity the guess has no value: the detection decides.
+    home.set("sensor.bad_humidity", "unavailable")
+    await home.advance(freezer, MIN)
+    assert shown(home) == ("1", [("Bad", "detection")], ["Bad"])
+
+    home.set(DETECTION, "off")
+    for _ in range(3):
+        air(home, "bad", 50.0)
+        await home.advance(freezer, 10 * MIN)
+    air(home, "bad", 44.0)
+    await home.advance(freezer, 5 * MIN)
+    assert shown(home) == ("1", [("Bad", "guess")], ["Bad"])  # open, the detection closed
+
+
+async def test_a_guess_with_one_reading_unknown_is_not_watched(
+    home: FakeHome, freezer: FrozenDateTimeFactory
+) -> None:
+    """Within the ten minutes before a gap breaks the history (W17): begun, and not to judge."""
+    air(home, "bad", 50.0)
+    air(home, "dining", 50.0)
+    await started(home, guessing(window_reminder={"guess": True}))
+    await steady(home, freezer, 30, 50.0, 50.0)
+
+    home.set("sensor.bad_humidity", "unavailable")
+    await home.advance(freezer, MIN)
+
+    assert shown(home)[2] == ["Dining Room"]
+
+
+# --- The entity ----------------------------------------------------------------------------------
+
+
+async def test_a_reload_that_takes_the_last_source_away_removes_the_entity(
+    home: FakeHome,
+) -> None:
+    home.set(CONTACT, "off")
+    await started(home, heating(bathroom()))
+    registry = er.async_get(home.hass)
+    assert registry.async_get(SENSOR) is not None
+
+    await home.reload(heating(room("bathroom", TRV, name="Bad")))
+
+    assert registry.async_get(SENSOR) is None
+    assert home.hass.states.get(SENSOR) is None
+
+
+async def test_the_lists_are_not_recorded(home: FakeHome) -> None:
+    home.set(CONTACT, "off")
+    await started(home, heating(bathroom()))
+
+    entity = home.hass.data[DATA_COMPONENT].get_entity(SENSOR)
+
+    assert {"rooms", "watched"} <= entity._Entity__combined_unrecorded_attributes

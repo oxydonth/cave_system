@@ -9,8 +9,9 @@ that shares the air.
   tell: its contacts (wherever they are configured, also with ``window_reminder: false``), the
   guess (only with ``guess: true``, W13) and its ``window_detection`` (only with
   ``detection: true``, not for a room with ``window_reminder: false``).
-* :func:`report` reads them now: the rooms with an open window, each with its source, named in
-  the order of W13 (contact, guess, detection), and the rooms whose sources have a value.
+* :func:`report` reads them now. One source decides for a room, the first in the order of W13
+  (contact, guess, detection) that has a value: the rooms where it says open, each with that
+  source, and the rooms where one has a value.
 """
 
 from __future__ import annotations
@@ -79,27 +80,35 @@ def report(
     guess: WindowGuess | None,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """The rooms with an open window (``id``, ``name``, ``source``) and the watched ones (``id``,
-    ``name``): those with a source that has a value now, an open one among them."""
+    ``name``): those with a source that has a value now."""
     opened: list[dict[str, str]] = []
     watched: list[dict[str, str]] = []
     for room in rooms:
-        contacts = [state(entity) for entity in room.contacts]
-        detected = [state(entity) for entity in room.detection]
-        guessing = guess if room.guess else None
-        source = None
-        if Contact.OPEN in contacts:
-            source = CONTACT
-        elif guessing is not None and guessing.opened(room.id):
-            source = GUESS
-        elif Contact.OPEN in detected:
-            source = DETECTION
-        if source is not None:
+        decided = _decided(room, state, guess)
+        if decided is None:
+            continue
+        source, is_open = decided
+        watched.append({"id": room.id, "name": room.name})
+        if is_open:
             opened.append({"id": room.id, "name": room.name, "source": source})
-        known = {Contact.OPEN, Contact.CLOSED}
-        if (
-            source is not None
-            or known.intersection(contacts + detected)
-            or (guessing is not None and guessing.judges(room.id))
-        ):
-            watched.append({"id": room.id, "name": room.name})
     return opened, watched
+
+
+def _decided(
+    room: WindowSource, state: Callable[[str], Contact], guess: WindowGuess | None
+) -> tuple[str, bool] | None:
+    """The room's source that decides now and whether it says open (W1, W13): the first of its
+    contacts, its guess and its detection that has a value; ``None`` while none has one. The
+    sources are not combined: a closed contact outweighs a detection that says open."""
+    known = {Contact.OPEN, Contact.CLOSED}
+    contacts = [state(entity) for entity in room.contacts]
+    if known.intersection(contacts):
+        return CONTACT, Contact.OPEN in contacts
+    if room.guess and guess is not None:
+        is_open = guess.opened(room.id)
+        if is_open or guess.judges(room.id):
+            return GUESS, is_open
+    detected = [state(entity) for entity in room.detection]
+    if known.intersection(detected):
+        return DETECTION, Contact.OPEN in detected
+    return None

@@ -2550,6 +2550,7 @@ class HeatingRuntime:
 
         return report(window_sources(self.config), contact, self.window_guess)
 
+    @callback
     def set_window_reminder(self, on: bool) -> None:
         """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
         if self.window_reminder is None:
