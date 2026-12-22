@@ -118,7 +118,7 @@ after switching it on that each carrier's parcels appear with their day.
 
 Wordings without an example, and so unchecked: DHL not delivered, some UPS statuses. DHL's delay,
 "wird gleich zugestellt" and the way into a branch are known from its former sender address only.
-A parcel left with a neighbour counts as delivered.
+A Hermes parcel left with a neighbour counts as delivered.
 
 ## When something is wrong
 
