@@ -2451,9 +2451,10 @@ These are defined so that they can be started without another round of planning.
 - A breakage table in the pull request: a reader made to skip the table, and the test that fails.
 
 **Paths:**
-- **Own:** `ops/cave_ops/integrations.py`, `tests/ops/maintenance/test_integrations.py`, `tests/ops/test_integrations_demo.py` and the made-up row they share, `tests/ops/made_up_row.py`.
+- **Own:** `ops/cave_ops/integrations.py`, `tests/ops/maintenance/test_integrations.py`.
 - **Shared:**
   - `ops/cave_ops/health.py`, `dashboard.py` and `commands/update.py`, `restore.py`, `apply.py`, `demo.py`, `status.py`, `_releases.py` and `_update_button.py`;
+  - `tests/ops/conftest.py` (the made-up row, as a fixture) and `tests/ops/test_demo.py` (the demo's tests of it);
   - `ops/README.md`;
   - this file.
 

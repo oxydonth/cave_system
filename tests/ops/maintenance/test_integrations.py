@@ -20,21 +20,9 @@ from cave_ops.commands import _releases as releases
 from cave_ops.commands.demo import _apply_row, prepare_state
 from cave_ops.paths import Paths
 
-from ..made_up_row import BAD, PUMP, Pump
 from .test_backup import archives
 
 NEW = "v2026.11.15.1"
-
-
-@pytest.fixture
-def pump(server: Any, monkeypatch: pytest.MonkeyPatch, fake_ha: Any) -> Pump:
-    """The table with one more row, and a home that can reload its integration."""
-    fake = Pump()
-    monkeypatch.setattr(integrations, "ROWS", (*integrations.ROWS, fake.row()))
-    fake_ha.services.update(
-        {"cave_pump": ["reload"], "cave_heating": ["reload"], "automation": ["reload"]}
-    )
-    return fake
 
 
 def edited(server: Any) -> Path:
@@ -48,7 +36,7 @@ def applied(server: Any) -> Path:
 # ------------------------------------------------------------------------------------- health
 def test_the_health_check_asks_for_a_made_up_row_and_its_repair_issues(pump, server, ctx, fake_ha):
     assert health.check_health(ctx).healthy  # no applied copy: not asked
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     assert health.check_health(ctx).problems == (
         "Home Assistant has not set up cave_pump: it has no config entry of it",
     )
@@ -65,7 +53,7 @@ def test_the_health_check_asks_for_a_made_up_row_and_its_repair_issues(pump, ser
 def test_the_update_checks_a_made_up_row_with_the_new_release_and_names_its_file(
     pump, server, run_cave, fake_ha, notifications
 ):
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     fake_ha.components.append("cave_pump")
     server.release(NEW)
     pump.accepts = False
@@ -78,7 +66,7 @@ def test_the_update_checks_a_made_up_row_with_the_new_release_and_names_its_file
     assert "down" not in server.stack.names()
     message = notifications()[0]
     assert f"Not updating to {NEW}: it does not accept the applied pump.yaml" in message
-    assert BAD in message
+    assert pump.BAD in message
     assert "Adapt cave/pump.yaml as the messages say" in message
 
 
@@ -93,7 +81,7 @@ def test_the_update_skips_a_made_up_row_without_its_applied_copy(pump, server, r
 def test_restore_checks_a_made_up_row_and_says_which_file_to_fix(
     pump, server, run_cave, fake_ha, ctx, tmp_path
 ):
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     fake_ha.components.append("cave_pump")
     ctx.env["CAVE_BACKUP_DIR"] = str(tmp_path / "backups")
     assert run_cave("backup").code == 0
@@ -103,7 +91,7 @@ def test_restore_checks_a_made_up_row_and_says_which_file_to_fix(
     result = run_cave("restore", str(archive))
 
     assert "The applied pump.yaml from the archive is not accepted by this release:" in result.err
-    assert f"  {BAD}" in result.err
+    assert f"  {pump.BAD}" in result.err
     assert "REJECTS the applied pump.yaml" in result.out + result.err
     assert "cave/pump.yaml" in result.out + result.err
 
@@ -113,18 +101,18 @@ def test_apply_validates_stores_reloads_and_reports_a_made_up_row(
     pump, server, run_cave, fake_ha, write_token
 ):
     write_token()
-    edited(server).write_text(PUMP)
+    edited(server).write_text(pump.TEXT)
 
     result = run_cave("apply")
 
     assert result.code == 0, result.err
     assert f"{edited(server)} is valid." in result.out
     assert "  pump validate fine" in result.out
-    assert applied(server).read_text() == PUMP
+    assert applied(server).read_text() == pump.TEXT
     assert ("cave_pump", "reload", {}) in fake_ha.service_calls
     assert re.search(r"^Applied pump:\s+updated$", result.out, re.MULTILINE)
     # The files it needs are passed by key, whether or not the home has them.
-    assert pump.asked[0] == ("validate", (str(edited(server)), PUMP, "garage"))
+    assert pump.asked[0] == ("validate", (str(edited(server)), pump.TEXT, "garage"))
     assert "--pump" in " ".join(" ".join(call.args) for call in server.runner.fake.calls)
 
 
@@ -132,7 +120,7 @@ def test_apply_refuses_an_invalid_made_up_row_and_changes_nothing(
     pump, server, run_cave, fake_ha, write_token
 ):
     write_token()
-    edited(server).write_text(PUMP)
+    edited(server).write_text(pump.TEXT)
     pump.accepts = False
     before = server.data / "homeassistant" / "cave" / ".applied" / "heating.yaml"
     old = before.read_bytes()
@@ -141,7 +129,7 @@ def test_apply_refuses_an_invalid_made_up_row_and_changes_nothing(
 
     assert result.code == 1
     assert f"{edited(server)} is not valid:" in result.err
-    assert f"  {BAD}" in result.err
+    assert f"  {pump.BAD}" in result.err
     assert "Nothing was changed: the applied copies, the dashboard and Home Assistant" in result.err
     assert not applied(server).exists()
     assert before.read_bytes() == old
@@ -152,7 +140,7 @@ def test_apply_takes_out_a_made_up_row_that_was_removed(
     pump, server, run_cave, fake_ha, write_token
 ):
     write_token()
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
 
     result = run_cave("apply")
 
@@ -165,9 +153,9 @@ def test_apply_takes_out_a_made_up_row_that_was_removed(
 # ------------------------------------------------------------------------------------ status
 def test_status_has_a_line_for_a_made_up_row(pump, server, run_cave):
     assert "pump.yaml" not in run_cave("status").out  # neither file: no line
-    edited(server).write_text(PUMP)
+    edited(server).write_text(pump.TEXT)
     assert re.search(r"pump\.yaml:\s+never applied", run_cave("status").out)
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     assert re.search(r"pump\.yaml:\s+applied, no changes since", run_cave("status").out)
     edited(server).unlink()
     assert "the pump stays in effect until `./cave apply` takes them out" in run_cave("status").out
@@ -177,7 +165,7 @@ def test_status_has_a_line_for_a_made_up_row(pump, server, run_cave):
 def test_the_dashboard_gets_the_option_of_a_made_up_row_where_its_copy_exists(pump, server):
     paths = Paths(root=server.root, data=server.data)
     assert "--pump" not in dashboard.generator_arguments(paths)
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     arguments = dashboard.generator_arguments(paths)
     at = arguments.index("--pump")
     assert arguments[at + 1] == "/config/cave/.applied/pump.yaml"
@@ -191,29 +179,29 @@ def test_demo_copies_validates_and_stores_the_demo_file_of_a_made_up_row(
     root = ctx.paths.root
     (root / "sim" / "demo").mkdir(parents=True)
     (root / "sim" / "demo" / "heating.yaml").write_text("version: 1\nrooms: []\n")
-    (root / "sim" / "demo" / "pump.yaml").write_text(PUMP)
+    (root / "sim" / "demo" / "pump.yaml").write_text(pump.TEXT)
     row = integrations.ROWS[-1]
     assert row.key == "pump"
     for login in logins.DEMO_LOGINS:
         ctx.env[login.variable] = "a-password-for-tests"
 
     prepare_state(ctx)
-    assert edited(server).read_text() == PUMP
+    assert edited(server).read_text() == pump.TEXT
 
     assert _apply_row(ctx, row) is True
-    assert applied(server).read_text() == PUMP
-    assert pump.asked == [("validate", ("sim/demo/pump.yaml", PUMP, "garage"))]
+    assert applied(server).read_text() == pump.TEXT
+    assert pump.asked == [("validate", ("sim/demo/pump.yaml", pump.TEXT, "garage"))]
     assert "Validating sim/demo/pump.yaml and storing it as the demo's applied copy ..." in (
         ctx.out.getvalue()
     )
 
     pump.accepts = False
     assert _apply_row(ctx, row) is False
-    assert BAD in ctx.err.getvalue()
+    assert pump.BAD in ctx.err.getvalue()
 
 
 def test_demo_without_the_file_of_a_made_up_row_has_no_copy_of_it(pump, server, ctx):
-    applied(server).write_text(PUMP)
+    applied(server).write_text(pump.TEXT)
     row = integrations.ROWS[-1]
 
     assert _apply_row(ctx, row) is True
