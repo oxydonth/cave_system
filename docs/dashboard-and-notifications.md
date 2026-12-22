@@ -721,12 +721,14 @@ curl -sS -X POST \
 The helper **Notify: message language** (Settings, Devices and services, Helpers;
 `input_select.cave_message_language`) is `English` or `Deutsch`. It is read whenever a message is
 made, so a change needs no restart, sends nothing and ends nothing. It covers the titles, texts and
-buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs and
-this package, and the `messages` of the problem sensors. A notification that is shown again after a
+buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs,
+this package and the `cave` command (the results of an update, a backup and a restore, and the copy
+outside the home), and the `messages` of the problem sensors. A notification that is shown again after a
 restart keeps the words it was sent with; the exception is the garage door's standing problem and its
-alert for a door left open, which are shown in the language set now. Entity names, the dashboard, the log and repair issues stay
-as they are, and the results of an update, a backup and a restore (sent by the `cave` command) are
-still English. Every message in both languages: [messages.md](messages.md).
+alert for a door left open, which are shown in the language set now. Entity names, the dashboard, the
+log, repair issues and the alerts to `CAVE_ALERT_URL` stay as they are; the `cave` command sends
+English when Home Assistant does not tell it the setting. Every message in both languages:
+[messages.md](messages.md).
 
 ### Sending a copy to the phone
 

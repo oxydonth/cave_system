@@ -74,25 +74,24 @@ BAD_DATABASE = "a database in the backup fails SQLite's integrity check"
 REJECTED = "this release's validators do not accept the home's files in the backup"
 NOT_CHECKED = "a validator could not run"
 NOT_UNPACKED = "the backup could not be unpacked (a full disk?)"
-REASONS = frozenset(
-    {
-        CHANGED,
-        FOREIGN,
-        MISSING,
-        NO_DOWNLOAD,
-        NO_SPACE,
-        NO_AGE,
-        UNDECRYPTABLE,
-        NOT_A_BACKUP,
-        STALE,
-        NO_HA_DATABASE,
-        BAD_DATABASE,
-        REJECTED,
-        NOT_CHECKED,
-        NOT_UNPACKED,
-    }
-)
-"""The only reasons a record is believed to hold: they go into alerts, which are fixed words."""
+REASONS = {
+    CHANGED: "changed",
+    FOREIGN: "foreign",
+    MISSING: "missing",
+    NO_DOWNLOAD: "no_download",
+    NO_SPACE: "no_space",
+    NO_AGE: "no_age",
+    UNDECRYPTABLE: "undecryptable",
+    NOT_A_BACKUP: "not_a_backup",
+    STALE: "stale",
+    NO_HA_DATABASE: "no_ha_database",
+    BAD_DATABASE: "bad_database",
+    REJECTED: "rejected",
+    NOT_CHECKED: "not_checked",
+    NOT_UNPACKED: "not_unpacked",
+}
+"""The only reasons a record is believed to hold: they go into alerts, which are fixed words. Each
+with the end of its key in the table of messages (``texts.py``, ``offsite.reason.``)."""
 
 _STAMP = r"\d{8}T\d{6}Z(?:-\d{1,4})?"
 _FINAL = re.compile(rf"({_STAMP})\.age")

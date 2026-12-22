@@ -69,8 +69,9 @@ from pathlib import Path
 
 from .. import dashboard, lamps, nofollow, records
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..notify import notify
+from ..texts import Text, join, msg
 from . import _server
 
 STAMP_FILE = "dashboard.json"
@@ -221,7 +222,7 @@ def _tail(output: str, lines: int = 5) -> str:
     return " / ".join(text)
 
 
-def refresh(ctx: Context, title: str, release: str | None = None) -> str | None:
+def refresh(ctx: Context, title: Text, release: str | None = None) -> str | None:
     """Regenerate the dashboard when it is owed, with the checked-out release's generator.
 
     Returns the sentence that the run's message gains when the dashboard could not be made, or
@@ -243,7 +244,7 @@ def refresh(ctx: Context, title: str, release: str | None = None) -> str | None:
         return None
 
 
-def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
+def _refresh(ctx: Context, title: Text, release: str | None) -> str | None:
     commit = owed(ctx)
     if commit is None:
         return None
@@ -253,11 +254,12 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
         ctx.say(f"Regenerating the heating dashboard with the generator of {label} ...")
         made = dashboard.regenerate(ctx, timeout=TIMEOUT)
     except Exception as error:  # whatever goes wrong here, the update's outcome stands
-        return _failed(ctx, title, commit, label, f"{type(error).__name__}: {error}")
+        reason = join([f"{type(error).__name__}: ", worded(error)])
+        return _failed(ctx, title, commit, label, reason)
     if not made.ok:
         result = made.result
-        detail = _tail(result.output) or "no message"
-        reason = f"the generator ended with exit status {result.returncode}: {detail}"
+        detail = _tail(result.output) or msg("no_message")
+        reason = msg("dashboard.generator", status=result.returncode, detail=detail)
         return _failed(ctx, title, commit, label, reason)
     said = (
         f"The heating dashboard was regenerated with {label}."
@@ -298,13 +300,8 @@ def _refresh(ctx: Context, title: str, release: str | None) -> str | None:
     return note
 
 
-def _failed(ctx: Context, title: str, commit: str, label: str, reason: str) -> str:
-    message = (
-        f"The heating dashboard was not regenerated with {label} ({reason}). Home Assistant shows "
-        f"the dashboard file as it was, which may lack what {label} changes in it; the heating is "
-        f"not affected. `{APPLY}` on the server regenerates it; otherwise the next run of "
-        "`cave update` tries again."
-    )
+def _failed(ctx: Context, title: Text, commit: str, label: str, reason: Text) -> str:
+    message = msg("dashboard.failed", label=label, reason=reason, apply=APPLY)
     ctx.warn(message)
     try:
         stamp = load(ctx)

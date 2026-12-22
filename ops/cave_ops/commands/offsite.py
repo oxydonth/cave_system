@@ -56,6 +56,7 @@ from ..context import Context
 from ..errors import CaveError
 from ..lock import Lock, LockBusy
 from ..notify import notify
+from ..texts import Text, msg, quoted
 from . import _archives, _server
 from . import _offsite_keys as keys
 from . import _offsite_provider as provider
@@ -64,11 +65,17 @@ from ._common import require_initialised
 
 HELP = "Copy the newest backup, encrypted, to storage outside the home, and test such a copy"
 
-TITLE = "cave offsite"
+TITLE = msg("title.offsite")
 TEST_EVERY = 30 * 86400
 NIGHTS = 3
 """Nights on which an archive waits before it is alerted."""
 _PARTIAL = ".cave-offsite-fetch-"
+
+
+def _reason_text(reason: str | None) -> Text:
+    """Why a test failed, one of the fixed words of ``offsite.REASONS``, as a message says it."""
+    name = offsite.REASONS.get(reason or "")
+    return quoted(reason) if name is None else msg(f"offsite.reason.{name}")
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -432,10 +439,7 @@ class _Night:
         self._save()
         if self.unwritten is not None:
             self.ctx.warn(f"cave offsite: its record cannot be written: {self.unwritten}.")
-            self._say(
-                "offsite cannot write its record",
-                "The backup outside the home cannot write its record (a full disk?).",
-            )
+            self._say("offsite cannot write its record", msg("offsite.record_unwritten"))
         return self.status
 
     def _save(self) -> None:
@@ -727,19 +731,19 @@ class _Night:
         if record.tested == monthly.FAILED and (tested_now or not record.test_alerted):
             sent = self._say(
                 "offsite test failed",
-                f"The test of the backup outside the home failed: {record.reason}.",
+                msg("offsite.test_failed", reason=_reason_text(record.reason)),
             )
             record.test_alerted = record.test_alerted or sent
         elif record.tested == monthly.PASSED and record.test_alerted:
             record.test_alerted = not self._say(
                 "offsite test passes again",
-                "The test of the backup outside the home passes again.",
+                msg("offsite.test_passes"),
             )
         self._tell_waiting(before_the_work=False)
         if record.waiting_alerted and not record.waiting:
             record.waiting_alerted = not self._say(
                 "offsite upload works again",
-                "The backup was uploaded to the storage outside the home again.",
+                msg("offsite.upload_works"),
             )
 
     def _tell_waiting(self, before_the_work: bool) -> None:
@@ -750,8 +754,7 @@ class _Night:
         if len(nights) >= NIGHTS and not record.waiting_alerted:
             record.waiting_alerted = self._say(
                 "offsite upload waiting",
-                "A backup has waited for three nights without a confirmed upload to the storage "
-                "outside the home.",
+                msg("offsite.upload_waits"),
             )
             if record.waiting_alerted and before_the_work:
                 self._save()
@@ -762,14 +765,14 @@ class _Night:
             return
         if self._say(
             "offsite backup time differs from its name",
-            "A backup that goes outside the home was not made at the time its name says. "
-            "Fetching it needs --any-time (docs/offsite.md).",
+            msg("offsite.time_differs"),
         ):
             self.record.time_told = name
             self._save()  # now: the run may be cut off before its end
 
-    def _say(self, headline: str, happened: str) -> bool:
-        """Tell the owner; whether it arrived, so that it is tried again if not."""
+    def _say(self, headline: str, happened: Text) -> bool:
+        """Tell the owner, in the household's language through Home Assistant and in English through
+        the alert; whether it arrived, so that it is tried again if not."""
         ctx = self.ctx
         notification = notify(ctx, TITLE, happened)
         sent = alert.warn_owner(ctx, "offsite", headline, happened)

@@ -19,11 +19,12 @@ ROOT = Path(__file__).parents[2]
 PAGE = ROOT / "docs" / "messages.md"
 PACKAGE = ROOT / "homeassistant" / "packages" / "cave_notifications.yaml"
 SECTIONS = (
-    ("cave_heating", "Heating"),
-    ("cave_cooling", "Cooling"),
-    ("cave_laundry", "Laundry"),
-    ("cave_garage", "Garage door"),
-    ("cave_costs", "Costs"),
+    ("custom_components/cave_heating", "Heating"),
+    ("custom_components/cave_cooling", "Cooling"),
+    ("custom_components/cave_laundry", "Laundry"),
+    ("custom_components/cave_garage", "Garage door"),
+    ("custom_components/cave_costs", "Costs"),
+    ("ops/cave_ops", "The `cave` command"),
 )
 HEAD = """# Every message, in English and German
 
@@ -31,16 +32,15 @@ Which one is used is set by the helper **Notify: message language**
 (`input_select.cave_message_language`): `English` or `Deutsch`. A name in braces, or `%(name)s`, is
 replaced by a value when the message is made. Some entries are pieces of other sentences.
 
-This page is written from the tables the system reads (`texts.py` of each integration and the
-notification package) and checked against them by `tests/docs/test_messages.py`: change a table,
-then this page. The messages of the `cave` command are not here yet.
+This page is written from the tables the system reads (`texts.py` of each integration and of the
+`cave` command, and the notification package) and checked against them by
+`tests/docs/test_messages.py`: change a table, then this page.
 """
 
 
-def tables_of(integration: str) -> Mapping[str, Mapping[str, str]]:
-    """The table of an integration's ``texts.py``, read without Home Assistant."""
-    folder = ROOT / "custom_components" / integration
-    package = ModuleType(f"_texts_{integration}")
+def tables_of(folder: Path) -> Mapping[str, Mapping[str, str]]:
+    """The table of the ``texts.py`` in ``folder``, read without Home Assistant."""
+    package = ModuleType(f"_texts_{folder.name}")
     package.__path__ = [str(folder)]
     sys.modules[package.__name__] = package
     spec = importlib.util.spec_from_file_location(f"{package.__name__}.texts", folder / "texts.py")
@@ -75,7 +75,7 @@ def section(title: str, table: Mapping[str, Mapping[str, str]]) -> str:
 
 def page() -> str:
     parts = [HEAD, section("Notification package", package_table())]
-    parts += [section(title, tables_of(name)) for name, title in SECTIONS]
+    parts += [section(title, tables_of(ROOT / folder)) for folder, title in SECTIONS]
     return "".join(parts)
 
 

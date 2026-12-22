@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .errors import CaveError
+from .texts import msg
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,9 @@ def tail(result: Result, lines: int = 5) -> str:
     """The last ``lines`` lines of ``result``'s output on one line, for a message; its exit
     status when it printed nothing."""
     text = result.output.strip().splitlines()[-lines:]
-    return " / ".join(line.strip() for line in text) or f"exit status {result.returncode}"
+    return " / ".join(line.strip() for line in text) or msg(
+        "check.status", status=result.returncode
+    )
 
 
 class CommandError(CaveError):

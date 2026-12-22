@@ -80,6 +80,7 @@ from pathlib import Path
 from .. import nofollow
 from ..context import Context
 from ..errors import CaveError
+from ..texts import join, msg
 from . import _server
 
 PRECHECK_DIR = "precheck"
@@ -171,10 +172,8 @@ def config_copy(ctx: Context, *, for_check: bool = False) -> Iterator[Path]:
         raise  # its directory is a link or not a directory: nothing is left there
     except OSError as error:
         way = removed_by(folder, for_check)
-        raise CaveError(
-            f"{folder} is left from an earlier configuration check and cannot be removed "
-            f"({error})" + (f". {way}" if way else "")
-        ) from error
+        left = msg("error.leftover", folder=folder, cause=error)
+        raise CaveError(join([left, f". {way}"]) if way else left) from error
     try:
         stand_in = _make_stand_in(folder, data)
         try:
