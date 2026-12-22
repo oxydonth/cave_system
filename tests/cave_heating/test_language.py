@@ -149,7 +149,16 @@ def test_a_stored_sentence_comes_back_in_either_language() -> None:
 
 @pytest.mark.parametrize(
     "data",
-    [None, 3, "text", {}, {"key": "gone", "values": {}}, {"date": "nonsense"}, {"key": "hello"}],
+    [
+        None,
+        3,
+        "text",
+        {},
+        {"key": "gone", "values": {}},
+        {"date": "nonsense"},
+        {"key": "hello"},
+        {"key": "only_english", "values": {}},  # a sentence, but another one
+    ],
 )
 def test_a_stored_text_stands_when_its_data_does_not_say_the_same(data: object) -> None:
     assert restored(TABLE, "As an older release wrote it.", data) == (
