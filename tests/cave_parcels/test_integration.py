@@ -432,18 +432,13 @@ async def test_steps_never_overlap_and_a_request_during_one_is_not_lost(home: Ho
 async def test_one_unreadable_record_reads_the_folder_again(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    hass_storage[DOMAIN] = {
-        "version": 1,
-        "data": {
-            "records": [{"carrier": "nobody"}],
-            "hashes": ["0"],
-            "started": True,
-            "count": 2,
-            "mailbox_since": None,
-        },
-    }
     home.server.folder = numbered(2)
     await home.start()
+    (entry,) = home.hass.config_entries.async_entries(DOMAIN)
+    assert await home.hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[DOMAIN]["data"]["records"][0] = {"carrier": "nobody"}
+    assert await home.hass.config_entries.async_setup(entry.entry_id)
+    await home.settle()
     assert home.state == "2"
 
 
