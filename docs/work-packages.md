@@ -3265,12 +3265,12 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
      ```
 
   The action switches a lamp that is `on` off and one that is `off` on. So a lamp goes on some 20 minutes after its evening begins and goes off for good at a random moment of the last 40.
-- **B19 The ends.** The second automation switches off a lamp that is `on`, in the mode `parallel`. Its conditions, too, are the automation's own: an `or` with one branch per trigger id. Holiday and presence are read with `states()`. While one is missing, `unavailable` or `unknown`, each edge still switches off, once, and the repeat every minute does not. The holiday is "over" only as `off` or `planned`.
+- **B19 The ends.** The second automation switches off a lamp that is `on`, in the mode `parallel`. Its conditions, too, are the automation's own: an `or` with one branch per trigger id. Holiday and presence are read with `states()`. While one is missing, `unavailable` or `unknown`, each edge still switches off, once; the repeat every minute needs a holiday known to be in effect. The holiday is "over" only as `off` or `planned`.
 
   | Trigger | The lamp goes off if |
   |---|---|
   | `time` at `off_at` | the holiday is not over; or presence is not `on`; or the lamp's `last_changed` is older than the presence sensor's (on since before the arrival) |
-  | `time_pattern`, every minute | the time is from `off_at` to 06:00, and presence is `off`, or the holiday is `holiday` or `warmup` and presence is not `on` |
+  | `time_pattern`, every minute | the time is from `off_at` to 06:00, the holiday is `holiday` or `warmup` and presence is not `on` |
   | the holiday from `holiday` or `warmup` to `off` or `planned`, `for` 5 seconds | presence is `off` |
   | the pause from `off` to `on` | the holiday is not over and presence is not `on` |
   | the start of Home Assistant | presence is not `on` and it is not the lamp's evening, whatever the holiday says |
@@ -3293,7 +3293,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **Summer:** an evening of 40 minutes stays dark, one of 60 on about a third of the days. A late `off_at` helps.
 - While the server or the Wi-Fi is down, a lamp stays as it was.
 - In an empty home "Good night" and "Everything off" hold only until the next draw; the pause holds.
-- **Limits with somebody home:** a restart after the arrival can leave a lamp on past `off_at`; a reload or a failure of `cave_heating`, or a holiday still in effect, can switch one off once at `off_at`, a failure also once after a start; and while the only phone at home is not recognised, one goes off every minute from `off_at` to 06:00.
+- **Limits with somebody home:** a restart after the arrival can leave a lamp on past `off_at`; a reload or a failure of `cave_heating`, a phone that is not recognised or a holiday still in effect can switch one off once at `off_at`, a failure and such a phone also once after a start; during a holiday, one goes off every minute from `off_at` to 06:00 while the only phone at home is not recognised.
 
 **Not part of it:** an evening away without a holiday, the mornings, shutters, a dimmer's brightness.
 
@@ -3304,7 +3304,7 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - Every row of B19's table, met and not met, with the lamp on. In particular:
   - the holiday and presence `unavailable`, and missing: a lamp that is off stays off, one that is on goes off at `off_at`;
   - an arrival in the warm-up, whichever of the two entities changes first: the lamp stays on and goes off at `off_at`; with `dusk` as well there is no flicker;
-  - an ordinary evening, somebody home, the lamp switched on by hand: it stays on past `off_at` and through the night. With `cave_heating` failed it goes off once at `off_at`, and switched on again it stays on; a start by day switches it off at most once;
+  - an ordinary evening, somebody home, the lamp switched on by hand: it stays on past `off_at` and through the night. With `cave_heating` failed, or a phone that is not known, it goes off once at `off_at`, and switched on again it stays on; a start by day switches it off at most once;
   - the holiday ended from afar with nobody home: off; with somebody home: no lamp changes;
   - the server off from the evening until 10:00 with the lamp on, the holiday still on or over meanwhile: off after the start, also when the plug and the presence sensor come 2 minutes late;
   - a plug that does not answer at `off_at` and is back at 03:00.
