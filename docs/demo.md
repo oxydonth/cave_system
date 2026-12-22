@@ -329,10 +329,11 @@ The pipeline runs them in three parts side by side, each on a demo of its own:
 scenario's measured time (its `SECONDS`, taken from the `--durations` list at the end of each
 part's job log). Every wait is printed with how long it took (`pytest -s`).
 
-**The plan.** The demo has the dashboard's Plan tab (work package 68): `sim/demo/plan.yaml` places
-its four rooms and two lamps on an invented picture, `sim/demo/plan.svg`, which `./cave demo`
-copies into the demo's `homeassistant/www` as `cave-demo-plan.svg`, and validates and applies with
-the other files ([the plan view](dashboard-and-notifications.md#the-plan-view)).
+**The plan and the wall.** The demo has the dashboard's Plan tab (work package 70):
+`sim/demo/plan.yaml` draws an invented floor with its rooms, a lamp and the washing machine, which
+`./cave demo` validates and applies with the other files
+([the plan view](dashboard-and-notifications.md#the-plan-view)). The wall dashboard is at
+`/cave-wall`.
 
 ## The browser check
 
@@ -352,6 +353,13 @@ for what the frontend (version 20261125.5, the one Home Assistant 2026.12.2 requ
 failed card: `hui-error-card` (an unknown card type or a rejected configuration), `hui-warning` (an
 entity that does not exist), the error badges and sections, and an error alert of the markdown
 card (a template that failed).
+
+The same test then opens `/cave-wall` and the Plan tab at a phone's (390 × 844), a tablet's (820 ×
+1180) and a desktop's size, with every request to another host refused, and uses both cards: a
+lamp, the dial and the way back to the schedule, a tap on a room, an open window. It then makes
+the Home Assistant container anew and opens both again. `tests/e2e/test_cards_browser.py` tries the
+cards alone, against a stand-in for Home Assistant. The screenshots are `<size>-wall.png`,
+`<size>-plan.png` and the same with `-recreated`.
 
 To run it yourself against a running demo, after `uv run playwright install chromium` once:
 

@@ -5,7 +5,7 @@ other edited files' lines say.
 
 from __future__ import annotations
 
-PLAN = "version: 1\npicture: plan.png\nrooms:\n  - {id: office, x: 20, y: 30}\n"
+PLAN = "version: 2\nfloors: []\nsize: 20\n"
 
 
 def plan_line(output: str) -> str | None:
@@ -26,10 +26,25 @@ def test_status_names_the_plan_only_in_a_home_with_a_plan(server, run_cave, fake
     applied.write_text(PLAN)
     assert plan_line(run_cave("status").out) == "applied, no changes since"
 
-    edited.write_text(PLAN.replace("x: 20", "x: 25"))
+    edited.write_text(PLAN.replace("20", "25"))
     assert plan_line(run_cave("status").out).startswith("CHANGED since the last `./cave apply`")
 
     edited.unlink()
     assert plan_line(run_cave("status").out).endswith(
         "was removed, but the plan's rooms stay in effect until `./cave apply` takes them out"
     )
+
+
+def test_status_says_that_an_applied_plan_of_version_1_is_not_drawn(server, run_cave, fake_ha):
+    """What an update leaves behind in a home that had the picture plan."""
+    cave = server.data / "homeassistant/cave"
+    old = "version: 1  # the picture\npicture: plan.png\n"
+    (cave / "plan.yaml").write_text(old)
+    (cave / ".applied").mkdir(parents=True, exist_ok=True)
+    (cave / ".applied/plan.yaml").write_text(old)
+
+    line = plan_line(run_cave("status").out)
+
+    assert "version 1, which is not drawn" in line
+    assert "rewrite cave/plan.yaml as version 2" in line
+    assert "./cave apply" in line
