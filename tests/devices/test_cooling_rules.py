@@ -29,6 +29,7 @@ from tests.devices.cooling_rig import (
     UNIT,
     CoolingRig,
 )
+from tests.devices.midea_link import ConnectionAttempts
 from tests.devices.rig import FRITZ_302, HOME_MODE, HOUR, MIN, SEC, SENSOR_ID, TEMPERATURE
 
 TRV = FRITZ_302.climate
@@ -40,9 +41,17 @@ VARIANTS = {PORTASPLIT: "portasplit", PORTASPLIT_COOL: "portasplit_cool"}
 
 
 @pytest.fixture
-def cooling(hass: HomeAssistant, freezer: Any, simulated_home: Any, device: str) -> CoolingRig:
+def cooling(
+    hass: HomeAssistant,
+    freezer: Any,
+    simulated_home: Any,
+    midea_attempts: ConnectionAttempts,
+    device: str,
+) -> CoolingRig:
     """The rig for the test's variant of the unit (``device``, a row of the matrix)."""
-    return CoolingRig(hass, freezer, simulated_home, variant=VARIANTS[device])
+    return CoolingRig(
+        hass, freezer, simulated_home, attempts=midea_attempts, variant=VARIANTS[device]
+    )
 
 
 async def until(rig: CoolingRig, condition: Callable[[], bool], what: str, limit: float) -> float:

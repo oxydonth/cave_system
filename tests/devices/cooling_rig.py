@@ -31,6 +31,7 @@ from cave_sim.midea.unit import (
     PortaSplit,
     settings_from_dict,
 )
+from tests.devices.midea_link import ConnectionAttempts
 from tests.devices.rig import (
     FRITZ_AIN,
     MIN,
@@ -70,7 +71,13 @@ class CoolingRig(Rig):
     ``variant`` is the simulator's variant of the unit: ``portasplit`` (cool, heat and the
     others) or ``portasplit_cool`` (without heat)."""
 
-    def __init__(self, *args: Any, variant: str = "portasplit", **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        attempts: ConnectionAttempts,
+        variant: str = "portasplit",
+        **kwargs: Any,
+    ) -> None:
         """Place the clock at the next ``START_AT`` local time, before the test sets anything.
 
         Every test then starts at the same time of day, whatever the time it runs at, and no test
@@ -82,6 +89,7 @@ class CoolingRig(Rig):
         """
         super().__init__(*args, **kwargs)
         self.variant = variant
+        self.attempts = attempts
         self._move_to_local_time(*START_AT)
 
     async def start_cooling(
@@ -251,12 +259,18 @@ class CoolingRig(Rig):
         self.unit.person(**changes)
         await self.settle()
 
+    async def after_step(self) -> None:
+        """A connection attempt the unit answers ends before the clock moves on."""
+        await self.attempts.let_end(self.unit)
+
     async def settle(self) -> None:
         """Let the unit's pushes, which come through a socket, reach Home Assistant."""
         for _ in range(5):
             for _ in range(20):
                 await asyncio.sleep(0)
             await self.hass.async_block_till_done(wait_background_tasks=True)
+        await self.attempts.let_end(self.unit)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
 
     async def advance(self, seconds: float, step: float = 10 * SEC) -> None:
         """Move time in steps of at most ``step`` and let the unit's replies arrive after each."""

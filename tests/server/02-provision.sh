@@ -267,4 +267,4 @@ check "cave-bluetooth says that Home Assistant's container is not given Bluetoot
   contains "^Home Assistant's container: +not given Bluetooth" vm /usr/local/sbin/cave-bluetooth
 check "a run without --bluetooth keeps Bluetooth set up and has nothing to do for it" \
   contains '^  /etc/systemd/system/bluetooth\.service\.d/cave-passive-scanning\.conf: up to date$' \
-  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh 2>&1 | sed -n "/\[8\/8\]/,\$p"'
+  vm 'set -o pipefail; sudo /opt/cave/scripts/provision-host.sh 2>&1 | sed -n "/\[9\/9\]/,\$p"'
