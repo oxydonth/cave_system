@@ -51,11 +51,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing import Airing
-from .builtin_features import (
-    CALENDAR_TIMEOUT as CALENDAR_TIMEOUT,
-)
+from .builtin_features import CALENDAR_TIMEOUT as CALENDAR_TIMEOUT
 from .builtin_features import (
     AiringFeature,
+    BookFeature,
     GuessFeature,
     HolidayFeature,
     InsightsFeature,
@@ -397,8 +396,10 @@ class HeatingRuntime:
         store: Store[dict[str, Any]],
         stored: Mapping[str, Any] | None,
         hider: Hider,
+        book: object = None,
     ) -> None:
-        """Start without rooms, with the state kept from the last run."""
+        """Start without rooms, with the state kept from the last run; ``book`` is what the
+        store of the book of days held."""
         self.hass = hass
         self.entry = entry
         self._store = store
@@ -477,6 +478,7 @@ class HeatingRuntime:
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
+        self._book = BookFeature(self, self._insights, book)
         self._correction = CorrectionFeature(self)
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
@@ -494,6 +496,8 @@ class HeatingRuntime:
             self._mould,
             # After the mould guard: it reads the guard's present risks (concept section 5.14).
             self._airing,
+            # After the mould guard and the guess: it keeps what they say (section 5.8).
+            self._book,
             # Only rooms' hooks: its place among the others matters to nothing.
             self._correction,
         ]

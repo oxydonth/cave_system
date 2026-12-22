@@ -12,6 +12,9 @@ the room's sensors, stores them at the checkpoints of I7 and sends the weekly su
   summary (I6).
 
 Nothing here is energy: the figures are durations (I4).
+
+For the book of days (``book.py``) the insights also count the openings and the mould risk, with a
+tally per day of what is no duration, and remember which windows are open.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
 
+from .book import Openings
 from .language import Joined, Num
 from .logic import restored_moment
 from .preheat import GAP_MAX
@@ -117,6 +121,7 @@ class DayFigure:
     on: float
     known: float
     length: float
+    tally: Mapping[str, int] = field(default_factory=dict)  # counts of the day, for the book
 
     @property
     def hours(self) -> float | None:
@@ -145,6 +150,7 @@ class DayFigure:
             "on": self.on,
             "known": self.known,
             "length": self.length,
+            **({"tally": dict(self.tally)} if self.tally else {}),
         }
 
     @classmethod
@@ -160,6 +166,7 @@ class DayFigure:
                 on=float(data["on"]),
                 known=float(data["known"]),
                 length=float(data["length"]),
+                tally=_tally(data.get("tally")),
             )
         except KeyError, TypeError, ValueError:
             return None
@@ -177,6 +184,7 @@ class Track:
     on: float = 0.0
     known: float = 0.0
     days: list[DayFigure] = field(default_factory=list)
+    tally: dict[str, int] = field(default_factory=dict)  # the running day's
 
     def count(self, seconds: float) -> None:
         """The value held for ``seconds``."""
@@ -192,6 +200,7 @@ class Track:
         del self.days[:-DAYS_KEPT]
         self.on = 0.0
         self.known = 0.0
+        self.tally = {}
 
 
 def weekday(clock: DayClock, start: datetime) -> int:
@@ -246,6 +255,7 @@ class Insights:
         self.counted = now  # everything is counted up to here
         self.tracks: dict[str, Track] = {}
         self.summarised: datetime | None = None  # the Monday whose summary was handled
+        self.openings = Openings()  # which windows are open, for the book's openings
 
     # --- the figures ---------------------------------------------------------------------------
 
@@ -288,7 +298,11 @@ class Insights:
             length = (end - self.day_start).total_seconds()
             label = self.clock.label(self.day_start)
             for track in self.tracks.values():
-                track.complete(DayFigure(self.day_start, label, track.on, track.known, length))
+                track.complete(
+                    DayFigure(
+                        self.day_start, label, track.on, track.known, length, tally=track.tally
+                    )
+                )
             completed.append(self.day_start)
             self.day_start = end
             if not known or all(track.value is None for track in self.tracks.values()):
@@ -310,6 +324,16 @@ class Insights:
             if (track := self.tracks.get(key)) is not None:
                 track.value = value
         return completed
+
+    def count_up(self, key: str, name: str) -> None:
+        """One more of ``name`` in the running day of a figure (an opening)."""
+        if (track := self.tracks.get(key)) is not None:
+            track.tally[name] = track.tally.get(name, 0) + 1
+
+    def mark(self, key: str, name: str) -> None:
+        """``name`` happened in the running day of a figure, however often."""
+        if (track := self.tracks.get(key)) is not None:
+            track.tally[name] = 1
 
     def stop(self, now: datetime) -> None:
         """Home Assistant stops: count up to now; from then on nothing is known (I3)."""
@@ -430,9 +454,11 @@ class Insights:
                     "on": track.on,
                     "known": track.known,
                     "days": [day.to_dict() for day in track.days],
+                    **({"tally": dict(track.tally)} if track.tally else {}),
                 }
                 for key, track in self.tracks.items()
             },
+            **({"openings": self.openings.to_dict()} if self.openings.rooms else {}),
         }
 
     def restore(self, data: object) -> None:
@@ -446,6 +472,7 @@ class Insights:
         """
         if not isinstance(data, Mapping):
             return
+        self.openings.restore(data.get("openings"))
         summarised = _moment(data.get("summarised"))
         if summarised is not None and self.clock.is_start(summarised):
             # A week after this one, stored by a clock that was ahead, would hold back every
@@ -477,6 +504,7 @@ class Insights:
                 on, known = _seconds(item.get("on")), _seconds(item.get("known"))
                 known = min(known, elapsed)
                 track.on, track.known = min(on, known), known
+                track.tally = _tally(item.get("tally"))
         if running:
             self.day_start = start
             self.counted = max(at, start)
@@ -532,6 +560,12 @@ def _moment(value: object) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo is not None else None
+
+
+def _tally(value: object) -> dict[str, int]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {str(name): count for name, count in value.items() if type(count) is int and count > 0}
 
 
 def _seconds(value: object) -> float:

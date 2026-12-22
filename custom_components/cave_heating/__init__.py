@@ -19,6 +19,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .builtin_features import BOOK_KEY, BOOK_VERSION
 from .clock_watch import async_read_clocks, async_watch_clock
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .hiding import async_get_hider, async_unhide_all
@@ -66,9 +67,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveHeatingConfigEntry) 
     store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     # A state file that cannot be read is a first start, reported (``stored.py``, issue #166).
     stored = await async_load(hass, DOMAIN, store)
+    book = await async_load(hass, DOMAIN, Store[dict[str, Any]](hass, BOOK_VERSION, BOOK_KEY))
     result = await hass.async_add_executor_job(read_applied_file, applied_file_path(hass))
     hider = await async_get_hider(hass, DOMAIN)
-    runtime = HeatingRuntime(hass, entry, store, stored, hider)
+    runtime = HeatingRuntime(hass, entry, store, stored, hider, book)
     # The thermostats' link losses (work package 49, ``link_watch.py``).
     links = await async_get_link_watch(hass)
     runtime.links = links
