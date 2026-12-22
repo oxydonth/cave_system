@@ -25,7 +25,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Any, Final
 
+from .language import Joined, Num
 from .schema import MAX_TARGET, MIN_TARGET, TARGET_STEP, RoomConfig, Timing
+from .texts import mode, say, word
 
 COOL: Final = "cool"
 OFF: Final = "off"
@@ -274,14 +276,20 @@ def radiators_off(heating: Heating) -> RadiatorCheck:
     statuses = {t.entity: thermostat_status(t) for t in heating.thermostats}
     if heating.named:
         side = heating.reason in HEATING_OFF_REASONS
-        why = f"the heating room's reason is {heating.reason or 'unknown'}, not summer or room_off"
+        why = say("why_reason", reason=word(heating.reason or "unknown"))
     else:
         side = heating.home_mode == OFF
-        why = f"the heating's home mode is {heating.home_mode or 'unknown'}, not off"
+        why = say("why_mode", mode=mode(heating.home_mode or "unknown"))
     not_off = [entity for entity, status in statuses.items() if status != OFF]
     if side and not_off:
-        why = "not every radiator is confirmed off: " + ", ".join(
-            f"{entity} is {statuses[entity]}" for entity in not_off
+        why = say(
+            "why_radiators",
+            radiators=Joined(
+                [
+                    say("radiator", entity=entity, status=word(statuses[entity]))
+                    for entity in not_off
+                ]
+            ),
         )
     attention = (
         tuple(entity for entity in not_off if statuses[entity] in ATTENTION_STATUSES)
@@ -723,8 +731,7 @@ class RoomLogic:
                 actions.append(
                     Notify(
                         "unreachable",
-                        f"{self.config.name}: the air conditioner ({self.config.unit}) can be "
-                        "reached again. Cooling follows the rules again in a moment.",
+                        say("reachable", name=self.config.name, unit=self.config.unit),
                     )
                 )
             self.unreachable_since = None
@@ -879,11 +886,11 @@ class RoomLogic:
             actions.append(
                 Notify(
                     "stopped",
-                    f"{self.config.name}: the air conditioner stopped while the system was "
-                    "cooling, by itself or by a person. If nobody switched it off, its water "
-                    "tank may be full (P1 or EH44 on its display). The system leaves it off until "
-                    f"{self._format_time(state.override_until)}, the next change of the "
-                    "schedule, or the resume button.",
+                    say(
+                        "stopped",
+                        name=self.config.name,
+                        until=self._format_time(state.override_until),
+                    ),
                 )
             )
         state.running = False
@@ -1073,9 +1080,7 @@ class RoomLogic:
             actions.append(
                 Notify(
                     "hand_cooling",
-                    f"{self.config.name}: the air conditioner cools by hand while the radiators "
-                    f"are not confirmed off ({check.why}). It and the heating may work against "
-                    "each other.",
+                    say("hand_cooling", name=self.config.name, why=check.why),
                 )
             )
         actions += self._notify_sensor(env)
@@ -1281,10 +1286,13 @@ class RoomLogic:
         return [
             Notify(
                 "unresponsive",
-                f"{self.config.name}: the air conditioner ({self.config.unit}) did not confirm "
-                f"{1 + self.timing.resend_attempts} commands in a row. The system tries again "
-                "every "
-                f"{self.timing.retry_interval.total_seconds() / 60:g} minutes.",
+                say(
+                    "unresponsive",
+                    name=self.config.name,
+                    unit=self.config.unit,
+                    commands=1 + self.timing.resend_attempts,
+                    minutes=Num(self.timing.retry_interval.total_seconds() / 60, "g"),
+                ),
             )
         ]
 
@@ -1296,31 +1304,23 @@ class RoomLogic:
         actions: list[Action] = []
         attention = [entity for entity in check.attention if entity not in self._attention_notified]
         day = self._day_key(now)
-        advice = (
-            " Check the named thermostats: their batteries, whether they are paired, and "
-            "whether the FRITZ!Box's own summer mode or the key lock refuses commands."
-        )
         if attention:
             # A thermostat that needs a person is named in a notification of its own, which
             # also says why the room does not cool: the day's general one is not sent as well.
             self._attention_notified.update(attention)
             self.state.c1_notified_day = day
-            names = ", ".join(f"{entity} ({check.statuses[entity]})" for entity in attention)
+            names = Joined(
+                [
+                    say("named", entity=entity, status=word(check.statuses[entity]))
+                    for entity in attention
+                ]
+            )
             actions.append(
-                Notify(
-                    "thermostats",
-                    f"{self.config.name} does not cool because of {names}.{advice}",
-                )
+                Notify("thermostats", say("thermostats", name=self.config.name, names=names))
             )
         elif self.state.c1_notified_day != day:
             self.state.c1_notified_day = day
-            actions.append(
-                Notify(
-                    "heating",
-                    f"{self.config.name} should cool but does not: the radiators are not "
-                    f"confirmed off ({check.why}).",
-                )
-            )
+            actions.append(Notify("heating", say("heating", name=self.config.name, why=check.why)))
         return actions
 
     def _notify_sensor(self, env: Environment) -> list[Action]:
@@ -1338,8 +1338,12 @@ class RoomLogic:
         return [
             Notify(
                 "sensor",
-                f"{self.config.name}: the room sensor {sensor} is {env.sensor_problem}; the air "
-                "conditioner's own reading decides meanwhile.",
+                say(
+                    "sensor",
+                    name=self.config.name,
+                    sensor=sensor,
+                    state=say(f"sensor_{env.sensor_problem}"),
+                ),
             )
         ]
 
@@ -1353,8 +1357,12 @@ class RoomLogic:
         return [
             Notify(
                 "unreachable",
-                f"{self.config.name}: the air conditioner ({self.config.unit}) cannot be reached "
-                f"since {self._format_time(since)}. Nothing is sent to it meanwhile.",
+                say(
+                    "unreachable",
+                    name=self.config.name,
+                    unit=self.config.unit,
+                    since=self._format_time(since),
+                ),
             )
         ]
 
@@ -1366,31 +1374,34 @@ class RoomLogic:
         since = self.unreachable_since
         if since is not None and now >= since + self.timing.unreachable_grace.total_seconds():
             problems.append(
-                f"The air conditioner {self.config.unit} cannot be reached since "
-                f"{self._format_time(since)}."
+                say(
+                    "problem_unreachable",
+                    unit=self.config.unit,
+                    since=self._format_time(since),
+                )
             )
         if unit is not None and unit.reachable and not can_cool:
-            problems.append(f"The air conditioner {self.config.unit} does not offer the mode cool.")
+            problems.append(say("problem_no_cool", unit=self.config.unit))
         if self.unresponsive:
-            problems.append(f"The air conditioner {self.config.unit} does not confirm commands.")
+            problems.append(say("problem_unresponsive", unit=self.config.unit))
         if self.refused is not None:
-            problems.append(f"Home Assistant refused a command: {self.refused}")
+            problems.append(say("problem_refused", error=self.refused))
         if self._budget_full(now):
-            problems.append(
-                "The command budget of the hour is used up; commands are held until it renews."
-            )
+            problems.append(say("problem_budget"))
         if env.sensor_problem is not None:
             problems.append(
-                f"The room sensor {self.config.temperature_sensor} is {env.sensor_problem}; the "
-                "air conditioner's own reading decides."
+                say(
+                    "problem_sensor",
+                    sensor=self.config.temperature_sensor,
+                    state=say(f"sensor_{env.sensor_problem}"),
+                )
             )
         for entity in check.attention:
             problems.append(
-                f"The thermostat {entity} is {check.statuses[entity]} and keeps the room from "
-                "cooling."
+                say("problem_thermostat", entity=entity, status=word(check.statuses[entity]))
             )
         for entity in env.missing:
-            problems.append(f"The entity {entity} does not exist.")
+            problems.append(say("problem_missing", entity=entity))
         return problems
 
     # --- time ---------------------------------------------------------------------------------

@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import PROBLEM_ENTITY
 from .entity import LaundryEntity
+from .language import current, written
 
 if TYPE_CHECKING:
     from .runtime import CaveLaundryConfigEntry, LaundryRuntime
@@ -52,4 +53,5 @@ class PlugProblem(LaundryEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """What is wrong."""
-        return {"messages": self.logic.problem_messages}
+        language = current(self.hass)
+        return {"messages": [written(item, language) for item in self.logic.problem_messages]}

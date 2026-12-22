@@ -64,6 +64,13 @@ only: when some differ it alerts once, at once, naming them and the command that
 checkout's, and once when they are the checkout's again. Not while an update runs (the run is
 skipped then): the checkout moves first and the host's files stay where they were. It installs
 nothing. Without a memory that can be written, as for the others, the alert repeats.
+
+With ``CAVE_OFFSITE_TO`` set, each run that is not skipped also reads the record of ``cave
+offsite`` (``offsite.py``) and tells what that command cannot tell itself: once that it has not
+finished a run for three nights, and once that no test of the copy outside the home has succeeded
+for 40 days; and once each when that is over. Both are measured from no earlier than
+``Memory.offsite_watching``. Without a memory that can be written the record's times alone decide
+and the alert repeats.
 """
 
 from __future__ import annotations
@@ -73,7 +80,7 @@ import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .. import alert
+from .. import alert, offsite
 from ..context import Context
 from ..health import Health, check_health
 from ..lock import held_by
@@ -115,6 +122,11 @@ BACKUP_GAP = 6 * 60 * 60
 """A break between two runs longer than this (the server was off) starts the backups' measure
 afresh at the run after it (``Memory.watching``). Longer than ``GAP``: a reboot of a few minutes
 does not start it afresh, so that a server that reboots every night is still watched."""
+OFFSITE_NOT_RUN = 74 * 60 * 60
+"""``cave-offsite.timer`` runs at 04:15: three nights without a finished run are 72 hours and the
+run's own time."""
+OFFSITE_NOT_TESTED = 40 * 86400
+"""The test is monthly and tried again the next night when it could not finish."""
 COMMAND = "watch"
 
 
@@ -216,6 +228,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     _watch_backups(ctx, memory, finding.health, now, unwritable)
     _watch_os_updates(ctx, memory, finding.health, now, unwritable)
     _watch_host_files(ctx, memory, finding.health, now, unwritable)
+    _watch_offsite(ctx, memory, finding.health, now, unwritable, afresh)
     _drop_a_stale_record(ctx, finding, now)
     if finding.kind == "healthy":
         memory.since = None
@@ -471,6 +484,85 @@ def _watch_host_files(
         )
     except Exception as error:  # never at the expense of the stack's and the backups' watch
         ctx.warn(f"The host's files could not be compared: {error!r}.")
+
+
+def _watch_offsite(
+    ctx: Context,
+    memory: alert.Memory,
+    health: Health,
+    now: float,
+    unwritable: str | None,
+    afresh: bool,
+) -> None:
+    """The backup outside the home: not run for three nights, not tested for 40 days (see the
+    module). Without ``CAVE_OFFSITE_TO`` nothing is looked at and what was alerted is forgotten."""
+    if not offsite.configured(ctx.env):
+        memory.offsite_watching = None
+        memory.offsite_run_alerted = memory.offsite_test_alerted = None
+        return
+    if memory.offsite_watching is None or afresh:
+        memory.offsite_watching = now
+    try:
+        _offsite_conditions(ctx, memory, health, now, unwritable)
+    except Exception as error:  # never at the expense of the stack's watch
+        ctx.warn(f"The backup outside the home could not be looked at: {error!r}.")
+
+
+def _offsite_conditions(
+    ctx: Context, memory: alert.Memory, health: Health, now: float, unwritable: str | None
+) -> None:
+    record = offsite.read_summary(ctx.paths) or offsite.Summary()
+    trusted = unwritable is None
+    since = memory.offsite_watching if trusted else None
+
+    def believed(value: float | None) -> float | None:
+        # A time ahead of the clock is a wrong clock's: it would never be overdue, and it would
+        # end every alert again.
+        return value if value is not None and value <= now + offsite.FUTURE else None
+
+    last_run, passed_at = believed(record.last_run), believed(record.passed_at)
+
+    def overdue(last: float | None, limit: float) -> bool:
+        start = max((value for value in (last, since) if value is not None), default=None)
+        return start is not None and now - start > limit
+
+    _condition(
+        ctx,
+        memory,
+        "offsite_run_alerted",
+        (
+            "the backup outside the home does not run",
+            "`cave offsite` has not finished a run for three nights: nothing new leaves the home. "
+            "`journalctl -u cave-offsite.service` says why.",
+        )
+        if overdue(last_run, OFFSITE_NOT_RUN)
+        else None,
+        lambda alerted: last_run is not None and last_run > alerted,
+        ("the backup outside the home runs again", "`cave offsite` has run again."),
+        health,
+        now,
+        unwritable,
+    )
+    _condition(
+        ctx,
+        memory,
+        "offsite_test_alerted",
+        (
+            "no test of the backup outside the home for 40 days",
+            "No test of the copy outside the home has succeeded for 40 days: it is not shown "
+            "that it can be read back. `sudo ./cave offsite --check` tests it now.",
+        )
+        if overdue(passed_at, OFFSITE_NOT_TESTED)
+        else None,
+        lambda alerted: passed_at is not None and passed_at > alerted,
+        (
+            "the backup outside the home was tested again",
+            "A test of the copy outside the home has succeeded.",
+        ),
+        health,
+        now,
+        unwritable,
+    )
 
 
 REPEATS = (

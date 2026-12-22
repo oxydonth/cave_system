@@ -142,6 +142,7 @@ class LaundryConfig:
     machines: tuple[MachineConfig, ...]
     version: int = CURRENT_VERSION
     refresh: timedelta = DEFAULT_REFRESH
+    recipients: tuple[str, ...] = ()
 
     @property
     def switches(self) -> tuple[str, ...]:
@@ -341,7 +342,7 @@ def _unknown_keys(err: _Collector, prefix: str, data: Mapping[str, Any], known: 
             err.add(f"{prefix}{key}", f"is not a known field; the known fields are: {hint}")
 
 
-_TOP_KEYS: Final = {"version", "refresh", "machines"}
+_TOP_KEYS: Final = {"version", "refresh", "machines", "recipients"}
 _MACHINE_KEYS: Final = {
     "id",
     "name",
@@ -467,6 +468,38 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
     )
 
 
+def _recipients(err: _Collector, raw: object) -> tuple[str, ...]:
+    """A list of Home Assistant notify actions such as ``notify.mobile_app_<phone>``; absent or
+    empty, the message goes where every other one goes."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        err.add(
+            "recipients",
+            "must be a list of notify actions such as notify.mobile_app_pixel_8, but is "
+            f"{_describe(raw)}",
+        )
+        return ()
+    result: list[str] = []
+    for index, item in enumerate(raw):
+        path = f"recipients[{index}]"
+        if (
+            not isinstance(item, str)
+            or not _ENTITY_ID.fullmatch(item)
+            or item.split(".", 1)[0] != "notify"
+        ):
+            err.add(
+                path,
+                "must be a notify action such as notify.mobile_app_pixel_8, but is "
+                f"{_describe(item)}",
+            )
+        elif item in result:
+            err.add(path, f'"{item}" is listed twice')
+        else:
+            result.append(item)
+    return tuple(result)
+
+
 def parse(data: object) -> LaundryConfig:
     """Validate parsed YAML and build the configuration. Raises ConfigError on any problem."""
     if data is None:
@@ -488,6 +521,7 @@ def parse(data: object) -> LaundryConfig:
     refresh: timedelta | None = DEFAULT_REFRESH
     if data.get("refresh") is not None:
         refresh = _duration(err, "refresh", data["refresh"], MIN_REFRESH, MAX_REFRESH)
+    recipients = _recipients(err, data.get("recipients"))
     raw = data.get("machines")
     machines: list[MachineConfig] = []
     if not isinstance(raw, list) or not raw:
@@ -519,4 +553,6 @@ def parse(data: object) -> LaundryConfig:
             machines.append(machine)
     if err.errors or refresh is None:
         raise ConfigError(err.errors or ["refresh cannot be used"])
-    return LaundryConfig(machines=tuple(machines), version=version, refresh=refresh)
+    return LaundryConfig(
+        machines=tuple(machines), version=version, refresh=refresh, recipients=recipients
+    )

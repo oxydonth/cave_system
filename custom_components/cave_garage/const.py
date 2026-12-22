@@ -5,6 +5,8 @@ Durations that steer the rules are not here: they come from ``cave/garage.yaml``
 
 from typing import Final
 
+from .texts import say
+
 DOMAIN: Final = "cave_garage"
 
 # The applied copy of the garage door's configuration, relative to Home Assistant's
@@ -33,4 +35,4 @@ SERVICE_CLEAR_PROBLEM: Final = "clear_problem"
 
 # Where notifications go (concept sections 4.5 and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
-NOTIFICATION_TITLE: Final = "Garage door"
+NOTIFICATION_TITLE: Final = say("title")

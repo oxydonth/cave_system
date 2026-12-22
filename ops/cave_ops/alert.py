@@ -38,6 +38,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 from .health import Health, check_health
 from .paths import Paths
 from .records import give_to_directory_owner, write_atomic
+from .texts import msg
 
 if TYPE_CHECKING:
     from .context import Context
@@ -192,7 +193,7 @@ def warn_owner(
         try:
             health = check_health(ctx)
         except Exception:  # the stack's state is reported as unknown, the alert still goes out
-            health = Health(False, ("Docker could not be asked",), None)
+            health = Health(False, (msg("health.docker_unasked"),), None)
     title, body = compose(f"cave {command}", headline, happened, health.state())
     sent = send(ctx, title, body)
     if sent.delivered and about_the_stack and not health.healthy:
@@ -237,6 +238,14 @@ class Memory:
     host_alerted: float | None = None
     """When the alert that installed units or scripts differ from the checkout's was delivered;
     ``None`` while none was, or once they are the checkout's again."""
+    offsite_watching: float | None = None
+    """When the watch began to look at the backup outside the home without a break as long as
+    ``watch.BACKUP_GAP``, while it is configured: a command that never ran is measured from
+    here."""
+    offsite_run_alerted: float | None = None
+    """When the alert that ``cave offsite`` has not run for three nights was delivered."""
+    offsite_test_alerted: float | None = None
+    """When the alert that no test of the copy succeeded for 40 days was delivered."""
 
 
 def load_memory(paths: Paths) -> Memory:
@@ -263,6 +272,9 @@ def load_memory(paths: Paths) -> Memory:
         number("reboot_alerted"),
         number("os_updates_alerted"),
         number("host_alerted"),
+        number("offsite_watching"),
+        number("offsite_run_alerted"),
+        number("offsite_test_alerted"),
     )
 
 
