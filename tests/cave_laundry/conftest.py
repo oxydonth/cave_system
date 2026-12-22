@@ -16,7 +16,7 @@ import custom_components.cave_laundry  # noqa: F401  (import-time side effect, s
 from custom_components.cave_laundry import binary_sensor
 from custom_components.cave_laundry.language import Said
 from custom_components.cave_laundry.logic import Notify
-from tests.from_tables import watch, watch_problems
+from tests.from_tables import watch, watch_german, watch_problems
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +38,12 @@ from cave_sim.testing.fixtures import simulated_home  # noqa: E402, F401  (fixtu
 @pytest.fixture(autouse=True)
 def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    german = watch_german(monkeypatch, Said)
+    flawed = next(german)
     found: list[str] = []
     watch(monkeypatch, Notify, ("message",), found, Said)
     watch_problems(monkeypatch, binary_sensor, found, Said)
     yield
+    next(german, None)
     assert not found, found
+    assert not flawed, flawed

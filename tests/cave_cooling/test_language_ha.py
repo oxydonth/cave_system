@@ -29,6 +29,8 @@ async def test_the_unreachable_unit_is_told_and_shown_in_german(
     assert "nicht erreichbar" in lost
     assert "wieder erreichbar" in back
     assert " the " not in lost + back + problem
+    titles = {call.data["title"] for call in cooling.notified}
+    assert titles == {"Kühlung"}
 
 
 async def test_a_change_of_language_sends_nothing_and_renames_the_problem(

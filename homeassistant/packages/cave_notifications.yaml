@@ -141,9 +141,9 @@ template:
             offen ist
         humidity:
           en: "%(name)s: humidity is %(number)s %%, time to air the room"
-          de: "%(name)s: %(number)s %% Luftfeuchte, bitte lüften"
+          de: "%(name)s: %(number)s %% Luftfeuchte. Lüfte den Raum."
         problem: {en: "%(name)s: %(what)s", de: "%(name)s: %(what)s"}
-        no_detail: {en: "something needs attention", de: "etwas braucht Aufmerksamkeit"}
+        no_detail: {en: "something needs attention", de: "etwas stimmt nicht, sieh nach"}
         summary: {en: "%(count)s new: %(sentences)s", de: "%(count)s neu: %(sentences)s"}
       language: &language >-
         {{ 'de' if is_state('input_select.cave_message_language', 'Deutsch') else 'en' }}

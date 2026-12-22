@@ -20,8 +20,8 @@ TEXTS: Final = {
     "later": both("Later", "Später"),
     "request": both(
         "{name}: note the current value of the allocator {serial}, the value without a letter.",
-        "{name}: Bitte den aktuellen Wert des Heizkostenverteilers {serial} ablesen (der Wert "
-        "ohne Buchstaben).",
+        "{name}: Lies den aktuellen Wert des Heizkostenverteilers {serial} ab (den Wert ohne "
+        "Buchstaben).",
     ),
     "request_last": both(
         "{request} Its last reading is from {day}.",
@@ -30,28 +30,28 @@ TEXTS: Final = {
     "not_recorded": both("Not recorded: {why}. {message}", "Nicht gespeichert: {why}. {message}"),
     "held": both(
         "{name}: {reason}. Confirm or correct it on the costs view.",
-        "{name}: {reason}. Bitte in der Kostenansicht bestätigen oder korrigieren.",
+        "{name}: {reason}. Bestätige oder korrigiere den Wert in der Kostenansicht.",
     ),
     "reference": both(
         "{name}: a reference date lies between this reading and the one before. Enter the "
         'reference-date value, the one the display shows after "M".',
-        "{name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Bitte den "
-        "Stichtagswert eingeben (den das Display nach „M“ zeigt).",
+        "{name}: Zwischen dieser und der letzten Ablesung liegt ein Stichtag. Gib den "
+        "Stichtagswert ein (den das Display nach „M“ zeigt).",
     ),
     "reference_persistent": both(
         "{name}: the reading after the reference date ({days}) needs the reference-date value, "
         'the one the display shows after "M". Enter it with the form on the costs view: '
         "[Enter it]({path}).",
         "{name}: Für die Ablesung nach dem Stichtag ({days}) fehlt der Stichtagswert (den das "
-        "Display nach „M“ zeigt). Bitte im Formular der Kostenansicht eingeben: "
+        "Display nach „M“ zeigt). Gib ihn im Formular der Kostenansicht ein: "
         "[Eingeben]({path}).",
     ),
     "due": both(
         "Note the current value of each allocator (the value without a letter, shown for two "
         "seconds) and enter it on the costs view: [Enter the readings]({path}).\n\n{lines}",
-        "Bitte den aktuellen Wert jedes Heizkostenverteilers ablesen (der Wert ohne "
-        "Buchstaben, zwei Sekunden sichtbar) und in der Kostenansicht eingeben: "
-        "[Werte eingeben]({path}).\n\n{lines}",
+        "Lies den aktuellen Wert jedes Heizkostenverteilers ab (den Wert ohne Buchstaben, zwei "
+        "Sekunden sichtbar) und gib ihn in der Kostenansicht ein: [Werte "
+        "eingeben]({path}).\n\n{lines}",
     ),
     "due_line": both("- {name}", "- {name}"),
     "due_line_last": both("- {name} (last read on {day})", "- {name} (zuletzt am {day})"),
@@ -125,16 +125,17 @@ TEXTS: Final = {
         "they are encrypted and costs.yaml has no key for it; only the metering company has "
         "the key (ask it, or keep entering the readings on the phone or the dashboard)",
         "sie sind verschlüsselt und in costs.yaml steht kein Schlüssel; den hat nur der "
-        "Messdienstleister (dort anfragen oder weiter am Telefon oder im Dashboard ablesen)",
+        "Messdienstleister (frag dort nach oder trage die Werte weiter am Handy oder im "
+        "Dashboard ein)",
     ),
     "reason_key_wrong": both(
         "the key in costs.yaml does not decrypt them; check it with the metering company",
-        "der Schlüssel in costs.yaml passt nicht; bitte beim Messdienstleister prüfen",
+        "der Schlüssel in costs.yaml passt nicht; frag beim Messdienstleister nach",
     ),
     "reason_not_encrypted": both(
         "costs.yaml has a key for it, but they are not encrypted; remove the key",
-        "in costs.yaml steht ein Schlüssel, die Telegramme sind aber unverschlüsselt; bitte "
-        "den Schlüssel entfernen",
+        "in costs.yaml steht ein Schlüssel, die Telegramme sind aber unverschlüsselt; entferne "
+        "den Schlüssel",
     ),
     "reason_not_decoded": both(
         "wmbusmeters received them but could not read the values (a version of the device "
@@ -145,7 +146,7 @@ TEXTS: Final = {
     # --- the problem sensor ---
     "answer_refused": both(
         "{name}: a value answered on the phone could not be recorded: {reason}",
-        "{name}: Ein per Telefon gemeldeter Wert wurde nicht gespeichert: {reason}",
+        "{name}: Ein am Handy eingegebener Wert wurde nicht gespeichert: {reason}",
     ),
     "outdoor_class": both(
         "The outdoor temperature entity {entity} is not a temperature (device class "
@@ -205,9 +206,9 @@ TEXTS: Final = {
         "tools, Statistics (see docs/costs.md); it is then counted at the next full hour",
         "Kühlung {name}: Der Energiezähler ist in der Stunde ab {hour} um {kwh} kWh gestiegen, "
         "mehr als das Gerät in {gap} Std. ziehen kann (höchstens {bound} kWh). Die Stunde ist "
-        "zurückgehalten und zählt nicht. War der Zähler falsch, bitte die Summe dieser Stunde "
-        "unter Entwicklerwerkzeuge, Statistiken korrigieren (siehe docs/costs.md); sie zählt "
-        "dann ab der nächsten vollen Stunde",
+        "zurückgehalten und zählt nicht. War der Zähler falsch, korrigiere die Summe dieser "
+        "Stunde unter Entwicklerwerkzeuge, Statistiken (siehe docs/costs.md); sie zählt dann ab "
+        "der nächsten vollen Stunde",
     ),
     "no_reference": both(
         "the reference-date value of {name} for {day} has not been entered",
@@ -217,7 +218,7 @@ TEXTS: Final = {
         "the readings of {name} go down from {before} to {after} between {first} and {last}; "
         "check the readings and exchanges",
         "die Werte von {name} sinken zwischen {first} und {last} von {before} auf {after}; "
-        "bitte Ablesungen und Gerätetausch prüfen",
+        "prüfe die Ablesungen und den Gerätetausch",
     ),
     "reading_held": both(
         "{name}: the reading {value} of {day} is held as implausible until it is confirmed or "
@@ -237,11 +238,16 @@ TEXTS: Final = {
         "Abrechnung {billed} €",
     ),
     "unknown": both("unknown", "unbekannt"),
+    # Where a reading came from, and a day of the year (the reference date).
+    "source_phone": both("phone", "Handy"),
+    "source_dashboard": both("dashboard", "Dashboard"),
+    "source_radio": both("radio", "Funk"),
+    "month_day": both("{month}-{day}", "{day}.{month}."),
     "month_higher": both(
         "{name}: the reading {value} of {day} ({source}) is higher than {month_value}, the "
         "value the allocator sends for the end of {month}; check the reading and correct it",
         "{name}: Der Wert {value} vom {day} ({source}) ist größer als {month_value}, den der "
-        "Verteiler für das Ende von {month} sendet. Bitte prüfen und korrigieren",
+        "Verteiler als Monatsendwert zum {month} sendet. Prüfe und korrigiere die Ablesung",
     ),
     "reference_date_differs": both(
         "{name}: the allocator {serial} sends {sent} as its reference date, but costs.yaml says "
@@ -255,15 +261,15 @@ TEXTS: Final = {
         "new period. Enter a reading on the phone or the dashboard meanwhile",
         "{name}: Verteiler {serial} sendet seit {since} keinen Stichtag, seine Telegramme "
         "zeigen nicht, dass der Zeitraum am {ended} endete. Die Funkwerte warten auf den neuen "
-        "Zeitraum. Bitte solange am Telefon oder im Dashboard ablesen",
+        "Zeitraum. Trage die Werte solange am Handy oder im Dashboard ein",
     ),
     "stale_behind": both(
         "{name}: the allocator {serial} still sends the period that ended {ended}, since "
         "{since} (its clock is behind?); its radio readings wait for the new period. Enter a "
         "reading on the phone or the dashboard meanwhile",
         "{name}: Verteiler {serial} sendet seit {since} noch den Zeitraum, der am {ended} "
-        "endete (Uhr nachgehend?). Die Funkwerte warten auf den neuen Zeitraum. Bitte solange "
-        "am Telefon oder im Dashboard ablesen",
+        "endete (Uhr nachgehend?). Die Funkwerte warten auf den neuen Zeitraum. Trage die Werte "
+        "solange am Handy oder im Dashboard ein",
     ),
     "silent": both(
         "{name}: no telegram of the allocator {serial} has arrived since {since}: out of the "
@@ -272,7 +278,7 @@ TEXTS: Final = {
         "the phone or the dashboard meanwhile",
         "{name}: Seit {since} kein Telegramm von Verteiler {serial}: außer Reichweite, eine "
         "Geräteversion, die wmbusmeters nicht kennt, oder eine falsche Seriennummer in "
-        "costs.yaml? Bitte solange am Telefon oder im Dashboard ablesen",
+        "costs.yaml? Trage die Werte solange am Handy oder im Dashboard ein",
     ),
     "cannot_decrypt": both(
         "{name}: the radio telegrams of the allocator {serial} cannot be decrypted: {reason}",
@@ -298,3 +304,9 @@ def text(key: str, language: str = ENGLISH, /, **values: object) -> str:
 def say(key: str, /, **values: object) -> Said:
     """The sentence of ``key``, to be written where it is shown."""
     return Said(TEXTS, key, values)
+
+
+def source(value: str) -> str:
+    """Where a reading came from, as a piece of a sentence; one without a name as it is."""
+    key = f"source_{value}"
+    return say(key) if key in TEXTS else value

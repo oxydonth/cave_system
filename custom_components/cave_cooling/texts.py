@@ -23,13 +23,17 @@ TEXTS: Final = {
     "word_away": both("away", "Abwesend"),
     "word_window": both("window", "Fenster offen"),
     "word_boost": both("boost", "Boost"),
-    "word_override": both("override", "von Hand verstellt"),
+    "word_override": both("override", "Manuell"),
     "word_mould": both("mould", "Schimmelschutz"),
     "word_holiday": both("holiday", "Urlaub"),
-    "word_warmup": both("warmup", "Aufheizen nach Urlaub"),
+    "word_warmup": both("warmup", "Aufheizen"),
     "word_preheat": both("preheat", "Vorheizen"),
     "word_comfort": both("comfort", "Komfort"),
-    "word_eco": both("eco", "Eco"),
+    "word_eco": both("eco", "Absenkung"),
+    # The heating's home mode, under the names the German Home Assistant shows.
+    "mode_auto": both("auto", "Automatik"),
+    "mode_away": both("away", "Abwesend"),
+    "mode_off": both("off", "Aus (Sommer)"),
     # The state of a room sensor.
     "sensor_stale": both("stale", "veraltet"),
     "sensor_unavailable": both("unavailable", "nicht erreichbar"),
@@ -37,23 +41,24 @@ TEXTS: Final = {
     # Why the radiators are not confirmed off (C1).
     "why_reason": both(
         "the heating room's reason is {reason}, not summer or room_off",
-        "der Heizraum steht auf „{reason}“, nicht auf Sommer oder Raum aus",
+        "der Raum steht in der Heizung auf „{reason}“, nicht auf „Sommer“ oder „Raum aus“",
     ),
     "why_mode": both(
         "the heating's home mode is {mode}, not off",
-        "die Betriebsart der Heizung ist „{mode}“, nicht aus",
+        "der Modus der Heizung ist „{mode}“, nicht „Aus (Sommer)“",
     ),
     "why_radiators": both(
         "not every radiator is confirmed off: {radiators}",
-        "nicht alle Heizkörper sind bestätigt aus: {radiators}",
+        "nicht bestätigt aus: {radiators}",
     ),
     "radiator": both("{entity} is {status}", "{entity}: {status}"),
     "named": both("{entity} ({status})", "{entity} ({status})"),
     "hand_cooling": both(
         "{name}: the air conditioner cools by hand while the radiators are not confirmed off "
         "({why}). It and the heating may work against each other.",
-        "{name}: Die Klimaanlage kühlt von Hand, obwohl die Heizkörper nicht bestätigt aus "
-        "sind ({why}). Sie und die Heizung arbeiten vielleicht gegeneinander.",
+        "{name}: Die Klimaanlage kühlt, von Hand eingeschaltet, obwohl nicht bestätigt ist, "
+        "dass die Heizkörper aus sind ({why}). Sie und die Heizung arbeiten vielleicht "
+        "gegeneinander.",
     ),
     "unresponsive": both(
         "{name}: the air conditioner ({unit}) did not confirm {commands} commands in a row. "
@@ -65,13 +70,13 @@ TEXTS: Final = {
         "{name} does not cool because of {names}. Check the named thermostats: their "
         "batteries, whether they are paired, and whether the FRITZ!Box's own summer mode or "
         "the key lock refuses commands.",
-        "{name} kühlt nicht wegen {names}. Bitte die genannten Thermostate prüfen: Batterien, "
-        "Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle "
-        "ablehnt.",
+        "{name} kühlt nicht wegen {names}. Prüfe diese Thermostate: die Batterien, die "
+        "Verbindung und ob der Sommermodus der FRITZ!Box oder die Tastensperre Befehle ablehnt.",
     ),
     "heating": both(
         "{name} should cool but does not: the radiators are not confirmed off ({why}).",
-        "{name} sollte kühlen, tut es aber nicht: Die Heizkörper sind nicht bestätigt aus ({why}).",
+        "{name} soll kühlen, tut es aber nicht: Es ist nicht bestätigt, dass die Heizkörper aus "
+        "sind ({why}).",
     ),
     "sensor": both(
         "{name}: the room sensor {sensor} is {state}; the air conditioner's own reading "
@@ -81,7 +86,7 @@ TEXTS: Final = {
     "unreachable": both(
         "{name}: the air conditioner ({unit}) cannot be reached since {since}. Nothing is "
         "sent to it meanwhile.",
-        "{name}: Die Klimaanlage ({unit}) ist seit {since} nicht erreichbar. Solange wird "
+        "{name}: Die Klimaanlage ({unit}) ist seit {since} Uhr nicht erreichbar. Solange wird "
         "nichts an sie gesendet.",
     ),
     "reachable": both(
@@ -96,13 +101,14 @@ TEXTS: Final = {
         "display). The system leaves it off until {until}, the next change of the schedule, "
         "or the resume button.",
         "{name}: Die Klimaanlage hat während der Kühlung gestoppt, von selbst oder von Hand. "
-        "Falls niemand sie ausgeschaltet hat, ist vielleicht der Wassertank voll (P1 oder "
-        "EH44 auf dem Display). Sie bleibt aus bis {until}, bis zum nächsten Wechsel im "
-        "Zeitplan oder bis „Fortsetzen“.",
+        "Falls niemand sie ausgeschaltet hat, sieh nach dem Wassertank: Er ist vielleicht voll "
+        "(P1 oder EH44 auf dem Display). Sie bleibt aus bis {until} Uhr, bis zum nächsten "
+        "Wechsel im Zeitplan oder bis du „Kühlregeln fortsetzen“ drückst, je nachdem, was "
+        "zuerst kommt.",
     ),
     "problem_unreachable": both(
         "The air conditioner {unit} cannot be reached since {since}.",
-        "Die Klimaanlage {unit} ist seit {since} nicht erreichbar.",
+        "Die Klimaanlage {unit} ist seit {since} Uhr nicht erreichbar.",
     ),
     "problem_no_cool": both(
         "The air conditioner {unit} does not offer the mode cool.",
@@ -142,6 +148,12 @@ def text(key: str, language: str = ENGLISH, /, **values: object) -> str:
 def say(key: str, /, **values: object) -> Said:
     """The sentence of ``key``, to be written where it is shown."""
     return Said(TEXTS, key, values)
+
+
+def mode(value: str) -> str:
+    """The heating's home mode as a piece of a sentence; one without a name as ``word``."""
+    key = f"mode_{value}"
+    return say(key) if key in TEXTS else word(value)
 
 
 def word(value: str) -> str:

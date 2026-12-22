@@ -33,6 +33,11 @@ OPTIONS: Final = {"English": ENGLISH, "Deutsch": GERMAN}
 type Table = Mapping[str, Mapping[str, str]]
 
 _PLACEHOLDER: Final = re.compile(r"\{(\w+)\}")
+# A German abbreviation or date that ends a sentence has its full stop already.
+_DOUBLE_STOP: Final = re.compile(
+    r"((?:\b(?:Std|Min|Sek|Mo|Di|Mi|Do|Fr|Sa|So|Jan|Feb|Apr|Aug|Sept|Okt|Nov|Dez)|\d\d\.\d\d)\.)"
+    r"\.(?!\.)"
+)
 
 
 def current(hass: HomeAssistant) -> str:
@@ -140,7 +145,8 @@ def render(table: Table, key: str, language: str, values: Mapping[str, object]) 
         except Exception:  # a message is never lost to one of its values
             return ""
 
-    return _PLACEHOLDER.sub(fill, template)
+    sentence = _PLACEHOLDER.sub(fill, template)
+    return _DOUBLE_STOP.sub(r"\1", sentence) if language == GERMAN else sentence
 
 
 class Said(str):

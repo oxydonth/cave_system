@@ -104,7 +104,7 @@ from .insights import (
     Insights,
     key_of,
 )
-from .language import current, written
+from .language import SETTING, current, written
 from .limits import (
     DEFAULT_LIMITS,
     Combined,
@@ -500,6 +500,7 @@ class HeatingRuntime:
         self._unsub_started: CALLBACK_TYPE | None = None
         self._unsub_stop: CALLBACK_TYPE | None = None
         self._unsub_phone: CALLBACK_TYPE | None = None
+        self._unsub_language: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._timer_at: datetime | None = None
         self._issues: set[str] = set()
@@ -1260,6 +1261,15 @@ class HeatingRuntime:
             EVENT_HOMEASSISTANT_STOP, self._on_home_assistant_stop
         )
         self._unsub_phone = self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action)
+        # The problem sensors' messages are written in the setting's language.
+        self._unsub_language = async_track_state_change_event(
+            self.hass, [SETTING], self._on_language
+        )
+
+    @callback
+    def _on_language(self, _event: Event[EventStateChangedData]) -> None:
+        for listener in list(self._listeners):
+            listener()
 
     @callback
     def _on_home_assistant_stop(self, _event: Event) -> None:
@@ -1310,6 +1320,9 @@ class HeatingRuntime:
         if self._unsub_phone is not None:
             self._unsub_phone()
             self._unsub_phone = None
+        if self._unsub_language is not None:
+            self._unsub_language()
+            self._unsub_language = None
         if self._unsub_started is not None:
             self._unsub_started()
             self._unsub_started = None

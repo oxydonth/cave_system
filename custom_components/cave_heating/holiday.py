@@ -54,7 +54,6 @@ BUTTONS: Final = ({"action": "URI", "title": say("open_dashboard"), "uri": "/cav
 FORGET_AFTER: Final = timedelta(days=30)
 # What a restored date may be (H8): anything else cannot be real.
 _YEARS: Final = (2000, 2999)
-# H7: the notification's days and months, in English whatever the host's locale.
 
 
 @dataclass(frozen=True, slots=True)

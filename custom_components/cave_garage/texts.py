@@ -15,9 +15,8 @@ TEXTS: Final = {
         "{problems} Until a person has looked at the door and cleared the problem (the button "
         "“Clear problem” on the dashboard), no command is carried out and the door does not "
         "open on arrival.",
-        "{problems} Bis jemand nach dem Tor gesehen und das Problem quittiert hat (Knopf "
-        "„Problem quittieren“ im Dashboard), wird kein Befehl ausgeführt und das Tor öffnet "
-        "bei Ankunft nicht.",
+        "{problems} Sieh nach dem Tor und drücke dann „Problem quittieren“ im Dashboard. Bis "
+        "dahin wird kein Befehl ausgeführt, und das Tor öffnet bei Ankunft nicht.",
     ),
     "unsolicited": both(
         "The Shelly's relay switched on without a command from this system, so it may have "
@@ -25,33 +24,32 @@ TEXTS: Final = {
         "input detached, the relay off when power returns, no automatic on, no schedule, script "
         "or action.",
         "Das Relais des Shelly hat ohne Befehl dieses Systems eingeschaltet und dem Antrieb "
-        "vielleicht selbst einen Impuls gegeben. Bitte die Einstellungen des Shelly prüfen "
-        "(Regel G7): Eingang entkoppelt, Relais nach Stromausfall aus, kein automatisches "
-        "Einschalten, kein Zeitplan, Skript oder keine Aktion.",
+        "vielleicht selbst einen Impuls gegeben. Prüfe die Einstellungen des Shelly (Regel G7): "
+        "Eingang entkoppelt, Relais nach Stromausfall aus, kein automatisches Einschalten, kein "
+        "Zeitplan, kein Skript, keine Aktion.",
     ),
     "no_auto_off": both(
         "The Shelly's relay was still on {seconds} s after it reported on, so it does not "
         "switch itself off after one second. Check its auto-off (rule G7): without it, the "
         "relay stays on whenever this system cannot send its own off.",
         "Das Relais des Shelly war {seconds} Sek. nach dem Einschalten noch an, es schaltet "
-        "sich also nicht nach einer Sekunde selbst ab. Bitte die Auto-Aus-Funktion prüfen "
-        "(Regel G7): Ohne sie bleibt das Relais an, wenn dieses System es nicht ausschalten "
-        "kann.",
+        "sich also nicht nach einer Sekunde selbst ab. Prüfe die Auto-Aus-Funktion (Regel G7): "
+        "Ohne sie bleibt das Relais an, wenn dieses System es nicht ausschalten kann.",
     ),
     "relay_stuck": both(
         "The Shelly's relay stayed on for longer than {seconds} s, so it may hold the "
         "opener's input. Check that the Shelly switches off by itself after one second (rule "
         "G7).",
-        "Das Relais des Shelly war länger als {seconds} Sek. an und hält vielleicht den "
-        "Eingang des Antriebs fest. Bitte prüfen, ob der Shelly nach einer Sekunde selbst "
-        "abschaltet (Regel G7).",
+        "Das Relais des Shelly war länger als {seconds} Sek. an und hält vielleicht den Eingang "
+        "des Antriebs fest. Prüfe, ob der Shelly nach einer Sekunde selbst abschaltet (Regel "
+        "G7).",
     ),
     "not_stored": both(
         "The garage door's state cannot be stored, so a standing problem or the check of an "
         "impulse would not outlast a restart. Look at the disk of the server.",
         "Der Zustand des Garagentors kann nicht gespeichert werden. Ein offenes Problem oder "
-        "die Prüfung eines Impulses ginge bei einem Neustart verloren. Bitte den Datenträger "
-        "des Servers prüfen.",
+        "die Prüfung eines Impulses ginge bei einem Neustart verloren. Prüfe den Datenträger "
+        "des Servers.",
     ),
     "state_unreadable": both(
         "The garage door's stored state could not be read.",
@@ -75,29 +73,29 @@ TEXTS: Final = {
         "The check of the command to open the garage door at {sent} was interrupted by a stop "
         "of Home Assistant or of this integration, and after the start the contact {found}: it "
         "is not known what the door did after the impulse (rule G2).",
-        "Die Prüfung des Befehls zum Öffnen des Garagentors um {sent} wurde durch einen Stopp "
-        "von Home Assistant oder dieser Integration unterbrochen. Nach dem Start hat der "
-        "Kontakt {found}: Was das Tor nach dem Impuls getan hat, ist unbekannt (Regel G2).",
+        "Home Assistant oder diese Integration wurde gestoppt, bevor der Befehl zum Öffnen des "
+        "Garagentors von {sent} Uhr geprüft war. Nach dem Start hat der Kontakt {found}. Was "
+        "das Tor nach dem Impuls getan hat, ist unbekannt (Regel G2).",
     ),
     "interrupted_close": both(
         "The check of the command to close the garage door at {sent} was interrupted by a stop "
         "of Home Assistant or of this integration, and after the start the contact {found}: it "
         "is not known what the door did after the impulse (rule G2).",
-        "Die Prüfung des Befehls zum Schließen des Garagentors um {sent} wurde durch einen "
-        "Stopp von Home Assistant oder dieser Integration unterbrochen. Nach dem Start hat der "
-        "Kontakt {found}: Was das Tor nach dem Impuls getan hat, ist unbekannt (Regel G2).",
+        "Home Assistant oder diese Integration wurde gestoppt, bevor der Befehl zum Schließen "
+        "des Garagentors von {sent} Uhr geprüft war. Nach dem Start hat der Kontakt {found}. "
+        "Was das Tor nach dem Impuls getan hat, ist unbekannt (Regel G2).",
     ),
     "failed_open": both(
         "The command to open the garage door at {sent} did not do what it should: the contact "
         "{what} (rule G2).",
-        "Der Befehl zum Öffnen des Garagentors um {sent} hat nicht gewirkt: Der Kontakt "
-        "{what} (Regel G2).",
+        "Nach dem Befehl zum Öffnen des Garagentors um {sent} Uhr ist nicht bestätigt, dass er "
+        "gewirkt hat: Der Kontakt {what} (Regel G2).",
     ),
     "failed_close": both(
         "The command to close the garage door at {sent} did not do what it should: the contact "
         "{what} (rule G2).",
-        "Der Befehl zum Schließen des Garagentors um {sent} hat nicht gewirkt: Der Kontakt "
-        "{what} (Regel G2).",
+        "Nach dem Befehl zum Schließen des Garagentors um {sent} Uhr ist nicht bestätigt, dass "
+        "er gewirkt hat: Der Kontakt {what} (Regel G2).",
     ),
     "what_unreadable": both(
         "could not be read when the check was due, so it is not known what the door did",
@@ -114,20 +112,20 @@ TEXTS: Final = {
         "did not say closed one travel time after the impulse to close: the door may have been "
         "moving and stopped, something may be in its way, or the contact may be wrong (wire "
         "broken, magnet shifted)",
-        "meldete nach dem Impuls zum Schließen auch nach einer Laufzeit nicht „geschlossen“: "
-        "Das Tor wurde vielleicht in der Bewegung gestoppt, etwas steht im Weg, oder der "
-        "Kontakt ist defekt (Kabelbruch, Magnet verrutscht)",
+        "meldete nach dem Impuls zum Schließen auch nach einer Fahrzeit nicht „geschlossen“: "
+        "War das Tor gerade in Bewegung, hat der Impuls es vielleicht gestoppt; oder etwas "
+        "steht im Weg, oder der Kontakt ist defekt (Kabelbruch, Magnet verrutscht)",
     ),
     "open_too_long": both(
         "The garage door has not been closed for more than {minutes} min (since {since}). This "
         "system never closes it by itself.",
-        "Das Garagentor ist seit mehr als {minutes} Min. nicht geschlossen (seit {since}). "
+        "Das Garagentor ist seit mehr als {minutes} Min. nicht geschlossen (seit {since} Uhr). "
         "Dieses System schließt es nie von selbst.",
     ),
     "unreachable": both(
         "The garage door's Shelly has not been reachable since {since}. While it is not, the "
         "door is not opened, neither by command nor on arrival.",
-        "Der Shelly des Garagentors ist seit {since} nicht erreichbar. Solange wird das Tor "
+        "Der Shelly des Garagentors ist seit {since} Uhr nicht erreichbar. Solange wird das Tor "
         "weder per Befehl noch bei Ankunft geöffnet.",
     ),
     "arrival_refused": both(
@@ -137,7 +135,7 @@ TEXTS: Final = {
     "arrival_opened": both(
         "The garage door was opened because a phone arrived home ({time}). This system does "
         "not close it by itself.",
-        "Das Garagentor wurde geöffnet, weil ein Telefon zu Hause angekommen ist ({time}). "
+        "Das Garagentor wurde geöffnet, weil ein Handy zu Hause angekommen ist ({time} Uhr). "
         "Dieses System schließt es nicht von selbst.",
     ),
     "obstacle_problem": both(
@@ -152,11 +150,11 @@ TEXTS: Final = {
         "der Torkontakt oder das Relais des Shelly ist nicht lesbar",
     ),
     "obstacle_travel": both(
-        "a travel time was running after an impulse", "nach einem Impuls lief noch die Laufzeit"
+        "a travel time was running after an impulse", "nach einem Impuls lief noch die Fahrzeit"
     ),
     "obstacle_waiting": both(
         "the system was waiting one travel time after a start or a reconnection",
-        "nach einem Start oder einer Neuverbindung wird eine Laufzeit gewartet",
+        "nach einem Start oder einer neuen Verbindung wartete das System noch eine Fahrzeit ab",
     ),
     "obstacle_not_closed": both(
         "the contact says the door is not closed",

@@ -17,7 +17,7 @@ TEXTS: Final = {
     "done": both("{name} is done: {ran}, {energy}.", "{name} ist fertig: {ran}, {energy}."),
     "reminder": both(
         "Reminder: {done} Press “Emptied” once it is emptied.",
-        "Erinnerung: {done} Nach dem Ausräumen bitte „Ausgeräumt“ antippen.",
+        "Erinnerung: {done} Tippe nach dem Ausräumen auf „Ausgeräumt“.",
     ),
     "stopped_switched_off": both(
         "{name} may have stopped before its program ended: its plug was switched off during "
@@ -30,16 +30,16 @@ TEXTS: Final = {
         "{start} to {end}, and a power cut cannot be told from a lost connection. It ran {ran}, "
         "{energy}.",
         "{name} wurde vielleicht vor Programmende unterbrochen: Die Steckdose war von {start} "
-        "bis {end} nicht erreichbar, ein Stromausfall lässt sich nicht von einem "
-        "Verbindungsverlust unterscheiden. Laufzeit {ran}, {energy}.",
+        "bis {end} Uhr nicht erreichbar. Ob der Strom weg war oder nur die Verbindung, lässt "
+        "sich nicht erkennen. Laufzeit {ran}, {energy}.",
     ),
     "overload": both(
         "The plug of {name} carries more than its limit of {limit} W{reading} for longer than "
         "two refreshes. Replace it by a plug that carries the machine; the system does not "
         "switch it off.",
-        "Die Steckdose von {name} liegt länger als zwei Messungen über ihrer Grenze von "
-        "{limit} W{reading}. Bitte durch eine Steckdose ersetzen, die für das Gerät ausreicht; "
-        "das System schaltet sie nicht ab.",
+        "Über die Steckdose von {name} läuft seit mehr als zwei Messungen mehr als die "
+        "erlaubten {limit} W{reading}. Ersetze sie durch eine, die für das Gerät ausreicht; das "
+        "System schaltet sie nicht ab.",
     ),
     "overload_reading": both(" ({watts} W)", " ({watts} W)"),
 }

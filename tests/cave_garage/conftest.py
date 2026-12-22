@@ -16,7 +16,7 @@ import custom_components.cave_garage  # noqa: F401  (import-time side effect, se
 from custom_components.cave_garage import binary_sensor
 from custom_components.cave_garage.language import Said
 from custom_components.cave_garage.logic import Notify
-from tests.from_tables import watch, watch_problems
+from tests.from_tables import watch, watch_german, watch_problems
 
 
 @pytest.fixture(autouse=True)
@@ -35,8 +35,12 @@ def hass_config_dir(tmp_path: Path) -> str:
 @pytest.fixture(autouse=True)
 def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    german = watch_german(monkeypatch, Said)
+    flawed = next(german)
     found: list[str] = []
     watch(monkeypatch, Notify, ("message",), found, Said)
     watch_problems(monkeypatch, binary_sensor, found, Said)
     yield
+    next(german, None)
     assert not found, found
+    assert not flawed, flawed

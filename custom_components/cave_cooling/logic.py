@@ -27,7 +27,7 @@ from typing import Any, Final
 
 from .language import Joined, Num
 from .schema import MAX_TARGET, MIN_TARGET, TARGET_STEP, RoomConfig, Timing
-from .texts import say, word
+from .texts import mode, say, word
 
 COOL: Final = "cool"
 OFF: Final = "off"
@@ -279,7 +279,7 @@ def radiators_off(heating: Heating) -> RadiatorCheck:
         why = say("why_reason", reason=word(heating.reason or "unknown"))
     else:
         side = heating.home_mode == OFF
-        why = say("why_mode", mode=word(heating.home_mode or "unknown"))
+        why = say("why_mode", mode=mode(heating.home_mode or "unknown"))
     not_off = [entity for entity, status in statuses.items() if status != OFF]
     if side and not_off:
         why = say(

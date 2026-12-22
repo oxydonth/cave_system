@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.cave_garage import binary_sensor
 from custom_components.cave_garage.const import DOMAIN
@@ -49,6 +50,16 @@ async def test_a_problem_in_german_stays_one_problem_over_a_change_and_a_restart
     assert german in message
     assert " the " not in message
     assert "G2" in message
+    titles = {
+        call.data["title"]
+        for call in garage.notified
+        if call.data.get("notification_id") == "cave_garage_problem"
+    }
+    assert titles == {"Garagentor"}
+    # A refused command quotes the problem that stands, in the language of the setting.
+    with pytest.raises(ServiceValidationError) as caught:
+        await garage.open()
+    assert german in caught.value.translation_placeholders["messages"]
     # What an older release reads: the English sentences, as texts.
     stored: dict[str, Any] = garage.stored(STATE)
     (english,) = stored["problem"]

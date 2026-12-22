@@ -40,7 +40,7 @@ from typing import Final
 from .language import Date, Num, Stamp
 from .ledger import Ledger, Reading, boundaries, boundary, number_text
 from .schema import CostsConfig, Radiator
-from .texts import say
+from .texts import say, source
 
 TOPIC_PREFIX: Final = "cave/radio"
 TELEGRAM_TOPIC: Final = f"{TOPIC_PREFIX}/telegram/+"
@@ -241,9 +241,9 @@ def month_problem(
                 name=radiator.name,
                 value=Num(number_text(reading.value)),
                 day=Date(_local_day(reading.time, tz)),
-                source=reading.source,
+                source=source(reading.source),
                 month_value=Num(number_text(telegram.month_value)),
-                month=telegram.month_date,
+                month=Date(telegram.month_date),
             )
         return None
     return None
@@ -335,8 +335,8 @@ class RadioReceiver:
                 "reference_date_differs",
                 name=radiator.name,
                 serial=serial,
-                sent=telegram.reference_date,
-                day=f"{month:02d}-{day:02d}",
+                sent=Date(telegram.reference_date),
+                day=say("month_day", month=f"{month:02d}", day=f"{day:02d}"),
             )
         else:
             allocator.reference = None

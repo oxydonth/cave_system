@@ -25,10 +25,11 @@ TEXTS: Final = {
     "window_title": both("Window open", "Fenster offen"),
     "window_ask": both(
         "It cannot tell whether the window has been closed since: if it is still open, close it.",
-        "Ob das Fenster inzwischen zu ist, lässt sich nicht erkennen: Falls es noch offen ist, "
-        "bitte schließen.",
+        "Ob es inzwischen zu ist, weiß das System nicht. Schließe es, falls es noch offen ist.",
     ),
-    "window_close": both("Close it once the room is aired.", "Bitte nach dem Lüften schließen."),
+    "window_close": both(
+        "Close it once the room is aired.", "Schließe es, wenn du fertig gelüftet hast."
+    ),
     "window_last": both(
         "This is the last reminder until it has been closed.",
         "Das ist die letzte Erinnerung, bis es geschlossen wurde.",
@@ -38,18 +39,18 @@ TEXTS: Final = {
     "outside": both(", and it is {temperature} outside", ", draußen sind es {temperature}"),
     "since_start": both(
         "since at least {time}, when Home Assistant started",
-        "mindestens seit {time}, dem Start von Home Assistant",
+        "mindestens seit {time} Uhr offen (seit dem Start von Home Assistant)",
     ),
-    "since": both("for {duration}, since {time}", "seit {duration}, seit {time} Uhr"),
+    "since": both("for {duration}, since {time}", "seit {duration} offen (ab {time} Uhr)"),
     "window_open": both(
         "{name}: a window has been open {since}{outside}. {close}",
-        "{name}: Ein Fenster ist offen, {since}{outside}. {close}",
+        "{name}: Ein Fenster ist {since}{outside}. {close}",
     ),
     "window_open_last": both("{text} {last}", "{text} {last}"),
     "window_asked": both(
         "{name}: the thermostat noticed an open window at {time}, {ago} ago{outside}. {ask}",
-        "{name}: Das Thermostat hat um {time} ein offenes Fenster bemerkt, vor {ago}"
-        "{outside}. {ask}",
+        "{name}: Das Thermostat hat um {time} Uhr (vor {ago}) ein offenes Fenster "
+        "bemerkt{outside}. {ask}",
     ),
     "leaving_room": both("{name} since {time}", "{name} seit {time} Uhr"),
     "leaving_room_at_least": both(
@@ -64,34 +65,34 @@ TEXTS: Final = {
     "guess_ask": both(
         "This is a guess from the room sensor: if a window is open, close it once the room is "
         "aired.",
-        "Das ist eine Vermutung aus dem Raumfühler: Falls ein Fenster offen ist, bitte nach "
-        "dem Lüften schließen.",
+        "Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls ein Fenster offen "
+        "ist, schließe es nach dem Lüften.",
     ),
     "guess_ask_shared": both(
         "This is a guess from the room sensor: if a window is open here or in {others}, close "
         "it once the room is aired.",
-        "Das ist eine Vermutung aus dem Raumfühler: Falls hier oder in {others} ein Fenster "
-        "offen ist, bitte nach dem Lüften schließen.",
+        "Das ist nur eine Vermutung aus den Werten des Raumfühlers. Falls hier oder in {others} "
+        "ein Fenster offen ist, schließe es nach dem Lüften.",
     ),
     "guess": both(
         "{name}: the air in the room has become drier, its dew point {fall} K lower than {ago} "
         "ago, as when a window is open{outside}. {ask}",
-        "{name}: Die Raumluft ist trockener geworden, der Taupunkt liegt {fall} K tiefer als "
-        "vor {ago}, wie bei offenem Fenster{outside}. {ask}",
+        "{name}: Die Luft im Raum ist trockener geworden, wie bei einem offenen Fenster "
+        "(Taupunkt {fall} K tiefer als vor {ago}){outside}. {ask}",
     ),
     # --- the mould guard (5.12, M7) ---
     "mould_title": both("Mould risk", "Schimmelgefahr"),
     "mould_advice": both(
         "Air the room briefly with the window wide open",
-        "Bitte kurz mit weit geöffnetem Fenster lüften",
+        "Lüfte kurz mit weit geöffnetem Fenster",
     ),
     "outside_assumed": both("an assumed {temperature} outside", "draußen angenommen {temperature}"),
     "outside_read": both("{temperature} outside", "draußen {temperature}"),
     "mould_unheated": both(
         "{advice}, and warm it to at least {warmth} by other means: the heating has no "
         "thermostat in it.",
-        "{advice} und den Raum anderweitig auf mindestens {warmth} erwärmen: Dort gibt es kein "
-        "Thermostat der Heizung.",
+        "{advice} und wärme den Raum auf andere Weise auf mindestens {warmth}: Die Heizung hat "
+        "dort kein Thermostat.",
     ),
     "mould_protecting": both(
         "{advice}; the mould protection heats it to at least {warmth} until the risk is low.",
@@ -99,41 +100,40 @@ TEXTS: Final = {
     ),
     "mould_heat": both(
         "{advice}, and heat it to at least {warmth}.",
-        "{advice} und auf mindestens {warmth} heizen.",
+        "{advice} und heize auf mindestens {warmth}.",
     ),
     "mould_high": both(
         "{name}: risk of mould for {duration}. On the coldest spot of its outer walls the "
         "humidity is about {surface} ({temperature} and {humidity} in the room, dew point "
         "{dew_point}, {outside}). {what}",
-        "{name}: Schimmelgefahr seit {duration}. An der kältesten Stelle der Außenwände sind "
-        "es etwa {surface} Feuchte (im Raum {temperature} und {humidity}, Taupunkt "
+        "{name}: Seit {duration} besteht Schimmelgefahr. An der kältesten Stelle der Außenwände "
+        "beträgt die Luftfeuchte etwa {surface} (im Raum {temperature} und {humidity}, Taupunkt "
         "{dew_point}, {outside}). {what}",
     ),
     "mould_over": both(
         "{name}: the risk of mould is over. On the coldest spot of its outer walls the "
         "humidity is about {surface} now.",
-        "{name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände sind es "
-        "jetzt etwa {surface} Feuchte.",
+        "{name}: Die Schimmelgefahr ist vorbei. An der kältesten Stelle der Außenwände beträgt "
+        "die Luftfeuchte jetzt etwa {surface}.",
     ),
     # --- the airing reminder (5.14, A7) ---
     "airing_title": both("Airing", "Lüften"),
     "airing_advice": both(
-        "Open the windows wide for a few minutes.", "Fenster ein paar Minuten weit öffnen."
+        "Open the windows wide for a few minutes.", "Öffne die Fenster für ein paar Minuten weit."
     ),
     "airing_room": both("{name} about {surface}", "{name} etwa {surface}"),
     "airing_more_one": both(
-        " {more} more room is damp too.", " {more} weiterer Raum ist auch feucht."
+        " {more} more room is damp too.", " Auch {more} weiterer Raum ist feucht."
     ),
     "airing_more_many": both(
-        " {more} more rooms are damp too.", " {more} weitere Räume sind auch feucht."
+        " {more} more rooms are damp too.", " Auch {more} weitere Räume sind feucht."
     ),
     "airing": both(
         "Air the rooms this morning, the walls are damp: {rooms} on the coldest spot.{more} "
         "Outside the air is drier (dew point {outdoor} against {inside} inside at most). "
         "{advice}",
-        "Heute Morgen bitte lüften, die Wände sind feucht: {rooms} an der kältesten "
-        "Stelle.{more} Draußen ist die Luft trockener (Taupunkt {outdoor}, drinnen bis zu "
-        "{inside}). {advice}",
+        "Lüfte heute Morgen, die Wände sind feucht: {rooms} an der kältesten Stelle.{more} "
+        "Draußen ist die Luft trockener (Taupunkt {outdoor}, drinnen bis zu {inside}). {advice}",
     ),
     # --- the holiday (5.11, H7) ---
     "holiday_title": both("Holiday", "Urlaub"),
@@ -167,8 +167,8 @@ TEXTS: Final = {
     "holiday_home": both(
         "Someone is home as the warm-up for the return begins, so the holiday ends now and "
         "every room follows its schedule again.",
-        "Beim Start des Aufheizens ist jemand zu Hause. Der Urlaub endet jetzt und alle Räume "
-        "folgen wieder dem Zeitplan.",
+        "Das Aufheizen beginnt, und es ist schon jemand zu Hause. Der Urlaub endet deshalb "
+        "jetzt, und alle Räume folgen wieder ihrem Zeitplan.",
     ),
     "holiday_warmup": both(
         "The holiday lasts {lasts}. The warm-up for the return has begun: every room that is "
@@ -191,15 +191,24 @@ TEXTS: Final = {
     "heating_title": both("Heating", "Heizung"),
     "mean": both("{value} °C", "{value} °C"),
     "dated_mean": both("{day}: {value} °C", "{day}: {value} °C"),
-    "semicolons": both("; ", "; "),
-    "commas": both(", ", ", "),
+    # Days counted in a sentence; English stays "1 days", as it always read.
+    "row_one": both("{n} days", "{n} Tag"),
+    "row_many": both("{n} days", "{n} Tage"),
+    "cold_one": both("{n} measured cold days", "{n} gemessenen kalten Tag"),
+    "cold_many": both("{n} measured cold days", "{n} gemessene kalte Tage"),
+    "past_one": both("{n} days", "{n} Tag"),
+    "past_many": both("{n} days", "{n} Tagen"),
+    "warm_one": both("{n} warm days", "{n} warmen Tag"),
+    "warm_many": both("{n} warm days", "{n} warmen Tagen"),
+    # A day given as the clock's label of its start (shortened days).
+    "day_time": both("{label}", "{stamp}"),
     "summer_unconfigured": both(
         "The summer mode is no longer configured: the heating is on again (home mode auto), "
         "because its off was the summer mode's and nothing else would switch it back. To keep "
         "the heating off, set the home mode to off.",
-        "Der Sommermodus ist nicht mehr eingerichtet: Die Heizung ist wieder an (Betriebsart "
-        "Automatik), weil der Sommermodus sie ausgeschaltet hatte und sonst nichts sie wieder "
-        "einschaltet. Soll sie aus bleiben, die Betriebsart auf Aus stellen.",
+        "Der Sommermodus ist nicht mehr eingerichtet: Die Heizung ist wieder an (Modus "
+        "„Automatik“), weil der Sommermodus sie ausgeschaltet hatte und sonst nichts sie wieder "
+        "einschaltet. Soll sie aus bleiben, stelle den Modus auf „Aus (Sommer)“.",
     ),
     "back": both(
         "The outdoor temperature is back: the day {day} had a mean of {mean} °C. The summer "
@@ -209,60 +218,59 @@ TEXTS: Final = {
     ),
     "summer_off": both(
         "Summer: the heating is switched off (home mode off). The daily mean outdoor "
-        "temperature was at or above {from_} on {days} days in a row ({means}). To heat "
+        "temperature was at or above {from_} on {days} in a row ({means}). To heat "
         "again, set the home mode to auto: it then stays in auto until the season changes.",
-        "Sommer: Die Heizung ist ausgeschaltet (Betriebsart Aus). Das Tagesmittel draußen lag "
-        "{days} Tage in Folge bei mindestens {from_} ({means}). Zum Heizen die Betriebsart auf "
-        "Automatik stellen: Sie bleibt dann so, bis die Jahreszeit wechselt.",
+        "Sommer: Die Heizung ist ausgeschaltet (Modus „Aus (Sommer)“). Das Tagesmittel draußen "
+        "lag {days} in Folge bei mindestens {from_} ({means}). Wenn du wieder heizen willst, "
+        "stelle den Modus auf „Automatik“: Er bleibt dann so, bis die Jahreszeit wechselt.",
     ),
     "forecast_today": both(
         "The forecast gives a daily mean outdoor temperature below {below} for today ({means}), "
-        "so the heating season begins without waiting for {days} measured cold days.",
+        "so the heating season begins without waiting for {days}.",
         "Laut Vorhersage liegt das Tagesmittel draußen heute unter {below} ({means}). Die "
-        "Heizperiode beginnt, ohne auf {days} gemessene kalte Tage zu warten.",
+        "Heizperiode beginnt, ohne auf {days} zu warten.",
     ),
     "forecast_two": both(
         "The forecast gives a daily mean outdoor temperature below {below} for today and the "
-        "next day ({means}), so the heating season begins without waiting for {days} measured "
-        "cold days.",
+        "next day ({means}), so the heating season begins without waiting for {days}.",
         "Laut Vorhersage liegt das Tagesmittel draußen heute und morgen unter {below} "
-        "({means}). Die Heizperiode beginnt, ohne auf {days} gemessene kalte Tage zu warten.",
+        "({means}). Die Heizperiode beginnt, ohne auf {days} zu warten.",
     ),
     "measured_cold": both(
-        "The daily mean outdoor temperature was below {below} on {days} days in a row ({means}).",
-        "Das Tagesmittel draußen lag {days} Tage in Folge unter {below} ({means}).",
+        "The daily mean outdoor temperature was below {below} on {days} in a row ({means}).",
+        "Das Tagesmittel draußen lag {days} in Folge unter {below} ({means}).",
     ),
     "season_on": both(
         "Heating season: the heating is on again (home mode auto). {reason} To keep it off, "
         "set the home mode to off: the summer mode never switches an off set by hand to auto.",
-        "Heizperiode: Die Heizung ist wieder an (Betriebsart Automatik). {reason} Soll sie aus "
-        "bleiben, die Betriebsart auf Aus stellen: Ein von Hand gesetztes Aus ändert der "
-        "Sommermodus nie.",
+        "Heizperiode: Die Heizung ist wieder an (Modus „Automatik“). {reason} Soll sie aus "
+        "bleiben, stelle den Modus auf „Aus (Sommer)“: Wenn du selbst ausschaltest, ändert der "
+        "Sommermodus das nie.",
     ),
     "season_stays_off": both(
         "The heating season begins, but the heating stays off: its home mode off was set by "
         "hand, and the summer mode leaves it. {reason} Set the home mode to auto to heat.",
-        "Die Heizperiode beginnt, die Heizung bleibt aber aus: Die Betriebsart Aus wurde von "
-        "Hand gesetzt und der Sommermodus lässt sie. {reason} Zum Heizen auf Automatik stellen.",
+        "Die Heizperiode beginnt, die Heizung bleibt aber aus: Sie wurde von Hand "
+        "ausgeschaltet, und der Sommermodus ändert das nicht. {reason} Stelle den Modus auf "
+        "„Automatik“, um zu heizen.",
     ),
     "unknown_back": both(
-        "No outdoor temperature for {missing} days: the season is unknown, and the heating is "
+        "No outdoor temperature for {missing}: the season is unknown, and the heating is "
         "back in auto, as it is whenever an input is missing. The summer mode switches nothing "
-        "off until the outdoor temperature is back for {days} warm days.",
-        "Seit {missing} Tagen keine Außentemperatur: Die Jahreszeit ist unbekannt und die "
-        "Heizung wieder auf Automatik, wie immer, wenn ein Wert fehlt. Der Sommermodus "
-        "schaltet erst wieder ab, wenn an {days} warmen Tagen Werte da waren.",
+        "off until the outdoor temperature is back for {days}.",
+        "Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt und die Heizung "
+        "wieder im Modus „Automatik“, wie immer, wenn ein Wert fehlt. Der Sommermodus schaltet "
+        "erst wieder ab, wenn an {days} Werte da waren.",
     ),
     "unknown_stays": both(
-        "No outdoor temperature for {missing} days: the season is unknown. The home mode stays "
+        "No outdoor temperature for {missing}: the season is unknown. The home mode stays "
         "{mode}; the summer mode sets nothing until the outdoor temperature is back.",
-        "Seit {missing} Tagen keine Außentemperatur: Die Jahreszeit ist unbekannt. Die "
-        "Betriebsart bleibt {mode}; der Sommermodus stellt nichts um, bis die Außentemperatur "
-        "wieder da ist.",
+        "Seit {missing} keine Außentemperatur: Die Jahreszeit ist unbekannt. Der Modus bleibt "
+        "„{mode}“; der Sommermodus stellt nichts um, bis die Außentemperatur wieder da ist.",
     ),
     "mode_auto": both("auto", "Automatik"),
     "mode_away": both("away", "Abwesend"),
-    "mode_off": both("off", "Aus"),
+    "mode_off": both("off", "Aus (Sommer)"),
     "gap": both(
         "Whole days passed without an outdoor temperature",
         "Ganze Tage sind ohne Außentemperatur vergangen",
@@ -294,7 +302,8 @@ TEXTS: Final = {
     "windows_open": both("windows open {hours}", "Fenster offen {hours}"),
     "summary_room": both("{name}: {parts}.", "{name}: {parts}."),
     "home_off": both(
-        "The home mode was off for {hours} h.", "Die Betriebsart war {hours} Std. lang Aus."
+        "The home mode was off for {hours} h.",
+        "Der Modus stand {hours} Std. lang auf „Aus (Sommer)“.",
     ),
     "not_known": both("not known", "unbekannt"),
     "hours_value": both("{hours} h", "{hours} Std."),
@@ -306,20 +315,21 @@ TEXTS: Final = {
     "preheat_title": both("Heating pre-heat", "Vorheizen"),
     "preheat_again": both(
         "{name}: pre-heat is ready again; its warm-ups predict it once more.",
-        "{name}: Vorheizen ist wieder bereit, die Aufheizvorgänge sagen den Raum wieder voraus.",
+        "{name}: Das Vorheizen ist wieder bereit. Die Aufheizzeiten lassen sich wieder "
+        "vorhersagen.",
     ),
     "preheat_off": both(
         " Pre-heat is switched off, so it only shows when it would start; switch.cave_preheat "
         "switches it on.",
-        " Vorheizen ist ausgeschaltet und zeigt nur, wann es starten würde; einschalten mit "
-        "switch.cave_preheat.",
+        " Das Vorheizen ist ausgeschaltet und zeigt nur, wann es starten würde. Schalte es mit "
+        "switch.cave_preheat ein.",
     ),
     "preheat_ready": both(
         "{name}: pre-heat has learnt the room from {samples} warm-ups, about {rate} minutes "
         "per kelvin. For its usual rise of {rise} K it starts {lead} minutes before the "
         "comfort period.{switch}",
-        "{name}: Vorheizen hat den Raum aus {samples} Aufheizvorgängen gelernt, etwa {rate} "
-        "Min. pro Kelvin. Für den üblichen Anstieg von {rise} K startet es {lead} Min. vor der "
+        "{name}: Das Vorheizen hat aus {samples} Aufheizvorgängen gelernt: Der Raum braucht "
+        "etwa {rate} Min. pro Grad. Für die üblichen {rise} Grad startet es {lead} Min. vor der "
         "Komfortzeit.{switch}",
     ),
     "doubt_scatter": both("scatter", "Streuung"),
@@ -341,15 +351,15 @@ TEXTS: Final = {
     "why_low_level": both(
         "it settles {shortfall} K below its comfort temperature, so its radiators cannot bring "
         "it near it; a FRITZ! thermostat with a room sensor may need its offset set",
-        "der Raum bleibt {shortfall} K unter der Komforttemperatur, die Heizkörper schaffen "
-        "sie nicht; bei einem FRITZ!-Thermostat mit Raumfühler muss vielleicht der "
-        "Temperatur-Offset eingestellt werden",
+        "der Raum bleibt {shortfall} K unter der Komforttemperatur, die Heizkörper schaffen sie "
+        "nicht; stelle bei einem FRITZ!-Thermostat mit Raumfühler eventuell den "
+        "Temperatur-Offset ein",
     ),
     "preheat_doubtful": both(
         "{name}: pre-heat is doubtful ({doubt}): {why}. The room runs its plain schedule "
         "meanwhile and goes on learning.",
-        "{name}: Vorheizen ist unsicher ({doubt}): {why}. Solange gilt nur der Zeitplan, der "
-        "Raum lernt weiter.",
+        "{name}: Das Vorheizen ist gerade nicht zuverlässig ({doubt}): {why}. Bis auf Weiteres "
+        "gilt der normale Zeitplan; der Raum lernt weiter.",
     ),
     "from_time": both("{name}: from {time}", "{name}: ab {time} Uhr"),
     "from_time_moved": both(
@@ -358,8 +368,8 @@ TEXTS: Final = {
     "no_heat": both(
         "The radiators give no heat early in the morning, as the pre-heat learnt from the "
         "warm-ups; it starts no earlier than the time from which they heat. {rooms}.",
-        "Laut den Aufheizvorgängen liefern die Heizkörper frühmorgens keine Wärme. Vorheizen "
-        "startet deshalb frühestens, wenn sie heizen. {rooms}.",
+        "Frühmorgens geben die Heizkörper keine Wärme ab, das zeigen die Aufheizvorgänge. Das "
+        "Vorheizen startet deshalb erst ab der Zeit, ab der sie heizen. {rooms}.",
     ),
     # --- the problem sensor ---
     "room_failed": both(
@@ -369,7 +379,8 @@ TEXTS: Final = {
     "disagreeing": both(
         "{entity} kept differing from what is wanted for {hours} hours; it is only tried again "
         "from time to time",
-        "{entity} weicht seit {hours} Std. vom Soll ab; es wird nur noch ab und zu neu versucht",
+        "{entity} weicht seit {hours} Std. vom gewünschten Wert ab; das System versucht es nur "
+        "noch ab und zu",
     ),
     "status_unresponsive": both(
         "{entity} does not confirm commands", "{entity} bestätigt keine Befehle"
@@ -423,11 +434,16 @@ def count(unit: str, n: int) -> Said:
     return say(f"{unit}_{'one' if n == 1 else 'many'}", n=n)
 
 
+def days(kind: str, n: int) -> Said:
+    """``n`` days as a part of a sentence: ``kind`` is ``row``, ``cold``, ``past`` or ``warm``."""
+    return say(f"{kind}_{'one' if n == 1 else 'many'}", n=n)
+
+
 def day_label(label: str) -> object:
     """A day as a clock names it (its date, or its local start time), written by the language."""
     try:
         if len(label) == len("2030-01-07"):
             return Date(date.fromisoformat(label))
-        return Stamp(datetime.fromisoformat(label))
+        return say("day_time", label=label, stamp=Stamp(datetime.fromisoformat(label)))
     except ValueError:
         return label

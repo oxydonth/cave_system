@@ -16,9 +16,12 @@ from tests.packages.helpers import (
     PACKAGE,
     advance,
     idle,
+    in_area,
     load_package,
+    room,
     set_helper,
 )
+from tests.packages.test_restarts_and_limits import add_device
 
 ENGLISH_WORDS = re.compile(
     r"\b(the|is|are|not|and|has|have|been|cannot|with|for|of|to|than|since|until|open)\b",
@@ -138,3 +141,40 @@ async def test_many_at_once_are_one_german_summary_with_a_german_button(
     assert call.data["title"] == "Batterie schwach"
     assert call.data["message"].startswith("4 neu: ")
     assert [button["title"] for button in call.data["data"]["actions"]] == ["Dashboard öffnen"]
+
+
+async def test_every_kind_keeps_the_title_it_was_sent_with(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The title kept in ``sent``, which a restart shows again; and the German numbers."""
+    await load_package(hass, freezer)
+    await choose(hass, "Deutsch")
+    hass.states.async_set(SENSOR, "5", BATTERY)
+    add_device(hass, "Lampe", {"sensor.lamp": "unavailable"})
+    room(hass, "Wohnzimmer", "living_room", humidity=72.5)
+    in_area(hass, "binary_sensor.cave_living_room_window_open", "Wohnzimmer")
+    in_area(hass, "binary_sensor.cave_living_room_problem", "Wohnzimmer")
+    hass.states.async_set("binary_sensor.cave_living_room_window_open", "on")
+    hass.states.async_set("binary_sensor.cave_living_room_problem", "on")
+    await advance(hass, freezer, 75)
+    titles = {
+        kind: sorted({title for title, _ in attribute(hass, kind, "sent").values()})
+        for kind in ("battery", "unavailable", "windows", "humidity", "problems")
+    }
+    assert titles == {
+        "battery": ["Batterie schwach"],
+        "unavailable": ["Gerät nicht erreichbar"],
+        "windows": ["Fenster noch offen"],
+        "humidity": ["Hohe Luftfeuchte"],
+        "problems": ["Heizungsproblem"],
+    }
+    (humid,) = attribute(hass, "humidity", "entries").values()
+    assert humid == "Wohnzimmer: 72,5 % Luftfeuchte. Lüfte den Raum."
+    (problem,) = attribute(hass, "problems", "entries").values()
+    assert problem == "Wohnzimmer: etwas stimmt nicht, sieh nach"
+
+
+def attribute(hass: HomeAssistant, kind: str, name: str) -> Any:
+    found = hass.states.get(f"sensor.cave_attention_{kind}")
+    assert found is not None
+    return found.attributes[name]

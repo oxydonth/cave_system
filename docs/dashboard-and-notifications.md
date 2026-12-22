@@ -629,7 +629,8 @@ The helper **Notify: message language** (Settings, Devices and services, Helpers
 made, so a change needs no restart, sends nothing and ends nothing. It covers the titles, texts and
 buttons of every notification of the heating, the cooling, the laundry, the garage door, the costs and
 this package, and the `messages` of the problem sensors. A notification that is shown again after a
-restart keeps the words it was sent with. Entity names, the dashboard, the log and repair issues stay
+restart keeps the words it was sent with; the exception is the garage door's standing problem and its
+alert for a door left open, which are shown in the language set now. Entity names, the dashboard, the log and repair issues stay
 as they are, and the results of an update, a backup and a restore (sent by the `cave` command) are
 still English. Every message in both languages: [messages.md](messages.md).
 

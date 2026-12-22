@@ -28,7 +28,7 @@ from typing import Any, Final
 
 from .language import Joined, Num
 from .logic import HomeMode
-from .texts import day_label, say
+from .texts import day_label, days, say
 
 ONE_DAY: Final = timedelta(days=1)
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -685,7 +685,7 @@ class SummerMode:
                     say(
                         "summer_off",
                         from_=_degrees(config.summer_from),
-                        days=len(cause),
+                        days=days("row", len(cause)),
                         means=_means(cause),
                     ),
                 )
@@ -696,13 +696,13 @@ class SummerMode:
                     "forecast_two" if len(cause) > 1 else "forecast_today",
                     below=_degrees(config.heating_below),
                     means=_dated_means(cause),
-                    days=config.heating_days,
+                    days=days("cold", config.heating_days),
                 )
             else:
                 reason = say(
                     "measured_cold",
                     below=_degrees(config.heating_below),
-                    days=len(cause),
+                    days=days("row", len(cause)),
                     means=_means(cause),
                 )
             if own_off:
@@ -719,12 +719,20 @@ class SummerMode:
             return HomeMode.AUTO, Notification(
                 "season_unknown",
                 TITLE,
-                say("unknown_back", missing=self.missing, days=config.summer_days),
+                say(
+                    "unknown_back",
+                    missing=days("past", self.missing),
+                    days=days("warm", config.summer_days),
+                ),
             )
         return None, Notification(
             "season_unknown",
             TITLE,
-            say("unknown_stays", missing=self.missing, mode=say(f"mode_{mode.value}")),
+            say(
+                "unknown_stays",
+                missing=days("past", self.missing),
+                mode=say(f"mode_{mode.value}"),
+            ),
         )
 
     def _missing_note(self, items: Sequence[Day | Gap]) -> Notification:

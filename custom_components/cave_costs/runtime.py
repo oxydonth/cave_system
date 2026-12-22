@@ -1052,8 +1052,13 @@ class CostsRuntime:
                 changed = True
         for radiator in wanted:
             if radiator not in self.memory.references:
-                days = ", ".join(
-                    self.report.radiators[radiator].attributes["reference_value_needed"]
+                days = Joined(
+                    [
+                        Date(date.fromisoformat(day))
+                        for day in self.report.radiators[radiator].attributes[
+                            "reference_value_needed"
+                        ]
+                    ]
                 )
                 persistent_notification.async_create(
                     self.hass,

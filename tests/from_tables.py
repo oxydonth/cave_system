@@ -6,8 +6,9 @@ that any of its tests causes is checked, not only those of a test written for th
 
 from __future__ import annotations
 
+import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -72,3 +73,24 @@ def watch_rendering(
         return text
 
     monkeypatch.setattr(module, "written", written)
+
+
+# What no German sentence has: a doubled full stop, or a date as a machine writes it.
+FLAW = re.compile(r"(?<!\.)\.\.(?!\.)|\d{4}-\d{2}-\d{2}")
+
+
+def watch_german(monkeypatch: pytest.MonkeyPatch, said: type) -> Iterator[list[str]]:
+    """Every sentence an integration makes during a test, written in German at its end; yields
+    the list that then holds those with a ``FLAW``."""
+    made: list[Any] = []
+    original = said.__new__
+
+    def new(cls: type, *args: Any) -> Any:
+        sentence = original(cls, *args)
+        made.append(sentence)
+        return sentence
+
+    monkeypatch.setattr(said, "__new__", new)
+    flawed: list[str] = []
+    yield flawed
+    flawed += sorted({german for item in made if FLAW.search(german := item.in_("de"))})

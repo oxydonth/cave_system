@@ -26,7 +26,7 @@ from custom_components.cave_heating.language import Said
 from custom_components.cave_heating.summer import Notification
 from custom_components.cave_heating.window_reminder import Button, Message
 from tests.cave_heating.fakes import FakeHome
-from tests.from_tables import watch, watch_problems, watch_rendering
+from tests.from_tables import watch, watch_german, watch_problems, watch_rendering
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +51,8 @@ async def home(hass: HomeAssistant) -> FakeHome:
 @pytest.fixture(autouse=True)
 def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every message a test of this directory causes is a sentence of a table (WP73)."""
+    german = watch_german(monkeypatch, Said)
+    flawed = next(german)
     found: list[str] = []
     rendered: set[str] = set()
     watch_rendering(monkeypatch, window_reminder, Said, rendered)
@@ -61,4 +63,6 @@ def messages_come_from_the_tables(monkeypatch: pytest.MonkeyPatch) -> Iterator[N
     watch(monkeypatch, Button, ("title",), found, Said)
     watch_problems(monkeypatch, binary_sensor, found, Said)
     yield
+    next(german, None)
     assert not found, found
+    assert not flawed, flawed

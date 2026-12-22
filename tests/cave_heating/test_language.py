@@ -28,6 +28,7 @@ from custom_components.cave_heating.language import (
     render,
     restored,
     to_data,
+    written,
 )
 from custom_components.cave_laundry import texts as laundry
 
@@ -89,8 +90,9 @@ def test_every_sentence_is_in_both_languages_with_the_same_values(name: str) -> 
     wrong = [
         key
         for key, entry in TABLES[name].items()
-        # German writes a duration without the word: "1 Std. 20 Min.".
-        if (name, key) != ("heating", "and")
+        # German writes a duration without the word ("1 Std. 20 Min."), and a day given as the
+        # clock's label is the label in English and the day and time in German.
+        if (name, key) not in (("heating", "and"), ("heating", "day_time"))
         and (
             set(entry) != {"en", "de"}
             or bool(entry["en"].strip()) != bool(entry["de"].strip())
@@ -165,3 +167,25 @@ def test_a_stored_text_stands_when_its_data_does_not_say_the_same(data: object) 
         "As an older release wrote it."
     )
     assert type(restored(TABLE, "As an older release wrote it.", data)) is str
+
+
+@pytest.mark.parametrize(
+    ("template", "value"),
+    [
+        ("seit {t}.", "2 Std."),
+        ("vor {t}.", "20 Min."),
+        ("am {t}.", "Fr., 11. Jan."),
+        ("steht {t}.", "31.12."),
+    ],
+)
+def test_a_german_sentence_ends_with_one_full_stop(template: str, value: str) -> None:
+    table = {"key": both(template, template)}
+    assert render(table, "key", "de", {"t": value}) == template.replace("{t}.", value)
+    assert render(table, "key", "en", {"t": value}) == template.replace("{t}", value)
+
+
+def test_a_days_label_stays_as_it_is_in_english() -> None:
+    label = "2026-05-04T00:00:00+02:00"
+    said = heating.day_label(label)
+    assert str(said) == label
+    assert written(said, "de") == "04.05.2026 00:00"
