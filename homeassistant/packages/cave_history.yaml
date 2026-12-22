@@ -1,0 +1,54 @@
+# What Home Assistant's database keeps, and for how long (work package 78, concept section 11).
+#
+# configuration.yaml says what is recorded at all and keeps it for 90 days. This automation thins
+# it every night at 04:05, before Home Assistant's own purge at 04:12:
+#
+#   - measured numbers are kept for 30 days: every sensor with a state class, so that a
+#     thermometer bought later is among them, and the mould risk sensors, whose attributes move
+#     with the readings. Their hourly long-term statistics stay for ever, and purge_entities
+#     leaves them alone. climate.cave_<room> is not among them: its target, reason and window are
+#     how somebody looks up day 60.
+#   - the old rows of what configuration.yaml no longer records are removed, since Home Assistant
+#     does not apply a new filter to rows it already wrote. The list is the recorder's; a test
+#     holds the two equal (tests/packages/test_recorder.py).
+#
+# A night missed is made up the next. If the automation never runs, everything stays for 90 days:
+# less is lost, and the database is larger. The database file shrinks only when Home Assistant
+# repacks it, after the purge of the second Sunday of each month.
+
+automation cave_history:
+  - id: cave_history_thin
+    alias: "Cave: thin the history"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "04:05:00"
+    actions:
+      # The glob makes the call name something also in a home without any such sensor:
+      # purge_entities refuses a call that names nothing.
+      - action: recorder.purge_entities
+        data:
+          keep_days: 30
+          entity_id: >-
+            {{ states.sensor
+               | selectattr('attributes.state_class', 'defined')
+               | map(attribute='entity_id') | list }}
+          entity_globs:
+            - sensor.cave_*_mould_risk
+      - action: recorder.purge_entities
+        data:
+          keep_days: 0
+          domains:
+            - camera
+            - device_tracker
+          entity_globs:
+            - sensor.*_last_seen
+            - sensor.*_signal_strength
+            - sensor.*_signalstarke
+            - sensor.*_rssi
+            - sensor.*_linkquality
+            - sensor.*_bluetooth_signal
+            - sensor.*_wi_fi_signal
+            - sensor.*_wlan_signal
+            - sensor.*_throughput
+            - sensor.*_durchsatz*
