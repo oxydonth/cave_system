@@ -26,6 +26,25 @@ accepted:
       locked.
     date: 2026-12-12
     review: 2027-03-12
+  - scanner: pip-audit
+    where: pillow
+    ids:
+      - CVE-2026-137940
+    reason: >-
+      pillow is locked only because Home Assistant 2026.12.2 pins it to exactly 13.0.0
+      (`pillow==13.0.0`), so it cannot move without a newer Home Assistant; the system does not
+      depend on it directly. The flaw is an integer overflow in ImageMath's integer divide
+      (DIV_I) and modulo (MOD_I) operators, which guard only against a zero divisor: dividing
+      INT32_MIN by -1 raises a hardware divide trap and crashes the process. It is reached only
+      by running ImageMath's divide or modulo with a -1 operand over a mode "I" image that holds
+      INT32_MIN, for example one decoded from a crafted TIFF; it is a denial of service (a
+      crash), not code execution (CVSS medium, not known to be exploited). This system has no
+      cameras and leaves stream and go2rtc out of the configuration
+      (homeassistant/configuration.yaml); its own code imports no PIL and calls no ImageMath
+      (custom_components, tools, sim, ops). Fixed in pillow 13.1.0; removed once Home Assistant's
+      image brings pillow 13.1.0 or newer.
+    date: 2026-12-22
+    review: 2027-03-22
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
