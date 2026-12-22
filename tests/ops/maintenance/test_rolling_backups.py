@@ -248,6 +248,9 @@ def test_what_is_not_the_commands_own_is_never_deleted(
     (backups / "cave-backup-20190101T000000Z.tar.gz").mkdir()
     link = backups / "cave-backup-20180101T000000Z.tar.gz"
     link.symlink_to(elsewhere)
+    # Old by their own times, so that nothing but their kind keeps them.
+    for path in (link, backups / "cave-backup-20190101T000000Z.tar.gz"):
+        os.utime(path, (now - 99 * DAY, now - 99 * DAY), follow_symlinks=False)
     old = make_archive(backups, now - 40 * DAY)
     make_archive(backups, now - 20 * DAY)  # no jump of 45 days, which would keep everything
 
@@ -528,6 +531,7 @@ def test_a_database_that_does_not_fit_is_not_archived_as_it_is(
 ):
     """The data is in the -wal file: the file itself would fit, and copying it would make an
     archive without the data."""
+    (ctx.paths.data / "homeassistant" / "zz_blob").unlink()  # nothing else that would not fit
     path = ctx.paths.data / DB
     path.unlink(missing_ok=True)
     con = sqlite3.connect(path)

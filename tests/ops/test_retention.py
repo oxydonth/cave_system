@@ -73,3 +73,9 @@ def test_the_names_dated_ahead_count_for_no_week():
     stems = [a.stem for a in (archive(20), archive(13), archive(6), archive(-365))]
 
     assert retention.kept(stems, 0, 0, NOW, weeks=2) == {stems[1], stems[2], stems[3]}
+
+
+def test_the_same_week_number_of_two_years_is_two_weeks():
+    stems = [archive(7 * week).stem for week in range(60)]
+
+    assert retention.kept(stems, 0, 0, NOW, weeks=60) == set(stems)
