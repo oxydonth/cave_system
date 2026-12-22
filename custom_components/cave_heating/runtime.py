@@ -13,7 +13,6 @@ rooms go on.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import math
 import re
@@ -25,7 +24,6 @@ from pathlib import Path
 from typing import Any, Final
 
 from homeassistant.components.climate import DATA_COMPONENT as CLIMATE_COMPONENT
-from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
@@ -97,7 +95,7 @@ from .driver import (
 from .features import Feature
 from .hiding import Hider
 from .holiday import Holiday, Phase, Refused
-from .home_features import PresenceFeature
+from .home_features import OutdoorFeature, PresenceFeature, SummerFeature
 from .insights import (
     HEAT_CALL,
     MEASURES,
@@ -155,17 +153,11 @@ from .schema import (
     WatchedRoomConfig,
     load_file,
 )
-from .source_retry import SourceRetry
 from .stored import read_part, unreadable
 from .summer import (
-    DayClock,
     DayMeans,
     Notification,
-    Outcome,
-    Season,
-    SummerConfig,
     SummerMode,
-    forecast_means,
 )
 from .texts import say
 from .values import moment as _datetime
@@ -475,23 +467,6 @@ class HeatingRuntime:
         self._started = False
         self._running = False
         self._saved: dict[str, Any] | None = None
-        # Concept section 5.7: the outdoor temperature, its days and the summer mode.
-        self.outdoor: float | None = None
-        # While the source has no temperature, it is asked to update every five minutes.
-        self._outdoor_retry = SourceRetry(hass, entry, self._outdoor_to_ask)
-        self.days: DayMeans | None = None
-        self._stored_day = stored.get("summer_day")
-
-        def first_summer() -> SummerMode:
-            mode = SummerMode()
-            mode.restore_owner(self.home_mode, {})
-            return mode
-
-        def summer(mode: SummerMode) -> None:
-            mode.restore(stored.get("summer"))
-            mode.restore_owner(self.home_mode, home)
-
-        self.summer = self.restored_part("the summer mode", first_summer, summer)
         self._home_adders: list[Callable[[set[str]], None]] = []
         self.home_extras: set[str] = set()
         # Concept section 5.10, W8: the window notifications sent with their tag since this
@@ -516,6 +491,8 @@ class HeatingRuntime:
         # Work package 57: the features that implement the interface of ``features.py``. A
         # feature is added by its class and one line here; each hook is called through ``_hook``.
         self._presence = PresenceFeature(self, home)
+        self._summer = SummerFeature(self, stored.get("summer"), home)
+        self._outdoor = OutdoorFeature(self, stored.get("summer_day"))
         self._insights = InsightsFeature(self, stored.get(INSIGHTS))
         self._reminder = ReminderFeature(self, stored.get(WINDOW_REMINDER))
         self._guess = GuessFeature(self)
@@ -524,6 +501,10 @@ class HeatingRuntime:
         self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
+            # The outdoor temperature's days are judged by the summer mode, and the mode that
+            # sets is what the presence's away is worked out under.
+            self._outdoor,
+            self._summer,
             self._presence,
             self._insights,
             self._reminder,
@@ -577,6 +558,31 @@ class HeatingRuntime:
     def presence(self) -> PresenceReadings:
         """The presence entities' readings."""
         return self._presence.readings
+
+    @property
+    def summer_feature(self) -> SummerFeature:
+        """The summer mode's feature, which the outdoor temperature's days are given to."""
+        return self._summer
+
+    @property
+    def summer(self) -> SummerMode:
+        """The summer mode (concept section 5.7)."""
+        return self._summer.mode
+
+    @property
+    def outdoor(self) -> float | None:
+        """``sensor.cave_outdoor_temperature``, as the last evaluation read it."""
+        return self._outdoor.value
+
+    @property
+    def days(self) -> DayMeans | None:
+        """The outdoor temperature's days, while the file names its source."""
+        return self._outdoor.days
+
+    @property
+    def forecast_timeout(self) -> float:
+        """How long the weather entity may take to answer (``FORECAST_TIMEOUT``)."""
+        return FORECAST_TIMEOUT
 
     @property
     def insights(self) -> Insights | None:
@@ -888,7 +894,6 @@ class HeatingRuntime:
         self.loaded = True
         self.watched = {room.id: room for room in config.watched_rooms}
         timing = config.timing
-        self._configure_outdoor(config, now)
         self._configure_preheat(config, now)
         self._configure_features(config, now)
 
@@ -959,34 +964,6 @@ class HeatingRuntime:
             for room in self.rooms.values():
                 self._write_all_settings(room, now)
             self._evaluate()
-
-    def _configure_outdoor(self, config: HeatingConfig, now: datetime) -> None:
-        """The outdoor temperature's days (concept section 5.7, S1), kept across a reload.
-
-        The running day is kept while the length of a day and the time zone stay; otherwise it
-        is begun anew. The first time, it is the running day stored before a restart (S8).
-        """
-        if config.outdoor_temperature is None:
-            self.days = None
-            self.outdoor = None
-            return
-        clock = DayClock(config.timing.summer_day, dt_util.get_default_time_zone())
-        coverage = (config.summer or SummerConfig()).min_coverage
-        old = self.days
-        if old is None or old.clock.length != clock.length or old.clock.zone != clock.zone:
-            stored = self._stored_day
-            self._stored_day = None
-
-            def new() -> DayMeans:
-                return DayMeans(clock, coverage, now)
-
-            self.days = (
-                new()
-                if stored is None
-                else self.restored_part("the outdoor day", new, lambda days: days.restore(stored))
-            )
-        else:
-            old.min_coverage = coverage
 
     def _configure_preheat(self, config: HeatingConfig, now: datetime) -> None:
         """The pre-heat (concept section 5.9), kept across a reload (P11).
@@ -1260,12 +1237,10 @@ class HeatingRuntime:
         running day up to now, so that the state file it writes last has it (S1, S8). Its source
         is asked nothing more: the integrations are about to stop."""
         self._unsub_stop = None
-        self._outdoor_retry.stop()
+        self._outdoor.retry.stop()
         if not self._started:
             return
         now = dt_util.utcnow()
-        if self.days is not None:
-            self.days.stop(now)
         self._stop_features(now)
         self._stop_preheat(now)
         self._save_if_changed()
@@ -1290,12 +1265,10 @@ class HeatingRuntime:
         """
         if self._started:
             now = dt_util.utcnow()
-            if self.days is not None:
-                self.days.stop(now)
             self._stop_features(now)
             self._stop_preheat(now)
         self._running = False
-        self._outdoor_retry.stop()
+        self._outdoor.retry.stop()
         self._unsubscribe()
         if self._unsub_stop is not None:
             self._unsub_stop()
@@ -1381,9 +1354,6 @@ class HeatingRuntime:
 
         for entity_id in self.config.presence:
             add(entity_id, self._presence_role(entity_id))
-        if self.config.outdoor_temperature is not None:
-            # Read in each evaluation (_step_outdoor); a change of it is a reason to evaluate.
-            add(self.config.outdoor_temperature, lambda _state, _now: None)
         for room in self.rooms.values():
             for entity_id, field_name in room.config.entities():
                 add(entity_id, self._existence_role(room, entity_id, field_name))
@@ -1421,9 +1391,6 @@ class HeatingRuntime:
             for room in self.rooms.values()
             if room.config.temperature_sensor
         }
-        if self.config.outdoor_temperature is not None:
-            # Judged by its device's reports, as a room sensor is (concept section 5.7).
-            sensors.add(self.config.outdoor_temperature)
         if self.mould is not None:
             # The humidity sensors the mould guard reads, judged as a room sensor is (M2).
             sensors |= {
@@ -1958,11 +1925,6 @@ class HeatingRuntime:
             self._update_limits()
         except Exception:  # the ranges must not stop the rooms; the last ones stand
             _LOGGER.exception("Working out what the thermostats accept failed; the last stands")
-        try:
-            self._step_outdoor(now)
-        except Exception:  # the outdoor temperature must not stop the rooms
-            _LOGGER.exception("Counting the outdoor temperature failed; it counts as missing")
-            self.outdoor = None
         self._read_home(now)
         away = self._is_away(now)
         self._step_features(now, away, rooms_decided=False)
@@ -2555,193 +2517,6 @@ class HeatingRuntime:
         ]
         return attributes
 
-    # --- Concept section 5.7: the outdoor temperature and the summer mode -------------------------
-
-    def _read_outdoor(self, now: datetime) -> tuple[float | None, datetime | None]:
-        """``sensor.cave_outdoor_temperature``: the source's temperature in °C, or ``None``, and
-        until when it is valid: its newest report plus ``outdoor_stale``.
-
-        ``None`` while the source is missing, unavailable or not a number, has no unit of
-        temperature, or its newest report is older than ``outdoor_stale``. The newest report is
-        judged as a room sensor's (section 5.4): a weather entity renews it at every poll, a
-        Zigbee2MQTT device by its ``last_seen``.
-        """
-        source = self.config.outdoor_temperature
-        if source is None:
-            return None, None
-        state = self.hass.states.get(source)
-        celsius = _outdoor_celsius(source, state)
-        if celsius is None:
-            return None, None
-        last = self.sensor_last_report(source)
-        stale = self.config.timing.outdoor_stale
-        if last is None or not sensor_fresh(last, now, stale):
-            return None, None
-        return celsius, last + stale
-
-    def _outdoor_to_ask(self) -> str | None:
-        """The source, when it is to be asked to update (``source_retry.py``): Home Assistant
-        is running (started, not stopping) and the source has no temperature (unavailable,
-        unknown, not a number or no unit of temperature). Not when it only has not reported for
-        ``outdoor_stale``: asking a sensor that does not poll writes its last value again, which
-        would renew its report without a new reading."""
-        source = self.config.outdoor_temperature
-        if (
-            source is None
-            or not self._running
-            or not self._started
-            or self.hass.state is not CoreState.running
-        ):
-            return None
-        state = self.hass.states.get(source)
-        if state is None or _outdoor_celsius(source, state) is not None:
-            return None
-        return source
-
-    def _step_outdoor(self, now: datetime) -> None:
-        """Count the outdoor temperature into its day; judge each day that has ended (S1, S4).
-
-        Nothing is counted or switched before Home Assistant has finished starting (S8): the
-        time until then counts as without a value, as the time it was stopped does. A value is
-        counted until its newest report plus ``outdoor_stale`` at the latest, even when no
-        evaluation runs at that moment. Without a ``summer:`` block in a file that was read the
-        summer mode's own ``off`` returns to ``auto``; while no file could be read at all (the
-        applied copy missing or invalid at a start), nothing of the summer mode is changed.
-        """
-        self.outdoor, valid_until = self._read_outdoor(now)
-        self._outdoor_retry.follow()
-        if not self._started:
-            return
-        summer = self.config.summer
-        if summer is None and self.loaded:
-            self._apply_summer(self.summer.unconfigured(self.home_mode))
-        if self.days is None:
-            return
-        items = self.days.observe(now, self.outdoor, valid_until)
-        if not items:
-            return
-        if summer is None:
-            self.summer.record(items)
-            return
-        before = self.summer.season
-        self._apply_summer(self.summer.judge(items, self.home_mode, summer, now))
-        self._ask_forecast(summer, before)
-
-    def _ask_forecast(self, summer: SummerConfig, before: Season) -> None:
-        """S10: after a judgement that found summer and left it, ask for the hourly forecast.
-
-        A judgement runs once a day, when a day has ended, so the forecast is asked at most once
-        a day. Only while ``forecast_days`` is at least 1, the source has a value (S1) and the
-        days are calendar days, and only when this judgement changed nothing of the season, so
-        that the home mode changes at most once a day (S5). Whether the source has an hourly
-        forecast at all is ``_forecast_hours``'s to find out. The answer is judged when it comes
-        (``_judge_forecast``).
-        """
-        source = self.config.outdoor_temperature
-        days = self.days
-        if (
-            summer.forecast_days < 1
-            or source is None
-            or days is None
-            or not days.clock.calendar
-            or before is not Season.SUMMER
-            or self.summer.season is not Season.SUMMER
-            or self.outdoor is None
-        ):
-            return
-        self.entry.async_create_task(
-            self.hass,
-            self._judge_forecast(source, days.day_start),
-            f"{DOMAIN} forecast",
-            eager_start=False,
-        )
-
-    async def _judge_forecast(self, source: str, day_start: datetime) -> None:
-        """S10: the forecast's means of the running day and the next; cold enough, it ends
-        summer. Nothing is done when the answer is empty, or when the configuration, the
-        running day or the season changed while it was asked for."""
-        hours = await self._forecast_hours(source)
-        summer = self.config.summer
-        days = self.days
-        if (
-            not hours
-            or not self._running
-            or summer is None
-            or days is None
-            or days.day_start != day_start
-            or self.config.outdoor_temperature != source
-        ):
-            return
-        forecast = forecast_means(
-            hours, days.clock, day_start, summer.forecast_days, summer.min_coverage
-        )
-        _LOGGER.debug(
-            "The forecast for the summer mode: %s",
-            ", ".join(f"{day.label} {day.mean} ({day.hours:g} h)" for day in forecast),
-        )
-        outcome = self.summer.forecast(forecast, self.home_mode, summer, dt_util.utcnow())
-        if self.summer.season is Season.SUMMER:
-            return
-        _LOGGER.info("The forecast ends summer: the season is %s", self.summer.season)
-        self._apply_summer(outcome)
-        self._evaluate()
-
-    async def _forecast_hours(self, source: str) -> list[tuple[datetime, float]]:
-        """The weather entity's hourly forecast as times and °C, through the action
-        ``weather.get_forecasts``; empty when it has none (a sensor, or a weather entity without
-        an hourly forecast) or the answer fails (S10).
-
-        Met.no's entity answers from the forecast it fetched with its last request: nothing is
-        sent for it (R1).
-        """
-        state = self.hass.states.get(source)
-        if state is None:
-            return []
-        features = state.attributes.get("supported_features")
-        convert = _TEMPERATURE_UNITS.get(state.attributes.get("temperature_unit"))
-        if (
-            not isinstance(features, int)
-            or not features & WeatherEntityFeature.FORECAST_HOURLY
-            or convert is None
-        ):
-            return []
-        try:
-            async with asyncio.timeout(FORECAST_TIMEOUT):
-                response = await self.hass.services.async_call(
-                    "weather",
-                    "get_forecasts",
-                    {ATTR_ENTITY_ID: source, "type": "hourly"},
-                    blocking=True,
-                    return_response=True,
-                )
-        except Exception as err:  # the measured days decide alone; nothing is told
-            _LOGGER.debug("The forecast of %s is not available: %r", source, err)
-            return []
-        answer = response.get(source) if isinstance(response, Mapping) else None
-        entries = answer.get("forecast") if isinstance(answer, Mapping) else None
-        hours: list[tuple[datetime, float]] = []
-        for entry in entries if isinstance(entries, list) else []:
-            if not isinstance(entry, Mapping):
-                continue
-            at = entry.get("datetime")
-            when = dt_util.parse_datetime(at) if isinstance(at, str) else None
-            value = _float(entry.get("temperature"))
-            if when is not None and when.tzinfo is not None and value is not None:
-                hours.append((when, convert(value)))
-        return hours
-
-    def _apply_summer(self, outcome: Outcome) -> None:
-        """Set the home mode the summer mode asks for, and send what it tells (S5, S9)."""
-        if outcome.mode is not None:
-            _LOGGER.info(
-                "The summer mode sets the home mode to %s (season %s)",
-                outcome.mode,
-                self.summer.season,
-            )
-            self._change_home_mode(outcome.mode)
-        for note in outcome.notifications:
-            self.notify(note)
-
     def notify(
         self,
         note: Notification,
@@ -2836,6 +2611,8 @@ class HeatingRuntime:
                 )
 
         self.entry.async_create_task(self.hass, clear(), f"{DOMAIN} clear {key}", eager_start=False)
+
+    # --- Concept section 5.7: what the outdoor temperature's and the season's entities show ------
 
     def season_attributes(self) -> dict[str, Any]:
         """The attributes of ``sensor.cave_season``."""
@@ -3109,7 +2886,6 @@ class HeatingRuntime:
 
         parts: list[tuple[str, Callable[[], Iterable[datetime | None]]]] = [
             ("the pre-heat", partial(self._preheat_deadlines, now)),
-            ("the outdoor temperature", self._outdoor_deadlines),
         ]
         parts.extend(
             (f"room {room_id}", partial(self._room_deadlines, room, now))
@@ -3137,16 +2913,6 @@ class HeatingRuntime:
         moments = [self.preheat.next_deadline(now)]
         if self._preheat_checkpoint is not None:
             moments.append(self._preheat_checkpoint + PREHEAT_CHECKPOINT)
-        return moments
-
-    def _outdoor_deadlines(self) -> list[datetime]:
-        if self.days is None or not self._started:
-            return []
-        moments = [self.days.next_boundary()]
-        if self.outdoor is not None and self.config.outdoor_temperature is not None:
-            last = self.sensor_last_report(self.config.outdoor_temperature)
-            if last is not None:
-                moments.append(last + self.config.timing.outdoor_stale)
         return moments
 
     def _room_deadlines(self, room: RoomRuntime, now: datetime) -> list[datetime | None]:
@@ -3247,21 +3013,15 @@ class HeatingRuntime:
                     partial(self._last_parts, feature.home_keys, "home"),
                 )
             )
-        home.update(self.summer.owner_to_dict())
         data: dict[str, Any] = {
             "home": home,
             "rooms": rooms,
-            "summer": self.part("the summer mode", self.summer.to_dict, "summer"),
             THERMOSTAT_RANGES: self.part(
                 "the thermostats' ranges",
                 lambda: ranges_to_dict(self._ranges),
                 THERMOSTAT_RANGES,
             ),
         }
-        if (days := self.days) is not None:
-            data["summer_day"] = self.part("the outdoor day", days.to_dict, "summer_day")
-        elif self._stored_day is not None:
-            data["summer_day"] = self._stored_day
         if self._preheat_saved is not None:
             data["preheat"] = self._preheat_saved
         for feature in self._features:
@@ -3517,10 +3277,10 @@ class HeatingRuntime:
         summer mode until the season changes (S6).
         """
         self.summer.on_hand(mode)
-        self._change_home_mode(mode)
+        self.change_home_mode(mode)
         self._evaluate()
 
-    def _change_home_mode(self, mode: HomeMode) -> None:
+    def change_home_mode(self, mode: HomeMode) -> None:
         """A change of the home mode, by hand or by the summer mode, which has the same effects
         (section 5.3; S5)."""
         if mode is not self.home_mode:
@@ -3645,27 +3405,3 @@ type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
 
 def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
     return tuple(feature.sensors())
-
-
-# The units an outdoor temperature may come in, and how each becomes °C.
-_TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
-    "°C": lambda value: value,
-    "°F": lambda value: (value - 32) * 5 / 9,
-}
-
-
-def _outdoor_celsius(source: str, state: State | None) -> float | None:
-    """The outdoor temperature's source's temperature in °C, however old: a weather entity's
-    attribute ``temperature``, a sensor's state; ``None`` while it is missing, unavailable, not
-    a number or has no unit of temperature."""
-    if state is None or state.state in UNAVAILABLE_STATES:
-        return None
-    if source.startswith("weather."):
-        value = _float(state.attributes.get("temperature"))
-        unit = state.attributes.get("temperature_unit")
-    else:
-        value = _float(state.state)
-        unit = state.attributes.get("unit_of_measurement")
-    if value is None or unit not in _TEMPERATURE_UNITS:
-        return None
-    return round(_TEMPERATURE_UNITS[unit](value), 2)
