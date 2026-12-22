@@ -1,16 +1,43 @@
-version: 1
-picture: test/floor-plan.svg
-rooms:
-  - id: kitchen
-    x: 25
-    y: 30
-  - id: study
-    x: 70.5
-    y: 30
-  - id: pantry
-    x: 25
-    y: 80
-lamps:
-  - id: desk_lamp
-    x: 85
-    y: 60
+version: 2
+floors:
+  - id: ground
+    name: Ground floor
+    view_box: [0, 0, 1000, 800]
+    rooms:
+      - id: kitchen
+        shape: {rect: [20, 20, 400, 300]}
+        label_box: [20, 20, 400, 160]
+      - id: study
+        shape: {polygon: [[420, 20], [700, 20], [700, 320], [520, 320], [520, 180], [420, 180]]}
+      - id: pantry
+        shape: {rect: [20, 320, 200.5, 160]}
+      - name: Store|room
+        shape: {rect: [220.5, 320, 199.5, 160]}
+    outside:
+      - shape: {rect: [700, 20, 280, 300]}
+        label: Neighbour
+    lamps:
+      - id: desk_lamp
+        at: [650, 260]
+      - id: pantry_lamp
+        at: [60, 440]
+    machines:
+      - id: dryer
+        at: [330, 420]
+    labels:
+      - at: [60, 560]
+        text: Entrance
+    arrows:
+      - points: [[60, 640], [60, 560]]
+    walls_open:
+      - [[420, 40], [420, 120]]
+    curtains:
+      - [[60, 320], [200, 320]]
+  - id: cellar
+    name: Cellar
+    view_box: [0, 0, 600, 400]
+    rooms:
+      - id: guest_room
+        shape: {rect: [20, 20, 560, 360]}
+        label_box: [20, 20, 300, 360]
+        guest_switch_at: [450, 200]
