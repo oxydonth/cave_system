@@ -37,7 +37,6 @@ from cave_sim.midea.unit import PortaSplit, settings_from_dict
 from cave_sim.testing import SimulatedHomeHandle, async_advance
 from tests.devices.capabilities import PORTASPLIT_COOL, devices
 from tests.devices.midea_link import ConnectionAttempts, without_time
-from tests.devices.test_garage_door import wait_for
 
 CLIMATE = "climate.air_conditioner"
 OUT_SILENT = "switch.air_conditioner_outdoor_silent_mode"
@@ -128,19 +127,16 @@ class Rig:
         return None if found is None else found.attributes.get(name)
 
     async def serve(self) -> None:
-        """Let the sockets be served: the unit's replies and pushes reach Home Assistant. A
-        connection attempt the unit answers is waited for, without time passing."""
-        await self._serve_once()
-        await self.attempts.let_end(self.unit)
-        await self.hass.async_block_till_done()
-
-    async def _serve_once(self) -> None:
-        for _ in range(20):
-            await asyncio.sleep(0)
-        await self.hass.async_block_till_done()
+        """Let the sockets be served: the unit's replies and pushes reach Home Assistant. What is
+        on its way, and a connection attempt the unit answers, is waited for, without time
+        passing (``tests/devices/midea_link.py``)."""
+        await self.attempts.let_end(self.unit, self.hass.async_block_till_done)
 
     async def advance(self, seconds: float) -> None:
-        """Move time a second at a time, serving the sockets after each."""
+        """Move time a second at a time, serving the sockets after each; before the first, what
+        the test's last action sent arrives."""
+        if not self.attempts.settled():
+            await self.serve()
         for _ in range(round(seconds)):
             await async_advance(self.hass, self.freezer, 1, step=1)
             await self.serve()
@@ -157,10 +153,6 @@ class Rig:
         return waited
 
     async def settle(self, condition: Any, what: str) -> None:
-        """Wait for a reply without moving time."""
-        await wait_for(self.hass, condition, what)
-
-    async def without_time(self, condition: Any, what: str) -> None:
         """Serve the sockets until ``condition`` holds, Home Assistant's clock standing still
         (``tests/devices/midea_link.py``)."""
         await without_time(self.serve, condition, what)
@@ -291,6 +283,8 @@ async def test_portasplit_unavailable_and_back(rig: Rig, device: str, variant: s
         "wifi-long": ("wifi", 1800),
         "power-long": ("power", 1800),
     }[variant]
+    first = rig.unit.connections[0]
+    attempts = rig.attempts.made
     if cut == "wifi":
         rig.unit.set_network("silent")
     else:
@@ -301,9 +295,15 @@ async def test_portasplit_unavailable_and_back(rig: Rig, device: str, variant: s
         await rig.advance(outage)
         assert rig.state() == "cool"
         rig.unit.set_network("online")
-        await rig.until(lambda: len(rig.unit.connections) == 1, "connected again")
+        # The old connection is gone with the outage: only a new one says the unit is back.
+        await rig.until(
+            lambda: len(rig.unit.connections) == 1 and rig.unit.connections[0] is not first,
+            "connected again",
+        )
+        # The attempt was tracked, or the link no longer sees midea-local reconnect.
+        assert rig.attempts.made > attempts
         # The unit has the new connection; its reply may still be on the way.
-        await rig.without_time(lambda: rig.state() == "cool", "cool again")
+        await rig.settle(lambda: rig.state() == "cool", "cool again")
         return
 
     noticed = await rig.until(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")
@@ -311,6 +311,9 @@ async def test_portasplit_unavailable_and_back(rig: Rig, device: str, variant: s
     assert 120 <= noticed <= 135
     await rig.advance(outage - noticed)
     assert rig.state() == STATE_UNAVAILABLE
+    # midea-local tried again during the outage, and the link saw it: an attempt it does not
+    # see is not waited for.
+    assert rig.attempts.made > attempts
     if cut == "wifi":
         rig.unit.set_network("online")
     else:
@@ -428,7 +431,7 @@ async def test_portasplit_connection_refused(rig: Rig, device: str) -> None:
     rig.unit.refuse_for(300)
     # The connection closed at once, and a new one was refused: unavailable without a second
     # passing (a unit that only went silent takes midea-local's timeouts, two minutes).
-    await rig.without_time(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")
+    await rig.settle(lambda: rig.state() == STATE_UNAVAILABLE, "unavailable")
     back = await rig.until(lambda: rig.state() != STATE_UNAVAILABLE, "back", limit=1200)
     assert 300 <= back <= 610
 
