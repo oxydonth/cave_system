@@ -47,14 +47,14 @@ _add(
     "{holder} is running; try again when it has finished",
     "Gerade läuft {holder}; danach erneut versuchen",
 )
-_add("lock.holder.backup", "{raw}", "eine Sicherung")
-_add("lock.holder.restore", "{raw}", "eine Wiederherstellung")
-_add("lock.holder.apply", "{raw}", "`cave apply`")
-_add("lock.holder.bootstrap", "{raw}", "`cave bootstrap`")
-_add("lock.holder.update", "{raw}", "ein anderes Update")
-_add("lock.holder.check", "{raw}", "eine Konfigurationsprüfung")
-_add("lock.holder.release_check", "{raw}", "die Update-Suche")
-_add("lock.holder.other", "{raw}", "ein anderer cave-Befehl")
+_add("lock.holder.backup", "a backup", "eine Sicherung")
+_add("lock.holder.restore", "a restore", "eine Wiederherstellung")
+_add("lock.holder.apply", "apply", "`cave apply`")
+_add("lock.holder.bootstrap", "bootstrap", "`cave bootstrap`")
+_add("lock.holder.update", "another update", "ein anderes Update")
+_add("lock.holder.check", "a configuration check", "eine Konfigurationsprüfung")
+_add("lock.holder.release_check", "the release check", "die Update-Suche")
+_add("lock.holder.other", "another command", "ein anderer cave-Befehl")
 _add(
     "restore.way_out",
     "Run the same `sudo ./cave restore` again, restore another archive, or put the state from "
@@ -443,12 +443,12 @@ _add(
 _add(
     "check.rejects_config",
     "its Home Assistant rejects the configuration",
-    "ihr Home Assistant lehnt die Konfiguration ab",
+    "das Home Assistant der neuen Version lehnt die Konfiguration ab",
 )
 _add(
     "check.rejects_applied",
     "it does not accept the applied {name}",
-    "sie akzeptiert die angewendete Datei {name} nicht",
+    "die neue Version akzeptiert die angewendete Datei {name} nicht",
 )
 _add(
     "check.no_module",
@@ -831,7 +831,7 @@ _add(
     "`sudo -u cave ./cave apply` ausgeführt ist, läuft das darin Beschriebene nicht. Oder ein "
     "anderes Archiv wiederherstellen, etwa eines, das mit dieser Version erstellt wurde.",
 )
-_add("restore.applied_name", "the applied {name}", "die angewendete {name}")
+_add("restore.applied_name", "the applied {name}", "die angewendete Datei {name}")
 _add(
     "restore.validated",
     " The applied copies pass this release's validators.",

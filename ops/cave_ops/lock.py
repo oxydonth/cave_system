@@ -35,7 +35,7 @@ from pathlib import Path
 from types import TracebackType
 
 from .errors import CaveError
-from .texts import Text, msg
+from .texts import ENGLISH, Text, msg, render
 
 PATIENCE = 2.0
 """Seconds a command keeps trying to take a lock that is held, before it gives up. Covers an
@@ -101,8 +101,10 @@ _HOLDER_KEYS = {
 
 
 def holder_text(holder: str | None) -> Text:
-    """The holder as a message names it: in English as the lock file says it."""
-    return msg(f"lock.holder.{_HOLDER_KEYS[holder_words(holder)]}", raw=str(holder))
+    """The holder as a message names it: in English as the lock file says it, else in the words
+    of its kind."""
+    key = f"lock.holder.{_HOLDER_KEYS[holder_words(holder)]}"
+    return Text(lambda language: str(holder) if language == ENGLISH else render(key, language, {}))
 
 
 def _euid() -> int:
