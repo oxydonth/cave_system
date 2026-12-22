@@ -231,6 +231,15 @@ async def test_a_clear_with_a_recipient_that_is_no_notify_action(
     assert len(logged) == (0 if value is None else 1)
 
 
+async def test_a_clear_with_an_unusable_helper_logs_nothing_as_before(
+    hass: HomeAssistant, shown: Shown, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only a recipient of its own is logged for a clear: the helper's is logged by the copy."""
+    await set_helper(hass, "cave_notify_service", "light.turn_on")
+    await clear(hass, tag=TAG)
+    assert "Nothing was removed" not in caplog.text
+
+
 async def test_a_clear_for_another_notify_action_sends_and_logs_nothing(
     hass: HomeAssistant, shown: Shown, caplog: pytest.LogCaptureFixture
 ) -> None:
