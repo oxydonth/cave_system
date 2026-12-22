@@ -192,9 +192,7 @@ async def test_the_mailbox_unreachable_at_the_start(home: Home) -> None:
 async def test_a_first_start_that_failed_is_still_a_first_start(
     home: Home, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
-    home.server.folder = [
-        raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(40)
-    ]
+    home.server.folder = [raw(m.DHL_TODAY.changed(m.DHL_NUMBER, f"JJD{n:018d}")) for n in range(40)]
     home.server.down = True
     await home.start()
     home.server.down = False
