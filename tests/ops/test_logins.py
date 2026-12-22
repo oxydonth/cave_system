@@ -115,6 +115,7 @@ def test_a_login_name_used_twice_is_refused_by_init(run_cave, checkout):
 
     assert result.code == 1
     assert "login of another client" in result.err
+    assert "fixed at cave" in result.err
     assert load_env(env_file)["CAVE_MQTT_HEALTH_PASSWORD"] not in result.err + result.out
 
 

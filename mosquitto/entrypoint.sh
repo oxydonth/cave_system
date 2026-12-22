@@ -11,6 +11,7 @@
 # the copy is always the checkout's list.
 set -eu
 
+rm -f /mosquitto/acl
 cp /mosquitto/config/acl /mosquitto/acl
 chown mosquitto:mosquitto /mosquitto/acl
 chmod 0600 /mosquitto/acl
