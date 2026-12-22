@@ -15,16 +15,18 @@ Three steps, in this order (concept sections 4.4, 5.1, 13.5, 14.5, 15.9, 17.4 an
    edited heating file when ``cave/cooling.yaml`` exists, the lamps' against it when
    ``cave/lamps.yaml`` exists, the laundry's when ``cave/laundry.yaml`` exists, and the floor
    plan's against the edited heating and lamps files when ``cave/plan.yaml`` exists (work package
-   68); then store them as the applied copies. An invalid file stops here and changes nothing:
-   the messages name the room, radiator, bill, lamp, machine or field, and the applied copies,
-   the dashboard, the generated automations and Home Assistant stay as they were. Without
+   68); then store them as the applied copies. Before all of it, a ``www/cave`` of the owner's
+   that holds anything is refused: the release's cards are mounted there (work package 70). An
+   invalid file stops here and changes nothing: the messages name the room, radiator, bill, lamp,
+   machine or field, and the applied copies, the dashboard, the generated automations and Home
+   Assistant stay as they were. Without
    ``cave/costs.yaml``, ``cave/garage.yaml``, ``cave/cooling.yaml``, ``cave/lamps.yaml``,
    ``cave/laundry.yaml`` or ``cave/plan.yaml`` that file's applied copy is removed, if there was
    one: the costs, the door, the cooling, the lamps, the laundry or the plan were taken out.
    When the cost configuration has a ``radio`` block, write wmbusmeters' configuration and
    meter files into the state directory and restart the service if it runs; when the block was
    removed, remove them and stop it (``radio.py``, work package 30).
-2. Regenerate ``dashboards/heating.yaml`` from the applied copies with
+2. Regenerate ``dashboards/heating.yaml`` and ``dashboards/wall.yaml`` from the applied copies with
    ``tools/render_dashboard.py``, run in a one-off Home Assistant container (it needs PyYAML,
    which is there); with costs it has a costs view, with a garage door the door's card, with
    cooling the cooling card, with lamps a tile per lamp, with laundry the laundry's card, with a
