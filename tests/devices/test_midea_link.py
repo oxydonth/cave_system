@@ -59,8 +59,11 @@ async def test_time_stands_still_until_late_traffic_has_arrived(
     assert rig.state(OUT_SILENT) == "on"
 
     # A push.
+    assert midea_attempts.settled()
     rig.unit.person(target=26, mode="dry")
+    assert not midea_attempts.settled()
     await rig.serve()
+    assert midea_attempts.settled()
     assert rig.attribute("temperature") == 26.0
 
     # A close the unit learns of: the old connection is gone, a new one is there.

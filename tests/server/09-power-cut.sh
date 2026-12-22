@@ -33,9 +33,9 @@ boot_id() {
 
 # start_update_and_cut_power_when POINT: the nightly update starts; the power goes the moment the
 # machine reports POINT (when.sh). With "starting" (Home Assistant runs in a new container),
-# first the update is frozen where it is (SIGSTOP to its unit), so that it cannot finish before the cut however long what follows takes;
-# then a marker is written into the state and flushed to the disk (the way back has to take it
-# away again), and the update's journal so far is kept.
+# first the update is frozen where it is (SIGSTOP to its unit), so that it cannot finish before
+# the cut however long what follows takes; then a marker is written into the state and flushed to
+# the disk (the way back has to take it away again), and the update's journal so far is kept.
 start_update_and_cut_power_when() {
   local old=""
   if [ "$1" = starting ]; then
