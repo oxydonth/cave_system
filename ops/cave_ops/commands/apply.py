@@ -70,9 +70,9 @@ things is in, and a non-zero status when something still needs the person's atte
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .. import cooling, costs, dashboard, garage, lamps, laundry, nofollow, plan, radio
+from .. import dashboard, integrations, nofollow, radio
 from ..context import Context
 from ..errors import CaveError
 from ..ha import HAError, HAUnreachable
@@ -97,13 +97,9 @@ class _Outcome:
     """What each of the three things ended up as, for the summary."""
 
     applied: str = ""
-    costs: str = ""
+    copies: dict[str, str] = field(default_factory=dict)
+    """What became of each optional file's applied copy, by the row's key."""
     radio: str = ""
-    garage: str = ""
-    cooling: str = ""
-    lamps: str = ""
-    laundry: str = ""
-    plan: str = ""
     dashboard: str = ""
     home_assistant: str = ""
     needs_attention: bool = False
@@ -210,16 +206,11 @@ def _apply(ctx: Context) -> int:
     # regular file reached without following a link is read (`nofollow`); anything else is an
     # OSError, which `run` reports.
     heating = nofollow.read_bytes(paths.heating, paths.data)
-    cost_bytes = nofollow.read_bytes(paths.costs, paths.data) if paths.costs.is_file() else None
-    garage_bytes = nofollow.read_bytes(paths.garage, paths.data) if paths.garage.is_file() else None
-    cooling_bytes = (
-        nofollow.read_bytes(paths.cooling, paths.data) if paths.cooling.is_file() else None
-    )
-    lamp_bytes = nofollow.read_bytes(paths.lamps, paths.data) if paths.lamps.is_file() else None
-    laundry_bytes = (
-        nofollow.read_bytes(paths.laundry, paths.data) if paths.laundry.is_file() else None
-    )
-    plan_bytes = nofollow.read_bytes(paths.plan, paths.data) if paths.plan.is_file() else None
+    rows = integrations.ROWS
+    edited: dict[str, bytes | None] = {}
+    for row in rows:
+        file = row.edited(paths)
+        edited[row.key] = nofollow.read_bytes(file, paths.data) if file.is_file() else None
     checked, messages = validate_bytes(ctx, heating, str(paths.heating))
     if not checked.ok:
         ctx.warn(f"{paths.heating} is not valid:")
@@ -230,186 +221,66 @@ def _apply(ctx: Context) -> int:
             "are as they were."
         )
         return 1
-    cost_messages: tuple[str, ...] = ()
-    if cost_bytes is not None:
-        cost_checked, cost_messages = costs.validate(
-            ctx, cost_bytes, heating, str(paths.costs), cooling_bytes
+    row_messages: dict[str, tuple[str, ...]] = {}
+    for row in rows:
+        content = edited[row.key]
+        if content is None:
+            continue
+        file = row.edited(paths)
+        # Against the files it needs, as they are applied with it.
+        row_checked, row_messages[row.key] = row.validate(
+            ctx, content, str(file), heating, {key: edited.get(key) for key in row.needs}
         )
-        if not cost_checked.ok:
-            ctx.warn(f"{paths.costs} is not valid:")
-            for line in cost_messages:
+        if not row_checked.ok:
+            ctx.warn(f"{file} is not valid:")
+            for line in row_messages[row.key]:
                 ctx.warn(f"  {line}")
             ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
-                "are as they were."
-            )
-            return 1
-    garage_messages: tuple[str, ...] = ()
-    if garage_bytes is not None:
-        garage_checked, garage_messages = garage.validate(ctx, garage_bytes, str(paths.garage))
-        if not garage_checked.ok:
-            ctx.warn(f"{paths.garage} is not valid:")
-            for line in garage_messages:
-                ctx.warn(f"  {line}")
-            ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
-                "are as they were."
-            )
-            return 1
-    cooling_messages: tuple[str, ...] = ()
-    if cooling_bytes is not None:
-        cooling_checked, cooling_messages = cooling.validate(
-            ctx, cooling_bytes, heating, str(paths.cooling)
-        )
-        if not cooling_checked.ok:
-            ctx.warn(f"{paths.cooling} is not valid:")
-            for line in cooling_messages:
-                ctx.warn(f"  {line}")
-            ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
-                "are as they were."
-            )
-            return 1
-    lamp_messages: tuple[str, ...] = ()
-    if lamp_bytes is not None:
-        # Against the garage door being applied with it: its relay is no lamp.
-        lamps_checked, lamp_messages = lamps.validate(
-            ctx, lamp_bytes, heating, str(paths.lamps), garage_bytes
-        )
-        if not lamps_checked.ok:
-            ctx.warn(f"{paths.lamps} is not valid:")
-            for line in lamp_messages:
-                ctx.warn(f"  {line}")
-            ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard, the lamps' automations "
+                f"Nothing was changed: the applied copies, the dashboard{row.also_untouched} "
                 "and Home Assistant are as they were."
-            )
-            return 1
-    laundry_messages: tuple[str, ...] = ()
-    if laundry_bytes is not None:
-        laundry_checked, laundry_messages = laundry.validate(ctx, laundry_bytes, str(paths.laundry))
-        if not laundry_checked.ok:
-            ctx.warn(f"{paths.laundry} is not valid:")
-            for line in laundry_messages:
-                ctx.warn(f"  {line}")
-            ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
-                "are as they were."
-            )
-            return 1
-    plan_messages: tuple[str, ...] = ()
-    if plan_bytes is not None:
-        # Against the heating and the lamps being applied with it: it places their rooms and lamps.
-        plan_checked, plan_messages = plan.validate(
-            ctx, plan_bytes, heating, str(paths.plan), lamp_bytes
-        )
-        if not plan_checked.ok:
-            ctx.warn(f"{paths.plan} is not valid:")
-            for line in plan_messages:
-                ctx.warn(f"  {line}")
-            ctx.warn(
-                "Nothing was changed: the applied copies, the dashboard and Home Assistant "
-                "are as they were."
             )
             return 1
 
     ctx.say(f"{paths.heating} is valid.")
     for line in messages:
         ctx.say(f"  {line}")
-    if cost_bytes is not None:
-        ctx.say(f"{paths.costs} is valid.")
-        for line in cost_messages:
-            ctx.say(f"  {line}")
-    if garage_bytes is not None:
-        ctx.say(f"{paths.garage} is valid.")
-        for line in garage_messages:
-            ctx.say(f"  {line}")
-    if cooling_bytes is not None:
-        ctx.say(f"{paths.cooling} is valid.")
-        for line in cooling_messages:
-            ctx.say(f"  {line}")
-    if lamp_bytes is not None:
-        ctx.say(f"{paths.lamps} is valid.")
-        for line in lamp_messages:
-            ctx.say(f"  {line}")
-    if laundry_bytes is not None:
-        ctx.say(f"{paths.laundry} is valid.")
-        for line in laundry_messages:
-            ctx.say(f"  {line}")
-    if plan_bytes is not None:
-        ctx.say(f"{paths.plan} is valid.")
-        for line in plan_messages:
-            ctx.say(f"  {line}")
-    had_costs = paths.costs_applied.is_file()
-    had_garage = paths.garage_applied.is_file()
-    had_cooling = paths.cooling_applied.is_file()
-    had_lamps = paths.lamps_applied.is_file()
-    had_laundry = paths.laundry_applied.is_file()
-    had_plan = paths.plan_applied.is_file()
+    for row in rows:
+        if edited[row.key] is not None:
+            ctx.say(f"{row.edited(paths)} is valid.")
+            for line in row_messages[row.key]:
+                ctx.say(f"  {line}")
+    had = {row.key: row.applied(paths).is_file() for row in rows}
     changed = store_applied(ctx, heating)
     outcome = _Outcome(applied="updated" if changed else "unchanged (already up to date)")
-    if cost_bytes is not None:
-        stored = costs.store_applied(ctx, cost_bytes)
-        outcome.costs = "updated" if stored else "unchanged (already up to date)"
-    elif had_costs:
-        costs.store_applied(ctx, None)
-        outcome.costs = "removed: there is no cave/costs.yaml any more"
-    # After the applied copies, which the integration's reader of the meters reads.
-    wanted = cost_bytes is not None and any(
-        line.startswith(radio.VALIDATOR_MARK) for line in cost_messages
-    )
-    if wanted or radio.configured(paths.wmbusmeters):
-        outcome.radio, attention = radio.sync(ctx, wanted=wanted)
-        outcome.needs_attention = outcome.needs_attention or attention
-    if garage_bytes is not None:
-        stored_garage = garage.store_applied(ctx, garage_bytes)
-        outcome.garage = "updated" if stored_garage else "unchanged (already up to date)"
-    elif had_garage:
-        garage.store_applied(ctx, None)
-        outcome.garage = "removed: there is no cave/garage.yaml any more"
-    if cooling_bytes is not None:
-        stored_cooling = cooling.store_applied(ctx, cooling_bytes)
-        outcome.cooling = "updated" if stored_cooling else "unchanged (already up to date)"
-    elif had_cooling:
-        cooling.store_applied(ctx, None)
-        outcome.cooling = "removed: there is no cave/cooling.yaml any more"
-    if lamp_bytes is not None:
-        stored_lamps = lamps.store_applied(ctx, lamp_bytes)
-        outcome.lamps = "updated" if stored_lamps else "unchanged (already up to date)"
-    elif had_lamps:
-        lamps.store_applied(ctx, None)
-        outcome.lamps = "removed: there is no cave/lamps.yaml any more"
-    if laundry_bytes is not None:
-        stored_laundry = laundry.store_applied(ctx, laundry_bytes)
-        outcome.laundry = "updated" if stored_laundry else "unchanged (already up to date)"
-    elif had_laundry:
-        laundry.store_applied(ctx, None)
-        outcome.laundry = "removed: there is no cave/laundry.yaml any more"
-    if plan_bytes is not None:
-        stored_plan = plan.store_applied(ctx, plan_bytes)
-        outcome.plan = "updated" if stored_plan else "unchanged (already up to date)"
-    elif had_plan:
-        plan.store_applied(ctx, None)
-        outcome.plan = "removed: there is no cave/plan.yaml any more"
+    for row in rows:
+        content = edited[row.key]
+        if content is not None:
+            stored = row.store_applied(ctx, content)
+            outcome.copies[row.key] = "updated" if stored else "unchanged (already up to date)"
+        elif had[row.key]:
+            row.store_applied(ctx, None)
+            outcome.copies[row.key] = f"removed: there is no {row.edited_name} any more"
+        if row is integrations.COSTS:
+            # After the applied copies, which the integration's reader of the meters reads.
+            wanted = content is not None and any(
+                line.startswith(radio.VALIDATOR_MARK) for line in row_messages[row.key]
+            )
+            if wanted or radio.configured(paths.wmbusmeters):
+                outcome.radio, attention = radio.sync(ctx, wanted=wanted)
+                outcome.needs_attention = outcome.needs_attention or attention
 
     made = _regenerate_dashboard(ctx, outcome)
     # What Home Assistant was last told to load, and what the generator has just written.
     told = load(ctx).automations
     written = automations_now(ctx)
     outcome.home_assistant = _reload(ctx, outcome)
-    if cost_bytes is not None or had_costs:
-        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_costs")
-    if garage_bytes is not None or had_garage:
-        # The integration restarts the door only for a copy that differs from what runs.
-        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_garage")
-    if cooling_bytes is not None or had_cooling:
-        # Also when only heating.yaml changed: the rooms read the heating's thermostats (C1).
-        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_cooling")
-    if laundry_bytes is not None or had_laundry:
-        # The integration reloads only for a copy that differs from what runs.
-        outcome.home_assistant += "; " + _reload(ctx, outcome, "cave_laundry")
+    for row in rows:
+        if row.component is not None and (edited[row.key] is not None or had[row.key]):
+            # Each integration reloads only for a copy that differs from what runs (the cooling
+            # also when only heating.yaml changed: its rooms read the heating's thermostats).
+            outcome.home_assistant += "; " + _reload(ctx, outcome, row.component)
     loaded = told
-    if lamp_bytes is not None or had_lamps or written != told:
+    if edited[integrations.LAMPS.key] is not None or had[integrations.LAMPS.key] or written != told:
         # Also when only heating.yaml changed: B3 reads the rooms' follows_away, presence and
         # holiday. Home Assistant replaces only the automations whose configuration changed.
         if not made:
@@ -429,20 +300,11 @@ def _apply(ctx: Context) -> int:
         made_by_apply(ctx, loaded)
 
     ctx.say(f"Applied copy:    {outcome.applied}")
-    if outcome.costs:
-        ctx.say(f"Applied costs:   {outcome.costs}")
-    if outcome.radio:
-        ctx.say(f"Radio:           {outcome.radio}")
-    if outcome.garage:
-        ctx.say(f"Applied garage:  {outcome.garage}")
-    if outcome.cooling:
-        ctx.say(f"Applied cooling: {outcome.cooling}")
-    if outcome.lamps:
-        ctx.say(f"Applied lamps:   {outcome.lamps}")
-    if outcome.laundry:
-        ctx.say(f"Applied laundry: {outcome.laundry}")
-    if outcome.plan:
-        ctx.say(f"Applied plan:    {outcome.plan}")
+    for row in rows:
+        if outcome.copies.get(row.key):
+            ctx.say(f"{f'Applied {row.key}:':<17}{outcome.copies[row.key]}")
+        if row is integrations.COSTS and outcome.radio:
+            ctx.say(f"Radio:           {outcome.radio}")
     ctx.say(f"Dashboard:       {outcome.dashboard}")
     ctx.say(f"Home Assistant:  {outcome.home_assistant}")
     return 1 if outcome.needs_attention else 0

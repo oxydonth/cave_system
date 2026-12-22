@@ -700,7 +700,7 @@ def offer(
         git_lines(ctx, git, "tag", "--list", _releases.TAG_PATTERN, "--merged", head)
     )
     newer = newer_on_main(ctx, git, installed)
-    chosen = next((version for version in newer if version.tag not in failed), None)
+    chosen = _releases.installable(newer, failed)
     latest = chosen or installed
     found = Offer(
         installed=installed.tag if installed else None,

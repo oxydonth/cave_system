@@ -80,8 +80,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .. import alert, cooling, costs, garage, lamps, laundry, logins, nofollow, radio
-from .. import plan as floor_plan
+from .. import alert, integrations, logins, nofollow, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..errors import CaveError
@@ -102,6 +101,9 @@ from . import _update_plan as planning
 from . import _update_precheck as precheck
 from . import _update_state as state
 from ._common import require_initialised
+
+# Before the checkout can change under this process (see `load_validators`).
+integrations.load_validators()
 
 HELP = "Install the newest release: validate it first, then switch with a snapshot and roll back"
 
@@ -216,17 +218,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="how long a started release may take to become healthy (default 900)",
     )
 
-
-# The file a person edits for each validator that can refuse an applied copy.
-EDITED_FILES = {
-    "validator": "cave/heating.yaml",
-    "costs validator": "cave/costs.yaml",
-    "garage validator": "cave/garage.yaml",
-    "cooling validator": "cave/cooling.yaml",
-    "lamps validator": "cave/lamps.yaml",
-    "laundry validator": "cave/laundry.yaml",
-    "plan validator": "cave/plan.yaml",
-}
 
 # The validator's own words for a file it could not open (cave_heating/schema.py, read_file):
 # "The file <path> does not exist." and "The file <path> cannot be read: [Errno ...]". A file
@@ -855,7 +846,8 @@ def judge_release(ctx: Context, request: button.Request) -> None:
             raise button.Refused("its release is not newer than the installed one", **known)
         if release in record.failed:
             raise button.Refused("its release failed before and is skipped", **known)
-        listed = [version.tag for version in button.newer_on_main(ctx, _server.git, installed)]
+        newer = button.newer_on_main(ctx, _server.git, installed)
+        listed = [version.tag for version in newer]
     except CaveError:
         raise button.Refused(
             "its release could not be compared with the releases listed here", **known
@@ -863,8 +855,8 @@ def judge_release(ctx: Context, request: button.Request) -> None:
     if release not in listed:
         raise button.Refused("its release is not a release on main that is listed here", **known)
     # The release itself has not failed, so there is a choice.
-    chosen = next(tag for tag in listed if tag not in record.failed)
-    if release != chosen:
+    chosen = _releases.installable(newer, record.failed)
+    if chosen is None or release != chosen.tag:
         raise button.Refused("a newer release is offered now", **known)
 
 
@@ -1071,14 +1063,9 @@ class _Update:
                 f"Up to date: {installed or 'no release'} is installed, there is no newer release.",
                 make_dashboard=True,
             )
-        newest = newer[0]
         # The newest release that has not failed before: one that failed is skipped, but a release
         # between it and the installed one is still installed. --force takes the newest.
-        chosen = (
-            newest
-            if args.force
-            else next((version for version in newer if version.tag not in record.failed), None)
-        )
+        chosen = _releases.installable(newer, record.failed, force=args.force)
         skipped = [version for version in newer if chosen is None or version > chosen]
         said = "; ".join(
             f"{version} failed on {record.failed[version.tag].get('time')} "
@@ -1121,7 +1108,7 @@ class _Update:
         when it is (concept section 4.6, step 5). The request's release is only compared with
         the releases listed here; it is never passed to a command."""
         failed = self.record.failed
-        chosen = next((version for version in newer if version.tag not in failed), None)
+        chosen = _releases.installable(newer, failed)
         if chosen is not None and chosen.tag == target:
             return None
         head = f"Not updated: Home Assistant asked for {target}, but"
@@ -1356,70 +1343,17 @@ class _Update:
                 "validator",
                 messages,
             )
-        if ctx.paths.costs_applied.is_file():
-            ctx.say(f"Validating the applied costs.yaml with {tag} ...")
-            validated, messages = costs.validation_result(release_ctx)
+        for row in integrations.ROWS:
+            if not row.applied(ctx.paths).is_file():
+                continue
+            ctx.say(f"Validating the applied {row.name} with {tag} ...")
+            validated, messages = row.validation_result(release_ctx)
             if not validated.ok:
                 return self.check_failed(
                     tag,
                     validated,
-                    "it does not accept the applied costs.yaml",
-                    "costs validator",
-                    messages,
-                )
-        if ctx.paths.garage_applied.is_file():
-            ctx.say(f"Validating the applied garage.yaml with {tag} ...")
-            validated, messages = garage.validation_result(release_ctx)
-            if not validated.ok:
-                return self.check_failed(
-                    tag,
-                    validated,
-                    "it does not accept the applied garage.yaml",
-                    "garage validator",
-                    messages,
-                )
-        if ctx.paths.cooling_applied.is_file():
-            ctx.say(f"Validating the applied cooling.yaml with {tag} ...")
-            validated, messages = cooling.validation_result(release_ctx)
-            if not validated.ok:
-                return self.check_failed(
-                    tag,
-                    validated,
-                    "it does not accept the applied cooling.yaml",
-                    "cooling validator",
-                    messages,
-                )
-        if ctx.paths.lamps_applied.is_file():
-            ctx.say(f"Validating the applied lamps.yaml with {tag} ...")
-            validated, messages = lamps.validation_result(release_ctx)
-            if not validated.ok:
-                return self.check_failed(
-                    tag,
-                    validated,
-                    "it does not accept the applied lamps.yaml",
-                    "lamps validator",
-                    messages,
-                )
-        if ctx.paths.laundry_applied.is_file():
-            ctx.say(f"Validating the applied laundry.yaml with {tag} ...")
-            validated, messages = laundry.validation_result(release_ctx)
-            if not validated.ok:
-                return self.check_failed(
-                    tag,
-                    validated,
-                    "it does not accept the applied laundry.yaml",
-                    "laundry validator",
-                    messages,
-                )
-        if ctx.paths.plan_applied.is_file():
-            ctx.say(f"Validating the applied plan.yaml with {tag} ...")
-            validated, messages = floor_plan.validation_result(release_ctx)
-            if not validated.ok:
-                return self.check_failed(
-                    tag,
-                    validated,
-                    "it does not accept the applied plan.yaml",
-                    "plan validator",
+                    f"it does not accept the applied {row.name}",
+                    row.validator,
                     messages,
                 )
         self.plan = planning.plan(ctx, release_ctx, release_dir, installed, commit)
@@ -1463,7 +1397,7 @@ class _Update:
         lines = list(messages) if messages else [line.strip() for line in output.splitlines()]
         lines = [line.strip() for line in lines if line.strip()]
         detail = " / ".join(lines[-10:]) or "no message"
-        edited = EDITED_FILES.get(what)
+        edited = integrations.edited_file(what)
         if edited is not None:
             advice = (
                 f"Adapt {edited} as the messages say, run `sudo -u cave ./cave apply`, "

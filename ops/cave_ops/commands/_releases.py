@@ -16,7 +16,7 @@ import datetime
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 TAG_PATTERN = "v*"
@@ -61,6 +61,19 @@ def releases(names: Iterable[str]) -> list[Version]:
 def newest(names: Iterable[str]) -> Version | None:
     found = releases(names)
     return found[-1] if found else None
+
+
+def installable(
+    newer: Sequence[Version], failed: Container[str], *, force: bool = False
+) -> Version | None:
+    """The release an update installs of ``newer`` (the releases on main newer than the installed
+    one, newest first): the newest that has not failed, which skips one that failed but still
+    installs a release between it and the installed one; with ``force`` the newest. ``None`` when
+    there is none. The one rule of ``cave update``, of a request to install and of the release file
+    (``failed`` is the record's, by tag)."""
+    if force:
+        return newer[0] if newer else None
+    return next((version for version in newer if version.tag not in failed), None)
 
 
 def next_tag(existing: Iterable[str], today: datetime.date) -> str:

@@ -705,3 +705,49 @@ def test_a_demo_from_before_the_logins_gets_them_when_it_can_be_written(
 
     assert passwd.read_text().startswith(old_line)
     assert "simulator:" in passwd.read_text()
+
+
+# -------------------------------------------------------------------- a made-up optional row
+@pytest.fixture
+def demo_pump(pump, checkout_with_demo, fake_ha):
+    """The pump (``conftest.Pump``, a row added to the table of optional integrations) with a
+    demo file of its own in the checkout; the demo waits for its integration to be set up."""
+    (checkout_with_demo / "sim" / "demo" / "pump.yaml").write_text(pump.TEXT)
+    fake_ha.components.append("cave_pump")
+    return pump
+
+
+def test_demo_validates_and_stores_the_demo_file_of_a_made_up_row(
+    demo_pump, run_cave, docker_works, demo_data
+):
+    result = run_cave("demo")
+
+    assert result.code == 0, result.err
+    assert "Validating sim/demo/pump.yaml and storing it as the demo's applied copy ..." in (
+        result.out
+    )
+    assert (demo_data / "homeassistant/cave/pump.yaml").read_text() == demo_pump.TEXT
+    assert (demo_data / "homeassistant/cave/.applied/pump.yaml").read_text() == demo_pump.TEXT
+    assert demo_pump.asked == [("validate", ("sim/demo/pump.yaml", demo_pump.TEXT, "garage"))]
+
+
+def test_demo_stops_at_a_file_of_a_made_up_row_that_its_validator_refuses(
+    demo_pump, run_cave, docker_works, demo_data, fake_runner
+):
+    demo_pump.accepts = False
+
+    result = run_cave("demo")
+
+    assert result.code == 1
+    assert demo_pump.BAD in result.err
+    assert not (demo_data / "homeassistant/cave/.applied/pump.yaml").exists()
+    assert not fake_runner.matching(*COMPOSE, "up")  # nothing was started
+
+
+def test_demo_without_the_file_of_a_made_up_row_validates_nothing_of_it(
+    demo_pump, run_cave, docker_works, checkout_with_demo
+):
+    (checkout_with_demo / "sim" / "demo" / "pump.yaml").unlink()
+
+    assert run_cave("demo").code == 0
+    assert demo_pump.asked == []

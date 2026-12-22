@@ -46,7 +46,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import cooling, costs, dashboard, garage, lamps, laundry, logins, plan, radio
+from .. import dashboard, integrations, logins, radio
 from ..container import run_in_homeassistant
 from ..context import Context
 from ..envfile import (
@@ -72,12 +72,13 @@ PROJECT = "cave-demo"
 HOME_PROJECT = "cave"  # the name in compose.yaml
 OVERLAY = "compose.sim.yaml"
 HEATING = Path("sim") / "demo" / "heating.yaml"
-COSTS = Path("sim") / "demo" / "costs.yaml"
-GARAGE = Path("sim") / "demo" / "garage.yaml"
-COOLING = Path("sim") / "demo" / "cooling.yaml"
-LAMPS = Path("sim") / "demo" / "lamps.yaml"
-LAUNDRY = Path("sim") / "demo" / "laundry.yaml"
-PLAN = Path("sim") / "demo" / "plan.yaml"
+# The demo's file of each optional row, by the names the tests know (`integrations.ROWS`).
+COSTS = integrations.COSTS.demo_source
+GARAGE = integrations.GARAGE.demo_source
+COOLING = integrations.COOLING.demo_source
+LAMPS = integrations.LAMPS.demo_source
+LAUNDRY = integrations.LAUNDRY.demo_source
+PLAN = integrations.PLAN.demo_source
 # The invented picture of the demo's floor plan, served by Home Assistant from /config/www as
 # /local/cave-demo-plan.svg (sim/demo/plan.yaml names it).
 PLAN_PICTURE = Path("sim") / "demo" / "plan.svg"
@@ -252,31 +253,13 @@ def prepare_state(ctx: Context) -> None:
     heating = (paths.root / HEATING).read_bytes()
     if not paths.heating.is_file() or paths.heating.read_bytes() != heating:
         paths.heating.write_bytes(heating)
-    source = paths.root / COSTS
-    if source.is_file() and (
-        not paths.costs.is_file() or paths.costs.read_bytes() != source.read_bytes()
-    ):
-        paths.costs.write_bytes(source.read_bytes())
-    if (paths.root / GARAGE).is_file():
-        door = (paths.root / GARAGE).read_bytes()
-        if not paths.garage.is_file() or paths.garage.read_bytes() != door:
-            paths.garage.write_bytes(door)
-    if (paths.root / COOLING).is_file():
-        rooms = (paths.root / COOLING).read_bytes()
-        if not paths.cooling.is_file() or paths.cooling.read_bytes() != rooms:
-            paths.cooling.write_bytes(rooms)
-    if (paths.root / LAMPS).is_file():
-        lit = (paths.root / LAMPS).read_bytes()
-        if not paths.lamps.is_file() or paths.lamps.read_bytes() != lit:
-            paths.lamps.write_bytes(lit)
-    if (paths.root / LAUNDRY).is_file():
-        machines = (paths.root / LAUNDRY).read_bytes()
-        if not paths.laundry.is_file() or paths.laundry.read_bytes() != machines:
-            paths.laundry.write_bytes(machines)
-    if (paths.root / PLAN).is_file():
-        placed = (paths.root / PLAN).read_bytes()
-        if not paths.plan.is_file() or paths.plan.read_bytes() != placed:
-            paths.plan.write_bytes(placed)
+    for row in integrations.ROWS:
+        source = paths.root / row.demo_source
+        target = row.edited(paths)
+        if source.is_file() and (
+            not target.is_file() or target.read_bytes() != source.read_bytes()
+        ):
+            target.write_bytes(source.read_bytes())
     if (paths.root / PLAN_PICTURE).is_file():
         picture = paths.ha_config / "www" / PLAN_PICTURE_NAME
         picture.parent.mkdir(parents=True, exist_ok=True)
@@ -305,30 +288,41 @@ def bootstrap_settings(env: dict[str, str], timeout: float) -> dict[str, Any]:
     return settings
 
 
-def _apply_costs(demo: Context) -> bool:
-    """Validate ``sim/demo/costs.yaml`` against the demo's heating and cooling and store it as
-    the demo's applied copy; a checkout without it gives a demo without costs."""
-    source = demo.paths.root / COSTS
+def _apply_row(demo: Context, row: integrations.Integration) -> bool:
+    """Validate the row's ``sim/demo`` file against the demo's heating and the files it needs and
+    store it as the demo's applied copy; a checkout without the file gives a demo without it."""
+    source = demo.paths.root / row.demo_source
     if not source.is_file():
-        costs.store_applied(demo, None)
+        row.store_applied(demo, None)
         return True
-    demo.say(f"Validating {COSTS} and storing it as the demo's applied copy ...")
+    demo.say(f"Validating {row.demo_source} and storing it as the demo's applied copy ...")
     content = source.read_bytes()
-    cooling_source = demo.paths.root / COOLING
-    result, messages = costs.validate(
-        demo,
-        content,
-        (demo.paths.root / HEATING).read_bytes(),
-        str(COSTS),
-        cooling_source.read_bytes() if cooling_source.is_file() else None,
+    others = {
+        key: (demo.paths.root / _row(key).demo_source).read_bytes()
+        if (demo.paths.root / _row(key).demo_source).is_file()
+        else None
+        for key in row.needs
+    }
+    result, messages = row.validate(
+        demo, content, str(row.demo_source), (demo.paths.root / HEATING).read_bytes(), others
     )
     for line in messages:
         (demo.say if result.ok else demo.warn)(line)
     if not result.ok:
         return False
-    costs.store_applied(demo, content)
-    # The demo's allocator is received by radio from the simulator (work package 30): its meter
-    # files are written as `apply` writes the home's, before wmbusmeters starts.
+    row.store_applied(demo, content)
+    if row is integrations.COSTS:
+        _radio(demo, messages)
+    return True
+
+
+def _row(key: str) -> integrations.Integration:
+    return next(row for row in integrations.ROWS if row.key == key)
+
+
+def _radio(demo: Context, messages: tuple[str, ...]) -> None:
+    """The demo's allocator is received by radio from the simulator (work package 30): its meter
+    files are written as `apply` writes the home's, before wmbusmeters starts."""
     if any(line.startswith(radio.VALIDATOR_MARK) for line in messages):
         try:
             driver, meters = radio.export(demo)
@@ -338,95 +332,6 @@ def _apply_costs(demo: Context) -> bool:
             radio.write_files(demo.paths.wmbusmeters, radio.render(driver, meters))
     else:
         radio.remove_files(demo.paths.wmbusmeters)
-    return True
-
-
-def _apply_cooling(demo: Context) -> bool:
-    """Validate ``sim/demo/cooling.yaml`` against the demo's heating and store it as the demo's
-    applied copy; a checkout without it gives a demo without cooling."""
-    source = demo.paths.root / COOLING
-    if not source.is_file():
-        cooling.store_applied(demo, None)
-        return True
-    demo.say(f"Validating {COOLING} and storing it as the demo's applied copy ...")
-    content = source.read_bytes()
-    result, messages = cooling.validate(
-        demo, content, (demo.paths.root / HEATING).read_bytes(), str(COOLING)
-    )
-    for line in messages:
-        (demo.say if result.ok else demo.warn)(line)
-    if not result.ok:
-        return False
-    cooling.store_applied(demo, content)
-    return True
-
-
-def _apply_lamps(demo: Context) -> bool:
-    """Validate ``sim/demo/lamps.yaml`` against the demo's heating and store it as the demo's
-    applied copy; a checkout without it gives a demo without lamps."""
-    source = demo.paths.root / LAMPS
-    if not source.is_file():
-        lamps.store_applied(demo, None)
-        return True
-    demo.say(f"Validating {LAMPS} and storing it as the demo's applied copy ...")
-    content = source.read_bytes()
-    door = demo.paths.root / GARAGE
-    result, messages = lamps.validate(
-        demo,
-        content,
-        (demo.paths.root / HEATING).read_bytes(),
-        str(LAMPS),
-        door.read_bytes() if door.is_file() else None,
-    )
-    for line in messages:
-        (demo.say if result.ok else demo.warn)(line)
-    if not result.ok:
-        return False
-    lamps.store_applied(demo, content)
-    return True
-
-
-def _apply_laundry(demo: Context) -> bool:
-    """Validate ``sim/demo/laundry.yaml`` and store it as the demo's applied copy; a checkout
-    without it gives a demo without laundry."""
-    source = demo.paths.root / LAUNDRY
-    if not source.is_file():
-        laundry.store_applied(demo, None)
-        return True
-    demo.say(f"Validating {LAUNDRY} and storing it as the demo's applied copy ...")
-    content = source.read_bytes()
-    result, messages = laundry.validate(demo, content, str(LAUNDRY))
-    for line in messages:
-        (demo.say if result.ok else demo.warn)(line)
-    if not result.ok:
-        return False
-    laundry.store_applied(demo, content)
-    return True
-
-
-def _apply_plan(demo: Context) -> bool:
-    """Validate ``sim/demo/plan.yaml`` against the demo's heating and lamps and store it as the
-    demo's applied copy; a checkout without it gives a demo without the plan view."""
-    source = demo.paths.root / PLAN
-    if not source.is_file():
-        plan.store_applied(demo, None)
-        return True
-    demo.say(f"Validating {PLAN} and storing it as the demo's applied copy ...")
-    content = source.read_bytes()
-    lit = demo.paths.root / LAMPS
-    result, messages = plan.validate(
-        demo,
-        content,
-        (demo.paths.root / HEATING).read_bytes(),
-        str(PLAN),
-        lit.read_bytes() if lit.is_file() else None,
-    )
-    for line in messages:
-        (demo.say if result.ok else demo.warn)(line)
-    if not result.ok:
-        return False
-    plan.store_applied(demo, content)
-    return True
 
 
 def up(ctx: Context, args: argparse.Namespace) -> int:
@@ -452,30 +357,9 @@ def up(ctx: Context, args: argparse.Namespace) -> int:
         (demo.say if applied.ok else demo.warn)(line)
     if not applied.ok:
         return 1
-    if not _apply_costs(demo):
-        return 1
-
-    # The garage door, validated and stored the same way before Home Assistant starts.
-    door_file = demo.paths.root / GARAGE
-    if door_file.is_file():
-        demo.say(f"Validating {GARAGE} and storing it as the demo's applied copy ...")
-        door = door_file.read_bytes()
-        checked, messages = garage.validate(demo, door, str(GARAGE))
-        for line in messages:
-            (demo.say if checked.ok else demo.warn)(line)
-        if not checked.ok:
+    for row in integrations.ROWS:
+        if not _apply_row(demo, row):
             return 1
-        garage.store_applied(demo, door)
-    else:
-        garage.store_applied(demo, None)
-    if not _apply_cooling(demo):
-        return 1
-    if not _apply_lamps(demo):
-        return 1
-    if not _apply_laundry(demo):
-        return 1
-    if not _apply_plan(demo):
-        return 1
 
     # The heating dashboard and the lamps' automations for the demo home, generated from the
     # applied copies with the arguments `apply` gives for the home (which works on the home's

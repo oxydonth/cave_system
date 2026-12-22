@@ -1,0 +1,241 @@
+"""The optional files and integrations of a home, in one table (concept sections 4.2, 4.4, 4.5).
+
+Beside ``heating.yaml`` a home may have ``costs.yaml``, ``garage.yaml``, ``cooling.yaml``,
+``lamps.yaml``, ``laundry.yaml`` and ``plan.yaml``. Each is one row of ``ROWS``: the file a person
+edits, its applied copy, the validator that judges both, what that validator reads beside the
+file, and, for the four that are Home Assistant integrations, the component and the repair issues
+by which it says that it refused its applied copy. The health check, ``update``'s check of a new
+release, ``restore``'s check of the applied copies, ``apply``, ``demo``, ``status`` and the
+dashboard's arguments each read the rows in order; none of them names a file. A new optional
+integration is a row here, plus its ``cave/<name>.yaml`` and ``.applied`` properties in
+``paths.py`` and its module (``validate``, ``validation_result``, ``store_applied``). The
+validators' modules are imported when a row first uses them, not here: the health check, which the
+watch runs, reads this table, and the validators are not the watch's code.
+
+The order of ``ROWS`` is the order in which every command does its steps: validations, stores
+and reloads. A reader looks ``ROWS`` up when it runs, never when it is imported.
+
+Not in the table: ``heating.yaml``, which is not optional and which every other file is judged
+against, and what only one command does for one row (``apply``'s and ``demo``'s radio set-up
+for the costs, the lamps' automations).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from importlib import import_module
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from .paths import CONTAINER_CONFIG, Paths
+from .runner import Result
+
+if TYPE_CHECKING:
+    from .context import Context
+
+Verdict = tuple[Result, tuple[str, ...]]
+Others = Mapping[str, bytes | None]
+"""The edited bytes of the files a validator needs (``Integration.needs``), by row key; ``None``
+for a file the home does not have."""
+
+
+def _module(name: str) -> Any:
+    """The module of a row's validator, imported when it is first used. The health check, which
+    ``cave watch`` runs, reads this table; the validators are not the watch's code
+    (``tests/server/scope.py`` follows imports), so the table does not import them."""
+    return import_module(f"{__package__}.{name}")
+
+
+def load_validators() -> None:
+    """Import the validators' modules of every row now. The commands that can replace their own
+    checkout (``update`` and ``restore``, also the one that rolls back) call this when they are
+    imported, as they imported the modules before this table: a module loaded after the checkout
+    changed would be the other release's, written against other helpers of ``cave_ops``."""
+    for row in ROWS:
+        _module(row.key)
+
+
+def _validator(
+    name: str, *, with_heating: bool
+) -> Callable[[Context, bytes, str, bytes, Others], Verdict]:
+    """The row's ``validate``: the module's ``validate(ctx, content, [heating,] label, *needs)``,
+    with the edited bytes of the files in ``needs``, in their order, after the label."""
+
+    def validate(
+        ctx: Context, content: bytes, label: str, heating: bytes, others: Others
+    ) -> Verdict:
+        module = _module(name)
+        if with_heating:
+            return cast(Verdict, module.validate(ctx, content, heating, label, *others.values()))
+        return cast(Verdict, module.validate(ctx, content, label, *others.values()))
+
+    return validate
+
+
+def _result(name: str) -> Callable[[Context], Verdict]:
+    return lambda ctx: cast(Verdict, _module(name).validation_result(ctx))
+
+
+def _store(name: str) -> Callable[[Context, bytes | None], bool]:
+    return lambda ctx, content: cast(bool, _module(name).store_applied(ctx, content))
+
+
+HEATING_VALIDATOR = "validator"
+"""What ``update`` calls the heating's validator; every row's is ``"<key> validator"``."""
+HEATING_EDITED = "cave/heating.yaml"
+
+
+@dataclass(frozen=True)
+class Integration:
+    """One optional file of a home, and everything the commands do with it."""
+
+    key: str
+    """The row's name: ``costs``. Also the name of the file's keys in ``Others``, and of the
+    module of its validator (``load_validators`` imports it by this name)."""
+    name: str
+    """The file's name, in ``cave/`` and in ``cave/.applied/``: ``costs.yaml``."""
+    component: str | None
+    """The Home Assistant integration that reads the applied copy (``cave_costs``), or ``None``
+    for a file that is no integration (the lamps' and the plan's): nothing is asked of Home
+    Assistant about it, and nothing reloaded."""
+    edited: Callable[[Paths], Path]
+    """The file as a person edits it."""
+    applied: Callable[[Paths], Path]
+    """The last version that passed validation, which the integration reads."""
+    demo_source: Path
+    """The checkout's file that ``demo`` takes as the edited one."""
+    validate: Callable[[Context, bytes, str, bytes, Others], Verdict]
+    """Validate these bytes of the file (labelled with the second argument) against the bytes of
+    ``heating.yaml`` and of the files in ``needs``."""
+    validation_result: Callable[[Context], Verdict]
+    """The applied copy against the applied copies it needs, with the checked-out release's
+    validator (``update``'s and ``restore``'s check)."""
+    store_applied: Callable[[Context, bytes | None], bool]
+    """Store the copy atomically, or remove it for ``None``; whether anything changed."""
+    needs: tuple[str, ...] = ()
+    """The keys of the rows whose edited file the validator reads beside ``heating.yaml``."""
+    refusals: tuple[str, ...] = ()
+    """The repair issues of ``component`` that say it refused its applied copy (concept 4.5)."""
+    stay: str | None = None
+    """What stays in effect when only the applied copy is left, for ``status``'s line of the
+    file; ``None``: ``status`` has no line for it."""
+    generator_flag: str | None = None
+    """The dashboard generator's option that takes the applied copy; ``None``: none does."""
+    also_untouched: str = ""
+    """What else is left as it was when ``apply`` refuses this file, after "the dashboard"."""
+
+    @property
+    def validator(self) -> str:
+        """What ``update`` and ``restore`` call this file's validator in their messages."""
+        return f"{self.key} validator"
+
+    @property
+    def edited_name(self) -> str:
+        """The file a person edits, as the messages name it."""
+        return f"cave/{self.name}"
+
+    @property
+    def applied_in_container(self) -> str:
+        return f"{CONTAINER_CONFIG}/cave/.applied/{self.name}"
+
+
+COSTS = Integration(
+    key="costs",
+    name="costs.yaml",
+    component="cave_costs",
+    edited=lambda paths: paths.costs,
+    applied=lambda paths: paths.costs_applied,
+    demo_source=Path("sim") / "demo" / "costs.yaml",
+    validate=_validator("costs", with_heating=True),
+    validation_result=_result("costs"),
+    store_applied=_store("costs"),
+    needs=("cooling",),
+    refusals=("applied_file_invalid",),
+    generator_flag="--costs",
+)
+GARAGE = Integration(
+    key="garage",
+    name="garage.yaml",
+    component="cave_garage",
+    edited=lambda paths: paths.garage,
+    applied=lambda paths: paths.garage_applied,
+    demo_source=Path("sim") / "demo" / "garage.yaml",
+    validate=_validator("garage", with_heating=False),
+    validation_result=_result("garage"),
+    store_applied=_store("garage"),
+    refusals=("applied_file_invalid",),
+    generator_flag="--garage",
+)
+COOLING = Integration(
+    key="cooling",
+    name="cooling.yaml",
+    component="cave_cooling",
+    edited=lambda paths: paths.cooling,
+    applied=lambda paths: paths.cooling_applied,
+    demo_source=Path("sim") / "demo" / "cooling.yaml",
+    validate=_validator("cooling", with_heating=True),
+    validation_result=_result("cooling"),
+    store_applied=_store("cooling"),
+    refusals=("applied_file_invalid",),
+    generator_flag="--cooling",
+)
+LAMPS = Integration(
+    key="lamps",
+    name="lamps.yaml",
+    component=None,
+    edited=lambda paths: paths.lamps,
+    applied=lambda paths: paths.lamps_applied,
+    demo_source=Path("sim") / "demo" / "lamps.yaml",
+    # Against the garage door applied with it: its relay is no lamp.
+    validate=_validator("lamps", with_heating=True),
+    validation_result=_result("lamps"),
+    store_applied=_store("lamps"),
+    needs=("garage",),
+    stay="the lamps stay",
+    generator_flag="--lamps",
+    also_untouched=", the lamps' automations",
+)
+LAUNDRY = Integration(
+    key="laundry",
+    name="laundry.yaml",
+    component="cave_laundry",
+    edited=lambda paths: paths.laundry,
+    applied=lambda paths: paths.laundry_applied,
+    demo_source=Path("sim") / "demo" / "laundry.yaml",
+    validate=_validator("laundry", with_heating=False),
+    validation_result=_result("laundry"),
+    store_applied=_store("laundry"),
+    refusals=("applied_file_invalid",),
+    stay="the machines stay",
+    generator_flag="--laundry",
+)
+PLAN = Integration(
+    key="plan",
+    name="plan.yaml",
+    component=None,
+    edited=lambda paths: paths.plan,
+    applied=lambda paths: paths.plan_applied,
+    demo_source=Path("sim") / "demo" / "plan.yaml",
+    # It places the heating's rooms and the lamps.
+    validate=_validator("plan", with_heating=True),
+    validation_result=_result("plan"),
+    store_applied=_store("plan"),
+    needs=("lamps",),
+    stay="the plan's rooms stay",
+    generator_flag="--plan",
+)
+
+ROWS: tuple[Integration, ...] = (COSTS, GARAGE, COOLING, LAMPS, LAUNDRY, PLAN)
+
+
+def components() -> tuple[Integration, ...]:
+    """The rows that are Home Assistant integrations, in order."""
+    return tuple(row for row in ROWS if row.component is not None)
+
+
+def edited_file(validator: str) -> str | None:
+    """The file a person edits for the validator ``update`` calls ``validator``, or ``None``."""
+    if validator == HEATING_VALIDATOR:
+        return HEATING_EDITED
+    return next((row.edited_name for row in ROWS if row.validator == validator), None)
