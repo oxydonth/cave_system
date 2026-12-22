@@ -256,7 +256,8 @@ class _Floor:
         return value
 
     def _inside(self, x: float, y: float) -> bool:
-        assert self.view is not None
+        if self.view is None:
+            return True  # the view_box itself is already a problem
         left, top, width, height = self.view
         margin = MARGIN * max(width, height)
         return (
@@ -289,9 +290,8 @@ class _Floor:
         if width <= 0 or height <= 0:
             self.fail(name, "needs a width and a height above 0")
             return None
-        if within and self.view is not None:
-            if not (self._inside(x, y) and self._inside(x + width, y + height)):
-                self.fail(name, "lies outside the floor's view_box")
+        if within and not (self._inside(x, y) and self._inside(x + width, y + height)):
+            self.fail(name, "lies outside the floor's view_box")
         return (x, y, width, height)
 
     def shape(self, name: str, value: object) -> Shape:
