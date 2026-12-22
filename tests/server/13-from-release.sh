@@ -71,7 +71,7 @@ password_file_logins() {
   vm "sudo cut -d: -f1 ${DATA}/mosquitto/passwd | xargs"
 }
 
-# The logins under which clients connected to the broker since SINCE (the machine's seconds), from
+# The logins under which clients connected to the broker since SINCE (a time as Docker writes it), from
 # its log: "New client connected from <address>:<port> as <id> (p2, c1, k60, u'<login>')."
 logins_since() {
   vm "sudo docker logs --since $1 cave-mosquitto-1 2>&1" |
@@ -79,11 +79,20 @@ logins_since() {
     sort -u | xargs
 }
 
-logins_since_are() {
-  local got
-  got=$(logins_since "$1") || return 1
-  echo "logins since the update: ${got:-none}"
-  [ "${got}" = "$2" ]
+# The later start of the broker's and Home Assistant's containers, as they are now. An update that
+# changes nothing either of them runs restarts neither, and then Home Assistant keeps the connection
+# it has and makes no new login: its login is looked for since the containers it is between started,
+# which after an update that restarted one of them is during that update.
+containers_started() {
+  vm "sudo docker inspect --format '{{.State.StartedAt}}' cave-mosquitto-1 cave-homeassistant-1 | sort | tail -n 1"
+}
+
+logins_of_the_running_containers_are() {
+  local since got
+  since=$(containers_started) || return 1
+  got=$(logins_since "${since}") || return 1
+  echo "logins since the containers started (${since}): ${got:-none}"
+  [ -n "${since}" ] && [ "${got}" = "$1" ]
 }
 
 # Home Assistant's login writes and reads a topic of its own; the health check's reads none of it.
@@ -140,7 +149,6 @@ step "pull the published release's images (tried again when the registry fails)"
 step "cave up, of the published release" in_published up
 step "cave bootstrap, of the published release" in_published bootstrap
 step "publish the commit under test on top of it" publish_the_commit_under_test
-update_started=$(vm 'date +%s')
 step "sudo ./cave update, from the published release to the commit under test" \
   vm "cd ${DIR} && set -o pipefail && sudo ./cave update 2>&1 | tee ~/from-release-update.log"
 check "it says: Installed the commit under test (was the published release); healthy" \
@@ -151,8 +159,8 @@ check "cave status names the commit under test's release" \
 check "cave status says the stack is healthy" contains '^Stack: +healthy$' in_published status
 check "the password file still holds every client's login, and no other" \
   equals "cave zigbee2mqtt wmbusmeters healthcheck" password_file_logins
-check "since the update the broker saw Home Assistant and the health check, each under its own login" \
-  wait_until 180 5 logins_since_are "${update_started}" "cave healthcheck"
+check "after the update the broker has Home Assistant and the health check, each under its own login" \
+  wait_until 180 5 logins_of_the_running_containers_are "cave healthcheck"
 check "the access control list is in force: Home Assistant's topic is not the health check's" \
   the_list_is_in_force
 check "the checkout is clean and has no file of root's" \
