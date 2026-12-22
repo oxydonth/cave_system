@@ -3339,18 +3339,18 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
      ```
 
   The action switches a lamp that is `on` off and one that is `off` on. So a lamp goes on some 20 minutes after its evening begins and goes off for good at a random moment of the last 40.
-- **B19 The ends.** The second automation switches off a lamp that is `on`, in the mode `parallel`. Its conditions, too, are the automation's own: an `or` with one branch per trigger id. Holiday and presence are read with `states()`. While one is missing, `unavailable` or `unknown`, each edge still switches off, once; the repeat every minute needs a holiday known to be in effect. The holiday is "over" only as `off` or `planned`.
+- **B19 The ends.** The second automation switches off a lamp that is `on`, in the mode `parallel`. Its conditions, too, are the automation's own: an `or` with one branch per trigger id. Holiday and presence are read with `states()`. While one is missing, `unavailable` or `unknown`, the edges that still switch off, once, are `off_at`, the pause, and the start after its wait; the holiday's end needs presence `off`, and the repeat every minute a holiday known to be in effect. The holiday is "over" only as `off` or `planned`.
 
   | Trigger | The lamp goes off if |
   |---|---|
-  | `time` at `off_at` | the holiday is not over; or presence is not `on`; or the lamp's `last_changed` is older than the presence sensor's (on since before the arrival) |
+  | `time` at `off_at` | the holiday is not over; or presence is not `on`; or the lamp's `last_changed` is older than the holiday sensor's (on since before the holiday's last change; changed after the review from the presence sensor's, which also caught a lamp switched on by hand shortly before a phone was recognised on an ordinary evening) |
   | `time_pattern`, every minute | the time is from `off_at` to 06:00, the holiday is `holiday` or `warmup` and presence is not `on` |
   | the holiday from `holiday` or `warmup` to `off` or `planned`, `for` 5 seconds | presence is `off` |
   | the pause from `off` to `on` | the holiday is not over and presence is not `on` |
   | the start of Home Assistant | presence is not `on` and it is not the lamp's evening, whatever the holiday says |
 
   - The 5 seconds: an arrival in the warm-up also ends the holiday (H5), and the entities are written one after the other.
-  - At the start alone the check is in the actions, after a wait (at most 5 minutes) until lamp and presence are each `on` or `off`.
+  - At the start alone the check is in the actions, after a wait (at most 5 minutes) until lamp and presence are each `on` or `off`. There "the lamp is on" and "not its evening" are both judged after the wait, not among the automation's own conditions.
   - **An arrival does nothing to a lamp.** One that is off stays off unless B9 switches it on, which it does not in the phase `holiday`.
 - **B20 Never on outside the evening,** whatever happens. A plug that comes back on by "restore last" (B2) is switched off by B3 as before.
 - **B21 The camera.** A camera may take the change of light for a movement. It is told all the same, and if a lamp with `lived_in` changed in the 60 seconds before the movement, the message
@@ -3366,8 +3366,9 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
 - **Which lamps:** an LED lamp of a few watts (more than 25 W at the plug is a wrong choice) that no camera sees. Nothing that heats or moves, no halogen lamp, none near a curtain or bedding or that could be knocked over, none with a mains adapter.
 - **Summer:** an evening of 40 minutes stays dark, one of 60 on about a third of the days. A late `off_at` helps.
 - While the server or the Wi-Fi is down, a lamp stays as it was.
+- The trace of a switch is gone after five minutes, since both automations run every minute.
 - In an empty home "Good night" and "Everything off" hold only until the next draw; the pause holds.
-- **Limits with somebody home:** a restart after the arrival can leave a lamp on past `off_at`; a reload or a failure of `cave_heating`, a phone that is not recognised or a holiday still in effect can switch one off once at `off_at`, a failure and such a phone also once after a start; during a holiday, one goes off every minute from `off_at` to 06:00 while the only phone at home is not recognised.
+- **Limits with somebody home:** a restart after the arrival can leave a lamp on past `off_at`; a reload or a failure of `cave_heating`, a phone that is not recognised or a holiday still in effect can switch one off once at `off_at`, a failure and such a phone also once after a start; during a holiday, one goes off every minute from `off_at` to 06:00 while the only phone at home is not recognised. If the phone's tracker fails during the warm-up for longer than its grace time and the plug drops out the same evening, a lamp can stay on until the tracker is back.
 
 **Not part of it:** an evening away without a holiday, the mornings, shutters, a dimmer's brightness.
 
@@ -3381,7 +3382,8 @@ The time between the two is the lamp's **evening**. The validator refuses, namin
   - an ordinary evening, somebody home, the lamp switched on by hand: it stays on past `off_at` and through the night. With `cave_heating` failed, or a phone that is not known, it goes off once at `off_at`, and switched on again it stays on; a start by day switches it off at most once;
   - the holiday ended from afar with nobody home: off; with somebody home: no lamp changes;
   - the server off from the evening until 10:00 with the lamp on, the holiday still on or over meanwhile: off after the start, also when the plug and the presence sensor come 2 minutes late;
-  - a plug that does not answer at `off_at` and is back at 03:00.
+  - a plug that does not answer at `off_at` and is back at 03:00;
+  - a switch-off call that fails while the plug stays `on` and available: the lamp goes off a minute later.
 - A real movement, and after its quiet time a lamp and a movement 10 seconds later: two messages side by side, the second with the sentence; a movement after it is told too. A lamp that switches only during the wait adds no sentence. A home without cameras gets the same lamps' file.
 - A quiet minute writes no state, event or logbook line (counted through the recorder's listener); an evening writes at most 40 state rows for the lamp's switch and its two automations together.
 - A file without the key gives, byte for byte, the automations and the dashboard of before. Each refusal of the validator names its field.
