@@ -175,6 +175,14 @@ def _window(start: time | None, until: time | None) -> tuple[time | None, time |
     return start, until
 
 
+def _full_clock(found: re.Match[str], text: str) -> tuple[time | None, time | None]:
+    """The window ``found`` in ``text``, four figures of the 24-hour clock. Figures up to 12 with
+    "am" or "pm" behind them are the 12-hour clock; behind later ones "am" is a German word."""
+    if int(found[3]) <= 12 and re.match(r" ?(?:am|pm)\b", text[found.end() :], re.I):
+        return None, None
+    return _window(_time(found[1], found[2]), _time(found[3], found[4]))
+
+
 def _workdays(sent: date, count: int) -> date:
     """``count`` days of Monday to Saturday after ``sent`` (P5)."""
     day = sent
@@ -225,7 +233,9 @@ def _dhl(subject: str, text: str, sent: date) -> _Found | None:
             (r"ist unterwegs|in eine Filiale|verspätet sich", ANNOUNCED),
         ),
     )
-    if status in (None, ANNOUNCED) and _has(r"wird Ihnen heute\b(?!(?: \w+){0,3} nicht\b)", text):
+    if status in (None, ANNOUNCED) and _has(
+        r"wird Ihnen heute\b(?!(?: (?!zugestellt)\w+){0,3} nicht\b)", text
+    ):
         status = OUT_FOR_DELIVERY
     if status is None:
         return None
@@ -236,7 +246,7 @@ def _dhl(subject: str, text: str, sent: date) -> _Found | None:
     written = rf"({_WEEKDAY}),? de[nr] (\d{{1,2}})\.(\d{{1,2}})\.(\d{{4}})?"
     match = _first_match(
         text,
-        rf"voraussichtlicher Zustelltag ist {written}",
+        rf"neuer voraussichtlicher Zustelltag ist {written}",
         rf"voraussichtlich\W{{0,12}}am {written}",
     )
     day = _day(sent, match[2], match[3], match[4], match[1]) if match else None
@@ -270,9 +280,9 @@ def _hermes(subject: str, text: str, sent: date) -> _Found | None:
     if status not in (ANNOUNCED, OUT_FOR_DELIVERY):
         return _Found(status)
     written = rf"(?:({_WEEKDAY}),? )?(\d{{1,2}})\.(\d{{1,2}})\.(\d{{4}})"
-    match = _first_match(
-        text, rf"Zustelltermin am {written}", rf"(?:abholbereit am|Zustellung am) {written}"
-    )
+    # A delay's day is the new one alone: "Zustellung am" beside it is the day it missed.
+    known = rf"(?:abholbereit am|Zustellung am) {written}"
+    match = _first_match(text, rf"Neuer Zustelltermin am {written}", *(() if moved else (known,)))
     day = _day(sent, match[2], match[3], match[4], match[1]) if match else None
     if status == OUT_FOR_DELIVERY and day is None:
         day = sent  # "heute" is clear, whatever stands beside it
@@ -340,7 +350,10 @@ def _ups(subject: str, text: str, sent: date) -> _Found | None:
         ),
     )
     moved = status is None and (
-        _has(r"New Scheduled Delivery Date|Aktualisierung der geplanten Zustellung", subject)
+        _has(
+            r"New Scheduled Delivery Date|rescheduled|Aktualisierung der geplanten Zustellung",
+            subject,
+        )
         or (
             _has(r"Delivery Status Update", subject)
             and _has(r"Your delivery (?:is being|has been) rescheduled", text)
@@ -357,7 +370,7 @@ def _ups(subject: str, text: str, sent: date) -> _Found | None:
     written = rf" ?:? ?(?:({_WEEKDAY}),? )?(\d{{1,2}})/(\d{{1,2}})/(\d{{4}})"
     match = _first_match(
         text,
-        rf"(?:Rescheduled Delivery|New Scheduled Delivery Date){written}",
+        rf"(?:Rescheduled Delivery(?: Date)?|New Scheduled Delivery Date){written}",
         r"(?:(?:Geplantes|Voraussichtliches) Zustelldatum|Scheduled Delivery Date"
         rf"|Estimated Delivery){written}",
     )
@@ -365,13 +378,13 @@ def _ups(subject: str, text: str, sent: date) -> _Found | None:
         day = _day(sent, match[2], match[3], match[4], match[1])
         after = text[match.end() : match.end() + 120]
         window = re.search(
-            rf"(?:between |zwischen |^ ?){_CLOCK} (?:-|and|und) {_CLOCK}(?! ?(?:am|pm)\b)",
+            rf"(?:between |zwischen |^ ?){_CLOCK} (?:-|and|und) {_CLOCK}",
             after,
             re.I,
         )
         latest = re.search(rf"(?:Commit Time|Festlegungszeit) ?: ?{_CLOCK}", after, re.I)
         if day is not None and window:
-            start, until = _window(_time(window[1], window[2]), _time(window[3], window[4]))
+            start, until = _full_clock(window, after)
         elif day is not None and latest:
             until = _time(latest[1], latest[2])
     elif _has(r"arriving tomorrow", text):
@@ -410,8 +423,8 @@ def _amazon(subject: str, text: str, sent: date) -> _Found | None:
         start, until = _window(
             _time(twelve[1], twelve[2], twelve[3]), _time(twelve[4], twelve[5], twelve[6])
         )
-    elif full := re.match(rf" ?{_CLOCK} ?- ?{_CLOCK}(?! ?(?:am|pm)\b)", after, re.I):
-        start, until = _window(_time(full[1], full[2]), _time(full[3], full[4]))
+    elif full := re.match(rf" ?{_CLOCK} ?- ?{_CLOCK}", after, re.I):
+        start, until = _full_clock(full, after)
     return _Found(status, day=day, start=start, until=until)
 
 

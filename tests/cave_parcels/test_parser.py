@@ -318,6 +318,8 @@ def test_not_today_is_not_today(mail: m.Mail, words: str) -> None:
     [
         (m.DHL_LATER, "Ihr neuer", "Sie kam voraussichtlich am Montag, den 13.04. an. "),
         (m.HERMES_LATER, "Neuer", "Die geplante Zustellung am Montag, 13.04.2026 entfällt. "),
+        (m.HERMES_LATER, "Neuer", "Bisheriger Zustelltermin am Montag, 13.04.2026 "),
+        (m.DHL_LATER, "Ihr neuer", "Ihr voraussichtlicher Zustelltag ist Montag, der 13.04. "),
         (m.UPS_LATER, "Rescheduled", "Scheduled Delivery Date: Monday 13/04/2026 "),
     ],
     ids=lambda value: value.subject if isinstance(value, m.Mail) else "",
@@ -330,6 +332,40 @@ def test_a_delay_that_names_the_old_day_too_gives_the_new_one(
     assert report is not None
     assert report == plain
     assert report.day == LATER
+
+
+def test_a_delay_that_names_only_the_old_day_has_none() -> None:
+    mail = m.HERMES_LATER.changed("Neuer Zustelltermin am", "Zustellung am")
+    report = read(mail)
+    assert report is not None
+    assert (report.day, report.moved) == (None, True)
+
+
+def test_a_new_day_of_ups_under_the_old_ones_label() -> None:
+    mail = m.UPS_LATER.changed(
+        "Rescheduled Delivery\n",
+        "Scheduled Delivery Date: Monday 13/04/2026\nRescheduled Delivery Date: ",
+    )
+    assert told(mail) == told(m.UPS_LATER)
+    mail = mail.changed(m.UPS_LATER.subject, "Your UPS delivery has been rescheduled")
+    assert told(mail) == told(m.UPS_LATER)
+
+
+def test_the_german_word_am_after_a_window_is_no_half_day() -> None:
+    mail = m.UPS_LATER_GERMAN.changed(
+        "15/04/2026", "15/04/2026 zwischen 09:00 und 13:00 Am Zustelltag"
+    )
+    assert told(mail)[2:] == (LATER, None, time(9), time(13))
+    mail = m.AMAZON_GERMAN_WINDOW.changed("16:30", "16:30 Am Ziel")
+    assert told(mail) == told(m.AMAZON_GERMAN_WINDOW)
+
+
+def test_a_not_of_the_next_sentence_leaves_today() -> None:
+    mail = m.DHL_TODAY.changed("Ihre Amazon Sendung kommt heute", "Ihre Sendung").changed(
+        "*heute* durch Ihre Brief- und\nPaketzustellkraft zugestellt.",
+        "heute zugestellt\nFalls nicht",
+    )
+    assert told(mail)[:3] == ("dhl", "out_for_delivery", TODAY)
 
 
 def test_a_missed_window_of_hermes_is_not_the_new_days() -> None:
