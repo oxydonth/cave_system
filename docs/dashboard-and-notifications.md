@@ -382,11 +382,13 @@ switch it off, and a home without rooms gets a note there instead.
 | Top middle | Time and date |
 | Top right | A chip per kind of attention that is not zero (`sensor.cave_attention_*`, a tap opens the maintenance view), the weather and the outdoor values (below) |
 | Room tiles | Per room, in the order of `heating.yaml` with the watched rooms last: temperature, humidity, the last 24 hours as a line, and the target with its reason, "Window open", "High mould risk" or "Not reachable". A tap puts the room into the dial |
-| The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
+| The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Where the screen makes the dial so small that the presets or "Back to the schedule" would reach minus and plus, they are left out; the room's page has them. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
 | Buttons | "We are leaving" or "Back home" (the home mode; each asks first), "Heating off" or "not reachable" while the mode is `off` or unknown, and "Settings", which opens the start view |
 | Everything off, Good night | With a lamp in `lamps.yaml` ("Good night" with its key `good_night`), and under them what is on and what is open: under the right-hand rooms on a wide screen, under the other buttons on a narrow one ([lamps.md](lamps.md#7-everything-off-and-good-night)) |
 | Cameras | With `cameras.yaml`, and only while nobody is home or while a camera's detection is still on: a button per camera with what its detection does; a tap opens the live view ([cameras.md](cameras.md)) |
+
+The dial has a smallest size; where the lamps and buttons leave less than that, the card scrolls.
 
 On a touch device in landscape the card covers Home Assistant's header and sidebar;
 `/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. The texts are English or German, by the language of the

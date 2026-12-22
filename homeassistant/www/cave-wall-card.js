@@ -70,6 +70,7 @@ const CSS = `
   background:radial-gradient(60% 70% at 50% 55%,#33205a 0%,transparent 70%),radial-gradient(45% 60% at 0% 100%,#4a2230 0%,transparent 70%),
     radial-gradient(45% 60% at 100% 0%,#143a5c 0%,transparent 70%),#0d0b1a;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .w.full{position:fixed;inset:0 0 0 var(--left,0);height:100vh;height:100dvh;z-index:5}
+.w.low{overflow-y:auto}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .w button{min-width:44px;min-height:44px}
@@ -97,7 +98,7 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .val span{display:block;color:var(--ink2);font-size:.9em}.val ha-icon{--mdc-icon-size:1em;color:var(--cool);vertical-align:-.15em}
 .room.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel),0 0 1.6em rgba(213,107,255,.45)}
 .mid{display:grid;grid-template-rows:1fr auto;gap:.8em;min-height:0}
-.dial{position:relative;min-height:0;display:grid;place-items:center;container-type:size}
+.dial{position:relative;min-height:180px;display:grid;place-items:center;container-type:size}
 .disc{position:relative;font-size:min(1em,100cqh / 30);width:30em;height:30em;border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.17),rgba(255,255,255,.04) 65%);border:1px solid rgba(255,255,255,.14);box-shadow:0 0 4em rgba(140,80,255,.35),inset 0 0 3em rgba(0,0,0,.35)}
 .disc>svg{position:absolute;inset:0;width:100%;height:100%}
 .knob{position:absolute;width:5.2em;height:5.2em;transform:translate(-50%,-50%);border-radius:50%;touch-action:none;cursor:grab}   /* only the knob drags: a swipe over the ring scrolls */
@@ -149,7 +150,7 @@ class CaveWallCard extends HTMLElement {
   _t(key) { return TEXT[this._lang][key] ?? TEXT.en[key] ?? key; }
   _fmt(n, d = 1) { return n === null || n === undefined ? "–" : n.toLocaleString(this._lang === "de" ? "de-DE" : "en-GB", {minimumFractionDigits: d, maximumFractionDigits: d}); }
   _since(s) { const m = Math.max(0, Math.round((Date.now() - Date.parse(s)) / 60000)); return !Number.isFinite(m) ? "" : m < 60 ? `${m} ${this._t("minutes")}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ${this._t("hours")}`; }
-  _watch() { this._ro?.disconnect(); this._ro = new ResizeObserver(() => this._size()); this._ro.observe(this.$(".w")); this._ro.observe(this); }
+  _watch() { this._ro?.disconnect(); this._ro = new ResizeObserver(() => { this._size(); this._fit(); }); for (const e of [this.$(".w"), this.$(".disc"), this]) this._ro.observe(e); }
   connectedCallback() {
     if (!this.$) return;
     this.disconnectedCallback();   // never two of anything
@@ -240,7 +241,15 @@ class CaveWallCard extends HTMLElement {
       this._put(el.querySelector(".tv"), `${this._fmt(this._n(r.temperature))}°`); this._put(el.querySelector(".hv"), `${this._fmt(this._n(r.humidity), 0)} %`);
       this._put(el.querySelector("svg"), this._plot(r.temperature, "#ff8a4c"));
     });
-    this._disc(); this._acts();
+    this._disc(); this._acts(); this._fit();
+  }
+  // Minus and plus do not shrink with the dial: what stands at its foot and would touch them is left
+  // out (the presets and "Back to the schedule" are on the room's page too). Where even the smallest
+  // dial does not fit, the card scrolls.
+  _fit() {
+    const w = this.$(".w"); w.classList.toggle("low", w.scrollHeight > w.clientHeight + 1);
+    const pm = this.$(".pm"); if (!pm) return;
+    for (const e of this.$$(".pre, .res")) { e.style.display = ""; if (e.getBoundingClientRect().top < pm.getBoundingClientRect().bottom + 4) e.style.display = "none"; }
   }
   _reason(k) { const r = k.attributes.reason; return REASONS.includes(r) ? this._t(r) : ""; }
   // One chip while a parcel is expected or was delivered today (concept section 19.4): their number and the next arrival.
