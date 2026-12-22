@@ -104,6 +104,7 @@ from .insights import (
     Insights,
     key_of,
 )
+from .language import current, written
 from .limits import (
     DEFAULT_LIMITS,
     Combined,
@@ -165,6 +166,7 @@ from .summer import (
     SummerMode,
     forecast_means,
 )
+from .texts import say
 from .window_guess import WindowGuess
 from .window_reminder import Message, WindowReminder
 
@@ -2759,11 +2761,17 @@ class HeatingRuntime:
         ``input_text.cave_notify_service`` (the script's field of that name, section 6).
         """
         notification_id = f"{DOMAIN}_{note.key}"
+        # In the setting's language, read as the message is made. A plain text (a kept one) goes
+        # as it is.
+        language = current(self.hass)
         data: dict[str, Any] = {
-            "title": note.title,
-            "message": note.message,
+            "title": written(note.title, language),
+            "message": written(note.message, language),
             "notification_id": notification_id,
         }
+        actions = [
+            {name: written(value, language) for name, value in action.items()} for action in actions
+        ]
 
         async def send() -> None:
             try:
@@ -3346,40 +3354,39 @@ class HeatingRuntime:
         now = dt_util.utcnow()
         messages: list[str] = []
         if room.error is not None:
-            messages.append(f"the controller failed on this room: {room.error}")
+            messages.append(say("room_failed", error=room.error))
         for driver in room.drivers:
             status = driver.status(now)
             if driver.availability is Availability.UNSEEN:
                 continue
             if status in PROBLEM_STATUSES:
                 if driver.disagreeing:
-                    message = (
-                        f"{driver.entity_id} kept differing from what is wanted for "
-                        f"{self.config.timing.budget_exhausted_hours} hours; it is only tried "
-                        "again from time to time"
+                    message = say(
+                        "disagreeing",
+                        entity=driver.entity_id,
+                        hours=self.config.timing.budget_exhausted_hours,
                     )
                 else:
-                    message = _STATUS_MESSAGES[status].format(entity=driver.entity_id)
+                    message = say(f"status_{status.value}", entity=driver.entity_id)
                 if status is Status.BLOCKED and driver.error:
-                    message += f" ({driver.error})"
+                    message = say("with_error", message=message, error=driver.error)
                 messages.append(message)
             if driver.budget_exhausted and not driver.held(now):
                 messages.append(
-                    f"{driver.entity_id} reached the limit of "
-                    f"{self.config.timing.command_budget_per_hour} commands per hour; further "
-                    "commands wait until the hour has passed"
+                    say(
+                        "budget",
+                        entity=driver.entity_id,
+                        limit=self.config.timing.command_budget_per_hour,
+                    )
                 )
         thermostats = set(room.thermostats)
         for entity_id, field_name in sorted(room.missing.items()):
             if entity_id not in thermostats:
-                messages.append(f"{entity_id} ({field_name}) does not exist")
+                messages.append(say("field_missing", entity=entity_id, field=field_name))
         for entity_id in room.windows.silent_open(now):
-            messages.append(
-                f"window contact {entity_id} stopped reporting while open; the window pause "
-                "has ended"
-            )
+            messages.append(say("silent_window", entity=entity_id))
         for entity_id, error in sorted(room.refused_settings.items()):
-            messages.append(f"setting {entity_id} was refused: {error}")
+            messages.append(say("setting_refused", entity=entity_id, error=error))
         return messages
 
     def room_for_climate(self, entity_id: str) -> RoomRuntime | None:
@@ -3654,11 +3661,3 @@ def _outdoor_celsius(source: str, state: State | None) -> float | None:
     if value is None or unit not in _TEMPERATURE_UNITS:
         return None
     return round(_TEMPERATURE_UNITS[unit](value), 2)
-
-
-_STATUS_MESSAGES: Final = {
-    Status.UNRESPONSIVE: "{entity} does not confirm commands",
-    Status.BLOCKED: "{entity} refuses commands",
-    Status.UNAVAILABLE: "{entity} is unavailable",
-    Status.MISSING: "{entity} does not exist",
-}

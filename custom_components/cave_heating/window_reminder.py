@@ -19,14 +19,16 @@ It sends no command and changes no room, mode or schedule (W11): all it returns 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Final, Protocol
 
+from .language import ENGLISH, Joined, written
 from .logic import Contact, restored_end, restored_start
+from .texts import celsius, count, say
 
-TITLE: Final = "Window open"
+TITLE: Final = say("window_title")
 # W8: one notification per room, ``cave_heating_window_<room id>``, and the leaving message's,
 # which no room's id can make: ``window_`` + an id never reads ``windows_away``.
 ROOM_KEY_PREFIX: Final = "window_"
@@ -36,11 +38,9 @@ RISE: Final = 0.5
 # Below this the sensor's reading has not risen by RISE: readings are tenths, sums of floats not.
 _EPSILON: Final = 1e-6
 
-ASK: Final = (
-    "It cannot tell whether the window has been closed since: if it is still open, close it."
-)
-CLOSE: Final = "Close it once the room is aired."
-LAST: Final = "This is the last reminder until it has been closed."
+ASK: Final = say("window_ask")
+CLOSE: Final = say("window_close")
+LAST: Final = say("window_last")
 
 # W12: the buttons of a reminder from contacts, and their action identifiers on the phone,
 # ``<kind>:<room id>|<opening>``, the opening being its start in whole seconds since the epoch. The
@@ -49,8 +49,8 @@ LAST: Final = "This is the last reminder until it has been closed."
 ACTION_PREFIX: Final = "CAVE_HEATING_WINDOW_"
 SNOOZE_ACTION: Final = f"{ACTION_PREFIX}SNOOZE"
 STOP_ACTION: Final = f"{ACTION_PREFIX}STOP"
-SNOOZE_TITLE: Final = "Remind me in 15 min"
-STOP_TITLE: Final = "Stop reminding"
+SNOOZE_TITLE: Final = say("snooze")
+STOP_TITLE: Final = say("stop_reminding")
 SNOOZE: Final = timedelta(minutes=15)
 
 
@@ -207,6 +207,7 @@ class Opening:
     at_start: bool = False  # begun at a start, its real start not known (W9)
     sent: int = 0  # reminders sent; only these count
     text: str | None = None  # the last reminder's text, shown again after a start (W7)
+    title: str | None = None  # its title, when it was not sent in English
     snoozed: bool = False  # W12: "Remind me in 15 min" was pressed; ``due`` is that time
     stopped: bool = False  # W12: "Stop reminding" was pressed; no more reminders
 
@@ -255,20 +256,15 @@ def held_back(
     )
 
 
-def _celsius(value: float) -> str:
-    """An outdoor temperature as the texts show it: to a tenth, without a trailing zero."""
-    return f"{round(value, 1) + 0.0:g} °C"
-
-
-def _minutes(minutes: int) -> str:
+def _minutes(minutes: int) -> Joined:
     """A duration in words: ``20 minutes``, ``1 hour``, ``2 hours and 5 minutes``."""
     hours, rest = divmod(minutes, 60)
     parts = []
     if hours:
-        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+        parts.append(count("hour", hours))
     if rest or not hours:
-        parts.append(f"{rest} minute{'s' if rest != 1 else ''}")
-    return " and ".join(parts)
+        parts.append(count("minute", rest))
+    return Joined(parts, say("and"))
 
 
 class WindowReminder:
@@ -278,6 +274,8 @@ class WindowReminder:
         """Nothing open, nothing known of any contact; the switch on (its first state)."""
         self.config = config
         self.zone = zone
+        # The language a reminder is written in: the kept text is shown again as it was sent.
+        self.language: Callable[[], str] = lambda: ENGLISH
         self.rooms: dict[str, Source] = {}
         self.switch_on = True
         self.openings: dict[str, Opening] = {}
@@ -347,6 +345,7 @@ class WindowReminder:
                     "at_start": opening.at_start,
                     "sent": opening.sent,
                     "text": opening.text,
+                    **({} if opening.title is None else {"title": opening.title}),
                     "snoozed": opening.snoozed,
                     "stopped": opening.stopped,
                 }
@@ -412,6 +411,7 @@ class WindowReminder:
                 at_start=counted or raw.get("at_start") is True,
                 sent=sent,
                 text=text if isinstance(text, str) else None,
+                title=title if isinstance(title := raw.get("title"), str) else None,
                 snoozed=raw.get("snoozed") is True,
                 stopped=raw.get("stopped") is True,
             )
@@ -442,7 +442,8 @@ class WindowReminder:
         """
         for room_id, opening in self.openings.items():
             if opening.sent and opening.text is not None:
-                self._outbox.append(Message(room_key(room_id), TITLE, opening.text, copy=False))
+                title = opening.title if opening.title is not None else str(TITLE)
+                self._outbox.append(Message(room_key(room_id), title, opening.text, copy=False))
         for room_id, detected in list(self.detected.items()):
             if detected.start + self.config.delay <= now:
                 del self.detected[room_id]
@@ -544,11 +545,14 @@ class WindowReminder:
             opening.snoozed = False
             opening.due = now + self.config.repeat_every
             last = opening.sent >= most
-            opening.text = self._told(room, opening, now, conditions, last=last)
+            language = self.language()
+            opening.text = written(self._told(room, opening, now, conditions, last=last), language)
+            title = written(TITLE, language)
+            opening.title = None if title == TITLE else title
             self._outbox.append(
                 Message(
                     room_key(room_id),
-                    TITLE,
+                    title,
                     opening.text,
                     buttons=self._buttons(room_id, opening, last=last),
                 )
@@ -587,13 +591,17 @@ class WindowReminder:
         )
         if not rooms:
             return
-        named = ", ".join(
-            f"{room.name} since {'at least ' if opening.at_start else ''}{self._clock(start)}"
-            for start, room, opening in rooms
+        named = Joined(
+            [
+                say(
+                    "leaving_room_at_least" if opening.at_start else "leaving_room",
+                    name=room.name,
+                    time=self._clock(start),
+                )
+                for start, room, opening in rooms
+            ]
         )
-        self._outbox.append(
-            Message(AWAY_KEY, TITLE, f"Nobody is home, and a window is open: {named}.")
-        )
+        self._outbox.append(Message(AWAY_KEY, TITLE, say("leaving", rooms=named)))
 
     def next_deadline(self, now: datetime) -> datetime | None:
         """When a reminder falls due next without new input."""
@@ -652,27 +660,36 @@ class WindowReminder:
     def _outside(self, conditions: Conditions) -> str:
         if conditions.outdoor is None:
             return ""
-        return f", and it is {_celsius(conditions.outdoor)} outside"
+        return say("outside", temperature=celsius(conditions.outdoor))
 
     def _told(
         self, room: Source, opening: Opening, now: datetime, conditions: Conditions, *, last: bool
     ) -> str:
         if opening.at_start:
-            since = f"since at least {self._clock(opening.start)}, when Home Assistant started"
+            since = say("since_start", time=self._clock(opening.start))
         else:
             minutes = int((now - opening.start).total_seconds() // 60)
-            since = f"for {_minutes(minutes)}, since {self._clock(opening.start)}"
-        text = f"{room.name}: a window has been open {since}{self._outside(conditions)}. {CLOSE}"
-        return f"{text} {LAST}" if last else text
+            since = say("since", duration=_minutes(minutes), time=self._clock(opening.start))
+        text = say(
+            "window_open",
+            name=room.name,
+            since=since,
+            outside=self._outside(conditions),
+            close=CLOSE,
+        )
+        return say("window_open_last", text=text, last=LAST) if last else text
 
     def _asked(
         self, room: Source, detected: Detected, now: datetime, conditions: Conditions
     ) -> str:
         minutes = int((now - detected.start).total_seconds() // 60)
-        return (
-            f"{room.name}: the thermostat noticed an open window at "
-            f"{self._clock(detected.start)}, {_minutes(minutes)} ago"
-            f"{self._outside(conditions)}. {ASK}"
+        return say(
+            "window_asked",
+            name=room.name,
+            time=self._clock(detected.start),
+            ago=_minutes(minutes),
+            outside=self._outside(conditions),
+            ask=ASK,
         )
 
     # --- Messages ------------------------------------------------------------------------------

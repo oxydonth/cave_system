@@ -67,6 +67,7 @@ from .cooling_runtime import CoolingCosts
 from .counters import Counters, Observed, hour_key, hour_start
 from .entity import plan
 from .estimate import IntervalCache
+from .language import SETTING, Date, Joined, Said, current, restored, to_data, written
 from .ledger import Ledger, Outcome, as_fraction
 from .schema import (
     ConfigError,
@@ -77,6 +78,7 @@ from .schema import (
     with_follows_away,
 )
 from .stored import async_load, read_part
+from .texts import TEXTS, say
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -176,7 +178,10 @@ def _memory(memory: Mapping[str, Any]) -> Memory:
     return Memory(
         sent=dict(memory.get("sent", {})),
         postponed=dict(memory.get("postponed", {})),
-        refused=dict(memory.get("refused", {})),
+        refused={
+            radiator: restored(TEXTS, str(reason), memory.get("refused_said", {}).get(radiator))
+            for radiator, reason in memory.get("refused", {}).items()
+        },
         shown=list(memory.get("shown", [])),
         shown_month=memory.get("shown_month"),
         references=list(memory.get("references", [])),
@@ -339,9 +344,8 @@ class CostsRuntime:
         else:
             now = dt_util.utcnow()
             self._day = now.astimezone(self.tz).date()
-            problems = [
-                f"{self._name(radiator)}: a value answered on the phone could not be recorded: "
-                f"{reason}"
+            problems: list[str] = [
+                say("answer_refused", name=self._name(radiator), reason=reason)
                 for radiator, reason in self.memory.refused.items()
             ]
             if self._outdoor_problem:
@@ -381,7 +385,12 @@ class CostsRuntime:
                 "memory": {
                     "sent": memory.sent,
                     "postponed": memory.postponed,
-                    "refused": memory.refused,
+                    "refused": {key: str(reason) for key, reason in memory.refused.items()},
+                    "refused_said": {
+                        key: to_data(reason)
+                        for key, reason in memory.refused.items()
+                        if isinstance(reason, Said)
+                    },
                     "shown": memory.shown,
                     "shown_month": memory.shown_month,
                     "references": memory.references,
@@ -405,6 +414,10 @@ class CostsRuntime:
         self._unsubscribe.append(
             self.hass.bus.async_listen(MOBILE_APP_ACTION, self._async_on_action)
         )
+        # The problem sensor's messages are written in the setting's language.
+        self._unsubscribe.append(
+            async_track_state_change_event(self.hass, [SETTING], self._on_language)
+        )
         if self.radio is not None:
             self._unsubscribe.append(
                 mqtt.async_subscribe_connection_status(self.hass, self._on_mqtt_connection)
@@ -415,6 +428,10 @@ class CostsRuntime:
             self._unsubscribe_started = self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, self._on_started
             )
+
+    @callback
+    def _on_language(self, _event: Event[Any]) -> None:
+        self.notify()
 
     @callback
     def _on_started(self, _event: Event) -> None:
@@ -472,10 +489,7 @@ class CostsRuntime:
         if "mqtt" not in self.hass.config.components or not (
             await mqtt.async_wait_for_mqtt_client(self.hass)
         ):
-            self._radio_problem = (
-                "The allocators are configured to be received by radio, but Home Assistant's "
-                "MQTT integration is not set up, so no telegram arrives"
-            )
+            self._radio_problem = say("mqtt_missing")
             self.refresh()
             return
         self._radio_problem = None
@@ -637,17 +651,13 @@ class CostsRuntime:
         unit = found.attributes.get("unit_of_measurement")
         device_class = found.attributes.get("device_class")
         if device_class not in (None, "temperature"):
-            self._outdoor_problem = (
-                f"The outdoor temperature entity {entity} is not a temperature (device class "
-                f"{device_class}); the table of monthly means is used instead"
-            )
+            self._outdoor_problem = say("outdoor_class", entity=entity, device_class=device_class)
             value = None
         elif unit == "°F":
             value = (value - 32) * 5 / 9
         elif unit != "°C":
-            self._outdoor_problem = (
-                f"The outdoor temperature entity {entity} has the unit {unit or 'none'}, not °C "
-                "or °F; the table of monthly means is used instead"
+            self._outdoor_problem = say(
+                "outdoor_unit", entity=entity, unit=unit or say("unit_none")
             )
             value = None
         self._outdoor = value
@@ -1011,8 +1021,8 @@ class CostsRuntime:
             if due:
                 persistent_notification.async_create(
                     self.hass,
-                    self._reminder_text(due, now),
-                    "Heating costs: readings due",
+                    self._say(self._reminder_text(due, now)),
+                    self._say(say("title_due")),
                     REMINDER_ID,
                 )
             else:
@@ -1047,10 +1057,15 @@ class CostsRuntime:
                 )
                 persistent_notification.async_create(
                     self.hass,
-                    f"{self._name(radiator)}: the reading after the reference date ({days}) needs "
-                    'the reference-date value, the one the display shows after "M". Enter it '
-                    f"with the form on the costs view: [Enter it]({VIEW_PATH}).",
-                    "Heating costs: reference-date value",
+                    self._say(
+                        say(
+                            "reference_persistent",
+                            name=self._name(radiator),
+                            days=days,
+                            path=VIEW_PATH,
+                        )
+                    ),
+                    self._say(say("title_reference")),
                     REFERENCE_ID.format(radiator=radiator),
                 )
                 changed = True
@@ -1064,17 +1079,18 @@ class CostsRuntime:
             return latest.time.astimezone(self.tz).date()
         return None
 
+    def _say(self, sentence: str) -> str:
+        """A sentence in the setting's language, read as the message is made."""
+        return written(sentence, current(self.hass))
+
     def _reminder_text(self, due: list[str], now: datetime) -> str:
-        lines = "\n".join(
-            f"- {self._name(radiator)}"
-            + (f" (last read on {day})" if (day := self._old_reading(radiator, now)) else "")
+        lines = [
+            say("due_line_last", name=self._name(radiator), day=Date(day))
+            if (day := self._old_reading(radiator, now))
+            else say("due_line", name=self._name(radiator))
             for radiator in due
-        )
-        return (
-            "Note the current value of each allocator (the value without a letter, shown for two "
-            "seconds) and enter it on the costs view: "
-            f"[Enter the readings]({VIEW_PATH}).\n\n{lines}"
-        )
+        ]
+        return say("due", path=VIEW_PATH, lines=Joined(lines, "\n"))
 
     def _device_serial(self, radiator: str) -> str:
         assert self.config is not None  # noqa: S101
@@ -1086,7 +1102,10 @@ class CostsRuntime:
         domain, service = target.split(".", 1)
         try:
             await self.hass.services.async_call(
-                domain, service, {"title": title, "message": message, "data": data}, blocking=True
+                domain,
+                service,
+                {"title": self._say(title), "message": self._say(message), "data": data},
+                blocking=True,
             )
         except Exception:  # a wrong helper or an app that went away must not stop anything
             _LOGGER.warning("Sending the reading request to %s failed", target, exc_info=True)
@@ -1095,28 +1114,25 @@ class CostsRuntime:
         return [
             {
                 "action": f"{ACTION_READING}{radiator}|{month}",
-                "title": "Enter the value",
+                "title": self._say(say("enter_value")),
                 "behavior": "textInput",
-                "textInputButtonTitle": "Save",
-                "textInputPlaceholder": "Current value",
+                "textInputButtonTitle": self._say(say("save")),
+                "textInputPlaceholder": self._say(say("current_value")),
             },
-            {"action": f"{ACTION_LATER}{radiator}|{month}", "title": "Later"},
+            {"action": f"{ACTION_LATER}{radiator}|{month}", "title": self._say(say("later"))},
         ]
 
     async def _send_request(
         self, target: str, radiator: str, month: str, why: str | None = None
     ) -> None:
-        message = (
-            f"{self._name(radiator)}: note the current value of the allocator "
-            f"{self._device_serial(radiator)}, the value without a letter."
-        )
+        message = say("request", name=self._name(radiator), serial=self._device_serial(radiator))
         if day := self._old_reading(radiator, dt_util.utcnow()):
-            message = f"{message} Its last reading is from {day}."
+            message = say("request_last", request=message, day=Date(day))
         if why:
-            message = f"Not recorded: {why}. {message}"
+            message = say("not_recorded", why=why, message=message)
         await self._notify(
             target,
-            "Heating costs: reading",
+            say("title_reading"),
             message,
             {"tag": f"cave_costs_{radiator}", "actions": self._actions(radiator, month)},
         )
@@ -1139,7 +1155,9 @@ class CostsRuntime:
         value = parse_reply(event.data.get("reply_text"))
         typed = event.time_fired
         if value is None:
-            outcome = Outcome("refused", f'"{event.data.get("reply_text") or ""}" is not a number')
+            outcome = Outcome(
+                "refused", say("not_a_number", reply=event.data.get("reply_text") or "")
+            )
         elif prefix == ACTION_READING:
             outcome = await self.async_record(
                 radiator, value, at=typed, source="phone", asked_for=argument or None
@@ -1174,9 +1192,8 @@ class CostsRuntime:
         if outcome.status == "held":
             await self._notify(
                 target,
-                "Heating costs: reading held",
-                f"{self._name(radiator)}: {outcome.reason}. Confirm or correct it on the costs "
-                "view.",
+                say("title_held"),
+                say("held", name=self._name(radiator), reason=outcome.reason),
                 {"tag": f"cave_costs_{radiator}", "url": VIEW_PATH, "clickAction": VIEW_PATH},
             )
         elif outcome.needs_reference and outcome.reading is not None:
@@ -1185,25 +1202,22 @@ class CostsRuntime:
     async def _send_reference(
         self, target: str, radiator: str, reading_id: str, why: str | None = None
     ) -> None:
-        message = (
-            f"{self._name(radiator)}: a reference date lies between this reading and the one "
-            'before. Enter the reference-date value, the one the display shows after "M".'
-        )
+        message = say("reference", name=self._name(radiator))
         if why:
-            message = f"Not recorded: {why}. {message}"
+            message = say("not_recorded", why=why, message=message)
         await self._notify(
             target,
-            "Heating costs: reference-date value",
+            say("title_reference"),
             message,
             {
                 "tag": f"cave_costs_{radiator}",
                 "actions": [
                     {
                         "action": f"{ACTION_REFERENCE}{radiator}|{reading_id}",
-                        "title": "Enter the value",
+                        "title": self._say(say("enter_value")),
                         "behavior": "textInput",
-                        "textInputButtonTitle": "Save",
-                        "textInputPlaceholder": "Reference-date value",
+                        "textInputButtonTitle": self._say(say("save")),
+                        "textInputPlaceholder": self._say(say("reference_value")),
                     }
                 ],
             },

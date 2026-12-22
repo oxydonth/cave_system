@@ -37,8 +37,10 @@ from datetime import date, datetime, timedelta, tzinfo
 from fractions import Fraction
 from typing import Final
 
+from .language import Date, Num, Stamp
 from .ledger import Ledger, Reading, boundaries, boundary, number_text
 from .schema import CostsConfig, Radiator
+from .texts import say
 
 TOPIC_PREFIX: Final = "cave/radio"
 TELEGRAM_TOPIC: Final = f"{TOPIC_PREFIX}/telegram/+"
@@ -54,16 +56,10 @@ KEY_WRONG: Final = "key_wrong"
 NOT_ENCRYPTED: Final = "not_encrypted"
 NOT_DECODED: Final = "not_decoded"
 REASONS: Final = {
-    KEY_MISSING: (
-        "they are encrypted and costs.yaml has no key for it; only the metering company has the "
-        "key (ask it, or keep entering the readings on the phone or the dashboard)"
-    ),
-    KEY_WRONG: "the key in costs.yaml does not decrypt them; check it with the metering company",
-    NOT_ENCRYPTED: "costs.yaml has a key for it, but they are not encrypted; remove the key",
-    NOT_DECODED: (
-        "wmbusmeters received them but could not read the values (a version of the device that "
-        "its driver does not know?)"
-    ),
+    KEY_MISSING: say("reason_key_missing"),
+    KEY_WRONG: say("reason_key_wrong"),
+    NOT_ENCRYPTED: say("reason_not_encrypted"),
+    NOT_DECODED: say("reason_not_decoded"),
 }
 
 
@@ -240,11 +236,14 @@ def month_problem(
         if reading.time < period_start or reading.time.astimezone(tz).date() < device.start:
             return None
         if reading.value > telegram.month_value:
-            return (
-                f"{radiator.name}: the reading {number_text(reading.value)} of "
-                f"{_local_day(reading.time, tz)} ({reading.source}) is higher than "
-                f"{number_text(telegram.month_value)}, the value the allocator sends for the end "
-                f"of {telegram.month_date}; check the reading and correct it"
+            return say(
+                "month_higher",
+                name=radiator.name,
+                value=Num(number_text(reading.value)),
+                day=Date(_local_day(reading.time, tz)),
+                source=reading.source,
+                month_value=Num(number_text(telegram.month_value)),
+                month=telegram.month_date,
             )
         return None
     return None
@@ -332,10 +331,12 @@ class RadioReceiver:
             telegram.reference_date
         ):
             month, day = self.config.reference_date
-            allocator.reference = (
-                f"{radiator.name}: the allocator {serial} sends {telegram.reference_date} as its "
-                f"reference date, but costs.yaml says {month:02d}-{day:02d}; its reference-date "
-                "values are not used until they agree"
+            allocator.reference = say(
+                "reference_date_differs",
+                name=radiator.name,
+                serial=serial,
+                sent=telegram.reference_date,
+                day=f"{month:02d}-{day:02d}",
             )
         else:
             allocator.reference = None
@@ -391,19 +392,12 @@ class RadioReceiver:
         if now - allocator.held_since < SILENCE:
             allocator.stale = None
             return True
-        ended = f"{end.astimezone(tz):%Y-%m-%d %H:%M}"
-        since = f"{allocator.held_since.astimezone(tz):%Y-%m-%d %H:%M}"
-        allocator.stale = (
-            f"{radiator.name}: the allocator {telegram.serial} "
-            + (
-                f"sends no reference date, since {since}, so its telegrams do not show that "
-                f"its period ended {ended}"
-                if telegram.reference_date is None
-                else f"still sends the period that ended {ended}, since {since} (its clock "
-                "is behind?)"
-            )
-            + "; its radio readings wait for the new period. Enter a reading on the phone or "
-            "the dashboard meanwhile"
+        allocator.stale = say(
+            "stale_no_reference" if telegram.reference_date is None else "stale_behind",
+            name=radiator.name,
+            serial=telegram.serial,
+            since=Stamp(allocator.held_since.astimezone(tz)),
+            ended=Stamp(end.astimezone(tz)),
         )
         return True
 
@@ -441,12 +435,11 @@ class RadioReceiver:
             since = max(since, allocator.last_heard)
         if now - since < SILENCE:
             return None
-        return (
-            f"{radiator.name}: no telegram of the allocator {device.serial} has arrived since "
-            f"{since.astimezone(tz):%Y-%m-%d %H:%M}: out of the receiver's range, a version of "
-            "the device that wmbusmeters' driver does not handle, or a serial number in "
-            "costs.yaml that is not this allocator's? Enter the readings on the phone or the "
-            "dashboard meanwhile"
+        return say(
+            "silent",
+            name=radiator.name,
+            serial=device.serial,
+            since=Stamp(since.astimezone(tz)),
         )
 
 
@@ -478,18 +471,14 @@ def _problems_of(radiator: Radiator, serial: str, allocator: _Allocator) -> list
     reason = _cannot_decrypt(allocator)
     if reason is not None:
         found.append(
-            f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be "
-            f"decrypted: {REASONS[reason]}"
+            say("cannot_decrypt", name=radiator.name, serial=serial, reason=REASONS[reason])
         )
     if allocator.undecoded is not None:
         found.append(
-            f"{radiator.name}: the radio telegrams of the allocator {serial} cannot be decoded: "
-            f"{REASONS[NOT_DECODED]}"
+            say("cannot_decode", name=radiator.name, serial=serial, reason=REASONS[NOT_DECODED])
         )
     if allocator.refused:
-        found.append(
-            f"{radiator.name}: a value received by radio could not be recorded: {allocator.refused}"
-        )
+        found.append(say("radio_refused", name=radiator.name, reason=allocator.refused))
     if allocator.reference:
         found.append(allocator.reference)
     if allocator.month:

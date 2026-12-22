@@ -191,6 +191,16 @@ def to_data(value: object) -> object:
         number = value.value
         plain = number if isinstance(number, int | float | str) else str(number)
         return {"num": plain, "spec": value.spec}
+    if isinstance(value, Date):
+        return {"date": value.value.isoformat()}
+    if isinstance(value, Stamp):
+        return {"stamp": value.value.isoformat()}
+    if isinstance(value, Joined):
+        return {
+            "joined": [to_data(item) for item in value.items],
+            "between": to_data(value.between),
+            "last": to_data(value.last),
+        }
     if isinstance(value, Value):
         return written(value, ENGLISH)
     if value is None or isinstance(value, bool | int | float):
@@ -203,6 +213,17 @@ def from_data(table: Table, data: object) -> object:
     if isinstance(data, Mapping):
         if "num" in data:
             return Num(data["num"], str(data.get("spec", "")))
+        if "date" in data:
+            return Date(date.fromisoformat(str(data["date"])))
+        if "stamp" in data:
+            return Stamp(datetime.fromisoformat(str(data["stamp"])))
+        if "joined" in data:
+            items = data["joined"]
+            return Joined(
+                [from_data(table, item) for item in items] if isinstance(items, list) else [],
+                from_data(table, data.get("between", ", ")),
+                from_data(table, data.get("last")),
+            )
         key, values = data.get("key"), data.get("values")
         if isinstance(key, str) and key in table and isinstance(values, Mapping):
             return Said(

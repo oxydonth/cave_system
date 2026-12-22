@@ -19,7 +19,9 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Any, Final, Literal
 
+from .language import Date, Num, Stamp
 from .schema import CostsConfig, Radiator
+from .texts import say
 
 SOURCES: Final = ("phone", "dashboard", "radio")
 type Status = Literal["recorded", "held", "refused"]
@@ -51,6 +53,11 @@ def as_fraction(value: object) -> Fraction:
     if isinstance(value, str | Decimal):
         return Fraction(value)
     raise TypeError(f"{value!r} is not a number")
+
+
+def _shown(value: Fraction) -> Num:
+    """``show`` for a sentence of the table, which German writes with a decimal comma."""
+    return Num(show(value))
 
 
 def show(value: Fraction) -> str:
@@ -313,7 +320,7 @@ class Ledger:
         """Enter a reading. Refused ones are not kept; held ones are, waiting for confirmation."""
         radiator = config.radiator(radiator_id)
         if radiator is None:
-            return Outcome("refused", f'there is no radiator "{radiator_id}" in costs.yaml')
+            return Outcome("refused", say("no_radiator", radiator=radiator_id))
         status, reason, needs = _check(
             config, radiator, self.active(radiator.id), at, value, reference_value, now=now, tz=tz
         )
@@ -349,7 +356,7 @@ class Ledger:
         one) by a new entry at the same time, checked against the readings around it."""
         radiator = config.radiator(radiator_id)
         if radiator is None:
-            return Outcome("refused", f'there is no radiator "{radiator_id}" in costs.yaml')
+            return Outcome("refused", say("no_radiator", radiator=radiator_id))
         candidates = [
             r for r in self.readings if r.radiator == radiator.id and r.superseded_by is None
         ]
@@ -357,14 +364,12 @@ class Ledger:
             target = next((r for r in candidates if r.id == reading_id), None)
             if target is None:
                 return Outcome(
-                    "refused",
-                    f"reading {reading_id} of {radiator.name} does not exist or has already been "
-                    "corrected",
+                    "refused", say("no_reading_id", reading=reading_id, name=radiator.name)
                 )
         else:
             target = max(candidates, key=lambda r: (r.time, r.id), default=None)
             if target is None:
-                return Outcome("refused", f"{radiator.name} has no reading to correct yet")
+                return Outcome("refused", say("nothing_to_correct", name=radiator.name))
         new_value = target.value if value is None else value
         new_reference = target.reference_value if reference_value is None else reference_value
         others = [r for r in self.active(radiator.id) if r.id != target.id]
@@ -417,8 +422,8 @@ class Ledger:
         return entry
 
 
-def _when(instant: datetime, tz: tzinfo) -> str:
-    return instant.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+def _when(instant: datetime, tz: tzinfo) -> Stamp:
+    return Stamp(instant.astimezone(tz))
 
 
 def _check(
@@ -435,16 +440,16 @@ def _check(
     """Rule K3 for a value at ``at`` among the radiator's other readings that count."""
     name = radiator.name
     if at > now + timedelta(minutes=1):
-        return "refused", f"{_when(at, tz)} lies in the future", False
+        return "refused", say("future", when=_when(at, tz)), False
     if value < 0:
-        return "refused", "a display never shows a value below 0", False
+        return "refused", say("below_zero"), False
     if reference_value is not None and reference_value < 0:
-        return "refused", "a reference-date value is never below 0", False
+        return "refused", say("reference_below_zero"), False
     device = radiator.device_on(at.astimezone(tz).date())
     if device is None:
         return (
             "refused",
-            f"{_when(at, tz)} is before {name}'s first allocator started on {radiator.start}",
+            say("before_first", when=_when(at, tz), name=name, start=Date(radiator.start)),
             False,
         )
     before = [r for r in active if r.time <= at]
@@ -462,8 +467,7 @@ def _check(
     if reference_value is not None and not crossed:
         return (
             "refused",
-            "no reference date lies between this reading and the one before it, so there is no "
-            "reference-date value to enter with it",
+            say("no_boundary"),
             False,
         )
 
@@ -485,9 +489,12 @@ def _check(
             ):
                 return (
                     "refused",
-                    f"the reference-date value {show(reference_value)} is lower than "
-                    f"{show(previous.value)}, read on {_when(previous.time, tz)} before the "
-                    "reference date",
+                    say(
+                        "reference_lower",
+                        value=_shown(reference_value),
+                        previous=_shown(previous.value),
+                        when=_when(previous.time, tz),
+                    ),
                     False,
                 )
             if (
@@ -497,43 +504,58 @@ def _check(
             ):
                 return (
                     "refused",
-                    f"{show(value)} is lower than the start value {show(device.start_value)} of "
-                    f"the allocator {device.serial}",
+                    say(
+                        "below_start",
+                        value=_shown(value),
+                        start=_shown(device.start_value),
+                        serial=device.serial,
+                    ),
                     False,
                 )
         elif exchanged:
             if value < device.start_value:
                 return (
                     "refused",
-                    f"{show(value)} is lower than the start value {show(device.start_value)} of "
-                    f"the allocator {device.serial}, which replaced the one read before",
+                    say(
+                        "below_start_replaced",
+                        value=_shown(value),
+                        start=_shown(device.start_value),
+                        serial=device.serial,
+                    ),
                     False,
                 )
         else:
             if value < previous.value:
                 return (
                     "refused",
-                    f"{show(value)} is lower than {show(previous.value)}, read on "
-                    f"{_when(previous.time, tz)}. Within a billing period the display only "
-                    "counts up; a lower value is accepted only when a reference date lies "
-                    "between the two readings, or an exchange of the allocator, entered in "
-                    "costs.yaml and applied, does",
+                    say(
+                        "below_previous",
+                        value=_shown(value),
+                        previous=_shown(previous.value),
+                        when=_when(previous.time, tz),
+                    ),
                     False,
                 )
             days = Fraction(max(int((at - previous.time).total_seconds()), 86400), 86400)
             per_day = (value - previous.value) / days
             if per_day > config.max_units_per_day:
                 status = "held"
-                reason = (
-                    f"{show(value)} would mean {show(per_day)} units a day since "
-                    f"{_when(previous.time, tz)}, more than the {show(config.max_units_per_day)} "
-                    "the configuration allows; it is kept, and counts once it is confirmed"
+                reason = say(
+                    "too_fast",
+                    value=_shown(value),
+                    per_day=_shown(per_day),
+                    when=_when(previous.time, tz),
+                    limit=_shown(config.max_units_per_day),
                 )
     elif not crossed and value < device.start_value:
         return (
             "refused",
-            f"{show(value)} is lower than the start value {show(device.start_value)} of the "
-            f"allocator {device.serial}",
+            say(
+                "below_start",
+                value=_shown(value),
+                start=_shown(device.start_value),
+                serial=device.serial,
+            ),
             False,
         )
 
@@ -548,8 +570,12 @@ def _check(
         ):
             return (
                 "refused",
-                f"{show(value)} is higher than {show(following.value)}, read later on "
-                f"{_when(following.time, tz)}",
+                say(
+                    "higher_later",
+                    value=_shown(value),
+                    following=_shown(following.value),
+                    when=_when(following.time, tz),
+                ),
                 False,
             )
     return status, reason, needs_reference

@@ -15,6 +15,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import CostsEntity, planned_for
+from .language import current as current_language
+from .language import written
 
 if TYPE_CHECKING:
     from .runtime import CostsConfigEntry
@@ -46,4 +48,7 @@ class ProblemSensor(CostsEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         current = self.runtime.report
-        return {"messages": list(current.problems) if current else []}
+        if current is None:
+            return {"messages": []}
+        language = current_language(self.hass)
+        return {"messages": [written(item, language) for item in current.problems]}
