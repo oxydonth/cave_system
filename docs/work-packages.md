@@ -2610,7 +2610,7 @@ These are defined so that they can be started without another round of planning.
 
 ### WP72 — Expected parcels
 
-**State:** planned on 22 December 2026; not started.
+**State:** built on 22 December 2026; in review.
 
 **Waits for:** work package 70 (the wall card, which gets one chip) and work package 58 (the table of the optional integrations, merged).
 

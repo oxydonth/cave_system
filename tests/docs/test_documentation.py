@@ -1189,3 +1189,19 @@ def test_the_plans_example_and_the_guides_block_are_valid() -> None:
         )
         assert [place.id for floor in found.floors for place in floor.lamps] == ["reading_lamp"]
         assert [place.id for floor in found.floors for place in floor.machines] == ["dryer"]
+
+
+# --- The expected parcels (work package 72) -----------------------------------------------------
+
+
+def test_the_parcels_guides_file_is_valid() -> None:
+    """The parcels.yaml the guide shows passes the validator `./cave apply` runs, and the senders
+    the guide lists are the ones read."""
+    import yaml
+
+    from custom_components.cave_parcels import parser, schema
+
+    guide = (ROOT / "docs" / "parcels.md").read_text(encoding="utf-8")
+    (block,) = yaml_blocks(guide)
+    assert schema.parse(yaml.safe_load(block)).mailbox == "sensor.parcel_mailbox"
+    assert set(re.findall(r"`([a-z.-]+@[a-z.]+)`", guide)) == set(parser.SENDERS)

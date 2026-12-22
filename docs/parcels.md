@@ -1,0 +1,115 @@
+# Parcels: what is on its way
+
+The dashboard shows which parcels are on their way to the household, with the expected day and,
+where the carrier says it, the time window. It is a display only: no notification, because the
+carriers send their own. The rules are in concept section 19; this guide sets it up.
+
+It works from the carriers' e-mails: a mailbox of its own receives them through a forwarding filter
+in each person's own mailbox, and Home Assistant's IMAP integration watches that mailbox. Parcels
+are optional: without `cave/parcels.yaml` nothing of them exists.
+
+## 1. The mailbox
+
+1. Make a mailbox used for nothing else, at any provider with IMAP.
+2. Make an **app password** for it (a provider with two-step sign-in asks for one). Home Assistant
+   keeps it in its own entry, not in any file of this system.
+
+Do not tell its address to anyone: whoever knows it can send it a message that looks like a
+carrier's (see "What it does not do").
+
+## 2. The filter in each person's mailbox
+
+In each mailbox that receives parcel messages, add a rule that **forwards** to the new mailbox. It
+must keep the original sender and subject, so use a filter or redirect rule, not "forward" by
+hand: a message forwarded by hand has your own address as sender and is left alone. Which messages
+are forwarded is your setting; these are the senders that are read:
+
+| Carrier | Sender addresses |
+|---|---|
+| DHL | `paketankuendigung@dhl.de`, `zustellung@dhl.de` |
+| Hermes | `noreply@paketankuendigung.myhermes.de` |
+| DPD | `noreply@service.dpd.de` |
+| UPS | `pkginfo@ups.com`, `mcinfo@ups.com` |
+| Amazon | `versandbestaetigung@amazon.de`, `shipment-tracking@amazon.de`, `order-update@amazon.de` |
+
+A message of any other sender is left alone, so a rule that forwards too much does no harm beyond
+what is stored in that mailbox.
+
+## 3. The IMAP entry in Home Assistant
+
+**Settings → Devices & services → Add integration → IMAP.** Enter the server, the user name, the
+app password, and:
+
+- **IMAP search:** `ALL`. The integration reads by the message's number, which is the sensor's
+  number only with this search; with another one nothing is read.
+- **Message data in the event:** none (neither body text nor headers). The event holds what is
+  chosen here, and an event that grows too large is not sent and logs sender and subject.
+
+Then open the entry's **Configure** and check again:
+
+- search `ALL`;
+- **Enable Push-IMAP: off.** With push, one malformed message ends the integration's reading
+  without any sign, and the sensor keeps its old number. Polling recovers at the next poll. (If Home
+  Assistant restarts while such a message is the newest, the entry fails to set up until a newer
+  message arrives; the list then says the mailbox is unreachable, and loses nothing.)
+- message data: none.
+
+The system raises a repair notice while the search is not `ALL` or push is on.
+
+**Rename the sensor before you enter it anywhere.** Its default entity ID holds the mailbox's
+address. Open the entry's device, the sensor, its settings, and give it the entity ID
+`sensor.parcel_mailbox`.
+
+## 4. The file
+
+`/var/lib/cave/homeassistant/cave/parcels.yaml`:
+
+```yaml
+version: 1
+mailbox: sensor.parcel_mailbox
+forget_after: 3   # optional: days after the expected day until an undelivered parcel is dropped (1 to 14)
+```
+
+Then `sudo -u cave ./cave apply`. It validates the file and names each error by its field.
+To take parcels out, remove the file and apply again.
+
+After the first apply the integration reads at most the newest 30 messages of the mailbox.
+
+## 5. What you see
+
+- **The wall dashboard:** one chip while a parcel is expected or was delivered today, such as
+  "2 Pakete · Hermes heute 14:00–16:00"; a tap opens the list.
+- **The dashboard:** the same as a card on the start view, and the list on "More".
+- **The entity** `sensor.cave_parcels`: the number of parcels not delivered yet; its attributes are
+  in concept section 19.4.
+
+| Carrier | Number | Day | Time window |
+|---|---|---|---|
+| DHL | yes | a weekday and a day, or "heute" | none seen |
+| Hermes | yes | a full date | on the day |
+| DPD | yes | "1-2 Werktage" (shown as "bis"), then "heute" | on the day |
+| UPS | yes | a full date | sometimes a window or a latest time |
+| Amazon | an order number | "today", "tomorrow" (also "Zustellung heute") | on the day |
+| GLS | not read yet: there is no example of a current message | | |
+
+## What it does not do
+
+- **A parcel in the list is a hint, never a fact to act on.** A sender address can be forged and
+  Home Assistant does not tell. Nothing but the display depends on the list.
+- It never marks, moves or deletes a message, opens no link and asks no carrier.
+- No shop, product, name or number is shown: the display hangs where everybody sees it. The numbers
+  are kept in Home Assistant's `.storage/cave_parcels` (and so in the backups).
+- An Amazon order sent in two parcels is one entry. When the carrier comes on another day than
+  Amazon expected, one parcel can be two lines until the next message.
+- Public holidays are not known: a "1-2 Werktage" date can be a day early.
+- A wording a carrier changes is left alone, so the parcel is missing or has no day. Report it with
+  invented values only; a real message never goes into the repository.
+
+## When something is wrong
+
+| What you see | What to do |
+|---|---|
+| A repair notice about the IMAP entry's settings | Set search `ALL` and push off (section 3). |
+| A repair notice that the mailbox is no IMAP sensor | `mailbox` in `parcels.yaml` must be the IMAP entry's sensor. |
+| "The mailbox has not been reachable for more than a day" | Check the IMAP entry under Settings → Devices & services (a changed password asks to sign in again). |
+| A parcel is missing | Look whether the message reached the mailbox with the carrier's own sender address (the filter). |
