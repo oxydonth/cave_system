@@ -185,6 +185,18 @@ TEXTS: Final = {
         "Strom wird nicht gezählt",
     ),
     "cooling_reason": both("Cooling {name}: {reason}", "Kühlung {name}: {reason}"),
+    "device_reason": both("Electricity {name}: {reason}", "Strom {name}: {reason}"),
+    "device_counter_rose": both(
+        "Electricity {name}: the energy counter rose by {kwh} kWh in the hour from {hour}, more "
+        "than the device can draw in {gap} hour(s) (at most {bound} kWh); the hour is held and "
+        "counts nothing. If the counter was misread, correct that hour's sum in Developer "
+        "tools, Statistics (see docs/costs.md); it is then counted at the next full hour",
+        "Strom {name}: Der Energiezähler ist in der Stunde ab {hour} um {kwh} kWh gestiegen, "
+        "mehr als das Gerät in {gap} Std. ziehen kann (höchstens {bound} kWh). Die Stunde ist "
+        "zurückgehalten und zählt nichts. Falls falsch abgelesen wurde, korrigiere die Summe "
+        "dieser Stunde unter Entwicklerwerkzeuge, Statistiken (siehe docs/costs.md). Sie zählt "
+        "dann ab der nächsten vollen Stunde",
+    ),
     "counter_missing": both(
         "the energy counter {entity} does not exist",
         "der Energiezähler {entity} existiert nicht",

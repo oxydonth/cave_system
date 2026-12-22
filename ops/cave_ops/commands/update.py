@@ -84,17 +84,18 @@ from typing import Any
 from .. import alert, integrations, logins, nofollow, radio
 from ..container import run_in_homeassistant
 from ..context import Context
-from ..errors import CaveError
+from ..errors import CaveError, worded
 from ..ha import read_token
 from ..health import Health, check_health, wait_healthy
 from ..heating import validation_result
-from ..lock import CHECK_NAME, Lock, LockBusy, holder_words
+from ..lock import CHECK_NAME, Lock, LockBusy, holder_text, holder_words
 from ..notify import notify
 from ..paths import CONTAINER_CONFIG
 from ..pull import pull
 from ..records import clear_stopped, stopped
 from ..runner import Result
 from ..runner import tail as _tail
+from ..texts import Text, join, msg, when, word
 from . import _images, _releases, _server
 from . import _update_button as button
 from . import _update_dashboard as dashboard
@@ -108,7 +109,7 @@ integrations.load_validators()
 
 HELP = "Install the newest release: validate it first, then switch with a snapshot and roll back"
 
-TITLE = "cave update"
+TITLE = msg("title.update")
 UPDATE_PROJECT = "cave-update"
 """The Compose project of the one-off checks with the exported release; never the home's."""
 
@@ -175,10 +176,10 @@ DISK_MARGIN = 256 * 1024 * 1024
 OPERATIONS = "docs/operations.md"
 DOCKER_TIMEOUT = 120.0
 COULD_NOT_RUN = {
-    124: "it timed out",
-    125: "Docker could not run the container",
-    126: "the command could not be executed",
-    127: "the command was not found",
+    124: msg("check.timeout"),
+    125: msg("check.docker"),
+    126: msg("check.not_executable"),
+    127: msg("check.not_found"),
 }
 
 
@@ -229,7 +230,7 @@ _FILE_NOT_THERE = re.compile(
 )
 
 
-def could_not_run(result: Result, what: str) -> str | None:
+def could_not_run(result: Result, what: str) -> Text | None:
     """Why a check in the new image did not run at all, or ``None`` when it ran and rejected.
 
     The validator and Home Assistant's ``check_config`` exit with 1 for a file they reject and
@@ -238,14 +239,14 @@ def could_not_run(result: Result, what: str) -> str | None:
     """
     output = result.output
     if "No module named" in output:
-        return f"the {what} is not in this release"
+        return msg("check.no_module", what=word("what", what))
     if result.returncode == 1 and _FILE_NOT_THERE.search(output):
         # The validator exits 1 also when it cannot find or read the file it was given: then it
         # judged nothing, and the owner must not be told to edit the file.
-        return f"the {what} could not read the file it was given"
+        return msg("check.file_unread", what=word("what", what))
     if result.returncode == 1 and "Traceback" not in output:
         return None
-    return COULD_NOT_RUN.get(result.returncode, f"exit status {result.returncode}")
+    return COULD_NOT_RUN.get(result.returncode, msg("check.status", status=result.returncode))
 
 
 def auto_updates_off(env: dict[str, str]) -> bool:
@@ -380,7 +381,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                 f"left for the next run: {busy}."
             )
             return OK
-        message = f"Not updated: {busy}. Nothing was changed."
+        message = msg("update.not_updated_busy", busy=busy.text)
         ctx.warn(message)
         notify(ctx, TITLE, message)
         return NOT_UPDATED
@@ -483,11 +484,7 @@ def tell_about_button(
             if found.ready and button.notified_release(ctx) is not None:
                 button.remember_notified(ctx, None)
             return
-        message = (
-            f"The Install button in Home Assistant is not set up: {found.problem()}. "
-            f"`{button.PROVISION}` sets it up; until then Home Assistant refuses Install and the "
-            "check for updates, and the nightly update and `sudo ./cave update` work as before."
-        )
+        message = msg("button.not_set_up", problem=found.problem(), command=button.PROVISION)
         ctx.warn(message)
         release = (offered.installed if offered else None) or "no release"
         if button.notified_release(ctx) == release:
@@ -762,9 +759,11 @@ class _RequestRun:
         deadline = ctx.monotonic() + INSTALL_WAIT
         while (holder := lock.try_acquire()) is not None:
             if ctx.monotonic() >= deadline:
-                message = (
-                    f"Not updated: {holder} held the lock for {INSTALL_WAIT / 60:.0f} minutes, so "
-                    f"{release} was not installed. Nothing was changed; press Install again."
+                message = msg(
+                    "update.lock_timeout",
+                    holder=holder_text(holder),
+                    minutes=INSTALL_WAIT / 60,
+                    release=release,
                 )
                 ctx.warn(message)
                 notify(ctx, TITLE, message)
@@ -798,15 +797,15 @@ class _RequestRun:
             tell_about_button(ctx, found, update.offered)
             if update.outcome in UNCOUNTED:
                 self.uncount(memory, counted)
-            message = update.message
+            said = update.message
             if not update.judged:
-                message += (
+                said += (
                     f" The request for {release} was not carried out and is not tried again: "
                     "press Install again."
                 )
             self.write(
                 outcome=request_outcome(update, status),
-                message=message,
+                message=said,
                 ended=button.iso(ctx.wall()),
             )
             _remove_old_images(ctx)
@@ -921,7 +920,7 @@ class _Update:
         self.ctx = ctx
         self.args = args
         self.record = state.load(ctx)
-        self.notes: list[str] = []
+        self.notes: list[Text] = []
         self.cleanup: Callable[[], None] | None = None
         # What Home Assistant is told (concept section 4.6): the kind of this run, the request
         # that started it and the release it asked for, the stage and what is offered.
@@ -1012,8 +1011,11 @@ class _Update:
                 None,
                 "refused",
                 NOT_UPDATED,
-                f"Not updating: a restore of {restoring} was interrupted, and the state may be "
-                "half restored. " + _server.RESTORE_WAY_OUT + " Nothing was changed.",
+                msg(
+                    "update.restore_unfinished",
+                    archive=restoring,
+                    way_out=_server.RESTORE_WAY_OUT,
+                ),
                 keep_switch=True,
             )
         if record.switch is not None:
@@ -1042,8 +1044,7 @@ class _Update:
             return self.not_updated(
                 None,
                 "fetch-failed",
-                f"Could not fetch releases: {_tail(fetched)}. Nothing was changed; the next run "
-                "tries again.",
+                msg("update.fetch_failed", cause=_tail(fetched)),
             )
         self.checked = button.iso(ctx.wall())
         self.offered = None  # the fetch may have brought new releases
@@ -1053,7 +1054,9 @@ class _Update:
             )
             newer = self.newer_on_main(installed)
         except CaveError as error:
-            return self.not_updated(None, "fetch-failed", f"Could not list the releases: {error}.")
+            return self.not_updated(
+                None, "fetch-failed", msg("update.list_failed", cause=worded(error))
+            )
         if self.target is not None:
             self.judged = True
             other = self.not_the_request(self.target, installed, newer)
@@ -1082,9 +1085,11 @@ class _Update:
         if skipped:
             ctx.say(f"{said}: skipped. {chosen} is the newest release that has not failed.")
             self.notes.append(
-                f"{', '.join(str(version) for version in skipped)} failed before and "
-                f"{'was' if len(skipped) == 1 else 'were'} skipped; {chosen} is the newest release "
-                "that has not failed (`sudo ./cave update --force` tries the newest)"
+                msg(
+                    "update.skipped_one" if len(skipped) == 1 else "update.skipped_more",
+                    versions=", ".join(str(version) for version in skipped),
+                    chosen=chosen,
+                )
             )
         return self.install(chosen.tag)
 
@@ -1104,7 +1109,7 @@ class _Update:
 
     def not_the_request(
         self, target: str, installed: _releases.Version | None, newer: list[_releases.Version]
-    ) -> str | None:
+    ) -> Text | None:
         """Why the release a request names is not the one this run would install, or ``None``
         when it is (concept section 4.6, step 5). The request's release is only compared with
         the releases listed here; it is never passed to a command."""
@@ -1112,25 +1117,16 @@ class _Update:
         chosen = _releases.installable(newer, failed)
         if chosen is not None and chosen.tag == target:
             return None
-        head = f"Not updated: Home Assistant asked for {target}, but"
         listed = [version.tag for version in newer]
         if installed is not None and target == installed.tag:
-            return f"{head} it is installed already. Nothing was changed."
+            return msg("request.installed", target=target)
         if target in listed and target in failed:
-            return (
-                f"{head} it failed before ({failed[target].get('time')}) and is skipped. Nothing "
-                "was changed; `sudo ./cave update --force` on the server tries it again."
+            return msg(
+                "request.failed_before", target=target, time=when(failed[target].get("time"))
             )
         if target not in listed:
-            return (
-                f"{head} it is not a release on main newer than the installed "
-                f"{installed or 'checkout'}. Nothing was changed."
-            )
-        return (
-            f"{head} a newer release, {chosen}, has appeared since the button was shown. Nothing "
-            f"was changed; Home Assistant offers {chosen} now: open its entry again to read its "
-            "release notes, and press Install again."
-        )
+            return msg("request.not_listed", target=target, installed=installed or msg("checkout"))
+        return msg("request.newer", target=target, chosen=chosen)
 
     # ---------------------------------------------------------------- before anything is touched
     def install(self, tag: str) -> int:
@@ -1141,7 +1137,9 @@ class _Update:
             from_commit = self.git_value("rev-parse", "--verify", "HEAD")
             from_label = self.git_value("describe", "--tags", "--always")
         except CaveError as error:
-            return self.not_updated(tag, "refused", f"Not updating to {tag}: {error}")
+            return self.not_updated(
+                tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
+            )
 
         ctx.say(f"Checking the running stack before updating {from_label} to {tag} ...")
         health = check_health(ctx)
@@ -1149,28 +1147,24 @@ class _Update:
             return self.not_updated(
                 tag,
                 "refused",
-                f"Not updating to {tag}: the running stack is {health.describe()}. An unhealthy "
-                "stack is left alone, because a rollback could only return to it. Nothing was "
-                f"changed. See {OPERATIONS}, 'The running stack is not healthy'.",
+                msg(
+                    "update.stack_unhealthy",
+                    release=tag,
+                    state=health.describe(),
+                    operations=OPERATIONS,
+                ),
             )
         try:
             has_token = read_token(ctx.paths) is not None
         except CaveError as error:
-            return self.not_updated(tag, "refused", f"Not updating to {tag}: {error}")
-        if not has_token:
-            message = (
-                "there is no script token yet (`./cave bootstrap` creates it), so the health "
-                "check cannot tell a Home Assistant in recovery mode from a working one, and a "
-                "broken release could pass as healthy"
+            return self.not_updated(
+                tag, "refused", msg("update.no_tag", release=tag, cause=worded(error))
             )
+        if not has_token:
+            message = msg("update.no_token")
             if self.args.auto or self.kind == "request":
-                how = "automatically" if self.args.auto else "from Home Assistant"
-                return self.not_updated(
-                    tag,
-                    "refused",
-                    f"Not updating to {tag} {how}: {message}. Nothing was changed. Run "
-                    "`sudo ./cave update` by hand to update anyway.",
-                )
+                key = "update.refused_auto" if self.args.auto else "update.refused_request"
+                return self.not_updated(tag, "refused", msg(key, release=tag, reason=message))
             ctx.warn(f"Warning: {message}.")
 
         elsewhere = _server.entries_elsewhere(ctx)
@@ -1178,9 +1172,13 @@ class _Update:
             return self.not_updated(
                 tag,
                 "refused",
-                f"Not updating to {tag}: {', '.join(elsewhere)} in {ctx.paths.data} is on another "
-                "file system than the rest of the state, so the snapshot could not be put back by "
-                f"renaming. Nothing was changed. See {OPERATIONS}, 'One file system'.",
+                msg(
+                    "update.elsewhere",
+                    release=tag,
+                    entries=", ".join(elsewhere),
+                    data=ctx.paths.data,
+                    operations=OPERATIONS,
+                ),
             )
 
         dirty = _server.git(ctx, "status", "--porcelain", "--untracked-files=no")
@@ -1189,8 +1187,13 @@ class _Update:
             return self.not_updated(
                 tag,
                 "refused",
-                f"Not updating to {tag}: the checkout {ctx.paths.root} has local changes "
-                f"({detail}). Nothing was changed. See {OPERATIONS}, 'Local changes'.",
+                msg(
+                    "update.dirty",
+                    release=tag,
+                    root=ctx.paths.root,
+                    detail=detail,
+                    operations=OPERATIONS,
+                ),
             )
 
         work = _server.ops_dir(ctx) / "tmp"
@@ -1207,9 +1210,7 @@ class _Update:
             return self.not_updated(
                 tag,
                 "postponed",
-                f"Not updating to {tag} now: `cave device-check` holds {', '.join(held)}, and "
-                "the switch would stop Home Assistant under it. Nothing was changed; the next run "
-                "tries again.",
+                msg("update.held", release=tag, thermostats=", ".join(held)),
             )
         return self.switch(tag, to_commit, from_commit, from_label)
 
@@ -1251,10 +1252,10 @@ class _Update:
             with tarfile.open(archive_path) as archive:
                 _server.extract(archive, archive.getmembers(), release_dir)
             if not (release_dir / "compose.yaml").is_file():
-                raise CaveError(f"{tag} has no compose.yaml")
+                raise CaveError(msg("error.no_compose", release=tag))
         except (CaveError, OSError, tarfile.TarError) as error:
             return self.not_updated(
-                tag, "check-failed", f"Not updating to {tag}: exporting it failed: {error}."
+                tag, "check-failed", msg("update.export_failed", release=tag, cause=worded(error))
             )
 
         # Compose with the release's own files: COMPOSE_FILE names them (and the local
@@ -1281,10 +1282,7 @@ class _Update:
             return self.not_updated(
                 tag,
                 "check-failed",
-                f"Not updating to {tag}: its Compose file does not accept this server's .env and "
-                f"compose.override.yaml: {_tail(configured)}. Nothing was changed. Run "
-                "`sudo -u cave ./cave init` (it adds variables a release needs), check "
-                "compose.override.yaml, then `sudo ./cave update`.",
+                msg("update.compose_config", release=tag, cause=_tail(configured)),
             )
         ctx.say(f"Pulling the images of {tag} ...")
         pulled = pull(release_ctx, f"the images of {tag}", budget=PULL_TIMEOUT)
@@ -1292,8 +1290,7 @@ class _Update:
             return self.not_updated(
                 tag,
                 "pull-failed",
-                f"Not updating to {tag}: pulling its images failed: {_tail(pulled)}. Nothing was "
-                "changed; the next run tries again.",
+                msg("update.pull_failed", release=tag, cause=_tail(pulled)),
             )
 
         # Measured after the pull, which usually fills the same disk. The snapshot needs a copy
@@ -1308,8 +1305,13 @@ class _Update:
             return self.not_updated(
                 tag,
                 "refused",
-                f"Not updating to {tag}: the snapshot needs about {needed // 2**20} MiB, but "
-                f"only {free // 2**20} MiB are free on {ctx.paths.data}. Nothing was changed.",
+                msg(
+                    "update.no_space",
+                    release=tag,
+                    needed=needed // 2**20,
+                    free=free // 2**20,
+                    data=ctx.paths.data,
+                ),
             )
 
         ctx.say(f"Checking the Home Assistant configuration with {tag}, on a copy of the state ...")
@@ -1319,28 +1321,24 @@ class _Update:
             return self.not_updated(
                 tag,
                 "check-could-not-run",
-                f"Not updating to {tag}: the copy of the state for the configuration check could "
-                f"not be made: {error}. Nothing was changed; the next run tries again.",
+                msg("update.copy_failed", release=tag, cause=worded(error)),
             )
         if not checked.ok:
-            return self.check_failed(
-                tag, checked, "its Home Assistant rejects the configuration", "check_config"
-            )
+            return self.check_failed(tag, checked, msg("check.rejects_config"), "check_config")
 
         ctx.say(f"Validating the applied heating.yaml with {tag} ...")
         if not ctx.paths.heating_applied.is_file():
             return self.not_updated(
                 tag,
                 "refused",
-                f"Not updating to {tag}: {ctx.paths.heating_applied} does not exist. Run "
-                "`sudo -u cave ./cave apply`. Nothing was changed.",
+                msg("update.no_applied", release=tag, file=ctx.paths.heating_applied),
             )
         validated, messages = validation_result(release_ctx, ctx.paths.heating_applied)
         if not validated.ok:
             return self.check_failed(
                 tag,
                 validated,
-                "it does not accept the applied heating.yaml",
+                msg("check.rejects_applied", name="heating.yaml"),
                 "validator",
                 messages,
             )
@@ -1353,7 +1351,7 @@ class _Update:
                 return self.check_failed(
                     tag,
                     validated,
-                    f"it does not accept the applied {row.name}",
+                    msg("check.rejects_applied", name=row.name),
                     row.validator,
                     messages,
                 )
@@ -1378,7 +1376,7 @@ class _Update:
         self,
         tag: str,
         result: Result,
-        rejected: str,
+        rejected: Text,
         what: str,
         messages: tuple[str, ...] | None = None,
     ) -> int:
@@ -1391,25 +1389,32 @@ class _Update:
             return self.not_updated(
                 tag,
                 "check-could-not-run",
-                f"Not updating to {tag}: the {what} could not run ({reason}: {_tail(result)}). "
-                "This says nothing about your configuration. Nothing was changed; the next run "
-                "tries again.",
+                msg(
+                    "update.check_could_not_run",
+                    release=tag,
+                    what=word("what", what),
+                    reason=reason,
+                    tail=_tail(result),
+                ),
             )
         lines = list(messages) if messages else [line.strip() for line in output.splitlines()]
         lines = [line.strip() for line in lines if line.strip()]
-        detail = " / ".join(lines[-10:]) or "no message"
+        detail = " / ".join(lines[-10:]) or msg("no_message")
         edited = integrations.edited_file(what)
         if edited is not None:
-            advice = (
-                f"Adapt {edited} as the messages say, run `sudo -u cave ./cave apply`, "
-                "then `sudo ./cave update --force`."
-            )
+            advice = msg("update.advice_adapt", file=edited)
         else:
-            advice = f"{tag} is skipped until a newer release appears or `--force` is given."
+            advice = msg("update.advice_skip", release=tag)
         return self.not_updated(
             tag,
             "check-failed",
-            f"Not updating to {tag}: {rejected}: {detail}. Nothing was changed. {advice}",
+            msg(
+                "update.check_failed",
+                release=tag,
+                rejected=rejected,
+                detail=detail,
+                advice=advice,
+            ),
             remember=True,
         )
 
@@ -1429,7 +1434,10 @@ class _Update:
             reason = self.do_switch(switch)
         except (Exception, KeyboardInterrupt, SystemExit) as error:
             # An unexpected error, Ctrl-C or SIGTERM: still never leave the stack stopped.
-            reason = f"the update was interrupted ({type(error).__name__}: {error})"
+            reason = msg(
+                "reason.exception" if isinstance(error, Exception) else "reason.stopped_run",
+                cause=join([f"{type(error).__name__}: ", worded(error)]),
+            )
         if reason is not None:
             if switch.phase == state.BEFORE_SWITCH:
                 return self.restart_previous(reason)
@@ -1437,23 +1445,17 @@ class _Update:
 
         record.failed.pop(tag, None)
         record.previous = {"release": from_label, "commit": from_commit}
-        head = f"Installed {tag} (was {from_label}); the stack is healthy."
+        head = msg("installed.head", release=tag, before=from_label)
         if switch.restarts is None:
-            told = (
-                f"{head} The snapshot of the state from before the update is kept as "
-                f"{switch.snapshot}."
-            )
+            told = msg("installed.snapshot", head=head, snapshot=switch.snapshot)
         elif not switch.restarts:
-            told = (
-                f"{head} Nothing was restarted: the release changes nothing a service runs, so "
-                "Home Assistant kept running, and no snapshot was needed."
-            )
+            told = msg("installed.nothing_restarted", head=head)
         else:
-            named = ", ".join(switch.restarts)
-            told = (
-                f"{head} Only {named} restarted, the other services kept running: they run "
-                f"nothing the release changes. The snapshot of {named}'s state from before the "
-                f"update is kept as {switch.snapshot}."
+            told = msg(
+                "installed.some_restarted",
+                head=head,
+                services=", ".join(switch.restarts),
+                snapshot=switch.snapshot,
             )
         # The whole stack: every service, when the plan knew them; else not said.
         everything = list(self.plan.services) if self.plan and self.plan.services else None
@@ -1464,7 +1466,7 @@ class _Update:
         self.refresh_dashboard(tag)
         return status
 
-    def do_switch(self, switch: state.Switch) -> str | None:
+    def do_switch(self, switch: state.Switch) -> Text | None:
         """Stop, snapshot, check out, start, wait. ``None`` on success, else what went wrong;
         ``switch.phase`` then says whether the snapshot is complete.
 
@@ -1494,7 +1496,7 @@ class _Update:
                 )
                 halted = ctx.compose("stop", *restarts, timeout=DOWN_TIMEOUT)
             if not halted.ok:
-                return f"the stack could not be stopped: {_tail(halted)}"
+                return msg("reason.stop_failed", cause=_tail(halted))
             ctx.say("Taking a snapshot of the state ...")
             entries = None
             if restarts is not None and self.plan is not None and self.plan.entries is not None:
@@ -1502,7 +1504,7 @@ class _Update:
             try:
                 name = state.take_snapshot(ctx, f"{switch.from_label}-to-{tag}", entries)
             except OSError as error:
-                return f"the snapshot of the state failed: {error}"
+                return msg("reason.snapshot_failed", cause=worded(error))
             switch.snapshot = name
             switch.phase = state.SWITCHING
             state.save(ctx, self.record)
@@ -1511,31 +1513,34 @@ class _Update:
         self.remove_stale_git_locks()
         checked_out = _server.git(ctx, "checkout", "--detach", switch.to_commit)
         if not checked_out.ok:
-            return f"{tag} could not be checked out: {_tail(checked_out)}"
+            return msg("reason.checkout_failed", release=tag, cause=_tail(checked_out))
         if restarts is None or restarts:
             ctx.say(f"Starting {tag} ...")
             radio.prepare(ctx)
             which = [] if restarts is None else ["--no-deps", *restarts]
             started = ctx.compose("up", "--detach", "--force-recreate", *which, timeout=UP_TIMEOUT)
             if not started.ok:
-                return f"{tag} could not be started: {_tail(started)}"
+                return msg("reason.start_failed", release=tag, cause=_tail(started))
         self.tell("starting")
         ctx.say("Waiting until healthy ...")
         health = wait_healthy(ctx, timeout=self.args.timeout, interval=HEALTH_POLL)
         if not health.healthy:
-            return f"{tag} did not become healthy within {self.args.timeout:.0f} s: " + "; ".join(
-                health.problems
+            return msg(
+                "reason.not_healthy",
+                release=tag,
+                seconds=self.args.timeout,
+                problems=join(health.problems, "; "),
             )
         return None
 
     # ------------------------------------------------------------------------- the way back
-    def restart_previous(self, reason: str) -> int:
+    def restart_previous(self, reason: Text) -> int:
         """Nothing changed yet (the snapshot is incomplete or not taken): start the previous
         release again."""
         with _shielded():
             return self._restart_previous(reason)
 
-    def _restart_previous(self, reason: str) -> int:
+    def _restart_previous(self, reason: Text) -> int:
         ctx, switch = self.ctx, self._switch()
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} stopped: {reason}. Starting {switch.from_label}.")
@@ -1545,23 +1550,22 @@ class _Update:
             ctx.warn(f"The partial snapshot could not be removed: {error}")
         problems = self.check_out_previous()
         started, health = self.start()
-        head = f"Update to {switch.to_release} stopped before the switch: {reason}."
+        head = msg("stopped.head", release=switch.to_release, reason=reason)
         if started and health.healthy and not problems:
             return self.conclude(
                 switch.to_release,
                 "not-updated",
                 NOT_UPDATED,
-                f"{head} Nothing was changed: the previous release {switch.from_label} is running "
-                "again and healthy. The next run tries again.",
+                msg("stopped.unchanged", head=head, previous=switch.from_label),
             )
         return self.broken(head, started, health, problems, retry=not started)
 
-    def roll_back(self, reason: str) -> int:
+    def roll_back(self, reason: Text) -> int:
         """Stop, put back the snapshot and the previous release, start it and wait."""
         with _shielded():
             return self._roll_back(reason)
 
-    def _roll_back(self, reason: str) -> int:
+    def _roll_back(self, reason: Text) -> int:
         ctx, record, switch = self.ctx, self.record, self._switch()
         self.tell("rolling-back")
         ctx.warn(f"Update to {switch.to_release} failed: {reason}. Rolling back.")
@@ -1570,7 +1574,7 @@ class _Update:
             record.failed[switch.to_release] = {"time": state.now(), "reason": reason}
         self.save_quietly()
 
-        problems: list[str] = []
+        problems: list[Text] = []
         # The whole stack is stopped and started again, whatever the switch restarted: what kept
         # running ran nothing the release changes, so starting it again changes nothing, and
         # the way back does not depend on which services the switch had reached.
@@ -1585,19 +1589,21 @@ class _Update:
                 ctx.warn(f"The containers could not be stopped: {_tail(down)}.")
         elif not down.ok:
             problems.append(
-                f"the containers could not be stopped ({_tail(down)}), so the snapshot "
-                f"{switch.snapshot} was NOT put back: something might still be writing the state"
+                msg("rollback.not_put_back", cause=_tail(down), snapshot=switch.snapshot)
             )
         elif switch.snapshot is None:
-            problems.append("there is no snapshot to put back")
+            problems.append(msg("rollback.no_snapshot_there"))
         elif state.snapshot_put_back(ctx, switch.snapshot):
             # An earlier run put it back already (the disk is the record of that).
             switch.restored = True
         elif state.holds_nothing(ctx, switch.snapshot):
             # Never said to be put back: the state is what the new release left.
             problems.append(
-                f"the snapshot {switch.snapshot} holds none of the state entries, so no state was "
-                f"put back: the state is partly what {switch.to_release} left behind"
+                msg(
+                    "rollback.empty_snapshot",
+                    snapshot=switch.snapshot,
+                    release=switch.to_release,
+                )
             )
             switch.restored = True  # nothing in it can be put back; it is used up
         else:
@@ -1606,8 +1612,12 @@ class _Update:
                 state.restore_snapshot(ctx, switch.snapshot)
             except (OSError, ValueError, KeyError, CaveError) as error:
                 problems.append(
-                    f"the snapshot {switch.snapshot} could not be put back ({error}); the state "
-                    f"is partly what {switch.to_release} left behind"
+                    msg(
+                        "rollback.put_back_failed",
+                        snapshot=switch.snapshot,
+                        cause=worded(error),
+                        release=switch.to_release,
+                    )
                 )
             else:
                 switch.restored = True
@@ -1621,24 +1631,19 @@ class _Update:
         # `--recover`) tries the way back again, when the snapshot is still to be put back or
         # nothing runs.
         retry = not started or (switch.snapshot is not None and not switch.restored)
-        head = f"Update to {switch.to_release} failed: {reason}."
+        head = msg("failed.head", release=switch.to_release, reason=reason)
         if started and health.healthy and not problems:
             if switch.snapshot is None:
-                what = (
-                    f"the previous release {switch.from_label} is running and healthy; no state "
-                    "was put back, since the switch had restarted nothing and so changed none"
-                )
+                what = msg("rollback.no_snapshot", previous=switch.from_label)
             else:
-                what = (
-                    f"the previous release {switch.from_label} with the state from before the "
-                    f"update (snapshot {switch.snapshot}) is running and healthy"
+                what = msg(
+                    "rollback.snapshot", previous=switch.from_label, snapshot=switch.snapshot
                 )
             return self.conclude(
                 switch.to_release,
                 "rolled-back",
                 ROLLED_BACK,
-                f"{head} Rolled back: {what}. {switch.to_release} is skipped until a newer "
-                "release appears or `sudo ./cave update --force` is run.",
+                msg("rollback.done", head=head, what=what, release=switch.to_release),
             )
         return self.broken(head, started, health, problems, retry=retry)
 
@@ -1664,15 +1669,13 @@ class _Update:
         if last.get("outcome") == "broken" and last.get("release") == switch.to_release:
             # Not an interruption: the way back of an earlier run could not finish.
             return (
-                self.restart_previous("an earlier attempt could not start the previous release")
+                self.restart_previous(msg("reason.earlier_start"))
                 if switch.phase == state.BEFORE_SWITCH
-                else self.roll_back("an earlier attempt could not finish the way back")
+                else self.roll_back(msg("reason.earlier_way_back"))
             )
         if switch.phase == state.BEFORE_SWITCH:
-            return self.restart_previous(
-                "it was interrupted (killed or a power cut) before the snapshot was complete"
-            )
-        return self.roll_back("it was interrupted (killed or a power cut) during the switch")
+            return self.restart_previous(msg("reason.killed_before"))
+        return self.roll_back(msg("reason.killed_during"))
 
     def way_back_already_done(self) -> int | None:
         """The snapshot is back (or none was needed), the previous release checked out without
@@ -1696,15 +1699,16 @@ class _Update:
             switch.to_release,
             "rolled-back",
             ROLLED_BACK,
-            f"Update to {switch.to_release} failed earlier and was rolled back: the previous "
-            f"release {switch.from_label} with the state from before the update runs healthy. "
-            "That could not be recorded then (a full disk?); it is now. Nothing was stopped.",
+            msg("rollback.earlier", release=switch.to_release, previous=switch.from_label),
         )
 
     def finish_owed_start(self, what: str) -> int:
         """A restore or ``--undo`` put the state in place but was cut off before it started the
         stack: start it now, and only then remove the marker."""
         ctx = self.ctx
+        # Read while the marker is there: a healthy start removes it.
+        archive = _server.restore_start_owed_archive(ctx)
+        undone = _server.restore_start_owed_after_undo(ctx)
         self.tell("starting")
         ctx.warn(f"{what[0].upper()}{what[1:]} was cut off before it started the stack.")
         with _shielded():
@@ -1715,37 +1719,39 @@ class _Update:
             # As at the end of the restore itself: until the stack is healthy, `--undo` can
             # still take a restore back (an undo's marker goes).
             _server.mark_restore_started(ctx)
-        head = (
-            f"{what[0].upper()}{what[1:]} had put the state in place but was cut off before it "
-            "started the stack."
-        )
+        key = "owed.head.undo" if undone else "owed.head.restore"
+        head = msg(key, archive=archive)
         if started and health.healthy:
-            return self.conclude(
-                None, "start-finished", OK, f"{head} The stack was started and is healthy."
-            )
+            return self.conclude(None, "start-finished", OK, msg("owed.started", head=head))
         if started:
             undo = (
-                " `sudo ./cave restore --undo` puts the state from before the restore back."
-                if _server.restore_unconfirmed(ctx) is not None
-                else ""
+                msg("owed.undo_hint") if _server.restore_unconfirmed(ctx) is not None else join([])
             )
             return self.conclude(
                 None,
                 "start-finished",
                 BROKEN,
-                f"{head} The stack was started but is {health.describe()}.{undo} See "
-                f"{OPERATIONS}, 'The rollback is not healthy'.",
+                msg(
+                    "owed.unhealthy",
+                    head=head,
+                    state=health.describe(),
+                    undo=undo,
+                    operations=OPERATIONS,
+                ),
             )
         return self.conclude(
             None,
             "start-owed",
             BROKEN,
-            f"{head} NOTHING IS RUNNING: the stack could not be started "
-            f"({'; '.join(health.problems)}). The next run tries again; see {OPERATIONS}, "
-            "'Nothing is running'.",
+            msg(
+                "owed.nothing_running",
+                head=head,
+                problems=join(health.problems, "; "),
+                operations=OPERATIONS,
+            ),
         )
 
-    def check_out_previous(self) -> list[str]:
+    def check_out_previous(self) -> list[Text]:
         """Check out exactly the previous release, whatever an interrupted checkout left.
 
         Files are removed only after a forward checkout may have run (the switch had begun),
@@ -1760,20 +1766,14 @@ class _Update:
             remove_added=switch.phase != state.BEFORE_SWITCH,
         )
         if kept:
-            self.notes.append(
-                "left in place, because they are not the new release's files: " + ", ".join(kept)
-            )
+            self.notes.append(msg("way_back.left", files=", ".join(kept)))
         if removed:
             self.notes.append(
-                f"removed, because they are {switch.to_release}'s own files, byte for byte (Git "
-                f"gives them back with {switch.to_release}): " + ", ".join(removed)
+                msg("way_back.removed", release=switch.to_release, files=", ".join(removed))
             )
         if error is None:
             return []
-        return [
-            f"the previous release {switch.from_label} could not be checked out ({error}); "
-            "whatever is checked out was started"
-        ]
+        return [msg("way_back.checkout_failed", previous=switch.from_label, cause=error)]
 
     def remove_stale_git_locks(self) -> None:
         _server.remove_stale_git_locks(self.ctx)
@@ -1789,48 +1789,52 @@ class _Update:
             ctx.sleep(10)
             result = ctx.compose("up", "--detach", "--force-recreate", timeout=UP_TIMEOUT)
         if not result.ok:
-            return False, Health(False, (f"`docker compose up` failed: {_tail(result)}",))
+            return False, Health(False, (msg("start.up_failed", cause=_tail(result)),))
         ctx.say("Waiting until healthy ...")
         return True, wait_healthy(ctx, timeout=self.args.timeout)
 
     def broken(
         self,
-        head: str,
+        head: Text,
         started: bool,
         health: Health,
-        problems: list[str],
+        problems: list[Text],
         retry: bool = False,
     ) -> int:
         """The loud ending: the previous release is not back healthy, or nothing runs.
 
         ``retry`` keeps the update in flight, so that the way back is tried again."""
         switch = self._switch()
-        listed = "; ".join(problems)
-        also = f" Also: {listed}." if problems else ""
+        listed = join(problems, "; ")
+        also = msg("broken.also", problems=listed) if problems else join([])
         if not started:
-            message = (
-                f"{head} NOTHING IS RUNNING: the previous release {switch.from_label} could not be "
-                f"started ({'; '.join(health.problems)}).{also} Home Assistant does not control "
-                "the heating; the thermostats keep their last setpoint. Act now: see "
-                f"{OPERATIONS}, 'Nothing is running'."
+            message = msg(
+                "broken.nothing_running",
+                head=head,
+                previous=switch.from_label,
+                problems=join(health.problems, "; "),
+                also=also,
+                operations=OPERATIONS,
             )
         elif not health.healthy:
-            message = (
-                f"{head} The previous release {switch.from_label} was started and left running, "
-                f"but it is NOT healthy: {'; '.join(health.problems)}.{also} See {OPERATIONS}, "
-                "'The rollback is not healthy'."
+            message = msg(
+                "broken.unhealthy",
+                head=head,
+                previous=switch.from_label,
+                problems=join(health.problems, "; "),
+                also=also,
+                operations=OPERATIONS,
             )
         else:
-            message = (
-                f"{head} The previous release {switch.from_label} is running and healthy, but the "
-                f"way back was not clean: {listed}. See {OPERATIONS}, 'The way back was not clean'."
+            message = msg(
+                "broken.not_clean",
+                head=head,
+                previous=switch.from_label,
+                problems=listed,
+                operations=OPERATIONS,
             )
         if retry:
-            message += (
-                " The way back is tried again at the next start of the server, after the next "
-                "update run, or now with `sudo ./cave update --recover`; until then no backup is "
-                "made."
-            )
+            message = join([message, msg("broken.retry")])
         return self.conclude(switch.to_release, "broken", BROKEN, message, keep_switch=retry)
 
     # ---------------------------------------------------------------------------- reporting
@@ -1849,13 +1853,13 @@ class _Update:
         return self.record.switch
 
     def conclude(
-        self, tag: str | None, outcome: str, status: int, message: str, keep_switch: bool = False
+        self, tag: str | None, outcome: str, status: int, message: Text, keep_switch: bool = False
     ) -> int:
         record = self.record
         if not keep_switch:
             record.switch = None
         if self.notes:
-            message += " Note: " + "; ".join(self.notes) + "."
+            message = join([message, msg("update.note", notes=join(self.notes, "; "))])
         try:
             state.prune_snapshots(self.ctx)  # after every outcome, the newest two are kept
         except OSError as error:
@@ -1871,9 +1875,7 @@ class _Update:
             record.last_result["restarted"] = self.restarted
         record.last_check = {"time": state.now(), "message": message}
         if not self.save_quietly():
-            message += (
-                " (The update record could not be written; `cave status` may be out of date.)"
-            )
+            message = join([message, msg("update.record_unwritten")])
         elif not keep_switch and self.cleanup is not None:
             # Only now that the outcome is recorded may the used-up snapshot go.
             try:
@@ -1891,7 +1893,7 @@ class _Update:
         return status
 
     def not_updated(
-        self, tag: str | None, outcome: str, message: str, remember: bool = False
+        self, tag: str | None, outcome: str, message: Text, remember: bool = False
     ) -> int:
         if remember and tag is not None:
             self.record.failed[tag] = {"time": state.now(), "reason": message}
@@ -1934,11 +1936,11 @@ class _Update:
     def git_lines(self, *args: str) -> list[str]:
         result = _server.git(self.ctx, *args)
         if not result.ok:
-            raise CaveError(f"`git {' '.join(args)}` failed: {_tail(result)}")
+            raise CaveError(msg("error.git_failed", command=" ".join(args), cause=_tail(result)))
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
     def git_value(self, *args: str) -> str:
         lines = self.git_lines(*args)
         if not lines:
-            raise CaveError(f"`git {' '.join(args)}` printed nothing")
+            raise CaveError(msg("error.git_empty", command=" ".join(args)))
         return lines[0]

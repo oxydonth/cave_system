@@ -39,7 +39,10 @@ class CostSensor(CostsEntity, SensorEntity):
             self._attr_device_class = SensorDeviceClass.MONETARY
             self._attr_native_unit_of_measurement = "EUR"
             self._attr_suggested_display_precision = 2
-        elif what == "cooling":
+        elif what == "electricity_price":
+            self._attr_native_unit_of_measurement = "EUR/kWh"
+            self._attr_suggested_display_precision = 4
+        elif what in ("cooling", "electricity"):
             self._attr_device_class = SensorDeviceClass.ENERGY
             self._attr_native_unit_of_measurement = "kWh"
             self._attr_suggested_display_precision = 2
@@ -81,6 +84,16 @@ class CostSensor(CostsEntity, SensorEntity):
                 cooling.shown.get((planned.scope or "", planned.period or "")) if cooling else None
             )
             return Shown(found.state, found.attributes) if found is not None else None
+        if planned.what == "electricity":
+            devices = self.runtime.devices
+            found = (
+                devices.shown.get((planned.scope or "", planned.period or "")) if devices else None
+            )
+            return Shown(found.state, found.attributes) if found is not None else None
+        if planned.what == "electricity_price":
+            devices = self.runtime.devices
+            price = devices.price() if devices else None
+            return Shown(price, {}) if price is not None else None
         if planned.what in ("degree_hours", "heating_hours"):
             counters = self.runtime.counters
             room = planned.scope or ""

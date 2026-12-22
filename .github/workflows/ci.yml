@@ -144,6 +144,17 @@ jobs:
           drop_in=/etc/systemd/system/bluetooth.service.d/cave-passive-scanning.conf
           grep -qF "${drop_in}" "${RUNNER_TEMP}/plan-bluetooth.txt"
           test ! -e "${drop_in}"
+          # The backup outside the home only when asked (work package 75).
+          if grep -q 'cave-offsite' "${RUNNER_TEMP}/plan.txt"; then
+            echo "::error::the plan sets up the backup outside the home without --offsite"
+            exit 1
+          fi
+          ./scripts/provision-host.sh --dry-run --offsite | tee "${RUNNER_TEMP}/plan-offsite.txt"
+          grep -q 'Dry run finished: nothing was changed.' "${RUNNER_TEMP}/plan-offsite.txt"
+          grep -qF '/etc/systemd/system/cave-offsite.timer' "${RUNNER_TEMP}/plan-offsite.txt"
+          grep -qE 'useradd .* cave-offsite|user cave-offsite: exists' "${RUNNER_TEMP}/plan-offsite.txt"
+          test ! -e /var/lib/cave-offsite
+          test ! -e /etc/cave
           test "$(getent passwd | cut -d: -f1 | sort | tr '\n' ' ')" = "${before}"
           if getent passwd cave; then
             echo "::error::the dry run created the service user"
@@ -208,13 +219,22 @@ jobs:
           image="$(uv run --locked python -c \
             'import yaml; print(yaml.safe_load(open("compose.yaml"))["services"]["wmbusmeters"]["image"])')"
           .github/actions/retry.sh docker pull --quiet "${image}"
+      # The tools of `cave offsite` (work package 75), from Ubuntu: its tests run them for real
+      # against rclone's local backend, and fail here when they are not there.
+      - name: Install age and rclone
+        run: |
+          .github/actions/retry.sh sudo apt-get update
+          .github/actions/retry.sh sudo apt-get install -y --no-install-recommends age rclone
       # In parallel, one worker per CPU of the runner (PYTEST_WORKERS in the Makefile).
       - run: make test
         env:
           PYTEST_ADDOPTS: --junitxml=test-results.xml
+          CAVE_REQUIRE_OFFSITE_TOOLS: "1"
       # The `cave` command must also run on the oldest Python it supports, without Home Assistant.
       - run: make test-py311
         if: ${{ !cancelled() }}
+        env:
+          CAVE_REQUIRE_OFFSITE_TOOLS: "1"
       # The device-by-capability matrix of the device integration tests (WP7), in the job
       # summary of every run and in the log. It fails on a capability, or a declared variant,
       # without a test for a device it applies to.

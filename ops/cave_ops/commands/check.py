@@ -57,15 +57,15 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         problems = radio.receiver_problems(ctx.env)
         if problems:
             failed = True
-            for problem in problems:
-                ctx.warn(f"  {problem}")
+            for receiver_problem in problems:
+                ctx.warn(f"  {receiver_problem}")
         else:
             ctx.say("  ok")
 
     ctx.say("Home Assistant configuration, on a copy of the state ...")
     try:
         with ctx.lock("check"):
-            rejected = _check_config(ctx)
+            rejected: str | None = _check_config(ctx)
     except LockBusy as error:
         rejected = str(error)
     if rejected is None:

@@ -15,8 +15,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from . import nofollow
-from .errors import CaveError
+from .errors import CaveError, worded
 from .paths import Paths
+from .texts import msg
 
 DEFAULT_URL = "http://127.0.0.1:8123"
 
@@ -35,7 +36,7 @@ class HAError(CaveError):
 
     def __init__(self, status: int, message: str) -> None:
         self.status = status
-        super().__init__(f"Home Assistant answered {status}: {message}")
+        super().__init__(msg("error.ha_status", status=status, message=message))
 
 
 class HAUnreachable(CaveError):
@@ -89,7 +90,7 @@ def parse_repair_issues(listing: Any) -> set[tuple[str, str]]:
         isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
         for pair in listing
     ):
-        raise HAError(200, "/api/template answered in an unexpected shape")
+        raise HAError(200, msg("error.ha_shape", path="/api/template"))
     return {(domain, issue_id) for domain, issue_id in listing}
 
 
@@ -105,18 +106,14 @@ def read_token(paths: Paths) -> str | None:
         return None
     except PermissionError as error:
         raise CaveError(
-            f"cannot read the script token {paths.token}: {error.strerror}. "
-            "It must be readable by the user that runs ./cave."
+            msg("error.token_unreadable", path=paths.token, cause=error.strerror)
         ) from error
     except (OSError, UnicodeDecodeError) as error:
-        raise CaveError(f"cannot read the script token {paths.token}: {error}") from error
+        raise CaveError(msg("error.token_read", path=paths.token, cause=worded(error))) from error
     if token and not (
         token.isascii() and token.isprintable() and not any(c.isspace() for c in token)
     ):
-        raise CaveError(
-            f"the script token {paths.token} is not a single line of printable characters. "
-            "Remove it and run `./cave bootstrap` again to create a new one."
-        )
+        raise CaveError(msg("error.token_form", path=paths.token))
     return token or None
 
 
@@ -146,7 +143,8 @@ class HAClient:
         try:
             status, raw = self._transport(method, self._base + path, headers, body, self._timeout)
         except (OSError, TimeoutError, ValueError, http.client.HTTPException) as error:
-            raise HAUnreachable(f"cannot reach Home Assistant at {self._base}: {error}") from error
+            unreachable = msg("error.ha_unreachable", url=self._base, cause=str(error))
+            raise HAUnreachable(unreachable) from error
         if status >= 400:
             raise HAError(status, _error_message(raw))
         if not raw:
@@ -154,13 +152,13 @@ class HAClient:
         try:
             return json.loads(raw)
         except ValueError as error:
-            raise HAError(status, f"not JSON: {raw[:80]!r}") from error
+            raise HAError(status, msg("error.ha_not_json", start=repr(raw[:80]))) from error
 
     def config(self) -> dict[str, Any]:
         """``GET /api/config``; its ``components`` list says what is loaded."""
         result = self.request("GET", "/api/config")
         if not isinstance(result, dict):
-            raise HAError(200, "/api/config answered in an unexpected shape")
+            raise HAError(200, msg("error.ha_shape", path="/api/config"))
         return result
 
     def config_entries(self, domain: str) -> list[dict[str, Any]]:
@@ -172,7 +170,7 @@ class HAClient:
         if not isinstance(listing, list) or not all(
             isinstance(entry, dict) and isinstance(entry.get("state"), str) for entry in listing
         ):
-            raise HAError(200, "/api/config/config_entries/entry answered in an unexpected shape")
+            raise HAError(200, msg("error.ha_shape", path="/api/config/config_entries/entry"))
         return listing
 
     def repair_issues(self) -> set[tuple[str, str]]:
@@ -196,7 +194,7 @@ class HAClient:
         """``GET /api/states``: every entity's state."""
         listing = self.request("GET", "/api/states")
         if not isinstance(listing, list):
-            raise HAError(200, "/api/states answered in an unexpected shape")
+            raise HAError(200, msg("error.ha_shape", path="/api/states"))
         return [item for item in listing if isinstance(item, dict)]
 
     def services(self) -> dict[str, set[str]]:
@@ -205,7 +203,7 @@ class HAClient:
         try:
             return {entry["domain"]: set(entry.get("services", {})) for entry in listing}
         except (KeyError, TypeError, AttributeError) as error:
-            raise HAError(200, "/api/services answered in an unexpected shape") from error
+            raise HAError(200, msg("error.ha_shape", path="/api/services")) from error
 
     def has_service(self, domain: str, service: str) -> bool:
         return service in self.services().get(domain, set())

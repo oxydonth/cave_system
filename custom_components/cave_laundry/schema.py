@@ -143,6 +143,7 @@ class LaundryConfig:
     version: int = CURRENT_VERSION
     refresh: timedelta = DEFAULT_REFRESH
     recipients: tuple[str, ...] = ()
+    price_entity: str | None = None
 
     @property
     def switches(self) -> tuple[str, ...]:
@@ -342,7 +343,11 @@ def _unknown_keys(err: _Collector, prefix: str, data: Mapping[str, Any], known: 
             err.add(f"{prefix}{key}", f"is not a known field; the known fields are: {hint}")
 
 
-_TOP_KEYS: Final = {"version", "refresh", "machines", "recipients"}
+_TOP_KEYS: Final = {"version", "refresh", "machines", "recipients", "price_entity"}
+# The one entity of the system itself that may be named, and only as price_entity (17.4): the
+# price the cost integration publishes for its measured devices.
+OWN_PRICE_ENTITY: Final = "sensor.cave_costs_electricity_price"
+_PRICE_DOMAINS: Final = ("sensor", "number", "input_number")
 _MACHINE_KEYS: Final = {
     "id",
     "name",
@@ -468,6 +473,31 @@ def _machine(err: _Collector, where: str, raw: object, refresh: timedelta) -> Ma
     )
 
 
+def _price_entity(err: _Collector, value: object) -> str | None:
+    """The entity holding the electricity price, or ``None`` after adding its problem."""
+    if value is None:
+        return None
+    if (
+        not isinstance(value, str)
+        or not _ENTITY_ID.fullmatch(value)
+        or value.split(".", 1)[0] not in _PRICE_DOMAINS
+    ):
+        err.add(
+            "price_entity",
+            "must be a sensor, number or input_number entity holding the price in EUR/kWh, such "
+            f"as sensor.electricity_price, but is {_describe(value)}",
+        )
+        return None
+    if value.split(".", 1)[1].startswith("cave_") and value != OWN_PRICE_ENTITY:
+        err.add(
+            "price_entity",
+            f'"{value}" is an entity of the system itself; of those only {OWN_PRICE_ENTITY} can '
+            "be the price",
+        )
+        return None
+    return value
+
+
 def _recipients(err: _Collector, raw: object) -> tuple[str, ...]:
     """A list of Home Assistant notify actions such as ``notify.mobile_app_<phone>``; absent or
     empty, the message goes where every other one goes."""
@@ -522,6 +552,7 @@ def parse(data: object) -> LaundryConfig:
     if data.get("refresh") is not None:
         refresh = _duration(err, "refresh", data["refresh"], MIN_REFRESH, MAX_REFRESH)
     recipients = _recipients(err, data.get("recipients"))
+    price_entity = _price_entity(err, data.get("price_entity"))
     raw = data.get("machines")
     machines: list[MachineConfig] = []
     if not isinstance(raw, list) or not raw:
@@ -554,5 +585,9 @@ def parse(data: object) -> LaundryConfig:
     if err.errors or refresh is None:
         raise ConfigError(err.errors or ["refresh cannot be used"])
     return LaundryConfig(
-        machines=tuple(machines), version=version, refresh=refresh, recipients=recipients
+        machines=tuple(machines),
+        version=version,
+        refresh=refresh,
+        recipients=recipients,
+        price_entity=price_entity,
     )

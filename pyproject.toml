@@ -69,6 +69,10 @@ dev = [
     # (homeassistant/components/bthome/manifest.json). The device tests set up the real BTHome
     # integration with it and hand it the simulated remote's advertisements (work package 65).
     "bthome-ble==3.25.0",
+    # The client library of Home Assistant's IMAP integration, pinned the same way
+    # (homeassistant/components/imap/manifest.json). The parcels' tests run Home Assistant's own
+    # imap.fetch and its parser of messages (work package 72).
+    "aioimaplib==2.0.3",
     # The Shelly integration depends on Bluetooth. Two of Bluetooth's client libraries the test
     # library's extra does not pin, so they are pinned the same way
     # (homeassistant/components/bluetooth/manifest.json): bleak (the resolution picks a newer one)

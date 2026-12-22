@@ -75,6 +75,9 @@ recorder:
       - automation.cave_notify_about_what_needs_attention
     event_types:
       - cave_attention_check
+      # The parcels' mailbox (concept section 19): the event holds sender and subject, and a
+      # subject names what somebody ordered.
+      - imap_content
 
 # Only warnings and errors, plus two kinds of line that others read: "Setting up <integration>"
 # (the pipeline's stack job, to see that `cave_heating` was loaded) and "Home Assistant
@@ -85,6 +88,11 @@ logger:
   logs:
     homeassistant.setup: info
     homeassistant.bootstrap: info
+  filters:
+    # A mail too large for an event is logged with its sender and subject, and a subject names
+    # what somebody ordered (concept section 19.3, P9).
+    homeassistant.components.imap.coordinator:
+      - "^Custom imap_content event skipped"
 
 # The heating integration. The empty entry is on purpose: it reads its own configuration from
 # the applied copy of cave/heating.yaml (concept sections 4.5 and 5.1), and Home Assistant
@@ -111,6 +119,11 @@ cave_cooling:
 # (concept section 17.4). It reads the plugs and never switches one (rule L1).
 cave_laundry:
 
+# The expected parcels (concept section 19). Empty on purpose, like cave_heating: it reads the
+# applied copy of cave/parcels.yaml, and a home without that file has no entity or card of it. It
+# only reads the mailbox that Home Assistant's IMAP integration watches (rule P1).
+cave_parcels:
+
 # The update in Home Assistant (concept section 4.6): the entry under Settings › Updates and the
 # button that checks for a new release. Empty on purpose: it reads the files the server writes
 # into /cave/update/status and leaves its requests in /cave/update/request (compose.yaml).
@@ -129,7 +142,7 @@ cave_update:
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/cave/cave-wall-card.js?v=baaa24aff45d
+    - url: /local/cave/cave-wall-card.js?v=56cfbd94a196
       type: module
     - url: /local/cave/cave-plan-card.js?v=4fbc0547022c
       type: module

@@ -90,6 +90,20 @@ def plan(config: CostsConfig | None, cooled: dict[str, str] | None = None) -> li
                 "sensor", f"{room.id}_heating_hours", "heating_hours", room.id, None, placeholders
             )
         )
+    if config.electricity is not None:
+        for scope, name in [(HOME, ""), *((d.id, d.name) for d in config.electricity.devices)]:
+            for period in COOLING_PERIODS:
+                planned.append(
+                    Planned(
+                        "sensor",
+                        f"{scope}_electricity_{period}",
+                        "electricity",
+                        scope,
+                        period,
+                        {"device": name},
+                    )
+                )
+        planned.append(Planned("sensor", "electricity_price", "electricity_price"))
     if cooled:
         for scope, name in [(HOME, ""), *cooled.items()]:
             for period in COOLING_PERIODS:
@@ -129,8 +143,9 @@ def plan(config: CostsConfig | None, cooled: dict[str, str] | None = None) -> li
 
 def translation_key(planned: Planned) -> str:
     """The name's translation key: the home's figures are named without a room."""
-    if planned.what in ("units", "cost", "cooling"):
-        prefix = "home" if planned.scope == HOME else "room"
+    if planned.what in ("units", "cost", "cooling", "electricity"):
+        kind = "device" if planned.what == "electricity" else "room"
+        prefix = "home" if planned.scope == HOME else kind
         return f"{prefix}_{planned.what}_{planned.period}"
     return planned.what
 

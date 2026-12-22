@@ -162,6 +162,18 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "laundry.yaml"
 
     @property
+    def parcels(self) -> Path:
+        """``cave/parcels.yaml``: the mailbox of the parcels, as edited; optional (concept
+        19.4)."""
+        return self.ha_config / "cave" / "parcels.yaml"
+
+    @property
+    def parcels_applied(self) -> Path:
+        """``cave/.applied/parcels.yaml``: the last version that passed validation; only in a
+        home with parcels."""
+        return self.ha_config / "cave" / ".applied" / "parcels.yaml"
+
+    @property
     def plan(self) -> Path:
         """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
         return self.ha_config / "cave" / "plan.yaml"

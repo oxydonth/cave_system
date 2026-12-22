@@ -64,6 +64,12 @@ class LaundrySensor(LaundryEntity, SensorEntity):
         logic = self.logic
         run = logic.run
         duration = logic.duration()
+        # Only where a price entity priced a run, or could not (K14, K15).
+        priced: dict[str, Any] = {}
+        if run.euros is not None:
+            priced["euros"] = run.euros
+        if run.not_priced is not None:
+            priced["not_priced"] = run.not_priced
         return {
             "power": logic.watts,
             "started": _iso(run.started),
@@ -72,4 +78,5 @@ class LaundrySensor(LaundryEntity, SensorEntity):
             "energy": None if run.energy is None else round(run.energy, 2),
             "since": _iso(logic.since),
             "reason": None if run.reason is None else run.reason.value,
+            **priced,
         }
