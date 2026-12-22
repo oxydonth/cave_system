@@ -51,10 +51,12 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .airing import Airing
 from .builtin_features import (
     CALENDAR_TIMEOUT as CALENDAR_TIMEOUT,
 )
 from .builtin_features import (
+    AiringFeature,
     GuessFeature,
     HolidayFeature,
     InsightsFeature,
@@ -62,6 +64,7 @@ from .builtin_features import (
     ReminderFeature,
 )
 from .const import (
+    AIRING_REMINDER,
     APPLIED_FILE_PARTS,
     DOMAIN,
     HOME_DEVICE_ID,
@@ -217,6 +220,7 @@ HOME_EXTRA_DOMAINS: Final = {
     SEASON: "sensor",
     PREHEAT: "switch",
     WINDOW_REMINDER: "switch",
+    AIRING_REMINDER: "switch",
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
@@ -547,6 +551,7 @@ class HeatingRuntime:
         self._guess = GuessFeature(self)
         self._holiday = HolidayFeature(self, stored.get(HOLIDAY))
         self._mould = MouldFeature(self, stored.get(MOULD))
+        self._airing = AiringFeature(self, stored.get(AIRING_REMINDER))
         self._failed_steps: set[Feature[Any]] = set()
         self._features: list[Feature[Any]] = [
             self._insights,
@@ -554,6 +559,8 @@ class HeatingRuntime:
             self._guess,
             self._holiday,
             self._mould,
+            # After the mould guard: it reads the guard's present risks (concept section 5.14).
+            self._airing,
         ]
         self._mould_adders: list[Callable[[set[str]], None]] = []
         self.mould_sensors: set[str] = set()  # the rooms whose mould risk sensor was added
@@ -622,6 +629,11 @@ class HeatingRuntime:
     def mould(self) -> MouldGuard | None:
         """The mould guard while the applied file asks for it (concept section 5.12)."""
         return self._mould.instance
+
+    @property
+    def airing(self) -> Airing | None:
+        """The airing reminder while the applied file asks for it (concept section 5.14)."""
+        return self._airing.instance
 
     # --- Stored state and the parts' errors (issue #166) ---------------------------------------
 
@@ -1118,6 +1130,8 @@ class HeatingRuntime:
             wanted.add(PREHEAT)
         if self.config.window_reminder is not None:
             wanted.add(WINDOW_REMINDER)
+        if self.config.airing_reminder is not None:
+            wanted.add(AIRING_REMINDER)
         if self.config.holiday is not None:
             wanted.add(HOLIDAY)
         if self.config.mould is not None:
@@ -1387,6 +1401,10 @@ class HeatingRuntime:
         for sensor in self._watched_sensors():
             # Read by the mould guard in each evaluation; a change is a reason to evaluate.
             add(sensor, lambda _state, _now: None)
+        feature_sensors = self._feature_sensors()
+        for sensor in feature_sensors:
+            # Read by a feature in each evaluation; a change is a reason to evaluate.
+            add(sensor, lambda _state, _now: None)
         if self.window_reminder is not None:
             for source in self.window_reminder.rooms.values():
                 for entity_id in (*source.contacts, *source.detection):
@@ -1417,6 +1435,8 @@ class HeatingRuntime:
             }
         # A watched room's sensors, judged as a room sensor is (M2).
         sensors |= self._watched_sensors()
+        # What a feature reads, judged as a room sensor is (section 5.4).
+        sensors |= feature_sensors
         # The guessed rooms' sensors, judged as a room sensor is (W17).
         sensors |= guess_sensors
         self._sensor_devices = {
@@ -1436,6 +1456,20 @@ class HeatingRuntime:
             self._unsub_events.append(
                 async_track_state_change_event(self.hass, siblings_only, self._on_sensor_report)
             )
+
+    def _feature_sensors(self) -> set[str]:
+        """The sensors the features read in each evaluation (``Feature.sensors``)."""
+        found: set[str] = set()
+        for feature in self._features:
+            found.update(self.hook(feature, "its sensors", partial(_sensors_of, feature), tuple))
+        return found
+
+    def _feature_awaits_report(self) -> bool:
+        """Whether a feature waits for a sensor to report again (``Feature.awaits_report``)."""
+        return any(
+            self.hook(feature, "its wait for a report", feature.awaits_report, lambda: False)
+            for feature in self._features
+        )
 
     @callback
     def _on_state_event(self, event: Event[EventStateChangedData]) -> None:
@@ -1475,6 +1509,7 @@ class HeatingRuntime:
                 self.mould is not None
                 and any(guarded.risk is None for guarded in self.mould.rooms.values())
             )
+            or self._feature_awaits_report()
         ):
             self._evaluate_after_message()
 
@@ -2440,6 +2475,48 @@ class HeatingRuntime:
             _LOGGER.info("Window-open reminder: %s pressed on the phone", action)
             self._evaluate()
 
+    # --- Concept section 5.14: the airing reminder ------------------------------------------------
+
+    def send_airing(self, message: Message, recipients: Sequence[str]) -> None:
+        """The morning's message through ``script.cave_notify``, once for each of ``recipients``
+        with its ``notify_service``, or once as every other notification goes when there are
+        none (A7). Its id is the phone app's tag, so that the next day's replaces it there."""
+        if message.message is None:
+            return
+        actions = [
+            {"action": button.action, "title": button.title}
+            | ({"uri": button.uri} if button.uri is not None else {})
+            for button in message.buttons
+        ]
+        text = message.message
+
+        async def send() -> None:
+            # The judged day is written before anything is sent (A8): a stop between the two
+            # loses this morning's message and never sends a second one.
+            try:
+                data = self._serialize()
+                await self._store.async_save(data)
+                self._saved = data
+            except Exception:  # the message still goes; a stop now could repeat it
+                _LOGGER.exception("The state file could not be written before the airing message")
+            for service in recipients or (None,):
+                self.notify(
+                    Notification(message.key, message.title, text),
+                    actions=actions,
+                    tag=True,
+                    notify_service=service,
+                )
+
+        self.entry.async_create_task(self.hass, send(), f"{DOMAIN} airing", eager_start=False)
+
+    @callback
+    def set_airing_reminder(self, on: bool) -> None:
+        """``switch.cave_airing_reminder``: off sends nothing and counts no day (A6)."""
+        if self.airing is None:
+            return
+        self.airing.turn(on, dt_util.utcnow())
+        self._evaluate()
+
     @callback
     def set_window_reminder(self, on: bool) -> None:
         """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
@@ -2669,6 +2746,7 @@ class HeatingRuntime:
         copy: bool = True,
         actions: Sequence[Mapping[str, str]] = (),
         tag: bool = False,
+        notify_service: str | None = None,
     ) -> None:
         """Through ``script.cave_notify``, or in the UI while that script does not exist (S9).
 
@@ -2677,6 +2755,8 @@ class HeatingRuntime:
         (``action`` and ``title``; section 6), go to the script only when there are any; the
         script shows them only on that app, and the UI never. ``tag`` gives the script the
         notification id as its field ``tag``, which the phone app replaces and clears by.
+        ``notify_service`` names the notify action that gets the copy instead of the one in
+        ``input_text.cave_notify_service`` (the script's field of that name, section 6).
         """
         notification_id = f"{DOMAIN}_{note.key}"
         data: dict[str, Any] = {
@@ -2693,6 +2773,8 @@ class HeatingRuntime:
                         script_data = {**script_data, "actions": [dict(a) for a in actions]}
                     if tag:
                         script_data = {**script_data, "tag": notification_id}
+                    if notify_service:
+                        script_data = {**script_data, "notify_service": notify_service}
                     await self.hass.services.async_call(
                         "script", NOTIFY_SCRIPT, script_data, blocking=True
                     )
@@ -3489,6 +3571,7 @@ class HeatingRuntime:
             "window_reminder": stored.get(WINDOW_REMINDER),
             "holiday": stored.get(HOLIDAY),
             "mould": stored.get(MOULD),
+            "airing_reminder": stored.get(AIRING_REMINDER),
             "limits": {
                 "home": self.home_limits.to_dict(),
                 "mould": self.mould_limits.to_dict(),
@@ -3543,6 +3626,11 @@ class HeatingRuntime:
 
 
 type CaveHeatingConfigEntry = ConfigEntry[HeatingRuntime]
+
+
+def _sensors_of(feature: Feature[Any]) -> tuple[str, ...]:
+    return tuple(feature.sensors())
+
 
 # The units an outdoor temperature may come in, and how each becomes °C.
 _TEMPERATURE_UNITS: Final[dict[object, Callable[[float], float]]] = {
