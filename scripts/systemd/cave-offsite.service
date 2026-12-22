@@ -1,0 +1,25 @@
+# Installed by scripts/provision-host.sh --offsite; started by cave-offsite.timer. See
+# docs/offsite.md.
+[Unit]
+Description=cave_system: encrypted copy of the newest backup outside the home (cave offsite)
+Documentation=https://github.com/oxydonth/cave_system/blob/main/docs/offsite.md
+# After the night's backup and update where they are still running or owed at boot.
+After=docker.service network-online.target time-sync.target cave-recover.service cave-backup.service cave-update.service
+Wants=network-online.target
+# Nothing to do before `./cave init` has run; without CAVE_OFFSITE_TO it returns at once.
+ConditionPathExists=/opt/cave/.env
+
+[Service]
+Type=oneshot
+# Root: it reads the archives, .env and the key. What talks to the internet, rclone, it runs as the
+# user cave-offsite, who can read none of them.
+User=root
+WorkingDirectory=/opt/cave
+# Root must not leave bytecode in the checkout.
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+ExecStart=/opt/cave/cave offsite
+# A large archive over a slow uplink goes up once and comes down once or twice.
+TimeoutStartSec=20h
+Nice=10
+IOSchedulingClass=idle

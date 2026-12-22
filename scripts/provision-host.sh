@@ -26,10 +26,15 @@
 #     up to date with or without the option, and enable and start the service again; none
 #     removes it. The guide's way back removes the drop-in, and then a run without the option
 #     leaves Bluetooth alone again (docs/bluetooth-sensors.md, part 7)
+#   * only with --offsite, for the encrypted copy of the backups outside the home
+#     (docs/offsite.md): age and rclone from Debian, the user cave-offsite that rclone runs as, its
+#     directory /var/lib/cave-offsite, root's /etc/cave/offsite for the keys, and cave-offsite.timer.
+#     Without the option nothing of it: no package, no user, no unit. Once set up (the timer's
+#     unit is there), later runs keep it up to date with or without the option
 #
 # Idempotent: every step first looks whether it is already done. Run it as root:
 #
-#   sudo scripts/provision-host.sh [--dry-run] [--user NAME] [--bluetooth]
+#   sudo scripts/provision-host.sh [--dry-run] [--user NAME] [--bluetooth] [--offsite]
 #
 # --dry-run prints what would be done and changes nothing; it needs no root and works on any
 # system, so it can be tried anywhere.
@@ -61,6 +66,12 @@ DOCKER_DROP_IN=docker.service.d/cave-wait-for-dns.conf
 # experimental interfaces, for Home Assistant's passive scanning (docs/bluetooth-sensors.md).
 BLUETOOTH_DROP_IN=bluetooth.service.d/cave-passive-scanning.conf
 SYSTEM_UNITS=/etc/systemd/system
+# Only with --offsite (docs/offsite.md): the user rclone runs as, which is in no group but its own,
+# its directory, and root's keys.
+OFFSITE_USER=cave-offsite
+OFFSITE_DIR=/var/lib/cave-offsite
+OFFSITE_KEYS=/etc/cave/offsite
+OFFSITE_UNIT_FILES="cave-offsite.service cave-offsite.timer"
 # The owner the host's files must have: root runs them, the guard every minute; apt reads the
 # drop-in of unattended-upgrades as root.
 HOST_OWNER=root:root
@@ -90,6 +101,7 @@ Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
 Unattended-Upgrade::Automatic-Reboot-Time "05:00";'
 DRY_RUN=0
 BLUETOOTH=0
+OFFSITE=0
 APT_CAPTURE=""
 key_tmp=""
 unattended_tmp=""
@@ -101,11 +113,12 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: provision-host.sh [--dry-run] [--user NAME] [--bluetooth]
+Usage: provision-host.sh [--dry-run] [--user NAME] [--bluetooth] [--offsite]
 
   --dry-run    print what would be done, change nothing, need no root
   --user NAME  the service user that owns the checkout and the state (default: cave)
   --bluetooth  also set up Bluetooth for Bluetooth room sensors (docs/bluetooth-sensors.md)
+  --offsite    also set up the encrypted copy of the backups outside the home (docs/offsite.md)
   --help       show this text
 EOF
 }
@@ -173,6 +186,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --bluetooth) BLUETOOTH=1 ;;
+    --offsite) OFFSITE=1 ;;
     --user)
       [ $# -ge 2 ] || die "--user needs a name"
       SERVICE_USER=$2
@@ -189,6 +203,16 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# Once set up, every run keeps the backup outside the home up to date: its units are installed
+# and its timer enabled as the others are (a timer the owner disabled stays disabled).
+if [ -e "$SYSTEM_UNITS/cave-offsite.timer" ]; then
+  OFFSITE=1
+fi
+if [ "$OFFSITE" -eq 1 ]; then
+  UNIT_FILES="$UNIT_FILES $OFFSITE_UNIT_FILES"
+  ENABLED_UNITS="$ENABLED_UNITS cave-offsite.timer"
+fi
 
 # --- what this host is
 OS_ID=unknown
@@ -232,7 +256,7 @@ DOCKER_DEB_URL=https://download.docker.com/linux/debian
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo arm64)
 
 # --- packages
-say "[1/8] Base packages"
+say "[1/9] Base packages"
 missing=""
 for pkg in ca-certificates curl git gnupg openssh-client python3; do
   if dpkg -s "$pkg" >/dev/null 2>&1; then
@@ -253,7 +277,7 @@ key_fingerprint() {
   gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '/^fpr:/ { print $10; exit }'
 }
 
-say "[2/8] Docker's package repository"
+say "[2/9] Docker's package repository"
 SOURCES_TEXT="Types: deb
 URIs: $DOCKER_DEB_URL
 Suites: $OS_CODENAME
@@ -290,7 +314,7 @@ else
   fi
 fi
 
-say "[3/8] Docker Engine and the Compose plugin"
+say "[3/9] Docker Engine and the Compose plugin"
 if dpkg -s docker-ce docker-compose-plugin >/dev/null 2>&1; then
   say "  installed"
 else
@@ -346,10 +370,10 @@ unattended_upgrades_step() {
   fi
 }
 
-say "[4/8] The operating system's own updates (unattended-upgrades)"
+say "[4/9] The operating system's own updates (unattended-upgrades)"
 unattended_upgrades_step
 
-say "[5/8] Service user '$SERVICE_USER'"
+say "[5/9] Service user '$SERVICE_USER'"
 if id -u "$SERVICE_USER" >/dev/null 2>&1; then
   say "  exists"
 else
@@ -361,7 +385,7 @@ else
   run usermod -aG docker "$SERVICE_USER"
 fi
 
-say "[6/8] Directories"
+say "[6/9] Directories"
 # The checkout is readable by everyone; the state and the backups hold secrets and are not.
 for entry in "$APP_DIR:0755" "$DATA_DIR:0750" "$BACKUP_DIR:0750"; do
   dir=${entry%%:*}
@@ -555,7 +579,60 @@ enable_units() {
   done
 }
 
-say "[7/8] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
+# ensure_directory PATH OWNER GROUP MODE
+ensure_directory() {
+  if [ -d "$1" ] && [ "$(stat -c '%U:%G %a' "$1" 2>/dev/null)" = "$2:$3 ${4#0}" ]; then
+    say "  $1: ready"
+  else
+    run install -d -o "$2" -g "$3" -m "$4" "$1"
+  fi
+}
+
+# The backup outside the home (--offsite): the two tools, the user rclone runs as, which can read
+# the encrypted file in outbox/ and its own settings in config/ and nothing else of this system,
+# and root's directory of keys. Before the units, whose timer needs them.
+offsite_step() {
+  local pkg wanted=""
+  for pkg in age rclone; do
+    if dpkg -s "$pkg" >/dev/null 2>&1; then
+      say "  $pkg: installed"
+    else
+      wanted="$wanted $pkg"
+    fi
+  done
+  if [ -n "$wanted" ]; then
+    run apt-get update
+    # shellcheck disable=SC2086  # word splitting of the package list is intended
+    run apt-get install -y $wanted
+  fi
+  if id -u "$OFFSITE_USER" >/dev/null 2>&1; then
+    say "  user $OFFSITE_USER: exists"
+    if id -nG "$OFFSITE_USER" | tr ' ' '\n' | grep -qvxF "$OFFSITE_USER"; then
+      die "the user $OFFSITE_USER is in another group than its own; it must be in none"
+    fi
+  else
+    run useradd --system --user-group --home-dir "$OFFSITE_DIR" --no-create-home \
+      --shell /usr/sbin/nologin "$OFFSITE_USER"
+  fi
+  ensure_directory "$OFFSITE_DIR" root "$OFFSITE_USER" 0750
+  ensure_directory "$OFFSITE_DIR/config" "$OFFSITE_USER" "$OFFSITE_USER" 0700
+  ensure_directory "$OFFSITE_DIR/outbox" root "$OFFSITE_USER" 0750
+  ensure_directory /etc/cave root root 0700
+  ensure_directory "$OFFSITE_KEYS" root root 0700
+  say "  next: docs/offsite.md (the provider in rclone's settings, the key, CAVE_OFFSITE_TO)"
+}
+
+say "[7/9] The backup outside the home"
+if [ "$OFFSITE" -eq 0 ]; then
+  say "  not set up (--offsite, docs/offsite.md)"
+elif [ ! -d "$UNITS_DIR" ]; then
+  say "  skipped: the script was copied on its own; give --offsite again to the run from the checkout,"
+  say "  $APP_DIR/scripts/provision-host.sh --offsite"
+else
+  offsite_step
+fi
+
+say "[8/9] systemd units for the nightly update and backup, the watch, the Install button, Docker's wait for a nameserver and the battery guard"
 UNITS_INSTALLED=0
 if [ ! -d "$UNITS_DIR" ]; then
   say "  skipped: $UNITS_DIR does not exist (the script was copied on its own)."
@@ -622,7 +699,7 @@ else
   UNITS_INSTALLED=1
 fi
 
-say "[8/8] Bluetooth, only for Bluetooth room sensors"
+say "[9/9] Bluetooth, only for Bluetooth room sensors"
 if [ ! -d "$UNITS_DIR" ] || [ ! -d "$HOST_DIR" ]; then
   say "  skipped: the script was copied on its own; the run from the checkout looks at Bluetooth"
   if [ "$BLUETOOTH" -eq 1 ]; then
