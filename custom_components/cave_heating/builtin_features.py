@@ -11,6 +11,7 @@ import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import ATTR_ENTITY_ID
@@ -32,6 +33,7 @@ from .insights import (
     key_of,
     windows_open,
 )
+from .language import current
 from .logic import HomeMode
 from .mould import MouldConfig, MouldGuard
 from .summer import DayClock
@@ -84,7 +86,9 @@ class MouldFeature(OptionalFeature[MouldGuard, MouldConfig]):
 
     def create(self, block: MouldConfig, config: HeatingConfig, now: datetime) -> MouldGuard:
         rooms, unheated, hold = self._rooms(config)
-        return MouldGuard(block, rooms, hold, unheated)
+        guard = MouldGuard(block, rooms, hold, unheated)
+        guard.language = partial(current, self.host.hass)
+        return guard
 
     def restore_into(self, instance: MouldGuard, stored: Mapping[str, Any], now: datetime) -> None:
         instance.restore(stored, now)
@@ -272,7 +276,9 @@ class ReminderFeature(OptionalFeature[WindowReminder, WindowReminderConfig]):
         self, block: WindowReminderConfig, config: HeatingConfig, now: datetime
     ) -> WindowReminder:
         rooms = reminder_sources(block, config.rooms)
-        return WindowReminder(block, rooms, dt_util.get_default_time_zone())
+        reminder = WindowReminder(block, rooms, dt_util.get_default_time_zone())
+        reminder.language = partial(current, self.host.hass)
+        return reminder
 
     def restore_into(
         self, instance: WindowReminder, stored: Mapping[str, Any], now: datetime

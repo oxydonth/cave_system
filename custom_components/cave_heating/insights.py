@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
 
+from .language import Joined, Num
 from .logic import restored_moment
 from .preheat import GAP_MAX
 from .summer import EPOCH, ONE_DAY, DayClock, Notification
+from .texts import day_label, say
 
 # The figures of a room (concept section 5.2): the key part of the entity's ID before ``_time``.
 HEAT_CALL: Final = "heat_call"
@@ -43,11 +45,8 @@ DAYS_KEPT: Final = 3 * WEEK
 MONDAY: Final = 0
 EPOCH_WEEKDAY: Final = 3
 SUMMARY_KEY: Final = "insights_week"
-SUMMARY_TITLE: Final = "Heating last week"
-NOT_ENERGY: Final = (
-    "These are durations, not energy: how much heat a radiator gave while its room called for "
-    "heat is not known."
-)
+SUMMARY_TITLE: Final = say("summary_title")
+NOT_ENERGY: Final = say("not_energy")
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,22 +392,30 @@ class Insights:
         if home.known <= 0 or home.on >= home.known:
             return None  # nothing of the week known, or the home mode off all the time known
         before = _Week(self, shift(self.clock, start, -WEEK), start)
-        lines = [f"From {self.clock.label(start)} to {self.clock.label(week.last)}."]
+        lines: list[object] = [
+            say(
+                "summary_from",
+                start=day_label(self.clock.label(start)),
+                end=day_label(self.clock.label(week.last)),
+            )
+        ]
         for room_id, name in rooms:
             heat = week.figure(key_of(room_id, HEAT_CALL))
-            parts = [f"called for heat {_hours(heat)}"]
+            called = say("called", hours=_hours(heat))
             earlier = before.figure(key_of(room_id, HEAT_CALL))
             if earlier.known > 0:
-                parts[0] += f" (the week before {_hours(earlier)})"
+                called = say("week_before", called=called, hours=_hours(earlier))
+            parts = [called]
             window_key = key_of(room_id, WINDOW_OPEN)
             if window_key in self.tracks:
                 window = week.figure(window_key)
-                parts.append(f"windows open {_hours(window)}")
-            lines.append(f"{name}: " + "; ".join(parts) + ".")
+                parts.append(say("windows_open", hours=_hours(window)))
+            lines.append(say("summary_room", name=name, parts=Joined(parts, "; ")))
         if home.on > 0:
-            lines.append(f"The home mode was off for {home.on / 3600:.1f} h.")
+            lines.append(say("home_off", hours=Num(home.on / 3600, ".1f")))
         lines.append(NOT_ENERGY)
-        return Notification(key=SUMMARY_KEY, title=SUMMARY_TITLE, message="\n".join(lines))
+        message = say("summary_lines", lines=Joined(lines, "\n"))
+        return Notification(key=SUMMARY_KEY, title=SUMMARY_TITLE, message=message)
 
     # --- I7: the state file ----------------------------------------------------------------------
 
@@ -510,12 +517,11 @@ class _Week:
 def _hours(total: _Sum) -> str:
     """A week's figure in words: its hours, and the hours not known, or that nothing is."""
     if total.known <= 0:
-        return "not known"
-    text = f"{total.on / 3600:.1f} h"
+        return say("not_known")
     unknown = total.unknown / 3600
     if unknown >= 0.05:
-        text += f", {unknown:.1f} h not known"
-    return text
+        return say("hours_unknown", hours=Num(total.on / 3600, ".1f"), unknown=Num(unknown, ".1f"))
+    return say("hours_value", hours=Num(total.on / 3600, ".1f"))
 
 
 def _moment(value: object) -> datetime | None:

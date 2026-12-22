@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import ATTR_MESSAGES, ATTR_RADIATORS, ATTR_UNIT, problem_entity
 from .entity import CoolingEntity
+from .language import current, written
 
 if TYPE_CHECKING:
     from .runtime import CaveCoolingConfigEntry, CoolingRuntime
@@ -53,7 +54,7 @@ class ProblemSensor(CoolingEntity, BinarySensorEntity):
         """What, the unit, the radiators."""
         logic = self.logic
         return {
-            ATTR_MESSAGES: list(logic.problems),
+            ATTR_MESSAGES: [written(item, current(self.hass)) for item in logic.problems],
             ATTR_UNIT: str(logic.unit_status),
             ATTR_RADIATORS: dict(logic.radiators.statuses),
         }

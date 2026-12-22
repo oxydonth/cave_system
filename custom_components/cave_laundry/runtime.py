@@ -40,6 +40,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .language import SETTING, current, written
 from .logic import Action, Dismiss, MachineLogic, Notify, Save, StoredMachine
 from .schema import ConfigError, LaundryConfig, MachineConfig, load_file
 from .stored import async_load, read_part
@@ -170,6 +171,8 @@ class LaundryRuntime:
             async_track_state_change_event(self.hass, sorted(self._roles), self._on_change)
         )
         self._unsubs.append(self.hass.bus.async_listen(PHONE_ACTION_EVENT, self._on_phone_action))
+        # The problem sensors' messages are written in the setting's language.
+        self._unsubs.append(async_track_state_change_event(self.hass, [SETTING], self._on_language))
         now = self._now()
         for entity in self._roles:
             self._feed(entity, self.hass.states.get(entity), now)
@@ -215,6 +218,10 @@ class LaundryRuntime:
             else:
                 actions = logic.switch(now, switch_state(state))
             self._carry_out(actions)
+
+    @callback
+    def _on_language(self, _event: Event[Any]) -> None:
+        self._changed()
 
     @callback
     def _on_phone_action(self, event: Event[Any]) -> None:
@@ -264,25 +271,38 @@ class LaundryRuntime:
             self._store.async_delay_save(self._data, SAVE_DELAY)
 
     async def _notify(self, notify: Notify) -> None:
+        """One message for each of ``recipients``, or one to the helper's phone (L4, L8), in
+        the setting's language. The persistent notification has one id, so it shows once. A
+        recipient that fails does not keep the message from the others."""
         notification_id = f"{DOMAIN}_{notify.key}"
+        language = current(self.hass)
         data: dict[str, Any] = {
-            "title": NOTIFICATION_TITLE,
-            "message": notify.message,
+            "title": written(NOTIFICATION_TITLE, language),
+            "message": written(notify.message, language),
             "notification_id": notification_id,
         }
-        try:
-            if self.hass.services.has_service("script", NOTIFY_SCRIPT):
-                script_data = dict(data)
-                if notify.buttons:
-                    script_data["actions"] = [
-                        {"action": action, "title": title} for action, title in notify.buttons
-                    ]
+        script_data = dict(data)
+        if notify.buttons:
+            script_data["actions"] = [
+                {"action": action, "title": written(title, language)}
+                for action, title in notify.buttons
+            ]
+        shown = False
+        for service in self.config.recipients or (None,):
+            try:
+                if not self.hass.services.has_service("script", NOTIFY_SCRIPT):
+                    break
                 await self.hass.services.async_call(
-                    "script", NOTIFY_SCRIPT, script_data, blocking=True
+                    "script",
+                    NOTIFY_SCRIPT,
+                    script_data if service is None else {**script_data, "notify_service": service},
+                    blocking=True,
                 )
-                return
-        except Exception as err:  # a notification never stops the rules
-            _LOGGER.warning("script.%s failed (%s); notifying in the UI only", NOTIFY_SCRIPT, err)
+                shown = True
+            except Exception as err:  # a notification never stops the rules
+                _LOGGER.warning("script.%s failed (%s)", NOTIFY_SCRIPT, err)
+        if shown:
+            return
         try:
             await self.hass.services.async_call("persistent_notification", "create", data)
         except Exception as err:  # logged; the rules go on
