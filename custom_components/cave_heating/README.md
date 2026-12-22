@@ -79,13 +79,15 @@ rooms:
       - entity: climate.gaestezimmer_heizung
     schedule: input_boolean.guest_mode   # on while guests stay
     follows_away: false         # optional; keeps its schedule while away and on holiday
-outdoor_temperature: weather.cave_outdoor   # optional; see "The outdoor temperature" below
+outdoor_temperature: sensor.balcony_temperature   # optional; see "The outdoor temperature" below
 summer: {}                      # optional, needs outdoor_temperature; {} takes every default
 insights: {}                    # optional; see "The heating insights" below
 preheat: {}                     # optional; see "The learning pre-heat" below
 window_reminder: {}             # optional; see "The window-open reminder" below
 holiday: {}                     # optional; see "Holiday mode" below
 mould: {}                       # optional; see "The mould guard" below
+outdoor_humidity: sensor.balcony_humidity   # optional, the same place as the temperature; see "The airing reminder"
+airing_reminder: {}             # optional, needs outdoor_humidity and mould; see "The airing reminder"
 timing: {}                      # optional; see below
 ```
 
@@ -154,6 +156,14 @@ timing: {}                      # optional; see below
 | `mould` | none | The mould guard (below): per room with a `temperature_sensor` and a `humidity_sensor`, the risk of mould on the coldest spot of its outer walls, a notification when it stays high, and, while its switch is on, a protection temperature the room is not set back below. Without it none of its entities exists, nothing is stored and the notification package's "High humidity" is as before. `{}` takes every default. Its keys: |
 | `mould.surface_factor` | 0.70 | The temperature factor f_Rsi of the room's coldest wall: how far its surface is from the outdoor temperature towards the room's, 0.3 to 0.95. 0.70 is DIN 4108-2's minimum; lower it for a home with colder corners. |
 | `mould.high_for` | `"02:00:00"` | How long a room's risk must stay high before it is told; 10 seconds to 24 hours. Keeps a shower's or a meal's humidity out. |
+| `outdoor_humidity` | none | A `sensor` in %, beside `outdoor_temperature` and refused without it, since a dew point needs both: the outdoor humidity the airing reminder reads (below, "The airing reminder"). A value not above 0 or above 100, or unavailable, unknown or older than `timing.sensor_stale`, is no reading. Nothing else reads it. It must be measured at the same place as `outdoor_temperature`, best by one device (below). |
+| `airing_reminder` | none | The airing reminder (below): once each morning, when someone is home and the outdoor air is drier than the rooms', one notification names the rooms whose walls are dampest. Needs `outdoor_humidity` and `mould`. Without it none of its entity exists, nothing is stored and no message is sent. `{}` takes every default. Its keys: |
+| `airing_reminder.time` | `"08:00"` | When the morning is judged, `"HH:MM"` in local time. |
+| `airing_reminder.dew_point_gap` | 3.0 | How far, in K, the outdoor dew point must lie below a room's for the room to be named; 0.5 to 15.0. |
+| `airing_reminder.catch_up_until` | `"11:00"` | The latest moment a judgement held back, because nobody was home or a reading was missing at `time`, can still be made; `"HH:MM"`, not before `time`. Equal to `time`: no catch-up. |
+| `airing_reminder.surface_from` | 70.0 | A room is named only when the estimated humidity on the coldest spot of its outer walls (the mould guard's) is at least this, in %; 50.0 to 95.0. 70 is where the guard's level `elevated` begins. |
+| `airing_reminder.max_rooms` | 3 | The most rooms the message names; the others are counted. A whole number from 1 to 10. |
+| `airing_reminder.recipients` | none | A list of Home Assistant notify actions such as `notify.mobile_app_pixel_8` that each get the message. Empty: the one action of `input_text.cave_notify_service`, as every notification goes. A list replaces that default, so name every phone, the first one included. Each action once. |
 | `rooms[].sensor_correction` | `false` | `true`: the target sent to the room's thermostats is corrected from its `temperature_sensor`, so that the room reaches its target where the sensor is (below). Needs `temperature_sensor`; refused where a thermostat of the room has an `external_temperature`. |
 | `rooms[].sensor_correction_max` | 3.0 | Only with `sensor_correction: true`: the most the correction adds or takes away, in K, from 0.5 to 5. It is sent in whole steps of the room's thermostats, so a maximum below their step, such as 0.5 for thermostats that take whole degrees, sends nothing; the correction reaches the maximum and holds there (`holding`). |
 | `watched_rooms` | none | Rooms without a thermostat, watched and never heated (below, "Rooms without a thermostat"), each with `id` (as a room's, distinct from every room's and each other's; an entry of `window_reminder.other_rooms` with the same id holds the same room's window contacts), `name`, `temperature_sensor` (required; not a heated room's `sensor.cave_<room>_temperature`) and `humidity_sensor` (optional; not the `temperature_sensor` and not another watched room's), both `sensor` entities, and `mould` (optional, only with the `mould` block: `false` leaves the room out of the guard, `true` needs its `humidity_sensor`). Without it nothing of it exists. |
@@ -255,6 +265,7 @@ home). Each room is a device in the area named like the room.
 | `sensor.cave_holiday` | `off`, `planned`, `holiday` or `warmup`: the holiday in effect, or else the next one planned. Attributes `source` (`dashboard` or `calendar`), `start`, `end`, `warmup_from` and `warmup_until` (ISO times, or null without the warm-up). Named "Holiday" ("Urlaub"). |
 | `sensor.cave_<room>_mould_risk` | Only while `mould` is configured, for a room that takes part, one of `watched_rooms` too. `low`, `elevated` or `high` (shown "Low", "Elevated", "High"; German "Gering", "Erhöht", "Hoch"), with the attributes listed below under "The mould guard"; unavailable while the room's temperature or humidity has no fresh reading. Named "Mould risk" ("Schimmelrisiko"). |
 | `switch.cave_mould_protection` | Only while `mould` is configured. On: a room whose risk has been high for `high_for` is not set back below `number.cave_mould_protection_temperature` until its risk is low (reason `mould`), also during a holiday. Off: the guard only shows and notifies. Off the first time it appears; kept across restarts. Attribute `rooms`: the ids of the rooms the guard covers, which the notification package's "High humidity" leaves out while the switch is on or off. Named "Mould protection" ("Schimmelschutz"). |
+| `switch.cave_airing_reminder` | Only while `airing_reminder` is configured. On: the reminder judges each morning and notifies. Off: nothing is sent and no day is counted. On the first time it appears (it only governs messages); kept across restarts. Attributes `rooms`, the ids of the rooms that take part (those the mould guard covers), and `last`, what it judged last: `date`, `result` (`sent`, `no_room`, `holiday`, `nobody_home`, `no_outdoor_reading`, `no_room_reading`, `failed`, or one of the last four behind `waiting_` while the day waits for someone to come home or for a reading), `rooms`, `outdoor_dew_point` and `inside_dew_point`. Named "Airing reminder" ("Lüftungs-Erinnerung"). |
 | `number.cave_mould_protection_temperature` | Only while `mould` is configured. The protection temperature, within what the thermostats of the rooms the guard covers accept; 16 °C the first time it appears, kept across restarts. Named "Mould protection temperature" ("Schimmelschutz-Temperatur"). |
 | `sensor.cave_watched_rooms` | Only while `watched_rooms` lists a room: how many it lists. Attribute `rooms` (not recorded): each one's `id`, `name`, `temperature_sensor` and `humidity_sensor` (null without one), in the order of the file, for the notification package's "High humidity". Named "Rooms without a thermostat" ("Räume ohne Thermostat"). |
 | `sensor.cave_season` | Only while `summer` is configured. `heating`, `summer` or `unknown`; attributes `since`, `streak` (the days counted towards the next change), `held` (a hand change of the home mode holds) and `weather` (`ok`, or `missing` after a day without a valid mean). |
@@ -1013,6 +1024,63 @@ that gets a thermostat moves from `watched_rooms` to `rooms`; on the reload its
 `sensor.cave_<room>_mould_risk` moves to the new device and keeps its entity ID, in either
 direction. A watched room's device exists only while it has its mould risk.
 
+## The airing reminder
+
+Concept section 5.14 has the rules A1 to A9; in short. It tells you, once on a morning, which rooms
+to air, and says nothing on a morning when airing would bring moisture in.
+
+- **When** (A3): at `time`, in local time. If nobody is home then, or the outdoor humidity or
+  temperature is missing, stale or out of range, the day waits, and the next evaluation before
+  `catch_up_until` at which someone is home and the readings are there judges it, with the readings
+  of that moment. The first clean judgement ends the day, whether it sent or found nothing to say,
+  so there is at most one message a day, also across a restart, a reload and a change of the clocks.
+  A morning that passed while Home Assistant was down, or the switch was off, is not made up.
+- **Somebody home** (A1): the home mode is not `away`, presence does not say nobody is home for
+  longer than `away_delay`, and no holiday is in effect. A holiday sends nothing and never catches
+  up.
+- **Which rooms** (A4, A5): those of the mould guard (a room with both sensors and without
+  `mould: false`, and the `watched_rooms` with both). A room is named when the humidity on the
+  coldest spot of its outer walls is at least `surface_from`, its dew point is at least
+  `dew_point_gap` above the outdoor dew point, and its "Mould risk" notification is not in force
+  (it is told of already). Dampest first, at most `max_rooms`, the others counted.
+- **The message** (A7): "Airing", the id `cave_heating_airing`, which the next day's replaces, with
+  the button "Open dashboard" to the first room's page. For example:
+
+  > Air the rooms this morning, the walls are damp: Room A about 78 %, Room B about 72 % on the
+  > coldest spot. Outside the air is drier (dew point 1.2 °C against 9.8 °C inside at most). Open
+  > the windows wide for a few minutes.
+
+  Rooms beyond `max_rooms` are counted: "2 more rooms are damp too."
+
+- **Recipients**: without `recipients` the message goes to the action of
+  `input_text.cave_notify_service` as every notification does. A list **replaces** that default:
+  name every phone, the first one included, for example `notify.mobile_app_pixel_8` and a second
+  phone's (**Developer tools**, **Actions**, search "notify.mobile_app"). The script is called
+  once for each, the text and the button are the same, and only a `notify.mobile_app_...` action
+  shows the button.
+- **The two outdoor sensors must be measured at the same place**, best by one device. A relative
+  humidity belongs to the temperature it was measured at: at 2 °C and 90 % (dew point 0.5 °C) a
+  sensor 3 K warmer reads 73 %, and the dew point computed from that and 2 °C is -2.4 °C, about
+  3 K too low, which uses up the default `dew_point_gap` of 3 K, so the message could say airing
+  helps when it may not. The validator cannot know this; a weather entity's temperature with a
+  balcony humidity is such a mismatch. If they are not one device, make a template sensor that
+  gives the humidity at the temperature of `outdoor_temperature` and name it as
+  `outdoor_humidity`.
+- **A room without a reading** (A2): when no room qualifies and a room that takes part has no
+  known reading, the day waits like a missing outdoor reading (`waiting_no_room_reading`, ends at
+  `catch_up_until` as `no_room_reading`); if another room qualifies the message is sent. Switching
+  the switch off ends a wait, and on again the same morning makes nothing up. The judged day is
+  saved before the message is sent: a stop between the two loses that morning's message, and a
+  stop never sends it twice.
+- **Why a quiet morning** is on the switch: its attribute `last` says whether the reminder sent,
+  found no room, or waited and why, and the dew points it compared.
+- **It changes nothing else**: no room's target, mode or schedule and no mould level; an error in
+  it is logged once, shown under `failing` in the diagnostics and leaves the day waiting. The
+  diagnostics leave out its days, which say whether anybody was home.
+
+To switch it off: `switch.cave_airing_reminder`, or remove the block (the entity and what was
+stored go with it).
+
 ## Thermostat link losses
 
 `sensor.cave_<room>_link_losses` (work package 49) counts how often each thermostat a room drives
@@ -1105,8 +1173,8 @@ target is sent at once.
 
 ## Adding a feature
 
-A feature of the heating (the insights, the window reminder and guess, holiday mode and the
-mould guard are built this way) is one class and one line.
+A feature of the heating (the insights, the window reminder and guess, holiday mode, the
+mould guard and the airing reminder are built this way) is one class and one line.
 
 1. Write a class that implements `Feature` of `features.py` (or `OptionalFeature` for one that
    exists while its block of `heating.yaml` does and keeps its figures across a reload), in
@@ -1123,23 +1191,31 @@ mould guard are built this way) is one class and one line.
 
 The controller calls every hook through one guarded helper, `HeatingRuntime.hook`. A hook that
 raises is logged once until it works again, shown under `failing` in the diagnostics as
-`<feature>: <hook>`, and replaced by its first-start value: no moments, the part as written last
-(or as the file held it at the start), the feature as it was. The timer, the state file, the
-other features and the start of the integration go on. What is not behind the interface yet: the
-pre-heat, the summer mode with the outdoor temperature, the sensor correction and the presence,
-and for each feature the entities it adds and the states it listens to.
+`<feature>: <hook>`, and replaced by its first-start value: for `next_moments` a retry after five
+minutes (so the timer comes back to the feature), for `store` the part as written last (or as the
+file held it at the start), for the others nothing. The timer, the state file, the other features
+and the start of the integration go on.
+
+A feature that reads sensors of its own gives them in `sensors()`: the controller evaluates when
+one changes and judges each by its device's reports as a room sensor is (concept section 5.4),
+and `awaits_report()` says that a report of a stale one is worth an evaluation (the airing
+reminder, work package 71, the first feature added this way; its entity, the switch, is added
+through the home's entities in `switch.py` and `runtime.wanted_home_extras`). What is not behind
+the interface yet: the pre-heat, the summer mode with the outdoor temperature, the sensor
+correction and the presence, and for each feature the entities it adds and the other states it
+listens to.
 
 ## Diagnostics
 
 The integration's diagnostics download (**Settings**, **Devices & services**, **Cave Heating**, the
 entry's menu, **Download diagnostics**) holds the controller's state: per room the decision's target, the thermostats and
 what is sent to them, the feeds, the limits, the problems and the correction, and for the home the
-settings, the summer mode, the pre-heat, the window reminder, the mould guard and the version. It
+settings, the summer mode, the pre-heat, the window reminder, the mould guard, the airing reminder and the version. It
 leaves out what says whether anybody is home, so that it can be attached to an issue: the presence
 entities' readings, since when nobody has been home and whether the home counts as occupied, the
 home's mode with who set it and its hold, each room's preset and reason, what holds its sensor
 correction, whether an override waits for someone to come home, whether the window reminder's
-leaving message was sent, whether a holiday is set and its dates, of each warm-up of the
+leaving message was sent, whether a holiday is set and its dates, the airing reminder's days (the day it judged last, the day that waits and what it found), of each warm-up of the
 pre-heat whether someone came home, the comfort start it served and, for a discarded one, the
 cause it was discarded for, and of each room the time it has spent in settled comfort today.
 Each shows `**REDACTED**` whatever it holds, also when it holds nothing, so that these parts read
@@ -1163,7 +1239,9 @@ reminders sent and the next one's time, whether "Remind me in 15 min" or "Stop r
 pressed, each contact's last available state and whether the leaving message was sent, stored at
 the end of each day, every hour, on every change of the reminder and when Home Assistant stops,
 and for holiday mode the dashboard's switch and dates, its numbers and warm-up switch, the
-holidays last read from the calendar, those ended early and those whose warm-up was told. For a room with the
+holidays last read from the calendar, those ended early and those whose warm-up was told, and for
+the airing reminder its switch, the date of its last judgement, the date of a day that waits and
+what it found last (a morning that passed while Home Assistant was down is not made up). For a room with the
 sensor correction it keeps the correction, the override a turned dial made it give way to, and when
 it last moved or was confirmed by a fresh reading (renewed at least every hour); it is applied again
 at the start, also before the room sensor has reported, and dropped when that time lies more than

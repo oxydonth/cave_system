@@ -481,6 +481,8 @@ def repository_names(root: Path = ROOT) -> list[Name]:
 # Added to the demo home's heating.yaml for the run: the optional blocks it leaves out.
 EVERY_OPTIONAL_BLOCK = {
     "window_reminder": {},
+    "outdoor_humidity": "sensor.balkon_humidity",
+    "airing_reminder": {},
     "holiday": {},
     "mould": {},
     "watched_rooms": [
@@ -498,6 +500,7 @@ EVERY_OPTIONAL_BLOCK = {
 # block the schema no longer reads cannot shrink the table without a word.
 RUN_PROOF = {
     "window_reminder": "switch.cave_window_reminder",
+    "airing_reminder": "switch.cave_airing_reminder",
     "holiday": "switch.cave_holiday",
     "mould": "switch.cave_mould_protection",
     "watched_rooms": "sensor.cave_watched_rooms",

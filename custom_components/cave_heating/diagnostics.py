@@ -12,6 +12,8 @@ who is at home, and when the home is or was empty:
   which names them as well;
 * the holiday's moments (concept section 5.11): whether one is set, its dates and those read
   from the calendar;
+* the airing reminder's days (concept section 5.14): the day it judged last, the day that waits
+  and what it found, which says whether anybody was home on a morning;
 * of each warm-up the pre-heat recorded, whether it began because someone came home, the
   comfort start it served, which it has none of then, and why a discarded one was discarded
   (concept section 5.9, P5); and of each room the time it has spent in settled comfort today
@@ -47,6 +49,8 @@ HOME_REDACT = frozenset({"mode", "set_by", "held", "held_season"})
 DECISION_REDACT = frozenset({"preset", "reason"})
 CORRECTION_REDACT = frozenset({"holding"})
 HOLIDAY_REDACT = frozenset({"armed", "start", "end", "spans", "done", "told"})
+# The airing reminder's days: a day that waited says nobody was home (concept section 5.14, A8).
+AIRING_REDACT = frozenset({"judged", "waiting", "last"})
 # Left out of each warm-up the pre-heat recorded (concept section 5.9, P4).
 WARMUP_REDACT = frozenset({"came_home", "comfort_start"})
 # The causes of P5 left out of a warm-up's ``flags``: the home mode changed while it ran, and a
@@ -128,6 +132,8 @@ def redacted(data: Mapping[str, Any]) -> dict[str, Any]:
         result["home"] = _only(result["home"], HOME_REDACT)
     if isinstance(result.get("holiday"), Mapping):
         result["holiday"] = _redact(result["holiday"], HOLIDAY_REDACT)
+    if isinstance(result.get("airing_reminder"), Mapping):
+        result["airing_reminder"] = _only(result["airing_reminder"], AIRING_REDACT)
     if "preheat" in result:
         result["preheat"] = _preheat(result["preheat"])
     rooms = result.get("rooms")

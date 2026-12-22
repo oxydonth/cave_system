@@ -20,6 +20,9 @@ The hooks and where the controller calls them:
   the rooms' decisions. ``step_failed(now)`` runs when one of them raised, ``step_ok(now)`` when
   neither did, for a feature whose moments must not fire again at once after a failure.
 * ``stopping(now)``: the controller stops, or Home Assistant does.
+* ``sensors()`` and ``awaits_report()``: the sensors the feature reads in each evaluation (a change
+  of one is a reason to evaluate, and each is judged by its device's reports as a room sensor is,
+  concept section 5.4), and whether it waits for one to report again (added by work package 71).
 
 A stored part that cannot be read is not the feature's business: ``restore`` is called through
 ``HeatingRuntime._restored``, which applies the rule of concept section 11 (``stored.py``).
@@ -91,6 +94,17 @@ class Feature[T]:
     def store(self) -> Any:
         """The feature's part of the state file; None writes nothing under its key."""
         return None
+
+    def sensors(self) -> Iterable[str]:
+        """The entities the feature reads in each evaluation. The controller evaluates when one
+        changes and judges it by its device's reports (section 5.4); read it with
+        ``HeatingRuntime.fresh_reading``. Asked at every subscription, so after every reload."""
+        return ()
+
+    def awaits_report(self) -> bool:
+        """Whether the feature waits for a sensor of ``sensors`` that is stale to report again,
+        so that its report, though its value repeats, is a reason to evaluate."""
+        return False
 
     def started(self, now: datetime) -> None:
         """Home Assistant has finished starting."""

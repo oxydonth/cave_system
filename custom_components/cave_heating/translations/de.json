@@ -418,6 +418,17 @@
           }
         }
       },
+      "airing_reminder": {
+        "name": "Lüftungs-Erinnerung",
+        "state_attributes": {
+          "rooms": {
+            "name": "Räume"
+          },
+          "last": {
+            "name": "Letzte Beurteilung"
+          }
+        }
+      },
       "holiday": {
         "name": "Urlaub"
       },

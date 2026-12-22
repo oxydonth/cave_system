@@ -267,3 +267,90 @@ async def test_a_feature_that_cannot_be_created_leaves_the_others_and_keeps_its_
     }
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert hass_storage[STORAGE_KEY]["data"]["mould"] == held
+
+
+# --- the sensors a feature reads (work package 71) -------------------------------------------
+
+READ: Final = "sensor.probe_input"
+
+
+class Reader(Probe):
+    """A probe that reads a sensor of its own, and says whether it waits for a report."""
+
+    def __init__(self, host: Any, broken: set[str]) -> None:
+        super().__init__(host, broken)
+        self.waiting = False
+
+    def sensors(self) -> Iterable[str]:
+        self.calls.append("sensors")
+        if "sensors" in self.broken:
+            raise RuntimeError("a feature nothing foresaw")
+        return (READ,)
+
+    def awaits_report(self) -> bool:
+        self.calls.append("awaits_report")
+        if "awaits_report" in self.broken:
+            raise RuntimeError("a feature nothing foresaw")
+        return self.waiting
+
+
+@pytest.fixture
+def reader(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    made: dict[str, Any] = {"broken": set(), "probe": None}
+    original = runtime.HeatingRuntime.__init__
+
+    def init(self: runtime.HeatingRuntime, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        made["probe"] = Reader(self, made["broken"])
+        self._features.append(made["probe"])
+
+    monkeypatch.setattr(runtime.HeatingRuntime, "__init__", init)
+    return made
+
+
+async def test_the_sensors_of_a_feature_are_listened_to_and_judged_by_their_reports(
+    hass: HomeAssistant, home: FakeHome, reader: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    home.set(READ, "5")
+    await home.start(every_feature())
+    controller = home.runtime()
+    assert READ in controller._roles, "a change is a reason to evaluate"
+    assert READ in controller._sensor_entities, "judged by its device's reports"
+    calls = reader["probe"].calls
+    before = calls.count("before_rooms")
+    home.set(READ, "6")
+    await home.settle()
+    assert calls.count("before_rooms") > before
+
+
+@pytest.mark.parametrize("broken", ["sensors", "awaits_report"])
+async def test_a_feature_raising_in_its_sensors_stops_nothing_and_is_reported(
+    hass: HomeAssistant, home: FakeHome, reader: dict[str, Any], broken: str
+) -> None:
+    reader["broken"].add(broken)
+    await thermostats(home)
+    home.set(READ, "5")
+    entry = await home.start(every_feature())
+    controller = home.runtime()
+    assert entry.state is ConfigEntryState.LOADED
+    assert controller._feature_awaits_report() is False
+    assert controller.diagnostics()["failing"] == {
+        "the probe: its sensors" if broken == "sensors" else "the probe: its wait for a report": (
+            "RuntimeError"
+        )
+    }
+    assert home.state("climate.cave_bedroom").state == "heat"
+    assert (READ in controller._roles) is (broken != "sensors")
+
+
+async def test_a_feature_that_waits_for_a_report_has_the_report_evaluated(
+    hass: HomeAssistant, home: FakeHome, reader: dict[str, Any]
+) -> None:
+    await thermostats(home)
+    await home.start(every_feature())
+    feature: Reader = reader["probe"]
+    controller = home.runtime()
+    assert controller._feature_awaits_report() is False
+    feature.waiting = True
+    assert controller._feature_awaits_report() is True

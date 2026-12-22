@@ -18,6 +18,7 @@ from typing import Any, Final
 
 import yaml
 
+from .airing import DEFAULT_CATCH_UP, DEFAULT_TIME, AiringConfig
 from .const import MAX_TEMPERATURE, MIN_TEMPERATURE, TEMPERATURE_STEP
 from .holiday import WAIT_MOST, HolidayConfig
 from .insights import InsightsConfig
@@ -187,6 +188,8 @@ class HeatingConfig:
     timing: Timing = field(default_factory=Timing)
     # Concept section 5.7: a weather entity or a temperature sensor, and the summer mode.
     outdoor_temperature: str | None = None
+    # Concept sections 5.1 and 5.14: the outdoor humidity, for the airing reminder.
+    outdoor_humidity: str | None = None
     summer: SummerConfig | None = None
     # Concept section 5.8: the heating insights.
     insights: InsightsConfig | None = None
@@ -200,6 +203,8 @@ class HeatingConfig:
     mould: MouldConfig | None = None
     # Concept section 5.1: rooms without a thermostat, watched and never heated.
     watched_rooms: tuple[WatchedRoomConfig, ...] = ()
+    # Concept section 5.14: the airing reminder.
+    airing_reminder: AiringConfig | None = None
 
 
 def _sentence(text: str) -> str:
@@ -576,6 +581,7 @@ _TOP_KEYS: Final = {
     "rooms",
     "timing",
     "outdoor_temperature",
+    "outdoor_humidity",
     "summer",
     "insights",
     "preheat",
@@ -583,6 +589,7 @@ _TOP_KEYS: Final = {
     "holiday",
     "mould",
     "watched_rooms",
+    "airing_reminder",
 }
 _SETTING_DOMAINS: Final = ("select", "switch", "number")
 _WINDOW_DOMAINS: Final = ("binary_sensor", "input_boolean")
@@ -1308,6 +1315,121 @@ def _mould(err: _Collector, value: object) -> MouldConfig | None:
     return MouldConfig(**values)
 
 
+# Concept section 5.14: what the airing reminder's keys may be.
+_AIRING_KEYS: Final = {f.name for f in fields(AiringConfig)}
+_AIRING_GAP: Final = (0.5, 15.0)
+_AIRING_SURFACE: Final = (50.0, 95.0)
+_AIRING_ROOMS: Final = (1, 10)
+
+
+def _clock_time(err: _Collector, path: str, raw: object) -> time | None:
+    match = _TIME_OF_DAY.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    if match is None:
+        err.add(
+            path,
+            f'must be a time of day such as "08:00" (hours:minutes, from 00:00 to 23:59), but is '
+            f"{_describe(raw)}",
+        )
+        return None
+    return time(int(match.group(1)), int(match.group(2)))
+
+
+def _number_in(
+    err: _Collector, path: str, raw: object, bounds: tuple[float, float], unit: str
+) -> float | None:
+    low, high = bounds
+    if not _finite(raw):
+        err.add(path, f"must be a number from {low:g} to {high:g}{unit}, but is {_describe(raw)}")
+        return None
+    value = float(raw)  # type: ignore[arg-type]  # _finite: an int or a float
+    if not low <= value <= high:
+        err.add(path, f"must be a number from {low:g} to {high:g}{unit}, but is {_describe(raw)}")
+        return None
+    return value
+
+
+def _airing(err: _Collector, value: object) -> AiringConfig | None:
+    """The ``airing_reminder:`` block (concept section 5.14); an empty mapping means every
+    default. That it needs ``outdoor_humidity`` and ``mould`` is checked by ``parse``."""
+    data = _mapping(err, "airing_reminder", value)
+    if data is None:
+        return None
+    _unknown_keys(err, "airing_reminder.", data, _AIRING_KEYS)
+    values: dict[str, Any] = {}
+    clocks: dict[str, time] = {}
+    for name in ("time", "catch_up_until"):
+        if name in data and (clock := _clock_time(err, f"airing_reminder.{name}", data[name])):
+            clocks[name] = clock
+    values.update(clocks)
+    if {"time", "catch_up_until"} <= clocks.keys() and clocks["catch_up_until"] < clocks["time"]:
+        err.add(
+            "airing_reminder.catch_up_until",
+            f"must not be before time ({clocks['time']:%H:%M}), but is "
+            f'"{clocks["catch_up_until"]:%H:%M}"',
+        )
+    elif "catch_up_until" in clocks and "time" not in data:
+        default = DEFAULT_TIME
+        if clocks["catch_up_until"] < default:
+            err.add(
+                "airing_reminder.catch_up_until",
+                f'must not be before time ({default:%H:%M}, its default), but is "'
+                f'{clocks["catch_up_until"]:%H:%M}"',
+            )
+    elif "time" in clocks and "catch_up_until" not in data:
+        default = DEFAULT_CATCH_UP
+        if default < clocks["time"]:
+            err.add(
+                "airing_reminder.time",
+                f"must not be after catch_up_until ({default:%H:%M}, its default), but is "
+                f'"{clocks["time"]:%H:%M}"',
+            )
+    for name, bounds, unit in (
+        ("dew_point_gap", _AIRING_GAP, " K"),
+        ("surface_from", _AIRING_SURFACE, " %"),
+    ):
+        if (
+            name in data
+            and (number := _number_in(err, f"airing_reminder.{name}", data[name], bounds, unit))
+            is not None
+        ):
+            values[name] = number
+    if "max_rooms" in data:
+        raw = data["max_rooms"]
+        low, high = _AIRING_ROOMS
+        if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
+            err.add(
+                "airing_reminder.max_rooms",
+                f"must be a whole number from {low} to {high}, but is {_describe(raw)}",
+            )
+        else:
+            values["max_rooms"] = raw
+    if "recipients" in data:
+        values["recipients"] = _recipients(err, data["recipients"])
+    return AiringConfig(**values)
+
+
+def _recipients(err: _Collector, raw: object) -> tuple[str, ...]:
+    """A list of Home Assistant notify actions such as ``notify.mobile_app_<phone>``."""
+    if not isinstance(raw, list):
+        err.add(
+            "airing_reminder.recipients",
+            f"must be a list of notify actions such as notify.mobile_app_pixel_8, but is "
+            f"{_describe(raw)}",
+        )
+        return ()
+    result: list[str] = []
+    for index, item in enumerate(raw):
+        path = f"airing_reminder.recipients[{index}]"
+        action = _entity(err, path, item, ("notify",))
+        if action is None:
+            continue
+        if action in result:
+            err.add(path, f'"{action}" is listed twice')
+        else:
+            result.append(action)
+    return tuple(result)
+
+
 # Concept section 5.13: what sensor_correction_max may be, in K.
 _CORRECTION_MAX_RANGE: Final = (0.5, 5.0)
 
@@ -1653,6 +1775,30 @@ def parse(data: object) -> HeatingConfig:
     mould: MouldConfig | None = None
     if data.get("mould") is not None:
         mould = _mould(err, data["mould"])
+    outdoor_humidity: str | None = None
+    if data.get("outdoor_humidity") is not None:
+        outdoor_humidity = _entity(err, "outdoor_humidity", data["outdoor_humidity"], ("sensor",))
+        if data.get("outdoor_temperature") is None:
+            err.add(
+                "outdoor_humidity",
+                "needs outdoor_temperature: a dew point needs both, so name a weather entity or "
+                "a temperature sensor there",
+            )
+    airing: AiringConfig | None = None
+    if data.get("airing_reminder") is not None:
+        airing = _airing(err, data["airing_reminder"])
+        if data.get("outdoor_humidity") is None:
+            err.add(
+                "airing_reminder",
+                "needs outdoor_humidity: the reminder compares the outdoor air's dew point with "
+                "the rooms', so name the outdoor humidity sensor there",
+            )
+        if data.get("mould") is None:
+            err.add(
+                "airing_reminder",
+                "needs the mould guard, which supplies the rooms and the humidity of their "
+                'walls: add "mould: {}"',
+            )
 
     holiday: HolidayConfig | None = None
     if data.get("holiday") is not None:
@@ -1719,6 +1865,7 @@ def parse(data: object) -> HeatingConfig:
         rooms=tuple(room for _, room in rooms),
         timing=timing,
         outdoor_temperature=outdoor,
+        outdoor_humidity=outdoor_humidity,
         summer=summer,
         insights=insights,
         preheat=preheat,
@@ -1726,5 +1873,6 @@ def parse(data: object) -> HeatingConfig:
         holiday=holiday,
         mould=mould,
         watched_rooms=watched,
+        airing_reminder=airing,
         **{key: value for key, value in top.items() if value is not None},
     )
