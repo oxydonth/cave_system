@@ -84,6 +84,12 @@ TEXTS: Final = {
         "{name}: Die Klimaanlage ({unit}) ist seit {since} nicht erreichbar. Solange wird "
         "nichts an sie gesendet.",
     ),
+    "reachable": both(
+        "{name}: the air conditioner ({unit}) can be reached again. Cooling follows the rules "
+        "again in a moment.",
+        "{name}: Die Klimaanlage ({unit}) ist wieder erreichbar. Die Kühlung folgt gleich "
+        "wieder den Regeln.",
+    ),
     "stopped": both(
         "{name}: the air conditioner stopped while the system was cooling, by itself or by a "
         "person. If nobody switched it off, its water tank may be full (P1 or EH44 on its "

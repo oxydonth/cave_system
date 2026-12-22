@@ -731,8 +731,7 @@ class RoomLogic:
                 actions.append(
                     Notify(
                         "unreachable",
-                        f"{self.config.name}: the air conditioner ({self.config.unit}) can be "
-                        "reached again. Cooling follows the rules again in a moment.",
+                        say("reachable", name=self.config.name, unit=self.config.unit),
                     )
                 )
             self.unreachable_since = None

@@ -48,6 +48,11 @@
 # problem that was reported stays while its entity is on, however young the entity's state looks
 # after the restart. So a condition that still holds is shown again and not announced again.
 
+# Language. The helper input_select.cave_message_language (English or Deutsch) decides the
+# language of every title, text and button made from then on. Each sensor keeps in its attribute
+# `sent` the title and text an entry was first reported with, so that what is shown again after a
+# restart is what was sent, whatever the helper says by then.
+#
 # ---- Settings ------------------------------------------------------------------------------
 # The values below are the defaults. The owner changes them in the UI under Settings, Devices
 # and services, Helpers, in the helpers "Notify: ..." (input_text.cave_notify_*), which have no
@@ -105,6 +110,44 @@ template:
       # "Laundry" (concept section 17.3, L8). They are told apart by the integration that provides
       # them, not by their name, which a heating room called cooling_... or laundry_... shares.
       problem_minutes_default: 10
+      # ---- The titles and texts, in both languages ----
+      # One table for every title and text of this package (concept section 6), like the
+      # integrations' texts.py: %(name)s marks a value, and %% a percent sign. The automations
+      # below take it from here. The language is the helper
+      # input_select.cave_message_language, read at every check; anything but Deutsch is
+      # English.
+      texts: &texts
+        battery_title: {en: "Low battery", de: "Batterie schwach"}
+        unavailable_title: {en: "Device unavailable", de: "Gerät nicht erreichbar"}
+        windows_title: {en: "Window left open", de: "Fenster noch offen"}
+        humidity_title: {en: "High humidity", de: "Hohe Luftfeuchte"}
+        problems_title: {en: "Heating problem", de: "Heizungsproblem"}
+        open_dashboard: {en: "Open dashboard", de: "Dashboard öffnen"}
+        battery_level:
+          en: "%(name)s is at %(number)s %(unit)s"
+          de: "%(name)s: nur noch %(number)s %(unit)s"
+        battery_low:
+          en: "%(name)s reports a low battery"
+          de: "%(name)s meldet eine schwache Batterie"
+        unavailable:
+          en: "%(name)s has been unavailable for more than %(minutes)s minutes"
+          de: "%(name)s ist seit mehr als %(minutes)s Min. nicht erreichbar"
+        window:
+          en: >-
+            %(name)s: the heating has been paused for more than %(minutes)s minutes because a
+            window is open
+          de: >-
+            %(name)s: Die Heizung pausiert seit mehr als %(minutes)s Min., weil ein Fenster
+            offen ist
+        humidity:
+          en: "%(name)s: humidity is %(number)s %%, time to air the room"
+          de: "%(name)s: %(number)s %% Luftfeuchte, bitte lüften"
+        problem: {en: "%(name)s: %(what)s", de: "%(name)s: %(what)s"}
+        no_detail: {en: "something needs attention", de: "etwas braucht Aufmerksamkeit"}
+        summary: {en: "%(count)s new: %(sentences)s", de: "%(count)s neu: %(sentences)s"}
+      language: &language >-
+        {{ 'de' if is_state('input_select.cave_message_language', 'Deutsch') else 'en' }}
+
       # More than this many new entries of one kind in one minute are sent to the phone as one
       # summary; the persistent notifications stay one per entry. A coordinator that goes
       # offline makes a handful of pushes, not one per device.
@@ -195,8 +238,10 @@ template:
         {% if s.state is is_number %}
         {% if s.state | float <= battery_below
            or (s.entity_id in before and s.state | float < battery_clear) %}
-        {% set ns.found = dict(ns.found, **{s.entity_id:
-             s.name ~ ' is at ' ~ s.state ~ ' ' ~ (s.attributes.unit_of_measurement or '%')}) %}
+        {% set ns.found = dict(ns.found, **{s.entity_id: texts.battery_level[language] | format(
+             name=s.name,
+             number=s.state | replace('.', ',') if language == 'de' else s.state,
+             unit=s.attributes.unit_of_measurement or '%')}) %}
         {% endif %}
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
@@ -210,7 +255,8 @@ template:
         {% if device in watched_devices
            or (s.entity_id not in phones and device not in ignored_devices) %}
         {% if s.state == 'on' %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: s.name ~ ' reports a low battery'}) %}
+        {% set ns.found = dict(ns.found,
+             **{s.entity_id: texts.battery_low[language] | format(name=s.name)}) %}
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
         {% endif %}
@@ -246,8 +292,8 @@ template:
            and (device in before
                 or (now() - (own | map(attribute='last_changed') | max)).total_seconds()
                    >= unavailable_minutes * 60) %}
-        {% set ns.found = dict(ns.found, **{device: name ~ ' has been unavailable for more than '
-             ~ unavailable_minutes ~ ' minutes'}) %}
+        {% set ns.found = dict(ns.found, **{device: texts.unavailable[language]
+             | format(name=name, minutes=unavailable_minutes)}) %}
         {% endif %}
         {% endif %}
         {% endfor %}
@@ -273,9 +319,8 @@ template:
         {% if s.state == 'on'
            and (s.entity_id in before
                 or (now() - s.last_changed).total_seconds() >= window_open_minutes * 60) %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: (area_name(s.entity_id) or s.name)
-             ~ ': the heating has been paused for more than ' ~ window_open_minutes
-             ~ ' minutes because a window is open'}) %}
+        {% set ns.found = dict(ns.found, **{s.entity_id: texts.window[language]
+             | format(name=area_name(s.entity_id) or s.name, minutes=window_open_minutes)}) %}
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
         {% endif %}
@@ -367,8 +412,10 @@ template:
         {% if room.reading is number %}
         {% if room.reading > humidity_above
            or (key in before and room.reading >= humidity_clear) %}
-        {% set ns.found = dict(ns.found, **{key: room.name
-             ~ ': humidity is ' ~ ('%g' | format(room.reading)) ~ ' %, time to air the room'}) %}
+        {% set value = '%g' | format(room.reading) %}
+        {% set ns.found = dict(ns.found, **{key: texts.humidity[language] | format(
+             name=room.name,
+             number=value | replace('.', ',') if language == 'de' else value)}) %}
         {% endif %}
         {% elif key in before and key in humidity_missing %}
         {% set ns.found = dict(ns.found, **{key: before[key]}) %}
@@ -390,11 +437,61 @@ template:
            and (s.entity_id in before
                 or (now() - s.last_changed).total_seconds() >= problem_minutes * 60) %}
         {% set messages = s.attributes.messages or [] %}
-        {% set ns.found = dict(ns.found, **{s.entity_id: (area_name(s.entity_id) or s.name)
-             ~ ': ' ~ (messages | join('; ') if messages else 'something needs attention')}) %}
+        {% set ns.found = dict(ns.found, **{s.entity_id: texts.problem[language] | format(
+             name=area_name(s.entity_id) or s.name,
+             what=messages | join('; ') if messages else texts.no_detail[language])}) %}
         {% elif s.entity_id in before and s.state in ['unknown', 'unavailable'] %}
         {% set ns.found = dict(ns.found, **{s.entity_id: before[s.entity_id]}) %}
         {% endif %}
+        {% endfor %}
+        {{ ns.found }}
+      # What each entry was first shown with, [title, text], kept in the sensor's attribute
+      # `sent`, which is restored across a restart like `entries`: a change of the language
+      # rewrites the entries, and a notification shown again after a restart keeps the words it
+      # was sent with.
+      battery_sent: >-
+        {% set known = state_attr('sensor.cave_attention_battery', 'sent') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% for key, message in battery_entries.items() %}
+        {% set sent = known.get(key) or [texts.battery_title[language], message] %}
+        {% set ns.found = dict(ns.found, **{key: sent}) %}
+        {% endfor %}
+        {{ ns.found }}
+      unavailable_sent: >-
+        {% set known = state_attr('sensor.cave_attention_unavailable', 'sent') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% for key, message in unavailable_entries.items() %}
+        {% set sent = known.get(key) or [texts.unavailable_title[language], message] %}
+        {% set ns.found = dict(ns.found, **{key: sent}) %}
+        {% endfor %}
+        {{ ns.found }}
+      window_sent: >-
+        {% set known = state_attr('sensor.cave_attention_windows', 'sent') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% for key, message in window_entries.items() %}
+        {% set sent = known.get(key) or [texts.windows_title[language], message] %}
+        {% set ns.found = dict(ns.found, **{key: sent}) %}
+        {% endfor %}
+        {{ ns.found }}
+      humidity_sent: >-
+        {% set known = state_attr('sensor.cave_attention_humidity', 'sent') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% for key, message in humidity_entries.items() %}
+        {% set sent = known.get(key) or [texts.humidity_title[language], message] %}
+        {% set ns.found = dict(ns.found, **{key: sent}) %}
+        {% endfor %}
+        {{ ns.found }}
+      problem_sent: >-
+        {% set known = state_attr('sensor.cave_attention_problems', 'sent') %}
+        {% set known = known if known is mapping else {} %}
+        {% set ns = namespace(found={}) %}
+        {% for key, message in problem_entries.items() %}
+        {% set sent = known.get(key) or [texts.problems_title[language], message] %}
+        {% set ns.found = dict(ns.found, **{key: sent}) %}
         {% endfor %}
         {{ ns.found }}
     sensor:
@@ -404,6 +501,7 @@ template:
         state: "{{ battery_entries | count }}"
         attributes:
           entries: "{{ battery_entries }}"
+          sent: "{{ battery_sent }}"
           group_limit: "{{ group_limit }}"
 
       - name: Cave attention unavailable
@@ -412,6 +510,7 @@ template:
         state: "{{ unavailable_entries | count }}"
         attributes:
           entries: "{{ unavailable_entries }}"
+          sent: "{{ unavailable_sent }}"
           group_limit: "{{ group_limit }}"
 
       - name: Cave attention windows
@@ -420,6 +519,7 @@ template:
         state: "{{ window_entries | count }}"
         attributes:
           entries: "{{ window_entries }}"
+          sent: "{{ window_sent }}"
           group_limit: "{{ group_limit }}"
 
       - name: Cave attention humidity
@@ -428,6 +528,7 @@ template:
         state: "{{ humidity_entries | count }}"
         attributes:
           entries: "{{ humidity_entries }}"
+          sent: "{{ humidity_sent }}"
           group_limit: "{{ group_limit }}"
           missing_since: "{{ humidity_missing }}"
 
@@ -437,6 +538,7 @@ template:
         state: "{{ problem_entries | count }}"
         attributes:
           entries: "{{ problem_entries }}"
+          sent: "{{ problem_sent }}"
           group_limit: "{{ group_limit }}"
 
 # ---- The helpers the owner sets ------------------------------------------------------------
@@ -445,6 +547,17 @@ template:
 # is `unknown`, and Home Assistant saves that word for restoring; it restores only a value that
 # fits `max`, so with 6 the 7-letter word is not taken as the value, which its number pattern would
 # refuse, keeping the helper from loading after every restart.
+input_select:
+  # The language of every message the system sends or shows (concept section 4.5): the
+  # integrations and this package read it when a message is made, so a change needs no restart.
+  # English the first time, the first option; without `initial`, the choice outlasts restarts.
+  cave_message_language:
+    name: "Notify: message language"
+    icon: mdi:translate
+    options:
+      - English
+      - Deutsch
+
 input_text:
   cave_notify_service:
     name: Notify service
@@ -730,12 +843,8 @@ automation:
       - trigger: homeassistant
         event: start
     variables:
-      titles: &titles
-        battery: Low battery
-        unavailable: Device unavailable
-        windows: Window left open
-        humidity: High humidity
-        problems: Heating problem
+      texts: *texts
+      language: *language
     actions:
       - repeat:
           for_each: [battery, unavailable, windows, humidity, problems]
@@ -743,13 +852,18 @@ automation:
             - variables:
                 kind: "{{ repeat.item }}"
                 restored: "{{ state_attr('sensor.cave_attention_' ~ kind, 'entries') }}"
+                sent: "{{ state_attr('sensor.cave_attention_' ~ kind, 'sent') }}"
             - repeat:
                 for_each: "{{ restored.keys() | list if restored is mapping else [] }}"
                 sequence:
+                  # As it was sent; an entry of an earlier release has no `sent`.
+                  - variables:
+                      first: >-
+                        {{ sent.get(repeat.item) if sent is mapping else none }}
                   - action: script.cave_notify
                     data:
-                      title: "{{ titles[kind] }}"
-                      message: "{{ restored[repeat.item] }}"
+                      title: "{{ first[0] if first else texts[kind ~ '_title'][language] }}"
+                      message: "{{ first[1] if first else restored[repeat.item] }}"
                       notification_id: "cave_{{ kind }}_{{ repeat.item }}"
                       copy: false
 
@@ -805,7 +919,8 @@ automation:
         minutes: "/1"
         id: tick
     variables:
-      titles: *titles
+      texts: *texts
+      language: *language
       # The buttons of each kind on the phone app (see the top of the file): the three about a
       # device or a room that needs looking at open the maintenance view of the heating
       # dashboard (concept section 4.5: URL path cave-heating), which lists batteries,
@@ -813,7 +928,7 @@ automation:
       buttons:
         battery: &maintenance
           - action: URI
-            title: Open dashboard
+            title: "{{ texts.open_dashboard[language] }}"
             uri: /cave-heating/maintenance
         unavailable: *maintenance
         problems: *maintenance
@@ -850,7 +965,8 @@ automation:
               summary: >-
                 {% set ns = namespace(sentences=[]) %}
                 {% for key in appeared %}{% set ns.sentences = ns.sentences + [after[key]] %}{% endfor %}
-                {{ appeared | count }} new: {{ ns.sentences | join('; ') | truncate(500) }}
+                {{ texts.summary[language] | format(
+                     count=appeared | count, sentences=ns.sentences | join('; ') | truncate(500)) }}
           # One persistent notification per entry; the phone gets them one by one, or, when
           # there are more than the limit, only the summary below.
           - repeat:
@@ -858,7 +974,7 @@ automation:
               sequence:
                 - action: script.cave_notify
                   data:
-                    title: "{{ titles[trigger.id] }}"
+                    title: "{{ texts[trigger.id ~ '_title'][language] }}"
                     message: "{{ after[repeat.item] }}"
                     notification_id: "cave_{{ trigger.id }}_{{ repeat.item }}"
                     copy: "{{ not (grouped or startup) }}"
@@ -867,7 +983,7 @@ automation:
             then:
               - event: cave_notify_copy
                 event_data:
-                  title: "{{ titles[trigger.id] }}"
+                  title: "{{ texts[trigger.id ~ '_title'][language] }}"
                   message: "{{ summary }}"
                   actions: "{{ buttons.get(trigger.id, []) }}"
           - if: "{{ not startup }}"
