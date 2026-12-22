@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 
 import custom_components.cave_heating  # noqa: F401  (import-time side effect, see above)
 from cave_sim.testing.fixtures import simulated_home  # noqa: F401  (fixture)
+from tests.devices.midea_link import ConnectionAttempts
 from tests.devices.rig import Rig
 
 
@@ -26,6 +27,12 @@ def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
     """Let every test that uses Home Assistant load the integrations in this repository."""
     if "hass" in request.fixturenames:
         request.getfixturevalue("enable_custom_integrations")
+
+
+@pytest.fixture
+def midea_attempts(monkeypatch: pytest.MonkeyPatch) -> ConnectionAttempts:
+    """midea-local's connection attempts, for the rigs with a PortaSplit to wait for."""
+    return ConnectionAttempts(monkeypatch)
 
 
 @pytest.fixture
