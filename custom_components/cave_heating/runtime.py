@@ -371,7 +371,7 @@ class RoomRuntime:
     # ``sensor_correction: true``, and what it added to the target sent at the last evaluation.
     correction: Correction | None = None
     correction_applied: float = 0.0
-    correction_failed: bool = False  # the last update failed, and was logged
+    correction_failed: bool = False  # the last update failed
 
     @property
     def thermostats(self) -> Mapping[str, ThermostatConfig]:
@@ -461,7 +461,7 @@ class HeatingRuntime:
         self._preheat_adders: list[Callable[[set[str]], None]] = []
         self.preheat_sensors: set[str] = set()  # the rooms whose pre-heat sensor was added
         # Work package 57: the features that implement the interface of ``features.py``. A
-        # feature is added by its class and one line here; each hook is called through ``_hook``.
+        # feature is added by its class and one line here; each hook is called through ``hook``.
         self._presence = PresenceFeature(self, home)
         self._summer = SummerFeature(self, stored.get("summer"), home)
         self._outdoor = OutdoorFeature(self, stored.get("summer_day"))

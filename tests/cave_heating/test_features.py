@@ -25,8 +25,11 @@ from custom_components.cave_heating import runtime
 from custom_components.cave_heating.builtin_features import MouldFeature
 from custom_components.cave_heating.const import STORAGE_KEY
 from custom_components.cave_heating.features import Feature
+from custom_components.cave_heating.home_features import PresenceFeature, SummerFeature
+from custom_components.cave_heating.preheat import Preheat
 from custom_components.cave_heating.room_features import CorrectionFeature
 from custom_components.cave_heating.schema import HeatingConfig
+from custom_components.cave_heating.summer import DayMeans
 from tests.cave_heating.fakes import FakeHome
 from tests.cave_heating.test_stored_state_ha import BED, LIVING, every_feature, thermostats
 
@@ -614,3 +617,111 @@ async def test_a_sensor_correction_that_cannot_be_made_keeps_what_the_file_held(
     }
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert hass_storage[STORAGE_KEY]["data"]["rooms"]["living_room"]["sensor_correction"] == held
+
+
+# --- the moved features' own errors, and what a failing hook keeps of the state file ---------
+
+
+def raising(*_args: Any, **_kwargs: Any) -> Any:
+    raise RuntimeError("a part nothing foresaw")
+
+
+ROOMS: Final = ("living_room", "bedroom")
+
+
+def scheduled() -> dict[str, Any]:
+    """``every_feature`` with a schedule for both rooms, so that the pre-heat takes part."""
+    found = every_feature()
+    for each in found["rooms"]:
+        each["schedule"] = "schedule.living"
+    return found
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "named"),
+    [
+        (Preheat, "plan", [f"the pre-heat: the early heating of room {r}" for r in ROOMS]),
+        (
+            Preheat,
+            "observe",
+            [f"the pre-heat: what it takes from the decision of room {r}" for r in ROOMS],
+        ),
+        (Preheat, "take_notifications", ["the pre-heat: its evaluation after the rooms"]),
+        (Preheat, "stop", ["the pre-heat: its stop"]),
+        (Preheat, "to_dict", ["the pre-heat: its checkpoint"]),
+        (DayMeans, "observe", ["the outdoor temperature: its readings"]),
+    ],
+)
+async def test_an_error_inside_a_moved_feature_reaches_the_guard(
+    hass: HomeAssistant,
+    home: FakeHome,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: type,
+    method: str,
+    named: list[str],
+) -> None:
+    """Logged once each and shown under ``failing``; the rooms are driven all the same."""
+    await thermostats(home)
+    home.set("sensor.outdoor", "5", unit_of_measurement="°C")
+    home.set("schedule.living", "on")
+    monkeypatch.setattr(owner, method, raising)
+    with caplog.at_level(logging.ERROR):
+        entry = await home.start(scheduled())
+        controller = home.runtime()
+        await boost(hass)
+        for room_id in ROOMS:
+            assert controller.rooms[room_id].error is None
+        assert home.state("climate.cave_bedroom").attributes["reason"] == "boost"
+        if method == "observe" and owner is DayMeans:
+            assert controller.outdoor is None, "it counts as missing"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    # ``to_dict`` is also what the diagnostics ask the pre-heat itself for.
+    failing = controller._failing
+    assert failing == dict.fromkeys(named, "RuntimeError")
+    for name in named:
+        assert len([r for r in caplog.records if f"{name} failed" in r.message]) == 1
+
+
+async def test_hooks_that_fail_keep_the_keys_of_home_and_of_a_room_as_written_last(
+    hass: HomeAssistant,
+    home: FakeHome,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``store_home`` and ``room_store`` raising lose nothing the file held."""
+    found = every_feature()
+    found["presence"] = ["person.a"]
+    home.set("person.a", "not_home")
+    await thermostats(home)
+    entry = await home.start(found)
+    await home.advance(freezer, timedelta(minutes=1))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    before = hass_storage[STORAGE_KEY]["data"]
+    since = before["home"]["nobody_home_since"]
+    presence = before["home"]["presence"]
+    correction = before["rooms"]["living_room"]["sensor_correction"]
+    assert since
+    assert presence
+    assert correction
+    monkeypatch.setattr(PresenceFeature, "store_home", raising)
+    monkeypatch.setattr(SummerFeature, "store_home", raising)
+    monkeypatch.setattr(CorrectionFeature, "room_store", raising)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.cave_bedroom_eco_temperature", "value": 16.5},
+        blocking=True,
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["rooms"]["bedroom"]["eco_temperature"] == 16.5, "the file is written"
+    assert saved["home"]["nobody_home_since"] == since
+    assert saved["home"]["presence"] == presence
+    for key in ("set_by", "held", "held_season"):
+        # A stored ``null`` is left out instead, which reads as the same.
+        assert saved["home"].get(key) == before["home"][key]
+    assert saved["rooms"]["living_room"]["sensor_correction"] == correction

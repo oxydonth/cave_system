@@ -349,9 +349,10 @@ class OutdoorFeature(Feature[None]):
     def read_home(self, now: datetime) -> None:
         try:
             self._step(now)
-        except Exception:  # the outdoor temperature must not stop the rooms
-            _LOGGER.exception("Counting the outdoor temperature failed; it counts as missing")
+        except Exception as err:  # the controller's guard logs it and goes on
             self.value = None
+            err.add_note("Counting the outdoor temperature failed; it counts as missing")
+            raise
 
     def next_moments(self, now: datetime) -> Iterable[datetime | None]:
         host = self.host
