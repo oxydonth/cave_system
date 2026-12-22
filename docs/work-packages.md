@@ -85,6 +85,13 @@ flowchart LR
   wp70 --> wp74["WP74 The indoor camera"]
   wp73 --> wp74
   wp64 --> wp74
+  wp11["WP11 Operations follow-ups and alerts without Home Assistant"] --> wp75["WP75 A backup outside the home"]
+  wp64 --> wp76["WP76 Good night and everything off"]
+  wp70 --> wp76
+  wp73 --> wp76
+  wp29["WP29 Cooling costs"] --> wp77["WP77 What the machines cost"]
+  wp55 --> wp77
+  wp73 --> wp77
 ```
 
 | # | Work package | Depends on | Implementer | Reviewer | Why this level |
@@ -158,6 +165,9 @@ flowchart LR
 | 72 | Expected parcels | 58, 70 | Sonnet 5.5, medium | Opus 5.5, medium | A seventh home file and a small integration that reads messages anybody can send: nothing of a message may reach the dashboard but a carrier, a status, a day and a time, no message may be lost or counted twice, and a wrong day is worse than none. Planned |
 | 73 | Messages in the household's language | 55, 71 | Sonnet 5.5, medium | Opus 5.5, medium | Many small texts in five integrations, a package of templates and the `cave` command: easy each, but no message may get lost, change in English or be sent again because its language changed, and nothing may go on matching on a text. Planned |
 | 74 | The indoor camera | 64, 70, 73 | Sonnet 5.5, medium | Opus 5.5, medium | Few rules generated beside the lamps', but the first device that can see and hear and that works only through a maker's cloud: the detection has to be off while somebody is home and say so when it is not, a homecoming must not raise the alarm, and nothing may rely on it. Planned |
+| 75 | A backup outside the home | 11, 58 | Sonnet 5.6, medium | Opus 5.6, high | Few moving parts, but everything the home knows and every password leaves the house: only encrypted, and a copy that cannot be restored must be noticed before it is needed. Planned |
+| 76 | Good night and everything off | 64, 70, 73 | Sonnet 5.6, medium | Opus 5.6, medium | Two generated automations and two buttons beside the lamps'; the hint about open windows must not claim more than the system knows. Planned |
+| 77 | What the machines cost | 29, 55, 73 | Sonnet 5.6, medium | Opus 5.6, medium | The cooling's counter code used for a second kind of device: a reset, a gap or a price's change must not make money out of nothing, and the laundry must work as before without the costs. Planned |
 
 Work packages 2, 3 and 4 run in parallel, as do 5, 6, 7 and 8 once their dependencies are merged. Work packages 10, 11 and 12 run in parallel. Their paths overlap only in three documents: `docs/concept.md` (10: section 5.4; 11: sections 4.2 and 4.5), `docs/devices.md` (10: the device tests and the SNZB-02P; 11: the `device-check` section) and `docs/hardware-acceptance.md` (10: the point about a sensor in a steady room; 11: a new section for the server). Each edits only its own sections, and whichever merges second rebases. Work packages 16 and 17 run one after the other: 17 adds a workflow of its own next to the pipeline that 16 restructures, and starts once 16 is merged. Work packages 18 and 20 run in parallel, next to a tidy-up of the operations commands (branch `tidy/operations-leftovers`, issues #35 and #27). 20 changes workflows, which the other two do not. The three overlap in documents: 18 and 20 both edit `docs/hardware.md`, `docs/install.md` and `docs/hardware-acceptance.md` (18 for a home without Zigbee, 20 for the server's processor), and the tidy-up and 20 both edit `docs/operations.md`. 18 and 20 may both touch `tests/e2e/`; 20 changes a test there only where the test assumes x86-64. Each edits only its own sentences, and whichever merges second rebases. Work packages 21, 22 and 23 run one after the other: 22 builds on the simulated device of 21, and 23 describes what 22 built. Work packages 24, 25 and 26 run one after the other in the same way. The two series are independent of each other and may run side by side, but they touch the same places: the version check, the first-run tool and `cave demo` (21 and 24), the demo home, `sim/README.md`, `docs/devices.md`, `docs/demo.md` and `docs/hardware-acceptance.md`, and, for 22 and 25, what a second custom integration needs from `apply`, `update`, the pipeline and the `Makefile`. Whichever of 22 and 25 comes first makes that general, and updates the contract sections it touches in the same pull request: concept section 4.2 (a second home description and its applied copy in the state directory), 4.4 (`apply` validating and reloading more than `cave_heating`) and 4.5 ("Home description", "Validator" and "Healthy"). The other uses it and adds its own file to the same sentences. Whichever merges second rebases. Cooling does not need work package 19: a room sensor from it can be named later. It does gain from work package 15, because Home Assistant's Midea integration is changing fast (concept section 14.1); if the test library pins a newer Home Assistant when work package 24 starts, 15 goes first. Work packages 27, 28 and 29 run one after the other. The heating's part, 27 and 28, needs neither cooling nor the garage door and may start before them; 29 waits for 25 and 26 (it adds a point to the cooling's checklist that 26 creates), and for 15, because Home Assistant 2026.11.0 changed how the PortaSplit's power is decoded and the energy counter is to be checked against the version that will run (concept section 15.5). 27 is a third custom integration with a file of its own, so it meets 22 and 25 in the same places: whichever of the three comes first makes `apply`, `update`, "Healthy" and the pipeline general, and the others add their file to the same sentences of concept sections 4.2, 4.4 and 4.5. All three add a view or card to the generated dashboard and a notification; each edits only its own part, and whichever merges second rebases. Work package 14 also plans a view of the heating dashboard: the costs view is a view of its own, and whichever of the two comes second places its view after the other. 28 counts, per room, the hours its radiators were wanted on, which is part of what work package 14 plans; whichever comes second uses the other's sensors instead of adding its own. 30 is optional: it starts after 27 only when the owner has answered question 4 of concept section 15.11, and may run beside 28 and 29; it adds a service to the Compose file and a source to the simulator, which 29 also touches (`sim/`), so whichever merges second rebases. 31 waits for the first monthly information by e-mail and the owner's answer to question 5 of concept section 15.11. Work package 32 needs 18 (its tests run on the FRITZ! home) and, only for the costs' part, 28, which adds the key `outdoor_temperatures.entity` that 32 feeds: whichever of 28 and 32 is merged second names `sensor.cave_outdoor_temperature` there in the demo's cost configuration and adds the test of the counters with it. The plan of 32 (pull request #67) is merged after 28's pull request (#66) and rebased onto it, and then brings the sentence of concept section 15.9 about an outdoor entity in line with question 6, answered. It is the first package since 10 to change the behaviour and contract of `cave_heating` (15 changed its code, not its behaviour; #55 changed only what a room shows when its thermostats report no action), and it meets 13 and 14, which are later work packages that change it too, in `logic.py`, `runtime.py`, `sensor.py`, the schema and concept sections 5.1 and 5.2; whichever comes second rebases and adds its keys and entities beside the others. It adds a variable to `.env.example` and `init`, as 11 did, and changes the first-run tool and the demo home, which 21, 22, 24 and 25 also touch, and a line to the dashboard's header, which the cards and views of 22, 25, 27 and 28 do not touch. The cooling (25) reads `select.cave_home_mode` and is not changed by its new attribute: if 25 is merged first, 32 shows with a test that C1 holds when the summer mode sets `off`; if 32 is merged first, 25 adds that test. Whichever merges second rebases. Work package 34 depends on neither 23 nor 32, which are under way, but it edits what both edit, `docs/operations.md` (23: what an update does to the door; 34: the button, the check and the request), `ops/cave_ops/commands/init.py` (32: a variable; 34: two directories) and, with 32, concept section 4.2; whichever merges second rebases. It changes `ops/cave_ops/commands/update.py` and `status.py`, which 25 also changes (the cooling's validator), and `compose.yaml` and `homeassistant/configuration.yaml`, which 25 and 30 also change, each in lines of its own; whichever merges second rebases. In the server rehearsal it adds a part of its own, between `power-cut` and `down-up`, and three releases to `releases.sh`; the part `down-up` checks every alert of the run so far, in order (work package 33), so 34 adds its part's alerts at the end of that list; whether the part `watch` runs on its pull request is for `tests/server/scope.py` to decide, from the imports, with no list to edit. The rehearsal does not start today for a change under `custom_components/`, so 34 adds its integration's directory to the rehearsal's paths and to the sentence of `CLAUDE.md` that lists them. Work package 35 comes after 34, whose units it installs beside its own in the same step of `scripts/provision-host.sh`; it adds checks to the rehearsal's parts `provision` and `reboot` and no part of its own, and it edits `docs/operations.md` and `docs/install.md` only in sections of its own and in the lines that list what provisioning installs. Work package 14 was built beside 19, which added FRITZ! window contacts. 19 changes neither `cave_heating` nor the keys of `heating.yaml`: a contact of 19 goes under `windows:` and is counted by the insights as every contact is, while 14's `window_detection` takes the thermostat's own detection, which pauses nothing. Both edit `docs/pairing.md`, `docs/dashboard-and-notifications.md`, the FRITZ! home's tests (`tests/fritz_home/`) and the concept, each in sentences and tests of its own; 14 also edits `schema.py` and `runtime.py` of `cave_heating`, beside 32's keys and entities, and 19 changes the fake FRITZ!Box and `sim/README.md`, which 24 and 30 also touch, in its own parts. Whichever merges second rebases. Work package 36 comes after 35 and adds a step of its own to `scripts/provision-host.sh`, after 35's; it was built beside 19, which also writes about the FRITZ! thermostat's offset (19: the automatic offset from a FRITZ!Smart Control 440; 36: the offset set by hand with a Bluetooth sensor) and edits `README.md`, `docs/hardware.md`, `docs/hardware-acceptance.md`, `docs/concept.md` and `tests/docs/test_documentation.py`, each in parts of its own; 19 merged first, and 36 was rebased onto it. Work package 38 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, `sensor.py`, the schema and concept sections 5.1, 5.2 and 5.3, which work package 13 would change too if it is ever built, and the costs' counters and calculator, which the follow-ups of work package 29 may touch; each edits only its own lines, and whichever merges second rebases. Its line on each room's card and its switch in the header of the generated dashboard sit beside the lines of 14 and 32 and change none of them. Work package 39 changes `cave_heating`'s `runtime.py`, the schema, `const.py`, the translations and concept sections 5.1 and 5.2, as 38 does, and adds a switch as 38 adds one: whichever comes first adds the switch platform, and the other adds its switch to it; its switch in the dashboard's header sits beside 38's. It also changes the notification package's window check, which nothing else under way touches. Whichever merges second rebases. Work package 40 changes `tools/render_dashboard.py`, which every package that adds a card or a line to the dashboard also changes; the home's section stays built from small functions (`_weather_cards`, `_reminder_cards`), so that a card added to it later is one more such function. It adds an attribute to `sensor.cave_<room>_reason` in `sensor.py` and concept section 5.2 and touches nothing of the controller, beside the pre-heat's follow-ups in `runtime.py`. Whichever merges second rebases. Work package 41 changes `script.cave_notify` and the automation that sends the copy, which every message goes through, and the window-open reminder of 39 in `window_reminder.py` and `runtime.py`, in functions of its own beside the pre-heat's follow-ups; its link points at the maintenance view that 40 generates, and a test fails if that path changes. The holiday mode and the mould guard planned beside it send messages through the same script and may offer buttons through its new field; whichever merges second rebases. Work package 45 changes the templates `battery_entries` and `unavailable_entries` of `homeassistant/packages/cave_notifications.yaml` and adds the block of variables before them, which work package 41 also edits for its buttons; each keeps to its own part, and whichever merges second rebases. It adds an attribute to `binary_sensor.cave_home_occupied` in `binary_sensor.py` and touches nothing of the controller, and the attributes `phones` and `arrival_entity` to `cover.cave_garage_door` in `cave_garage`'s `cover.py`, which change nothing the door does. Work package 43 changes `cave_heating`'s decision table (`logic.py`), `runtime.py`, the schema, the entity platforms and translations, the notification package's humidity check and the dashboard generator, beside the holiday mode (42), which changes the same files for its own rows: each keeps its row and its code in functions of its own. 43 was rebased onto 42 and orders the two rows in concept section 5.3: the mould protection first (4a), since it raises the holiday's temperature, then the holiday (4b) and its warm-up (4c). 43 also adds the reason `mould` to the costs' counters, beside 42's reasons. Its humidity check in `homeassistant/packages/cave_notifications.yaml` is apart from the parts that 41 and 45 edit. Work package 44 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `docs/operations.md` and concept section 4.6, which the fix that makes `cave update` regenerate the heating dashboard (pull request #116) also touches, in `update.py`, `docs/operations.md` and concept sections 4.4 and 4.5; each edits only its own lines, and whichever merges second rebases. Work package 47 changes `ops/cave_ops/commands/update.py`, `_update_button.py`, `_update_state.py` and `custom_components/cave_update/model.py`, which work package 44 also changes (the release notes and the latest release offered), and concept section 4.6 and `docs/operations.md`; it waits for 44 and rebases onto it. In the server rehearsal it adds two releases to `releases.sh` and changes the parts `update`, `update-broken`, `power-cut` and `update-button` only in their checks of what an update restarts and of the snapshots' names. Work package 50 changes `tools/render_dashboard.py`, its golden files and tests and `docs/dashboard-and-notifications.md`, which work package 49 also changes for the maintenance view; 50 adds a function of its own (`_glance_cards`) to the top of the rooms view and touches nothing of the maintenance view. Since its review it also changes, as 49 does, `custom_components/cave_heating/sensor.py` (one more sensor per room), the translations, the heating README, concept section 5.2, `tests/cave_heating/test_setup.py` (the entity list) and `tests/packages/test_real_integration.py` (the dashboard's entities), and besides `custom_components/cave_heating/schema.py` and concept section 5.1. Whichever merges second rebases. Work packages 52 and 53 run side by side: 52 writes one document, a script in `tests/docs/` and outlines under the later work packages; 53 adds a workflow and changes the pipeline's `lint` job, `.github/dependabot.yml`, `compose.yaml`, the version check, `pyproject.toml`, `uv.lock`, the `Makefile`, the rehearsal's checks, `docs/operations.md`, `SECURITY.md` and `CLAUDE.md`. Both edit this file, each in its own section, and whichever merges second rebases. Work package 54 starts once both are merged.
 
@@ -2828,3 +2838,140 @@ What the messages hold, from the owner's examples (they stay private, see "Rules
 **Decided by the owner on 22 December 2026:** a message on movement while nobody is home, to both phones; the detection off by itself while somebody is home; the live picture on the dashboard on a tap; no lamp switched by a movement.
 
 **Open questions for the owner:** none before the build. A Ring subscription is his choice at any time; it brings the still picture through FFmpeg, which the security scan's new reason therefore covers from the start.
+
+### WP75 — A backup outside the home
+
+**State:** planned on 22 December 2026; not started.
+
+**Goal.** Every night an encrypted copy of the newest backup goes to a storage place outside the home, and once a month the system proves by itself that such a copy can be read back. After a fire, a theft or a power surge the home can be set up again from it.
+
+**Background.** `cave backup` writes an archive every night and copies it to `CAVE_BACKUP_COPY_TO`. In a small home that is a stick or a disk at the same server or in the same flat, so one event takes the server and both copies. The archive holds every password and the presence of 90 days, so it may leave the home only encrypted, with a key the storage provider never has.
+
+**Deliverables**
+
+- **A new `cave` command, `offsite`**, on its own with its own timer after the nightly backup, not a part of `cave backup`: an upload can take long, and it must neither hold the lock of section 4.5 nor make a good local backup look failed. `--check` runs the monthly test at once. It does nothing while it is not configured.
+- **The settings** in `.env`: `CAVE_OFFSITE_TO`, the target in `rclone`'s form (`<remote>:<path>`), empty as `init` writes it, which means nothing leaves the home; `CAVE_OFFSITE_KEEP_DAYS` (default 7) and `CAVE_OFFSITE_KEEP_MONTHS` (default 6). The provider is the owner's choice, the system knows none by name.
+- **The tools** `age` (encryption) and `rclone` (transfer), Debian's own packages, so that the server's own updates keep them current. `scripts/provision-host.sh` installs them only when `CAVE_OFFSITE_TO` is set, as it does with Bluetooth's.
+- **The key**, made once by the command's `--new-key` in `/etc/cave/`, readable by root only. It is shown once for the owner's password manager. It is in no backup, and the command refuses to replace an existing key without a second confirmation.
+- **The documents:** the variables and the command in concept sections 4.2 and 4.5, the internet use in R1, section 10; a guide with one provider as the example, the restore on a new machine step by step, and what to do when the provider's access or the key is lost.
+
+**Rules**
+
+- **O1 Only encrypted.** What leaves the home is one `age` file per archive. The file's name says the date and nothing else. The part that talks to the internet runs as a user of its own that can read the encrypted file and `rclone`'s settings, and neither the archives, `.env` nor the key.
+- **O2 The key is needed by nobody but the owner.** It lies on the server for the monthly test and in the owner's password manager for the day the server is gone. The first upload is refused until the owner has confirmed on the server that it is written down (he enters its last six characters).
+- **O3 Finished archives only.** The newest complete archive of `CAVE_BACKUP_DIR` is taken; one already uploaded is not uploaded again. A night without a new archive uploads nothing and is no failure of this command: `cave watch` tells of a missing backup.
+- **O4 An upload counts only when it is confirmed:** size and checksum as the provider reports them are those of the file sent, or, where the provider has no checksum, the file is read back. A partial file never has the final name.
+- **O5 What is kept:** the newest archive of each of the last `KEEP_DAYS` days and of each of the last `KEEP_MONTHS` months. Something is deleted only after a confirmed upload, only files whose name has the command's own form, and never the newest confirmed one.
+- **O6 The monthly test is a real one.** Once a month the newest file is downloaded, decrypted with the key, unpacked into a private directory and checked: the checksum of the archive, the database with SQLite's integrity check, the home's files with this release's validators, and that everything `cave restore` needs is in it. The directory is removed also after a failure. It touches nothing of the running system.
+- **O7 It says when it does not work:** a notification and an alert once when no upload was confirmed for three nights, at once when a monthly test fails or none has succeeded for 40 days, and once when it works again. `cave status` shows the last confirmed upload, its size, and the last test.
+- **O8 What it cannot do.** Whoever controls the server can delete the copies there, since the server may delete old ones; the guide names a provider's recycle bin or versions as the protection. Nothing is uploaded while the internet is gone, and nothing else waits for it.
+
+**Acceptance**
+
+- In the pipeline, with `rclone`'s local backend as the provider: a backup is encrypted, uploaded, downloaded, decrypted with only the key, and restored by `cave restore` on an empty machine, and the stack is healthy after it.
+- A changed byte, a cut file, a wrong key and an archive without its database each make the monthly test fail with one alert that names the reason and no secret.
+- The upload interrupted at any point leaves no file under the final name, and the next night succeeds.
+- The retention over 400 simulated nights, with nights missing, keeps exactly the files of O5; files with other names in the target are never touched.
+- The uploading process cannot open an archive, `.env` or the key: shown by a test as its user.
+- Neither the key nor the provider's access appears in a log, a message, `cave status`, a process list or a backup.
+- Without `CAVE_OFFSITE_TO`: no package, no unit enabled, nothing leaves the server.
+- The provisioning's dry run, the server rehearsal and the ARM64 run are green.
+
+**The owner's checklist:** the provider's access set up on the server by himself; the key in the password manager; the first upload seen at the provider; the monthly test run once by hand; and once a year the newest file opened on another computer with the key from the password manager.
+
+**Paths:**
+- **Own:** the command's module `offsite` in `ops/cave_ops/commands/` with its helpers and tests, its units, a guide under `docs/`.
+- **Shared:** `scripts/provision-host.sh`, `.env.example`, `init`, `status`, `watch`, `tests/server/`, `docs/concept.md`, `docs/operations.md`, `ops/README.md` and this file.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, high, with a read of what the provider, a thief of the server and a man in the middle each can see and do.
+
+**Open question for the owner:** the provider, needed only for the installation. About 13 files of 100 to 300 MB each have to fit.
+
+### WP76 — Good night and everything off
+
+**State:** planned on 22 December 2026; not started.
+
+**Waits for:** work package 70 (the wall dashboard) and the first step of work package 73 (the language).
+
+**Goal.** Two buttons on the dashboard: "Everything off" switches every lamp off, "Good night" switches the lamps off except those meant to stay on, and shows which windows are open.
+
+**Deliverables**
+
+- **The file:** an optional `good_night` in `cave/lamps.yaml`, `good_night: {}` for every default, with `stays_on`, a list of lamp ids that "Good night" leaves alone (default none; an unknown id is refused by its field). Without `good_night` that button does not exist. "Everything off" exists whenever the file has a lamp.
+- **The buttons:** `input_button.cave_everything_off` and `input_button.cave_good_night`, and one generated automation for each beside the other lamps' automations, by the same generator and reload.
+- **The dashboard:** both on the start view and on the wall dashboard. Under "Good night" one line names the rooms whose window is open, from the same source as the window display of the wall dashboard, and the lamps that did not go off. The line is there without a tap, so nobody has to press to read it.
+
+**Rules**
+
+- **G1 Off, and only lamps.** The buttons call `turn_off` of the lamps' own domain and nothing else: no heating, no cooling, no garage door, no plug that is not a lamp of the file, so never a machine's plug. They never switch anything on.
+- **G2 Only a lamp that is on is switched.** One whose plug is unavailable is not switched and is named; it is not switched off later by surprise, except by rule B3.
+- **G3 It is checked.** Ten seconds after the press the line names each lamp that is still on or cannot be reached, until it is off or the next press.
+- **G4 The windows are told as known.** A room is named when a contact or the window detection says open; a window only guessed from the room sensor is named as "maybe open". Rooms without either are not covered, and the line never says "all windows closed", but "no open window known".
+- **G5 It holds no state.** "Good night" does not change the home mode, the heating's schedule or the dusk rule: a lamp with `dusk` can come on again by B9 if somebody comes home later in the same evening. The guide says so.
+- **G6 No message.** Nothing is sent to a phone, because the other person may be asleep.
+- **G7 The remote stays as it is:** a mapping of `remote` still names one lamp (B4). Whether a button may do "Good night" is a later decision of the owner.
+
+**Acceptance**
+
+- Each button with lamps on, off and unavailable, with `stays_on`, pressed twice quickly, and while the dusk rule's run is under way: exactly the calls of G1 and G2.
+- A test fails on any other service in the two automations and on an entity that is not a lamp of the file.
+- An open, a guessed, an unknown and no window each give the line of G4, in both languages.
+- A home without `lamps.yaml`, and one without `good_night`, have unchanged golden files except for the button "Everything off".
+- Both dashboards in the real browser at phone and tablet size; `make check` and the pipeline are green.
+
+**The owner's checklist:** both buttons pressed with all lamps on; one plug pulled and seen in the line; a window opened and seen in the line.
+
+**Paths:**
+- **Own:** the two automations in the lamps' generator and their tests.
+- **Shared:** `tools/lamps.py`, `tools/render_dashboard.py` with its golden files, the wall card, a package for the helpers, `homeassistant/configuration.yaml`, `sim/demo/`, concept sections 6, 18.3 and 18.4, the lamps' guide, `docs/dashboard-and-notifications.md` and this file.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium.
+
+**Open questions for the owner:** none before the build; which lamp stays on at night, if any, is his file.
+
+### WP77 — What the machines cost
+
+**State:** planned on 22 December 2026; not started.
+
+**Waits for:** the first step of work package 73 (the laundry's messages).
+
+**Goal.** The costs view shows what each measured device used and cost today, this month and this year, and a machine's run says what it cost: "72 min, 0.8 kWh, 0.29 €".
+
+**Background.** The plugs of the laundry and the lamps have an energy counter. `cave_costs` already counts such a counter hour by hour and prices it for the cooling (K8), with dips, resets, gaps and a price's change handled and tested. `cave_laundry` knows the energy of each run but no price.
+
+**Deliverables**
+
+- **The file:** an optional `electricity` in `cave/costs.yaml`:
+  - `devices`, a list: `id`, `name`, `energy` (a `total_increasing` counter in kWh or Wh), `max_power` (W, the bound of K8's plausibility). An `id` is different from every room's and radiator's, and no counter is named twice, the cooling's included;
+  - `prices` or `price_entity`, in the form `cooling` has them. `cooling` keeps its own; without its own it uses these. Both given and different is allowed and the guide says why somebody would.
+- **The entities** per device and for all together, for the periods the cooling has: kWh, with `euros` where a price covers every hour, in the names' pattern `sensor.cave_costs_<id>_electricity_<period>`; and `sensor.cave_costs_electricity_price`, the price of this moment in EUR/kWh.
+- **The laundry:** an optional `price_entity` in `cave/laundry.yaml`. A finished run then has `euros`, and the message and the card name it. The last ten runs of a machine, with start, minutes, kWh and euros, are kept in the integration's storage and shown on the costs view.
+- **The view:** a part "Electricity" on "Costs" with a line per device, dearest first, and the machines' last runs. The basic charge of the contract is left out, and the view says so.
+
+**Rules**
+
+- **K12 One way to count.** Devices use K8's code, not a copy of it: the same bound, held hours, dips, resets and the same storage form. The cooling's figures stay as they are, to the digit.
+- **K13 No price, no euros.** A time without a price, a run whose energy is unknown or a price entity that is unavailable gives kWh only and says why. A missing price never counts as zero.
+- **K14 A run is priced at its end,** at the price of that moment. With a price that changes within the run it is an approximation, and the reference says so; the hourly figures are the exact ones. A run once priced does not change when a price is corrected later.
+- **K15 The laundry does not depend on the costs.** Without `price_entity`, or while it is unavailable, detection, messages and buttons are exactly as before, apart from the euros.
+- **K16 It says what it does not know.** The sum is named "measured devices", never "the flat's electricity".
+- The last runs tell when somebody was at home: they stay on the server, as B8 says for the lamps.
+
+**Acceptance**
+
+- The tests of K8 run over a device as well: dip, reset, an outage of a day, a spike beyond the bound, a price that changes at midnight and one that starts in the middle of a month, the change to summer time.
+- The cooling's golden figures are unchanged, with its own prices and without.
+- A run with a price, without one, with an unknown energy, with a negative price and with a price entity that disappears during the run each give the message of K13 and K14, in both languages.
+- A restart in the middle of a run and a restore keep the last runs; the eleventh replaces the oldest.
+- A home without `electricity` has no new entity and unchanged golden files. A `costs.yaml` and a `laundry.yaml` of the release before are accepted unchanged.
+- The demo has a dryer with a price; the view is checked in the real browser; `make check` and the pipeline are green.
+
+**The owner's checklist:** the working price from his contract in the file; one run of the dryer compared with the counter in the plug's own page.
+
+**Paths:**
+- **Own:** none beside the two integrations, `custom_components/cave_costs/` and `custom_components/cave_laundry/`, and their tests.
+- **Shared:** `tools/render_dashboard.py` with its golden files, `sim/demo/`, concept sections 15.6, 15.8, 15.9, 17.3 and 17.4, the costs' and the laundry's guides and references, and this file.
+
+**Implementer:** Sonnet 5.6, medium. **Reviewer:** Opus 5.6, medium.
+
+**Open question for the owner:** the working price of his electricity contract in euros per kWh, needed only for his file.
