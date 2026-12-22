@@ -197,7 +197,6 @@ LAMPS = Integration(
     stay="the lamps stay",
     generator_flag="--lamps",
     also_untouched=", the lamps' automations",
-    
 )
 LAUNDRY = Integration(
     key="laundry",
