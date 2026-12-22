@@ -79,8 +79,9 @@ async def night(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     freezer.move_to(at)
     async_fire_time_changed(hass, at)
     await hass.async_block_till_done()
-    await async_wait_purge_done(hass)
-    await async_wait_recording_done(hass)
+    # purge_entities deletes in batches and queues itself again until it is done: wait for far
+    # more of them than any test here needs.
+    await async_wait_purge_done(hass, max_number=60)
 
 
 async def rows(hass: HomeAssistant) -> list[tuple[str, str | None, float]]:

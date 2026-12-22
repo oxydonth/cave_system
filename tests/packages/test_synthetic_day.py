@@ -25,7 +25,7 @@ from pytest_homeassistant.components.recorder.common import (
 )
 
 from tests.packages.helpers import START
-from tests.packages.history import load_history, night, recorder_section
+from tests.packages.history import load_history, night, recorder_section, rows
 from tests.packages.synthetic_day import DAY, Change, day
 from tests.packages.test_history import BEFORE
 from tests.packages.test_recorder import Bus
@@ -138,6 +138,16 @@ async def record(hass: HomeAssistant, age: int, seed: int) -> None:
     await async_wait_recording_done(hass)
 
 
+async def numbers(hass: HomeAssistant) -> int:
+    """The rows of the sensors that have a state class."""
+    measured = {
+        state.entity_id
+        for state in hass.states.async_all("sensor")
+        if "state_class" in state.attributes
+    }
+    return sum(entity_id in measured for entity_id, _, _ in await rows(hass))
+
+
 @pytest.mark.parametrize("persistent_database", [True])
 async def test_a_day_adds_little_to_the_compressed_database_and_less_stays(
     recorder_mock: Recorder,
@@ -154,8 +164,11 @@ async def test_a_day_adds_little_to_the_compressed_database_and_less_stays(
 
     await record(hass, 40, seed=178)
     two = await size(hass, tmp_path)
+    full = await numbers(hass)
     await night(hass, freezer)
     thinned = await size(hass, tmp_path)
+    assert full > 40_000, "the second day's numbers were there"
+    assert await numbers(hass) == 0, "and the thinning is complete"
 
     print(f"one thinned day {one}, with the next {two}, that thinned too {thinned}")  # noqa: T201
     assert two - one <= GROWTH
