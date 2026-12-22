@@ -1,10 +1,11 @@
 """The controller: reads Home Assistant, applies the heating logic, and drives the thermostats.
 
 ``logic.py`` decides what each room wants (concept sections 5.3 and 5.4) and ``driver.py`` holds
-the state of each thermostat (section 5.5). This module is the only place that talks to Home
-Assistant: it listens to the configured entities, keeps one timer for the earliest deadline of
-anything, sends the commands the drivers hand back, writes the temperature feed and the device
-settings, keeps the room and home state across restarts, and raises repair notices.
+the state of each thermostat (section 5.5). This module and the features it lists
+(``features.py``) are the only places that talk to Home Assistant. This module listens to the
+configured entities, keeps one timer for the earliest deadline of anything, sends the commands the
+drivers hand back, writes the temperature feed and the device settings, keeps the room and home
+state across restarts, and raises repair notices.
 
 Everything runs in the event loop; reading the applied file happens in the executor. One room's
 failure is contained: it is logged and reported on that room's problem sensor, and the other
@@ -1927,6 +1928,7 @@ class HeatingRuntime:
 
     # --- Concept section 5.13: the room-sensor correction ---------------------------------------
 
+    # Kept under its old name, which the tests of the correction call.
     _correction_hold = staticmethod(correction_hold)
 
     def correction_attributes(self, room: RoomRuntime) -> dict[str, Any]:
@@ -2650,11 +2652,10 @@ class HeatingRuntime:
         def retry() -> list[datetime]:
             return [now + MOMENT_RETRY]
 
-        parts: list[tuple[str, Callable[[], Iterable[datetime | None]]]] = []
-        parts.extend(
+        parts: list[tuple[str, Callable[[], Iterable[datetime | None]]]] = [
             (f"room {room_id}", partial(self._room_deadlines, room, now))
             for room_id, room in self.rooms.items()
-        )
+        ]
         deadlines: list[datetime] = []
         for feature in self._features:
             deadlines.extend(
