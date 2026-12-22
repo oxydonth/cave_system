@@ -6,6 +6,8 @@ of ``cave/cooling.yaml`` (``schema.py``).
 
 from typing import Final
 
+from .texts import say
+
 DOMAIN: Final = "cave_cooling"
 
 # The applied copies, relative to Home Assistant's configuration directory (concept sections 4.2
@@ -76,4 +78,4 @@ ATTR_RADIATORS: Final = "radiators"
 
 # Where notifications go (concept sections 4.5 and 6).
 NOTIFY_SCRIPT: Final = "cave_notify"
-NOTIFICATION_TITLE: Final = "Cooling"
+NOTIFICATION_TITLE: Final = say("title")

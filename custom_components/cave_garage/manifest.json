@@ -1,6 +1,7 @@
 {
   "domain": "cave_garage",
   "name": "Cave Garage",
+  "after_dependencies": ["input_select"],
   "codeowners": ["@oxydonth"],
   "config_flow": true,
   "dependencies": [],

@@ -45,8 +45,10 @@ from dataclasses import asdict, dataclass, fields
 from enum import StrEnum
 from typing import Any, Final
 
-from .const import EMPTIED_ACTION, EMPTIED_TITLE
+from .const import EMPTIED_ACTION
+from .language import Num
 from .schema import MachineConfig
+from .texts import say
 
 # A done or stopped machine is idle again this long after its end (L4).
 HOLD: Final = 12 * 3600.0
@@ -177,13 +179,15 @@ def duration_text(seconds: float) -> str:
     minutes = max(round(seconds / 60), 0)
     hours, minutes = divmod(minutes, 60)
     if not hours:
-        return f"{minutes} min"
-    return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+        return say("minutes", minutes=minutes)
+    if minutes:
+        return say("hours_minutes", hours=hours, minutes=minutes)
+    return say("hours", hours=hours)
 
 
 def energy_text(kwh: float | None) -> str:
     """``0.9 kWh``, or that it is not known."""
-    return "energy not known" if kwh is None else f"{kwh:.1f} kWh"
+    return say("energy_unknown") if kwh is None else say("energy", kwh=Num(kwh, ".1f"))
 
 
 def emptied_action(machine_id: str, ended: float) -> str:
@@ -530,31 +534,31 @@ class MachineLogic:
         started, finished = run.started or 0.0, run.finished or 0.0
         name = self.config.name
         ran = duration_text(finished - started)
+        energy = energy_text(run.energy)
         if run.phase is Phase.DONE:
-            message = f"{name} is done: {ran}, {energy_text(run.energy)}."
+            message = say("done", name=name, ran=ran, energy=energy)
             if reminder:
-                message = f"Reminder: {message} Press “Emptied” once it is emptied."
+                message = say("reminder", done=message)
         elif run.reason is Reason.SWITCHED_OFF:
-            message = (
-                f"{name} may have stopped before its program ended: its plug was switched off "
-                f"during the run. It ran {ran}, {energy_text(run.energy)}."
-            )
+            message = say("stopped_switched_off", name=name, ran=ran, energy=energy)
         else:
-            lost_from, lost_to = run.lost_from or 0.0, run.lost_to or 0.0
-            message = (
-                f"{name} may have stopped before its program ended: its plug could not be "
-                f"reached from {self._format_time(lost_from)} to "
-                f"{self._format_time(lost_to)}, and a power cut cannot be told from a lost "
-                f"connection. It ran {ran}, {energy_text(run.energy)}."
+            message = say(
+                "stopped_unreachable",
+                name=name,
+                start=self._format_time(run.lost_from or 0.0),
+                end=self._format_time(run.lost_to or 0.0),
+                ran=ran,
+                energy=energy,
             )
         ended = run.ended or 0.0
-        return Notify(self.key, message, ((emptied_action(self.config.id, ended), EMPTIED_TITLE),))
+        return Notify(self.key, message, ((emptied_action(self.config.id, ended), say("emptied")),))
 
     def _overload_message(self) -> str:
         watts = self.live.problem_watts
-        reading = "" if watts is None else f" ({watts:g} W)"
-        return (
-            f"The plug of {self.config.name} carries more than its limit of "
-            f"{self.config.max_power:g} W{reading} for longer than two refreshes. Replace it by "
-            "a plug that carries the machine; the system does not switch it off."
+        reading = None if watts is None else say("overload_reading", watts=Num(watts, "g"))
+        return say(
+            "overload",
+            name=self.config.name,
+            limit=Num(self.config.max_power, "g"),
+            reading=reading,
         )
