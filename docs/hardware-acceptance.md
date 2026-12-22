@@ -1160,8 +1160,8 @@ repository or an issue.
 
 ## 11. The lamps
 
-For a home with lamps on Shelly Plug M Gen3 plugs, from part 10 of
-[the lamps' guide](lamps.md#10-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
+For a home with lamps on Shelly Plug M Gen3 plugs, from part 11 of
+[the lamps' guide](lamps.md#11-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
 through Home Assistant's real Shelly integration ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
 this is what only the real plugs show: their settings, which Home Assistant cannot see, "restore
 last", the Wi-Fi where each plug sits, and the rule once in your home. The names below are those of

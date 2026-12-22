@@ -660,6 +660,7 @@ This page is written from the tables the system reads (`texts.py` of each integr
 
 | English | Deutsch |
 |---|---|
+| A lamp was switched shortly before. | Kurz davor wurde eine Lampe geschaltet. |
 | Camera | Kamera |
 | %(name)s saw a movement at %(time)s. | %(name)s: Bewegung um %(time)s Uhr. |
 | %(name)s: its motion detection could not be set. Look in the camera maker's app. | %(name)s: Die Bewegungserkennung ließ sich nicht einstellen. Sieh in der App des Kameraherstellers nach. |

@@ -139,7 +139,7 @@ def test_an_empty_list_of_lamps_is_valid() -> None:
         pytest.param(
             one(colour="warm"),
             'Lamp "desk" (lamps[0]), field "colour": is not a known field; the known fields are: '
-            "dusk, entity, id, name, off_when_away, room.",
+            "dusk, entity, id, lived_in, name, off_when_away, room.",
             id="unknown key of a lamp",
         ),
         pytest.param(

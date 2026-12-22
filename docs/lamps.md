@@ -266,6 +266,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 | `dusk` | no | Rule B9: the lamp goes on at dusk while someone is home and off at a set time (part 6). A mapping of the two keys below and no other |
 | `dusk.minutes_from_sunset` | no | When the lamp goes on, in whole minutes from sunset: `-30` is half an hour before, `20` twenty minutes after; from `-180` to `180`, default `0` (at sunset) |
 | `dusk.off_at` | yes, with `dusk` | When the lamp goes off, as `HH:MM` local time, from `"00:00"` to `"23:59"`. From 12:00 on it is the same evening; before 12:00 it is after midnight, so `"00:30"` is half past midnight in the night that follows |
+| `lived_in` | no | A lived-in look during a holiday (part 8): a mapping of `off_at`, required, and `minutes_from_sunset` |
 
 Any other key is refused. A lamp without `room` is in the start view only, as the winter garden's
 above.
@@ -497,7 +498,83 @@ in `cave/laundry.yaml`. It can only see what that file says: a machine entered t
 machine. Give every machine its `switch` in `laundry.yaml`, and never list a washing machine's or a
 dryer's plug as a lamp.
 
-## 8. When a lamp did something unexpected
+## 8. A lived-in look during a holiday
+
+Optional, per lamp. While a holiday is in effect and nobody is home, a lamp with the key `lived_in`
+goes on and off in the evening at times that differ from day to day, and is off at a set time at
+the latest ([concept 18.3, B17 to B22](concept.md#183-rules)). It needs `presence` and `holiday`
+in `heating.yaml`.
+
+```yaml
+  - id: reading_lamp
+    name: Reading lamp
+    entity: switch.reading_lamp
+    lived_in:
+      minutes_from_sunset: 0     # optional, -60 to 180: from then on the lamp may go on
+      off_at: "22:30"            # required, "18:00" to "23:59": off by then
+```
+
+and apply. The time from sunset plus `minutes_from_sunset` to `off_at` is the lamp's **evening**.
+`apply` refuses the key, naming the field, without `presence` and `holiday`, for a lamp with
+`off_when_away: false` or in a room with `follows_away: false`, and beside a `dusk` whose `off_at`
+is from 12:00 on and earlier than that of `lived_in`. Home Assistant needs the home's location for
+sunset (part 6).
+
+**Which lamps.** An LED lamp of a few watts, which no camera sees; more than 25 W at the plug is
+a wrong choice. Nothing that heats or moves, no halogen lamp, none near a curtain or bedding or
+that could be knocked over, none with a mains adapter.
+
+**What it does.**
+
+- A lamp goes on only while `sensor.cave_holiday` is `holiday` or `warmup`,
+  `binary_sensor.cave_home_occupied` is `off` and **Holiday lamps paused** is off. Anything else,
+  also a missing or unavailable entity, switches nothing on. The home mode is not read.
+- Once a minute of the evening the system throws dice. A lamp goes on some 20 minutes after its
+  evening begins, may go off and on again, and goes off for good at a random moment of the last
+  40 minutes. Two lamps are independent.
+- It goes off at `off_at`; while the holiday is in effect and nobody is home, also every minute
+  from then to 06:00, so that a call that failed is made again. It goes off when the holiday ends
+  with nobody home, when you pause while nobody is home, and after a start of Home Assistant
+  outside its evening with nobody known to be home.
+- **Coming home does nothing to a lamp.** One that is on stays on until its `off_at`; one that is
+  off stays off, unless `dusk` switches it on (part 6).
+
+**The pause.** "More", with the holiday's card, has a line per lamp and the switch **Holiday lamps
+paused**. On, no lamp goes on, and one that is on goes off while nobody is home. It stays as set
+until you switch it back, also across restarts.
+
+**Good to know.**
+
+- **Summer:** an evening of 40 minutes stays dark, and one of 60 minutes lights on about a third
+  of the days. A late `off_at` helps.
+- While the server or the Wi-Fi is down, a lamp stays as it was.
+- The trace of a switch is gone after five minutes, since both automations of a lamp run every
+  minute. The lamp's **History** keeps when it went on and off.
+- In an empty home **Good night** and **Everything off** hold only until the next draw; the pause
+  holds.
+- A camera may take a lamp's change of light for a movement; its message then says that a lamp
+  was switched shortly before ([cameras.md](cameras.md#4-what-it-does)).
+
+**Limits with somebody home.**
+
+- A restart after you have come home can leave a lamp on past `off_at`.
+- A reload or a failure of `cave_heating`, a phone that is not recognised, or a holiday still in
+  effect can switch a lamp off once at `off_at`; a failure and such a phone also once after a
+  start. Switched on again, it stays on.
+- During a holiday, a lamp goes off every minute from `off_at` to 06:00 while the only phone at
+  home is not recognised.
+- If the phone's tracker fails during the warm-up for longer than its grace time and the plug
+  drops out the same evening, a lamp can stay on until the tracker is back.
+
+**Taking the key out** removes the automations; a lamp that is on at that moment stays on. Pause
+first, or switch it off.
+
+**Check it once.** Read the power of each lamp with the key on its plug. Then set a holiday on the
+dashboard for one evening out (the heating follows it too), and look afterwards at the lamps'
+history and at what a camera reported. Keep what you find to yourself: when the home is empty
+belongs in no issue or commit.
+
+## 9. When a lamp did something unexpected
 
 The two automations of rule B3 are under **Settings**, **Automations & scenes**:
 
@@ -524,7 +601,8 @@ off. The **History** of the lamp's switch shows when it went on, off and unavail
   was none of part 5's. If neither automation ran at all, look at `apply`'s last line
   (`automation reloaded`) and run it again.
 - **A lamp came on by itself:** only a lamp with `dusk` is switched on by the system, at the dusk
-  moment or when someone came home in the evening (part 6; its trace says which). Otherwise power
+  moment or when someone came home in the evening (part 6; its trace says which), and one with
+  `lived_in` during a holiday while nobody is home (part 8). Otherwise power
   came back with "restore last" while the home was not away, someone pressed the plug's button, or
   the plug has a schedule or timer after all (part 2.1, lines 11 and 12).
 - **A lamp with `dusk` did not come on:** its trace says why, or there is no run at the dusk
@@ -534,7 +612,7 @@ off. The **History** of the lamp's switch shows when it went on, off and unavail
 Do not switch an automation off in Home Assistant to keep one lamp on: that takes every lamp out.
 Give that lamp `off_when_away: false` and apply.
 
-## 9. Taking the lamps out
+## 10. Taking the lamps out
 
 To take one lamp out, delete its entry from the file and apply. To take them all out, remove the
 file and apply:
@@ -551,7 +629,7 @@ apply, `./cave status` says that the file was removed but the lamps stay in effe
 in Home Assistant: delete their entries under **Settings**, **Devices & services**, **Shelly**, or
 give a plug you keep in a drawer the label **Cave ignore** (part 3).
 
-## 10. The checklist
+## 11. The checklist
 
 Work through [the lamps' checklist](hardware-acceptance.md#11-the-lamps) now: each plug's settings
 and its Wi-Fi where it is placed, each lamp from the dashboard and the phone, "restore last", the
