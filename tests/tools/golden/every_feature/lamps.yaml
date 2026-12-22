@@ -11,3 +11,5 @@ remote:
   - event: event.remote_button_1
     press: press
     lamp: hall_lamp
+good_night:
+  stays_on: [hall_lamp]

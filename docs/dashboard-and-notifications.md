@@ -27,7 +27,7 @@ one column; on a wider screen the sections stand side by side. The rooms are in 
 | The banner | A yellow box "Needs attention", shown only while something does (below); a tap on it opens the maintenance view |
 | Who is home | A heading "Who is home" with a row of chips: whether the home counts as occupied ("Detected"), and, if `presence` is set in the file, each entity that says who is home, as a chip with the entity's name and its icon: coloured while the entity is at home, grey while it is away (a `device_tracker` or `person` counts as away only in the state `not_home`; the chip shows no state text). Under it a tile with the home mode (`auto`, `away`, `off`; a tap opens its dialog, which sets it; a chip would be lower than a finger needs), then **Leaving now**, shown while the home mode is `auto`, sets it to `away`; **Back home**, shown while it is `away`, sets it to `auto`. Each first asks "Set the home to away?" or "Set the home to auto?" and does nothing unless confirmed, the first naming the rooms with `follows_away: false` in `heating.yaml`, which keep their schedule while the home is away; neither is shown while the home mode is `off`. `away` set this way holds, also when someone comes home, until Back home or the home mode's dialog sets `auto` again (concept section 5.3) |
 | The rooms | The heading "Rooms" and **one line per room**: the room's name, then its temperature, the reason it is at its target and the target, for example "20.5 °C · Comfort · 21 °C". While one of the room's window contacts is open, its line shows the icon of an open window instead of the thermostat's, straight from the contacts (not after the window pause's delay), so no room's page has to be opened to see it. A tap on the line opens the room's page; a tap on its icon opens the thermostat's dialog, with the target, the modes and the presets. After them, a room without a thermostat (`watched_rooms` in `heating.yaml`) is a line of its own that only shows: its temperature sensor, named like the room, and its humidity sensor ("Humidity") beside it; a tap opens the sensor's dialog. It has no page and nothing that heats. A home without rooms says here that no rooms are configured yet |
-| Lamps | Only with lamps: the heading "Lamps", **a tile per lamp** and, with a remote, what its buttons do (below) |
+| Lamps | Only with lamps: the heading "Lamps", **a tile per lamp**, the button **Everything off** (and **Good night**) with what is on and open under them, and, with a remote, what its buttons do (below) |
 | What has something to say | A line for the garage door while it is not closed or has a problem, one per cooled room while it cools or has a problem, and one per machine while it runs, is done or stopped (until "Emptied") or has a problem; a tap opens "More", where each has its full card. The garage door's line never opens the door's dialog, whose open button does not ask |
 | More | One card that says what "More" holds; a tap opens it |
 
@@ -114,6 +114,12 @@ done or stopped machine idle and removes its notification, and a text with each 
 since when, and for a run that ended its minutes and energy. Nothing on the card switches a plug:
 the plugs' switches are not on it, and the only action is the press of "Emptied". A home without
 `laundry.yaml` has no such card.
+
+**Everything off and Good night.** With a lamp in `cave/lamps.yaml`, after the tiles: the button
+"Everything off" and, with the key `good_night`, "Good night"; a tap acts at once. Under them one
+line names the lamps that are on or cannot be reached and, with `good_night`, one the open windows
+([lamps.md](lamps.md#7-everything-off-and-good-night)). Buttons and lines are German while **Notify:
+message language** is `Deutsch`.
 
 **The remote's mapping.** Only while `cave/lamps.yaml` maps a button of the lamps' remote (its key
 `remote`, concept section 18.4, rule B7,
@@ -357,6 +363,7 @@ switch it off, and a home without rooms gets a note there instead.
 | The dial | A heated room's target: drag it by its knob only (a swipe over the ring scrolls), or use minus and plus; the presets Comfort, Eco and Boost; "Back to the schedule" after a change by hand. Its title opens the room's page. A room without a thermostat shows its temperature and humidity of the last 24 hours. After two minutes without a touch the first room is shown again |
 | Lamps | A button per lamp of `lamps.yaml`, above the other buttons: up to three in one row (one wide, two halves or three thirds), four as two pairs, and from five on rows of three with the rest as above |
 | Buttons | "We are leaving" or "Back home" (the home mode; each asks first), "Heating off" or "not reachable" while the mode is `off` or unknown, and "Settings", which opens the start view |
+| Everything off, Good night | With a lamp in `lamps.yaml` ("Good night" with its key `good_night`), and under them what is on and what is open: under the right-hand rooms on a wide screen, under the other buttons on a narrow one ([lamps.md](lamps.md#7-everything-off-and-good-night)) |
 
 On a touch device in landscape the card covers Home Assistant's header and sidebar;
 `/cave-wall?edit=1` leaves them in place. A computer, and a tablet held upright, keep them. The texts are English or German, by the language of the
@@ -486,7 +493,8 @@ internet, no HACS, no build step), and they run in your browser with your sessio
 do is fixed and checked:
 
 - services: on the wall `climate.set_temperature` and `climate.set_preset_mode` on the rooms'
-  `climate.cave_*`, `button.press` on their resume buttons, `homeassistant.toggle` on the lamps and
+  `climate.cave_*`, `button.press` on their resume buttons, `input_button.press` on the helpers of
+  "Everything off" and "Good night", `homeassistant.toggle` on the lamps and
   `select.select_option` on `select.cave_home_mode`; on the plan `homeassistant.toggle` on the
   lamps and the guest-mode helper. Each only on an entity of the card's own generated
   configuration;

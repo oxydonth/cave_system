@@ -1156,14 +1156,14 @@ repository or an issue.
 
 ## 11. The lamps
 
-For a home with lamps on Shelly Plug M Gen3 plugs, from part 9 of
-[the lamps' guide](lamps.md#9-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
+For a home with lamps on Shelly Plug M Gen3 plugs, from part 10 of
+[the lamps' guide](lamps.md#10-the-checklist) on. The tests prove rules B1 to B3 and B9 on simulated plugs
 through Home Assistant's real Shelly integration ([devices.md](devices.md#shelly-plug-m-gen3-lamp));
 this is what only the real plugs show: their settings, which Home Assistant cannot see, "restore
 last", the Wi-Fi where each plug sits, and the rule once in your home. The names below are those of
 a plug named "Wohnzimmer Lampe" (`switch.wohnzimmer_lampe`); use yours. A lamp's history is the
 **History** of its switch and of its power sensor, and the **Logbook**; what rules B3 and B9 did is
-in their automations' traces (guide, part 7). Do every point for each plug.
+in their automations' traces (guide, part 8). Do every point for each plug.
 
 What you write down here stays with you: when a lamp was switched tells when someone was home
 (concept section 18.3, B8). Write no time of day or date of a lamp or of the home being away into
@@ -1255,6 +1255,18 @@ the home mode is **auto**.
   is home, off at …") shows two runs, started by `dusk` and by `off_at`, each switching the lamp.
 - Result: on at the dusk moment yes / no; off at `off_at` yes / no; anything that went other than
   the guide says ______ (no time or date).
+
+### 11.5 Everything off and Good night
+
+With `good_night: {}` or a `stays_on` in `cave/lamps.yaml` applied (guide, part 7).
+
+- [ ] **Both buttons with all lamps on**: press **Everything off** on the dashboard, switch the
+  lamps on again and press **Good night**. The lamps go off; those of `stays_on` stay on at
+  **Good night**. The line under the buttons follows.
+- [ ] **A plug pulled**: it appears in the line as not reachable, and a press leaves it alone.
+- [ ] **A window opened**: the line names its room, within the time its source needs, and no
+  longer after it is closed.
+- Result: anything that went other than the guide says ______ (no time or date).
 
 **Do with it.** A point that went other than the guide or the concept says is an issue in the
 repository, with what you wrote down but no time or date of a lamp or of the home. A setting that

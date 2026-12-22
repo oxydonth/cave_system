@@ -4,7 +4,7 @@ This guide takes a Shelly Plug M Gen3 from its box to a lamp that the system swi
 dashboard and the phone app, off when nobody is home, and, if you ask for it, on at dusk while
 someone is home and off at a set time. It is optional: a home without
 `cave/lamps.yaml` has nothing of the lamps, no tile and no automation. Why the system behaves as
-it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rules B1 to B9 are in
+it does is in [concept section 18](concept.md#18-lamps-and-the-remote), the rules B1 to B16 are in
 [18.3](concept.md#183-rules), and the file and the automations made from it are in
 [18.4](concept.md#184-configuration-and-where-the-behaviour-lives).
 
@@ -256,6 +256,7 @@ Use your plugs' entity IDs and your rooms' ids. The keys
 |---|---|---|
 | `version` | yes | `1`; another number is refused |
 | `lamps` | yes | The list of lamps, which may be empty: `lamps: []` has no tile and no automation |
+| `good_night` | no | Adds the button **Good night** (part 7): `good_night: {}`, or with `stays_on`, a list of lamp `id`s that it leaves alone |
 | `remote` | no | What the buttons of a Shelly BLU RC Button 4 ZB do: each toggles a lamp of this file. Its guide is [the remote's part of bluetooth-sensors.md](bluetooth-sensors.md#the-lamps-remote-the-shelly-blu-rc-button-4-zb) |
 | `id` | yes, per lamp | A lower-case ASCII slug (letters a to z, digits and `_`, not starting with `_`), unique in the file. It names the lamp in the messages |
 | `name` | yes, per lamp | A non-empty text, shown on the lamp's tile |
@@ -303,8 +304,9 @@ Dashboard:       regenerated (dashboards/heating.yaml, shown at /cave-heating)
 Home Assistant:  cave_heating reloaded; automation reloaded
 ```
 
-A file in which no lamp is switched off when the home is away (each with `off_when_away: false`, or
-in a room with `follows_away: false`) and no lamp has `dusk` gets tiles and no automation. `apply` reloads the automations
+Every file with a lamp gets the automation of **Everything off** (part 7); rule B3's two only while
+a lamp is switched off when the home is away (not each with `off_when_away: false` or in a room with
+`follows_away: false`). `apply` reloads the automations
 also after a change of `heating.yaml` alone, because B3 reads the rooms' `follows_away`,
 `presence` and `holiday` from it. The update's check of a new release and `cave restore` validate
 the applied `lamps.yaml` too ([operations.md](operations.md#how-an-update-works)).
@@ -457,7 +459,44 @@ The dusk moment is at most three hours from sunset (`-180` to `180`). Where a la
 sunset puts it after midnight in summer, Home Assistant sees no evening that day, and someone
 coming home after midnight and before `off_at` gets the lamp on even before the dusk moment.
 
-## 7. When a lamp did something unexpected
+## 7. Everything off and Good night
+
+Every home with a lamp has the button **Everything off**, on the dashboard's start view after the
+lamps' tiles and on the wall dashboard. **Good night** is added by the key `good_night`
+([concept 18.3, B10 to B16](concept.md#183-rules)):
+
+```yaml
+good_night:
+  stays_on: [winter_garden_lamp]   # leave this out, or write good_night: {}, to switch every lamp
+```
+
+and apply. `stays_on` takes the `id`s of lamps of the file; a wrong one is refused.
+
+- **Everything off** switches off every lamp of the file that is on. **Good night** does the same,
+  but leaves the lamps of `stays_on` as they are.
+- They switch nothing on, and nothing but the lamps: not the heating, not the cooling, not the
+  garage door. A lamp whose plug cannot be reached is left alone and is not switched off later
+  (rule B3 still acts when the home becomes away). No message goes to a phone.
+- **Under the buttons**, without a tap, one line names the lamps that are on (those of `stays_on`
+  marked "stays on") and those that cannot be reached. With `good_night` a second line names the
+  open windows: "Window open" from a window contact, "Maybe open" from a thermostat's detection or
+  the guess from a room sensor, which are both often wrong. It never says that all windows are
+  closed: it says "No open window known" and, if not every room has something that tells, how many
+  rooms are watched.
+- **Good night changes nothing else.** The home mode and the heating's schedule stay as they are,
+  and a lamp with `dusk` can come on again (rule B9): at dusk, if you press early, or when somebody
+  comes home later in the evening.
+
+The words are German while **Notify: message language** is `Deutsch`; the wall dashboard follows
+the language of the user's profile, as the rest of its card does.
+
+**A machine's plug is no lamp.** `apply` refuses a lamp whose `entity` is the `switch` of a machine
+in `cave/laundry.yaml`. It can only see what that file says: a machine entered there without its
+`switch` is not recognised, and **Everything off** would then cut the power of a running washing
+machine. Give every machine its `switch` in `laundry.yaml`, and never list a washing machine's or a
+dryer's plug as a lamp.
+
+## 8. When a lamp did something unexpected
 
 The two automations of rule B3 are under **Settings**, **Automations & scenes**:
 
@@ -494,7 +533,7 @@ off. The **History** of the lamp's switch shows when it went on, off and unavail
 Do not switch an automation off in Home Assistant to keep one lamp on: that takes every lamp out.
 Give that lamp `off_when_away: false` and apply.
 
-## 8. Taking the lamps out
+## 9. Taking the lamps out
 
 To take one lamp out, delete its entry from the file and apply. To take them all out, remove the
 file and apply:
@@ -511,7 +550,7 @@ apply, `./cave status` says that the file was removed but the lamps stay in effe
 in Home Assistant: delete their entries under **Settings**, **Devices & services**, **Shelly**, or
 give a plug you keep in a drawer the label **Cave ignore** (part 3).
 
-## 9. The checklist
+## 10. The checklist
 
 Work through [the lamps' checklist](hardware-acceptance.md#11-the-lamps) now: each plug's settings
 and its Wi-Fi where it is placed, each lamp from the dashboard and the phone, "restore last", the

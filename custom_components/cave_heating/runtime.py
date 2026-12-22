@@ -119,6 +119,7 @@ from .logic import (
     UNAVAILABLE_STATES,
     AwayTracker,
     Boost,
+    Contact,
     Decision,
     HolidayTarget,
     HomeMode,
@@ -144,6 +145,8 @@ from .logic import (
     someone_home,
 )
 from .mould import MouldGuard, assess
+from .open_windows import report
+from .open_windows import sources as window_sources
 from .preheat import Basis, Observation, Preheat, RoomSetup, Situation
 from .schema import (
     ConfigError,
@@ -216,6 +219,8 @@ MOULD_PROTECTION_TEMPERATURE: Final = "mould_protection_temperature"
 # Concept section 5.2: the home's ``sensor.cave_watched_rooms``, while ``watched_rooms``
 # lists a room without a thermostat (work package 51).
 WATCHED_ROOMS: Final = "watched_rooms"
+# Concept section 5.2: ``sensor.cave_open_windows``, while a room can tell of its windows.
+OPEN_WINDOWS: Final = "open_windows"
 # The platform of each of the home's entities that exist only while heating.yaml configures them.
 HOME_EXTRA_DOMAINS: Final = {
     OUTDOOR_TEMPERATURE: "sensor",
@@ -226,6 +231,7 @@ HOME_EXTRA_DOMAINS: Final = {
     MOULD_PROTECTION: "switch",
     MOULD_PROTECTION_TEMPERATURE: "number",
     WATCHED_ROOMS: "sensor",
+    OPEN_WINDOWS: "sensor",
 }
 # Work package 48: the state file's record of the range each thermostat reported last.
 THERMOSTAT_RANGES: Final = "thermostat_ranges"
@@ -1141,6 +1147,8 @@ class HeatingRuntime:
             wanted |= {MOULD_PROTECTION, MOULD_PROTECTION_TEMPERATURE}
         if self.config.watched_rooms:
             wanted.add(WATCHED_ROOMS)
+        if window_sources(self.config):
+            wanted.add(OPEN_WINDOWS)
         return wanted
 
     @callback
@@ -2533,6 +2541,15 @@ class HeatingRuntime:
         self._evaluate()
 
     @callback
+    def open_windows(self) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+        """The rooms with an open window and the watched rooms, read now (section 5.2)."""
+
+        def contact(entity_id: str) -> Contact:
+            state = self.hass.states.get(entity_id)
+            return contact_of(state.state if state else None)
+
+        return report(window_sources(self.config), contact, self.window_guess)
+
     def set_window_reminder(self, on: bool) -> None:
         """``switch.cave_window_reminder``: off holds every reminder back (W5)."""
         if self.window_reminder is None:

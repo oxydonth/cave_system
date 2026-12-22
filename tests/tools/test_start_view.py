@@ -29,11 +29,13 @@ from tools.render_dashboard import (
 
 GOLDEN = Path(__file__).parent / "golden"
 BEFORE: dict[str, list[str]] = yaml.safe_load((GOLDEN / "before_wp68.yaml").read_text())
-LIMITS = {"demo_home": 12, "every_feature": 16}
+# "Everything off", "Good night" and their lines (work package 76) are three more.
+LIMITS = {"demo_home": 12, "every_feature": 19}
 # What the start view holds today, counted as above: a change to it is a change to look at.
-COUNTS = {"demo_home": 10, "all_optional": 10, "every_feature": 16}
-#: Cards more than before in all views together: every_feature has one more, the home mode's tile.
-MORE_THAN_BEFORE = {"every_feature": 1}
+COUNTS = {"demo_home": 10, "all_optional": 10, "every_feature": 19}
+#: Cards more than before in all views together: every_feature has the home mode's tile and
+#: "Everything off", "Good night" and their lines.
+MORE_THAN_BEFORE = {"every_feature": 4}
 
 #: Cards of before that are gone on purpose, with the reason.
 REMOVED = {
@@ -63,6 +65,14 @@ def _is_open_form(card: dict[str, Any]) -> bool:
     return card.get("type") == "tile" and card.get("icon") == WINDOW_OPEN_ICON
 
 
+def _is_german(card: dict[str, Any]) -> bool:
+    """The German form of a button, shown instead of the English one (work package 76)."""
+    return any(
+        condition.get("entity") == "input_select.cave_message_language" and "state" in condition
+        for condition in card.get("visibility", [])
+    )
+
+
 def _has_home_mode_tile(dashboard: dict[str, Any]) -> bool:
     return any(
         card.get("entity") == "select.cave_home_mode" and card.get("name") == "Home mode"
@@ -71,8 +81,8 @@ def _has_home_mode_tile(dashboard: dict[str, Any]) -> bool:
 
 
 def counted(cards: list[dict[str, Any]]) -> int:
-    """Top-level cards, a room's line once."""
-    return len([card for card in cards if not _is_open_form(card)])
+    """Top-level cards, a room's line once, and a button of work package 76 once."""
+    return len([card for card in cards if not _is_open_form(card) and not _is_german(card)])
 
 
 def _all_cards(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
@@ -162,6 +172,11 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("heading", "Lamps"),
         ("tile", "Kitchen lamp"),
         ("tile", "Hall lamp"),
+        ("tile", "Everything off"),
+        ("tile", "Alles aus"),
+        ("tile", "Good night"),
+        ("tile", "Gute Nacht"),
+        ("markdown", None),
         ("markdown", None),
         ("tile", "Garage door"),
         ("tile", "Cooling: Study"),
@@ -169,7 +184,7 @@ def test_the_start_view_comes_in_its_order() -> None:
         ("markdown", None),
     ]
     assert cards[0]["show_empty"] is False
-    assert "**Remote**" in cards[12]["content"]
+    assert "**Remote**" in cards[17]["content"]
     assert cards[-1]["content"].startswith("**More**")
     assert cards[-1]["tap_action"] == {
         "action": "navigate",

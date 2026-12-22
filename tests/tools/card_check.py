@@ -149,6 +149,7 @@ SERVICES = {
             "button.press",
             "homeassistant.toggle",
             "select.select_option",
+            "input_button.press",
         }
     ),
     "cave-plan-card.js": frozenset({"homeassistant.toggle"}),

@@ -88,11 +88,13 @@ async def test_the_generators_automations_are_loaded_through_it(hass: HomeAssist
     assert status == 0
     config = await configuration(hass)
 
-    assert [item["id"] for item in config["automation cave"]] == [
+    ids = [
         "cave_lamps_off_when_away",
         "cave_lamps_off_when_back_while_away",
+        "cave_lamps_everything_off",
     ]
+    assert [item["id"] for item in config["automation cave"]] == ids
     assert await async_setup_component(hass, "automation", config)
     await hass.async_block_till_done()
-    assert loaded_ids(hass) == ["cave_lamps_off_when_away", "cave_lamps_off_when_back_while_away"]
-    assert sorted(state.state for state in hass.states.async_all("automation")) == ["on", "on"]
+    assert loaded_ids(hass) == sorted(ids)
+    assert [state.state for state in hass.states.async_all("automation")] == ["on"] * len(ids)

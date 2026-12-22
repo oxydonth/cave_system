@@ -175,8 +175,9 @@ def test_the_check_of_a_new_release_validates_the_applied_lamps_with_it(server, 
     staged = next(
         call.args for call in server.runner.fake.calls if "/cave/tools/lamps.py" in call.args
     )
-    assert staged[-3].startswith("/config/cave/.validating-")
-    assert staged[-2] == "--heating"
+    assert staged[-4].startswith("/config/cave/.validating-")
+    assert staged[-3] == "--heating"
+    assert staged[-1] == "--no-laundry"
     assert not list((server.data / "homeassistant/cave").glob(".validating-*"))
 
 
@@ -443,6 +444,33 @@ def test_the_update_and_restore_check_the_lamps_against_the_applied_garage_door(
     calls = lamps_validator_calls()
     assert len(calls) == 2  # the update's check, then the restore's
     for args in calls:
-        assert args[-2] == "--garage"
-        staged.append(args[-1])
+        assert args[-3] == "--garage"
+        assert args[-1] == "--no-laundry"
+        staged.append(args[-2])
     assert all(name.startswith("/config/cave/.validating-") for name in staged)
+
+
+def test_the_update_and_restore_check_the_lamps_against_the_applied_laundry(
+    server,
+    run_cave,
+    fake_ha,
+    backups,  # noqa: F811  (fixture)
+):
+    """A machine's plug is no lamp: the lamps' validator gets the applied laundry.yaml, in the
+    update's check of a new release and after a restore."""
+    with_lamps(server, fake_ha)
+    (server.data / "homeassistant/cave/.applied/laundry.yaml").write_text("version: 1\n")
+    fake_ha.components.append("cave_laundry")
+
+    server.release(NEW)
+    result = run_cave("update")
+    assert result.code == 0, result.err
+    assert run_cave("backup").code == 0
+    [archive] = archives(backups)
+    assert run_cave("restore", str(archive)).code == 0
+
+    calls = [c.args for c in server.runner.fake.calls if "/cave/tools/lamps.py" in c.args]
+    assert len(calls) == 2  # the update's check, then the restore's
+    for args in calls:
+        assert args[-2] == "--laundry"
+        assert args[-1].startswith("/config/cave/.validating-")

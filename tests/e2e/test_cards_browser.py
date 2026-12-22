@@ -358,6 +358,7 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         allowed |= {lamp["entity"] for lamp in floor.get("lamps", [])}
         allowed |= {r["switch"]["entity"] for r in floor["rooms"] if "switch" in r}
     allowed |= {lamp["entity"] for lamp in config.get("lamps", [])} | {config.get("home_mode")}
+    allowed.add(config.get("everything_off"))
     calls = card.calls()
     assert calls
     assert {data["entity_id"] for _, _, data in calls} <= allowed
@@ -370,6 +371,8 @@ def test_every_call_is_on_an_entity_of_the_configuration(browser: Browser, name:
         ("wall", "homeassistant", "toggle", "lock.front_door"),
         ("wall", "homeassistant", "toggle", "switch.washer_plug"),
         ("wall", "climate", "set_temperature", "climate.other"),
+        ("wall", "input_button", "press", "input_button.other"),
+        ("wall", "input_button", "press", "input_button.cave_good_night"),  # no good_night key
         ("plan", "homeassistant", "toggle", "input_boolean.other"),
         ("plan", "climate", "set_temperature", "climate.cave_living_room"),
     ],
@@ -637,3 +640,109 @@ def test_the_dials_graphs_are_drawn_again_in_a_home_of_one_or_two_rooms(
             card.js("e => { S(e, 'heat', {temperature: 18}); push(); }", heated["climate"])
         card.wait(200)
     quiet(card)
+
+
+# ------------------------------------------------ the two buttons of work package 76
+
+
+def night(browser: Browser, **options: Any) -> cards.Card:
+    return cards.open_card(browser, "wall", cards.wall_config(3, good_night=True), **options)
+
+
+def lines(card: cards.Card) -> list[str]:
+    return card.texts(".lines")
+
+
+def test_each_button_presses_its_own_helper_and_nothing_else(browser: Browser) -> None:
+    card = night(browser)
+    assert card.texts("[data-press]") == ["Everything off", "Good night"]
+    for button in ("cave_everything_off", "cave_good_night"):
+        card.js("q => sr(q).click()", f"[data-press='input_button.{button}']")
+        assert card.calls() == [("input_button", "press", {"entity_id": f"input_button.{button}"})]
+    quiet(card)
+
+
+def test_without_good_night_there_is_one_button_and_no_word_of_windows(browser: Browser) -> None:
+    card = wall(browser)
+    assert card.texts("[data-press]") == ["Everything off"]
+    assert lines(card) == ["No lamp is on."]
+
+
+def test_the_lines_name_lamps_on_and_unreachable_and_open_windows(browser: Browser) -> None:
+    card = night(browser)
+    card.js(
+        """() => { S('switch.lamp_1', 'on'); S('switch.lamp_2', 'unavailable');
+          S('switch.lamp_3', 'on');
+          S('sensor.cave_open_windows', '2', {watched: [{id: 'a'}, {id: 'b'}], rooms: [
+            {id: 'a', name: 'Study', source: 'contact'},
+            {id: 'b', name: 'Loft', source: 'guess'}]}); push(); }"""
+    )
+    lamps_line, windows_line = lines(card)
+    assert lamps_line == "On: Lamp 1, Lamp 3 (stays on). Not reachable: Lamp 2."
+    assert windows_line.startswith("Window open: Study. Maybe open: Loft.")
+    assert "No open window known" not in windows_line
+    assert "Watched: 2 of " in windows_line
+
+
+def test_no_open_window_is_never_all_windows_closed(browser: Browser) -> None:
+    card = night(browser)
+    total = cards.wall_config(3, good_night=True)["good_night"]["rooms"]
+    assert lines(card)[1] == f"No open window known. Watched: 0 of {total} rooms."
+    card.js(
+        """n => { S('sensor.cave_open_windows', '0',
+          {rooms: [], watched: [...Array(n).keys()].map(id => ({id}))}); push(); }""",
+        total,
+    )
+    assert lines(card)[1] == "No open window known."
+    assert "closed" not in " ".join(lines(card)).lower()
+
+
+def test_a_name_with_markup_in_the_lines_is_shown_as_text(browser: Browser) -> None:
+    config = cards.wall_config(3, good_night=True)
+    config["lamps"][0]["name"] = MARKUP
+    card = cards.open_card(browser, "wall", config)
+    card.js(
+        """m => { S('switch.lamp_1', 'on'); S('sensor.cave_open_windows', '1',
+          {watched: [], rooms: [{id: 'a', name: m, source: 'contact'}]}); push(); }""",
+        MARKUP,
+    )
+    assert all(MARKUP in line for line in lines(card))
+    assert card.js("all('.lines *, img').length") == 0
+    assert card.js("window.pwned === undefined")
+    quiet(card)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_the_buttons_and_lines_fit_at_every_size(browser: Browser, size: tuple[int, int]) -> None:
+    card = night(browser, size=size, touch=size[0] < 1000)
+    card.js(
+        """() => { for (const n of [1, 2, 3]) S(`switch.lamp_${n}`, 'on');
+          S('sensor.cave_open_windows', '1', {watched: [],
+            rooms: [{id: 'a', name: 'Living room', source: 'contact'}]}); push(); }"""
+    )
+    assert card.js("document.documentElement.scrollWidth <= innerWidth")
+    assert card.js(
+        """all('[data-press], .lines').every(e => { const r = e.getBoundingClientRect();
+          return r.width && r.height >= 12 && e.scrollWidth <= e.clientWidth + 1 && r.left >= 0
+          && r.right <= innerWidth; })"""
+    )
+
+
+BOXES = """q => all(q).map(e => { const r = e.getBoundingClientRect();
+  return [r.left, r.top, r.right, r.bottom].map(Math.round); })"""
+
+
+@pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_the_buttons_and_lines_cover_nothing(browser: Browser, size: tuple[int, int]) -> None:
+    """The dial and what stands under it are where they are without the two buttons, or the page
+    scrolls; the buttons and lines lie over no other part of the card."""
+    card = night(browser, size=size, touch=size[0] < 1000)
+    card.js("() => { for (const n of [1, 2, 3]) S(`switch.lamp_${n}`, 'on'); push(); }")
+    others = card.js(BOXES, ".disc, .act:not([data-press]), .room, .chip, .clock")
+    for left, top, right, bottom in card.js(BOXES, "[data-press], .lines"):
+        for other in others:
+            assert right <= other[0] or left >= other[2] or bottom <= other[1] or top >= other[3]
+    plain = cards.wall_config(3)
+    del plain["everything_off"]
+    before = cards.open_card(browser, "wall", plain, size=size, touch=size[0] < 1000)
+    assert card.js(BOXES, ".disc") == before.js(BOXES, ".disc")

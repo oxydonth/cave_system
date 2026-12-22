@@ -17,7 +17,9 @@ const TEXT = {
     back: "Back home", lowered: "Heating is lowered", lower: "Lower the heating", settings: "Settings", cancel: "Cancel",
     confirm: "Please confirm", ok: "OK", askAway: "Lower the heating? It stays low until someone presses “Back home”.",
     askBack: "Let the heating follow the schedule again?", failed: "That did not work", minutes: "min", hours: "h",
-    off_off: "Off", unit: "°C", page: "Open the room's page"},
+    off_off: "Off", unit: "°C", page: "Open the room's page",
+    allOff: "Everything off", goodNight: "Good night", lampsOn: "On", noLamp: "No lamp is on.", noneReached: "No reachable lamp is on.",
+    stays: "stays on", lampsLost: "Not reachable", winOpen: "Window open", winMaybe: "Maybe open", winNone: "No open window known.", winSeen: "Watched: {n} of {m} rooms."},
   de: {comfort: "Komfort", eco: "Eco", boost: "Boost", override: "Von Hand", away: "Abwesend", window: "Fenster offen",
     room_off: "Aus", summer: "Sommer", mould: "Schimmelschutz", holiday: "Urlaub", warmup: "Aufheizen", preheat: "Vorheizen",
     running: "läuft", done: "fertig", stopped: "unterbrochen", idle: "aus",
@@ -32,7 +34,9 @@ const TEXT = {
     back: "Wieder da", lowered: "Heizung ist abgesenkt", lower: "Heizung absenken", settings: "Einstellungen", cancel: "Abbrechen",
     confirm: "Bitte bestätigen", ok: "OK", askAway: "Heizung absenken? Sie bleibt niedrig, bis jemand „Wieder da“ drückt.",
     askBack: "Heizung wieder nach Zeitplan laufen lassen?", failed: "Hat nicht geklappt", minutes: "Min.", hours: "Std.",
-    off_off: "Aus", unit: "°C", page: "Seite des Raums öffnen"},
+    off_off: "Aus", unit: "°C", page: "Seite des Raums öffnen",
+    allOff: "Alles aus", goodNight: "Gute Nacht", lampsOn: "An", noLamp: "Keine Lampe ist an.", noneReached: "Keine erreichbare Lampe ist an.",
+    stays: "bleibt an", lampsLost: "Nicht erreichbar", winOpen: "Fenster offen", winMaybe: "Vielleicht offen", winNone: "Kein offenes Fenster bekannt.", winSeen: "Überwacht: {n} von {m} Räumen."},
 };
 const WEATHER = {"clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", fog: "mdi:weather-fog", hail: "mdi:weather-hail",
   lightning: "mdi:weather-lightning", "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
@@ -72,7 +76,8 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .chip ha-icon{--mdc-icon-size:1.3em;color:var(--ink2)}.chip.on ha-icon{color:#5fe3a1}.chip.off{color:var(--ink2)}.chip.wx ha-icon{color:var(--cool)}
 .people .chip{padding:0 .75em}.chip.run{border-color:#ffb45c}.chip.run ha-icon{color:#ffb45c;animation:turn 3s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.chip.run ha-icon{animation:none}}
 .chip.warn{background:#6d1f2c;border-color:#ff7b86}.chip.warn ha-icon{color:#ffb3ba}
-.main{display:grid;grid-template-columns:1fr 30em 1fr;gap:1.1em;min-height:0}
+.main{display:grid;grid-template-columns:1fr 30em 1fr;grid-template-rows:minmax(0,1fr) auto;gap:0 1.1em;min-height:0}
+.col{grid-column:1;grid-row:1/3}.col.rt{grid-column:3;grid-row:1}.mid{grid-column:2;grid-row:1/3}
 .col{display:grid;grid-auto-rows:1fr;gap:.75em;min-height:0}
 .room{position:relative;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;border-radius:1.5em;width:var(--wd);min-height:0;transition:border-color .25s,box-shadow .25s}
 .col.rt .room{justify-self:end}
@@ -103,6 +108,8 @@ button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .act{display:flex;align-items:center;gap:.75em;min-width:0;height:3.9em;padding:0 .8em;border-radius:1.4em;font-weight:500}
 .act i{flex:none;width:2.6em;height:2.6em;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1)}.act ha-icon{--mdc-icon-size:1.45em}
 .act small{display:block;color:var(--ink2);font-weight:400}.act.lit{background:linear-gradient(160deg,rgba(255,196,77,.38),rgba(255,196,77,.1));border-color:rgba(255,205,110,.6)}.act.lit i{background:#ffc44d;color:#241600}
+.night{grid-column:3;grid-row:2;display:grid;grid-template-columns:1fr 1fr;gap:.65em}.night:empty{display:none}.night:not(:empty){margin-top:.75em}
+.lines{grid-column:span 2;color:var(--ink2);font-size:.9em;line-height:1.35;text-align:center;overflow-wrap:anywhere}
 .act.small{padding:0 .5em;gap:.45em}.act.small i{width:2.1em;height:2.1em}.act.small span{font-size:.9em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button:active{filter:brightness(1.25)}
 .ask{position:fixed;inset:0;z-index:9;display:none;place-items:center;background:rgba(8,6,18,.72)}.ask.open{display:grid}
@@ -110,13 +117,13 @@ button:active{filter:brightness(1.25)}
 .ask p{margin:0 0 1.2em}.ask nav{display:flex;justify-content:flex-end;gap:.7em}.ask button{height:3em;padding:0 1.5em;border-radius:1.5em;background:rgba(255,255,255,.1)}.ask .yes{background:#8a3fd1}
 @media (max-aspect-ratio:1/1),(max-height:500px){.chip{min-height:44px}.pre button{min-height:44px}.pm button{min-width:48px;min-height:48px}
   .w,.w.full{position:relative;inset:auto;height:auto;font-size:min(14px,3vw);overflow:visible;z-index:0}
-  .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.mid{order:-1}.col{width:100%;grid-auto-rows:6.6em}.room{width:100%}}
+  .top{grid-template-columns:1fr}.chips,.chips.r{flex-wrap:wrap;justify-content:flex-start}.main{grid-template-columns:1fr;justify-items:center}.main{row-gap:1.1em}.col,.col.rt,.mid,.night{grid-column:auto;grid-row:auto}.mid,.night{order:-1}.night{width:100%;max-width:30em}.night:not(:empty){margin-top:0}.col{width:100%;grid-auto-rows:6.6em}.room{width:100%}}
 `;
 
 class CaveWallCard extends HTMLElement {
   setConfig(c) {
     if (!c || !Array.isArray(c.rooms) || !c.rooms.length) throw new Error("rooms is missing");
-    const may = {"climate.set_temperature": [], "climate.set_preset_mode": [], "button.press": [], "homeassistant.toggle": [], "select.select_option": []};
+    const may = {"climate.set_temperature": [], "climate.set_preset_mode": [], "button.press": [], "homeassistant.toggle": [], "select.select_option": [], "input_button.press": []};
     const take = (key, entity, pattern) => { if (!ENTITY.test(entity) || !pattern.test(entity)) throw new Error(`not an entity this card may control: ${entity}`); may[key].push(entity); };
     for (const r of c.rooms) {
       if (r.climate) { take("climate.set_temperature", r.climate, /^climate\.cave_/); take("climate.set_preset_mode", r.climate, /^climate\.cave_/); }
@@ -124,6 +131,7 @@ class CaveWallCard extends HTMLElement {
     }
     for (const l of c.lamps || []) take("homeassistant.toggle", l.entity, /^(switch|light)\./);
     if (c.home_mode) take("select.select_option", c.home_mode, /^select\.cave_home_mode$/);
+    for (const b of [c.everything_off, c.good_night?.button]) if (b) take("input_button.press", b, /^input_button\.cave_(everything_off|good_night)$/);
     this._may = may; this._c = c; this._sel = 0; this._hist = {}; this._local = null; this._pending = null;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
     this._build(); if (this.isConnected) { this._watch(); this._load(); this._draw(); }
@@ -167,7 +175,7 @@ class CaveWallCard extends HTMLElement {
     const L = c.rooms.slice(0, half), Rr = c.rooms.slice(half);
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="w"><div class="top"><div class="chips people"></div><div class="clock"></div><div class="chips r info"></div></div>
       <div class="main"><div class="col">${L.map((r, i) => tile(r, i, i, L.length)).join("")}</div>
-      <div class="mid"><div class="dial"><div class="disc"></div></div><div class="acts"></div></div>
+      <div class="mid"><div class="dial"><div class="disc"></div></div><div class="acts"></div></div><div class="night"></div>
       <div class="col rt">${Rr.map((r, i) => tile(r, i + half, i, Rr.length)).join("")}</div></div>
       <div class="ask" role="dialog" aria-modal="true"><div><p></p><nav><button class="no"></button><button class="yes"></button></nav></div></div></div>`;
     this.$ = q => this.shadowRoot.querySelector(q); this.$$ = q => [...this.shadowRoot.querySelectorAll(q)];
@@ -292,6 +300,26 @@ class CaveWallCard extends HTMLElement {
     }
     act(`data-go="${esc(c.settings_path)}"`, "mdi:cog", this._t("settings"));
     this._put(this.$(".acts"), out.join(""));
+    this._night();
+  }
+  // "Everything off" and "Good night", and under them what is on and what is open (B13, B14).
+  _night() {
+    const c = this._c, night = c.good_night, out = []; if (!c.everything_off) return;
+    const press = (id, icon, label) => out.push(`<button class="act glass" style="grid-column:span ${night ? 1 : 2}" data-press="${esc(id)}"><i><ha-icon icon="${icon}"></ha-icon></i><span>${esc(label)}</span></button>`);
+    press(c.everything_off, "mdi:lightbulb-group-off", this._t("allOff")); if (night) press(night.button, "mdi:weather-night", this._t("goodNight"));
+    const state = l => this._st(l.entity)?.state, name = l => night && l.stays_on ? `${l.name} (${this._t("stays")})` : l.name;
+    const on = c.lamps.filter(l => state(l) === "on").map(name), lost = c.lamps.filter(l => !["on", "off"].includes(state(l))).map(l => l.name);
+    const say = (key, names) => names.length ? `${this._t(key)}: ${names.join(", ")}.` : "";
+    const lamps = [say("lampsOn", on) || this._t(lost.length ? "noneReached" : "noLamp"), say("lampsLost", lost)];
+    const line = parts => out.push(`<div class="lines">${esc(parts.filter(Boolean).join(" "))}</div>`);
+    line(lamps);
+    if (night) {
+      const s = this._st(night.windows)?.attributes, open = s?.rooms || [], seen = (s?.watched || []).length;
+      const by = contact => open.filter(r => (r.source === "contact") === contact).map(r => r.name);
+      line([say("winOpen", by(true)), say("winMaybe", by(false)), open.length ? "" : this._t("winNone"),
+        seen < night.rooms ? this._t("winSeen").replace("{n}", seen).replace("{m}", night.rooms) : ""]);
+    }
+    this._put(this.$(".night"), out.join(""));
   }
 
   // The one way to a service: a fixed list of services, each only on entities of this card's configuration.
@@ -340,6 +368,7 @@ class CaveWallCard extends HTMLElement {
     if (d.preset) { this._pending = null; this._local = null; clearTimeout(this._send); return this._call("climate", "set_preset_mode", {entity_id: r.climate, preset_mode: d.preset}); }
     if (d.resume !== undefined) { this._pending = null; this._local = null; return this._call("button", "press", {entity_id: r.resume}); }
     if (d.lamp) return this._call("homeassistant", "toggle", {entity_id: d.lamp});
+    if (d.press) return this._call("input_button", "press", {entity_id: d.press});
     if (d.mode) { const was = this._st(c.home_mode)?.state; return this._ask(this._t(d.mode === "away" ? "askAway" : "askBack"),
       () => this._st(c.home_mode)?.state === was && this._call("select", "select_option", {entity_id: c.home_mode, option: d.mode})); }
     if (d.more) return this.dispatchEvent(new CustomEvent("hass-more-info", {bubbles: true, composed: true, detail: {entityId: d.more}}));
