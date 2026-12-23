@@ -5,6 +5,7 @@ weeks are seeded, so a failure repeats."""
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from random import Random
@@ -47,7 +48,33 @@ def change(rng: Random, world: list[Warn], now: datetime) -> list[Warn]:
     return world
 
 
-def week(seed: int) -> int:
+def firmed(rng: Random, world: list[Warn], now: datetime) -> list[Warn]:
+    """Changes of another sort: advance information, lower warnings that link two times, and
+    advance information that becomes firm for the same or a shorter time."""
+    world = [w for w in world if w.end > now]
+    advance = [i for i, w in enumerate(world) if w.advance]
+    what = rng.randrange(6)
+    if what == 0 and advance:
+        index = rng.choice(advance)
+        old = world[index]
+        end = max(old.start + QUARTER, old.end - QUARTER * rng.choice((0, 0, 4, 8)))
+        world[index] = replace(old, advance=False, end=end)
+        return world
+    if what == 1 and world:
+        del world[rng.randrange(len(world))]
+        return world
+    start = now + QUARTER * rng.randrange(-4, 100)
+    end = max(start, now) + QUARTER * rng.randrange(4, 32)
+    level, early = rng.choice(((2, False), (3, False), (4, False), (3, True), (4, True)))
+    if what == 2:  # a link from the end of one to the start of a later one
+        ends = sorted(w.end for w in world)
+        starts = sorted(w.start for w in world)
+        if ends and starts[-1] > ends[0]:
+            return [*world, Warn("storm", 2, False, ends[0], starts[-1])]
+    return [*world, Warn("storm", level, early, start, end)]
+
+
+def week(seed: int, changes: Callable[[Random, list[Warn], datetime], list[Warn]] = change) -> int:
     """One run; returns the most messages of one kind on one day."""
     rng = Random(seed)
     world: list[Warn] = []
@@ -58,7 +85,7 @@ def week(seed: int) -> int:
     for number in range(QUARTERS):
         now = FIRST + QUARTER * number + offset
         if rng.random() < 0.08:
-            world = change(rng, world, now)
+            world = changes(rng, world, now)
         if rng.random() < 0.002:
             offset = timedelta(hours=rng.choice((-1, 0, 1)))
             now = FIRST + QUARTER * number + offset
@@ -86,23 +113,16 @@ def week(seed: int) -> int:
                 continue
             # In force, or an hour away at most: a severe message names that moment.
             moment = max(now, w.start)
-            said = [
-                m
+            # A severe message names its level or a higher one for that moment, and does not put
+            # the warning's own level later.
+            assert any(
+                m.severe_from <= moment <= m.end
+                and m.level is not None
+                and (m.level > w.level or (m.from_level or m.start) <= moment)
+                and m.level >= w.level
                 for m in phone.values()
                 if m.kind == w.kind and m.severe and m.severe_from is not None
-            ]
-            assert any(m.severe_from <= moment <= m.end for m in said), (seed, number, w, phone)
-            # And it does not put the warning's own level later than that.
-            assert any(
-                (m.from_level or m.start) <= moment <= m.end
-                for m in said
-                if m.level is not None and m.level <= w.level
-            ) or any(m.level is not None and m.level > w.level for m in said), (
-                seed,
-                number,
-                w,
-                phone,
-            )
+            ), (seed, number, w, phone)
     return max(per_day.values(), default=0)
 
 
@@ -110,4 +130,9 @@ def test_no_severe_warning_is_hidden_and_the_messages_stay_bounded() -> None:
     # What these made-up weeks reach. No bound of the rules: the ceiling is one per event and
     # answer.
     most = max(week(seed) for seed in range(80))
+    assert most <= 30, most
+
+
+def test_advance_information_that_is_joined_and_becomes_firm_is_told() -> None:
+    most = max(week(seed, firmed) for seed in range(300))
     assert most <= 30, most
