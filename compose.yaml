@@ -56,6 +56,9 @@ services:
       # The bin days (concept section 21). Always mounted and enabled; without cave/bins.yaml it
       # creates nothing.
       - ./custom_components/cave_bins:/config/custom_components/cave_bins:ro
+      # The official weather warnings (concept section 22). Always mounted and enabled; without
+      # cave/dwd.yaml it creates nothing.
+      - ./custom_components/cave_dwd:/config/custom_components/cave_dwd:ro
       # The update in Home Assistant (concept section 4.6): the release file and the last request,
       # which the server writes, read-only; the request directory, the one place on the server
       # besides /config that this container can write. Directories, not files, because the

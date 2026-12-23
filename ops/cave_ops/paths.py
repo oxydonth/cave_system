@@ -196,6 +196,18 @@ class Paths:
         return self.ha_config / "cave" / ".applied" / "bins-dates.json"
 
     @property
+    def dwd(self) -> Path:
+        """``cave/dwd.yaml``: the weather warnings' settings, as edited; optional (concept
+        22.5)."""
+        return self.ha_config / "cave" / "dwd.yaml"
+
+    @property
+    def dwd_applied(self) -> Path:
+        """``cave/.applied/dwd.yaml``: the last version that passed validation; only in a home
+        with weather warnings."""
+        return self.ha_config / "cave" / ".applied" / "dwd.yaml"
+
+    @property
     def plan(self) -> Path:
         """``cave/plan.yaml``: the floor plan, as edited; optional (concept 4.2 and 6)."""
         return self.ha_config / "cave" / "plan.yaml"

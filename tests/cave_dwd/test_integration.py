@@ -1,0 +1,617 @@
+"""The weather warnings in Home Assistant (concept section 22), through Home Assistant's own DWD
+integration with answers in the service's format."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import Context, CoreState, Event, HomeAssistant
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant.common import MockUser, async_mock_service
+
+from custom_components.cave_dwd.reader import KIND_OF_CODE, KINDS
+
+from .rig import CELL, ENTITY, REGION, Home, Service, at, service, warning
+
+STORE = "cave_dwd"
+SENSOR_ISSUES = ("dwd_entry", "dwd_region", "dwd_sensor_disabled", "dwd_sensor_names")
+RECIPIENTS = "version: 1\nrecipients:\n  - notify.phone_one\n  - notify.phone_two\n"
+
+
+@pytest.fixture
+def weather() -> Iterator[Service]:
+    with service() as fake:
+        yield fake
+
+
+@pytest.fixture
+def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory, weather: Service) -> Home:
+    return Home(hass, freezer, weather)
+
+
+def issues(hass: HomeAssistant) -> set[str]:
+    return {issue_id for domain, issue_id in ir.async_get(hass).issues if domain == "cave_dwd"}
+
+
+def storm(level: int, start: int, end: int, day: int = 1, **more: Any) -> dict[str, Any]:
+    return warning(52, level, at(day, start), at(day, end), **more)
+
+
+async def test_every_code_is_read_with_its_kind(home: Home) -> None:
+    await home.start(at(1, 8))
+    codes = [*KIND_OF_CODE, 21, 57, 246]
+    await home.poll(*(warning(code, 1, at(1, 14), at(1, 20)) for code in codes))
+    found = home.attribute("warnings")
+    assert len(found) == len(codes)
+    assert sorted(w["kind"] for w in found) == sorted(
+        KIND_OF_CODE.get(code, "other") for code in codes
+    )
+    assert home.state == "1"
+
+
+# Rule W1: the level from which each kind takes part in a message.
+THRESHOLD = {
+    "storm": 2,
+    "thunderstorm": 2,
+    "rain": 2,
+    "ice": 2,
+    "frost": 2,
+    "heat": 1,
+    "snow": 3,
+    "thaw": 3,
+    "other": 3,
+}
+CODE = {
+    "storm": 51,
+    "thunderstorm": 31,
+    "rain": 61,
+    "ice": 84,
+    "frost": 22,
+    "heat": 247,
+    "snow": 70,
+    "thaw": 88,
+    "other": 59,
+}
+
+
+@pytest.mark.parametrize("advance", [False, True], ids=["firm", "advance"])
+@pytest.mark.parametrize("level", [1, 2, 3, 4])
+@pytest.mark.parametrize("kind", KINDS)
+async def test_every_level_gives_a_message_or_none(
+    home: Home, kind: str, level: int, advance: bool
+) -> None:
+    await home.start(at(1, 8))
+    await home.poll(warning(CODE[kind], level, at(1, 13), at(1, 20), advance=advance))
+    assert len(home.calls) == (1 if level >= THRESHOLD[kind] else 0)
+    ((found),) = home.attribute("warnings")
+    assert (found["kind"], found["level"], found["advance"]) == (kind, level, advance)
+    assert home.state == ("0" if advance else str(level))
+
+
+async def test_what_is_no_warning_leaves_the_good_one_beside_it(home: Home) -> None:
+    await home.start(at(1, 8))
+    await home.poll(
+        warning(98, 3, at(1, 13), at(1, 20)),
+        warning(99, 3, at(1, 13), at(1, 20)),
+        warning(52, 3, at(1, 13), at(1, 13)),  # a cancellation
+        warning(52, 3, at(1, 13), at(1, 20), headline="AUFHEBUNG der UNWETTERWARNUNG"),
+        warning(61, 3, at(1, 13), at(1, 20)),
+    )
+    ((found),) = home.attribute("warnings")
+    assert found["kind"] == "rain"
+    ((message),) = home.messages
+    assert message.startswith("Heavy rain, severe weather, today 13:00 to 20:00.")
+
+
+async def test_the_example_of_a_storm(home: Home) -> None:
+    home.hass.states.async_set("sensor.cave_open_windows", "0", {"rooms": []})
+    await home.start(at(1, 10))
+    hint = "No open window is known."
+
+    await home.poll(warning(55, 3, at(2, 12), at(2, 23), advance=True))
+    assert home.messages == [f"Storm, advance information, tomorrow 12:00 to 23:00. {hint}"]
+    home.calls.clear()
+
+    # A storm of the same kind from now on.
+    one = storm(1, 8, 14, day=2)
+    two = storm(2, 14, 20, day=2)
+    await home.poll(one, two, now=at(2, 5, 30))
+    assert home.calls == []
+    await home.go(at(2, 7, 59))
+    assert home.calls == []
+    await home.go(at(2, 8))
+    assert home.messages == [f"Storm, marked weather, today 14:00 to 20:00. {hint}"]
+    home.calls.clear()
+
+    two = storm(2, 13, 23, day=2)
+    await home.poll(two, now=at(2, 10))
+    assert home.calls == []
+    assert home.attribute("warnings")[0]["end"].startswith("2030-07-02T23:00")
+
+    three = warning(52, 3, at(3, 4), at(3, 6))
+    await home.poll(two, three, now=at(2, 16))
+    assert home.calls == []
+    await home.go(at(2, 20, 59))
+    assert home.calls == []
+    await home.go(at(2, 21))
+    assert home.messages == [f"Storm, severe weather, tomorrow 04:00 to 06:00. {hint}"]
+    assert home.calls[0].data["notification_id"] == "cave_dwd_storm"
+    home.calls.clear()
+
+    four = warning(52, 4, at(3, 4), at(3, 6))
+    await home.poll(four, now=at(3, 2, 10))
+    assert home.messages == [f"Storm, extreme weather, today 04:00 to 06:00. {hint}"]
+    home.calls.clear()
+
+    assert home.cleared == []
+    await home.go(at(3, 6))
+    assert [call.data["tag"] for call in home.cleared] == ["cave_dwd_storm"]
+    home.cleared.clear()
+
+    await home.poll(warning(52, 2, at(3, 10), at(3, 12)), now=at(3, 9))
+    await home.go(at(3, 10))
+    assert (home.calls, home.cleared) == ([], [])
+    assert home.state == "2"
+
+
+async def test_the_tv_is_asked_once_for_a_firm_level_three_and_four(
+    home: Home,
+) -> None:
+    await home.start(at(1, 8), RECIPIENTS)
+    for code, level in ((52, 3), (61, 4)):
+        await home.poll(warning(code, level, at(1, 13), at(1, 20)))
+        first, second = home.calls
+        assert first.data["tv"] is True
+        assert "tv" not in second.data
+        assert [first.data["notify_service"], second.data["notify_service"]] == [
+            "notify.phone_one",
+            "notify.phone_two",
+        ]
+        home.calls.clear()
+    await home.poll(
+        warning(84, 2, at(1, 13), at(1, 20)),
+        warning(247, 1, at(1, 13), at(1, 20)),
+        warning(22, 4, at(1, 13), at(1, 20), advance=True),
+    )
+    assert len(home.calls) == 6
+    assert not any("tv" in call.data for call in home.calls)
+
+
+async def test_the_windows_are_named_and_one_opened_later_sends_nothing(home: Home) -> None:
+    rooms = [
+        {"id": "a", "name": "Room A", "source": "contact"},
+        {"id": "b", "name": "Room B", "source": "guess"},
+    ]
+    home.hass.states.async_set("sensor.cave_open_windows", "2", {"rooms": rooms})
+    home.hass.states.async_set("input_select.cave_message_language", "Deutsch")
+    await home.start(at(1, 12))
+    await home.poll(storm(3, 13, 20))
+    assert home.calls[0].data["title"] == "Wetterwarnung"
+    assert home.messages == [
+        "Sturm, Unwetter, heute 13:00 bis 20:00 Uhr. Schließe das Fenster: Room A. "
+        "Vielleicht ist ein Fenster offen: Room B."
+    ]
+    home.hass.states.async_set("sensor.cave_open_windows", "3", {"rooms": [*rooms, *rooms]})
+    await home.poll(storm(3, 13, 20))
+    await home.go(at(1, 13))
+    assert len(home.calls) == 1
+
+
+# --- without the service (rule W7) ------------------------------------------------------------
+
+
+async def test_a_service_away_for_an_hour_and_a_day(home: Home, weather: Service) -> None:
+    await home.start(at(1, 8))
+    await home.poll()
+    assert (home.state, home.attribute("service")) == ("0", "ok")
+
+    weather.down = True
+    await home.poll(now=at(1, 8, 15))
+    assert home.attribute("service") == "unreachable"
+    await home.go(at(1, 10, 59))
+    assert home.state == "0"
+    await home.go(at(1, 11, 1))
+    assert home.state == "unknown"
+    assert home.attribute("as_of").startswith("2030-07-01T08:00")
+    await home.go(at(2, 8))
+    assert home.state == "unknown"
+    assert home.calls == []
+
+    weather.down = False
+    await home.poll(now=at(2, 8, 30))
+    assert (home.state, home.attribute("service")) == ("0", "ok")
+
+
+async def test_a_service_away_during_a_warning_says_and_repeats_nothing(
+    home: Home, weather: Service
+) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(3, 9, 20))
+    assert len(home.calls) == 1
+
+    weather.down = True
+    await home.poll(now=at(1, 9))
+    await home.go(at(1, 13))
+    # A known firm warning still holds: not unknown.
+    assert home.state == "3"
+    assert home.attribute("service") == "unreachable"
+    weather.down = False
+    await home.poll(storm(3, 9, 20), now=at(1, 14))
+    await home.poll(storm(3, 9, 20))
+    assert len(home.calls) == 1
+    assert home.cleared == []
+
+
+async def test_a_warning_known_before_the_service_left_is_sent_by_the_clock(
+    home: Home, weather: Service
+) -> None:
+    await home.start(at(1, 1))
+    await home.poll(storm(3, 18, 20))
+    weather.down = True
+    await home.poll(now=at(1, 2))
+    await home.go(at(1, 12))
+    assert len(home.calls) == 1
+    await home.go(at(1, 20))
+    assert len(home.cleared) == 1
+
+
+async def test_a_warning_without_an_end_leaves_the_old_state_and_no_fresh_look(
+    home: Home,
+) -> None:
+    await home.start(at(1, 8))
+    await home.poll(storm(2, 9, 12))
+    await home.poll(warning(52, 3, at(1, 9), None), now=at(1, 8, 30))
+    assert home.attribute("service") == "ok"
+    await home.go(at(1, 9))
+    assert home.attribute("service") == "unreachable"
+    assert [w["level"] for w in home.attribute("warnings")] == [2]
+    await home.go(at(1, 12, 1))
+    assert home.state == "unknown"
+
+
+async def test_after_a_restart_without_the_service_a_sent_message_still_ends(
+    home: Home, weather: Service, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[STORE] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORE,
+        "data": {
+            "events": [
+                {
+                    "kind": "storm",
+                    "sent": 4,
+                    "start": "2030-07-01T07:00:00+00:00",
+                    "end": "2030-07-01T10:00:00+00:00",
+                    "shown": True,
+                    "missing": 0,
+                }
+            ]
+        },
+    }
+    weather.down = True
+    await home.start(at(1, 11), dwd=False)
+    weather.down = False
+    await home.add_dwd()
+    weather.down = True
+    assert home.state == "unknown"
+    await home.go(at(1, 11, 59))
+    assert home.cleared == []
+    await home.go(at(1, 12))
+    assert [call.data["tag"] for call in home.cleared] == ["cave_dwd_storm"]
+    assert home.calls == []
+
+
+async def test_nothing_is_judged_before_home_assistant_has_started(home: Home) -> None:
+    home.hass.set_state(CoreState.starting)
+    await home.start(at(1, 8))
+    await home.poll(storm(3, 9, 20))
+    assert home.calls == []
+    assert home.state == "unknown"
+    home.hass.set_state(CoreState.running)
+    home.hass.bus.async_fire("homeassistant_started")
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert len(home.calls) == 1
+
+
+async def test_a_reload_and_a_stop_after_storing_repeat_nothing(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    await home.start(at(1, 8))
+    stored: list[Any] = []
+
+    async def notify(call: Any) -> None:
+        stored.append(json.loads(json.dumps(hass_storage[STORE]["data"])))
+        raise RuntimeError("stopped here")
+
+    home.hass.services.async_register("script", "cave_notify", notify)
+    await home.poll(storm(3, 9, 20))
+    # Stored before the call, so a stop during it never repeats the message.
+    ((data),) = stored
+    assert data["events"][0]["sent"] == 4
+    home.calls = async_mock_service(home.hass, "script", "cave_notify")
+    assert await home.hass.config_entries.async_reload(home.entry.entry_id)
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    await home.poll(storm(3, 9, 20))
+    assert home.calls == []
+    assert home.state == "3"
+
+
+async def test_the_end_clears_both_phones_also_when_one_fails(home: Home) -> None:
+    await home.start(at(1, 8), RECIPIENTS)
+    await home.poll(storm(3, 9, 12))
+    cleared: list[str] = []
+
+    async def clear(call: Any) -> None:
+        cleared.append(call.data["notify_service"])
+        if call.data["notify_service"] == "notify.phone_one":
+            raise RuntimeError("phone is gone")
+
+    home.hass.services.async_register("script", "cave_notify_clear", clear)
+    await home.go(at(1, 12))
+    assert cleared == ["notify.phone_one", "notify.phone_two"]
+
+
+# --- the set-up (rule W10) --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "issue"),
+    [
+        ({"region_device_tracker": "abc"}, "dwd_region"),
+        ({"region_identifier": "Stadt Zzyzxingen"}, "dwd_region"),
+    ],
+)
+async def test_a_wrong_region_reads_nothing_until_corrected(
+    home: Home, data: dict[str, str], issue: str
+) -> None:
+    home.write("version: 1\n")
+    home.hass.states.async_set("device_tracker.phone", "home", {"latitude": 1, "longitude": 1})
+    await home.start(at(1, 8), dwd=False)
+    registry = er.async_get(home.hass)
+    tracker = registry.async_get_or_create(
+        "device_tracker", "test", "phone", suggested_object_id="phone"
+    )
+    if "region_device_tracker" in data:
+        data = {"region_device_tracker": tracker.id}
+    await home.add_dwd(data)
+    await home.go(at(1, 8, 1))
+    assert issues(home.hass) >= {issue}
+    assert (home.state, home.attribute("service")) == ("unknown", "missing")
+    assert home.attribute("warnings") == []
+
+    assert home.dwd is not None
+    home.hass.config_entries.async_update_entry(home.dwd, data={"region_identifier": CELL})
+    await home.hass.config_entries.async_reload(home.dwd.entry_id)
+    await home.poll(now=at(1, 8, 2))
+    await home.go(at(1, 8, 3))
+    assert issue not in issues(home.hass)
+    assert home.attribute("service") == "ok"
+
+
+async def test_no_entry_and_two_entries(home: Home) -> None:
+    await home.start(at(1, 8), dwd=False)
+    assert issues(home.hass) == {"dwd_entry"}
+    assert home.attribute("service") == "missing"
+    first = await home.add_dwd()
+    await home.go(at(1, 8, 1))
+    assert issues(home.hass) == set()
+    await home.add_dwd({"region_identifier": "111111111"}, unique_id="111111111", rename=False)
+    await home.go(at(1, 8, 2))
+    assert issues(home.hass) == {"dwd_entry"}
+    assert home.attribute("service") == "missing"
+    assert home.dwd is not None
+    await home.hass.config_entries.async_remove(home.dwd.entry_id)
+    home.dwd = first
+    await home.go(at(1, 8, 3))
+    assert issues(home.hass) == set()
+
+
+async def test_a_disabled_sensor(home: Home) -> None:
+    await home.start(at(1, 8))
+    registry = er.async_get(home.hass)
+    registry.async_update_entity("sensor.dwd_advance", disabled_by=er.RegistryEntryDisabler.USER)
+    await home.go(at(1, 8, 1))
+    assert issues(home.hass) == {"dwd_sensor_disabled"}
+    assert home.attribute("service") == "missing"
+    registry.async_update_entity("sensor.dwd_advance", disabled_by=None)
+    await home.go(at(1, 8, 2))
+    assert issues(home.hass) == set()
+
+
+async def test_other_names_are_read_and_reported(home: Home) -> None:
+    await home.start(at(1, 8), dwd=False)
+    await home.add_dwd(rename=False)
+    await home.poll(storm(3, 9, 20))
+    await home.go(at(1, 8, 1))
+    assert issues(home.hass) == {"dwd_sensor_names"}
+    assert home.state == "3"
+    registry = er.async_get(home.hass)
+    assert home.dwd is not None
+    for item in er.async_entries_for_config_entry(registry, home.dwd.entry_id):
+        short = "current" if item.unique_id.endswith("current_warning_level") else "advance"
+        registry.async_update_entity(item.entity_id, new_entity_id=f"sensor.dwd_{short}")
+    await home.go(at(1, 8, 2))
+    await home.poll(storm(3, 9, 20))
+    assert issues(home.hass) == set()
+    assert home.state == "3"
+
+
+# --- the actions ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_the_test_action_sends_a_message_and_changes_nothing(
+    home: Home, hass_storage: dict[str, Any], kind: str
+) -> None:
+    await home.start(at(1, 8), RECIPIENTS)
+    before = home.hass.states.get(ENTITY)
+    stored = hass_storage.get(STORE)
+
+    await home.hass.services.async_call(
+        "cave_dwd", "test", {"kind": kind, "level": 3}, blocking=True
+    )
+
+    first, second = home.calls
+    assert first.data["title"] == "Test: weather warning"
+    assert first.data["notification_id"] == first.data["tag"] == "cave_dwd_test"
+    assert first.data["tv"] is True
+    assert "tv" not in second.data
+    assert "severe weather" in first.data["message"]
+    assert home.hass.states.get(ENTITY) == before
+    assert hass_storage.get(STORE) == stored
+
+
+@pytest.mark.parametrize(
+    "data", [{"kind": "storm", "level": 2}, {"kind": "storm", "level": 4, "advance": True}]
+)
+async def test_the_test_action_asks_the_tv_only_as_a_warning_does(
+    home: Home, data: dict[str, Any]
+) -> None:
+    await home.start(at(1, 8))
+    await home.hass.services.async_call("cave_dwd", "test", data, blocking=True)
+    ((call),) = home.calls
+    assert "tv" not in call.data
+
+
+async def test_the_actions_are_for_administrators(
+    home: Home, hass_read_only_user: MockUser
+) -> None:
+    await home.start(at(1, 8))
+    context = Context(user_id=hass_read_only_user.id)
+    for name, data in (("reload", {}), ("test", {"kind": "storm"})):
+        with pytest.raises(Unauthorized):
+            await home.hass.services.async_call(
+                "cave_dwd", name, data, blocking=True, context=context
+            )
+    assert home.calls == []
+
+
+async def test_only_the_two_scripts_are_ever_called(home: Home) -> None:
+    await home.start(at(1, 8), RECIPIENTS)
+    called: list[tuple[str, str]] = []
+
+    def note(event: Event[Any]) -> None:
+        called.append((event.data["domain"], event.data["service"]))
+
+    home.hass.bus.async_listen("call_service", note)
+    await home.poll(storm(3, 9, 12), warning(247, 1, at(1, 11), at(1, 19)))
+    await home.go(at(1, 12))
+    await home.poll()
+    await home.poll()
+    await home.go(at(2, 12))
+    assert set(called) == {("script", "cave_notify"), ("script", "cave_notify_clear")}
+
+
+async def test_without_the_script_nothing_else_is_called(home: Home) -> None:
+    await home.start(at(1, 8), stub=False)
+    called: list[str] = []
+    home.hass.bus.async_listen("call_service", lambda event: called.append(event.data["domain"]))
+    await home.poll(storm(3, 9, 12))
+    assert called == []
+    assert home.state == "3"
+
+
+# --- the region (rule W12) --------------------------------------------------------------------
+
+
+async def test_the_region_is_nowhere_but_in_home_assistants_own_entry(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.cave_dwd")
+    home.hass.states.async_set("sensor.cave_open_windows", "0", {"rooms": []})
+    # The names that hold the region stay: the entities are not renamed.
+    await home.start(at(1, 8), RECIPIENTS, dwd=False)
+    await home.add_dwd(rename=False)
+    await home.go(at(1, 8, 1))
+    assert f"sensor.stadt_{REGION.lower()}_current_warning_level" in {
+        state.entity_id for state in home.hass.states.async_all()
+    }
+    await home.poll(storm(3, 9, 12), warning(61, 2, at(1, 9), None))
+    await home.poll(storm(3, 9, 12))
+    home.service.down = True
+    await home.poll()
+    home.service.down = False
+
+    async def fail(call: Any) -> None:
+        raise RuntimeError(f"{REGION} {CELL}")
+
+    home.hass.services.async_register("script", "cave_notify_clear", fail)
+    await home.go(at(1, 12))
+    assert home.dwd is not None
+    home.hass.config_entries.async_update_entry(home.dwd, data={"region_identifier": REGION})
+    await home.go(at(1, 12, 1))
+
+    ours = [r for r in caplog.records if r.name.startswith("custom_components.cave_dwd")]
+    assert any(r.levelno == logging.DEBUG for r in ours)
+    assert any(r.levelno == logging.WARNING for r in ours)
+    found = [
+        "\n".join(r.getMessage() for r in ours),
+        "\n".join(str(r.exc_info) for r in ours),
+        json.dumps(hass_storage.get(STORE)),
+        str(home.hass.states.get(ENTITY)),
+        str([dict(c.data) for c in (*home.calls, *home.cleared)]),
+        str(
+            [
+                (i.translation_key, i.translation_placeholders)
+                for (domain, _), i in ir.async_get(home.hass).issues.items()
+                if domain == "cave_dwd"
+            ]
+        ),
+    ]
+    assert home.calls
+    for text in found:
+        assert REGION.lower() not in text.lower()
+        assert CELL not in text
+
+
+def test_the_integration_has_no_diagnostics_of_its_own() -> None:
+    folder = Path(__file__).parents[2] / "custom_components" / "cave_dwd"
+    assert not (folder / "diagnostics.py").exists()
+
+
+# --- a home without it ------------------------------------------------------------------------
+
+
+async def test_a_home_without_the_file_has_nothing(home: Home) -> None:
+    await home.start(at(1, 8), None)
+    assert home.hass.states.get(ENTITY) is None
+    await home.poll(storm(3, 9, 12))
+    await home.go(at(1, 9))
+    assert home.calls == []
+    assert issues(home.hass) == set()
+
+
+async def test_an_invalid_file_is_reported_and_starts_nothing(home: Home) -> None:
+    await home.start(at(1, 8), "version: 1\nrecipients: everyone\n")
+    assert issues(home.hass) == {"applied_file_invalid"}
+    assert home.hass.states.get(ENTITY) is None
+    home.write("version: 1\n")
+    await home.hass.services.async_call("cave_dwd", "reload", {}, blocking=True)
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    assert home.hass.states.get(ENTITY) is not None
+    assert "applied_file_invalid" not in issues(home.hass)
+
+
+async def test_the_warnings_are_not_recorded_and_a_removed_file_removes_the_entity(
+    home: Home,
+) -> None:
+    from custom_components.cave_dwd.sensor import WarningsSensor
+
+    assert WarningsSensor._unrecorded_attributes == frozenset({"warnings"})
+    await home.start(at(1, 8))
+    home.write(None)
+    assert await home.hass.config_entries.async_reload(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.hass.states.get(ENTITY) is None
+    await home.go(at(1, 8) + timedelta(minutes=5))
+    assert home.calls == []

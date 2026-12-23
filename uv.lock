@@ -775,6 +775,7 @@ dev = [
     { name = "bthome-ble" },
     { name = "cryptography" },
     { name = "dbus-fast" },
+    { name = "dwdwfsapi" },
     { name = "midea-local" },
     { name = "mypy" },
     { name = "numpy" },
@@ -816,6 +817,7 @@ dev = [
     { name = "bthome-ble", specifier = "==3.25.0" },
     { name = "cryptography" },
     { name = "dbus-fast", specifier = "==5.2.0" },
+    { name = "dwdwfsapi", specifier = "==1.2.0" },
     { name = "midea-local", specifier = "==15.5.0" },
     { name = "mypy" },
     { name = "numpy", specifier = "==2.3.2" },
@@ -1252,6 +1254,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
+]
+
+[[package]]
+name = "dwdwfsapi"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/56/2f/2fc670f95d6288618285ecdf983c1ac5026af1438351bec733d4232d777f/dwdwfsapi-1.2.0.tar.gz", hash = "sha256:5e3d5250f9ad67bef7fadad791dbd92beb94175fb09949cc95196db029a1b423", size = 9924, upload-time = "2026-11-17T18:02:06.173Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/38/dd/a98cc85670e78f553e3c3fda570d71f939921724f41c6448a0a993806d6b/dwdwfsapi-1.2.0-py3-none-any.whl", hash = "sha256:381abea73942f4d4d44e08181c0665a03c99f488e84a51653bf1a72bd46b18b6", size = 13330, upload-time = "2026-11-17T18:02:04.813Z" },
 ]
 
 [[package]]

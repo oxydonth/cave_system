@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -1154,3 +1154,81 @@ def test_where_the_smallest_dial_does_not_fit_a_swipe_reaches_every_lamp_and_but
 def test_the_card_does_not_scroll_where_everything_fits(browser: Browser) -> None:
     card = by_hand(browser, 8, size=(1280, 800), touch=True)
     assert card.js("getComputedStyle(sr('.w')).overflowY") == "hidden"
+
+
+# ----------------------------------------------------------------- weather warnings (WP83)
+
+
+def _warning(kind: str, level: int, hours: tuple[int, int] = (1, 3), **more: Any) -> Any:
+    """One warning of sensor.cave_weather_warnings, in ``hours`` from now."""
+    start, end = (datetime.now().astimezone() + timedelta(hours=h) for h in hours)
+    base = {"kind": kind, "level": level, "advance": False, "text": ""}
+    return base | {"start": start.isoformat(), "end": end.isoformat()} | more
+
+
+def _warned(
+    card: cards.Card, warnings: list[Any], state: str = "3", age: float = 0, rooms: Any = None
+) -> None:
+    as_of = (datetime.now().astimezone() - timedelta(hours=age)).isoformat()
+    card.js(
+        "([s, a, r]) => { S('sensor.cave_weather_warnings', s, a);"
+        " if (r) S('sensor.cave_open_windows', '1', {rooms: r}); push(); }",
+        [state, {"warnings": warnings, "service": "ok", "as_of": as_of}, rooms],
+    )
+    card.wait(100)
+
+
+def _clock(warning: Any, key: str) -> str:
+    return datetime.fromisoformat(warning[key]).strftime("%H:%M")
+
+
+def test_one_chip_per_kind_with_the_open_windows(browser: Browser) -> None:
+    card = wall(browser)
+    rooms = [
+        {"id": "a", "name": "Room A", "source": "contact"},
+        {"id": "b", "name": MARKUP, "source": "guess"},
+    ]
+    warnings = [
+        _warning("storm", 2),
+        _warning("storm", 3, (2, 3)),
+        _warning("heat", 1),
+        _warning("snow", 1),
+        _warning("ice", 2, (-3, -1)),  # ended
+    ]
+    _warned(card, warnings, rooms=rooms)
+
+    storm, heat = card.texts(".chip.dwd")
+    assert storm.startswith("Storm, level 3, ")
+    assert _clock(warnings[0], "start") in storm
+    assert _clock(warnings[1], "end") in storm
+    assert storm.endswith(f" · Open: Room A · Maybe open: {MARKUP}")
+    assert heat.startswith("Heat, level 1, ")
+    assert "Open" not in heat
+    assert card.js("window.pwned") is None
+    quiet(card)
+
+
+def test_windows_that_cannot_be_told_and_none_open(browser: Browser) -> None:
+    card = wall(browser)
+    _warned(card, [_warning("rain", 2)])
+    assert card.texts(".chip.dwd")[0].endswith(" · Check the windows")
+    _warned(card, [_warning("rain", 2)], rooms=[])
+    assert card.texts(".chip.dwd")[0].endswith(" · No open window known")
+
+
+@pytest.mark.parametrize(
+    ("state", "age", "chips"), [("0", 0, 0), ("0", 2.9, 0), ("unknown", 4, 1), ("3", 4, 1)]
+)
+def test_old_news_is_said(browser: Browser, state: str, age: float, chips: int) -> None:
+    card = wall(browser)
+    _warned(card, [], state=state, age=age)
+    assert card.js("all('.chip.dwd').length") == chips
+    if chips:
+        assert card.text(".chip.dwd").startswith("No weather news: ")
+
+
+def test_the_warning_chip_in_german_opens_more(browser: Browser) -> None:
+    card = wall(browser, before="language = 'de'")
+    _warned(card, [_warning("thunderstorm", 2, advance=True)], rooms=[])
+    assert card.text(".chip.dwd").startswith("Gewitter, Vorabinfo, ")
+    assert card.js("all('.chip.dwd')[0].dataset.go") == "/cave-heating/more"

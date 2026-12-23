@@ -11,6 +11,7 @@ Usage (inside the Home Assistant container, where PyYAML is installed)::
         [--laundry /config/cave/.applied/laundry.yaml] \\
         [--parcels /config/cave/.applied/parcels.yaml] \\
         [--bins /config/cave/.applied/bins.yaml] \\
+        [--dwd /config/cave/.applied/dwd.yaml] \\
         [--plan /config/cave/.applied/plan.yaml]
 
 The output is a Home Assistant dashboard in YAML mode (concept section 6), laid out for a phone by
@@ -19,7 +20,8 @@ matters at a glance: a banner while something needs attention, who is home with 
 "Leaving now" and "Back home", every room on one line (an open window shown on it), the lamps'
 tiles with ``--lamps`` and under them, with a remote, what each of its buttons does (B7), the
 garage door (``--garage``), each cooled room (``--cooling``), each machine (``--laundry``) and
-the parcels (``--parcels``) and the next bin day (``--bins``) only while they have something to
+the parcels (``--parcels``), the next bin day (``--bins``) and the official weather warnings
+(``--dwd``, concept section 22) only while they have something to
 say, and one entry to "More". The
 "More" view (``more``) has the rest,
 each section as it was: the ways to maintenance and to the insights, the home's settings (the away
@@ -154,7 +156,7 @@ ALLOWED_CARD_OPTIONS: dict[str, frozenset[str]] = {
         {"type", "rooms", "people", "machines", "weather", "outdoor_temperature"}
         | {"outdoor_humidity", "home_mode", "lamps", "alerts", "settings_path"}
         | {"maintenance_path", "everything_off", "good_night", "parcels"}
-        | {"cameras", "occupied", "camera_pause", "bins"}
+        | {"cameras", "occupied", "camera_pause", "bins", "warnings"}
     ),
     "custom:cave-plan-card": frozenset(
         {"type", "floors", "people", "outdoor_temperature", "outdoor_humidity", "weather"}
@@ -2265,6 +2267,203 @@ def _bins_section() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Official weather warnings (concept section 22)
+# ---------------------------------------------------------------------------------------------
+
+WARNINGS = "sensor.cave_weather_warnings"
+# The version of dwd.yaml this generator reads; the cards show nothing of the file.
+DWD_VERSION = 1
+
+# Every word of the warnings' cards, in English and German; which one shows follows the message
+# language, as the bins' cards do (the wall card has its own table, by the browser's).
+WARNING_WORDS: dict[str, tuple[str, str]] = {
+    "heading": ("Weather warnings", "Wetterwarnungen"),
+    "storm": ("Storm", "Sturm"),
+    "thunderstorm": ("Thunderstorm", "Gewitter"),
+    "rain": ("Heavy rain", "Starkregen"),
+    "ice": ("Slippery ice", "Glatteis"),
+    "frost": ("Severe frost", "Strenger Frost"),
+    "heat": ("Heat", "Hitze"),
+    "snow": ("Snow", "Schneefall"),
+    "thaw": ("Thaw", "Tauwetter"),
+    "other": ("Weather", "Wetter"),
+    "level": ("level", "Stufe"),
+    "advance": ("advance information", "Vorabinformation"),
+    "today": ("today", "heute"),
+    "tomorrow": ("tomorrow", "morgen"),
+    "to": ("to", "bis"),
+    "none": ("No warnings.", "Keine Warnungen."),
+    "since": (
+        "No news from the weather service since",
+        "Keine Nachricht vom Wetterdienst seit",
+    ),
+    "unknown": (
+        "No news from the weather service yet.",
+        "Noch keine Nachricht vom Wetterdienst.",
+    ),
+    "missing": (
+        "Weather warnings are not set up: see Settings, Repairs.",
+        "Wetterwarnungen sind nicht eingerichtet: siehe Einstellungen, Reparaturen.",
+    ),
+    "check": ("Check the windows.", "Prüfe die Fenster."),
+    "german": ("From the weather service, in German", "Vom Wetterdienst"),
+    "source": ("Source: Deutscher Wetterdienst", "Quelle: Deutscher Wetterdienst"),
+}
+
+_WARNING_KINDS = (
+    "storm",
+    "thunderstorm",
+    "rain",
+    "ice",
+    "frost",
+    "heat",
+    "snow",
+    "thaw",
+    "other",
+)
+# Level 1 of these kinds also has a line on the start view.
+_LINE_AT_LEVEL_1 = ("ice", "heat")
+_WINDOW_KINDS = ("storm", "thunderstorm", "rain")
+
+
+def _warning_head() -> str:
+    """The words of the message language as ``t``, a moment and a span as a person reads them,
+    and whether nothing is known (``stale``)."""
+    english, german = (
+        ",\n  ".join(
+            f"{json.dumps(key)}: {json.dumps(words[index], ensure_ascii=False)}"
+            for key, words in WARNING_WORDS.items()
+        )
+        for index in (0, 1)
+    )
+    days = [str(list(names)) for names in _WEEKDAYS]
+    return (
+        _GERMAN
+        + f"{{%- set t = {{\n  {german}\n}} if de else {{\n  {english}\n}} -%}}\n"
+        + f"{{%- set days = {days[1]}\n  if de else {days[0]} -%}}\n"
+        + "{%- macro day(at) -%}\n"
+        "{%- if at.date() == now().date() %}{{ t.today }}\n"
+        "{%- elif at.date() == (now() + timedelta(days=1)).date() %}{{ t.tomorrow }}\n"
+        "{%- else %}{{ days[at.weekday()] }} {{ at.strftime('%d.%m.') }}{% endif -%}\n"
+        "{%- endmacro -%}\n"
+        "{%- macro span(first, last) -%}\n"
+        "{{ day(first) }} {{ first.strftime('%H:%M') }} {{ t.to }}\n"
+        "{%- if last.date() != first.date() %} {{ day(last) }}{% endif %} "
+        "{{ last.strftime('%H:%M') }}\n"
+        "{%- endmacro -%}\n"
+        f"{{%- set state = states('{WARNINGS}') -%}}\n"
+        f"{{%- set all = state_attr('{WARNINGS}', 'warnings') or [] -%}}\n"
+        f"{{%- set as_of = state_attr('{WARNINGS}', 'as_of') -%}}\n"
+        "{%- set stale = state in ['unknown', 'unavailable']\n"
+        "  or (as_of and now() - as_datetime(as_of) > timedelta(hours=3)) -%}\n"
+        "{%- set ns = namespace(lines=[], windows=false) -%}\n"
+        "{%- if stale -%}\n"
+        f"{{%- if state_attr('{WARNINGS}', 'service') == 'missing' -%}}\n"
+        "{%- set ns.lines = [t.missing] -%}\n"
+        "{%- elif as_of -%}\n"
+        "{%- set at = as_datetime(as_of) | as_local -%}\n"
+        "{%- set ns.lines = [t.since ~ ' ' ~ day(at) ~ ' ' ~ at.strftime('%H:%M') ~ '.'] -%}\n"
+        "{%- else -%}\n"
+        "{%- set ns.lines = [t.unknown] -%}\n"
+        "{%- endif -%}\n"
+        "{%- endif -%}\n"
+    )
+
+
+def warnings_summary_template(home: Home) -> str:
+    """The start view's card: one line per kind that matters (advance information, level 2 and
+    above, level 1 of ice and heat), with the open windows under storm, thunderstorm and rain.
+    Empty, and so hidden, while there is no such line."""
+    return (
+        "{%- macro windows() -%}\n"
+        f"{{%- if states('{OPEN_WINDOWS}') in ['unknown', 'unavailable'] -%}}\n"
+        f"{{{{ '{WARNING_WORDS['check'][1]}'\n"
+        f"  if is_state('{MESSAGE_LANGUAGE}', 'Deutsch') else '{WARNING_WORDS['check'][0]}' }}}}\n"
+        "{%- else -%}\n" + windows_line_template(home).rstrip("\n") + "\n{%- endif -%}\n"
+        "{%- endmacro -%}\n" + _warning_head() + f"{{%- for kind in {list(_WARNING_KINDS)} -%}}\n"
+        "{%- set found = namespace(firm=[], early=[]) -%}\n"
+        "{%- for w in all if w.kind == kind and as_datetime(w.end) > now() -%}\n"
+        "{%- if w.advance %}{% set found.early = found.early + [w] -%}\n"
+        f"{{%- elif w.level >= 2 or kind in {list(_LINE_AT_LEVEL_1)} -%}}\n"
+        "{%- set found.firm = found.firm + [w] -%}\n"
+        "{%- endif -%}\n"
+        "{%- endfor -%}\n"
+        "{%- set chosen = found.firm or found.early -%}\n"
+        "{%- if chosen -%}\n"
+        "{%- set first = chosen | map(attribute='start') | map('as_datetime') | min -%}\n"
+        "{%- set last = chosen | map(attribute='end') | map('as_datetime') | max -%}\n"
+        "{%- set how = t.level ~ ' ' ~ (chosen | map(attribute='level') | max)\n"
+        "  if found.firm else t.advance -%}\n"
+        "{%- set ns.lines = ns.lines\n"
+        "  + ['**' ~ t[kind] ~ '**, ' ~ how ~ ', ' ~ span(first, last)] -%}\n"
+        f"{{%- if kind in {list(_WINDOW_KINDS)} %}}{{% set ns.windows = true %}}{{% endif -%}}\n"
+        "{%- endif -%}\n"
+        "{%- endfor -%}\n"
+        "{%- if ns.windows %}{% set ns.lines = ns.lines + [windows() | trim] %}{% endif -%}\n"
+        "{{ ns.lines | join('\\n\\n') }}\n"
+    )
+
+
+def warnings_list_template() -> str:
+    """The list on "More": every warning with the weather service's text, and the source."""
+    return (
+        _warning_head() + "{%- for w in all if as_datetime(w.end) > now() -%}\n"
+        "{%- set how = t.advance if w.advance else t.level ~ ' ' ~ w.level -%}\n"
+        "{%- set line = '**' ~ t[w.kind] ~ '**, ' ~ how ~ ', '\n"
+        "  ~ span(as_datetime(w.start), as_datetime(w.end)) -%}\n"
+        "{%- if w.text %}{% set line = line ~ '  \\n' ~ t.german ~ ': ' ~ w.text %}{% endif -%}\n"
+        "{%- set ns.lines = ns.lines + [line] -%}\n"
+        "{%- endfor -%}\n"
+        "{%- if not ns.lines %}{% set ns.lines = [t.none] %}{% endif -%}\n"
+        "{{ (ns.lines + [t.source]) | join('\\n\\n') }}\n"
+    )
+
+
+def load_dwd(path: Path) -> bool:
+    """Read a ``dwd.yaml``: a home with weather warnings."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DashboardError(f"{path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise DashboardError(f"{path}: cannot be read: {type(err).__name__}") from None
+    except yaml.YAMLError:
+        raise DashboardError(f"{path}: not valid YAML") from None
+    if not isinstance(data, Mapping) or data.get("version") != DWD_VERSION:
+        raise DashboardError(f"{path}: not a dwd.yaml of version {DWD_VERSION}")
+    return True
+
+
+def warnings_status(home: Home) -> Card:
+    """The start view's card, hidden while it has nothing to say."""
+    return {
+        "type": "markdown",
+        "content": warnings_summary_template(home),
+        "show_empty": False,
+        "tap_action": _navigate(MORE_PATH),
+    }
+
+
+def _warnings_heading(*, german: bool) -> Card:
+    return {
+        "type": "heading",
+        "heading": WARNING_WORDS["heading"][german],
+        "icon": "mdi:alert",
+        "visibility": [_language_condition(german)],
+    }
+
+
+def _warnings_section() -> dict[str, Any]:
+    return _section(
+        [
+            _warnings_heading(german=False),
+            _warnings_heading(german=True),
+            {"type": "markdown", "content": warnings_list_template()},
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 # Cooling (concept section 14)
 # ---------------------------------------------------------------------------------------------
 
@@ -3625,10 +3824,13 @@ def more_words(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    warnings: bool = False,
 ) -> str:
     """What the "More" view holds, in the order it shows it, for the entry that opens it."""
     # Short words: the card's line stays within the generated file's lines (yamllint, 120).
     parts = ["settings"]
+    if warnings:
+        parts.append("weather warnings")
     if home.mould:
         parts.append("mould risk")
     if any(has_week(room) for room in home.rooms):
@@ -3663,11 +3865,14 @@ def _start_view(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    warnings: bool = False,
 ) -> dict[str, Any]:
     """The first tab, made for a phone: the banner, who is home with Leaving now and Back home,
     every room on one line with its open window, the lamps, what has something to say now (the
     garage door, a cooled room, a machine), and one entry to "More". No costs."""
     to_say: list[Card] = []
+    if warnings:
+        to_say.append(warnings_status(home))
     if garage is not None:
         to_say.append(garage_status(garage))
     to_say.extend(cooling_status(room) for room in (cooling.rooms if cooling else ()))
@@ -3677,7 +3882,9 @@ def _start_view(
     if bins:
         to_say.append(bins_status())
     more = _link(
-        "More", more_words(home, garage, cooling, laundry, parcels, cameras, bins), MORE_PATH
+        "More",
+        more_words(home, garage, cooling, laundry, parcels, cameras, bins, warnings),
+        MORE_PATH,
     )
     watching = away_camera_cards(cameras.cameras if cameras is not None else ())
     # Under the lamps' tiles the two buttons with their lines (B13, B14), and what the remote's
@@ -3711,6 +3918,7 @@ def _more_view(
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
     lamps: lamp_file.Lamps | None = None,
+    warnings: bool = False,
 ) -> dict[str, Any]:
     """What moved off the start view, each section as it was: the ways to maintenance and the
     insights, the home's settings, the mould risk, the week plan, the garage door, the cooled
@@ -3741,6 +3949,7 @@ def _more_view(
         "type": "sections",
         "sections": [
             _section(links),
+            *([_warnings_section()] if warnings else []),
             _home_section(home, lamps),
             *_mould_sections(home),
             *([_section(week)] if week else []),
@@ -3859,6 +4068,7 @@ def wall_card(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    warnings: bool = False,
 ) -> Card:
     """The wall card's configuration: the rooms in the file's order, then the watched ones."""
     rooms: list[Card] = []
@@ -3926,6 +4136,12 @@ def wall_card(
         found["parcels"] = {"entity": PARCELS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
     if bins:
         found["bins"] = {"entity": BINS, "path": f"{DASHBOARD_URL}/{MORE_PATH}"}
+    if warnings:
+        found["warnings"] = {
+            "entity": WARNINGS,
+            "path": f"{DASHBOARD_URL}/{MORE_PATH}",
+            "windows": OPEN_WINDOWS,
+        }
     return found
 
 
@@ -3936,10 +4152,11 @@ def wall_dashboard(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    warnings: bool = False,
 ) -> dict[str, Any]:
     """The wall dashboard: one card that fills the screen, or a note in a home without rooms."""
     if home.rooms or home.watched_rooms:
-        card = wall_card(home, lamps, laundry, parcels, cameras, bins)
+        card = wall_card(home, lamps, laundry, parcels, cameras, bins, warnings)
     else:
         card = {
             "type": "markdown",
@@ -4129,26 +4346,29 @@ def build_dashboard(
     parcels: bool = False,
     cameras: camera_file.Cameras | None = None,
     bins: bool = False,
+    warnings: bool = False,
 ) -> dict[str, Any]:
     """The dashboard for a home, as plain data; with ``costs`` also the costs view, with
     ``garage`` the garage door's card, with ``cooling`` a card per cooled room, with ``lamps`` a
     tile per lamp on the start view and on the page of the room it names, with ``laundry`` the
     laundry's card, with ``plan`` the plan view, with ``parcels`` the parcels' cards, with
     ``cameras`` a card per camera on More and on the page of its room, and on the start view
-    while nobody is home, with ``bins`` the bin days'.
+    while nobody is home, with ``bins`` the bin days', with ``warnings`` the weather warnings'.
 
     The tabs are the start view (Home), Costs (with costs), Plan (with a plan) and More; after
     them, as subviews, maintenance and the insights, whose back arrow leads to More, and each
     room's page, which its line opens and whose back arrow leads to the start view.
     """
     views: list[dict[str, Any]] = [
-        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins)
+        _start_view(home, garage, cooling, lamps, laundry, parcels, cameras, bins, warnings)
     ]
     if costs is not None:
         views.append(_costs_view(costs, cooling))
     if plan is not None:
         views.append(_plan_view(plan, home, lamps, laundry))
-    views.append(_more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps))
+    views.append(
+        _more_view(home, garage, cooling, laundry, parcels, cameras, bins, lamps, warnings)
+    )
     views.append(_subview_of_more(_maintenance_view(home)))
     if home.insights:
         views.append(_subview_of_more(_insights_view(home)))
@@ -4396,6 +4616,7 @@ def render_file(
     parcels: Path | None = None,
     cameras: Path | None = None,
     bins: Path | None = None,
+    dwd: Path | None = None,
 ) -> str:
     """Read a ``heating.yaml`` (and a ``costs.yaml``, a ``garage.yaml``, a ``cooling.yaml``, a
     ``lamps.yaml``, a ``laundry.yaml``, a ``plan.yaml``, a ``cameras.yaml``) and return the
@@ -4410,8 +4631,9 @@ def render_file(
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
+    warned = load_dwd(dwd) if dwd is not None else False
     dashboard = build_dashboard(
-        home, cost_view, door, cooled, lit, machines, placed, mail, seen, days
+        home, cost_view, door, cooled, lit, machines, placed, mail, seen, days, warned
     )
     return render(dashboard)
 
@@ -4424,6 +4646,7 @@ def render_wall_file(
     parcels: Path | None = None,
     cameras: Path | None = None,
     bins: Path | None = None,
+    dwd: Path | None = None,
 ) -> str:
     """The text of ``dashboards/wall.yaml`` for the same files."""
     lit = load_lamps(lamps, source, garage, laundry) if lamps is not None else None
@@ -4431,8 +4654,9 @@ def render_wall_file(
     mail = load_parcels(parcels) if parcels is not None else False
     seen = load_cameras(cameras, source, garage, lamps, laundry) if cameras is not None else None
     days = load_bins(bins) if bins is not None else False
+    warned = load_dwd(dwd) if dwd is not None else False
     home = load_home(source)
-    return render(wall_dashboard(home, lit, machines, mail, seen, days), WALL_HEADER)
+    return render(wall_dashboard(home, lit, machines, mail, seen, days, warned), WALL_HEADER)
 
 
 def automation_files(
@@ -4567,6 +4791,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the applied bins.yaml: adds the bin days' cards (concept section 21)",
     )
     parser.add_argument(
+        "--dwd",
+        type=Path,
+        help="the applied dwd.yaml: adds the weather warnings' cards (concept section 22)",
+    )
+    parser.add_argument(
         "--plan",
         type=Path,
         help="the applied plan.yaml: adds the plan view, the floor plan card",
@@ -4595,6 +4824,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cast(Path | None, args.parcels),
             cast(Path | None, args.cameras),
             cast(Path | None, args.bins),
+            cast(Path | None, args.dwd),
         )
         files = (
             automation_files(
@@ -4619,6 +4849,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cast(Path | None, args.parcels),
                 cast(Path | None, args.cameras),
                 cast(Path | None, args.bins),
+                cast(Path | None, args.dwd),
             )
             _write_atomically(args.output.with_name(WALL_FILE), wall)
             _write_atomically(args.output, text)

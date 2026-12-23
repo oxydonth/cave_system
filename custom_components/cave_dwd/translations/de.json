@@ -1,0 +1,76 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cave DWD",
+        "description": "Cave DWD richtet sich aus der Datei cave/dwd.yaml auf dem Server ein."
+      }
+    },
+    "abort": {
+      "already_configured": "Cave DWD ist bereits eingerichtet.",
+      "configured_by_file": "Cave DWD wird über die Datei cave/dwd.yaml auf dem Server eingestellt und mit ./cave apply übernommen. Es richtet sich beim Start von Home Assistant selbst ein; hier ist nichts hinzuzufügen."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Cave DWD ist nicht geladen."
+    },
+    "reload_failed": {
+      "message": "Die übernommene dwd.yaml ist ungültig, deshalb bleibt die laufende Einstellung: {errors}"
+    }
+  },
+  "issues": {
+    "applied_file_invalid": {
+      "title": "Die Einstellung der Wetterwarnungen ist ungültig",
+      "description": "{path} ist nicht verwendbar, deshalb wird keine Wetterwarnung angezeigt oder gesendet:\n{errors}\n\nKorrigiere cave/dwd.yaml und führe ./cave apply aus."
+    },
+    "dwd_entry": {
+      "title": "Die Wetterwarnungen brauchen genau einen DWD-Eintrag",
+      "description": "Füge unter Einstellungen, Geräte & Dienste einmal die Integration Deutscher Wetterdienst (DWD) Weather Warnings mit der Warnzellen-ID der Gemeinde hinzu (docs/weather-warnings.md). Bis dahin wird keine Warnung gelesen."
+    },
+    "dwd_region": {
+      "title": "Der DWD-Eintrag braucht eine Warnzellen-ID",
+      "description": "Der DWD-Eintrag nutzt einen Geräte-Tracker oder einen Namen. Ein Tracker würde den Standort des Handys an den Dienst senden, ein Name ist nicht eindeutig. Entferne den Eintrag und lege ihn mit der Warnzellen-ID der Gemeinde neu an (docs/weather-warnings.md). Bis dahin wird keine Warnung gelesen."
+    },
+    "dwd_sensor_disabled": {
+      "title": "Ein DWD-Sensor ist deaktiviert",
+      "description": "Aktiviere den DWD-Eintrag und seine beiden Sensoren, die aktuelle Warnstufe und die Vorwarnstufe (docs/weather-warnings.md). Bis dahin wird keine Warnung gelesen."
+    },
+    "dwd_sensor_names": {
+      "title": "Die DWD-Sensoren haben andere Namen",
+      "description": "Benenne die DWD-Sensoren in sensor.dwd_current und sensor.dwd_advance um (docs/weather-warnings.md). Ihre ersten Namen enthalten die Region, und der Recorder lässt nur die Namen der Anleitung aus. Die Warnungen werden trotzdem gelesen."
+    },
+    "entity_id_taken": {
+      "title": "Die Entität der Wetterwarnungen bekam ihre ID nicht",
+      "description": "{expected} ist von einer anderen Entität belegt, deshalb heißt diese {actual}; das Dashboard nutzt {expected}. Benenne die andere Entität um oder entferne sie und lade Cave DWD neu."
+    },
+    "stored_state_unreadable": {
+      "title": "Cave DWD konnte einen Teil seines gespeicherten Stands nicht lesen",
+      "description": "Diese Teile waren nicht lesbar und beginnen mit ihren Anfangswerten:\n{parts}"
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Neu laden",
+      "description": "Liest die übernommene dwd.yaml neu."
+    },
+    "test": {
+      "name": "Testwarnung senden",
+      "description": "Sendet sofort die Meldung einer solchen Warnung, mit den Fenstern wie sie gerade sind.",
+      "fields": {
+        "kind": {
+          "name": "Art",
+          "description": "Die Art der Warnung."
+        },
+        "level": {
+          "name": "Stufe",
+          "description": "1 bis 4."
+        },
+        "advance": {
+          "name": "Vorabinformation",
+          "description": "Als Vorabinformation senden."
+        }
+      }
+    }
+  }
+}
