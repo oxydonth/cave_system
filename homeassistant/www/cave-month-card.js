@@ -33,7 +33,7 @@ const TEXT = {
     failed: "Diese Zahlen ließen sich nicht lesen.", retry: "Nochmal versuchen", unreadable: "Die Statistik ließ sich nicht lesen: Wetter und Raumwerte fehlen.",
     beforeBook: "Manche Tage sind älter als das Tagebuch: Ein Ausfall ist dort nicht zu erkennen.", perDay: "Veränderungen vergleichen den Schnitt pro gezähltem Tag.",
     costsPage: "Kosten", first: "Verglichen mit", none: "Noch keine Tage.",
-    est: "geschätzt", read: "abgelesen", billed: "abgerechnet", provisional: "vorläufig", estimated: "geschätzt", rough: "grob", unverified: "ungeprüft", raw: "rohe Einheiten",
+    est: "geschätzt", read: "abgelesen", billed: "abgerechnet", provisional: "vorläufig", estimated: "geschätzt", rough: "grob", unverified: "ungeprüft", raw: "Roheinheiten",
     why_unknown: "kein Vergleich: unbekannt", why_few_days: "kein Vergleich: weniger als 7 Tage", why_gaps: "kein Vergleich: zu viele Tage fehlen",
     why_zero: "kein Vergleich mit null", why_basis: "kein Vergleich: rohe und bewertete Einheiten", why_base_share: "kein Vergleich: Grundkosten fehlen auf einer Seite",
     why_held: "kein Vergleich: Stunden zurückgehalten", why_changed: "kein Vergleich: andere Geräte", why_source: "kein Vergleich: andere Quelle", why_rooms: "kein Vergleich: andere Räume",

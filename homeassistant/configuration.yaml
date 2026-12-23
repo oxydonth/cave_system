@@ -200,7 +200,7 @@ lovelace:
       type: module
     - url: /local/cave/cave-neon-plan-card.js?v=d812bc26b08c
       type: module
-    - url: /local/cave/cave-month-card.js?v=aca293db843d
+    - url: /local/cave/cave-month-card.js?v=4dd729b77a13
       type: module
     - url: /local/cave/cave-tv-card.js?v=3eac9eced4a7
       type: module

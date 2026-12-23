@@ -511,9 +511,9 @@ TEXTS: Final = {
     "calc_too_few": both(
         "{name}: {count} reading interval(s) with positive degree-hours covering {days} days "
         "from {start} to {end}; the calculator needs at least {least} covering {span} days",
-        "{name}: zu wenige Ableseabschnitte mit Gradstunden: {count} mit zusammen {days} "
-        "Tagen ({start} bis {end}), der Rechner braucht mindestens {least} mit zusammen "
-        "{span} Tagen",
+        "{name}: zu wenige oder zu kurze Ableseabschnitte mit Gradstunden: {count} mit "
+        "zusammen {days} Tagen ({start} bis {end}), der Rechner braucht mindestens {least} "
+        "mit zusammen {span} Tagen",
     ),
     "calc_no_readings": both(
         "no radiator in the chosen rooms has readings",
