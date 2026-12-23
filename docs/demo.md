@@ -337,7 +337,8 @@ part's job log). Every wait is printed with how long it took (`pytest -s`).
 `sim/demo/plan.yaml` draws an invented floor with its rooms, a lamp and the washing machine, which
 `./cave demo` validates and applies with the other files
 ([the plan view](dashboard-and-notifications.md#the-plan-view)). The wall dashboard is at
-`/cave-wall`, the floor plan alone at `/cave-plan` (**Plan** in the sidebar).
+`/cave-wall`, its neon look at `/cave-neon`, the floor plan alone at `/cave-plan` (**Plan** in the
+sidebar).
 
 ## The browser check
 
@@ -358,12 +359,12 @@ failed card: `hui-error-card` (an unknown card type or a rejected configuration)
 entity that does not exist), the error badges and sections, and an error alert of the markdown
 card (a template that failed).
 
-The same test then opens `/cave-wall` and the Plan tab at a phone's (390 × 844), a tablet's (820 ×
+The same test then opens `/cave-wall`, `/cave-neon` and the Plan tab at a phone's (390 × 844), a tablet's (820 ×
 1180) and a desktop's size, with every request to another host refused, and uses both cards: a
 lamp, the dial and the way back to the schedule, a tap on a room, an open window. It then makes
-the Home Assistant container anew and opens both again. `tests/e2e/test_cards_browser.py` tries the
+the Home Assistant container anew and opens all three again. `tests/e2e/test_cards_browser.py` tries the
 cards alone, against a stand-in for Home Assistant. The screenshots are `<size>-wall.png`,
-`<size>-plan.png` and the same with `-recreated`.
+`<size>-neon.png`, `<size>-plan.png` and the same with `-recreated`.
 
 To run it yourself against a running demo, after `uv run playwright install chromium` once:
 

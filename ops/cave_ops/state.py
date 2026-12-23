@@ -43,6 +43,17 @@ views:
           This page is not made yet. With `cave/plan.yaml` (version 2), `./cave apply` makes it.
 """
 
+PLACEHOLDER_NEON = """\
+# Placeholder until `./cave apply` generates the neon dashboard from cave/heating.yaml.
+title: Neon
+views:
+  - title: Neon
+    cards:
+      - type: markdown
+        content: >-
+          This page is not made yet. With rooms in `cave/heating.yaml`, `./cave apply` makes it.
+"""
+
 # Files Home Assistant includes but does not create (concept section 4.2).
 HA_FILES = {
     "secrets.yaml": SECRETS_YAML,

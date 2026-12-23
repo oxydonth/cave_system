@@ -19,6 +19,7 @@ from custom_components.cave_update import PLACEHOLDERS, _write_new
 
 PLAN = "dashboards/floor_plan.yaml"
 WALL = "dashboards/wall.yaml"
+NEON = "dashboards/neon.yaml"
 
 
 async def _shown(hass: HomeAssistant, filename: str) -> str:
@@ -36,7 +37,11 @@ async def _start(hass: HomeAssistant) -> None:
 
 @pytest.mark.parametrize(
     ("filename", "said"),
-    [(PLAN, "With `cave/plan.yaml`"), (WALL, "With rooms in `cave/heating.yaml`")],
+    [
+        (PLAN, "With `cave/plan.yaml`"),
+        (WALL, "With rooms in `cave/heating.yaml`"),
+        (NEON, "With rooms in `cave/heating.yaml`"),
+    ],
 )
 async def test_a_missing_file_is_made_so_that_the_dashboard_says_what_to_do(
     hass: HomeAssistant, hass_config_dir: str, filename: str, said: str
@@ -113,7 +118,7 @@ async def test_a_write_that_fails_leaves_no_half_file_and_the_next_is_still_writ
     await _start(hass)
 
     monkeypatch.undo()
-    assert sorted(file.name for file in dashboards.iterdir()) == ["wall.yaml"]
+    assert sorted(file.name for file in dashboards.iterdir()) == ["neon.yaml", "wall.yaml"]
     assert (Path(hass_config_dir) / WALL).read_text() == PLACEHOLDERS[WALL]
 
 

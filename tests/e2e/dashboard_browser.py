@@ -716,6 +716,7 @@ def run(
 #: The pages with a card of the system's own, as name: (path, the card's element).
 CARD_PAGES = {
     "wall": ("cave-wall/wall", "cave-wall-card"),
+    "neon": ("cave-neon/neon", "cave-neon-card"),
     "plan": (f"{DASHBOARD}/plan", "cave-plan-card"),
     "floor": ("cave-plan/plan", "cave-plan-card"),
 }
@@ -820,10 +821,10 @@ def card_pages(
     browser_channel: str | None = None,
     suffix: str = "",
 ) -> Report:
-    """The wall dashboard and the Plan tab at a phone's, a tablet's and a desktop's size, with
-    every request to anything but Home Assistant itself refused and reported: the pages have to
-    work with the internet unplugged. ``expected`` names, per page, texts and switched entities
-    that must be there."""
+    """The wall dashboard, its neon look and the Plan tab at a phone's, a tablet's and a desktop's
+    size, with every request to anything but Home Assistant itself refused and reported: the pages
+    have to work with the internet unplugged. ``expected`` names, per page, texts and switched
+    entities that must be there."""
     out.mkdir(parents=True, exist_ok=True)
     report = Report()
     origin = base_url.rstrip("/") + "/"

@@ -478,11 +478,12 @@ def test_a_dashboard_changed_by_hand_or_by_a_restore_is_made_again(server, run_c
     assert server.stack.generated == [FIRST]
 
 
-def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave):
+@pytest.mark.parametrize("look", ["wall", "neon"])
+def test_a_wall_dashboard_changed_or_lost_is_made_again(server, run_cave, look):
     """The heating's file is right and the wall's is not: the dashboard is owed all the same."""
-    wall = server.data / "homeassistant/dashboards/wall.yaml"
-    server.stack.wall = "title: Wall\n"
-    wall.write_text(server.stack.wall)
+    wall = server.data / f"homeassistant/dashboards/{look}.yaml"
+    setattr(server.stack, look, "title: Wall\n")
+    wall.write_text("title: Wall\n")
     forget_stamp(server)
     assert run_cave("update", "--recover").code == 0
     assert server.stack.generated == [FIRST]
@@ -544,9 +545,10 @@ def test_a_rollback_puts_back_the_floor_plans_file_from_before(server, run_cave,
     assert server.stack.generated == []
 
 
-def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(server, run_cave):
+@pytest.mark.parametrize("look", ["wall", "neon"])
+def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(server, run_cave, look):
     with_new_generator(server)
-    server.stack.wall = "title: Wall\n"
+    setattr(server.stack, look, "title: Wall\n")
 
     assert run_cave("update").code == 0
     assert run_cave("update", "--recover").code == 0
@@ -554,7 +556,7 @@ def test_an_install_records_the_wall_dashboard_so_that_it_is_not_made_twice(serv
     assert server.stack.generated == [NEW]
 
 
-@pytest.mark.parametrize("file", ["wall", "floor_plan"])
+@pytest.mark.parametrize("file", ["wall", "neon", "floor_plan"])
 def test_a_run_that_writes_only_one_other_dashboard_says_it_regenerated(server, run_cave, file):
     assert run_cave("update").code == 0
     forget_stamp(server)
@@ -630,6 +632,7 @@ def test_written_by_root_the_record_is_given_to_the_owner_of_its_directory(
         "automations": None,
         "wall": None,
         "floor_plan": None,
+        "neon": None,
     }
 
 

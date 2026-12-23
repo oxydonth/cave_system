@@ -3,6 +3,14 @@ check of ``homeassistant/www``: what a card's JavaScript may not contain, and th
 Home Assistant it may use. The code runs in the owner's browser with his session, so a change that
 widens this list is a change of the contract.
 
+The neon card is a subclass of the wall card that only draws: it may name nothing by which a
+service is called, the list of what may be switched is changed, a tap is taken or made, markup is
+written, the page navigates or something runs later (:data:`WALL_ONLY`); it may define no accessor
+and no member by a quoted or computed name, write no string with a backslash, set no property of
+the card but its own, and name only its own and the wall card to the registry of elements. It alone
+may register the fonts beside it, in the one exact form of :data:`FONTS`, the only use of
+``document`` and of ``FontFace``.
+
 It reads the source in three parts: the code with comments, strings and regular expressions
 blanked (the text of a template literal too, not the code inside ``${...}``), the strings, and the
 source as a whole. Where it can, it refuses a whole form and allows the few uses the cards have
@@ -18,6 +26,54 @@ from dataclasses import dataclass
 
 MAX_LINES = 450
 MAX_BYTES = 46_000
+
+#: The card that is the wall card drawn in another look: a subclass of it in one file.
+LOOK = "cave-neon-card.js"
+#: The one way a card uses ``document``: the fonts beside the card, from the same host. A font that
+#: does not load changes nothing.
+FONTS = """\
+for (const [cut, weight] of [["Medium", "500"], ["SemiBold", "600"], ["Bold", "700"]]) {
+  new FontFace("Rajdhani", `url(/local/cave/fonts/rajdhani-${cut}.woff2)`, {weight}).load()
+    .then(face => document.fonts.add(face), () => {});   // without it the look keeps the usual font
+}
+"""
+#: What the look may not name, in code or in a string: the wall card's ways to a service and to
+#: the list of what may be switched, what takes a tap or a drag to them or makes one, and what Home
+#: Assistant gives the card; and what it has no use for, by which it could listen or press by
+#: itself, write markup, navigate, change the wall card for good or act later.
+WALL_ONLY = (
+    "_may",
+    "_call",
+    "_click",
+    "_set",
+    "_flush",
+    "_ask",
+    "_go",
+    "_later",
+    "_pending",
+    "_yes",
+    "_drag",
+    "_endDrag",
+    "_send",
+    "setConfig",
+    "set hass",
+    "callService",
+    "callWS",
+    "dispatchEvent",
+    "click",
+    "addEventListener",
+    "removeEventListener",
+    "innerHTML",
+    "history",
+    "prototype",
+    "setTimeout",
+    "setInterval",
+    "requestAnimationFrame",
+    "MutationObserver",
+    "ResizeObserver",
+)
+#: The one property of the card the look sets: its own escape of markup.
+OWN_PROPERTIES = ("_e",)
 
 # In the code: names that reach outside the card, the page or the list below.
 FORBIDDEN_CODE = (
@@ -41,6 +97,7 @@ FORBIDDEN_CODE = (
     r"\bnavigator\b",
     r"\bglobalThis\b",
     r"\bdocument\b",
+    r"\bFontFace\b",
     r"\b(window|self)\s*\[",
     r"\bwindow\s*\.\s*open\b",
     r"\blocation\s*\.\s*(assign|replace|reload|href)\b",
@@ -90,9 +147,24 @@ ONLY_AS = {
     "_may": r"(this\._may\[`[^`]*`\]\?\.includes\(|this\._may = (may;|\{\s*\"[^\"]*\": may\};))",
     "innerHTML": r"(this\.shadowRoot\.innerHTML = |\bel\.innerHTML = html;)",
 }
+#: The look's one form of its own: it waits for the wall card and defines itself.
+LOOK_ONLY_AS = {
+    "customElements": r"customElements\."
+    r'(whenDefined\("cave-wall-card"\)|get\("cave-(wall|neon)-card"\)|define\("cave-neon-card",)'
+}
 # Computed member access, `base[index]`: a number, or one of these (the last name before the
 # bracket, and the index as the code has it, strings blanked).
-INDEXED = {
+INDEXED: dict[str, frozenset[tuple[str, str]]] = {
+    LOOK: frozenset(
+        {
+            ("WORDS", "this._lang"),
+            ("]", "key"),
+            ("_hist", "id"),
+            ("d", "2 * i"),
+            ("d", "2 * i + 1"),
+            ("rooms", "this._sel"),
+        }
+    ),
     "cave-wall-card.js": frozenset(
         {
             ("ALERTS", "a.kind"),
@@ -147,7 +219,8 @@ FORBIDDEN_TEXT = (
     r"\bsrcset\b",
 )
 # Each card's services, all through its one `_call`.
-SERVICES = {
+SERVICES: dict[str, frozenset[str]] = {
+    LOOK: frozenset(),
     "cave-wall-card.js": frozenset(
         {
             "climate.set_temperature",
@@ -289,14 +362,9 @@ def _computed(name: str, code: str) -> list[tuple[int, str]]:
     return found
 
 
-def problems(name: str, text: str) -> list[str]:
-    """What is wrong with the card file ``name``, each problem with its line."""
+def _general(name: str, text: str, source: Source) -> list[str]:
+    """The rules every card is held to."""
     found: list[str] = []
-    if name not in SERVICES:
-        return [f"{name}: not one of the system's cards ({', '.join(sorted(SERVICES))})"]
-    if len(text.splitlines()) > MAX_LINES or len(text.encode()) > MAX_BYTES:
-        found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
-    source = split(text)
 
     def at(position: int) -> str:
         return f"{name}:{source.code.count(chr(10), 0, position) + 1}"
@@ -313,7 +381,8 @@ def problems(name: str, text: str) -> list[str]:
 
     for position, what in _computed(name, source.code):
         found.append(f"{at(position)}: {what} is not allowed")
-    for word, form in ONLY_AS.items():
+    forms = ONLY_AS | (LOOK_ONLY_AS if name == LOOK else {})
+    for word, form in forms.items():
         # The form is read with its strings (the source as written has the same positions).
         allowed = [m.span() for m in re.finditer(form, text)]
         # The text table has a key `window`; a key of another name renames while unpacking.
@@ -333,6 +402,74 @@ def problems(name: str, text: str) -> list[str]:
             found.append(f"{at(match.start())}: `hass` may only be kept as `this._h`")
     for match in re.finditer(r"\bset(Timeout|Interval)\(\s*[\"'`]", source.code):
         found.append(f"{at(match.start())}: a timer with code in a string is not allowed")
+    for match in re.finditer(r"\bsetAttribute\b", source.code):
+        written = re.match(r'setAttribute\(\s*"([^"\\]*)"\s*,', text[match.start() :])
+        if written is None:
+            found.append(f"{at(match.start())}: `setAttribute` needs a written-out name")
+        elif written.group(1) not in ATTRIBUTES_SET:
+            found.append(f"{at(match.start())}: setting `{written.group(1)}` is not allowed")
+
+    return found
+
+
+# What the look may not write at all, in its code with the strings blanked.
+NOT_IN_LOOK = (
+    (
+        r"(?:^|[{};])\s*(?:(?:static|async|get|set)\s+|\*)?\[[^\]\n]*\]\s*\(",
+        "a method with a computed name",
+    ),
+    (
+        r"(?:^|[{};,])\s*(?:(?:static|async|get|set)\s+|\*)?[\"'][^\"'\n]*[\"']\s*\(",
+        "a method with a quoted name",
+    ),
+    (r"(?<![.\w$])(?:get|set)\s+(?=[\w$\"'\[#])", "an accessor"),
+    (
+        rf"\bthis\s*\.\s*(?!(?:{'|'.join(OWN_PROPERTIES)})\b)[\w$]+"
+        r"(?:\s*\??\.\s*[\w$]+|\[[^\]\n]*\])*\s*(?:(?:[-+*/%|&^?]|\*\*|<<|>>>?)?=(?!=)|\+\+|--)",
+        "setting a property of the card",
+    ),
+)
+
+
+def _look(name: str, text: str) -> list[str]:
+    """The neon card: every card's rules, with the fonts' registration allowed once, and nothing
+    of the wall card's own in the code or in a string."""
+    text = text.replace(FONTS, "\n" * FONTS.count("\n"), 1)
+    source = split(text)
+    found = _general(name, text, source)
+    for pattern, what in NOT_IN_LOOK:
+        for match in re.finditer(pattern, source.code, re.MULTILINE):
+            number = source.code.count("\n", 0, match.end()) + 1
+            found.append(f"{name}:{number}: {what} is not allowed")
+    # A backslash in a string could spell any of the names below.
+    found += [
+        f"{name}:{number}: a backslash in a string is not allowed"
+        for number, string in source.strings
+        if "\\" in string
+    ]
+    code = source.code.split("\n")
+    for number, line in enumerate(code, 1):
+        written = " ".join([line, *(string for at, string in source.strings if at == number)])
+        for word in WALL_ONLY:
+            if re.search(rf"(?<![\w$-]){re.escape(word)}(?![\w$-])", written):
+                found.append(f"{name}:{number}: `{word}` is not the look's to use")
+    return found
+
+
+def problems(name: str, text: str) -> list[str]:
+    """What is wrong with the card file ``name``, each problem with its line."""
+    if name not in SERVICES:
+        return [f"{name}: not one of the system's cards ({', '.join(sorted(SERVICES))})"]
+    found: list[str] = []
+    if len(text.splitlines()) > MAX_LINES or len(text.encode()) > MAX_BYTES:
+        found.append(f"{name}: larger than {MAX_LINES} lines or {MAX_BYTES} bytes")
+    if name == LOOK:
+        return found + _look(name, text)
+    source = split(text)
+    found += _general(name, text, source)
+
+    def at(position: int) -> str:
+        return f"{name}:{source.code.count(chr(10), 0, position) + 1}"
 
     lines = text.splitlines()
 
@@ -398,10 +535,4 @@ def problems(name: str, text: str) -> list[str]:
     markup = len(re.findall(r"\binnerHTML\b", source.code))
     if markup > 2:
         found.append(f"{name}: `innerHTML` occurs {markup} times; only `_build` and `_put` may")
-    for match in re.finditer(r"\bsetAttribute\b", source.code):
-        written = re.match(r'setAttribute\(\s*"([^"\\]*)"\s*,', text[match.start() :])
-        if written is None:
-            found.append(f"{at(match.start())}: `setAttribute` needs a written-out name")
-        elif written.group(1) not in ATTRIBUTES_SET:
-            found.append(f"{at(match.start())}: setting `{written.group(1)}` is not allowed")
     return found

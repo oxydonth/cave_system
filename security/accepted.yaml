@@ -260,6 +260,11 @@ accepted:
       - CVE-2026-111182
       - CVE-2026-111186
       - CVE-2026-120506
+      # The same three under the advisories' own names, as Grype reports them too since
+      # 23 December 2026.
+      - GHSA-8w9h-qcf8-jg86
+      - GHSA-gxwc-9pfr-x84p
+      - GHSA-x24x-6cph-g679
     reason: >-
       orjson 3.13.0 in the image's site-packages, matched by its name (no fixed release): keys of
       colliding hashes mixed up by loads(), and heap overflows of the compact serializer when a
@@ -273,6 +278,21 @@ accepted:
       there gives meteorjson. Removed once Home Assistant's image no longer brings orjson 3.13.0.
     date: 2026-12-20
     review: 2027-03-20
+  - scanner: grype
+    where: ghcr.io/home-assistant/home-assistant
+    ids:
+      - GHSA-26xg-pprf-xrpv
+    reason: >-
+      zeep before 5.0.0 (CVE-2026-150361, advisory of 22 December 2026): its check of a signature
+      in a SOAP message (zeep.wsse.signature) accepts a message whose signed part was moved and
+      another body put in. Two of Home Assistant's integrations bring zeep: onvif (through
+      onvif-zeep-async 4.3.0 and onvif_parsers 3.3.1) and noaa_tides (through noaa-coops 0.4.0).
+      Read on 23 December 2026: none of them uses a signature (onvif names itself to a camera by
+      user name and password, zeep.wsse.username), so the flawed check never runs. The system
+      sets up neither and its own code does not use zeep. onvif-zeep-async and noaa-coops allow
+      no zeep 5 yet; removed once Home Assistant's image brings zeep 5.0.0 or newer.
+    date: 2026-12-23
+    review: 2027-03-23
   - scanner: grype
     where: ghcr.io/home-assistant/home-assistant
     ids:
@@ -486,6 +506,18 @@ accepted:
       image, which Dependabot proposes.
     date: 2026-12-11
     review: 2027-03-11
+  - scanner: grype
+    where: cave-sim
+    ids:
+      - CVE-2026-120664
+    reason: >-
+      OpenSSL 3.5 of the simulator's Debian base image (advisory of 22 December 2026): checking a
+      crafted certificate chain takes up to a minute of computing time in a program whose verify
+      callback accepts every error. Python's ssl module sets no such callback, and the simulator
+      never runs in a home. Debian has no fixed version yet and puts it off as a minor issue.
+      Removed with a newer base image, which Dependabot proposes.
+    date: 2026-12-23
+    review: 2027-03-23
   - scanner: grype
     where: cave-sim
     ids:
