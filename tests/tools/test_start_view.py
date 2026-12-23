@@ -52,6 +52,8 @@ REMOVED = {
 REWRITTEN = {
     # The calculator names the room and says "all rooms" (work package 79).
     "markdown: 397d88ed4cd3bb42": "markdown: 5ce323d2511451c5",
+    # The estimate's card writes only the first letter of "how" large (work package 79).
+    "markdown: eb598a4e49c50269": "markdown: a5b7d33437845973",
 }
 #: Cards of before whose entities are chips of who is home now: whether the home is occupied, and
 #: the list of who is home.
