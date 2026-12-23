@@ -121,6 +121,10 @@ takes the time and the readings. All times count from the readings' changes, nev
 - **L7**: the phase, the run's start, its energy at the start, what it has seen and whether an ended
   run was seen on (L4) are stored in `.storage/cave_laundry` and survive a restart and a reload; the
   waiting of L3 and the two refreshes of L4 begin again.
+- **Y6** (work package 84): every run that ended, done or stopped, is recorded once in
+  `.storage/cave_laundry.runs`, for good: the machine, when it finished, its minutes, kWh and euros
+  (the last two left out where not known). The last run of each machine is added at a start if it is
+  missing. Nothing shows the list yet.
 - **L8**: a power above `max_power` for two refreshes turns on the problem sensor and sends one
   notification; it goes off once the power has been at or below the limit for two refreshes.
   Nothing is switched off.
@@ -173,4 +177,5 @@ those phones instead of the helper's; absent or empty, the helper's. The languag
 
 Remove `cave/laundry.yaml` and run `./cave apply`: the applied copy goes, the reload removes every
 entity and device of the laundry, the plugs' switches are shown again, and the dashboard loses the
-card. The stored state `.storage/cave_laundry` stays until the integration's entry is removed.
+card. The stored state `.storage/cave_laundry` stays until the integration's entry is removed; the
+list of runs `.storage/cave_laundry.runs` is never removed.
