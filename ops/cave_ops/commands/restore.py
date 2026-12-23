@@ -643,7 +643,7 @@ def _restore(
             "restore",
             "restored copy rejected",
             "The state was restored, but this release's validator rejects an applied copy from "
-            "the archive: what that file describes does not run until it is fixed and applied.",
+            "the archive: what such a file describes does not run until it is fixed and applied.",
         )
     if args.no_start:
         message = msg(
