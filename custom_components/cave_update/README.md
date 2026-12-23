@@ -15,6 +15,14 @@ on the server, under the same lock as the nightly update.
 itself. It is not part of "Healthy": the home works without it, and the nightly update and
 `sudo ./cave update` do not need it.
 
+## The floor plan's placeholder
+
+At its setup the integration also writes `dashboards/floor_plan.yaml` in the configuration
+directory when nothing is there: a note that there is no floor plan yet, for the sidebar's entry
+**Plan** ([the guide](../../docs/dashboard-and-notifications.md#the-plan-in-the-sidebar)). It is
+needed after an update from a release without that entry. A file that is there is never touched,
+and a failure to write it is ignored.
+
 ## The two directories
 
 `compose.yaml` mounts two directories below `CAVE_DATA/.cave/update/` into the container:

@@ -388,7 +388,8 @@ set in the FRITZ!Box, so it counts how often a window was opened rather than how
 
 A home with at least one room (`rooms` or `watched_rooms`) has a second dashboard at `/cave-wall`:
 one card that fills the screen, for a tablet on the wall. `./cave apply` and `cave update` write it
-to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, it has no key to
+to `dashboards/wall.yaml` from the applied files. It is not in the sidebar, unless a user makes it
+their default dashboard (it is then listed as **Dashboard**), it has no key to
 switch it off, and a home without rooms gets a note there instead.
 
 | Part | What it shows and does |
@@ -498,6 +499,22 @@ to leave `plan.yaml` in the same `apply`. Removing `cave/plan.yaml` and applying
 The file is private to your home: do not commit it anywhere public. To try positions, change them,
 `./cave apply`, and open the tab again.
 
+#### The plan in the sidebar
+
+The sidebar has an entry **Plan**, at `/cave-plan`: the same floor plan alone, without the map,
+one tap away. The tab stays. Without `cave/plan.yaml` the entry says that there is no floor plan
+yet and what to do; with a version-1 file it says what the Plan tab says. It cannot be switched
+off for the whole home; each user can hide it in their profile, **Change the order and hide items
+from the sidebar**.
+
+`./cave apply` and `cave update` write it to `dashboards/floor_plan.yaml`. After an update from a
+release without this entry, it says that there is no floor plan until the update has made the file,
+a moment later.
+
+A dashboard for the plan that you made by hand in Home Assistant keeps working beside this one
+(its address starts with `/plan-`, not `/cave-plan`). To remove it: **Settings**, **Dashboards**,
+its row, **Delete**.
+
 #### From version 1
 
 Version 1 (a picture and positions in percent) is not drawn any more.
@@ -604,7 +621,8 @@ With `cave/cameras.yaml` it validates that file too, adds the line `Applied came
 the cameras' automations ([cameras.md](cameras.md#3-describe-it-and-apply)).
 With `cave/plan.yaml` it validates that file too, after the lamps' and the laundry's files, and
 adds the line `Applied plan:` ([the plan view](#the-plan-view)). The same run writes
-`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)).
+`dashboards/wall.yaml` ([the wall dashboard](#the-wall-dashboard)) and
+`dashboards/floor_plan.yaml` ([the plan in the sidebar](#the-plan-in-the-sidebar)).
 
 Once the applied copy is stored, a later failure cannot undo it, so the command carries on and
 reports exactly what is left, and exits with status 1:

@@ -337,7 +337,7 @@ part's job log). Every wait is printed with how long it took (`pytest -s`).
 `sim/demo/plan.yaml` draws an invented floor with its rooms, a lamp and the washing machine, which
 `./cave demo` validates and applies with the other files
 ([the plan view](dashboard-and-notifications.md#the-plan-view)). The wall dashboard is at
-`/cave-wall`.
+`/cave-wall`, the floor plan alone at `/cave-plan` (**Plan** in the sidebar).
 
 ## The browser check
 
