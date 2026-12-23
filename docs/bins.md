@@ -89,6 +89,8 @@ backups.
 - **A calendar by hand** still works beside the form. One that ends more than a week earlier than the dates the
   server has is not taken; to force it, take `form` out and run `./cave apply`.
   Without `form` the server has the calendar by hand only, so keep `cave/bins.ics` there for that.
+  Do not add `form` and a new calendar by hand in the same `apply`: first `form`, then the calendar. Otherwise the
+  dates before the new calendar's first one are lost until the form has answered.
 
 ## When a calendar is not taken
 
